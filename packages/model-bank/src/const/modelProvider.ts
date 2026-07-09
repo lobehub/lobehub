@@ -20,6 +20,7 @@ export enum ModelProvider {
   ComfyUI = 'comfyui',
   DeepSeek = 'deepseek',
   DoubaoSpeech = 'doubaospeech',
+  EdenAI = 'edenai',
   ElevenLabs = 'elevenlabs',
   Fal = 'fal',
   FireworksAI = 'fireworksai',
