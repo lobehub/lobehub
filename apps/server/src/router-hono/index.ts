@@ -3,8 +3,11 @@ import { Hono } from 'hono';
 
 import acceptanceReview from './acceptance-review';
 import device from './device';
+import { nextCompat } from './next-compat/context';
 
 const app = new Hono();
+
+app.use('*', nextCompat());
 
 const fetchWith = async (
   c: Context,

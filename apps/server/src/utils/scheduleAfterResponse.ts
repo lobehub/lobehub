@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import debug from 'debug';
+import { after as nextAfter } from 'next/server';
 
 const log = debug('lobe-server:schedule-after-response');
 
@@ -20,20 +21,10 @@ const runWork = async (work: ScheduleAfterResponseWork) => {
  */
 const scheduleOnHost = (work: () => Promise<void>): void => {
   try {
-    const nextServer = require('next/server') as {
-      after?: (work: () => Promise<void>) => void;
-    };
-
-    if (typeof nextServer.after === 'function') {
-      try {
-        nextServer.after(work);
-        return;
-      } catch (error) {
-        log('next/server after() unavailable, falling back: %O', error);
-      }
-    }
-  } catch {
-    // next/server is not available in standalone Hono.
+    nextAfter(work);
+    return;
+  } catch (error) {
+    log('after() unavailable outside a request scope, running inline: %O', error);
   }
 
   void work();
@@ -58,13 +49,10 @@ export const holdUntilSettled = (promise: Promise<unknown>): void => {
   );
 
   try {
-    const nextServer = require('next/server') as {
-      after?: (task: Promise<unknown>) => void;
-    };
-    nextServer.after?.(settled);
+    nextAfter(settled);
   } catch (error) {
-    // Outside a request, or next/server is not available in standalone Hono.
-    log('next/server after() unavailable, not holding the process: %O', error);
+    // Outside a request scope.
+    log('after() unavailable outside a request scope, not holding the process: %O', error);
   }
 };
 
