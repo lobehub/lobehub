@@ -40,6 +40,7 @@
   "ModelNotFound": "抱歉，未找到请求的模型。可能是模型不存在或您没有必要的访问权限。请在更改API密钥或调整访问权限后重试。",
   "ModelOutputLimitReached": "模型把输出上限都用在了思考上，还没写出回答就停了。直接重试很可能还是这样，并再次消耗同样多的 Token。可以调低推理强度，或把任务拆小后再试；如果给这个 Agent 设过输出上限，也可以调高。",
   "ModelRefusal": "模型明确拒绝回答此请求。请尝试改写请求，或切换其他模型。",
+  "ModelTextToolCallError": "模型在回复里输出了未闭合或格式错误的 <tool_call>，工具没有执行。请在推理服务上为该模型配置 tool-call parser（vLLM 可用 --enable-auto-tool-choice --tool-call-parser qwen3_coder）。",
   "NoAvailableChannel": "抱歉，代理或路由器没有可用的通道来请求此模型。请切换通道/密钥配置或稍后重试。",
   "OllamaBizError": "请求Ollama服务时发生错误，请根据以下信息进行排查或重试。",
   "OllamaServiceUnavailable": "Ollama服务不可用。请检查Ollama是否正常运行或Ollama的跨域配置是否正确设置。",

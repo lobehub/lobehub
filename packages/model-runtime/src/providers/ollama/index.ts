@@ -90,7 +90,7 @@ export class LobeOllamaAI implements LobeRuntimeAI {
         debugStream(debug).catch(console.error);
       }
 
-      return StreamingResponse(OllamaStream(prod, options?.callback), {
+      return StreamingResponse(OllamaStream(prod, options?.callback, { tools: payload.tools }), {
         headers: options?.headers,
       });
     } catch (error) {

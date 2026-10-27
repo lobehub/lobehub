@@ -24,6 +24,10 @@ import {
   tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
+import {
+  isTextToolCallFallbackDisabled,
+  textToolCallStage,
+} from '../../streams/textToolCalls';
 import { convertOpenAIUsage } from '../../usageConverters';
 
 /**
@@ -769,6 +773,10 @@ export const OpenAIStream = (
             inputStartAt,
             streamStack,
           }),
+          // 2. recover text-protocol tool calls when the provider returns no native ones
+          textToolCallStage(
+            isTextToolCallFallbackDisabled() ? undefined : payload?.textToolCallTools,
+          ),
           modelEventStage((c) => c, streamStack),
           eventCallbacksStage(callbacks, { streamStack }),
           sseEncoderStage(),
