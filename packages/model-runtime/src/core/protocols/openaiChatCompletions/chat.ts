@@ -92,6 +92,9 @@ export const chatViaChatCompletions = async (
       model: payload.model,
       pricing: await getModelPricing(payload.model, runtime.id, options?.pricingContext),
       provider: runtime.id,
+      textToolCallTools: factory.chatCompletion?.disableTextToolCallFallback
+        ? undefined
+        : postPayload.tools,
       thoughtSignatureScope,
     },
   };
