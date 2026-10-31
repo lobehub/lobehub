@@ -51,6 +51,7 @@ function expected(): Array<
     ['decideDeviceExec', 'mutation', 13],
     ['deleteGitBranch', 'mutation', 12],
     ['drainWorktreeCleanups', 'mutation', 12],
+    ['getAgentCliLatestVersion', 'query', 12],
     ['getAgentDeviceBindings', 'query', 12],
     ['getAgentProfile', 'query', 12],
     ['getAgentRunRuntimes', 'query', 12],

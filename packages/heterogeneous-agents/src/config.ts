@@ -8,6 +8,7 @@ import type {
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -50,6 +51,7 @@ export type {
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -111,6 +113,14 @@ export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
  */
 export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
   !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
+
+/** How an agent's CLI updates, or `undefined` when it offers no update. */
+export const getHeterogeneousAgentUpdate = (
+  type: string,
+): HeterogeneousAgentUpdateDescriptor | undefined => {
+  const config = getHeterogeneousAgentConfig(type);
+  return config && 'update' in config ? config.update : undefined;
+};
 
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();
