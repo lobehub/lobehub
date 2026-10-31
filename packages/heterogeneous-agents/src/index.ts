@@ -172,7 +172,11 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
-export type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './scan/types';
+export type {
+  HeterogeneousAgentCliUpdateJob,
+  HeterogeneousAgentScanMap,
+  HeterogeneousAgentScanStatus,
+} from './scan/types';
 export type {
   CreateMessageIntent,
   CreateThreadIntent,

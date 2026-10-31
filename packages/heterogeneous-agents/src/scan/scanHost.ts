@@ -39,6 +39,7 @@ import {
   parseWslCommand,
   WSL_NOTIFY_COMMAND,
 } from '../spawn/wsl';
+import { canSelfUpdateAgentCli } from './agentCliUpdate';
 import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './types';
 
 // Hosts that run external agents (the desktop main process) import from this Node-only subpath
@@ -499,6 +500,7 @@ export const scanHeterogeneousAgentsOnHost = async (): Promise<HeterogeneousAgen
         config.type,
         {
           available: status.available,
+          updatable: await canSelfUpdateAgentCli(config.type, status),
           version: status.version,
         } satisfies HeterogeneousAgentScanStatus,
       ] as const;

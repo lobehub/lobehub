@@ -2,6 +2,10 @@ import { lstat, realpath } from 'node:fs/promises';
 
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
+  getAgentCliUpdate,
+  startAgentCliUpdate,
+} from '@lobechat/heterogeneous-agents/agentCliUpdate';
+import {
   copyLocalFiles,
   createLocalDirectory,
   createLocalFile,
@@ -111,6 +115,9 @@ export const DEVICE_RPC_METHODS = [
   'listMcpTools',
   'readMcpUiResource',
   'getAntigravityQuota',
+  // Remote agent CLI update: start in the background, then poll the job.
+  'startHeterogeneousAgentCliUpdate',
+  'getHeterogeneousAgentCliUpdate',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -331,6 +338,16 @@ export const executeDeviceRpc = async (
     case 'readMcpUiResource': {
       if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
       return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
+    // Both hosts run the shared updater; the scan's `updatable` flag is what
+    // tells the server a client knows these methods.
+    case 'startHeterogeneousAgentCliUpdate': {
+      return startAgentCliUpdate((params as { type: string }).type);
+    }
+
+    case 'getHeterogeneousAgentCliUpdate': {
+      return getAgentCliUpdate((params as { type: string }).type);
     }
 
     case 'getClaudeCodeQuota': {
