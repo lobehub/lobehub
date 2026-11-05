@@ -9,6 +9,7 @@ export { readDriveUsage } from './driveUsage';
 export { resolveSandboxStorageClaim } from './entitlement';
 export { SANDBOX_DRIVE_RETIRED, SandboxExecutionBlockedError } from './errors';
 export { createSandboxService } from './factory';
+export { BoxdSandboxProvider } from './providers/boxd';
 export { MarketSandboxProvider, ServerSandboxService } from './providers/market';
 export { OnlyboxesSandboxProvider } from './providers/onlyboxes';
 export { normalizeSandboxCommandResult, SandboxMiddlewareService } from './service';
