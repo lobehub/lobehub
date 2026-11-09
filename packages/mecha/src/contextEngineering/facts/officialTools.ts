@@ -1,9 +1,19 @@
-import { builtinTools } from '@lobechat/builtin-tools';
+import { builtinTools, runtimeManagedToolIds } from '@lobechat/builtin-tools';
 import { type ConnectorCatalogItem, getConnectorCatalog } from '@lobechat/const';
 import type { AvailablePluginInfo, OfficialToolItem } from '@lobechat/context-engine';
 
 import { isDeviceToolIdentifier } from '../../toolSet/deviceTools';
 import type { ContextFactRequest } from './types';
+
+/**
+ * Device tools whose enablement the run's device plan owns (local-system,
+ * remote-device, browser). Pinning one on an agent changes nothing. Computer
+ * Use is a device tool too, but pinning it is the user's opt-in, so it stays
+ * attachable.
+ */
+const RUNTIME_OWNED_DEVICE_TOOL_IDS = new Set(
+  runtimeManagedToolIds.filter((identifier) => isDeviceToolIdentifier(identifier)),
+);
 
 const connectorIdentifier = (item: ConnectorCatalogItem) =>
   item.type === 'lobehub' ? item.provider.id : item.serverType.identifier;
@@ -103,8 +113,12 @@ export const listAvailablePlugins = (
   const plugins: AvailablePluginInfo[] = [];
 
   for (const tool of builtinTools) {
-    if (connectorIdentifiers.has(tool.identifier) || INTERNAL_TOOLS.has(tool.identifier)) continue;
-    if (isDeviceToolIdentifier(tool.identifier)) continue;
+    if (
+      connectorIdentifiers.has(tool.identifier) ||
+      INTERNAL_TOOLS.has(tool.identifier) ||
+      RUNTIME_OWNED_DEVICE_TOOL_IDS.has(tool.identifier)
+    )
+      continue;
     if (gatedToolIds?.has(tool.identifier)) continue;
     plugins.push({
       description: tool.manifest?.meta?.description,
