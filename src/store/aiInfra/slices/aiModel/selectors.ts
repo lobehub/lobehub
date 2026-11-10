@@ -128,6 +128,10 @@ const modelContextWindowTokens = (id: string, provider: string) => (s: AIProvide
   return model?.contextWindowTokens;
 };
 
+const modelCompressionThresholdRatio =
+  (id: string, provider: string) => (s: AIProviderStoreState) =>
+    getEnabledModelById(id, provider)(s)?.compressionThresholdRatio;
+
 const modelExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) => {
   const model = getEnabledModelById(id, provider)(s);
 
@@ -337,6 +341,7 @@ export const aiModelSelectors = {
   isModelSupportVision,
   modelBuiltinSearchImpl,
   modelChatImageResolutions,
+  modelCompressionThresholdRatio,
   modelContextWindowTokens,
   modelDisabledParams,
   modelExtendParams,

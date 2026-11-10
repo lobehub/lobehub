@@ -44,7 +44,7 @@ export const getCompressionThresholdRatio = (
   config: CompressionConfig,
   messages: any[],
 ): number | undefined => {
-  const initialRatio = config?.thresholdRatio;
+  const initialRatio = config?.thresholdRatio ?? config?.modelThresholdRatio;
   if (!findExistingSummary(messages)) return initialRatio;
 
   const configuredRecompressionRatio = config?.recompressionThresholdRatio;
@@ -57,6 +57,7 @@ export const getCompressionThresholdRatio = (
 export const getCompressionThresholdFor = (config: CompressionConfig, messages: any[]): number =>
   getCompressionThreshold({
     maxWindowToken: config?.maxWindowToken,
+    modelThresholdRatio: config?.modelThresholdRatio,
     thresholdRatio: getCompressionThresholdRatio(config, messages),
   });
 
@@ -83,6 +84,9 @@ export const getCompressionBudgetPayload = (
     ...(existingSummary !== undefined && { existingSummary }),
     ...(keepRecentTokens > 0 && { keepRecentTokens }),
     ...(config?.maxWindowToken !== undefined && { maxWindowToken: config.maxWindowToken }),
+    ...(config?.modelThresholdRatio !== undefined && {
+      modelThresholdRatio: config.modelThresholdRatio,
+    }),
     ...(thresholdRatio !== undefined && { thresholdRatio }),
   };
 };
