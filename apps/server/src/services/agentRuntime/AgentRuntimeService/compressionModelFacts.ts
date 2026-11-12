@@ -43,10 +43,17 @@ export const resolveCompressionModelFacts = async (
   provider: string,
   frozen?: FrozenModelFacts,
 ): Promise<CompressionModelFacts> => {
-  if (frozen?.compression && frozen.model === model && frozen.provider === provider) {
-    return frozen.compression;
-  }
+  const frozenMatches = frozen?.model === model && frozen.provider === provider;
 
-  const userModel = await readUserModelRow(deps, model, provider);
-  return buildCompressionModelFacts(model, provider, userModel?.contextWindowTokens);
+  if (frozenMatches && frozen?.compression) return frozen.compression;
+
+  // The snapshot's own row already answers for the user's window (an absent
+  // window when the user has no row). Only a snapshot that never recorded the
+  // row — a read that failed at creation, or an operation predating it — reads live.
+  const userWindow =
+    frozenMatches && frozen.userModelRow !== undefined
+      ? (frozen.userModelRow?.contextWindowTokens ?? undefined)
+      : (await readUserModelRow(deps, model, provider))?.contextWindowTokens;
+
+  return buildCompressionModelFacts(model, provider, userWindow);
 };

@@ -45,4 +45,14 @@ describe('compression threshold source', () => {
       130_000,
     );
   });
+
+  it.each([0, -0.5, Number.NaN, 1.5])(
+    'treats an out-of-range model ratio %s as unset, before and after a summary',
+    (modelThresholdRatio) => {
+      expect(thresholdFor({ maxWindowToken: 200_000, modelThresholdRatio }, fresh)).toBe(100_000);
+      expect(thresholdFor({ maxWindowToken: 200_000, modelThresholdRatio }, compressed)).toBe(
+        130_000,
+      );
+    },
+  );
 });

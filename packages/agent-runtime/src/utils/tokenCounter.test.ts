@@ -84,9 +84,9 @@ describe('tokenCounter', () => {
         expect(getCompressionThreshold({ maxWindowToken: 400_000 })).toBe(200_000);
       });
 
-      it('falls back to 128k × 0.5 when the window is unknown', () => {
-        expect(getCompressionThreshold({ maxWindowToken: undefined })).toBe(64_000);
-        expect(getCompressionThreshold({ maxWindowToken: 0 })).toBe(64_000);
+      it('falls back to the default window × 0.5 when the window is unknown', () => {
+        expect(getCompressionThreshold({ maxWindowToken: undefined })).toBe(500_000);
+        expect(getCompressionThreshold({ maxWindowToken: 0 })).toBe(500_000);
       });
 
       it.each([0, -0.2, 1.5, Number.NaN])('ignores an out-of-range model ratio %s', (ratio) => {
