@@ -25,5 +25,6 @@ export * from './session-group.controller';
 export * from './skill.controller';
 export * from './tool-call.controller';
 export * from './topic.controller';
+export * from './topic-branch.controller';
 export * from './usage.controller';
 export * from './user.controller';
