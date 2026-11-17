@@ -67,7 +67,9 @@ const styles = stylex.create({
  * - `agent:credential:write` installs a secret into one of an agent's
  *   accounts — managing the agent's accounts must not imply that;
  * - `agent:transfer` moves an agent out of its workspace or to another
- *   member — editing an agent must not imply taking it away.
+ *   member — editing an agent must not imply taking it away;
+ * - `tool:invoke` runs connector / MCP tools with their stored credentials —
+ *   managing connectors must not imply acting through them.
  */
 type ScopeGroupKey =
   | 'agent'
@@ -90,7 +92,8 @@ type ScopeExtraLabel =
   | 'apikey.scopes.agentCredential'
   | 'apikey.scopes.agentTransfer'
   | 'apikey.scopes.invoke'
-  | 'apikey.scopes.modelInvoke';
+  | 'apikey.scopes.modelInvoke'
+  | 'apikey.scopes.toolInvoke';
 
 interface ScopeGroup {
   /**
@@ -158,7 +161,17 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
     read: 'knowledge:read',
     write: 'knowledge:write',
   },
-  { key: 'mcp', label: 'apikey.scopes.groups.mcp', read: 'mcp:read', write: 'mcp:write' },
+  {
+    key: 'mcp',
+    label: 'apikey.scopes.groups.mcp',
+    read: 'mcp:read',
+    write: 'mcp:write',
+    extra: {
+      createLabel: 'apikey.scopes.toolInvoke',
+      overviewLabel: 'apikey.scopes.invoke',
+      scope: 'tool:invoke',
+    },
+  },
   { key: 'usage', label: 'apikey.scopes.groups.usage', read: 'usage:read' },
   {
     key: 'workspace',

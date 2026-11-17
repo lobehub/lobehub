@@ -243,6 +243,8 @@ export const connectorRunRouter = router({
          * connectors only.
          */
         topicId: z.string().optional(),
+        /** No human can approve (the public API): refuse approval-gated tools. */
+        unattended: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {

@@ -7,6 +7,7 @@ import AudioRoutes from './audio.route';
 import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
 import DocumentsRoutes from './documents.route';
+import ConnectorsRoutes from './connectors.route';
 import EvalRoutes from './eval.route';
 import FileRoutes from './files.route';
 import GenerationsRoutes from './generations.route';
@@ -34,6 +35,9 @@ import AgentSignalsRoutes from './signals.route';
 import TaskTemplatesRoutes from './task-templates.route';
 import TasksRoutes from './tasks.route';
 import TextRoutes from './text.route';
+import SkillsRoutes from './skills.route';
+import TasksRoutes from './tasks.route';
+import ToolsRoutes from './tools.route';
 import TopicsRoutes from './topics.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
@@ -80,4 +84,7 @@ export default {
   'text': TextRoutes,
   'objects': ObjectsRoutes,
   'task-templates': TaskTemplatesRoutes,
+  'connectors': ConnectorsRoutes,
+  'skills': SkillsRoutes,
+  'tools': ToolsRoutes,
 };
