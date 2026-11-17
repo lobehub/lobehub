@@ -9,11 +9,13 @@ import ChatGroupsRoutes from './chat-groups.route';
 import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
 import EvalRoutes from './eval.route';
+import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
 import GenerationsRoutes from './generations.route';
 import GoalsRoutes from './goals.route';
 import ImRoutes from './im.route';
 import ImagesRoutes from './images.route';
+import ImportsRoutes from './imports.route';
 import KnowledgeBasesRoutes from './knowledge-bases.route';
 import McpServersRoutes from './mcp-servers.route';
 import MemoriesRoutes from './memories.route';
@@ -22,6 +24,7 @@ import MessagesRoutes from './messages.route';
 import ModelsRoutes from './models.route';
 import NotificationsRoutes from './notifications.route';
 import ObjectsRoutes from './objects.route';
+import OAuthAppsRoutes from './oauth-apps.route';
 import OpenAIRoutes from './openai.route';
 import PermissionsRoutes from './permissions.route';
 import { PluginsRoutes } from './plugins.route';
@@ -38,6 +41,7 @@ import TasksRoutes from './tasks.route';
 import TextRoutes from './text.route';
 import ToolsRoutes from './tools.route';
 import TopicsRoutes from './topics.route';
+import TrashRoutes from './trash.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
 import VideosRoutes from './videos.route';
@@ -53,10 +57,12 @@ export default {
   'chat-groups': ChatGroupsRoutes,
   'documents': DocumentsRoutes,
   'eval': EvalRoutes,
+  'exports': ExportsRoutes,
   'plugins': PluginsRoutes,
   'files': FileRoutes,
   'goals': GoalsRoutes,
   'im': ImRoutes,
+  'imports': ImportsRoutes,
   'knowledge-bases': KnowledgeBasesRoutes,
   'mcp-servers': McpServersRoutes,
   'memories': MemoriesRoutes,
@@ -64,6 +70,7 @@ export default {
   'messages': MessagesRoutes,
   'models': ModelsRoutes,
   'notifications': NotificationsRoutes,
+  'oauth-apps': OAuthAppsRoutes,
   'openai': OpenAIRoutes,
   'permissions': PermissionsRoutes,
   'providers': ProvidersRoutes,
@@ -75,6 +82,7 @@ export default {
   'signals': AgentSignalsRoutes,
   'tasks': TasksRoutes,
   'topics': TopicsRoutes,
+  'trash': TrashRoutes,
   'users': UsersRoutes,
   'usage': UsageRoutes,
   'generations': GenerationsRoutes,
