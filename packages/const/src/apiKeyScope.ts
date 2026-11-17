@@ -217,6 +217,11 @@ const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
  *
  * Every scope gate (`hasApiKeyScope` and the REST middlewares) consults this
  * list, so a scope added here is enforced even for full-access credentials.
+ *
+ * Boundary: the app's own tRPC surface is unchanged — `device` and
+ * `sandboxStorage` stay blocked for restricted keys and reachable for
+ * full-access ones, which is how `lh` signed in with a key drives devices.
+ * Requiring the explicit scope there too is a separate decision.
  */
 export const API_KEY_EXPLICIT_SCOPES = ['device:operate'] as const satisfies readonly ApiKeyScope[];
 
