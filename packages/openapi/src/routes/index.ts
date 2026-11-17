@@ -12,6 +12,7 @@ import DocumentsRoutes from './documents.route';
 import CollaboratorRoutes from './collaborators.route';
 import DashboardsRoutes from './dashboards.route';
 import DeviceRoutes from './devices.route';
+import DocumentsRoutes from './documents.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -26,6 +27,7 @@ import MemoriesRoutes from './memories.route';
 import MessageTranslationsRoutes from './message-translations.route';
 import MessagesRoutes from './messages.route';
 import ModelsRoutes from './models.route';
+import NotebooksRoutes from './notebooks.route';
 import NotificationsRoutes from './notifications.route';
 import ObjectsRoutes from './objects.route';
 import OAuthAppsRoutes from './oauth-apps.route';
@@ -115,4 +117,6 @@ export default {
   'artifacts': ArtifactsRoutes,
   'devices': DeviceRoutes,
   'sandboxes': SandboxRoutes,
+  'documents': DocumentsRoutes,
+  'notebooks': NotebooksRoutes,
 };
