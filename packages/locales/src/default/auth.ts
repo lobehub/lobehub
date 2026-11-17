@@ -89,6 +89,7 @@ export default {
   'apikey.scopes.groups.agent': 'Agents',
   'apikey.scopes.groups.chat': 'Chat',
   'apikey.scopes.groups.device': 'Devices & sandboxes',
+  'apikey.scopes.groups.document': 'Documents',
   'apikey.scopes.groups.file': 'Files',
   'apikey.scopes.groups.generation': 'Generation',
   'apikey.scopes.groups.knowledge': 'Knowledge',

@@ -104,6 +104,7 @@ type ScopeGroupKey =
   | 'chat'
   | 'dashboard'
   | 'device'
+  | 'document'
   | 'file'
   | 'generation'
   | 'knowledge'
@@ -268,6 +269,12 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
         scope: 'device:operate',
       },
     ],
+  },
+  {
+    key: 'document',
+    label: 'apikey.scopes.groups.document',
+    read: 'document:read',
+    write: 'document:write',
   },
   { key: 'usage', label: 'apikey.scopes.groups.usage', read: 'usage:read' },
   {

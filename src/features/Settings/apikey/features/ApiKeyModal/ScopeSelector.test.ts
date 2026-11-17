@@ -80,6 +80,13 @@ describe('toggleScopeSelection', () => {
     );
     expect(toggleScopeSelection([], 'artifact:publish', true)).toEqual(['artifact:publish']);
   });
+
+  it('selects document read together with document write', () => {
+    expect(sorted(toggleScopeSelection([], 'document:write', true))).toEqual([
+      'document:read',
+      'document:write',
+    ]);
+  });
 });
 
 describe('device:operate', () => {
