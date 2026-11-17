@@ -146,6 +146,19 @@ export const API_KEY_SCOPES = [
    */
   'run:read',
   'run:write',
+  /**
+   * Remote devices and cloud sandboxes the issuer can reach: their list,
+   * status and metrics, project files, and git state. Reading only.
+   */
+  'device:read',
+  /**
+   * Operating those devices and sandboxes: running commands, writing files,
+   * changing git state, creating sandboxes. A key that holds it can do on the
+   * machine whatever its owner could from a terminal, so it is an
+   * {@link API_KEY_EXPLICIT_SCOPES explicit} scope — never implied by full
+   * access, never held by a key issued before it existed.
+   */
+  'device:operate',
 ] as const;
 
 /**
@@ -205,15 +218,44 @@ const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
  * Every scope gate (`hasApiKeyScope` and the REST middlewares) consults this
  * list, so a scope added here is enforced even for full-access credentials.
  */
-export const API_KEY_EXPLICIT_SCOPES = [] as const satisfies readonly ApiKeyScope[];
+export const API_KEY_EXPLICIT_SCOPES = ['device:operate'] as const satisfies readonly ApiKeyScope[];
 
 const API_KEY_EXPLICIT_SCOPE_SET: ReadonlySet<string> = new Set<string>(API_KEY_EXPLICIT_SCOPES);
 
 export const isExplicitApiKeyScope = (scope: string): boolean =>
   API_KEY_EXPLICIT_SCOPE_SET.has(scope);
 
+/**
+ * The scope list to store for a key: full access collapses to `['*']`, but
+ * keeps the explicit scopes ticked beside it, since `*` does not carry them.
+ */
+export const normalizeApiKeyScopes = <T extends string>(
+  scopes: T[] | null | undefined,
+): T[] | null | undefined => {
+  if (!scopes?.includes(API_KEY_FULL_ACCESS_SCOPE as T)) return scopes;
+
+  return [
+    API_KEY_FULL_ACCESS_SCOPE as T,
+    ...scopes.filter((scope) => isExplicitApiKeyScope(scope)),
+  ];
+};
+
 export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
   API_KEY_SCOPE_SET.has(scope);
+
+/**
+ * The explicit scopes in `requested` that the issuing API key does not hold
+ * itself. A key — even a full-access one — must not mint or widen a key past
+ * those: full access never carried them, so handing one out would be an
+ * escalation. `issuerScopes` is the calling key's own list.
+ */
+export const explicitScopesBeyondIssuer = (
+  requested: readonly string[] | null | undefined,
+  issuerScopes: readonly string[] | null | undefined,
+): string[] =>
+  (requested ?? []).filter(
+    (scope) => isExplicitApiKeyScope(scope) && !issuerScopes?.includes(scope),
+  );
 
 /**
  * `NULL` (legacy key) and `['*']` both mean full access.

@@ -9,6 +9,7 @@ export * from './chat-group.controller';
 export * from './connector.controller';
 export * from './collaborator.controller';
 export * from './dashboard.controller';
+export * from './device.controller';
 export * from './eval.controller';
 export * from './file.controller';
 export * from './generation.controller';
