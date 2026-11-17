@@ -3,6 +3,7 @@ import AgentLabelsRoutes from './agent-labels.route';
 import AgentsRoutes from './agents.route';
 import AnthropicRoutes from './anthropic.route';
 import ApiKeysRoutes from './api-keys.route';
+import ArtifactsRoutes from './artifacts.route';
 import AudioRoutes from './audio.route';
 import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
@@ -10,6 +11,7 @@ import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
 import { collaboratorRouteEntries } from './collaborators.route';
 import CollaboratorRoutes from './collaborators.route';
+import DashboardsRoutes from './dashboards.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -30,6 +32,7 @@ import OAuthAppsRoutes from './oauth-apps.route';
 import OpenAIRoutes from './openai.route';
 import PermissionsRoutes from './permissions.route';
 import { PluginsRoutes } from './plugins.route';
+import ProjectsRoutes from './projects.route';
 import ProvidersRoutes from './providers.route';
 import PushTokenRoutes from './push-tokens.route';
 import ResponsesRoutes from './responses.route';
@@ -52,6 +55,7 @@ import TransferRequestRoutes from './transfer-requests.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
 import WorkspaceRoutes from './workspaces.route';
+import WidgetsRoutes from './widgets.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
@@ -106,4 +110,8 @@ export default {
   'share-links': ShareLinkRoutes,
   // Last: its leading path parameter only matches `/{type}/{id}/collaborators…`.
   ':resourceType/:resourceId/collaborators': CollaboratorRoutes,
+  'projects': ProjectsRoutes,
+  'widgets': WidgetsRoutes,
+  'dashboards': DashboardsRoutes,
+  'artifacts': ArtifactsRoutes,
 };
