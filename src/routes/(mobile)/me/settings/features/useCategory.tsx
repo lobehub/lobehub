@@ -17,6 +17,7 @@ import {
   Sparkles,
   TagIcon,
   UserCircle,
+  WebhookIcon,
   Wrench,
 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -132,6 +133,8 @@ export const useCategory = (): CategoryGroup[] => {
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
       showApiKeyManage &&
         makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
+      (showApiKeyManage || isDevMode) &&
+        makeItem({ icon: WebhookIcon, key: SettingsTabs.Webhook, label: t('setting:tab.webhook') }),
       enableOAuthApps &&
         makeItem({
           icon: AppWindowIcon,

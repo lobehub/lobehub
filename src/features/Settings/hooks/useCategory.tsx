@@ -291,6 +291,12 @@ export const useCategory = () => {
         key: SettingsTabs.APIKey,
         label: tAuth('tab.apikey'),
       },
+      // Outbound events for the API Key's integrations, so it sits beside it.
+      showApiKeyManage && {
+        icon: WebhookIcon,
+        key: SettingsTabs.Webhook,
+        label: t('tab.webhook'),
+      },
     ].filter(Boolean) as CategoryItem[];
 
     groups.push({

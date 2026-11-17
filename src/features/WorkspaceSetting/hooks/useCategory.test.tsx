@@ -167,6 +167,7 @@ describe('workspace settings useCategory', () => {
 
     expect(dataGroup?.items.map((item) => item.key)).toContain(WorkspaceSettingsTabs.APIKey);
     expect(adminGroup?.items.map((item) => item.key)).not.toContain(WorkspaceSettingsTabs.APIKey);
+    expect(systemGroup?.items.map((item) => item.key)).toContain(WorkspaceSettingsTabs.Webhook);
 
     const itemKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
 

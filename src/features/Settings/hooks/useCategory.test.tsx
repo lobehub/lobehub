@@ -198,6 +198,14 @@ describe('settings useCategory', () => {
     expect(renderWithApiKeyFlag(true).filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
   });
 
+  // Event webhooks follow the API Key gate and sit right after it.
+  it('lists Event webhooks right after API Key, behind the same flag', () => {
+    const keys = renderWithApiKeyFlag(true);
+    expect(keys.filter((key) => key === SettingsTabs.Webhook)).toHaveLength(1);
+    expect(keys.indexOf(SettingsTabs.Webhook)).toBe(keys.indexOf(SettingsTabs.APIKey) + 1);
+    expect(renderWithApiKeyFlag(false)).not.toContain(SettingsTabs.Webhook);
+  });
+
   // The retired Advanced Tools switch used to reveal API Key past the
   // deployment flag; a value still stored for it must not.
   it('hides API Key when the deployment disables it, even with the retired switch stored', () => {
