@@ -26607,6 +26607,10 @@ export type GetApiV1ConnectorsByIdToolsErrors = {
      */
     404: ApiError;
     /**
+     * Unprocessable content
+     */
+    422: ApiError;
+    /**
      * Rate limit exceeded
      */
     429: ApiError;
