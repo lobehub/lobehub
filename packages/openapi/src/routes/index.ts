@@ -13,6 +13,7 @@ import DocumentsRoutes from './documents.route';
 import { collaboratorRouteEntries } from './collaborators.route';
 import CollaboratorRoutes from './collaborators.route';
 import DashboardsRoutes from './dashboards.route';
+import DeviceRoutes from './devices.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -41,6 +42,7 @@ import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
 import SessionGroupsRoutes from './session-groups.route';
 import ShareLinkRoutes from './share-links.route';
+import SandboxRoutes from './sandboxes.route';
 import AgentSignalsRoutes from './signals.route';
 import SkillsRoutes from './skills.route';
 import TaskTemplatesRoutes from './task-templates.route';
@@ -116,4 +118,6 @@ export default {
   'widgets': WidgetsRoutes,
   'dashboards': DashboardsRoutes,
   'artifacts': ArtifactsRoutes,
+  'devices': DeviceRoutes,
+  'sandboxes': SandboxRoutes,
 };
