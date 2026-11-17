@@ -9,6 +9,7 @@ import ChatGroupsRoutes from './chat-groups.route';
 import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
 import { collaboratorRouteEntries } from './collaborators.route';
+import CollaboratorRoutes from './collaborators.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -103,5 +104,6 @@ export default {
   'workspaces': WorkspaceRoutes,
   'transfer-requests': TransferRequestRoutes,
   'share-links': ShareLinkRoutes,
-  ...collaboratorRouteEntries,
+  // Last: its leading path parameter only matches `/{type}/{id}/collaborators…`.
+  ':resourceType/:resourceId/collaborators': CollaboratorRoutes,
 };
