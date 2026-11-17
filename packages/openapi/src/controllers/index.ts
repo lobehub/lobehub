@@ -39,3 +39,4 @@ export * from './usage.controller';
 export * from './user.controller';
 export * from './workspace.controller';
 export * from './widget.controller';
+export * from './webhook.controller';

@@ -58,6 +58,7 @@ import VideosRoutes from './videos.route';
 import TransferRequestRoutes from './transfer-requests.route';
 import WorkspaceRoutes from './workspaces.route';
 import WidgetsRoutes from './widgets.route';
+import WebhooksRoutes from './webhooks.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
@@ -121,4 +122,5 @@ export default {
   'sandboxes': SandboxRoutes,
   'documents': DocumentsRoutes,
   'notebooks': NotebooksRoutes,
+  'webhooks': WebhooksRoutes,
 };
