@@ -40,7 +40,14 @@ const findCallingAssistantId = (state: AgentState, callId: string): string | und
 interface ResumeParams {
   agentRuntimeService: AgentRuntimeService;
   db: LobeChatDatabase;
+  /** Only resume this run; another run parked on the topic is left alone. */
+  operationId?: string;
   outputs: FunctionCallOutputItem[];
+  /**
+   * Hand the resume to the runtime's queue instead of returning it for the
+   * caller to execute in-request (`POST /runs/{id}/tool-results`).
+   */
+  resumeInBackground?: boolean;
   topicId: string;
   userId: string;
   workspaceId?: string;
@@ -166,7 +173,9 @@ export const assertCanResumeParkedRun = ({
 export const resumeParkedClientTools = async ({
   agentRuntimeService,
   db,
+  operationId: expectedOperationId,
   outputs,
+  resumeInBackground = false,
   topicId,
   userId,
   workspaceId,
@@ -180,6 +189,7 @@ export const resumeParkedClientTools = async ({
   });
   if (!parked) return;
   const { callerCalls, operation, operationId, operationModel, pending, state } = parked;
+  if (expectedOperationId && operationId !== expectedOperationId) return;
 
   // Preflight already checked this; enforce again here so a state change
   // between them can never slip a claim past the parked agent's guard.
@@ -231,9 +241,9 @@ export const resumeParkedClientTools = async ({
     throw error;
   }
 
-  if (callerCalls.length === pending.length) return { callIds, operationId };
+  if (callerCalls.length === pending.length && !resumeInBackground) return { callIds, operationId };
 
-  // Mixed batch: hand the park back to the runtime's completion barrier, which
+  // Mixed batch (or a background resume): hand the park back to the runtime's completion barrier, which
   // resumes it once every tool of the batch has a result. If the other tools
   // already finished, the barrier passes now and this request runs the resume.
   await releaseClaim(db, userId, operationId);
