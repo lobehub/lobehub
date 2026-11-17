@@ -32,6 +32,7 @@ export const TRPC_CODE_TO_STATUS: Record<string, number> = {
   NOT_FOUND: 404,
   // Open-source business stubs answer cloud-only procedures with this.
   NOT_IMPLEMENTED: 501,
+  PAYMENT_REQUIRED: 402,
   PAYLOAD_TOO_LARGE: 413,
   PRECONDITION_FAILED: 412,
   SERVICE_UNAVAILABLE: 503,
