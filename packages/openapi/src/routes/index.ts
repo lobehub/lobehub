@@ -9,6 +9,7 @@ import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
 import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
+import { collaboratorRouteEntries } from './collaborators.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -35,6 +36,7 @@ import ResponsesRoutes from './responses.route';
 import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
 import SessionGroupsRoutes from './session-groups.route';
+import ShareLinkRoutes from './share-links.route';
 import AgentSignalsRoutes from './signals.route';
 import SkillsRoutes from './skills.route';
 import TaskTemplatesRoutes from './task-templates.route';
@@ -46,6 +48,10 @@ import TrashRoutes from './trash.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
 import VideosRoutes from './videos.route';
+import TransferRequestRoutes from './transfer-requests.route';
+import UsageRoutes from './usage.route';
+import UsersRoutes from './users.route';
+import WorkspaceRoutes from './workspaces.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
@@ -96,4 +102,8 @@ export default {
   'connectors': ConnectorsRoutes,
   'skills': SkillsRoutes,
   'tools': ToolsRoutes,
+  'workspaces': WorkspaceRoutes,
+  'transfer-requests': TransferRequestRoutes,
+  'share-links': ShareLinkRoutes,
+  ...collaboratorRouteEntries,
 };
