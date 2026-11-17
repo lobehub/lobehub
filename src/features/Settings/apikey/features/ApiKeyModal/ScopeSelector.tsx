@@ -80,7 +80,9 @@ type ScopeGroupKey =
   | 'knowledge'
   | 'mcp'
   | 'model'
+  | 'oauthApp'
   | 'run'
+  | 'trash'
   | 'usage'
   | 'user'
   | 'workspace';
@@ -175,6 +177,13 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
       },
     ],
   },
+  {
+    key: 'oauthApp',
+    label: 'apikey.scopes.groups.oauthApp',
+    read: 'oauth_app:read',
+    write: 'oauth_app:write',
+  },
+  { key: 'trash', label: 'apikey.scopes.groups.trash', read: 'trash:read', write: 'trash:write' },
   { key: 'usage', label: 'apikey.scopes.groups.usage', read: 'usage:read' },
   {
     key: 'workspace',
