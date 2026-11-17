@@ -1,4 +1,5 @@
 import AgentGroupsRoutes from './agent-groups.route';
+import AgentLabelsRoutes from './agent-labels.route';
 import AgentsRoutes from './agents.route';
 import AnthropicRoutes from './anthropic.route';
 import ApiKeysRoutes from './api-keys.route';
@@ -28,6 +29,7 @@ import PushTokenRoutes from './push-tokens.route';
 import ResponsesRoutes from './responses.route';
 import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
+import SessionGroupsRoutes from './session-groups.route';
 import AgentSignalsRoutes from './signals.route';
 import TaskTemplatesRoutes from './task-templates.route';
 import TasksRoutes from './tasks.route';
@@ -39,6 +41,7 @@ import VideosRoutes from './videos.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
+  'agent-labels': AgentLabelsRoutes,
   'agents': AgentsRoutes,
   'anthropic': AnthropicRoutes,
   'api-keys': ApiKeysRoutes,
@@ -65,6 +68,7 @@ export default {
   'responses': ResponsesRoutes,
   'roles': RolesRoutes,
   'runs': RunRoutes,
+  'session-groups': SessionGroupsRoutes,
   'signals': AgentSignalsRoutes,
   'tasks': TasksRoutes,
   'topics': TopicsRoutes,

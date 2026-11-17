@@ -1,5 +1,7 @@
 export * from './agent.controller';
+export * from './agent-advanced.controller';
 export * from './agent-group.controller';
+export * from './agent-label.controller';
 export * from './api-key.controller';
 export * from './chat.controller';
 export * from './chat-group.controller';
@@ -17,6 +19,7 @@ export * from './role.controller';
 export * from './run.controller';
 export * from './task-advanced.controller';
 export * from './task-template.controller';
+export * from './session-group.controller';
 export * from './topic.controller';
 export * from './usage.controller';
 export * from './user.controller';
