@@ -29,6 +29,7 @@ import ResponsesRoutes from './responses.route';
 import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
 import AgentSignalsRoutes from './signals.route';
+import TaskTemplatesRoutes from './task-templates.route';
 import TasksRoutes from './tasks.route';
 import TextRoutes from './text.route';
 import TopicsRoutes from './topics.route';
@@ -74,4 +75,5 @@ export default {
   'videos': VideosRoutes,
   'text': TextRoutes,
   'objects': ObjectsRoutes,
+  'task-templates': TaskTemplatesRoutes,
 };
