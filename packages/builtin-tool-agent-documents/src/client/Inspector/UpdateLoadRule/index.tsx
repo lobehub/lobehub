@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { UpdateLoadRuleArgs, UpdateLoadRuleState } from '../../../types';
 import { formatDocumentId } from '../formatDocumentId';
+import { resolveInspectorLoadMode } from './loadMode';
 
 export const UpdateLoadRuleInspector = memo<
   BuiltinInspectorProps<UpdateLoadRuleArgs, UpdateLoadRuleState>
@@ -15,13 +16,12 @@ export const UpdateLoadRuleInspector = memo<
 
   const id = args?.id || partialArgs?.id;
   const ruleType = args?.rule?.rule || partialArgs?.rule?.rule || pluginState?.rule?.rule;
-  // The stored mode after the call wins: a maxTokens-only update leaves a
-  // progressive document progressive, and the card should say so.
-  const loadMode = pluginState?.policyLoad || args?.rule?.mode || partialArgs?.rule?.mode;
+  const inFlight = isArgumentsStreaming || isLoading;
+  const loadMode = resolveInspectorLoadMode({ args, inFlight, partialArgs, pluginState });
 
   return (
     <InspectorRow
-      active={isArgumentsStreaming || isLoading}
+      active={inFlight}
       subject={formatDocumentId(id)}
       title={t('builtins.lobe-agent-documents.apiName.updateLoadRule')}
       meta={[
