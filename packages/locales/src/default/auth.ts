@@ -82,6 +82,7 @@ export default {
   'apikey.scopes.groups.oauthApp': 'OAuth apps',
   'apikey.scopes.groups.run': 'Agent runs',
   'apikey.scopes.groups.trash': 'Trash',
+  'apikey.scopes.groups.share': 'Share links',
   'apikey.scopes.groups.usage': 'Usage',
   'apikey.scopes.groups.user': 'User',
   'apikey.scopes.groups.workspace': 'Workspace',

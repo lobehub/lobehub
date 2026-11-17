@@ -81,6 +81,7 @@ type ScopeGroupKey =
   | 'model'
   | 'oauthApp'
   | 'run'
+  | 'share'
   | 'trash'
   | 'usage'
   | 'user'
@@ -183,6 +184,7 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
     write: 'oauth_app:write',
   },
   { key: 'trash', label: 'apikey.scopes.groups.trash', read: 'trash:read', write: 'trash:write' },
+  { key: 'share', label: 'apikey.scopes.groups.share', read: 'share:read', write: 'share:write' },
   { key: 'usage', label: 'apikey.scopes.groups.usage', read: 'usage:read' },
   {
     key: 'workspace',
