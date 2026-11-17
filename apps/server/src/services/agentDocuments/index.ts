@@ -60,6 +60,7 @@ import {
   createMarkdownEditorSnapshot,
   exportEditorDataSnapshot,
 } from './headlessEditor';
+import { assertLoadModeChangeAllowed } from './loadRuleGuard';
 import { mapInEventLoopTurns } from './mapInEventLoopTurns';
 import { parentNotFoundMessage } from './missingDocument';
 import type {
@@ -1146,6 +1147,7 @@ export class AgentDocumentsService {
   async updateLoadRuleById(documentId: string, rule: ToolUpdateLoadRule, expectedAgentId?: string) {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return undefined;
+    assertLoadModeChangeAllowed(doc, rule);
 
     return this.agentDocumentModel.updateToolLoadRule(documentId, rule);
   }

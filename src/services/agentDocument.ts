@@ -1,4 +1,5 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
+import type { AgentDocumentToolLoadMode } from '@lobechat/builtin-tool-agent-documents';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 
 import { revalidateReplica } from '@/libs/replica';
@@ -361,6 +362,7 @@ class AgentDocumentService {
       keywordMatchMode?: 'all' | 'any';
       keywords?: string[];
       maxTokens?: number;
+      mode?: AgentDocumentToolLoadMode;
       policyLoadFormat?: DocumentLoadFormat;
       priority?: number;
       regexp?: string;
