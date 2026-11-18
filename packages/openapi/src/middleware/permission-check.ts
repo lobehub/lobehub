@@ -60,6 +60,24 @@ export interface PermissionCheckOptions {
 }
 
 /**
+ * Scopes the request's credential is narrowed to: an API key's scopes (`null`
+ * = full access) or, for OAuth tokens, the API scopes the token carries.
+ * `undefined` means the credential is not narrowed by scopes at all (session
+ * auth, first-party OAuth tokens that requested no API scope).
+ */
+export const getCredentialScopes = (c: Context): string[] | null | undefined =>
+  c.get('apiKeyScopes') as string[] | null | undefined;
+
+/** Is this request limited to a scope list (a restricted key or a scoped token)? */
+export const isScopeRestrictedCredential = (c: Context): boolean => {
+  const scopes = getCredentialScopes(c);
+  return scopes !== undefined && !isFullAccessApiKey(scopes);
+};
+
+const credentialLabel = (c: Context) =>
+  c.get('authType') === 'apikey' ? 'this API key' : 'this access token';
+
+/**
  * Create a permission check middleware factory
  * @param options - Permission check configuration
  * @returns Hono middleware function
@@ -81,10 +99,9 @@ const assertApiKeyScopesAllow = (
   apiKeyScope?: ApiKeyScope,
   legacyApiKeyScopes: ApiKeyScope[] = [],
 ) => {
-  if (c.get('authType') !== 'apikey') return;
+  if (!isScopeRestrictedCredential(c)) return;
 
-  const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
-  if (isFullAccessApiKey(scopes)) return;
+  const scopes = getCredentialScopes(c);
   if (apiKeyScope && legacyApiKeyScopes.some((scope) => hasApiKeyScope(scopes, scope))) return;
 
   const requiredScopes = apiKeyScope
@@ -101,8 +118,10 @@ const assertApiKeyScopesAllow = (
       cause: { missingScopes: missing, requiredPermissions: permissionCodes },
       message:
         missing.length > 0
-          ? `insufficient_scope: this API key is missing required scope(s): ${missing.join(', ')}`
-          : 'insufficient_scope: this operation is not available to restricted API keys',
+          ? `insufficient_scope: ${credentialLabel(c)} is missing required scope(s): ${missing.join(', ')}`
+          : c.get('authType') === 'apikey'
+            ? 'insufficient_scope: this operation is not available to restricted API keys'
+            : 'insufficient_scope: this operation is not available to scoped access tokens',
     });
   }
 };
@@ -327,19 +346,23 @@ export const requireAnyPermissionWithApiKeyScope = (
 };
 
 /**
- * Only a full-access API key (`*` or a legacy unscoped key) passes; session and
- * OIDC auth pass through. For operations the tRPC scope policy keeps away from
+ * Only a full-access API key (`*` or a legacy unscoped key) passes; session
+ * auth and OAuth tokens without API scopes pass through, a scoped OAuth token
+ * does not. For operations the tRPC scope policy keeps away from
  * restricted keys entirely (`TRPC_NAMESPACE_API_KEY_RULES` → `'blocked'`), so
  * the REST surface does not hand a narrow key what tRPC refuses it.
  */
 export const requireFullAccessApiKey = () =>
   documentScopes(
     async (c: Context, next: Next) => {
-      if (c.get('authType') !== 'apikey') return next();
-      if (!isFullAccessApiKey(c.get('apiKeyScopes') as string[] | null | undefined)) {
+      // A restricted key or a scoped OAuth token never reaches these
+      if (isScopeRestrictedCredential(c)) {
         throw new HTTPException(403, {
           cause: { missingScopes: [API_KEY_FULL_ACCESS_SCOPE] },
-          message: 'insufficient_scope: this operation requires a full-access API key',
+          message:
+            c.get('authType') === 'apikey'
+              ? 'insufficient_scope: this operation requires a full-access API key'
+              : 'insufficient_scope: this operation is not available to scoped access tokens',
         });
       }
       return next();
@@ -355,13 +378,13 @@ export const requireFullAccessApiKey = () =>
 export const requireApiKeyScope = (scope: ApiKeyScope) => {
   return documentScopes(
     async (c: Context, next: Next) => {
-      if (c.get('authType') !== 'apikey') return next();
+      if (!isScopeRestrictedCredential(c)) return next();
 
-      const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
-      if (!isFullAccessApiKey(scopes) && !hasApiKeyScope(scopes, scope)) {
+      const scopes = getCredentialScopes(c);
+      if (!hasApiKeyScope(scopes, scope)) {
         throw new HTTPException(403, {
           cause: { missingScopes: [scope] },
-          message: `insufficient_scope: this API key is missing required scope '${scope}'`,
+          message: `insufficient_scope: ${credentialLabel(c)} is missing required scope '${scope}'`,
         });
       }
 
