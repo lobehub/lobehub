@@ -63,6 +63,8 @@ export default {
   'consent.scope.device-operate':
     'Run commands, change files and git state on your devices and sandboxes',
   'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
+  'consent.scope.document-read': 'Read your documents and pages',
+  'consent.scope.document-write': 'Create, edit and delete your documents and pages',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':
