@@ -119,5 +119,7 @@
   "consent.scope.project-write": "Create, edit and delete your projects",
   "consent.scope.widget-publish": "Run and publish your widgets with your connected accounts",
   "consent.scope.widget-read": "View your widgets and their output",
-  "consent.scope.widget-write": "Create, edit and delete your widgets"
+  "consent.scope.widget-write": "Create, edit and delete your widgets",
+  "consent.scope.device-operate": "Run commands, change files and git state on your devices and sandboxes",
+  "consent.scope.device-read": "View your devices and sandboxes, their files and git state"
 }

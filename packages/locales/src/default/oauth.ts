@@ -60,6 +60,9 @@ export default {
   'consent.scope.artifact-publish': 'Publish HTML pages to a public link',
   'consent.scope.dashboard-read': 'View your dashboards',
   'consent.scope.dashboard-write': 'Create and arrange your dashboards',
+  'consent.scope.device-operate':
+    'Run commands, change files and git state on your devices and sandboxes',
+  'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':

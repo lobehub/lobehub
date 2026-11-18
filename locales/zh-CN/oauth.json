@@ -119,5 +119,7 @@
   "consent.scope.project-write": "创建、编辑和删除你的项目",
   "consent.scope.widget-publish": "使用你已连接的账户运行并发布你的组件",
   "consent.scope.widget-read": "查看你的组件及其输出",
-  "consent.scope.widget-write": "创建、编辑和删除你的组件"
+  "consent.scope.widget-write": "创建、编辑和删除你的组件",
+  "consent.scope.device-operate": "在你的设备和沙箱上运行命令、修改文件和 Git 状态",
+  "consent.scope.device-read": "查看你的设备和沙箱，以及其中的文件和 Git 状态"
 }
