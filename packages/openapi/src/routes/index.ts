@@ -5,6 +5,7 @@ import AnthropicRoutes from './anthropic.route';
 import ApiKeysRoutes from './api-keys.route';
 import ArtifactsRoutes from './artifacts.route';
 import AudioRoutes from './audio.route';
+import BotsRoutes from './bots.route';
 import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
 import ConnectorsRoutes from './connectors.route';
@@ -123,4 +124,5 @@ export default {
   'documents': DocumentsRoutes,
   'notebooks': NotebooksRoutes,
   'webhooks': WebhooksRoutes,
+  'bots': BotsRoutes,
 };
