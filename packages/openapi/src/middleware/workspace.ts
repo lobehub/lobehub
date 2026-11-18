@@ -28,12 +28,14 @@ const resolveWorkspaceId = (c: Context): string | undefined => {
 
   const apiKeyWorkspaceId = c.get('apiKeyWorkspaceId') as string | null | undefined;
 
+  const credential = c.get('authType') === 'apikey' ? 'API Key' : 'OAuth app';
+
   if (!apiKeyWorkspaceId) {
     if (requestedWorkspaceId) {
       throw new ApiException(
         403,
         'workspace_mismatch',
-        'Personal API Key cannot access workspace data',
+        `Personal ${credential} cannot access workspace data`,
       );
     }
 
@@ -44,7 +46,7 @@ const resolveWorkspaceId = (c: Context): string | undefined => {
     throw new ApiException(
       403,
       'workspace_mismatch',
-      'Workspace API Key cannot access a different workspace',
+      `Workspace ${credential} cannot access a different workspace`,
     );
   }
 
