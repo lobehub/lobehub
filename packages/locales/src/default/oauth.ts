@@ -33,6 +33,8 @@ export default {
   'consent.redirecting': 'Authorization successful, redirecting...',
   'consent.scope.acceptance-review':
     'Comment on this acceptance and accept or send it back from its preview page',
+  'consent.scope.agent-transfer':
+    'Move your agents to another workspace or hand them to another member',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':
