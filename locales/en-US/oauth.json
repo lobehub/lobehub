@@ -109,5 +109,7 @@
   "consent.scope.user-read": "View your profile and preferences",
   "consent.scope.user-write": "Update your profile and preferences",
   "consent.scope.workspace-read": "View your workspaces and their members",
-  "consent.scope.workspace-write": "Manage your workspaces and their members"
+  "consent.scope.workspace-write": "Manage your workspaces and their members",
+  "consent.scope.share-read": "View your public share links",
+  "consent.scope.share-write": "Create and revoke public share links to your content"
 }

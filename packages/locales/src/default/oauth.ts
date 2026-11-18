@@ -70,6 +70,8 @@ export default {
   'consent.scope.run-read': 'View your agent runs, their status and live output',
   'consent.scope.run-write':
     'Control your agent runs: cancel, steer, approve tool calls and send tool results',
+  'consent.scope.share-read': 'View your public share links',
+  'consent.scope.share-write': 'Create and revoke public share links to your content',
   'consent.scope.sync-read': 'Read your synchronized data',
   'consent.scope.sync-write': 'Write and update your synchronized data',
   'consent.scope.tool-invoke':

@@ -109,5 +109,7 @@
   "consent.scope.user-read": "查看你的个人资料和偏好设置",
   "consent.scope.user-write": "更新你的个人资料和偏好设置",
   "consent.scope.workspace-read": "查看你的工作区及其成员",
-  "consent.scope.workspace-write": "管理你的工作区及其成员"
+  "consent.scope.workspace-write": "管理你的工作区及其成员",
+  "consent.scope.share-read": "查看你的公开分享链接",
+  "consent.scope.share-write": "创建和撤销你内容的公开分享链接"
 }
