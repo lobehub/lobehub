@@ -111,5 +111,13 @@
   "consent.scope.workspace-read": "View your workspaces and their members",
   "consent.scope.workspace-write": "Manage your workspaces and their members",
   "consent.scope.share-read": "View your public share links",
-  "consent.scope.share-write": "Create and revoke public share links to your content"
+  "consent.scope.share-write": "Create and revoke public share links to your content",
+  "consent.scope.artifact-publish": "Publish HTML pages to a public link",
+  "consent.scope.dashboard-read": "View your dashboards",
+  "consent.scope.dashboard-write": "Create and arrange your dashboards",
+  "consent.scope.project-read": "View your projects and their members",
+  "consent.scope.project-write": "Create, edit and delete your projects",
+  "consent.scope.widget-publish": "Run and publish your widgets with your connected accounts",
+  "consent.scope.widget-read": "View your widgets and their output",
+  "consent.scope.widget-write": "Create, edit and delete your widgets"
 }

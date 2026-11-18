@@ -111,5 +111,13 @@
   "consent.scope.workspace-read": "查看你的工作区及其成员",
   "consent.scope.workspace-write": "管理你的工作区及其成员",
   "consent.scope.share-read": "查看你的公开分享链接",
-  "consent.scope.share-write": "创建和撤销你内容的公开分享链接"
+  "consent.scope.share-write": "创建和撤销你内容的公开分享链接",
+  "consent.scope.artifact-publish": "将 HTML 页面发布到公开链接",
+  "consent.scope.dashboard-read": "查看你的看板",
+  "consent.scope.dashboard-write": "创建和编排你的看板",
+  "consent.scope.project-read": "查看你的项目及其成员",
+  "consent.scope.project-write": "创建、编辑和删除你的项目",
+  "consent.scope.widget-publish": "使用你已连接的账户运行并发布你的组件",
+  "consent.scope.widget-read": "查看你的组件及其输出",
+  "consent.scope.widget-write": "创建、编辑和删除你的组件"
 }

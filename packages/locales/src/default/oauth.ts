@@ -57,6 +57,9 @@ export default {
     'Comment on this acceptance and accept or send it back from its preview page',
   'consent.scope.agent-transfer':
     'Move your agents to another workspace or hand them to another member',
+  'consent.scope.artifact-publish': 'Publish HTML pages to a public link',
+  'consent.scope.dashboard-read': 'View your dashboards',
+  'consent.scope.dashboard-write': 'Create and arrange your dashboards',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':
@@ -78,6 +81,13 @@ export default {
     'Call your installed connector and MCP tools on your behalf, using their stored credentials',
   'consent.scope.trash-read': 'View the items in your recycle bin',
   'consent.scope.trash-write': 'Restore or permanently delete the items in your recycle bin',
+  'consent.scope.project-read': 'View your projects and their members',
+  'consent.scope.project-write': 'Create, edit and delete your projects',
+  'consent.scope.sync-read': 'Read your synchronized data',
+  'consent.scope.sync-write': 'Write and update your synchronized data',
+  'consent.scope.widget-publish': 'Run and publish your widgets with your connected accounts',
+  'consent.scope.widget-read': 'View your widgets and their output',
+  'consent.scope.widget-write': 'Create, edit and delete your widgets',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',
