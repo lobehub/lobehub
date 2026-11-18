@@ -47,6 +47,8 @@ export default {
     'Control your agent runs: cancel, steer, approve tool calls and send tool results',
   'consent.scope.sync-read': 'Read your synchronized data',
   'consent.scope.sync-write': 'Write and update your synchronized data',
+  'consent.scope.tool-invoke':
+    'Call your installed connector and MCP tools on your behalf, using their stored credentials',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',
