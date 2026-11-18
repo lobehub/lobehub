@@ -53,6 +53,8 @@
   "consent.scope.chat-write": "Send messages and manage your conversations",
   "consent.scope.dashboard-read": "View your dashboards",
   "consent.scope.dashboard-write": "Create and arrange your dashboards",
+  "consent.scope.device-operate": "Run commands, change files and git state on your devices and sandboxes",
+  "consent.scope.device-read": "View your devices and sandboxes, their files and git state",
   "consent.scope.email": "Access your email address",
   "consent.scope.eval-read": "View your evaluations and their results",
   "consent.scope.eval-write": "Create and run evaluations",
