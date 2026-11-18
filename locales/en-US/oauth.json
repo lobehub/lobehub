@@ -49,6 +49,8 @@
   "consent.scope.agent-transfer": "Move your agents to another workspace or hand them to another member",
   "consent.scope.agent-write": "Create, edit and delete your agents",
   "consent.scope.artifact-publish": "Publish HTML pages to a public link",
+  "consent.scope.bot-read": "View the bots connected to your agents",
+  "consent.scope.bot-write": "Connect, configure and remove your bots, and send messages as them",
   "consent.scope.chat-read": "Read your conversations, topics and messages",
   "consent.scope.chat-write": "Send messages and manage your conversations",
   "consent.scope.dashboard-read": "View your dashboards",
