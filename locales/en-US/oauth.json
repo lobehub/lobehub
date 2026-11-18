@@ -123,5 +123,7 @@
   "consent.scope.device-operate": "Run commands, change files and git state on your devices and sandboxes",
   "consent.scope.device-read": "View your devices and sandboxes, their files and git state",
   "consent.scope.document-read": "Read your documents and pages",
-  "consent.scope.document-write": "Create, edit and delete your documents and pages"
+  "consent.scope.document-write": "Create, edit and delete your documents and pages",
+  "consent.scope.webhook-read": "View your developer webhooks and their delivery history",
+  "consent.scope.webhook-write": "Create, edit and delete your developer webhooks, rotate their signing secrets and redeliver events"
 }

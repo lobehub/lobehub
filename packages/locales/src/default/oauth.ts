@@ -91,6 +91,9 @@ export default {
   'consent.scope.widget-publish': 'Run and publish your widgets with your connected accounts',
   'consent.scope.widget-read': 'View your widgets and their output',
   'consent.scope.widget-write': 'Create, edit and delete your widgets',
+  'consent.scope.webhook-read': 'View your developer webhooks and their delivery history',
+  'consent.scope.webhook-write':
+    'Create, edit and delete your developer webhooks, rotate their signing secrets and redeliver events',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',

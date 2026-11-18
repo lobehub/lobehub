@@ -123,5 +123,7 @@
   "consent.scope.device-operate": "在你的设备和沙箱上运行命令、修改文件和 Git 状态",
   "consent.scope.device-read": "查看你的设备和沙箱，以及其中的文件和 Git 状态",
   "consent.scope.document-read": "读取你的文档和页面",
-  "consent.scope.document-write": "创建、编辑和删除你的文档和页面"
+  "consent.scope.document-write": "创建、编辑和删除你的文档和页面",
+  "consent.scope.webhook-read": "查看你的开发者 Webhook 及其投递记录",
+  "consent.scope.webhook-write": "创建、编辑和删除你的开发者 Webhook，轮换签名密钥并重新投递事件"
 }
