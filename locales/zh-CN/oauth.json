@@ -84,5 +84,9 @@
   "login.title": "登录 {{clientName}}",
   "login.userWelcome": "欢迎回来，",
   "success.subTitle": "应用已获得授权。你可以关闭此页面了",
-  "success.title": "授权完成"
+  "success.title": "授权完成",
+  "consent.scope.oauth_app-read": "查看你的 OAuth 应用",
+  "consent.scope.oauth_app-write": "创建、编辑和删除你的 OAuth 应用，并轮换其密钥",
+  "consent.scope.trash-read": "查看你回收站中的内容",
+  "consent.scope.trash-write": "恢复或永久删除你回收站中的内容"
 }

@@ -39,6 +39,9 @@ export default {
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':
     'Generate images, videos and audio and delete the results, using your quota',
+  'consent.scope.oauth_app-read': 'View your OAuth apps',
+  'consent.scope.oauth_app-write':
+    'Create, edit and delete your OAuth apps and rotate their secrets',
   'consent.scope.offline_access': 'Allow the client to access your data',
   'consent.scope.openid': 'Authenticate using your LobeHub account',
   'consent.scope.profile': 'Access your basic profile information (name, avatar, etc.)',
@@ -49,6 +52,8 @@ export default {
   'consent.scope.sync-write': 'Write and update your synchronized data',
   'consent.scope.tool-invoke':
     'Call your installed connector and MCP tools on your behalf, using their stored credentials',
+  'consent.scope.trash-read': 'View the items in your recycle bin',
+  'consent.scope.trash-write': 'Restore or permanently delete the items in your recycle bin',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',

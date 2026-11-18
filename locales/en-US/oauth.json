@@ -84,5 +84,9 @@
   "login.title": "Sign in to {{clientName}}",
   "login.userWelcome": "Welcome back, ",
   "success.subTitle": "You have successfully authorized the application to access your account. You may now close this page.",
-  "success.title": "Authorization Successful"
+  "success.title": "Authorization Successful",
+  "consent.scope.oauth_app-read": "View your OAuth apps",
+  "consent.scope.oauth_app-write": "Create, edit and delete your OAuth apps and rotate their secrets",
+  "consent.scope.trash-read": "View the items in your recycle bin",
+  "consent.scope.trash-write": "Restore or permanently delete the items in your recycle bin"
 }
