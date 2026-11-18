@@ -125,5 +125,7 @@
   "consent.scope.document-read": "Read your documents and pages",
   "consent.scope.document-write": "Create, edit and delete your documents and pages",
   "consent.scope.webhook-read": "View your developer webhooks and their delivery history",
-  "consent.scope.webhook-write": "Create, edit and delete your developer webhooks, rotate their signing secrets and redeliver events"
+  "consent.scope.webhook-write": "Create, edit and delete your developer webhooks, rotate their signing secrets and redeliver events",
+  "consent.scope.bot-read": "View the bots connected to your agents",
+  "consent.scope.bot-write": "Connect, configure and remove your bots, and send messages as them"
 }

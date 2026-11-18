@@ -65,6 +65,8 @@ export default {
   'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
   'consent.scope.document-read': 'Read your documents and pages',
   'consent.scope.document-write': 'Create, edit and delete your documents and pages',
+  'consent.scope.bot-read': 'View the bots connected to your agents',
+  'consent.scope.bot-write': 'Connect, configure and remove your bots, and send messages as them',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':

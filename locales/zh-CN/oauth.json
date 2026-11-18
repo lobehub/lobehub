@@ -125,5 +125,7 @@
   "consent.scope.document-read": "读取你的文档和页面",
   "consent.scope.document-write": "创建、编辑和删除你的文档和页面",
   "consent.scope.webhook-read": "查看你的开发者 Webhook 及其投递记录",
-  "consent.scope.webhook-write": "创建、编辑和删除你的开发者 Webhook，轮换签名密钥并重新投递事件"
+  "consent.scope.webhook-write": "创建、编辑和删除你的开发者 Webhook，轮换签名密钥并重新投递事件",
+  "consent.scope.bot-read": "查看接入你助理的机器人",
+  "consent.scope.bot-write": "接入、配置和移除你的机器人，并以机器人身份发送消息"
 }
