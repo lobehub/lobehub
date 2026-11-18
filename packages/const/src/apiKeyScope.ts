@@ -168,6 +168,14 @@ export const API_KEY_SCOPES = [
    * access, never held by a key issued before it existed.
    */
   'device:operate',
+  /**
+   * Agent bots over the public REST API (`/api/v1/bots`): reading the bots
+   * wired to agents in the space (credentials always masked), and managing
+   * them — create, update, delete, enable / disable, test the connection, and
+   * send a message as the bot.
+   */
+  'bot:read',
+  'bot:write',
 ] as const;
 
 /**

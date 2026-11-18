@@ -4,6 +4,7 @@ export * from './agent-group.controller';
 export * from './agent-label.controller';
 export * from './api-key.controller';
 export * from './artifact.controller';
+export * from './bot.controller';
 export * from './chat.controller';
 export * from './chat-group.controller';
 export * from './connector.controller';
