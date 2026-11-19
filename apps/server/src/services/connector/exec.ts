@@ -157,6 +157,14 @@ export const resolveConnectorForRun = async (
   params: {
     agentId?: string;
     /**
+     * Pin the call to this connector row instead of resolving `identifier`
+     * (`/mcp-servers/{id}/tools/call`): the REST route already checked that
+     * exact row and how the caller reaches it, and a sibling sharing the
+     * identifier (another endpoint with other credentials) must not take its
+     * place.
+     */
+    connectorId?: string;
+    /**
      * The tool prefix the call names (`connectorToolIdentifier`): a private or
      * personal row is a tool set of its own beside the shared row of its
      * connector, and only the row the prefix belongs to answers.
@@ -167,17 +175,22 @@ export const resolveConnectorForRun = async (
   ctx: Pick<ConnectorExecContext, 'agentModel' | 'connectorModel'>,
 ) => {
   // Without an agent only shared rows resolve, each under its identifier
-  if (!params.agentId)
-    return (await ctx.connectorModel.queryByIdentifiers([params.identifier])).map((row) => ({
+  if (!params.agentId) {
+    const rows = (await ctx.connectorModel.queryByIdentifiers([params.identifier])).map((row) => ({
       ...row,
       toolIdentifier: row.identifier,
     }));
+    // A pinned row is still held to the same scope: it must be one of the rows
+    // this lookup reaches, so pinning never widens what a call can run.
+    return params.connectorId ? rows.filter((row) => row.id === params.connectorId) : rows;
+  }
   if (!(await ctx.agentModel.existsById(params.agentId))) return [];
 
   const rows = await ctx.connectorModel.resolveToolSets(
     { agentId: params.agentId, topicId: params.topicId },
     connectorIdentifierCandidates(params.identifier),
   );
+  if (params.connectorId) return rows.filter((row) => row.id === params.connectorId);
   const matches = rows.filter((row) => row.toolIdentifier === params.identifier);
   // Prefixes are collision-free within a run (`connectorToolIdentifier`); an
   // ambiguous one runs nothing rather than a guess at whose account
@@ -348,6 +361,12 @@ export const callConnectorToolById = async (
     agentId?: string;
     args?: string;
     elicitation?: McpElicitationCall;
+    /**
+     * Pin the call to this connector row instead of resolving `identifier`
+     * (`/mcp-servers/{id}/tools/call`): the caller already picked the row, and
+     * a sibling sharing the identifier must not take its place.
+     */
+    connectorId?: string;
     /** An MCP App view's `tools/call`: only tools visible to the app run. */
     fromApp?: boolean;
     fromEntrypoint?: boolean;
