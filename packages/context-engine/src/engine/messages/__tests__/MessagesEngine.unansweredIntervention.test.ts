@@ -67,7 +67,6 @@ const historyWithCredsForm = (
 
 const createParams = (messages: UIChatMessage[]): MessagesEngineParams => ({
   capabilities: { isCanUseFC: () => true },
-  enableSystemDate: false,
   messages,
   model: 'claude-sonnet-5-5',
   provider: 'anthropic',
