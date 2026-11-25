@@ -375,8 +375,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   knowledgeBase: rw('knowledge:read', 'knowledge:write'),
   // Linear OAuth connections hold workspace tokens and are managed from Settings
   linear: 'blocked',
-  // Public posts only; nothing of the user's.
-  linkPreview: 'open',
+  // messages render link cards from what these fetch: public posts and public pages, nothing of
+  // the user's. The page reader is server-side egress to an arbitrary address, so restricted
+  // keys stay out; full-access keys and the app's own clients are unaffected.
+  linkPreview: 'blocked',
   llmGenerationTracing: 'blocked',
   market: rw('agent:read', 'agent:write'),
   // tool execution inside a chat run

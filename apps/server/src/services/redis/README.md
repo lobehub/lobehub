@@ -37,6 +37,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `gitHubRefs`: the commit a public GitHub ref points at, shared by every user's skill update
   check for five minutes. `record` replaces it with a commit an import just resolved live.
   Without Redis each check resolves live.
+- `linkPreview`: the Open Graph card of a public page messages link, keyed by the SHA-256 of
+  its address and shared by every viewer — a day for a card, an hour for "no card". Without Redis
+  each render reads the page live.
 - `tweets`: what a public post on X said, shared by every user for half an hour, including that it
   is unavailable. A failed read is not remembered. Without Redis each read is live.
 - `connectorOAuth`: how each connector OAuth flow ended (account and outcome), for ten minutes,
