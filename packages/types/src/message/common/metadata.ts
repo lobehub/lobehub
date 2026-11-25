@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { RequestTrigger } from '../../agentRuntime';
+import type { ConversationMode } from '../../topic';
 import type { WorkRegistrationIntent } from '../../work';
 import type { MessageContextAccounting } from './contextAccounting';
 import { MessageContextAccountingSchema } from './contextAccounting';
@@ -451,6 +452,7 @@ export interface BotSenderMetadata {
 }
 
 export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSchema).extend({
+  conversationMode: z.enum(['agent', 'chat']).optional(),
   botSender: BotSenderMetadataSchema.optional(),
   externalOrigin: ExternalOriginMetadataSchema.optional(),
   agentDispatch: AgentDispatchMetadataSchema.optional(),
@@ -522,12 +524,24 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * persisted human sender. A client-supplied copy would let any caller make a
  * message read as another agent's, so client-writable inputs drop it.
  */
-export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({ agentSender: true });
+export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
+  agentSender: true,
+  conversationMode: true,
+});
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
 export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
-  if (!metadata || typeof metadata !== 'object' || !('agentSender' in metadata)) return metadata;
-  const { agentSender: _agentSender, ...rest } = metadata as Record<string, unknown>;
+  if (
+    !metadata ||
+    typeof metadata !== 'object' ||
+    !('agentSender' in metadata || 'conversationMode' in metadata)
+  )
+    return metadata;
+  const {
+    agentSender: _agentSender,
+    conversationMode: _conversationMode,
+    ...rest
+  } = metadata as Record<string, unknown>;
   return rest as T;
 };
 
@@ -613,6 +627,8 @@ export interface MessageMetadata {
    * Page selections remain mirrored in `pageSelections` for compatibility.
    */
   contextSelections?: ContextSelection[];
+  /** Server-confirmed mode of the user turn, independent of model capabilities. */
+  conversationMode?: ConversationMode;
   /**
    * This row is a DUPLICATED transcript (agent/group copy, workspace import),
    * not a generation event in its current scope: the tokens were consumed by
