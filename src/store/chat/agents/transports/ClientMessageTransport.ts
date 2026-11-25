@@ -9,6 +9,7 @@ import type {
 import { omitToolWorkRegistration } from '@lobechat/agent-runtime';
 import type {
   ChatMessagePluginError,
+  ContextReplaySnapshot,
   CreateMessageParams,
   ModelReasoning,
   UIChatMessage,
@@ -29,6 +30,12 @@ import type { ChatStore } from '@/store/chat/store';
 
 /** Client message adapter backed by the optimistic chat store. */
 export class ClientMessageTransport implements MessageTransport {
+  async commitContextReplay(
+    id: string,
+    snapshot: ContextReplaySnapshot,
+  ): Promise<ContextReplaySnapshot> {
+    return messageService.commitContextReplay(id, snapshot);
+  }
   /** Stored tool payloads refilled for this run — see `withStoredProjections`. */
   private readonly storedToolPayloads = new Map<string, StoredToolPayload>();
   /** Stored reasoning objects refilled for this run when switching from Gateway to client mode. */
