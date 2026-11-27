@@ -1,6 +1,11 @@
 import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { WebBrowsingExecutionRuntime } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
-import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
+import {
+  agentShareDocumentAccessScope,
+  ordinaryDocumentAccessScope,
+  RequestTrigger,
+  toAgentShareVisitorIds,
+} from '@lobechat/types';
 
 import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gate';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -69,7 +74,24 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
               },
             }
           : undefined,
-      searchService: new SearchService({ userChannels }),
+      searchService: new SearchService({
+        // The run's owner pays for the upstream calls; a share visitor run is attributed to
+        // the share. Projected ids only, never the visitor context with its permissions.
+        billing: userId
+          ? {
+              agentShare: agentShareVisitor
+                ? toAgentShareVisitorIds(agentShareVisitor)
+                : undefined,
+              operationId: context.operationId,
+              toolCallId: context.toolCallId,
+              topicId,
+              trigger: agentShareVisitor ? RequestTrigger.AgentShare : undefined,
+              userId,
+              workspaceId,
+            }
+          : undefined,
+        userChannels,
+      }),
     });
   },
   identifier: WebBrowsingManifest.identifier,

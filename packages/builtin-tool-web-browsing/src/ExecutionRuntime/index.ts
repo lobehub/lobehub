@@ -276,7 +276,14 @@ export class WebBrowsingExecutionRuntime {
     urls: string[];
   }): Promise<BuiltinServerRuntimeOutput> {
     const { offset, urls } = params;
-    const response = await this.searchService.crawlPages({ urls });
+    let response: Awaited<ReturnType<SearchServiceImpl['crawlPages']>>;
+    try {
+      response = await this.searchService.crawlPages({ urls });
+    } catch (e) {
+      // A refused crawl (e.g. its fee could not be held) is a result the model can relay,
+      // not a failed step.
+      return { content: (e as Error).message, error: e, success: false };
+    }
 
     const { results } = response;
 
