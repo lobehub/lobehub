@@ -21,6 +21,11 @@ export { CRAWL_SAVE_MAX_CHARS } from '../const';
 
 const MAX_LOGGED_ERROR_LENGTH = 500;
 
+/** Matches the abort errors the client web-browsing executor turns into a stopped step. */
+const isAbortError = (error: unknown): boolean =>
+  (error instanceof Error || error instanceof DOMException) &&
+  (error.name === 'AbortError' || error.message.includes('The user aborted a request.'));
+
 const ALLOWED_SEARCH_KEYS = new Set([
   'query',
   'searchCategories',
@@ -280,6 +285,8 @@ export class WebBrowsingExecutionRuntime {
     try {
       response = await this.searchService.crawlPages({ urls });
     } catch (e) {
+      // A user abort stays a throw: the client executor turns it into a stopped step.
+      if (isAbortError(e)) throw e;
       // A refused crawl (e.g. its fee could not be held) is a result the model can relay,
       // not a failed step.
       return { content: (e as Error).message, error: e, success: false };
