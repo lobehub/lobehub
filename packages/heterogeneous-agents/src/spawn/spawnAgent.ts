@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { platform } from 'node:os';
+import { PassThrough, pipeline as pipeStreams } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
@@ -684,7 +685,13 @@ const spawnCliAgent = async (
     uploadImage: options.uploadImage,
   });
   const stdout = proc.stdout!;
-  const stderr = proc.stderr!;
+  // The caller only gets stderr once the images are in (see the wait below),
+  // and Node drains a child's unread stdio when it exits. Read it into a
+  // buffer from the start, so a process that exits first still reports why
+  // and still ends the stream the caller waits on.
+  const stderr = pipeStreams(proc.stderr!, new PassThrough(), () => {
+    // A read error reaches the caller as an `error` on the returned stream.
+  });
 
   // Buffer of events ready to be consumed by the AsyncIterable below. The
   // generator and the stdout listeners coordinate through this single queue +
@@ -751,36 +758,6 @@ const spawnCliAgent = async (
       wake();
     });
   }
-  let stdinPayload: string | undefined;
-  try {
-    // Stop waiting for the images once the process is gone: on a connected
-    // device the wrapper's process group delivers a cancel straight to it,
-    // and the caller must see that exit now, not when the download ends.
-    stdinPayload = await Promise.race([
-      inputPlan.stdin,
-      exit.then(
-        () => undefined,
-        () => undefined,
-      ),
-    ]);
-  } catch (error) {
-    // An image never downloaded: stop the process started for it, then fail
-    // from `spawnAgent` exactly as when the download ran before the spawn.
-    killedByUs = true;
-    claudeLive?.close();
-    await stopStartedProcess(proc, exit, detached);
-    throw error;
-  }
-  if (stdinPayload === undefined) {
-    // Exited before its input was ready; the handle reports how.
-  } else if (claudeLive) {
-    claudeLive.send(stdinPayload);
-  } else if (proc.stdin) {
-    proc.stdin.write(stdinPayload, () => {
-      proc.stdin?.end();
-    });
-  }
-
   // ALL pipeline work — push / flush — runs through this single chain so:
   //   1. multiple `'data'` chunks process in arrival order, even when an
   //      earlier `pipeline.push()` is still awaiting the Codex tracker's FS
@@ -865,6 +842,39 @@ const spawnCliAgent = async (
       wake();
     });
   });
+
+  // Wait for the images only now that stdout is read: when the child exits,
+  // Node drains its unread stdio, so output (and the `end` that finishes
+  // `events`) the listeners above were not there for is gone.
+  let stdinPayload: string | undefined;
+  try {
+    // Stop waiting for the images once the process is gone: on a connected
+    // device the wrapper's process group delivers a cancel straight to it,
+    // and the caller must see that exit now, not when the download ends.
+    stdinPayload = await Promise.race([
+      inputPlan.stdin,
+      exit.then(
+        () => undefined,
+        () => undefined,
+      ),
+    ]);
+  } catch (error) {
+    // An image never downloaded: stop the process started for it, then fail
+    // from `spawnAgent` exactly as when the download ran before the spawn.
+    killedByUs = true;
+    claudeLive?.close();
+    await stopStartedProcess(proc, exit, detached);
+    throw error;
+  }
+  if (stdinPayload === undefined) {
+    // Exited before its input was ready; the handle reports how.
+  } else if (claudeLive) {
+    claudeLive.send(stdinPayload);
+  } else if (proc.stdin) {
+    proc.stdin.write(stdinPayload, () => {
+      proc.stdin?.end();
+    });
+  }
 
   const events: AsyncIterable<AgentStreamEvent> = {
     [Symbol.asyncIterator]() {

@@ -593,6 +593,53 @@ describe('spawnAgent live input (Claude Code)', () => {
     expect(fake.stdinLines).toEqual([]);
   });
 
+  it('keeps the output of a process that exits while its image downloads', async () => {
+    // Regression: Node drains a child's unread stdout and stderr when it
+    // exits, so listeners attached after the download lost its output and
+    // the `end` that finishes `events`, and the caller waited forever.
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+
+    const spawning = spawnAgent({
+      agentType: 'claude-code',
+      detached: false,
+      inputOptions: { fetcher: fetcher as unknown as typeof fetch },
+      liveInput: true,
+      operationId: 'op-image-exit',
+      prompt: [{ source: { type: 'url', url: 'https://files.example/slow.png' }, type: 'image' }],
+    });
+    await tick();
+    fake.emit(assistantText('msg_1', 'failed to start'));
+    fake.proc.stderr.write('Invalid API key\n');
+    fake.proc.stdout.end();
+    fake.proc.stderr.end();
+    // Node's `flushStdio` resumes the unread streams on the tick after
+    // `exit`, ahead of the promise continuations that observe the exit.
+    fake.proc.stdout.resume();
+    fake.proc.stderr.resume();
+    await tick();
+    fake.proc.emit('exit', 1, null);
+
+    const handle = await spawning;
+    const stderr = (async () => {
+      let text = '';
+      for await (const chunk of handle.stderr) text += chunk.toString();
+      return text;
+    })();
+    const events: any[] = [];
+    const drained = (async () => {
+      for await (const event of handle.events) events.push(event);
+      return 'ended';
+    })();
+
+    await expect(
+      Promise.race([drained, new Promise((resolve) => setTimeout(() => resolve('hung'), 500))]),
+    ).resolves.toBe('ended');
+    expect(JSON.stringify(events)).toContain('failed to start');
+    await expect(stderr).resolves.toBe('Invalid API key\n');
+  });
+
   it('leaves non-live runs with one-shot stdin and no live controls', async () => {
     const fake = createLiveProc();
     nextFakeProc = fake.proc;
