@@ -2,6 +2,7 @@ packages:
   - '../../packages/agent-gateway-client'
   - '../../packages/agent-tracing'
   - '../../packages/device-control'
+  - '../../packages/device-executor'
   - '../../packages/device-sandbox'
   - '../../packages/device-gateway-client'
   - '../../packages/mcp-elicitation'

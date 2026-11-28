@@ -42,6 +42,7 @@
     "@lobechat/agent-tracing": "workspace:*",
     "@lobechat/const": "workspace:*",
     "@lobechat/device-control": "workspace:*",
+    "@lobechat/device-executor": "workspace:*",
     "@lobechat/device-gateway-client": "workspace:*",
     "@lobechat/device-identity": "workspace:*",
     "@lobechat/device-mcp": "workspace:*",

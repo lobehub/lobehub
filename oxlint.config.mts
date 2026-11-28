@@ -415,6 +415,8 @@ export default defineConfig(
       'packages/utils/src/client/fetchEventSource/parse.ts',
       // generated files (regenerate with `bun generate` in packages/sdk)
       'packages/sdk/src/generated/**',
+      // generated files (regenerate with `bun run generate` in packages/device-executor)
+      'packages/device-executor/src/generated/**',
       // generated files (regenerate with `codex app-server generate-ts`)
       'packages/heterogeneous-agents/src/codex/protocol/generated.ts',
     ],
