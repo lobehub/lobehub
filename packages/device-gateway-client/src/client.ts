@@ -12,6 +12,7 @@ import type {
   AgentRunRequestMessage,
   ClientMessage,
   ConnectionStatus,
+  ExecSessionOpenMessage,
   GatewayClientEvents,
   MessageApiRequestMessage,
   MessageApiResponseMessage,
@@ -155,6 +156,10 @@ export class GatewayClient extends EventEmitter {
   private deviceId: string;
   private connectionId: string;
   private channel?: string;
+  getGatewayUrl(): string {
+    return this.gatewayUrl;
+  }
+
   private gatewayUrl: string;
   private platform: string;
   private token: string;
@@ -512,6 +517,11 @@ export class GatewayClient extends EventEmitter {
 
         case 'agent_run_request': {
           this.emit('agent_run_request', message as AgentRunRequestMessage);
+          break;
+        }
+
+        case 'exec_session_open': {
+          this.emit('exec_session_open', message as ExecSessionOpenMessage);
           break;
         }
 

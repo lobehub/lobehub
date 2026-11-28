@@ -91,17 +91,14 @@ interface Waiter {
   bytes: number;
   reject: (error: Error) => void;
   resolve: () => void;
-}
-
-interface Credit {
-  available: number;
-  waiters: Waiter[];
+  stream: OpenStream;
 }
 
 interface OpenStream {
   closedBySelf: boolean;
   handler?: StreamHandler;
-  send: Credit;
+  recvRemaining: number;
+  sendAvailable: number;
 }
 
 /**
@@ -111,7 +108,9 @@ interface OpenStream {
 export class ServerSession {
   private readonly decoder: FrameDecoder;
   private readonly streams = new Map<number, OpenStream>();
-  private readonly sessionSend: Credit;
+  private sessionSendAvailable = 0;
+  private sessionRecvRemaining: number;
+  private readonly sendWaiters: Waiter[] = [];
   private granted = new Set<string>();
   private peerFrameLimit = frameLimit(0);
   private welcomed = false;
@@ -124,7 +123,7 @@ export class ServerSession {
 
   constructor(private readonly options: ServerOptions) {
     this.decoder = new FrameDecoder(() => this.ownFrameLimit);
-    this.sessionSend = { available: 0, waiters: [] };
+    this.sessionRecvRemaining = initialSessionCredit(this.ownFrameLimit);
   }
 
   private get ownFrameLimit() {
@@ -189,17 +188,18 @@ export class ServerSession {
     }
     switch (frame.body.case) {
       case 'credit': {
-        this.grant(stream.send, Number(frame.body.value.bytes));
+        stream.sendAvailable += Number(frame.body.value.bytes);
+        this.drainSendWaiters();
         return;
       }
       case 'close': {
         this.streams.delete(frame.stream);
-        stream.send.waiters.splice(0).forEach((w) => w.reject(new SessionClosed('stream closed')));
+        this.rejectWaitersFor(stream, new SessionClosed('stream closed'));
         stream.handler?.closed({ code: frame.body.value.code, message: frame.body.value.message });
         return;
       }
       default: {
-        this.consumed(frame);
+        if (!this.consumed(frame, stream)) return;
         stream.handler?.frame(frame);
       }
     }
@@ -221,7 +221,7 @@ export class ServerSession {
     const own = new Set(this.options.capabilities);
     this.granted = new Set(hello.capabilities.filter((c) => own.has(c)));
     this.peerFrameLimit = frameLimit(hello.maxFrameBytes);
-    this.sessionSend.available = initialSessionCredit(this.peerFrameLimit);
+    this.sessionSendAvailable = initialSessionCredit(this.peerFrameLimit);
     this.welcomed = true;
     this.enqueue(
       create(FrameSchema, {
@@ -248,7 +248,8 @@ export class ServerSession {
   private sessionFrame(frame: Frame) {
     switch (frame.body.case) {
       case 'credit': {
-        this.grant(this.sessionSend, Number(frame.body.value.bytes));
+        this.sessionSendAvailable += Number(frame.body.value.bytes);
+        this.drainSendWaiters();
         return;
       }
       case 'ping': {
@@ -284,7 +285,8 @@ export class ServerSession {
     }
     const stream: OpenStream = {
       closedBySelf: false,
-      send: { available: initialStreamCredit(this.peerFrameLimit), waiters: [] },
+      recvRemaining: initialStreamCredit(this.ownFrameLimit),
+      sendAvailable: initialStreamCredit(this.peerFrameLimit),
     };
     this.streams.set(id, stream);
     const context: StreamContext = {
@@ -292,6 +294,7 @@ export class ServerSession {
         if (stream.closedBySelf || !this.streams.has(id)) return;
         stream.closedBySelf = true;
         this.streams.delete(id);
+        this.rejectWaitersFor(stream, new SessionClosed('stream closed'));
         this.enqueue(
           create(FrameSchema, { stream: id, body: { case: 'close', value: { code, message } } }),
         );
@@ -316,7 +319,7 @@ export class ServerSession {
     const frame = create(FrameSchema, { body, stream: id });
     const bytes = this.creditOf(frame);
     if (bytes > 0) {
-      await Promise.all([this.take(stream.send, bytes), this.take(this.sessionSend, bytes)]);
+      await this.acquireCredit(stream, bytes);
       if (this.ended || stream.closedBySelf || !this.streams.has(id)) return;
     }
     this.enqueue(frame);
@@ -326,31 +329,61 @@ export class ServerSession {
     return creditedBytes(frame);
   }
 
-  /** Waits until `bytes` of credit are free, then takes them. */
-  private take(credit: Credit, bytes: number): Promise<void> {
-    if (credit.waiters.length === 0 && credit.available >= bytes) {
-      credit.available -= bytes;
+  /** Atomically acquires both stream and session send credit without partial deduction. */
+  private acquireCredit(stream: OpenStream, bytes: number): Promise<void> {
+    const hasQueuedForStream = this.sendWaiters.some((w) => w.stream === stream);
+    if (
+      !hasQueuedForStream &&
+      stream.sendAvailable >= bytes &&
+      this.sessionSendAvailable >= bytes
+    ) {
+      stream.sendAvailable -= bytes;
+      this.sessionSendAvailable -= bytes;
       return Promise.resolve();
     }
-    return new Promise((resolve, reject) => credit.waiters.push({ bytes, reject, resolve }));
+    return new Promise((resolve, reject) =>
+      this.sendWaiters.push({ bytes, reject, resolve, stream }),
+    );
   }
 
-  private grant(credit: Credit, bytes: number) {
-    credit.available += bytes;
-    while (credit.waiters.length > 0 && credit.available >= credit.waiters[0].bytes) {
-      const waiter = credit.waiters.shift()!;
-      credit.available -= waiter.bytes;
-      waiter.resolve();
+  private drainSendWaiters() {
+    let i = 0;
+    while (i < this.sendWaiters.length) {
+      const w = this.sendWaiters[i];
+      if (w.stream.sendAvailable >= w.bytes && this.sessionSendAvailable >= w.bytes) {
+        this.sendWaiters.splice(i, 1);
+        w.stream.sendAvailable -= w.bytes;
+        this.sessionSendAvailable -= w.bytes;
+        w.resolve();
+      } else {
+        i += 1;
+      }
     }
   }
 
-  /** Returns credit for a data frame the server consumed (spec §4). */
-  private consumed(frame: Frame) {
+  private rejectWaitersFor(stream: OpenStream, error: Error) {
+    for (let i = this.sendWaiters.length - 1; i >= 0; i -= 1) {
+      if (this.sendWaiters[i].stream === stream) {
+        const [w] = this.sendWaiters.splice(i, 1);
+        w.reject(error);
+      }
+    }
+  }
+
+  /** Checks and returns credit for a data frame the server consumed (spec §4). */
+  private consumed(frame: Frame, stream: OpenStream): boolean {
     const bytes = this.creditOf(frame);
-    if (bytes <= 0) return;
+    if (bytes <= 0) return true;
+    if (bytes > stream.recvRemaining || bytes > this.sessionRecvRemaining) {
+      this.finish(StatusCode.INVALID, 'peer exceeded credit');
+      return false;
+    }
+    stream.recvRemaining -= bytes;
+    this.sessionRecvRemaining -= bytes;
     this.pendingCredit.set(frame.stream, (this.pendingCredit.get(frame.stream) ?? 0) + bytes);
     this.pendingCredit.set(0, (this.pendingCredit.get(0) ?? 0) + bytes);
     this.scheduleFlush();
+    return true;
   }
 
   private ping() {
@@ -386,9 +419,18 @@ export class ServerSession {
   private flush() {
     this.flushScheduled = false;
     if (this.ended) return;
-    for (const [stream, bytes] of this.pendingCredit) {
+    for (const [streamId, bytes] of this.pendingCredit) {
+      if (streamId === 0) {
+        this.sessionRecvRemaining += bytes;
+      } else {
+        const stream = this.streams.get(streamId);
+        if (stream) stream.recvRemaining += bytes;
+      }
       this.outbox.push(
-        create(FrameSchema, { body: { case: 'credit', value: { bytes: BigInt(bytes) } }, stream }),
+        create(FrameSchema, {
+          body: { case: 'credit', value: { bytes: BigInt(bytes) } },
+          stream: streamId,
+        }),
       );
     }
     this.pendingCredit.clear();
@@ -428,11 +470,10 @@ export class ServerSession {
     clearInterval(this.pinger);
     const reason = { code, message };
     for (const stream of this.streams.values()) {
-      stream.send.waiters.splice(0).forEach((w) => w.reject(new SessionClosed(message)));
       stream.handler?.closed(reason);
     }
     this.streams.clear();
-    this.sessionSend.waiters.splice(0).forEach((w) => w.reject(new SessionClosed(message)));
+    this.sendWaiters.splice(0).forEach((w) => w.reject(new SessionClosed(message)));
     this.options.ended?.(reason);
     this.options.end();
   }
@@ -448,11 +489,5 @@ export class Refusal extends Error {
   }
 }
 
-// NOTICE: spec §4 starts stream credit at 256 KiB and session credit at
-// 1 MiB, but a file response may be as large as the receiver's frame limit
-// (at least 1 MiB) and cannot be split, so a sender holding 256 KiB of credit
-// could never send it. This implementation starts each window at the
-// receiver's frame limit, and the session at twice that, which is the change
-// proposed back to the spec.
-const initialStreamCredit = (peerFrameLimit: number) => peerFrameLimit;
-const initialSessionCredit = (peerFrameLimit: number) => 2 * peerFrameLimit;
+const initialStreamCredit = (frameBytes: number) => frameBytes;
+const initialSessionCredit = (frameBytes: number) => 2 * frameBytes;

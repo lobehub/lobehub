@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { type BigIntStats, constants, promises as fsp } from 'node:fs';
+import { type BigIntStats, constants, promises as fsp, realpathSync } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
+import path from 'node:path';
 
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 
@@ -35,6 +36,62 @@ export interface FsHostOptions {
   /** How long a dropped mount stays resumable (`fs.resume`); 0 disables it. */
   resumeMs: number;
 }
+
+/**
+ * Resolves a requested mount root against a list of allowed host roots using
+ * canonical real paths so symlinks cannot escape an allowed root.
+ */
+export const createRootResolver = (allowedRoots: string[]): FsHostOptions['resolveRoot'] => {
+  const canonicalRoots = allowedRoots.map((r) => {
+    const resolved = path.resolve(r);
+    try {
+      return realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
+  });
+  return (bytes) => {
+    const requested = Buffer.from(bytes).toString() || canonicalRoots[0];
+    const resolved = path.resolve(requested);
+    let canonical: string;
+    try {
+      canonical = realpathSync(resolved);
+    } catch {
+      throw new Refusal(StatusCode.NOT_FOUND, `${resolved} does not exist`);
+    }
+    const allowed = canonicalRoots.some(
+      (root) => canonical === root || canonical.startsWith(root + path.sep),
+    );
+    if (!allowed) throw new Refusal(StatusCode.PERMISSION, `${canonical} is not a served root`);
+    return canonical;
+  };
+};
+
+/**
+ * Probes whether `dir` resides on a case-sensitive filesystem without mutating
+ * the directory (safe on read-only mounts).
+ */
+const isPathCaseSensitive = async (dir: string, dirStat: BigIntStats): Promise<boolean> => {
+  if (IS_WINDOWS) return false;
+  const base = path.basename(dir);
+  const flipped = [...base]
+    .map((ch) => {
+      if (ch >= 'a' && ch <= 'z') return ch.toUpperCase();
+      if (ch >= 'A' && ch <= 'Z') return ch.toLowerCase();
+      return ch;
+    })
+    .join('');
+  if (flipped !== base) {
+    try {
+      const alt = await fsp.lstat(path.join(path.dirname(dir), flipped), { bigint: true });
+      if (alt.dev === dirStat.dev && alt.ino === dirStat.ino) return false;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  return process.platform === 'linux';
+};
 
 /** The file capabilities this implementation can grant on this host (spec §7). */
 export const fsCapabilities = (): string[] => {
@@ -244,8 +301,12 @@ class FsStream implements StreamHandler {
         return;
       }
       this.current = mount;
-      const rootAttr = attrOf(1n, await fsp.lstat(mount.root, { bigint: true }));
-      const granted = [...this.context.granted].filter((c) => c.startsWith('fs.'));
+      const rootStat = await fsp.lstat(mount.root, { bigint: true });
+      const rootAttr = attrOf(1n, rootStat);
+      const caseSensitive = await isPathCaseSensitive(mount.root.toString(), rootStat);
+      const granted = [...this.context.granted].filter(
+        (c) => c.startsWith('fs.') && (c !== 'fs.case-sensitive' || caseSensitive),
+      );
       const canResume = this.context.granted.has('fs.resume') && this.host.resumeMs > 0;
       await this.respond(0n, {
         case: 'mounted',

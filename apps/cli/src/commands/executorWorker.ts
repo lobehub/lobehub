@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
-import { ExecutorServer, Refusal, StatusCode } from '@lobechat/device-executor';
+import { createRootResolver, ExecutorServer } from '@lobechat/device-executor';
 import type { Command } from 'commander';
 
 import { cliVersion } from '../pkg';
@@ -69,12 +69,7 @@ const serveStdio = async (options: WorkerOptions) => {
       (expected.length === 0 || timingSafeEqual(Buffer.from(token), expected)),
     exec: { loadPty: loadPty as never, termGraceMs: 2000 },
     fs: {
-      resolveRoot: (bytes) => {
-        const asked = path.resolve(Buffer.from(bytes).toString() || roots[0]);
-        const allowed = roots.some((root) => asked === root || asked.startsWith(root + path.sep));
-        if (!allowed) throw new Refusal(StatusCode.PERMISSION, `${asked} is not a served root`);
-        return asked;
-      },
+      resolveRoot: createRootResolver(roots),
       // A client that launched this process over stdio cannot reconnect to it.
       resumeMs: 0,
     },

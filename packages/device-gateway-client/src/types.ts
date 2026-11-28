@@ -353,6 +353,15 @@ export interface RpcResponseMessage {
   type: 'rpc_response';
 }
 
+/** Server → Client: open a dedicated binary WebSocket to the per-session exec relay. */
+export interface ExecSessionOpenMessage {
+  deviceToken: string;
+  relayPath: string;
+  sessionId: string;
+  sessionToken: string;
+  type: 'exec_session_open';
+}
+
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
   agentId?: string;
@@ -641,6 +650,7 @@ export type ServerMessage =
   | AuthFailedMessage
   | AuthSuccessMessage
   | DeviceMetricsAckMessage
+  | ExecSessionOpenMessage
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
@@ -661,6 +671,7 @@ export interface GatewayClientEvents {
   connected: () => void;
   disconnected: () => void;
   error: (error: Error) => void;
+  exec_session_open: (request: ExecSessionOpenMessage) => void;
   heartbeat_ack: () => void;
   message_api_request: (request: MessageApiRequestMessage) => void;
   reconnecting: (delay: number) => void;
