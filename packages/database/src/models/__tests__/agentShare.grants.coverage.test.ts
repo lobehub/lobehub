@@ -311,12 +311,16 @@ describe('AgentShareModel grant lifecycle', () => {
       const model = new AgentShareModel(serverDB, ownerId);
       const share = await model.create(agentId, 'card');
 
-      await AgentShareModel.grantByRequest(serverDB, {
-        channelId: 'channel',
-        grantId: 'grant-approved',
-        shareId: share!.id,
-        userId: visitorId,
-      });
+      await AgentShareModel.grantByRequest(
+        serverDB,
+        {
+          channelId: 'channel',
+          grantId: 'grant-approved',
+          shareId: share!.id,
+          userId: visitorId,
+        },
+        { actorUserId: ownerId },
+      );
 
       const [row] = await serverDB
         .select()
@@ -348,12 +352,16 @@ describe('AgentShareModel grant lifecycle', () => {
       });
       await expect(model.revokeGrant(agentId, visitorId)).resolves.toBe(true);
 
-      await AgentShareModel.grantByRequest(serverDB, {
-        channelId: 'channel',
-        grantId: 'grant-after-revoke',
-        shareId: share!.id,
-        userId: visitorId,
-      });
+      await AgentShareModel.grantByRequest(
+        serverDB,
+        {
+          channelId: 'channel',
+          grantId: 'grant-after-revoke',
+          shareId: share!.id,
+          userId: visitorId,
+        },
+        { actorUserId: ownerId },
+      );
 
       const [row] = await serverDB
         .select()
@@ -384,12 +392,16 @@ describe('AgentShareModel grant lifecycle', () => {
         source: { channelId: 'channel', messageId: 'message', type: 'card' },
         userId: secondVisitorId,
       });
-      await AgentShareModel.grantByRequest(serverDB, {
-        channelId: 'channel',
-        grantId: 'grant-live',
-        shareId: share!.id,
-        userId: visitorId,
-      });
+      await AgentShareModel.grantByRequest(
+        serverDB,
+        {
+          channelId: 'channel',
+          grantId: 'grant-live',
+          shareId: share!.id,
+          userId: visitorId,
+        },
+        { actorUserId: ownerId },
+      );
 
       await expect(
         AgentShareModel.requestGrantedUserIds(serverDB, share!.id, [visitorId, secondVisitorId]),
