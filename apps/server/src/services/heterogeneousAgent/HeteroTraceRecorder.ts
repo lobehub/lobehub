@@ -62,21 +62,22 @@ interface HeteroPartial extends Partial<ExecutionSnapshot> {
    */
   heteroSnapshotLength?: { content: number; reasoning: number };
   /**
-   * Fingerprints of the latest batches folded in, newest last. `heteroIngest`
+   * `eventKey`s of the latest events folded in, newest last. `heteroIngest`
    * records a batch while it persists and publishes it, so a batch whose
    * persistence failed has already been folded when the CLI redelivers it.
-   * Kept on the partial rather than in memory so the redelivery is recognized
-   * on whichever instance it lands.
+   * Keyed per event, not per batch: once a batch's retries run out, the CLI's
+   * next attempt cuts it together with the events queued behind it. Kept on
+   * the partial rather than in memory so the redelivery is recognized on
+   * whichever instance it lands.
    */
-  heteroTracedBatches?: string[];
+  heteroTracedEvents?: string[];
 }
 
-/** Redelivery follows the failed attempt directly, so a short history suffices. */
-const TRACED_BATCHES_MAX = 16;
-
-/** The CLI redelivers a failed batch as the same slice of its queue. */
-const batchFingerprint = (events: AgentStreamEvent[]): string =>
-  `${events.length}:${eventKey(events[0])}:${eventKey(events.at(-1)!)}`;
+/**
+ * The CLI only redelivers events from the head of its queue, at most one
+ * batch (50) of them, so a few batches of history suffices.
+ */
+const TRACED_EVENTS_MAX = 200;
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -144,7 +145,7 @@ export class HeteroTraceRecorder {
   }
 
   /** Fold a batch of events into per-stepIndex steps, accumulating into the
-   * partial snapshot. A batch folded before (see {@link HeteroPartial}) is
+   * partial snapshot. Events folded before (see {@link HeteroPartial}) are
    * skipped. Best-effort: tracing must never break ingest, so this never
    * rejects. */
   async appendBatch(operationId: string, events: AgentStreamEvent[]): Promise<void> {
@@ -152,17 +153,21 @@ export class HeteroTraceRecorder {
 
     try {
       const cached = partialCache.get(operationId);
-      const fingerprint = batchFingerprint(events);
+      const keys = events.map(eventKey);
       const fold = (partial: HeteroPartial): HeteroPartial | undefined => {
-        const traced = partial.heteroTracedBatches ?? [];
-        if (traced.includes(fingerprint)) return undefined;
+        const traced = new Set(partial.heteroTracedEvents);
+        const fresh = events.filter((_, i) => !traced.has(keys[i]));
+        if (fresh.length === 0) return undefined;
         if (!partial.steps) partial.steps = [];
-        if (!partial.startedAt) partial.startedAt = events[0].timestamp;
+        if (!partial.startedAt) partial.startedAt = fresh[0].timestamp;
 
         const byIndex = new Map<number, StepSnapshot>();
         for (const s of partial.steps) byIndex.set(s.stepIndex, s);
-        for (const event of events) this.applyEvent(partial, byIndex, event);
-        partial.heteroTracedBatches = [...traced, fingerprint].slice(-TRACED_BATCHES_MAX);
+        for (const event of fresh) this.applyEvent(partial, byIndex, event);
+        partial.heteroTracedEvents = [
+          ...(partial.heteroTracedEvents ?? []),
+          ...keys.filter((key) => !traced.has(key)),
+        ].slice(-TRACED_EVENTS_MAX);
         return partial;
       };
 

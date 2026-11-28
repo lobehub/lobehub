@@ -334,10 +334,10 @@ export class HeterogeneousAgentService {
     // after this one is acked, so every R2 round trip here delayed everything
     // the agent printed after it: ~0.7s per batch, ~1.7s when the partial had
     // to be re-read. The write still completes on the request (#19736: the
-    // next batch may land on another instance and must read it). A batch the
-    // CLI redelivers after a failure below has already been folded, so the
-    // recorder recognizes it by fingerprint instead of relying on running
-    // last. A batch persistence then refuses as stale stays in the trace: it
+    // next batch may land on another instance and must read it). Events the
+    // CLI redelivers after a failure below have already been folded, so the
+    // recorder skips them by event key instead of relying on running last.
+    // A batch persistence then refuses as stale stays in the trace: it
     // is what the superseded run printed. `appendBatch` never rejects.
     const tracing = this.traceRecorder.appendBatch(operationId, events);
     try {

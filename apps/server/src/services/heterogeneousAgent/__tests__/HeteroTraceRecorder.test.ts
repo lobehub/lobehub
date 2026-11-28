@@ -337,6 +337,26 @@ describe('HeteroTraceRecorder', () => {
     expect(steps?.[0].toolsResult).toHaveLength(1);
   });
 
+  it('folds a redelivered batch only once when it comes back with newer events', async () => {
+    // Regression: a batch whose retries ran out stays at the head of the CLI's
+    // queue, and its next attempt cuts it together with the events queued
+    // behind it, so the redelivery is not the same slice.
+    const failed = [
+      ev('stream_chunk', 0, 100, { chunkType: 'text', content: 'a' }),
+      ev('tool_end', 0, 110, { isSuccess: true, toolCallId: 'tc-1' }),
+    ];
+
+    await recorder.appendBatch('op-1', failed);
+    await recorder.appendBatch('op-1', [
+      ...failed,
+      ev('stream_chunk', 0, 120, { chunkType: 'text', content: 'b' }),
+    ]);
+
+    const steps = store.partials.get('op-1')?.steps;
+    expect(steps?.map((step) => step.content)).toEqual(['ab']);
+    expect(steps?.[0].toolsResult).toHaveLength(1);
+  });
+
   it('returns null from finalize when no partial was accumulated', async () => {
     expect(await recorder.finalize('never-seen', { completionReason: 'done' })).toBeNull();
   });
