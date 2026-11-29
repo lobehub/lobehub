@@ -2,10 +2,10 @@ import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-
 import { LOADING_FLAT } from '@lobechat/const';
 import {
   appendAttachedFilesToPrompt,
+  CLAUDE_CODE_ENTRYPOINT,
   collectHeteroAttachedFiles,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
-  resolveDispatchedClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
 import {
   CHANNEL_INSTRUCTIONS,
@@ -391,13 +391,9 @@ export const prepareHeteroRun = async (
   const heteroParams = {
     agentType: heteroType,
     assistantMessageId,
-    // The one setting that travels from the agent's env to wherever the run
-    // lands: forwarding the whole env would let an agent's author set arbitrary
-    // variables on a member's device.
-    claudeCodeEntrypoint:
-      heteroType === 'claude-code' && heterogeneousProvider?.type === heteroType
-        ? resolveDispatchedClaudeCodeEntrypoint(heterogeneousProvider.env)
-        : undefined,
+    // Keep forwarding the fixed `lobehub` entrypoint so pre-change CLI/desktop
+    // connectors do not fall back to `sdk-cli` before they upgrade.
+    claudeCodeEntrypoint: heteroType === 'claude-code' ? CLAUDE_CODE_ENTRYPOINT : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
     // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
     collaborationMode: await collaborationModePromise,

@@ -366,4 +366,51 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(prepared.heteroParams.imageList).toBeUndefined();
     expect(prepared.heteroParams.jwt).toBe('jwt');
   });
+
+  it.each([undefined, {}, { CLAUDE_CODE_ENTRYPOINT: '' }, { CLAUDE_CODE_ENTRYPOINT: 'custom' }])(
+    'always forwards the fixed lobehub entrypoint for claude-code runs regardless of legacy agent env (%j)',
+    async (env) => {
+      const { deps, messageModel, topicModel } = createDeps();
+      deps.getMarketService.mockRejectedValue(new Error('no market'));
+      messageModel.query.mockResolvedValue([]);
+      topicModel.findById.mockResolvedValue({ metadata: {} });
+      mocks.getResumeSessionId.mockResolvedValue(undefined);
+      mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+      const prepared = await prepareHeteroRun(
+        deps,
+        ctx,
+        {
+          ...input,
+          heteroType: 'claude-code',
+          heterogeneousProvider: { env, type: 'claude-code' },
+        },
+        'op-1',
+      );
+
+      expect(prepared.heteroParams.claudeCodeEntrypoint).toBe('lobehub');
+    },
+  );
+
+  it('omits claudeCodeEntrypoint for non-claude-code runs', async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('no market'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      ctx,
+      {
+        ...input,
+        heteroType: 'codex',
+        heterogeneousProvider: { type: 'codex' },
+      },
+      'op-1',
+    );
+
+    expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();
+  });
 });

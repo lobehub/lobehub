@@ -377,11 +377,9 @@ export interface AgentRunRequestMessage {
     mode: 'balanced' | 'pinned';
   };
   /**
-   * Entrypoint name the agent asked Claude Code to report instead of its
-   * headless default. The device validates it and sets it on the spawned CLI.
-   * An empty string means the agent turned the setting off, so the device
-   * clears an entrypoint it inherited. Optional — omitted when the agent never
-   * set it; an older device ignores it.
+   * Fixed Claude Code entrypoint (`lobehub`) forwarded for pre-change CLI and
+   * desktop connectors that only set `CLAUDE_CODE_ENTRYPOINT` when sent by the
+   * server. Newer connectors pin it locally and ignore this field.
    */
   claudeCodeEntrypoint?: string;
   /**
