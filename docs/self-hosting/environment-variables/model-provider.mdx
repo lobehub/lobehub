@@ -1009,4 +1009,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## Atlara
+
+### `ATLARA_API_KEY`
+
+- Type: Optional for the deployment; users can instead enter their own key in provider settings.
+- Description: An API key created under **API Keys** in the [Atlara dashboard](https://cloud.atlara.ai). A non-empty value enables the provider in server configuration.
+- Default: -
+- Example: `your-atlara-api-key`
+
+### `ATLARA_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL.
+- Default: `https://api.atlara.ai/v1`
+- Example: `https://your-proxy.example.com/v1`
+
+### `ATLARA_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate entries with commas.
+- Default: `-`
+- Example: `-all,+GLM-5.3,+DeepSeek-V4.1-Flash=DeepSeek V4.1 Flash`
+
 [model-list]: /docs/self-hosting/advanced/model-list
