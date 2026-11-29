@@ -680,6 +680,20 @@ describe('CodexThreadSession', () => {
     expect(harness.requests.map(({ method }) => method)).toEqual(['thread/unsubscribe']);
   });
 
+  it('sends thread/unsubscribe on close so the server releases the writer lock', async () => {
+    const harness = createClientHarness();
+    const { session } = createSession(harness);
+
+    await runWithProvenance(session, 'op-a');
+    expect(harness.requests.filter(({ method }) => method === 'thread/unsubscribe')).toEqual([]);
+
+    session.close();
+
+    const unsubscribes = harness.requests.filter(({ method }) => method === 'thread/unsubscribe');
+    expect(unsubscribes).toHaveLength(1);
+    expect(unsubscribes[0].params).toMatchObject({ threadId: 'thread-1' });
+  });
+
   it('reports a claimed native thread as a run error instead of failing construction', async () => {
     const harness = createClientHarness({ initialThreadId: 'thread-existing' });
     harness.client.acquireThread.mockImplementation(() => {
@@ -889,6 +903,7 @@ describe('CodexThreadSession', () => {
       'thread/start',
       'turn/start',
       'turn/start',
+      'thread/unsubscribe',
     ]);
     expect(harness.client.onRawMessage).toHaveBeenCalledWith('thread-1', expect.any(Function));
     expect(onSessionId).toHaveBeenCalledOnce();
