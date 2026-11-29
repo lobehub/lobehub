@@ -222,13 +222,19 @@ describe('A failed reply leaves a card in its reply slot', () => {
         },
       })
       .where(eq(channelJobs.id, job.id));
-    await execution.postReplyError(channel.id, job.id, draft);
+    await execution.postReplyError(channel.id, job.id, {
+      ...draft,
+      error: { code: 'InvalidProviderAPIKey', provider: 'openai', ref: 'E1001' },
+      kind: 'generic',
+    });
 
     const detail = await asMember.detail(channel.id);
     const card = detail.messages.find((row) => row.replyError?.jobId === job.id)?.replyError;
     // Written while the share showed details; the read applies the visitor projection anyway.
     expect(card?.errorMessage).toBeNull();
     expect(card?.errorType).toBeNull();
+    expect(card).not.toHaveProperty('error');
+    expect(card?.kind).toBe('generic');
     expect(card?.summary).toBe(draft.summary);
   });
 

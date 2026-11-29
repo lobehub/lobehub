@@ -117,7 +117,9 @@ export const reportChannelReplyFailure = async (
     if (!facts || stoppedByPerson(facts)) return;
 
     const locale = await resolveLocale(db, facts);
-    const { kind, ...draft } = ruleBasedReplyError(facts, locale);
+    // The kind is stored on the card, so a client renders it in its own words and buttons.
+    const draft = ruleBasedReplyError(facts, locale);
+    const { kind } = draft;
     const posted = await executions.postReplyError(channelId, jobId, draft);
     if (!posted?.changed) return posted && { messageId: posted.messageId };
     log(

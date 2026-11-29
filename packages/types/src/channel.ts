@@ -11,6 +11,7 @@ import type {
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
+import type { ChannelReplyError } from './channelReplyError';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import { getWorkingDirEffectivePath } from './device';
 import type { BotWakeKind } from './signal';
@@ -187,42 +188,7 @@ export type ChannelMessageMetadata = Record<string, unknown> & {
   replyError?: ChannelReplyError;
 };
 
-/**
- * What the person can do about a failed reply, recommended first:
- * - `resume`: run it again in the same conversation (`channel.resumeJob`), continuing the
- *   Agent's session where it stopped.
- * - `retry`: run it again from the start (`channel.retryJob`).
- * - `switch_device`: the device was the cause; pick another one for the Agent, then retry.
- * - `request_access`: the requester may not use the Agent; ask its owner (`channel.requestAgentAccess`).
- */
-export type ChannelReplyErrorAction = 'request_access' | 'resume' | 'retry' | 'switch_device';
-
-/**
- * `metadata.replyError` of an Agent's message that stands in its reply slot (the request and the
- * Agent member) after the reply ended for a system reason. One per slot: a repeated failure
- * updates it (`attempts`), and the reply a later resume or retry publishes replaces it in place,
- * clearing this field. The message never wakes, mentions or routes anyone, and other Agents read
- * it only as a one-line note that the reply did not finish.
- */
-export interface ChannelReplyError {
-  actions: ChannelReplyErrorAction[];
-  /** Failures of this reply so far, counting this one. */
-  attempts: number;
-  /** The device that caused it, when it did. */
-  deviceId?: string | null;
-  /** Raw failure message, shown under "details"; redacted for a shared Agent's visitor. */
-  errorMessage?: string | null;
-  /** Raw failure type (a `ChatErrorType`, or a job-level cause such as `OperationAbandoned`). */
-  errorType?: string | null;
-  /** The failed job; its retry/resume procedures take this id. */
-  jobId: string;
-  /** ISO time of this failure. */
-  occurredAt: string;
-  /** The failed run; a repeated report of the same run changes nothing. */
-  operationId?: string | null;
-  /** One sentence explaining what happened, in the requester's language. */
-  summary: string;
-}
+export * from './channelReplyError';
 
 /** `metadata.replyError` of a failed reply's card, or undefined for anything else. */
 export const channelMessageReplyError = (

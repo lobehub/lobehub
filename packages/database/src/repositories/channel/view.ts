@@ -112,7 +112,7 @@ const sharedCardMessageIds = async (tx: Transaction, rows: MessageRow[]) => {
  * details keeps that text; a read after the owner turned details off must not hand it back, so
  * every read applies the share page's projection, as `readJobs` does on the job.
  */
-const redactCardError = (card: ChannelReplyError): ChannelReplyError => ({
+const redactCardError = ({ error: _error, ...card }: ChannelReplyError): ChannelReplyError => ({
   ...card,
   errorMessage: null,
   errorType: null,
