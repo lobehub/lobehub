@@ -27,8 +27,8 @@ import {
   InfoIcon,
   LockIcon,
   PencilIcon,
-  TerminalIcon,
   SquareTerminalIcon,
+  TerminalIcon,
   XIcon,
 } from 'lucide-react';
 import { memo, useState } from 'react';
