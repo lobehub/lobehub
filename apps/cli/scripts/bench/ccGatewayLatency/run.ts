@@ -4,6 +4,9 @@
  *
  *   bun run bench:cc-gateway --agent <agentId> [--runs 3] [--scenarios hello,image,approve,reject,followUp]
  *                            [--image <path>] [--out <dir>] [--verbose]
+ *
+ * The CLI calls into its current workspace: prefix `LOBEHUB_WORKSPACE_ID=<id>`
+ * (`personal` for a personal agent) when the agent lives elsewhere.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

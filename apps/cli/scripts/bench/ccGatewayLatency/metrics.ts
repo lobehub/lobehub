@@ -12,6 +12,8 @@ export interface ReceivedEvent {
   at: number;
   /** `chunkType` for `stream_chunk`, `phase` for `step_complete`. */
   detail?: string;
+  /** Ids of the messages a `message_patch` upserts. */
+  patchedMessageIds?: string[];
   /** Server-side emit time (epoch ms), when the frame carries one. */
   serverTimestamp?: number;
   type: string;
@@ -20,6 +22,8 @@ export interface ReceivedEvent {
 export type ScenarioName = 'approve' | 'followUp' | 'hello' | 'image' | 'reject';
 
 export interface TurnRecord {
+  /** The tool row the approval card resolved; its own update is not the agent continuing. */
+  approvalToolMessageId?: string;
   events: ReceivedEvent[];
   /** Client marks in ms since send: `ack`, `approvalCard`, `resolveSent`, `resolveAck`. */
   marks: Partial<Record<ClientMark, number>>;
@@ -94,13 +98,17 @@ export const deriveTurnMetrics = (turn: TurnRecord): TurnMetrics => {
 
   if (marks.resolveSent !== undefined) {
     const resolvedAt = marks.resolveSent;
+    const toolRowId = turn.approvalToolMessageId;
+    // A protocol v2 patch that only updates the resolved tool row echoes the
+    // click; any other patch is the agent's next content.
+    const isApprovalEcho = (e: ReceivedEvent) =>
+      e.type === 'message_patch' &&
+      !!toolRowId &&
+      !!e.patchedMessageIds?.length &&
+      e.patchedMessageIds.every((id) => id === toolRowId);
     const next = firstAt(
       events,
-      (e) =>
-        e.at >= resolvedAt &&
-        isOutputEvent(e) &&
-        // The approval's own echo is bookkeeping, not the agent continuing.
-        e.type !== 'message_patch',
+      (e) => e.at >= resolvedAt && isOutputEvent(e) && !isApprovalEcho(e),
     );
     if (next !== undefined) metrics.nextOutputAfterResolve = next - resolvedAt;
   }

@@ -80,6 +80,11 @@ export class BenchSession {
           data?.phase === 'permission_mode'
             ? `permission_mode:${data.permissionMode}${data.fallback ? `(fallback ${data.fallback})` : ''}`
             : (data?.chunkType ?? data?.phase),
+        ...(event.type === 'message_patch' && {
+          patchedMessageIds: ((data?.upserts ?? []) as { message?: { id?: string } }[])
+            .map((upsert) => upsert.message?.id)
+            .filter((id): id is string => typeof id === 'string'),
+        }),
         serverTimestamp: event.timestamp,
         type: event.type,
       });
@@ -92,19 +97,30 @@ export class BenchSession {
       if (event.type === 'agent_runtime_end') settle();
     };
 
-    const result = (await this.client.aiAgent.execAgent.mutate({
-      agentId: input.agentId,
-      appContext: {
-        ...(input.topicId ? { topicId: input.topicId } : {}),
-        ...(!input.topicId && input.permissionMode
-          ? { initialTopicMetadata: { heteroPermissionMode: input.permissionMode } }
-          : {}),
-      },
-      clientProtocol: CLIENT_PROTOCOL_VERSION,
-      ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),
-      prompt: input.prompt,
-      streamFeatures: STREAM_FEATURES,
-    } as any)) as { operationId?: string; success?: boolean; topicId?: string; error?: string };
+    const result = (await this.client.aiAgent.execAgent
+      .mutate({
+        agentId: input.agentId,
+        appContext: {
+          ...(input.topicId ? { topicId: input.topicId } : {}),
+          ...(!input.topicId && input.permissionMode
+            ? { initialTopicMetadata: { heteroPermissionMode: input.permissionMode } }
+            : {}),
+        },
+        clientProtocol: CLIENT_PROTOCOL_VERSION,
+        ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),
+        prompt: input.prompt,
+        streamFeatures: STREAM_FEATURES,
+      } as any)
+      .catch((error: { data?: { code?: string } }) => {
+        // The CLI calls into its current workspace, which may not own the agent.
+        if (error?.data?.code === 'NOT_FOUND') {
+          throw new Error(
+            `Agent ${input.agentId} was not found in the CLI's current workspace; set LOBEHUB_WORKSPACE_ID to the workspace that owns it ("personal" for a personal agent)`,
+            { cause: error },
+          );
+        }
+        throw error;
+      })) as { operationId?: string; success?: boolean; topicId?: string; error?: string };
     marks.ack = since();
     if (!result.success || !result.operationId)
       throw new Error(`execAgent failed: ${result.error ?? JSON.stringify(result)}`);
@@ -145,6 +161,7 @@ export class BenchSession {
     const tool = await this.findPendingToolRow(input.agentId, record.topicId!, toolCallId);
     record.marks.approvalCard = since();
     if (!tool) throw new Error(`approval card row for ${toolCallId} was not found`);
+    record.approvalToolMessageId = tool.id;
 
     record.marks.resolveSent = since();
     await this.client.aiAgent.resolveAgentInterventionBySource.mutate({
