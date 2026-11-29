@@ -580,8 +580,19 @@ export class MessageContentProcessor extends BaseProcessor {
     const fallbackImages = canUseVision
       ? images.filter((image) => requiresVisualAnalysis(image.mediaType))
       : images;
+    // Formats no vision API accepts (e.g. an MCP tool's SVG) stay out of the
+    // image parts: one would fail this request and every later one in the topic.
+    const unsupportedImageTypes: string[] = [];
     const visionImages = canUseVision
-      ? images.filter((image) => !requiresVisualAnalysis(image.mediaType))
+      ? images.filter((image) => {
+          if (requiresVisualAnalysis(image.mediaType)) return false;
+          const unsupportedType = getUnsupportedVisionImageType({
+            mimeType: typeof image.mediaType === 'string' ? image.mediaType : undefined,
+            url: image.url,
+          });
+          if (unsupportedType) unsupportedImageTypes.push(unsupportedType);
+          return !unsupportedType;
+        })
       : [];
 
     // Normalize text content (historical messages may already be multimodal).
@@ -619,6 +630,15 @@ export class MessageContentProcessor extends BaseProcessor {
 
           return `[image omitted: native vision is not supported. Media ref: ${ref}. Do not infer or describe the image. Use an available visual-analysis tool with this ref before answering.]`;
         })
+        .join('\n');
+      processedTextContent = processedTextContent
+        ? `${processedTextContent}\n\n${placeholders}`
+        : placeholders;
+    }
+
+    if (unsupportedImageTypes.length > 0) {
+      const placeholders = unsupportedImageTypes
+        .map(createUnsupportedImageFormatPlaceholder)
         .join('\n');
       processedTextContent = processedTextContent
         ? `${processedTextContent}\n\n${placeholders}`

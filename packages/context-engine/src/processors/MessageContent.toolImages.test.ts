@@ -89,6 +89,18 @@ describe('MessageContentProcessor MCP tool result images', () => {
     expect(content).not.toContain(imageUrl);
   });
 
+  it('keeps an MCP SVG out of the image parts a vision model is sent', async () => {
+    const svgUrl = 'https://app.lobehub.com/f/file_svg';
+    const message = createMcpScreenshotMessage(svgUrl);
+    (message.pluginState as any).images = [{ mediaType: 'image/svg+xml', url: svgUrl }];
+
+    const result = await createProcessor(true).process(createContext([message]));
+
+    expect(result.messages[0].content).toBe(
+      'Screenshot taken\n\n[image omitted: image/svg+xml is not a supported vision input format. Do not infer or describe the image. If the request depends on it, read the attached file with an available tool.]',
+    );
+  });
+
   it('turns an image this process cannot load into a note instead of failing the request', async () => {
     // A desktop's local file-server URL, relayed to a server that cannot reach it
     const localUrl = 'http://127.0.0.1:33250/lobe-desktop-file/mcp/images/shot.png';
