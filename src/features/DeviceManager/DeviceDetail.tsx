@@ -137,7 +137,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   // keeps the charts from pushing the directories below the fold. The active
   // tab lives in `?tab=` so a view can be linked, reloaded and reached with
   // Back; other params are kept.
-  const showConnectTab = hasManagedDeviceConnectTab && isManagedCloudDevice(device);
+  const showConnectTab = hasManagedDeviceConnectTab;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const rawTab: DetailTab = isDetailTab(tabParam) ? tabParam : 'overview';
