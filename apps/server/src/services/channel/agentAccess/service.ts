@@ -43,7 +43,7 @@ export class AgentAccessService {
     private readonly db: LobeChatDatabase,
     private readonly userId: string,
     private readonly workspaceId?: string,
-    /** Receives the share access an owner's decision grants. */
+    /** Receives the share access an owner's decision grants or takes back. */
     private readonly onAuthorizationChange?: AgentShareAuthorizationObserver,
   ) {}
 
@@ -155,6 +155,7 @@ export class AgentAccessService {
             await revokeAgentAccess(db, {
               agentId: row.agentId,
               grantId,
+              onAuthorizationChange: this.onAuthorizationChange,
               ownerId: this.userId,
               requesterUserId: row.requesterUserId,
               workspaceId: row.agentWorkspaceId,
@@ -331,13 +332,17 @@ export const revokeAgentAccess = async (
   params: {
     agentId: string;
     grantId: string;
+    /** Receives every share access the revoke takes back. */
+    onAuthorizationChange?: AgentShareAuthorizationObserver;
     ownerId: string;
     requesterUserId: string;
     workspaceId: string | null;
   },
 ) => {
   const { agentId, requesterUserId } = params;
-  const shares = new AgentShareModel(db, params.ownerId, params.workspaceId ?? undefined);
+  const shares = new AgentShareModel(db, params.ownerId, params.workspaceId ?? undefined, {
+    onAuthorizationChange: params.onAuthorizationChange,
+  });
   const withdrawn = await shares.revokeRequestGrant(agentId, requesterUserId, params.grantId);
   if (!withdrawn) return;
   const share = await shares.getByAgentId(agentId);

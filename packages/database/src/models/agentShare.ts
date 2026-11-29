@@ -990,8 +990,17 @@ export class AgentShareModel {
             sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
           ),
         )
-        .returning({ id: agentShareGrants.id });
-      return removed.length > 0;
+        .returning({ id: agentShareGrants.id, source: agentShareGrants.source });
+      const [grant] = removed;
+      if (!grant) return false;
+
+      await AgentShareModel.reportPersonGrant(tx, this.onAuthorizationChange, {
+        actorUserId: this.userId,
+        after: null,
+        before: { shareId: share.id, source: grant.source.type, userId },
+        shareId: share.id,
+      });
+      return true;
     }));
 
   /**

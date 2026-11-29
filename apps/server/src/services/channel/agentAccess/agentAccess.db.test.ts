@@ -255,9 +255,23 @@ describe('a friend mentions the owner’s personal Agent in a group', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     vi.mocked(wakeChannel).mockClear();
 
-    await expect(owner.decide(request.id, 'revoke')).resolves.toMatchObject({
-      grant: { status: 'revoked' },
+    // What the revoke takes back is reported like any other share authorization change.
+    const onAuthorizationChange = vi.fn();
+    await expect(
+      new AgentAccessService(db, ownerId, undefined, onAuthorizationChange).decide(
+        request.id,
+        'revoke',
+      ),
+    ).resolves.toMatchObject({ grant: { status: 'revoked' } });
+    const changes = onAuthorizationChange.mock.calls.flatMap(([changeSet]) => changeSet.changes);
+    expect(changes).toContainEqual({
+      after: null,
+      before: expect.objectContaining({ source: 'request', userId: visitorId }),
+      kind: 'agent_share.person_grant',
     });
+    expect(onAuthorizationChange).toHaveBeenCalledWith(
+      expect.objectContaining({ actorUserId: ownerId, agentId }),
+    );
     // Idempotent, and it runs nothing again.
     await owner.decide(request.id, 'revoke');
     expect(wakeChannel).not.toHaveBeenCalled();
