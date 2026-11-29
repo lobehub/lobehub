@@ -14,8 +14,7 @@ export const frameLimit = (stated: number): number => Math.max(stated || 0, MIN_
  * The stdio binding, and the WebSocket binding's message body: a big-endian
  * uint32 length before each `Frame` (spec §3).
  */
-export const encodeFrames = (frames: Frame[]): Uint8Array => {
-  const bodies = frames.map((frame) => toBinary(FrameSchema, frame));
+export const packEncodedFrames = (bodies: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(bodies.reduce((sum, body) => sum + 4 + body.length, 0));
   const view = new DataView(out.buffer);
   let at = 0;
@@ -26,6 +25,9 @@ export const encodeFrames = (frames: Frame[]): Uint8Array => {
   }
   return out;
 };
+
+export const encodeFrames = (frames: Frame[]): Uint8Array =>
+  packEncodedFrames(frames.map((frame) => toBinary(FrameSchema, frame)));
 
 /**
  * Splits a byte stream into frames. A frame larger than `limit` ends the

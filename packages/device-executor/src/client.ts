@@ -1,11 +1,15 @@
 import { create, type MessageInitShape, toBinary } from '@bufbuild/protobuf';
 
-import type { ExecInputSchema } from './generated/rbep/v1/exec_pb';
-import { type ExecOutput, type ExecStart, ExecStartSchema } from './generated/rbep/v1/exec_pb';
+import {
+  type ExecInputSchema,
+  type ExecOutput,
+  type ExecStart,
+  ExecStartSchema,
+} from './generated/rbep/v1/exec_pb';
 import { FsRequestSchema, FsResponseSchema } from './generated/rbep/v1/fs_pb';
 import { type Frame, FrameSchema, StatusCode, type Welcome } from './generated/rbep/v1/session_pb';
 import { PROTOCOL_MAJOR, PROTOCOL_MINOR, SessionClosed } from './session';
-import { encodeFrames, FrameDecoder, frameLimit, WireError } from './wire';
+import { FrameDecoder, frameLimit, packEncodedFrames, WireError } from './wire';
 
 const PING_INTERVAL_MS = 15_000;
 const MISSED_PONGS = 3;
@@ -418,23 +422,24 @@ export class ClientSession {
     this.pendingCredit.clear();
     if (this.outbox.length === 0) return;
     const limit = this.peerFrameLimit;
-    let batch: Frame[] = [];
+    let batch: Uint8Array[] = [];
     let size = 0;
     for (const frame of this.outbox.splice(0)) {
-      const length = encodeFrames([frame]).length;
-      if (length - 4 > limit) {
-        this.finish(StatusCode.INTERNAL, `refusing to send a ${length - 4}-byte frame`);
+      const encoded = toBinary(FrameSchema, frame);
+      const length = 4 + encoded.length;
+      if (encoded.length > limit) {
+        this.finish(StatusCode.INTERNAL, `refusing to send a ${encoded.length}-byte frame`);
         return;
       }
       if (batch.length > 0 && size + length > limit + 4 * (batch.length + 1)) {
-        this.options.write(encodeFrames(batch));
+        this.options.write(packEncodedFrames(batch));
         batch = [];
         size = 0;
       }
-      batch.push(frame);
+      batch.push(encoded);
       size += length;
     }
-    if (batch.length > 0) this.options.write(encodeFrames(batch));
+    if (batch.length > 0) this.options.write(packEncodedFrames(batch));
   }
 
   private finish(code: StatusCode, message: string, tell = true) {

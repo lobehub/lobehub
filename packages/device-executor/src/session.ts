@@ -8,7 +8,7 @@ import {
   StatusCode,
   type StreamOpen,
 } from './generated/rbep/v1/session_pb';
-import { encodeFrames, FrameDecoder, frameLimit, WireError } from './wire';
+import { FrameDecoder, frameLimit, packEncodedFrames, WireError } from './wire';
 
 export const PROTOCOL_MAJOR = 1;
 export const PROTOCOL_MINOR = 0;
@@ -436,24 +436,25 @@ export class ServerSession {
     this.pendingCredit.clear();
     if (this.outbox.length === 0) return;
     const limit = this.peerFrameLimit;
-    let batch: Frame[] = [];
+    let batch: Uint8Array[] = [];
     let size = 0;
     for (const frame of this.outbox.splice(0)) {
-      const length = encodeFrames([frame]).length;
-      if (length - 4 > limit) {
+      const encoded = toBinary(FrameSchema, frame);
+      const length = 4 + encoded.length;
+      if (encoded.length > limit) {
         // A handler built a frame the client cannot accept; that is a bug here.
-        this.finish(StatusCode.INTERNAL, `refusing to send a ${length - 4}-byte frame`);
+        this.finish(StatusCode.INTERNAL, `refusing to send a ${encoded.length}-byte frame`);
         return;
       }
       if (batch.length > 0 && size + length > limit + 4 * (batch.length + 1)) {
-        this.options.write(encodeFrames(batch));
+        this.options.write(packEncodedFrames(batch));
         batch = [];
         size = 0;
       }
-      batch.push(frame);
+      batch.push(encoded);
       size += length;
     }
-    if (batch.length > 0) this.options.write(encodeFrames(batch));
+    if (batch.length > 0) this.options.write(packEncodedFrames(batch));
   }
 
   /** Ends the session, telling the client why unless the transport is gone. */
