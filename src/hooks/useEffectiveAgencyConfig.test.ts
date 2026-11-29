@@ -8,12 +8,15 @@ import { useUserStore } from '@/store/user';
 
 import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
 
-const constState = vi.hoisted(() => ({ isDesktop: false }));
+const constState = vi.hoisted(() => ({ gatewayMode: true, isDesktop: false }));
 vi.mock('@lobechat/const', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   get isDesktop() {
     return constState.isDesktop;
   },
+}));
+vi.mock('@/helpers/gatewayMode', () => ({
+  useIsGatewayModeEnabled: () => constState.gatewayMode,
 }));
 
 const managementAccess = vi.hoisted(() => ({
@@ -112,6 +115,7 @@ describe('useEffectiveAgencyConfig', () => {
     topicState.topic = undefined;
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
+    constState.gatewayMode = true;
     constState.isDesktop = false;
     useDeviceStore.setState({ deviceListMap: {} });
   });
@@ -423,6 +427,17 @@ describe('useEffectiveAgencyConfig', () => {
         device('laptop', { online: false }),
         device('desktop', { online: false, onlineUnknown: true }),
       ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset when Gateway Mode is off', () => {
+      // Sends then run in the browser, which no device can serve.
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
 
       const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
 

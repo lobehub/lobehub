@@ -10,6 +10,7 @@ import {
   isTopicDeviceUnknown,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -100,10 +101,15 @@ export const useEffectiveAgencyConfig = (
       !!agentId && isHeterogeneousAgentModelId(agentByIdSelectors.getAgentModelById(agentId)(s)),
   );
   // The web default for a personal agent with no stored target: the user's only
-  // own device. The server plan applies the same rule; a workspace agent runs
-  // on the workspace pool, which holds none of the user's own devices.
+  // own online device. The server plan applies the same rule; a workspace agent
+  // runs on the workspace pool, which holds none of the user's own devices.
+  // Only a Gateway Mode send reaches that plan: with Gateway Mode off a plain
+  // agent runs in the browser, which no device can serve.
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
   const soleOwnDeviceId = useDeviceStore((s) =>
-    !isDesktop && !agent?.workspaceId ? deviceSelectors.soleOwnDeviceId(s) : undefined,
+    !isDesktop && gatewayModeEnabled && !agent?.workspaceId
+      ? deviceSelectors.soleOwnDeviceId(s)
+      : undefined,
   );
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
   const usesWorkspaceMemberSelection =
