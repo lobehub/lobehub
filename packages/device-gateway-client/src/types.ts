@@ -377,6 +377,12 @@ export interface AgentRunRequestMessage {
     mode: 'balanced' | 'pinned';
   };
   /**
+   * Fixed Claude Code entrypoint (`lobehub`) forwarded for pre-change CLI and
+   * desktop connectors that only set `CLAUDE_CODE_ENTRYPOINT` when sent by the
+   * server. Newer connectors pin it locally and ignore this field.
+   */
+  claudeCodeEntrypoint?: string;
+  /**
    * Codex Plan switch, forwarded into the same
    * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
    */
