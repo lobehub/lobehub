@@ -28,6 +28,8 @@ const notify = vi.fn().mockResolvedValue(undefined);
 const failedReply = async (operation: {
   error?: Record<string, unknown>;
   interruption?: { canResume: boolean; interruptedAt: string; reason: string };
+  model?: string;
+  provider?: string;
   status: 'abandoned' | 'error' | 'interrupted';
 }) => {
   const team = await fixture.createTeamChannel();
@@ -67,6 +69,31 @@ const abandoned = {
 };
 
 describe('reportChannelReplyFailure', () => {
+  it('stores the failure kind and classified error with the card', async () => {
+    const { channel, job } = await failedReply({
+      error: { message: 'blocked by the content filter', type: 'ContentModeration' },
+      model: 'gpt-5',
+      provider: 'openai',
+      status: 'error',
+    });
+
+    await reportChannelReplyFailure(db, channel.id, job.id, { createSummarizer: false, notify });
+
+    const [card] = await cardIn(channel.id);
+    expect(channelMessageReplyError(card.metadata)).toMatchObject({
+      error: {
+        attribution: 'user',
+        category: 'safety',
+        code: 'ContentModeration',
+        model: 'gpt-5',
+        provider: 'openai',
+        ref: 'E5001',
+        retryable: false,
+      },
+      kind: 'content_moderation',
+    });
+  });
+
   it('posts the rule-based card in the request language, then the model refines it in place', async () => {
     const { channel, job, operationId } = await failedReply(abandoned);
     const summarizer = vi.fn().mockResolvedValue({
