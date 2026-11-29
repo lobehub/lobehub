@@ -38,7 +38,7 @@ export const getHeterogeneousAgentSpawnEnv = <T extends Record<string, string | 
           agentEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV] ?? inheritedEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV],
         )
       : {};
-  const env = {
+  const env: Record<string, string | undefined> = {
     ...inheritedEnv,
     ...HETEROGENEOUS_AGENT_PRESET_ENV[agentType],
     ...entrypointEnv,
