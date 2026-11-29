@@ -198,7 +198,7 @@ export class McpInvocationModel {
           gt(agentInterventions.deadline, new Date()),
           or(
             notInArray(agentOperations.status, ['done', 'error', 'interrupted', 'abandoned']),
-            sql`${messagePlugins.state} #>> '{mcpElicitation,sourceToolCallId}' IS NOT NULL`,
+            sql`coalesce(${messagePlugins.state} #>> '{mcpElicitation,sourceToolCallId}', '') <> ''`,
           ),
           sql`${messagePlugins.intervention}->>'status' = 'pending'`,
           sql`${messagePlugins.intervention}->>'batchId' = ${agentInterventions.batchId}`,
