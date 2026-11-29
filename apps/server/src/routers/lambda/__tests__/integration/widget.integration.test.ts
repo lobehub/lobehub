@@ -1139,6 +1139,7 @@ describe('widget + dashboard routers integration', () => {
         .set({ nextRunAt: new Date(Date.now() - 60_000) })
         .where(eq(widgets.id, widget.id));
 
+      const claimedFrom = Date.now(); // the next slot follows the claim's clock, not a later one
       const response = await widgetWorkflowApp.request(signedCallbackRequest('/tick', {}));
       const body = await response.json();
       expect(body).toMatchObject({
@@ -1150,7 +1151,7 @@ describe('widget + dashboard routers integration', () => {
       });
 
       const [row] = await db.select().from(widgets).where(eq(widgets.id, widget.id));
-      expect(row.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
+      expect(row.nextRunAt!.getTime()).toBeGreaterThan(claimedFrom);
       expect(row.latestOutput).toEqual({ type: 'stat', value: 5 });
       const runs = await db
         .select()
@@ -1224,6 +1225,7 @@ describe('widget + dashboard routers integration', () => {
       it('runs a redelivered slot exactly once', async () => {
         const { slot, widget } = await dueWidget();
         const message = { slot: slot.toISOString(), widgetId: widget.id };
+        const claimedFrom = Date.now();
 
         expect(await post('/run-widget', message)).toMatchObject({
           status: 'succeeded',
@@ -1237,7 +1239,7 @@ describe('widget + dashboard routers integration', () => {
 
         expect(runSandbox).toHaveBeenCalledTimes(1);
         expect(await scheduleRuns(widget.id)).toHaveLength(1);
-        expect((await nextRunAt(widget.id))!.getTime()).toBeGreaterThan(Date.now());
+        expect((await nextRunAt(widget.id))!.getTime()).toBeGreaterThan(claimedFrom);
       });
 
       /** Make a reserved run look abandoned: started well past any lease. */
