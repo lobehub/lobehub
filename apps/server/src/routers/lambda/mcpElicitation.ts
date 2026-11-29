@@ -53,6 +53,7 @@ const identitySchema = z.object({
   assistantMessageId: z.string().min(1),
   identifier: z.string().min(1),
   operationId: z.string().min(1),
+  sourceToolCallId: z.string().min(1).optional(),
   toolCallId: z.string().min(1),
   toolMessageId: z.string().optional(),
 });

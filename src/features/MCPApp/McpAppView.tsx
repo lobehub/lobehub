@@ -23,6 +23,7 @@ import { buildHostContext } from './bridge';
 import { availableDisplayModes, requestedDisplayMode, resolveDisplayMode } from './displayMode';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { retireAppFrame } from './frameRetire';
+import { useMcpAppInvocationSource } from './useMcpAppIdentity';
 import { APP_IFRAME_ALLOW, buildAppCsp, pickAppResource } from './utils';
 
 const DEFAULT_HEIGHT = 320;
@@ -108,6 +109,7 @@ const McpAppView = memo<McpAppViewProps>(
     identifier,
     host,
     linkId,
+    messageId,
     presentation,
     onThisDevice = false,
     relayDeviceId,
@@ -127,6 +129,7 @@ const McpAppView = memo<McpAppViewProps>(
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [appModes, setAppModes] = useState<McpAppDisplayMode[]>();
     const { t } = useTranslation('plugin');
+    const sourceInvocation = useMcpAppInvocationSource(messageId, toolCallId);
 
     const useFetchMcpAppResource = useToolStore((s) => s.useFetchMcpAppResource);
     const { data, error, isLoading } = useFetchMcpAppResource(identifier, resourceUri, {
@@ -201,6 +204,7 @@ const McpAppView = memo<McpAppViewProps>(
       result,
       sendMessage,
       server,
+      sourceInvocation,
       t,
       topicId,
     });

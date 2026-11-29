@@ -18,6 +18,7 @@ import type { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
+import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveMcpDeviceFeatures } from '@/server/services/deviceGateway/deviceChannels';
 import type { FileService } from '@/server/services/file';
@@ -708,6 +709,7 @@ const runConnectorToolOnDevice = async (
   connector: DecryptedConnector,
   { binding, viewDevice }: { binding?: McpDeviceBinding; viewDevice?: McpRelayDevice },
   params: ConnectorCallAccount & {
+    elicitation?: McpElicitationCall;
     fromEntrypoint?: boolean;
     mcpApps: boolean;
     toolName: string;
@@ -733,6 +735,19 @@ const runConnectorToolOnDevice = async (
       `Connector '${connector.name}' can't run on a device`,
     );
   }
+  const elicitation = params.elicitation;
+  const delegation =
+    elicitation && target.workspaceId
+      ? await signMcpDeviceGrant(
+          {
+            ...elicitation.identity,
+            userId: ctx.userId!,
+            workspaceId: target.workspaceId,
+            deviceId: target.deviceId,
+          },
+          elicitation.deadline,
+        )
+      : undefined;
   const result = await deviceGateway.executeMcpCall({
     apiName: params.toolName,
     arguments: account.argsStr,
@@ -741,6 +756,13 @@ const runConnectorToolOnDevice = async (
     identifier: connector.identifier,
     params: {
       ...toGatewayMcpParams(connection),
+      ...(elicitation && {
+        elicitation: {
+          ...elicitation,
+          ...(delegation && { delegation }),
+          workspaceId: elicitation.workspaceId ?? target.workspaceId,
+        },
+      }),
       ...(target.apps && {
         mcpCall: {
           ...(params.fromApp && { fromApp: true }),

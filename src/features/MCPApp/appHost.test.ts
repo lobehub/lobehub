@@ -14,6 +14,7 @@ const {
   getAppToolCallPolicy,
   invokeMcpToolCall,
   sendMessage,
+  activeWorkspaceId,
 } = vi.hoisted(() => ({
   confirmAppMessage: vi.fn(),
   confirmAppOpenLink: vi.fn(),
@@ -21,9 +22,13 @@ const {
   getAppToolCallPolicy: vi.fn(),
   invokeMcpToolCall: vi.fn(),
   sendMessage: vi.fn(),
+  activeWorkspaceId: vi.fn(() => null),
 }));
 
 vi.mock('@/services/mcp', () => ({ mcpService: { invokeMcpToolCall } }));
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  getActiveWorkspaceId: activeWorkspaceId,
+}));
 
 const toolState = vi.hoisted(() => ({ value: {} as any }));
 vi.mock('@/store/tool', () => ({ getToolStoreState: () => toolState.value }));
@@ -44,11 +49,13 @@ const setup = ({
   args = '{"city":"Paris"}',
   linkId,
   relay,
+  sourceInvocation,
 }: {
   canSendMessage?: boolean;
   args?: string;
   linkId?: string;
   relay?: { relayDeviceId: string; relayWorkspaceId?: string };
+  sourceInvocation?: { assistantMessageId: string; operationId: string; toolCallId: string };
 } = {}) => {
   const iframe = document.createElement('iframe');
   document.body.append(iframe);
@@ -72,6 +79,7 @@ const setup = ({
       result: { content: 'sunny' },
       sendMessage,
       server: 'weather-server',
+      sourceInvocation,
       t: (key: string) => key,
       topicId: 'tpc_1',
     }),
@@ -431,6 +439,36 @@ describe('connectAppView', () => {
         topicId: 'tpc_1',
       },
     );
+  });
+
+  it('anchors a view tool call interaction to the invocation that rendered the view', async () => {
+    confirmAppToolCall.mockResolvedValue(true);
+    invokeMcpToolCall.mockResolvedValue({ content: 'rainy', success: true });
+    activeWorkspaceId.mockReturnValue('ws-active');
+    const { call } = setup({
+      sourceInvocation: {
+        assistantMessageId: 'assistant-1',
+        operationId: 'operation-1',
+        toolCallId: 'call_1',
+      },
+    });
+
+    await call(1, 'Rome');
+
+    const [payload, options] = invokeMcpToolCall.mock.calls[0];
+    expect(payload.id).toMatch(/^call_1:get_forecast:/);
+    expect(options.elicitation).toEqual({
+      deadline: expect.any(Number),
+      identity: {
+        apiName: 'get_forecast',
+        assistantMessageId: 'assistant-1',
+        identifier: 'weather-demo',
+        operationId: 'operation-1',
+        sourceToolCallId: 'call_1',
+        toolCallId: payload.id,
+      },
+      workspaceId: 'ws-active',
+    });
   });
 
   it("runs a relayed view's call through the server, on the device it came from", async () => {
