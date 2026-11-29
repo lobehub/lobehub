@@ -377,14 +377,6 @@ export interface AgentRunRequestMessage {
     mode: 'balanced' | 'pinned';
   };
   /**
-   * Entrypoint name the agent asked Claude Code to report instead of its
-   * headless default. The device validates it and sets it on the spawned CLI.
-   * An empty string means the agent turned the setting off, so the device
-   * clears an entrypoint it inherited. Optional — omitted when the agent never
-   * set it; an older device ignores it.
-   */
-  claudeCodeEntrypoint?: string;
-  /**
    * Codex Plan switch, forwarded into the same
    * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
    */

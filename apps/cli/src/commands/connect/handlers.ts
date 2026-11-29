@@ -220,7 +220,6 @@ export function bindGatewayClientHandlers(
             assistantMessageId: request.assistantMessageId,
             args: request.args,
             claudeAccountRouting: request.claudeAccountRouting,
-            claudeCodeEntrypoint: request.claudeCodeEntrypoint,
             collaborationMode: request.collaborationMode,
             cwd: request.cwd,
             imageList: request.imageList,

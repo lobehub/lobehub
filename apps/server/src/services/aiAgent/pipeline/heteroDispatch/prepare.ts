@@ -5,7 +5,6 @@ import {
   collectHeteroAttachedFiles,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
-  resolveDispatchedClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
 import {
   CHANNEL_INSTRUCTIONS,
@@ -391,13 +390,6 @@ export const prepareHeteroRun = async (
   const heteroParams = {
     agentType: heteroType,
     assistantMessageId,
-    // The one setting that travels from the agent's env to wherever the run
-    // lands: forwarding the whole env would let an agent's author set arbitrary
-    // variables on a member's device.
-    claudeCodeEntrypoint:
-      heteroType === 'claude-code' && heterogeneousProvider?.type === heteroType
-        ? resolveDispatchedClaudeCodeEntrypoint(heterogeneousProvider.env)
-        : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
     // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
     collaborationMode: await collaborationModePromise,
