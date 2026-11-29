@@ -34,6 +34,7 @@ import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types'
 import { createDefaultSnapshotStore } from '@/server/services/agentRuntime/snapshotStore';
 import { releaseHeteroSteers } from '@/server/services/aiAgent/steerQueue/hetero';
 import { mirrorInterventionsToChannel } from '@/server/services/channel/interventionAsk';
+import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
@@ -42,7 +43,7 @@ import {
   HeterogeneousPersistenceHandler,
   StaleHeteroOperationError,
 } from './HeterogeneousPersistenceHandler';
-import { HeteroTraceRecorder } from './HeteroTraceRecorder';
+import { type HeteroTraceLog, HeteroTraceRecorder } from './HeteroTraceRecorder';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 
@@ -223,6 +224,8 @@ export interface HeterogeneousAgentServiceOptions {
   streamEventManager?: IStreamEventManager;
   /** Inject a pre-built TopicModel (used by tests for the resume helper). */
   topicModel?: TopicModel;
+  /** Inject the trace log (used by tests); defaults to Redis when it is configured. */
+  traceLog?: HeteroTraceLog | null;
   /**
    * Workspace id for scoping internal model reads/writes (messages, topics,
    * threads). Falls back to user-personal scope when omitted.
@@ -275,6 +278,11 @@ export class HeterogeneousAgentService {
       options.topicModel ?? new TopicModel(db, userId, workspaceId, undefined, visitorScope);
     this.traceRecorder = new HeteroTraceRecorder(
       options.snapshotStore !== undefined ? options.snapshotStore : createDefaultSnapshotStore(),
+      options.traceLog !== undefined
+        ? options.traceLog
+        : redisService.heteroTraceLog.configured()
+          ? redisService.heteroTraceLog
+          : null,
     );
     this.persistenceHandler =
       options.persistenceHandler ??
@@ -333,7 +341,7 @@ export class HeterogeneousAgentService {
     // and answer only once it is written. The device sends its next batch only
     // after this one is acked, so every R2 round trip here delayed everything
     // the agent printed after it: ~0.7s per batch, ~1.7s when the partial had
-    // to be re-read. The write still completes on the request (#19736: the
+    // to be re-read. With Redis it is one append instead. The write still completes on the request (#19736: the
     // next batch may land on another instance and must read it). Events the
     // CLI redelivers after a failure below have already been folded, so the
     // recorder skips them by event key instead of relying on running last.

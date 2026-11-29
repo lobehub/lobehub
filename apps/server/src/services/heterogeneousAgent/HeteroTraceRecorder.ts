@@ -43,7 +43,7 @@ export interface HeteroTraceTotals {
 
 /** A closed trace not yet written; see {@link HeteroTraceRecorder.prepareFinalize}. */
 export interface PreparedHeteroTrace {
-  /** Uploads the snapshot, then deletes the partial. Resolves `false` when that failed; never rejects. */
+  /** Uploads the snapshot, then deletes the partial and log it was built from. Resolves `false` when the upload failed; never rejects. */
   commit: () => Promise<boolean>;
   totals: HeteroTraceTotals;
 }
@@ -107,9 +107,9 @@ const isModelTurn = (step: StepSnapshot): boolean =>
  * {@link OperationTraceRecorder} — which is coupled to the homogeneous runtime's
  * `AgentState` / `StepPresentationData` — this folds the raw `AgentStreamEvent`
  * stream a heterogeneous CLI (Claude Code / Codex) emits into `StepSnapshot[]`,
- * keyed by `stepIndex`, accumulating across ingest batches in the partial store
- * and finalizing into the same `ExecutionSnapshot` S3 layout the built-in path
- * uses. Context-engine fields are intentionally never set (hetero has no CE).
+ * keyed by `stepIndex`, from the batches it logged in Redis (or accumulated in
+ * the partial store without it), and finalizes into the same `ExecutionSnapshot`
+ * S3 layout the built-in path uses. Context-engine fields are intentionally never set (hetero has no CE).
  */
 /**
  * The partial each warm instance last wrote, with the token that write returned.
@@ -144,43 +144,79 @@ const rememberPartial = (
   }
 };
 
+/**
+ * An append-only log of a run's ingest batches (`redisService.heteroTraceLog`).
+ * Every method throws when the log cannot be reached.
+ */
+export interface HeteroTraceLog {
+  append: (operationId: string, events: readonly AgentStreamEvent[]) => Promise<void>;
+  read: (operationId: string) => Promise<AgentStreamEvent[]>;
+  remove: (operationId: string) => Promise<void>;
+}
+
 export class HeteroTraceRecorder {
-  constructor(private readonly store: ISnapshotStore | null) {}
+  /**
+   * @param store where the finished snapshot goes, and the partial when there is no log
+   * @param traceLog where each batch goes while the run is live; `null` without Redis
+   */
+  constructor(
+    private readonly store: ISnapshotStore | null,
+    private readonly traceLog: HeteroTraceLog | null = null,
+  ) {}
 
   get enabled(): boolean {
     return this.store !== null;
   }
 
-  /** Fold a batch of events into per-stepIndex steps, accumulating into the
-   * partial snapshot. Events folded before (see {@link HeteroPartial}) are
-   * skipped. Best-effort: tracing must never break ingest, so this never
-   * rejects. */
+  /**
+   * Record a batch of events. With a log, the batch is appended as is and
+   * folded only at finalize; this replaced re-reading and rewriting the whole
+   * partial in object storage on every batch, which held each batch's ack for
+   * ~1 s on R2. When the append fails (or there is no log), the batch is
+   * folded into the partial instead, so nothing is lost and ingest never
+   * waits for Redis to come back. Best-effort: tracing must never break
+   * ingest, so this never rejects.
+   */
   async appendBatch(operationId: string, events: AgentStreamEvent[]): Promise<void> {
     if (!this.store || events.length === 0) return;
 
+    if (this.traceLog) {
+      try {
+        await this.traceLog.append(operationId, events);
+        return;
+      } catch (e) {
+        // Warn, not debug: while this repeats, every batch pays the partial's
+        // storage round trips again, the latency the log exists to remove.
+        console.warn(
+          '[hetero-trace] log append failed, folding into the partial op=%s',
+          operationId,
+          e,
+        );
+      }
+    }
+
+    await this.appendToPartial(this.store, operationId, events);
+  }
+
+  /** Fold a batch into the stored partial. Events folded before (see
+   * {@link HeteroPartial}) are skipped. Never rejects. */
+  private async appendToPartial(
+    store: ISnapshotStore,
+    operationId: string,
+    events: AgentStreamEvent[],
+  ): Promise<void> {
     try {
       const cached = partialCache.get(operationId);
-      const keys = events.map(eventKey);
       const fold = (partial: HeteroPartial): HeteroPartial | undefined => {
         const traced = new Set(partial.heteroTracedEvents);
-        const fresh = events.filter((_, i) => !traced.has(keys[i]));
-        if (fresh.length === 0) return undefined;
-        if (!partial.steps) partial.steps = [];
-        if (!partial.startedAt) partial.startedAt = fresh[0].timestamp;
-
-        const byIndex = new Map<number, StepSnapshot>();
-        for (const s of partial.steps) byIndex.set(s.stepIndex, s);
-        for (const event of fresh) this.applyEvent(partial, byIndex, event);
-        partial.heteroTracedEvents = [
-          ...(partial.heteroTracedEvents ?? []),
-          ...keys.filter((key) => !traced.has(key)),
-        ].slice(-TRACED_EVENTS_MAX);
+        if (!this.foldEvents(partial, events, traced)) return undefined;
+        partial.heteroTracedEvents = [...traced].slice(-TRACED_EVENTS_MAX);
         return partial;
       };
 
-      const partial = fold(cached?.partial ?? (await this.store.loadPartial(operationId)) ?? {});
+      const partial = fold(cached?.partial ?? (await store.loadPartial(operationId)) ?? {});
       if (!partial) return;
-      const result = await this.store.savePartial(operationId, partial, {
+      const result = await store.savePartial(operationId, partial, {
         expected: cached?.token,
       });
 
@@ -188,9 +224,9 @@ export class HeteroTraceRecorder {
         // Another instance wrote this partial while we held a copy. Drop ours,
         // read theirs, and fold this batch's events into it instead.
         partialCache.delete(operationId);
-        const fresh = fold((await this.store.loadPartial(operationId)) ?? {});
+        const fresh = fold((await store.loadPartial(operationId)) ?? {});
         if (!fresh) return;
-        const retry = await this.store.savePartial(operationId, fresh);
+        const retry = await store.savePartial(operationId, fresh);
         rememberPartial(operationId, fresh, retry?.token);
         return;
       }
@@ -215,10 +251,11 @@ export class HeteroTraceRecorder {
 
   /**
    * The read half of {@link finalize}: builds the snapshot and the roll-up from
-   * the partial and writes nothing until `commit` runs. The roll-up needs only
-   * that one read; uploading the snapshot and deleting the partial are two more
-   * storage round trips (~1 s together on R2), which `heteroFinish` runs
-   * alongside the rest of its work instead of before it ends the run.
+   * the partial and the log, and writes nothing until `commit` runs. The
+   * roll-up needs only those two reads, made together; uploading the snapshot
+   * and deleting what it was built from are more storage round trips (~1 s on
+   * R2), which `heteroFinish` runs alongside the rest of its work instead of
+   * before it ends the run.
    */
   async prepareFinalize(
     operationId: string,
@@ -226,6 +263,7 @@ export class HeteroTraceRecorder {
   ): Promise<PreparedHeteroTrace | null> {
     const store = this.store;
     if (!store) return null;
+    const traceLog = this.traceLog;
 
     try {
       // Always read the authoritative partial here, even with a copy in hand.
@@ -235,8 +273,22 @@ export class HeteroTraceRecorder {
       // the partial that had them. The per-batch write is fenced against that;
       // this one write is not, so it does not get to guess.
       partialCache.delete(operationId);
-      const partial = await store.loadPartial(operationId);
-      if (!partial) return null;
+      // A log that cannot be read rejects here rather than reading as empty:
+      // finalizing without it would publish a truncated trace and record the
+      // run's cost and usage from whatever the partial happens to hold.
+      const [stored, logged] = await Promise.all([
+        store.loadPartial(operationId),
+        traceLog ? traceLog.read(operationId) : [],
+      ]);
+      if (!stored && logged.length === 0) return null;
+
+      // The partial holds batches of a run that began before the log existed,
+      // and any batch whose append failed. Folding it first is the run's order
+      // in the first case; in the second, only a step that straddles the outage
+      // can fold out of order (the start time is the earliest event either way).
+      // Repeats are dropped across both.
+      const partial: HeteroPartial = stored ?? {};
+      this.foldEvents(partial, logged, new Set(partial.heteroTracedEvents));
 
       const steps = (partial.steps ?? []).slice().sort((a, b) => a.stepIndex - b.stepIndex);
 
@@ -287,12 +339,22 @@ export class HeteroTraceRecorder {
       const commit = async () => {
         try {
           await store.save(snapshot);
-          await store.removePartial(operationId);
-          return true;
         } catch (e) {
           log('[%s] finalize upload failed (non-fatal): %O', operationId, e);
           return false;
         }
+        // The snapshot is written, so the run's trace is complete whatever
+        // happens below: a leftover partial or log only takes up space (the
+        // log expires within a day).
+        const cleanup = await Promise.allSettled([
+          stored ? store.removePartial(operationId) : undefined,
+          traceLog && logged.length > 0 ? traceLog.remove(operationId) : undefined,
+        ]);
+        for (const outcome of cleanup) {
+          if (outcome.status === 'rejected')
+            log('[%s] trace cleanup failed (non-fatal): %O', operationId, outcome.reason);
+        }
+        return true;
       };
       const totals: HeteroTraceTotals = {
         llmCalls: steps.filter(isModelTurn).length,
@@ -308,9 +370,38 @@ export class HeteroTraceRecorder {
       };
       return { commit, totals };
     } catch (e) {
-      log('[%s] finalize failed (non-fatal): %O', operationId, e);
+      console.warn('[hetero-trace] finalize failed, no trace written op=%s', operationId, e);
       return null;
     }
+  }
+
+  /**
+   * Fold the events whose key is not in `traced` into `partial`, adding their
+   * keys to it, so a repeat later in `events` is skipped too.
+   *
+   * @returns whether any event was folded
+   */
+  private foldEvents(
+    partial: HeteroPartial,
+    events: readonly AgentStreamEvent[],
+    traced: Set<string>,
+  ): boolean {
+    let byIndex: Map<number, StepSnapshot> | undefined;
+    for (const event of events) {
+      const key = eventKey(event);
+      if (traced.has(key)) continue;
+      traced.add(key);
+
+      if (!byIndex) {
+        partial.steps ??= [];
+        byIndex = new Map(partial.steps.map((step) => [step.stepIndex, step]));
+      }
+      // The earliest event, not the first folded: a batch the log refused is
+      // folded ahead of the logged batches that came before it.
+      partial.startedAt = Math.min(partial.startedAt ?? event.timestamp, event.timestamp);
+      this.applyEvent(partial, byIndex, event);
+    }
+    return byIndex !== undefined;
   }
 
   private applyEvent(

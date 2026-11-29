@@ -14,6 +14,7 @@ import { contextReplay } from './contextReplay';
 import { deviceSystemInfo } from './deviceSystemInfo';
 import { gitHubRefs } from './gitHubRefs';
 import { heteroControl } from './heteroControl';
+import { heteroTraceLog } from './heteroTraceLog';
 import { inboundWebhook } from './inboundWebhook';
 import { linear } from './linear';
 import { mcpDeviceRelay } from './mcpDeviceRelay';
@@ -45,6 +46,7 @@ export const redisService = {
   deviceSystemInfo,
   gitHubRefs,
   heteroControl,
+  heteroTraceLog,
   inboundWebhook,
   linear,
   mcpDeviceRelay,

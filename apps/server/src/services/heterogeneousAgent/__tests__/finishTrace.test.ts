@@ -66,6 +66,8 @@ const setup = ({
     persistenceHandler: { finish: vi.fn(async () => undefined) } as any,
     snapshotStore: store as any,
     streamEventManager: { publishStreamEvent } as any,
+    // The partial path, as on a deployment without Redis.
+    traceLog: null,
     topicModel: {
       settleRunningOperation: vi.fn(async () => settle),
       updateMetadata: vi.fn(async () => undefined),

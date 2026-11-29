@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { HeterogeneousPersistenceHandler } from '..';
 import { HeterogeneousAgentService } from '..';
+import type { HeteroTraceLog } from '../HeteroTraceRecorder';
 
 /** In-memory partial store; `gate` holds a write open until the test releases it. */
 class MemorySnapshotStore implements ISnapshotStore {
@@ -70,6 +71,8 @@ const createService = (options: {
   persist?: () => Promise<void>;
   publish?: (event: any) => Promise<void>;
   touchRunning?: () => Promise<boolean>;
+  /** Defaults to none: the partial path, as on a deployment without Redis. */
+  traceLog?: HeteroTraceLog;
 }) => {
   const store = new MemorySnapshotStore();
   const publishedKeys = new Set<string>();
@@ -89,6 +92,7 @@ const createService = (options: {
     } as any,
     persistenceHandler,
     snapshotStore: store,
+    traceLog: options.traceLog ?? null,
     streamEventManager: {
       publishStreamEvent: vi.fn(async (_op: string, e: any) => {
         await options.publish?.(e);
@@ -111,6 +115,28 @@ const stepContent = (store: MemorySnapshotStore) =>
   store.partials.get('op-trace')?.steps?.map((step) => step.content);
 
 describe('HeterogeneousAgentService.heteroIngest — execution trace', () => {
+  it('answers once the batch is appended to the trace log, without a partial write', async () => {
+    const appended = deferred();
+    const traceLog = {
+      append: vi.fn(() => appended.promise),
+      read: vi.fn(async () => []),
+      remove: vi.fn(async () => {}),
+    };
+    const { ingest, store } = createService({ traceLog });
+
+    let answered = false;
+    const events = [event('stream_chunk', 0, { chunkType: 'text', content: 'hi' })];
+    const ingesting = ingest(events);
+    void ingesting.then(() => (answered = true));
+    await vi.waitFor(() => expect(traceLog.append).toHaveBeenCalledWith('op-trace', events));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(answered).toBe(false);
+
+    appended.resolve();
+    await expect(ingesting).resolves.toEqual({ accepted: true });
+    expect(store.writes).toBe(0);
+  });
+
   it('writes the trace while the batch is persisted, and answers once it is written', async () => {
     // Regression: the trace write ran after persistence and publishing, and
     // the device waits for this answer before sending its next batch, so its

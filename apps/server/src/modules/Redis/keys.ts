@@ -30,6 +30,11 @@ export const RedisKeyNamespace = {
    */
   AGENT_RUN: 'agentRun',
   /**
+   * What a running heterogeneous agent (Claude Code) printed, appended once per ingest batch
+   * until the run finishes and its execution trace is written.
+   */
+  AGENT_TRACE: 'agentTrace',
+  /**
    * Follow-ups a user queued behind a running agent turn ("steer"). The server
    * drains them into the next turn itself when the running one hands back.
    */
@@ -219,6 +224,17 @@ export const RedisKeys = {
      * Full key: bot-wake:scheduler_lock:v1:{key}
      */
     schedulerLock: (key: string): string => `scheduler_lock:v1:${key}`,
+  },
+  /**
+   * Trace log scope — see {@link RedisKeyNamespace.AGENT_TRACE}. Its own scope, so a slow
+   * append opens only this circuit and never switches off the run leases.
+   */
+  agentTrace: {
+    /**
+     * One heterogeneous run's ingest batches, oldest first, each a compressed JSON array of
+     * its events. Full key: agentTrace:hetero_log:v1:{operationId}
+     */
+    heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
   },
   /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
@@ -469,6 +485,7 @@ export const RedisKeyScopeNamespace = {
   agentRun: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
+  agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,
   botDeferred: RedisKeyNamespace.BOT_DEFERRED,
   botReply: RedisKeyNamespace.BOT_REPLY,
