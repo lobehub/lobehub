@@ -177,36 +177,57 @@ describe('SandboxMiddlewareService — temporary sandbox activity', () => {
     vi.useRealTimers();
   });
 
-  it('marks the sandbox alive when a viewer previews an image exported from it', async () => {
+  const exportingService = (
+    exported: { error?: { message: string }; success: boolean },
+    options: Partial<SandboxServiceOptions> = {},
+  ) => {
     const { service } = serviceWith(ok, {
-      activity: 'viewer',
-      fileService: {} as SandboxServiceOptions['fileService'],
+      fileService: {
+        createFileRecord: vi.fn(async () => ({ fileId: 'file-1', url: 'https://files/x' })),
+        createPreSignedUpload: vi.fn(async () => ({ headers: {}, url: 'https://upload' })),
+        getFileMetadata: vi.fn(async () => ({ contentLength: 10, contentType: 'image/png' })),
+      } as unknown as SandboxServiceOptions['fileService'],
+      ...options,
     });
-    vi.spyOn(service, 'exportAndUploadFile').mockResolvedValue({
-      filename: 'chart.png',
-      mimeType: 'image/png',
-      size: 10,
-      success: true,
-      url: 'https://files.example/chart.png',
+    const provider = (service as unknown as { provider: { exportFileToUploadUrl: any } }).provider;
+    provider.exportFileToUploadUrl.mockResolvedValue(exported);
+    return service;
+  };
+
+  it('marks the sandbox alive when a viewer downloads a file from it', async () => {
+    const service = exportingService({ success: true }, { activity: 'viewer' });
+
+    await service.exportAndUploadFile('out/report.md', 'report.md');
+
+    expect(redis.recordAlive).toHaveBeenCalledWith('user-1', 'topic-1');
+  });
+
+  it('counts an export by the agent as the agent working there', async () => {
+    const service = exportingService({ success: true });
+
+    await service.exportAndUploadFile('out/report.md', 'report.md');
+
+    expect(redis.recordAgentActivity).toHaveBeenCalledWith('user-1', 'topic-1', {
+      keepAliveUntil: undefined,
     });
+  });
+
+  it('marks the sandbox alive when a viewer previews an image exported from it', async () => {
+    const service = exportingService({ success: true }, { activity: 'viewer' });
 
     await service.callTool('readLocalFile', { path: 'chart.png' });
 
     expect(redis.recordAlive).toHaveBeenCalledWith('user-1', 'topic-1');
   });
 
-  it('does not mark the sandbox alive when an image preview could not export the file', async () => {
-    const { service } = serviceWith(ok, {
-      activity: 'viewer',
-      fileService: {} as SandboxServiceOptions['fileService'],
-    });
-    vi.spyOn(service, 'exportAndUploadFile').mockResolvedValue({
-      error: { message: 'No such file' },
-      filename: 'chart.png',
-      success: false,
-    });
+  it('does not mark the sandbox alive when an export could not read the file', async () => {
+    const service = exportingService(
+      { error: { message: 'No such file' }, success: false },
+      { activity: 'viewer' },
+    );
 
     await service.callTool('readLocalFile', { path: 'chart.png' });
+    await service.exportAndUploadFile('out/report.md', 'report.md');
 
     expect(redis.recordAlive).not.toHaveBeenCalled();
   });

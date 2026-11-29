@@ -294,10 +294,6 @@ export class SandboxMiddlewareService implements SandboxService {
       );
     }
 
-    // The export read the agent's file, so the sandbox it lives in is still
-    // there. Placeholders above say nothing about that and record nothing.
-    await withinActivityBudget(this.recordViewerOutcome({ result: null, success: true }));
-
     if (exported.size !== undefined && exported.size > MAX_IMAGE_READ_BYTES) {
       return buildResult(
         `Error: Image file is too large to preview (${exported.size} bytes, limit ${MAX_IMAGE_READ_BYTES}).`,
@@ -446,6 +442,11 @@ export class SandboxMiddlewareService implements SandboxService {
         size: fileSize,
         url: key,
       });
+
+      // The export read the file, so the sandbox it lives in is still there —
+      // a download or an image preview counts like any other call into it.
+      await withinActivityBudget(this.recordAgentActivity('exportFile', {}));
+      await withinActivityBudget(this.recordViewerOutcome({ result: null, success: true }));
 
       return {
         fileId,

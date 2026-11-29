@@ -55,12 +55,14 @@ const PRUNED_DIRECTORIES = [
 ];
 
 const ROOT_MARKER = '__LOBE_SANDBOX_ROOT__';
+/** Stands in for a newline inside a listed name; see {@link buildEphemeralListingCommand}. */
+const NAME_NEWLINE = '\u0001';
 
 /**
  * Prints the directory a temporary sandbox starts in — where the agent's
  * relative paths land — and everything under it, one `<type>\t<path>` line per
- * entry, relative to that directory. One line past the cap says the listing
- * stopped short. No depth limit: a cut-off below some depth would show its
+ * entry, relative to that directory, with a newline in a name sent as `\x01`.
+ * One line past the cap says the listing stopped short. No depth limit: a cut-off below some depth would show its
  * last folder as empty without saying anything was left out, and the entry
  * cap already bounds the walk.
  */
@@ -69,7 +71,9 @@ export const buildEphemeralListingCommand = () => {
 
   return [
     `printf '${ROOT_MARKER}\\t%s\\n' "$PWD"`,
-    `find . -mindepth 1 \\( ${pruned} \\) -prune -printf 'd\\t%P\\n' -o -printf '%y\\t%P\\n' 2>/dev/null | head -n ${EPHEMERAL_SANDBOX_MAX_ENTRIES + 1}`,
+    // NUL-terminated rows, then a newline inside a name becomes \\001 and each
+    // NUL a newline: a name can never split into rows of its own.
+    `find . -mindepth 1 \\( ${pruned} \\) -prune -printf 'd\\t%P\\0' -o -printf '%y\\t%P\\0' 2>/dev/null | tr '\\n\\000' '\\001\\n' | head -n ${EPHEMERAL_SANDBOX_MAX_ENTRIES + 1}`,
   ].join('; ');
 };
 
@@ -99,7 +103,7 @@ export const parseEphemeralListing = (stdout: string): EphemeralSandboxListing |
     if (!line || line === rootLine) continue;
     const tab = line.indexOf('\t');
     if (tab !== 1) continue;
-    const path = line.slice(2);
+    const path = line.slice(2).replaceAll(NAME_NEWLINE, '\n');
     if (!path || path.startsWith('/') || path.split('/').includes('..')) continue;
 
     count += 1;

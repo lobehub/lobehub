@@ -138,6 +138,20 @@ describe('buildEphemeralListingCommand', () => {
     expect(paths).toContain('a/b/c/d/e/f/g/h/i/deep.txt');
     expect(listing?.truncated).toBe(false);
   });
+
+  it('keeps a name with a newline as one entry instead of splitting it into rows', () => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ephemeral-listing-')));
+    const tricky = 'real\nf\tfake.txt';
+    writeFileSync(path.join(dir, tricky), '');
+
+    const stdout = execFileSync('/bin/sh', ['-c', buildEphemeralListingCommand()], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    const paths = parseEphemeralListing(stdout)?.entries.map((entry) => entry.path);
+
+    expect(paths).toEqual([tricky]);
+  });
 });
 
 describe('listEphemeralSandboxFiles', () => {
