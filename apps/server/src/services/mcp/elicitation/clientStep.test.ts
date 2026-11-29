@@ -448,6 +448,30 @@ describe('durable client MCP host without Agent Gateway', () => {
     ).toBe(false);
   });
 
+  it('allows only validated view-child producers to claim a completed source operation', async () => {
+    const { operationId } = await register();
+    const base = {
+      userId,
+      operationId,
+      assistantMessageId: 'client-assistant',
+      toolCallId: 'call_1:refresh:view-call',
+    };
+    await db
+      .update(agentOperations)
+      .set({ status: 'done' })
+      .where(eq(agentOperations.id, operationId));
+
+    expect(
+      await service.invocations.claimProducer(base, 'process-1', 'hash', Date.now() + 60_000),
+    ).toBe(false);
+    expect(
+      await service.invocations.claimProducer(base, 'process-1', 'hash', Date.now() + 60_000, true),
+    ).toBe(true);
+    expect(
+      await service.invocations.claimProducer(base, 'process-2', 'hash', Date.now() + 60_000, true),
+    ).toBe(false);
+  });
+
   it('does not permit another user to claim the client anchor or tool identity', async () => {
     const { operationId } = await register();
     const other = new McpElicitationService(db, 'another-user');

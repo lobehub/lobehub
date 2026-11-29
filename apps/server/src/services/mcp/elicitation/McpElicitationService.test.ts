@@ -936,6 +936,18 @@ it('anchors a view-initiated elicitation to its source tool after the model oper
     identifier: identity.identifier,
     toolCallId: viewIdentity.toolCallId,
   });
+  await expect(service.loadContinuation(pending.toolMessageId)).resolves.toMatchObject({
+    identity: { sourceToolCallId: identity.toolCallId, toolCallId: viewIdentity.toolCallId },
+  });
+  expect(await service.invocations.listPending('mcp-topic')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        apiName: 'refresh',
+        toolCallId: viewIdentity.toolCallId,
+        toolMessageId: pending.toolMessageId,
+      }),
+    ]),
+  );
   await expect(
     service.assertIdentity({ ...viewIdentity, toolCallId: 'unrelated-view-call' }),
   ).rejects.toThrow('view tool call identity');

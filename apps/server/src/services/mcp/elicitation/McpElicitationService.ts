@@ -50,6 +50,7 @@ export interface StoredMcpElicitation {
   kind: 'mcp_elicitation';
   legacy: boolean;
   requests: Record<string, ElicitRequestParams>;
+  sourceToolCallId?: string;
 }
 
 /** The runtime owns execution; the interaction store never imports the runtime. */
@@ -219,7 +220,12 @@ export class McpElicitationService {
       ? undefined
       : await new PluginModel(this.db, this.userId, this.workspaceId).findById(identity.identifier);
     const serverName = connector?.name ?? plugin?.manifest?.meta.title ?? identity.identifier;
-    const state: StoredMcpElicitation = { ...pending, batchId, kind: 'mcp_elicitation' };
+    const state: StoredMcpElicitation = {
+      ...pending,
+      batchId,
+      kind: 'mcp_elicitation',
+      sourceToolCallId: identity.sourceToolCallId,
+    };
     const request = {
       apiName: identity.apiName,
       identifier: identity.identifier,
@@ -471,6 +477,7 @@ export class McpElicitationService {
       assistantMessageId: row.parentId,
       identifier: plugin.identifier,
       operationId: plugin.intervention.operationId,
+      sourceToolCallId: pending.sourceToolCallId,
       toolCallId: plugin.toolCallId,
       toolMessageId,
     };

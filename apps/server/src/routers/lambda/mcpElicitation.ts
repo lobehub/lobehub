@@ -158,6 +158,7 @@ export const mcpElicitationRouter = router({
         input.producerId,
         input.fingerprint,
         input.deadline,
+        !!input.identity.sourceToolCallId,
       );
       return { claimed, initiatorUserId: userId };
     }),

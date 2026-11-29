@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type McpInvocationIdentity, mcpInvocationKey } from '@lobechat/mcp-elicitation/transport';
 import type { PendingMcpElicitation } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
-import { and, asc, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import {
   agentInterventionResolutions,
@@ -196,7 +196,10 @@ export class McpInvocationModel {
           eq(agentInterventions.source, 'mcp'),
           inArray(agentInterventions.status, ['pending', 'resolving']),
           gt(agentInterventions.deadline, new Date()),
-          notInArray(agentOperations.status, ['done', 'error', 'interrupted', 'abandoned']),
+          or(
+            notInArray(agentOperations.status, ['done', 'error', 'interrupted', 'abandoned']),
+            sql`${messagePlugins.state} #>> '{mcpElicitation,sourceToolCallId}' IS NOT NULL`,
+          ),
           sql`${messagePlugins.intervention}->>'status' = 'pending'`,
           sql`${messagePlugins.intervention}->>'batchId' = ${agentInterventions.batchId}`,
         ),
@@ -347,6 +350,7 @@ export class McpInvocationModel {
     producerId: string,
     fingerprint: string,
     deadline: number,
+    allowEnded = false,
   ) {
     if (
       identity.userId !== this.userId ||
@@ -367,7 +371,8 @@ export class McpInvocationModel {
           ),
         )
         .for('update');
-      if (!op || ['done', 'error', 'interrupted', 'abandoned'].includes(op.status)) return false;
+      if (!op || (!allowEnded && ['done', 'error', 'interrupted', 'abandoned'].includes(op.status)))
+        return false;
       const claims = toRecord(op.metadata?.mcpProducerClaims) ?? {};
       const previous = toRecord(claims[key]);
       if (previous)
