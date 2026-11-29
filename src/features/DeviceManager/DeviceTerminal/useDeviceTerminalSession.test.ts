@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
     disposeOnUnload: vi.fn(),
     exitListeners,
     open: vi.fn(),
+    setBackground: vi.fn(),
     retryListeners: new Set<(retrying: boolean) => void>(),
   };
 });
@@ -39,6 +40,7 @@ const fakeSession = (sessionId = 'term_1') => ({
   },
   retrying: false,
   sessionId,
+  setBackground: mocks.setBackground,
 });
 
 const openState = (sessionId = 'term_1') => ({
@@ -65,6 +67,21 @@ describe('useDeviceTerminalSession', () => {
     await waitFor(() => expect(result.current.state).toEqual(openState()));
     expect(mocks.open).toHaveBeenCalledTimes(1);
     expect(mocks.open).toHaveBeenCalledWith('dev-1', { cols: 80, rows: 24 }, { scope: 'personal' });
+  });
+
+  it('slows the shell down while the browser tab is hidden', async () => {
+    const { result } = renderHook(() => useDeviceTerminalSession(params));
+    await waitFor(() => expect(result.current.state.status).toBe('open'));
+    expect(mocks.setBackground).toHaveBeenLastCalledWith(false);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mocks.setBackground).toHaveBeenLastCalledWith(true);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mocks.setBackground).toHaveBeenLastCalledWith(false);
+    hidden.mockRestore();
   });
 
   it('shows when the connection drops and when it comes back', async () => {

@@ -82,8 +82,11 @@ export const useDeviceTerminalSession = ({
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) setAttempt((value) => value + 1);
     };
+    // A hidden tab keeps its shell but reads it slowly (see setBackground).
+    const onVisibilityChange = () => session?.setBackground(document.hidden);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     DeviceTerminalSession.open(deviceId, { cols: 80, rows: 24 }, { scope })
       .then((opened) => {
@@ -103,6 +106,7 @@ export const useDeviceTerminalSession = ({
           setState({ status: 'exited' });
           return;
         }
+        opened.setBackground(document.hidden);
         const openState = {
           cwd: opened.info.cwd,
           sessionId: opened.sessionId,
@@ -125,6 +129,7 @@ export const useDeviceTerminalSession = ({
       offRetrying?.();
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (!session) return;
       // An exited shell already dropped its view and routing; closing it through
       // the manager would fall back to this machine's own terminal.

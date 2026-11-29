@@ -28,6 +28,16 @@ export const TERMINAL_POLL_INTERVAL_MS = 300;
  */
 export const TERMINAL_RETRY_MAX_MS = 5000;
 
+/**
+ * How often a terminal nobody is looking at (its page hidden) reads.
+ *
+ * Not a pause: the device's idle sweep counts reads as activity, so a shell
+ * left unread in a background tab would be reaped. One read every 30s keeps
+ * it alive while cutting the traffic of a forgotten tab about a hundredfold;
+ * output in between waits in the device's buffer.
+ */
+export const TERMINAL_BACKGROUND_POLL_MS = 30_000;
+
 /** Device RPC payloads carry bytes as base64; PTY output is not always valid UTF-8. */
 const encodeBase64 = (text: string): string => {
   const bytes = new TextEncoder().encode(text);
@@ -75,6 +85,10 @@ export class DeviceTerminalSession {
   private failures = 0;
   private retryListeners = new Set<(retrying: boolean) => void>();
   private timer?: ReturnType<typeof setTimeout>;
+  /** Set while nobody can see the terminal: reads slow down. */
+  private background = false;
+  /** A read is in flight; a second one must not start alongside it. */
+  private polling = false;
 
   /**
    * Keystrokes waiting to be sent.
@@ -231,6 +245,20 @@ export class DeviceTerminalSession {
     );
   }
 
+  /**
+   * Slow reads down while the terminal cannot be seen, and catch up at once
+   * when it can again.
+   */
+  setBackground(background: boolean) {
+    if (this.background === background) return;
+    this.background = background;
+    if (background || this.polling || this.disposed || this.exited) return;
+    // Back in view: read now instead of waiting out the slow interval.
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    void this.poll();
+  }
+
   /** Stop polling; `false` when the session was already stopped. */
   private stop(): boolean {
     if (this.disposed) return false;
@@ -243,7 +271,9 @@ export class DeviceTerminalSession {
   }
 
   private async poll(): Promise<void> {
-    if (this.disposed || this.exited) return;
+    if (this.disposed || this.exited || this.polling) return;
+    this.polling = true;
+    this.timer = undefined;
     const wasRetrying = this.retrying;
 
     try {
@@ -285,10 +315,14 @@ export class DeviceTerminalSession {
       for (const listener of this.retryListeners) listener(this.retrying);
     }
 
+    this.polling = false;
     if (this.disposed || this.exited) return;
-    const delay = this.failures
-      ? Math.min(TERMINAL_POLL_INTERVAL_MS * 2 ** this.failures, TERMINAL_RETRY_MAX_MS)
-      : TERMINAL_POLL_INTERVAL_MS;
-    this.timer = setTimeout(() => void this.poll(), delay);
+    this.timer = setTimeout(() => void this.poll(), this.nextDelay());
+  }
+
+  private nextDelay(): number {
+    if (this.background) return TERMINAL_BACKGROUND_POLL_MS;
+    if (!this.failures) return TERMINAL_POLL_INTERVAL_MS;
+    return Math.min(TERMINAL_POLL_INTERVAL_MS * 2 ** this.failures, TERMINAL_RETRY_MAX_MS);
   }
 }

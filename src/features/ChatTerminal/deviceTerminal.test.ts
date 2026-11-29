@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DeviceTerminalSession,
+  TERMINAL_BACKGROUND_POLL_MS,
   TERMINAL_POLL_INTERVAL_MS,
   TERMINAL_RETRY_MAX_MS,
 } from './deviceTerminal';
@@ -95,6 +96,30 @@ describe('DeviceTerminalSession polling', () => {
 
     await vi.advanceTimersByTimeAsync(TERMINAL_POLL_INTERVAL_MS + 1);
     expect(mocks.readTerminal.mock.calls.length).toBeGreaterThan(afterRecovery);
+  });
+
+  it('reads slowly while hidden and catches up as soon as it is visible again', async () => {
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+
+    const session = await open();
+    await vi.advanceTimersByTimeAsync(0);
+    session.setBackground(true);
+    // Let the read already scheduled at the fast interval run out.
+    await vi.advanceTimersByTimeAsync(TERMINAL_POLL_INTERVAL_MS);
+    const hidden = mocks.readTerminal.mock.calls.length;
+
+    // A forgotten tab must not keep reading every 300ms...
+    await vi.advanceTimersByTimeAsync(TERMINAL_BACKGROUND_POLL_MS - 1);
+    expect(mocks.readTerminal.mock.calls.length).toBe(hidden);
+    // ...but still reads, so the device's idle sweep keeps the shell.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.readTerminal.mock.calls.length).toBe(hidden + 1);
+
+    session.setBackground(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.readTerminal.mock.calls.length).toBe(hidden + 2);
+    await vi.advanceTimersByTimeAsync(TERMINAL_POLL_INTERVAL_MS);
+    expect(mocks.readTerminal.mock.calls.length).toBe(hidden + 3);
   });
 
   it('reports when reads start failing and when they recover', async () => {
