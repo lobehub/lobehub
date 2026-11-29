@@ -221,18 +221,20 @@ export function registerDeviceCommand(program: Command) {
           envMap[entry.slice(0, eq)] = entry.slice(eq + 1);
         }
 
-        const auth = await resolveToken();
+        const auth = await resolveToken({});
         const gw = await resolveCliDeviceGateway({
           override: options.gateway,
           serverUrl: auth.serverUrl,
         });
         if (!gw.ok) {
-          log.error(describeDeviceGatewayFailure(gw, auth.serverUrl));
+          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
+          log.error(failure.detail);
+          if (failure.fix) log.error(failure.fix);
           process.exit(1);
         }
 
         const workspaceId = options.workspace
-          ? (await resolveWorkspaceRef(options.workspace))?.workspaceId
+          ? await resolveWorkspaceRef(options.workspace)
           : undefined;
 
         try {

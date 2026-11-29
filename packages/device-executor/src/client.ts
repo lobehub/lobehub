@@ -1,11 +1,7 @@
 import { create, type MessageInitShape, toBinary } from '@bufbuild/protobuf';
 
-import {
-  type ExecInput,
-  type ExecOutput,
-  type ExecStart,
-  ExecStartSchema,
-} from './generated/rbep/v1/exec_pb';
+import type { ExecInputSchema } from './generated/rbep/v1/exec_pb';
+import { type ExecOutput, type ExecStart, ExecStartSchema } from './generated/rbep/v1/exec_pb';
 import { FsRequestSchema, FsResponseSchema } from './generated/rbep/v1/fs_pb';
 import { type Frame, FrameSchema, StatusCode, type Welcome } from './generated/rbep/v1/session_pb';
 import { PROTOCOL_MAJOR, PROTOCOL_MINOR, SessionClosed } from './session';
@@ -190,7 +186,7 @@ export class ClientSession {
       }),
     );
 
-    const sendExec = (body: ExecInput['body']) =>
+    const sendExec = (body: MessageInitShape<typeof ExecInputSchema>['body']) =>
       this.sendOnStream(id, stream, { case: 'execInput', value: { body } });
 
     return {
