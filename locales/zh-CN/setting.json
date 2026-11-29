@@ -2463,6 +2463,8 @@
   "subscriptionAccounts.status.exhaustedNoReset": "已用尽",
   "subscriptionAccounts.status.noData": "暂无额度数据",
   "subscriptionAccounts.summary": "共 {{count}} 个账号 · {{inRotation}} 个参与分配",
+  "subscriptionAccounts.tabs.accounts": "账号",
+  "subscriptionAccounts.tabs.capacity": "容量",
   "subscriptionAccounts.updateFailed": "账号更新失败，请重试",
   "subscriptionAccounts.usageTitle": "用量记录",
   "subscriptionAccounts.visibility.privateAction": "设为私人",
