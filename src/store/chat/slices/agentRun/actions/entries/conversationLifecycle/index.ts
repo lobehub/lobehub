@@ -429,7 +429,6 @@ export class ConversationLifecycleActionImpl {
         agentId,
       ),
       getElectronStoreState().gatewayDeviceInfo?.deviceId,
-      { isHetero: isHeterogeneousAgentModelId(agentConfig?.model) },
     );
     const { workspaceScoped } = topicBinding;
     let { agencyConfig } = topicBinding;

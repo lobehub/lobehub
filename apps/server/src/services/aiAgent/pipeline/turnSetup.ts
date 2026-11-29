@@ -27,7 +27,6 @@ import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
-import { defaultsToAuto } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -847,12 +846,10 @@ export const setupTurn = async (
       // grab whichever machine is online now.
       const topicDeviceBindingPinned =
         canUseTopicPin && existingTopic?.metadata?.deviceBindingPinned === true;
-      // An unset target is the same default as `auto` (see `defaultsToAuto`), so
-      // both re-pick a device on every turn instead of resurrecting an earlier
-      // pick — only a binding the caller chose explicitly pins the conversation.
-      const autoTargetSelected =
-        agentConfig.agencyConfig?.executionTarget === 'auto' ||
-        defaultsToAuto(agentConfig.agencyConfig, isHeterogeneousAgentModelId(model));
+      // Only an explicit `auto` re-picks a device every turn. An unset target is
+      // a concrete platform default (`local` / `none`), so its conversation
+      // stays on the machine it ran on, like any other target.
+      const autoTargetSelected = agentConfig.agencyConfig?.executionTarget === 'auto';
       // A project-directory topic already routed to its directory's device above.
       if (
         !requestedDeviceId &&
