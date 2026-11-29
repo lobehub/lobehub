@@ -21,6 +21,7 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -476,6 +477,8 @@ export interface OperationCreationParams {
    * personal `(userId, deviceId)` pool instead of the `workspace:<id>` pool.
    */
   activeDeviceScope?: 'personal' | 'workspace';
+  /** Caller-attached context rendered into every step; see `AgentState.additionalContexts`. */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   agentConfig?: any;
   /**
    * Multi-agent group (or bot-conversation fallback) context, resolved once at

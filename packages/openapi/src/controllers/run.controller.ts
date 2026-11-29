@@ -9,6 +9,7 @@ import { runEventStream } from '../services/run-events';
 import type {
   CreateRunRequest,
   QueueRunMessageRequest,
+  ReplaceRunContextRequest,
   ResolveRunInterventionRequest,
   RunEventsQuery,
   RunIdParam,
@@ -136,6 +137,18 @@ export class RunController extends BaseController {
       const body = await this.getBody<SubmitRunToolResultsRequest>(c);
       const service = await this.service(c);
       return this.success(c, await service.submitToolResults(id, body), 'Tool results accepted');
+    } catch (error) {
+      return this.handleError(c, error);
+    }
+  }
+
+  /** PUT /api/v1/runs/:id/context */
+  async replaceContext(c: Context): Promise<Response> {
+    try {
+      const { id } = this.getParams<RunIdParam>(c);
+      const body = await this.getBody<ReplaceRunContextRequest>(c);
+      const service = await this.service(c);
+      return this.success(c, await service.replaceContext(id, body), 'Run context replaced');
     } catch (error) {
       return this.handleError(c, error);
     }

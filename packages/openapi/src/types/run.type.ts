@@ -136,6 +136,75 @@ export const RunFunctionToolSchema = z
   .strict()
   .meta({ id: 'RunFunctionTool' });
 
+const RUN_CONTEXT_MAX_BYTES = 256 * 1024;
+
+export const RunContextSectionSchema = z
+  .object({
+    /** `json` / `compact_json` serialize `value`; `text` renders it as escaped text. */
+    format: z.enum(['compact_json', 'json', 'text']).optional().meta({
+      description:
+        'How `value` is rendered: `json` (default, indented), `compact_json`, or `text`.',
+    }),
+    tag: z.string().regex(/^[A-Za-z_][\w-]{0,63}$/, 'Use a tag name (letters, digits, `_`, `-`)'),
+    value: z.unknown(),
+  })
+  .strict()
+  .meta({ id: 'RunContextSection' });
+
+export const RunContextSchema = z
+  .object({
+    /** Attributes on the wrapping tag, e.g. `{ "project": "p1" }`. */
+    attributes: z.record(z.string(), z.string()).optional(),
+    /** Plain text, or tagged sections rendered in order. */
+    content: z.union([z.string(), z.array(RunContextSectionSchema).min(1).max(32)]),
+    /**
+     * The wrapping tag; with `presentation: tool_result` also the name of the
+     * synthetic function call the result answers.
+     */
+    name: z
+      .string()
+      .regex(/^[A-Za-z_][\w-]{0,63}$/, 'Use letters, digits, `_` or `-` (at most 64)'),
+    placement: z.enum(['prefix', 'tail']).optional().meta({
+      description:
+        '`tail` (default): after the conversation, re-rendered on every model call — for state that changes, such as what the user is looking at. `prefix`: before the first message, for background that stays fixed; changing it invalidates the prompt cache of the whole conversation.',
+    }),
+    presentation: z.enum(['message', 'tool_result']).optional().meta({
+      description:
+        'How a `tail` context reaches the model. `tool_result` (default): the result of a synthetic call to a function named `name`, so it reads as environment state rather than something the user said. `message`: text appended to a synthetic last user message. `prefix` contexts are always messages.',
+    }),
+  })
+  .strict()
+  .refine((data) => data.placement !== 'prefix' || data.presentation !== 'tool_result', {
+    message: 'A prefix context is always a message',
+    path: ['presentation'],
+  })
+  .meta({ id: 'RunContext' });
+export type RunContext = z.infer<typeof RunContextSchema>;
+
+/**
+ * Context rendered into every model call of a run and never written to the
+ * conversation. Replacing it is wholesale: send the full list each time.
+ */
+export const RunContextListSchema = z
+  .array(RunContextSchema)
+  .max(16)
+  .refine((items) => JSON.stringify(items).length <= RUN_CONTEXT_MAX_BYTES, {
+    message: `Contexts may total at most ${RUN_CONTEXT_MAX_BYTES / 1024} KB`,
+  });
+
+export const ReplaceRunContextRequestSchema = z.object({ contexts: RunContextListSchema }).strict();
+export type ReplaceRunContextRequest = z.infer<typeof ReplaceRunContextRequestSchema>;
+
+export const ReplaceRunContextResultSchema = z
+  .object({
+    id: z.string(),
+    /** `next_call`: the run is live and its next model call reads it. */
+    state: z.literal('next_call'),
+  })
+  .strict()
+  .meta({ id: 'ReplaceRunContextResult' });
+export type ReplaceRunContextResult = z.infer<typeof ReplaceRunContextResultSchema>;
+
 export const CreateRunRequestSchema = z
   .object({
     /** The agent to run; with `groupId`, the member that must belong to the group. */
@@ -146,6 +215,12 @@ export const CreateRunRequestSchema = z
     }),
     /** Tools that run without approval in `allow-list` mode, as `<identifier>/<apiName>`. */
     allowList: z.array(z.string().min(1)).max(200).optional(),
+    /**
+     * Context for every model call of this run, never written to the
+     * conversation; replace it while the run is live with
+     * `PUT /runs/{id}/context` or alongside `POST /runs/{id}/tool-results`.
+     */
+    contexts: RunContextListSchema.optional(),
     /** Already-uploaded files to attach to the input. */
     fileIds: z.array(z.string().min(1)).max(50).optional(),
     /** Run a group conversation turn, orchestrated by the group's supervisor. */
@@ -178,6 +253,10 @@ export const CreateRunRequestSchema = z
     message: 'Function tools are not supported on group runs',
     path: ['tools'],
   })
+  .refine((data) => !data.groupId || !data.contexts?.length, {
+    message: 'Contexts are not supported on group runs',
+    path: ['contexts'],
+  })
   .refine((data) => !data.allowList || data.approvalMode === 'allow-list', {
     message: 'allowList only applies to approvalMode `allow-list`',
     path: ['allowList'],
@@ -186,8 +265,8 @@ export const CreateRunRequestSchema = z
     message: 'approvalMode is not supported on group runs',
     path: ['approvalMode'],
   })
-  .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length), {
-    message: 'A scheduled run starts a new conversation and takes no function tools',
+  .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
+    message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
     path: ['scheduledAt'],
   });
 export type CreateRunRequest = z.infer<typeof CreateRunRequestSchema>;
@@ -306,6 +385,8 @@ export const SubmitRunToolResultsRequestSchema = z
       )
       .min(1)
       .max(64),
+    /** Replaces the run's contexts before it resumes, e.g. state your tools just changed. */
+    contexts: RunContextListSchema.optional(),
   })
   .strict();
 export type SubmitRunToolResultsRequest = z.infer<typeof SubmitRunToolResultsRequestSchema>;

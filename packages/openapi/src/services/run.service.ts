@@ -35,6 +35,7 @@ import {
   ForeignLiveRunError,
   TopicStartReservationError,
 } from '@/server/services/aiAgent/topicStartReservation';
+import { redisService } from '@/server/services/redis';
 
 import { BaseService } from '../common/base.service';
 import type { ServiceResult } from '../types';
@@ -45,9 +46,12 @@ import type {
   QueueRunMessageRequest,
   QueueRunMessageResult,
   RemoveRunQueuedMessageResult,
+  ReplaceRunContextRequest,
+  ReplaceRunContextResult,
   ResolveRunInterventionRequest,
   ResolveRunInterventionResult,
   Run,
+  RunContext,
   RunIntervention,
   RunQueuedMessage,
   RunStatus,
@@ -57,6 +61,7 @@ import type {
 } from '../types/run.type';
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
 import { ClientToolResumeError, resumeParkedClientTools } from './client-tool-resume.responses';
+import { toContextFragments } from './run-context';
 
 /** Function tools the API caller supplied and runs itself (`lobe-client-fn____<name>`). */
 const CALLER_TOOL_IDENTIFIER = 'lobe-client-fn';
@@ -352,6 +357,9 @@ export class RunRestService extends BaseService {
               agentId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
+              // Always set on an API run, even empty: it is what lets the run's
+              // context be replaced while it is live.
+              additionalContexts: toContextFragments(input.contexts ?? []),
               functionTools: input.tools?.length
                 ? input.tools.map(({ description, name, parameters }) => ({
                     description,
@@ -646,6 +654,7 @@ export class RunRestService extends BaseService {
     await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(id, {
       [CONTINUED_BY_METADATA_KEY]: continuation.operationId,
     });
+    await this.carryContext(id, continuation.operationId, state);
     this.log('info', 'Intervention resolved', {
       action: body.action,
       continuedByRunId: continuation.operationId,
@@ -665,6 +674,9 @@ export class RunRestService extends BaseService {
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
     if (!row.topicId) throw notWaiting();
+    // Stored before the results: the resume may run its next model call right
+    // away, and that call must already read the state these tools left behind.
+    if (body.contexts) await this.storeContexts(id, body.contexts);
 
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
     try {
@@ -701,6 +713,48 @@ export class RunRestService extends BaseService {
     });
 
     return { callIds: resumed.callIds, id, state: resumed.held ? 'held' : 'resumed' };
+  }
+
+  // ==================== Context ====================
+
+  /**
+   * Replace the contexts of a live run; its next model call reads them. A
+   * settled run has no next call, so a replacement there is a conflict rather
+   * than a silent no-op.
+   */
+  async replaceContext(
+    id: string,
+    body: ReplaceRunContextRequest,
+  ): ServiceResult<ReplaceRunContextResult> {
+    const row = await this.requireWritableRun(id);
+    if (isAgentOperationSettled(row.status)) {
+      throw this.createConflictError('The run has finished; start a new run with its context');
+    }
+    if (row.chatGroupId) throw this.createConflictError('Contexts are not supported on group runs');
+    await this.storeContexts(id, body.contexts);
+    this.log('info', 'Run context replaced', { count: body.contexts.length, operationId: id });
+    return { id, state: 'next_call' };
+  }
+
+  private async storeContexts(id: string, contexts: RunContext[]) {
+    if (await redisService.agentRunContext.set(id, toContextFragments(contexts))) return;
+    // Nothing is stored, so the run keeps reading its previous context: say so
+    // instead of answering as if the replacement landed.
+    throw Object.assign(new Error('The run context cannot be stored right now; retry'), {
+      code: 'SERVICE_UNAVAILABLE',
+      name: 'TRPCError',
+    });
+  }
+
+  /**
+   * A continuation is a new run: hand it the parked run's current context, so
+   * resolving an intervention does not drop what the caller attached. Best
+   * effort — the continuation's first model call comes after the resumed tool.
+   */
+  private async carryContext(fromId: string, toId: string, state: AgentState | null) {
+    const contexts =
+      (await redisService.agentRunContext.get(fromId)) ?? state?.additionalContexts ?? undefined;
+    if (contexts?.length) await redisService.agentRunContext.set(toId, contexts);
   }
 
   // ==================== Queued messages ====================

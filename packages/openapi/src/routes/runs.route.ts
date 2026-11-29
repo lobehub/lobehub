@@ -18,6 +18,8 @@ import {
   QueueRunMessageRequestSchema,
   QueueRunMessageResultSchema,
   RemoveRunQueuedMessageResultSchema,
+  ReplaceRunContextRequestSchema,
+  ReplaceRunContextResultSchema,
   ResolveRunInterventionRequestSchema,
   ResolveRunInterventionResultSchema,
   RunEventSchema,
@@ -196,8 +198,8 @@ RunRoutes.post(
     data: SubmitRunToolResultsResultSchema,
     description:
       'Results of your own function tools (`pendingToolCalls`) for a run in `waiting_for_tool_results`. Send one for every pending call; the run resumes under the same id.',
-    // 409: the run is not waiting for these results.
-    errors: [404, 409],
+    // 409: the run is not waiting for these results; 503: `contexts` could not be stored.
+    errors: [404, 409, 503],
     operationId: 'runs.submitToolResults',
     requestExample: example(SubmitRunToolResultsRequestSchema, {
       results: [{ callId: 'call_2b3c', output: '{"temperature":21}' }],
@@ -211,6 +213,34 @@ RunRoutes.post(
   zValidator('param', RunIdParamSchema),
   zValidator('json', SubmitRunToolResultsRequestSchema),
   async (c) => new RunController().submitToolResults(c),
+);
+
+/** PUT /api/v1/runs/:id/context — replace the context every model call of the run reads. */
+RunRoutes.put(
+  '/:id/context',
+  routeDoc({
+    data: ReplaceRunContextResultSchema,
+    description:
+      'Replaces the contexts of a live run (all of them: send the full list). They are never written to the conversation; the run reads them at its next model call, so a step already talking to the model finishes with the previous ones. A continuation started by resolving an intervention inherits them.',
+    // 409: the run has finished, or is a group run; 503: the context store is unavailable.
+    errors: [404, 409, 503],
+    operationId: 'runs.replaceContext',
+    requestExample: example(ReplaceRunContextRequestSchema, {
+      contexts: [
+        {
+          content: [{ tag: 'boards', value: [{ id: 'b1', title: 'Front view' }] }],
+          name: 'canvas_snapshot',
+        },
+      ],
+    }),
+    summary: "Replace a run's context",
+    tags: TAGS,
+  }),
+  requireAuth,
+  runWrite,
+  zValidator('param', RunIdParamSchema),
+  zValidator('json', ReplaceRunContextRequestSchema),
+  async (c) => new RunController().replaceContext(c),
 );
 
 /** POST /api/v1/runs/:id/messages — queue a message behind the running turn. */

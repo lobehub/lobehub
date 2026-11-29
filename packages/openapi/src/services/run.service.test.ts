@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   mergeMetadata: vi.fn(),
   queueFollowUp: vi.fn(),
   resumeParkedClientTools: vi.fn(),
+  runContextGet: vi.fn(),
+  runContextSet: vi.fn(),
   startComposerRun: vi.fn(),
   stopPendingApprovalBatch: vi.fn(),
 }));
@@ -51,6 +53,9 @@ vi.mock('@/server/services/aiAgent/steerQueue/followUps', () => ({
   removeFollowUp: vi.fn(),
 }));
 vi.mock('@/server/services/agentRuntime', () => ({ AgentRuntimeService: class {} }));
+vi.mock('@/server/services/redis', () => ({
+  redisService: { agentRunContext: { get: mocks.runContextGet, set: mocks.runContextSet } },
+}));
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
   createAgentStateManager: () => ({ loadAgentState: mocks.loadAgentState }),
 }));
@@ -142,7 +147,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.assertOperationVisibleToCaller.mockResolvedValue(undefined);
   mocks.loadAgentState.mockResolvedValue(null);
+  mocks.runContextGet.mockResolvedValue(undefined);
+  mocks.runContextSet.mockResolvedValue(true);
 });
+
+const canvasContext = {
+  content: [{ tag: 'boards', value: [{ id: 'b1' }] }],
+  name: 'canvas_snapshot',
+};
+const canvasFragment = {
+  content: {
+    sections: [{ format: 'json', tag: 'boards', value: [{ id: 'b1' }] }],
+    type: 'sections',
+  },
+  placement: 'virtual_tail',
+  presentation: 'tool_result',
+  wrapper: { tag: 'canvas_snapshot' },
+};
 
 describe('RunRestService.requireRun workspace isolation', () => {
   it('returns a personal run in personal scope', async () => {
@@ -281,6 +302,15 @@ describe('RunRestService.resolveIntervention', () => {
       }),
     );
     expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', { continuedByRunId: 'op-2' });
+    expect(mocks.runContextSet).not.toHaveBeenCalled();
+  });
+
+  it("hands the parked run's latest context to the continuation", async () => {
+    mocks.loadAgentState.mockResolvedValue({ ...approvalState, additionalContexts: [] });
+    mocks.runContextGet.mockResolvedValue([canvasFragment]);
+    await service().resolveIntervention('op-1', 'call-1', { action: 'approve' });
+    expect(mocks.runContextGet).toHaveBeenCalledWith('op-1');
+    expect(mocks.runContextSet).toHaveBeenCalledWith('op-2', [canvasFragment]);
   });
 
   it('maps a reject that continues to rejected_continue with its reason', async () => {
@@ -397,6 +427,69 @@ describe('RunRestService.submitToolResults', () => {
     expect(mocks.resumeParkedClientTools).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: 'op-1', resumeInBackground: true, topicId: 'tpc-1' }),
     );
+    expect(mocks.runContextSet).not.toHaveBeenCalled();
+  });
+
+  it('stores the contexts sent with the results before resuming', async () => {
+    const order: string[] = [];
+    mocks.runContextSet.mockImplementation(async () => (order.push('context'), true));
+    mocks.resumeParkedClientTools.mockImplementation(async () => {
+      order.push('resume');
+      return { callIds: ['call-1'], operationId: 'op-1' };
+    });
+    await new RunRestService(fakeDb([baseRow]), 'user-1').submitToolResults('op-1', {
+      ...body,
+      contexts: [canvasContext],
+    });
+    expect(mocks.runContextSet).toHaveBeenCalledWith('op-1', [canvasFragment]);
+    expect(order).toEqual(['context', 'resume']);
+  });
+
+  it('does not resume when the contexts cannot be stored', async () => {
+    mocks.runContextSet.mockResolvedValue(false);
+    await expect(
+      new RunRestService(fakeDb([baseRow]), 'user-1').submitToolResults('op-1', {
+        ...body,
+        contexts: [canvasContext],
+      }),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(mocks.resumeParkedClientTools).not.toHaveBeenCalled();
+  });
+});
+
+describe('RunRestService.replaceContext', () => {
+  it('stores the replacement for the run’s next model call', async () => {
+    const result = await new RunRestService(fakeDb([baseRow]), 'user-1').replaceContext('op-1', {
+      contexts: [canvasContext, { content: 'Be brief.', name: 'style', placement: 'prefix' }],
+    });
+    expect(result).toEqual({ id: 'op-1', state: 'next_call' });
+    expect(mocks.runContextSet).toHaveBeenCalledWith('op-1', [
+      canvasFragment,
+      {
+        content: { text: 'Be brief.', type: 'text' },
+        placement: 'stable_prefix',
+        wrapper: { tag: 'style' },
+      },
+    ]);
+  });
+
+  it('answers 409 for a finished run', async () => {
+    await expect(
+      new RunRestService(fakeDb([{ ...baseRow, status: 'done' }]), 'user-1').replaceContext(
+        'op-1',
+        { contexts: [] },
+      ),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
+    expect(mocks.runContextSet).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the replacement cannot be stored', async () => {
+    mocks.runContextSet.mockResolvedValue(false);
+    await expect(
+      new RunRestService(fakeDb([baseRow]), 'user-1').replaceContext('op-1', {
+        contexts: [canvasContext],
+      }),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', name: 'TRPCError' });
   });
 });
 
