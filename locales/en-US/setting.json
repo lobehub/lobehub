@@ -1249,6 +1249,8 @@
   "heterogeneousStatus.device.scanFailedTag": "Unknown",
   "heterogeneousStatus.device.showDetails": "Show details",
   "heterogeneousStatus.device.unavailable": "{{name}} CLI not found on {{device}}",
+  "heterogeneousStatus.entrypoint.description": "LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.",
+  "heterogeneousStatus.entrypoint.label": "Launch Source",
   "heterogeneousStatus.plan.label": "Plan",
   "heterogeneousStatus.redetect": "Re-detect",
   "heterogeneousStatus.runtime.bundled": "dsh CLI",

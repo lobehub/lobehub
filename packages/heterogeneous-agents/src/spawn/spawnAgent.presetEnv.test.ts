@@ -101,7 +101,7 @@ describe('spawnAgent preset env', () => {
   });
 
   // Existing agents may still carry a cleared or custom value saved before the setting was removed.
-  it.each(['', 'custom-app'])(
+  it.each(['custom-app', 'sdk-cli'])(
     'pins CLAUDE_CODE_ENTRYPOINT to lobehub even when agent env has %j',
     async (legacyValue) => {
       vi.stubEnv('CLAUDE_CODE_DISABLE_TERMINAL_TITLE', undefined);
@@ -110,6 +110,19 @@ describe('spawnAgent preset env', () => {
 
       expect(env.CLAUDE_CODE_ENTRYPOINT).toBe('lobehub');
       expect(env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE).toBe('1');
+    },
+  );
+
+  it.each([true, false])(
+    'uses the Claude Code defaults after opting out (local config: %s)',
+    async (local) => {
+      vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', local ? 'inherited' : '');
+      vi.stubEnv('CLAUDE_CODE_DISABLE_TERMINAL_TITLE', undefined);
+
+      const env = await spawnClaudeCode(local ? { CLAUDE_CODE_ENTRYPOINT: '' } : undefined);
+
+      expect(env.CLAUDE_CODE_ENTRYPOINT).toBeUndefined();
+      expect(env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE).toBeUndefined();
     },
   );
 

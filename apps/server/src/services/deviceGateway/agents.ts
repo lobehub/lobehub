@@ -156,7 +156,7 @@ export async function dispatchAgentRun(
     args?: string[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
-    /** Fixed Claude Code entrypoint forwarded for pre-change connectors; see the request message. */
+    /** Claude Code launch source forwarded to the device; see the request message. */
     claudeCodeEntrypoint?: string;
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];

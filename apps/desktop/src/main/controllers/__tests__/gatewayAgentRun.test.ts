@@ -45,6 +45,16 @@ describe('executeGatewayAgentRun', () => {
     );
   });
 
+  it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
+    const deps = createDeps();
+
+    await executeGatewayAgentRun(request({ claudeCodeEntrypoint: '' }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ accountEnv: { CLAUDE_CODE_ENTRYPOINT: '' } }),
+    );
+  });
+
   it.each([undefined, '', '   '])(
     'rejects a missing/blank dispatch token (%j) without launching',
     async (jwt) => {

@@ -13,7 +13,11 @@ export {
   collectHeteroAttachedFiles,
   type HeteroAttachedFileRef,
 } from './attachedFiles';
-export { CLAUDE_CODE_ENTRYPOINT } from './claudeCodeEntrypoint';
+export {
+  CLAUDE_CODE_ENTRYPOINT,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
+  resolveClaudeCodeEntrypoint,
+} from './claudeCodeEntrypoint';
 export type {
   HeterogeneousAgentCliError,
   HeterogeneousAgentDescriptor,

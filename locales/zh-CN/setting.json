@@ -1249,6 +1249,8 @@
   "heterogeneousStatus.device.scanFailedTag": "无法检测",
   "heterogeneousStatus.device.showDetails": "查看详情",
   "heterogeneousStatus.device.unavailable": "未在 {{device}} 上检测到 {{name}} CLI",
+  "heterogeneousStatus.entrypoint.description": "默认向 Claude Code 报告启动来源为 {{name}}。你可随时关闭此设置，之后运行时将使用 Claude Code 的默认启动来源。",
+  "heterogeneousStatus.entrypoint.label": "启动来源",
   "heterogeneousStatus.plan.label": "方案",
   "heterogeneousStatus.redetect": "重新检测",
   "heterogeneousStatus.runtime.bundled": "dsh CLI",
