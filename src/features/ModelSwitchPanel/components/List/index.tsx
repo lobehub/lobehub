@@ -59,6 +59,7 @@ export const List: FC<ListProps> = ({
     onBeforeModelSelect,
     onRestrictedModelClick,
     restrictedBadgeLabel,
+    restrictedBadgeTooltip,
     sortModelLast,
   } = useBusinessModelListGuard();
   const proLabel = tCommon('pro');
@@ -199,6 +200,7 @@ export const List: FC<ListProps> = ({
                 activeSecondaryText={activeSecondaryText}
                 getDisabledReason={getModelDisabledReason}
                 getRestrictedLabel={getRestrictedLabel}
+                getRestrictedTooltip={restrictedBadgeTooltip}
                 isModelRestricted={isModelRestricted}
                 item={item}
                 key={key}
