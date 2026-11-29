@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, type StdioOptions } from 'node:child_process';
 import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
@@ -134,12 +134,13 @@ class ExecStream implements StreamHandler {
     env: Record<string, string>,
     noStdin: boolean,
   ) {
-    const child = spawn(program, args, {
+    const stdio: StdioOptions = [noStdin ? 'ignore' : 'pipe', 'pipe', 'pipe'];
+    const child: ChildProcess = spawn(program, args, {
       cwd,
       // A new process group, so a signal reaches the whole command (`exec.pgroup`).
       detached: !IS_WINDOWS,
       env,
-      stdio: [noStdin ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      stdio,
       windowsHide: true,
     });
     child.stdout?.on('data', (chunk: Buffer) => this.data(child.stdout!, 'stdout', chunk));

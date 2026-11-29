@@ -18,6 +18,7 @@ packages:
   - '../../packages/html-artifact'
   - '../../packages/desktop-bridge'
   - '../../packages/device-control'
+  - '../../packages/device-executor'
   - '../../packages/device-sandbox'
   - '../../packages/device-gateway-client'
   - '../../packages/device-mcp'
