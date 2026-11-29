@@ -49,6 +49,7 @@ export interface McpAppState {
   /** Session-only plugin manifests learned by runtime discovery; never persisted. */
   discoveredPluginManifests: Record<string, LobeTool['manifest']>;
   discoveryAttempts: Record<string, number>;
+  elicitationWatchUntil: Record<string, number>;
   entries: Record<string, McpAppEntryState>;
   hosts: Record<string, McpAppConversationHost>;
   liveCalls: Record<string, boolean>;
@@ -59,6 +60,7 @@ export const initialState: McpAppState = {
   discoveryAttempts: {},
   discoveredPluginManifests: {},
   contexts: {},
+  elicitationWatchUntil: {},
   entries: {},
   hosts: {},
   liveCalls: {},

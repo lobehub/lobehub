@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { mcpService } from '@/services/mcp';
+import { mcpAppActions } from '@/store/mcpApp/action';
 import { getToolStoreState } from '@/store/tool';
 
 import { anySignal } from './abortSignal';
@@ -36,6 +37,7 @@ export interface AppViewContext {
    * read-only one (a thread a tool started) keeps the view from posting too.
    */
   canSendMessage: boolean;
+  conversationScope?: string;
   display?: AppDisplayContext;
   identifier: string;
   isDark: boolean;
@@ -174,6 +176,7 @@ export const connectAppView = ({
     callTool: async (name, toolArgs, request) => {
       const {
         agentId,
+        conversationScope,
         identifier,
         onThisDevice,
         relayDeviceId,
@@ -187,20 +190,6 @@ export const connectAppView = ({
       } = getContext();
       const linkId = viewLinkId ?? getMcpAppLinkId(identifier, agentId, initiatingArgs);
       const invocationId = `${toolCallId}:${name}:${crypto.randomUUID()}`;
-      const elicitation = sourceInvocation
-        ? {
-            deadline: Date.now() + 120_000,
-            identity: {
-              apiName: name,
-              assistantMessageId: sourceInvocation.assistantMessageId,
-              identifier,
-              operationId: sourceInvocation.operationId,
-              sourceToolCallId: sourceInvocation.toolCallId,
-              toolCallId: invocationId,
-            },
-            workspaceId: relayWorkspaceId ?? (getActiveWorkspaceId() || undefined),
-          }
-        : undefined;
       const policy = await getAppToolCallPolicy(identifier, name, { agentId, toolArgs, topicId });
       let allowed = policy === 'allow';
       if (policy === 'confirm') {
@@ -238,6 +227,23 @@ export const connectAppView = ({
       const { dispose: disposeCall, signal } = anySignal([session.signal, request]);
       try {
         if (signal.aborted) throw new DOMException('The view stopped waiting', 'AbortError');
+
+        const elicitation = sourceInvocation
+          ? {
+              deadline: Date.now() + 120_000,
+              identity: {
+                apiName: name,
+                assistantMessageId: sourceInvocation.assistantMessageId,
+                identifier,
+                operationId: sourceInvocation.operationId,
+                sourceToolCallId: sourceInvocation.toolCallId,
+                toolCallId: invocationId,
+              },
+              workspaceId: relayWorkspaceId ?? (getActiveWorkspaceId() || undefined),
+            }
+          : undefined;
+        if (elicitation && conversationScope)
+          mcpAppActions.watchElicitation(conversationScope, elicitation.deadline);
 
         return toCallToolResult(
           await mcpService.invokeMcpToolCall(

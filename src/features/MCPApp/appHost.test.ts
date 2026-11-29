@@ -3,6 +3,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mcpAppActions } from '@/store/mcpApp/action';
+
 import { connectAppView, getAppViewPhase, MAX_APP_VIEW_HEIGHT } from './appHost';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { APP_IFRAME_ALLOW, buildAppCsp } from './utils';
@@ -47,12 +49,14 @@ const disposers: (() => void)[] = [];
 const setup = ({
   canSendMessage = true,
   args = '{"city":"Paris"}',
+  conversationScope,
   linkId,
   relay,
   sourceInvocation,
 }: {
   canSendMessage?: boolean;
   args?: string;
+  conversationScope?: string;
   linkId?: string;
   relay?: { relayDeviceId: string; relayWorkspaceId?: string };
   sourceInvocation?: { assistantMessageId: string; operationId: string; toolCallId: string };
@@ -72,6 +76,7 @@ const setup = ({
       args,
       linkId,
       canSendMessage,
+      conversationScope,
       identifier: 'weather-demo',
       isDark: false,
       onThisDevice: !relay,
@@ -445,7 +450,9 @@ describe('connectAppView', () => {
     confirmAppToolCall.mockResolvedValue(true);
     invokeMcpToolCall.mockResolvedValue({ content: 'rainy', success: true });
     activeWorkspaceId.mockReturnValue('ws-active');
+    const watchElicitation = vi.spyOn(mcpAppActions, 'watchElicitation');
     const { call } = setup({
+      conversationScope: 'conversation-1',
       sourceInvocation: {
         assistantMessageId: 'assistant-1',
         operationId: 'operation-1',
@@ -469,6 +476,7 @@ describe('connectAppView', () => {
       },
       workspaceId: 'ws-active',
     });
+    expect(watchElicitation).toHaveBeenCalledWith('conversation-1', options.elicitation.deadline);
   });
 
   it("runs a relayed view's call through the server, on the device it came from", async () => {

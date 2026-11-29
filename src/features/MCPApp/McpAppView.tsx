@@ -53,6 +53,7 @@ export interface McpAppViewProps {
   apiName: string;
   /** Raw JSON arguments of the tool call. */
   arguments?: string;
+  conversationScope?: string;
   /** Rendered instead when the view can't be loaded. */
   fallback: ReactNode;
   /**
@@ -105,6 +106,7 @@ const McpAppView = memo<McpAppViewProps>(
   ({
     apiName,
     arguments: args,
+    conversationScope,
     fallback,
     identifier,
     host,
@@ -191,6 +193,7 @@ const McpAppView = memo<McpAppViewProps>(
     const latest = useLatest({
       agentId,
       args,
+      conversationScope,
       display,
       lifecycle,
       presentation,

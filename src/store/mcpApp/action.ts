@@ -61,6 +61,19 @@ export class McpAppActionImpl {
       'mcpApp/registerView',
     );
   };
+  watchElicitation = (scope: string, deadline: number) => {
+    if (!enabled()) return;
+    useMcpAppStore.setState(
+      (s) => ({
+        elicitationWatchUntil: {
+          ...s.elicitationWatchUntil,
+          [scope]: Math.max(s.elicitationWatchUntil[scope] ?? 0, deadline),
+        },
+      }),
+      false,
+      'mcpApp/watchElicitation',
+    );
+  };
   /**
    * Decide where a view lives from what its tool and resource declare
    * (`declared`), once. A view a side panel tab already shows stays there: the
