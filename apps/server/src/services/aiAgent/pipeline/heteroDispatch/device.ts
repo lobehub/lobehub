@@ -1,6 +1,6 @@
 import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
 import type { ExecAgentResult } from '@lobechat/types';
-import { getWorkingDirSessionPath } from '@lobechat/types';
+import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
@@ -34,7 +34,11 @@ import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingD
 import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { traceHeteroStage } from '../sendTracing';
-import { describePoolScheduleFailure, type PoolScheduleFailure } from './accountPool';
+import {
+  describePoolScheduleFailure,
+  type PoolScheduleFailure,
+  poolUnavailableErrorData,
+} from './accountPool';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
@@ -154,7 +158,13 @@ export const dispatchToCliDevice = async (
     return failHeteroDispatch(
       deps,
       run,
-      { detail, message: 'No account available in the account pool' },
+      {
+        detail,
+        // Its own card: names the reason, when quota comes back and the way to the pool.
+        errorData: poolUnavailableErrorData(poolFailure),
+        errorType: ChatErrorType.AccountPoolUnavailable,
+        message: 'No account available in the account pool',
+      },
       { error: detail, message: 'No account available in the account pool' },
     );
   }

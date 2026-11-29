@@ -1,7 +1,17 @@
-import type { AccountPool, AccountPoolMember, AccountPoolWithMembers } from '@lobechat/types';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import type {
+  AccountPool,
+  AccountPoolBindings,
+  AccountPoolMember,
+  AccountPoolWithMembers,
+} from '@lobechat/types';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
-import { agentAccountPoolMembers, agentAccountPools, agentProviderAccounts } from '../schemas';
+import {
+  agentAccountPoolMembers,
+  agentAccountPools,
+  agentProviderAccounts,
+  agents,
+} from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -55,6 +65,65 @@ export class AgentAccountPoolModel {
       ...pool,
       members: members.filter((m) => m.poolId === pool.id),
     }));
+  };
+
+  /**
+   * The agents of this scope bound to each of `poolIds` (their
+   * `agencyConfig.accountPoolId`), keyed by pool id. In a workspace an agent
+   * private to another member is only counted, never named.
+   */
+  listBindings = async (poolIds: string[]): Promise<Record<string, AccountPoolBindings>> => {
+    const result: Record<string, AccountPoolBindings> = Object.fromEntries(
+      poolIds.map((id) => [id, { agents: [], hiddenCount: 0 }]),
+    );
+    if (poolIds.length === 0) return result;
+
+    const poolIdOf = sql<string>`${agents.agencyConfig}->>'accountPoolId'`;
+    const rows = await this.db
+      .select({
+        avatar: agents.avatar,
+        backgroundColor: agents.backgroundColor,
+        id: agents.id,
+        name: agents.name,
+        poolId: poolIdOf,
+        title: agents.title,
+        userId: agents.userId,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(
+        // Every agent of the scope, private ones of others included so they
+        // can be counted (the loop below never names them); the recycle bin
+        // stays out.
+        and(
+          buildWorkspaceWhere(this.scope(), {
+            isDeleted: agents.isDeleted,
+            userId: agents.userId,
+            workspaceId: agents.workspaceId,
+          }),
+          inArray(poolIdOf, poolIds),
+        ),
+      )
+      .orderBy(asc(agents.createdAt));
+
+    for (const row of rows) {
+      const bindings = result[row.poolId];
+      if (!bindings) continue;
+      // Personal scope: every row is the caller's own.
+      const shared = !row.visibility || row.visibility === 'public';
+      if (this.workspaceId && !shared && row.userId !== this.userId) {
+        bindings.hiddenCount += 1;
+        continue;
+      }
+      bindings.agents.push({
+        avatar: row.avatar,
+        backgroundColor: row.backgroundColor,
+        id: row.id,
+        name: row.name,
+        title: row.title,
+      });
+    }
+    return result;
   };
 
   findById = async (id: string): Promise<AccountPoolWithMembers | null> => {

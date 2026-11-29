@@ -760,7 +760,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
   });
 
   it('fails a pool-bound run with the pool reason when no account can take it', async () => {
-    mocks.poolSchedule.mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    mocks.poolSchedule.mockResolvedValueOnce({ ok: false, poolId: 'pool-1', reason: 'offline' });
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(
@@ -778,8 +778,11 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
 
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
     expect(result).toMatchObject({ success: false });
+    // Its own error type and data, so the client shows the pool card.
     expect(mocks.finalizeHeteroDispatchError.mock.calls[0][1]).toMatchObject({
       detail: expect.stringContaining('No device signed in'),
+      errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'offline' },
+      errorType: ChatErrorType.AccountPoolUnavailable,
     });
   });
 

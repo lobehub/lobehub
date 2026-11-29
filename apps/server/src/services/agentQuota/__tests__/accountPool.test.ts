@@ -217,6 +217,7 @@ describe('AgentAccountPoolService', () => {
 
     expect(await service().schedule(poolId, { now: NOW })).toEqual({
       ok: false,
+      poolId,
       reason: 'exhausted',
       resetsAt: NOW + 2 * HOUR,
     });
@@ -231,6 +232,7 @@ describe('AgentAccountPoolService', () => {
 
     expect(await service().schedule(poolId, { now: NOW })).toEqual({
       ok: false,
+      poolId,
       reason: 'offline',
     });
     const status = await service().getStatus(poolId, { now: NOW });
@@ -239,17 +241,47 @@ describe('AgentAccountPoolService', () => {
 
   it('treats an empty or fully paused pool as empty, and an unknown pool as not found', async () => {
     online();
-    expect(await service().schedule(poolId, { now: NOW })).toEqual({ ok: false, reason: 'empty' });
+    expect(await service().schedule(poolId, { now: NOW })).toEqual({
+      ok: false,
+      poolId,
+      reason: 'empty',
+    });
 
     const boxA = await addDevice('gw-a', 'Box A');
     const only = await poolAccount('only', { deviceRowId: boxA, session: 0, weekly: 0 });
     await pools.setMember(poolId, only, { paused: true });
     online('gw-a');
-    expect(await service().schedule(poolId, { now: NOW })).toEqual({ ok: false, reason: 'empty' });
-
-    expect(await service().schedule('00000000-0000-0000-0000-000000000000', { now: NOW })).toEqual({
+    expect(await service().schedule(poolId, { now: NOW })).toEqual({
       ok: false,
+      poolId,
+      reason: 'empty',
+    });
+
+    const unknown = '00000000-0000-0000-0000-000000000000';
+    expect(await service().schedule(unknown, { now: NOW })).toEqual({
+      ok: false,
+      poolId: unknown,
       reason: 'not-found',
+    });
+    expect(await service().schedule(unknown, { now: NOW, provider: 'claude-code' })).toEqual({
+      ok: false,
+      poolId: unknown,
+      reason: 'not-found',
+    });
+  });
+
+  it('refuses an agent of another type than the pool holds', async () => {
+    const boxA = await addDevice('gw-a', 'Box A');
+    await poolAccount('idle', { deviceRowId: boxA, session: 0, weekly: 0 });
+    online('gw-a');
+
+    expect(await service().schedule(poolId, { now: NOW, provider: 'codex' })).toEqual({
+      ok: false,
+      poolId,
+      reason: 'provider-mismatch',
+    });
+    expect(await service().schedule(poolId, { now: NOW, provider: 'claude-code' })).toMatchObject({
+      ok: true,
     });
   });
 
@@ -270,6 +302,7 @@ describe('AgentAccountPoolService', () => {
 
     expect(await service().schedule(poolId, { now: NOW })).toEqual({
       ok: false,
+      poolId,
       reason: 'offline',
     });
   });

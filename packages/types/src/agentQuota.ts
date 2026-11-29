@@ -31,9 +31,21 @@ export interface QuotaAgentAvailability {
   status: 'available' | 'exhausted' | 'untracked';
 }
 
-/** Providers an account pool can hold. The first version schedules Claude Code only. */
+/**
+ * Providers an account pool can hold. A pool holds accounts of exactly one
+ * provider, chosen when it is created, and only agents of that heterogeneous
+ * type may bind to it. The first version schedules Claude Code only.
+ */
 export const ACCOUNT_POOL_PROVIDERS = ['claude-code'] as const;
 export type AccountPoolProvider = (typeof ACCOUNT_POOL_PROVIDERS)[number];
+
+/** The pool provider an agent of `heteroType` binds to, if that type can use a pool. */
+export const accountPoolProviderOf = (
+  heteroType: string | null | undefined,
+): AccountPoolProvider | undefined =>
+  (ACCOUNT_POOL_PROVIDERS as readonly string[]).includes(heteroType ?? '')
+    ? (heteroType as AccountPoolProvider)
+    : undefined;
 
 /**
  * A subscription account pool row (`agent_account_pools`). Checked against the
@@ -74,6 +86,28 @@ export interface AccountPoolWithMembers extends AccountPool {
   members: AccountPoolMember[];
 }
 
+/** An agent bound to a pool (its `agencyConfig.accountPoolId`), as the pool view lists it. */
+export interface AccountPoolBoundAgent {
+  avatar: string | null;
+  backgroundColor: string | null;
+  id: string;
+  /** Display name; `title` is the fallback (see `agentDisplayName`). */
+  name: string | null;
+  title: string | null;
+}
+
+/** Who runs on a pool: the agents the caller can see, and how many private ones besides. */
+export interface AccountPoolBindings {
+  agents: AccountPoolBoundAgent[];
+  /** Agents bound to the pool that are private to another member. */
+  hiddenCount: number;
+}
+
+/** A pool row as the pool list returns it: members and the agents bound to it. */
+export interface AccountPoolListItem extends AccountPoolWithMembers {
+  bindings: AccountPoolBindings;
+}
+
 /** A device holding a login for a pool account, as the pool view shows it. */
 export interface AccountPoolDevice {
   /** Gateway device id (`devices.device_id`), the id dispatch addresses. */
@@ -109,6 +143,27 @@ export interface AccountPoolAccountStatus {
   /** When the fullest weekly window resets (ms epoch). */
   weeklyResetsAt: number | null;
   weeklyUtil: number;
+}
+
+/**
+ * Why a pool-bound run found no account and device:
+ * - `not-found`: the bound pool was deleted or is outside the caller's scope;
+ * - `provider-mismatch`: the pool holds accounts of another agent type;
+ * - `empty`: no active account (none added, all paused or turned off);
+ * - `offline`: an account has quota, but no device signed in to it is online;
+ * - `exhausted`: every account is out of quota (`resetsAt` says until when);
+ * - `error`: the pool could not be read.
+ */
+export type AccountPoolUnavailableReason =
+  'empty' | 'error' | 'exhausted' | 'not-found' | 'offline' | 'provider-mismatch';
+
+/** Structured context of a run refused by its account pool (`AccountPoolUnavailable`). */
+export interface AccountPoolUnavailableErrorData {
+  code: 'ACCOUNT_POOL_UNAVAILABLE';
+  poolId: string;
+  reason: AccountPoolUnavailableReason;
+  /** When `exhausted`: the earliest moment an account comes back (ms epoch). */
+  resetsAt?: number;
 }
 
 /** A pool with each account's state, in the order the scheduler tries them. */

@@ -1,5 +1,6 @@
 import {
   ACCOUNT_POOL_PROVIDERS,
+  type AccountPoolListItem,
   type AccountPoolStatus,
   type QuotaAgentAvailability,
   type QuotaDeviceAccount,
@@ -496,7 +497,16 @@ export const agentQuotaRouter = router({
 
   // ── Account pools ──────────────────────────────────────────────────────────
 
-  listPools: quotaProcedure.query(async ({ ctx }) => poolModelOf(ctx).list()),
+  /** The scope's pools, each with its members and the agents bound to it. */
+  listPools: quotaProcedure.query(async ({ ctx }): Promise<AccountPoolListItem[]> => {
+    const model = poolModelOf(ctx);
+    const pools = await model.list();
+    const bindings = await model.listBindings(pools.map((pool) => pool.id));
+    return pools.map((pool) => ({
+      ...pool,
+      bindings: bindings[pool.id] ?? { agents: [], hiddenCount: 0 },
+    }));
+  }),
 
   /** A pool's accounts in scheduling order, where each is signed in and what is next. */
   getPoolStatus: quotaProcedure

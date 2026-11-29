@@ -37,6 +37,7 @@ const pool = {
   create: vi.fn(),
   delete: vi.fn(),
   list: vi.fn(),
+  listBindings: vi.fn(),
   removeMember: vi.fn(),
   setMember: vi.fn(),
   update: vi.fn(),
@@ -72,10 +73,16 @@ beforeEach(() => {
 
 describe('agentQuota account pools', () => {
   it('lets every member read pools and a pool status', async () => {
-    pool.list.mockResolvedValue([{ id: POOL_ID }]);
+    pool.list.mockResolvedValue([{ id: POOL_ID }, { id: 'pool-unbound' }]);
+    const bindings = { agents: [{ id: 'agt-1' }], hiddenCount: 1 };
+    pool.listBindings.mockResolvedValue({ [POOL_ID]: bindings });
     getStatus.mockResolvedValue({ accounts: [] });
 
-    await expect(caller('member').listPools()).resolves.toEqual([{ id: POOL_ID }]);
+    await expect(caller('member').listPools()).resolves.toEqual([
+      { bindings, id: POOL_ID },
+      { bindings: { agents: [], hiddenCount: 0 }, id: 'pool-unbound' },
+    ]);
+    expect(pool.listBindings).toHaveBeenCalledWith([POOL_ID, 'pool-unbound']);
     await expect(caller('member').getPoolStatus({ poolId: POOL_ID })).resolves.toEqual({
       accounts: [],
     });

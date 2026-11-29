@@ -63,7 +63,10 @@ describe('resolveHeteroRouting — account pool', () => {
       input,
     );
 
-    expect(schedule).toHaveBeenCalledWith('pool-1', { preferDeviceId: 'topic-device' });
+    expect(schedule).toHaveBeenCalledWith('pool-1', {
+      preferDeviceId: 'topic-device',
+      provider: 'claude-code',
+    });
     expect(routing.deviceHeteroPlan).toEqual({
       deviceId: 'pool-box',
       kind: 'device',
@@ -100,7 +103,7 @@ describe('resolveHeteroRouting — account pool', () => {
       input,
     );
 
-    expect(routing.poolFailure).toEqual({ ok: false, reason: 'error' });
+    expect(routing.poolFailure).toEqual({ ok: false, poolId: 'pool-1', reason: 'error' });
   });
 
   it('keeps device routing for an agent without a pool, a non-Claude agent, or a denied sender', async () => {
@@ -145,7 +148,10 @@ describe('resolveHeteroRouting — account pool', () => {
     );
 
     expect(findTopic).toHaveBeenCalledWith('tpc-1');
-    expect(schedule).toHaveBeenCalledWith('pool-1', { preferDeviceId: 'topic-box' });
+    expect(schedule).toHaveBeenCalledWith('pool-1', {
+      preferDeviceId: 'topic-box',
+      provider: 'claude-code',
+    });
   });
 
   it('does not use the pool for a caller whose access reason is unknown', async () => {

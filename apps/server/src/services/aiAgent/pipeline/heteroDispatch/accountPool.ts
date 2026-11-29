@@ -1,6 +1,6 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
-import type { LobeAgentAgencyConfig } from '@lobechat/types';
+import type { AccountPoolUnavailableErrorData, LobeAgentAgencyConfig } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -62,7 +62,10 @@ export const scheduleAccountPoolRun = async (
       deps.db,
       deps.userId,
       deps.workspaceId,
-    ).schedule(poolId, { preferDeviceId: await params.preferDeviceId?.() });
+    ).schedule(poolId, {
+      preferDeviceId: await params.preferDeviceId?.(),
+      provider: params.heteroType,
+    });
     if (result.ok)
       log(
         'execAgent: account pool %s scheduled account=%s device=%s',
@@ -74,9 +77,19 @@ export const scheduleAccountPoolRun = async (
     return result;
   } catch (error) {
     console.error('[AccountPool] scheduling failed', { error, poolId });
-    return { ok: false, reason: 'error' };
+    return { ok: false, poolId, reason: 'error' };
   }
 };
+
+/** What the run error carries for its card: the pool, why, and when quota returns. */
+export const poolUnavailableErrorData = (
+  failure: PoolScheduleFailure,
+): AccountPoolUnavailableErrorData => ({
+  code: 'ACCOUNT_POOL_UNAVAILABLE',
+  poolId: failure.poolId,
+  reason: failure.reason,
+  ...(failure.resetsAt !== undefined && { resetsAt: failure.resetsAt }),
+});
 
 /** `2026-11-29 14:00 UTC`: the server cannot know the reader's time zone. */
 const formatResetTime = (at: number) =>
@@ -87,6 +100,9 @@ export const describePoolScheduleFailure = (failure: PoolScheduleFailure): strin
   switch (failure.reason) {
     case 'not-found': {
       return 'The account pool this agent is bound to no longer exists. Bind the agent to another pool or a device.';
+    }
+    case 'provider-mismatch': {
+      return 'The account pool holds accounts of another agent type. Bind the agent to a pool of its own type.';
     }
     case 'empty': {
       return 'The account pool has no active account. Add an account to the pool or resume a paused one.';

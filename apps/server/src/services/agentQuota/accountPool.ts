@@ -8,6 +8,7 @@ import type {
   AccountPoolDevice,
   AccountPoolSkipReason,
   AccountPoolStatus,
+  AccountPoolUnavailableReason,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -40,7 +41,8 @@ export type PoolScheduleResult =
   | { assignment: PoolAssignment; ok: true }
   | {
       ok: false;
-      reason: 'empty' | 'error' | 'exhausted' | 'not-found' | 'offline';
+      poolId: string;
+      reason: AccountPoolUnavailableReason;
       /** When `exhausted`: the earliest moment an account comes back (ms epoch). */
       resetsAt?: number;
     };
@@ -55,6 +57,11 @@ interface ScheduleOptions {
    * only once that account is spent, paused or its device is offline.
    */
   preferDeviceId?: string;
+}
+
+interface ScheduleRunOptions extends ScheduleOptions {
+  /** The agent's type: a pool only runs agents of the provider its accounts belong to. */
+  provider?: string;
 }
 
 const accountName = (account: SafeAccount) => account.label || account.email || null;
@@ -89,9 +96,17 @@ export class AgentAccountPoolService {
   }
 
   /** Pick the account and device for the next run of an agent bound to `poolId`. */
-  schedule = async (poolId: string, options: ScheduleOptions = {}): Promise<PoolScheduleResult> => {
+  schedule = async (
+    poolId: string,
+    { provider, ...options }: ScheduleRunOptions = {},
+  ): Promise<PoolScheduleResult> => {
+    if (provider) {
+      const pool = await this.pools.findById(poolId);
+      if (!pool) return { ok: false, poolId, reason: 'not-found' };
+      if (pool.provider !== provider) return { ok: false, poolId, reason: 'provider-mismatch' };
+    }
     const status = await this.getStatus(poolId, options);
-    if (!status) return { ok: false, reason: 'not-found' };
+    if (!status) return { ok: false, poolId, reason: 'not-found' };
     if (status.next) {
       const routed = await this.routedOf(status.next.accountId);
       if (routed) return { assignment: { ...status.next, poolId, routed }, ok: true };
@@ -99,10 +114,12 @@ export class AgentAccountPoolService {
 
     const reasons = new Set(status.accounts.map((a) => a.skipReason));
     // An account with quota but no machine online to run it on.
-    if (reasons.has('offline') || reasons.has('no-device')) return { ok: false, reason: 'offline' };
-    if (!reasons.has('exhausted')) return { ok: false, reason: 'empty' };
+    if (reasons.has('offline') || reasons.has('no-device'))
+      return { ok: false, poolId, reason: 'offline' };
+    if (!reasons.has('exhausted')) return { ok: false, poolId, reason: 'empty' };
     return {
       ok: false,
+      poolId,
       reason: 'exhausted',
       ...(status.resetsAt !== undefined && { resetsAt: status.resetsAt }),
     };

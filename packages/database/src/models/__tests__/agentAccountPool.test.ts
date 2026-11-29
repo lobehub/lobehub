@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agentProviderAccounts, users, workspaces } from '../../schemas';
+import { agentProviderAccounts, agents, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { AgentAccountPoolModel } from '../agentAccountPool';
 import { UserModel } from '../user';
@@ -37,6 +37,81 @@ afterEach(async () => {
 });
 
 describe('AgentAccountPoolModel', () => {
+  it('lists the agents bound to each pool, counting other members’ private ones', async () => {
+    const admin = new AgentAccountPoolModel(serverDB, userId, workspaceId);
+    const pool = await admin.create({ name: 'Team pool', provider: 'claude-code' });
+    const other = await admin.create({ name: 'Other pool', provider: 'claude-code' });
+    const bound = (accountPoolId: string) => ({ agencyConfig: { accountPoolId } });
+
+    await serverDB.insert(agents).values([
+      {
+        ...bound(pool.id),
+        id: 'pool-public',
+        name: 'Shared bot',
+        title: 'Bot',
+        userId: teammateId,
+        workspaceId,
+      },
+      {
+        ...bound(pool.id),
+        id: 'pool-own-private',
+        title: 'Mine',
+        userId,
+        visibility: 'private',
+        workspaceId,
+      },
+      {
+        ...bound(pool.id),
+        id: 'pool-other-private',
+        title: 'Theirs',
+        userId: teammateId,
+        visibility: 'private',
+        workspaceId,
+      },
+      {
+        ...bound(pool.id),
+        id: 'pool-trashed',
+        isDeleted: true,
+        title: 'Trashed',
+        userId,
+        workspaceId,
+      },
+      // Same pool id in personal scope: outside the workspace pool's scope.
+      { ...bound(pool.id), id: 'pool-personal', title: 'Personal', userId },
+      { ...bound(other.id), id: 'other-public', title: 'Elsewhere', userId, workspaceId },
+      { id: 'unbound', title: 'Unbound', userId, workspaceId },
+    ]);
+
+    const bindings = await admin.listBindings([pool.id, other.id]);
+    expect(bindings[pool.id].agents.map((a) => a.id).sort()).toEqual([
+      'pool-own-private',
+      'pool-public',
+    ]);
+    expect(bindings[pool.id].agents.find((a) => a.id === 'pool-public')).toMatchObject({
+      name: 'Shared bot',
+      title: 'Bot',
+    });
+    expect(bindings[pool.id].hiddenCount).toBe(1);
+    expect(bindings[other.id]).toEqual({
+      agents: [expect.objectContaining({ id: 'other-public' })],
+      hiddenCount: 0,
+    });
+
+    // The teammate sees their own private agent and counts the admin's.
+    const teammate = await new AgentAccountPoolModel(
+      serverDB,
+      teammateId,
+      workspaceId,
+    ).listBindings([pool.id]);
+    expect(teammate[pool.id].agents.map((a) => a.id).sort()).toEqual([
+      'pool-other-private',
+      'pool-public',
+    ]);
+    expect(teammate[pool.id].hiddenCount).toBe(1);
+
+    expect(await admin.listBindings([])).toEqual({});
+  });
+
   it('shares a workspace pool with every member and hides it from personal scope', async () => {
     const admin = new AgentAccountPoolModel(serverDB, userId, workspaceId);
     const pool = await admin.create({ name: 'Team pool', provider: 'claude-code' });
