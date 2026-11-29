@@ -61,6 +61,7 @@ describe('workbench stub surface', () => {
 
     expect([...surface.exports].sort()).toEqual([
       'asyncClient',
+      'createKeepaliveLambdaClient',
       'createWorkspaceLambdaClient',
       'lambdaClient',
       'lambdaQuery',

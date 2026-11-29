@@ -133,7 +133,7 @@ describe('isHomeMinimalLayout', () => {
   it('keeps the dashboard while one section still has something to stack', () => {
     expect(
       isHomeMinimalLayout({
-        hiddenWidgets: HOME_WIDGET_KEYS.filter((key) => key !== 'tasks'),
+        hiddenWidgets: HOME_WIDGET_KEYS.filter((key) => key !== 'recents'),
         showPortrait: false,
       }),
     ).toBe(false);
@@ -154,7 +154,6 @@ describe('HOME_WIDGET_GROUPS', () => {
   // panel now lies.
   it.each([
     ['agent', ['unread', 'needsYou', 'running', 'recents']],
-    ['task', ['tasks', 'scheduledTasks']],
     ['rail', ['goals', 'news', 'usage', 'suggestions']],
   ])('groups %s by where those sections render on Home', (key, widgets) => {
     expect(HOME_WIDGET_GROUPS.find((group) => group.key === key)?.widgets).toEqual(widgets);
@@ -162,27 +161,20 @@ describe('HOME_WIDGET_GROUPS', () => {
 });
 
 describe('isHomeWidgetHidden', () => {
-  // Everything a minimal-preset page stored before the scheduled block existed.
-  const LEGACY_ALL_HIDDEN = HOME_WIDGET_KEYS.filter((key) => key !== 'scheduledTasks');
+  // A Minimal page saved while Home still had Task mode lists the task blocks
+  // too. Those keys no longer name a section.
+  const STORED_WITH_TASK_KEYS = [...HOME_WIDGET_KEYS, 'tasks', 'scheduledTasks'];
 
-  it('hides the scheduled block along with the task list it belongs to', () => {
-    expect(isHomeWidgetHidden('scheduledTasks', ['tasks'])).toBe(true);
+  it('reads a section as hidden only when it is listed', () => {
+    expect(isHomeWidgetHidden('news', ['news'])).toBe(true);
+    expect(isHomeWidgetHidden('news', ['recents'])).toBe(false);
   });
 
-  it('lets the scheduled block be switched off on its own', () => {
-    expect(isHomeWidgetHidden('scheduledTasks', ['scheduledTasks'])).toBe(true);
-    expect(isHomeWidgetHidden('tasks', ['scheduledTasks'])).toBe(false);
-  });
-
-  it('leaves both on when neither is listed', () => {
-    expect(isHomeWidgetHidden('scheduledTasks', ['news'])).toBe(false);
-  });
-
-  it('does not grow a section back onto a page saved before the key existed', () => {
-    expect(resolveHomePreset({ hiddenWidgets: LEGACY_ALL_HIDDEN, showPortrait: false })).toBe(
+  it('keeps a stored preset after the task blocks left Home', () => {
+    expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
       'minimal',
     );
-    expect(isHomeMinimalLayout({ hiddenWidgets: LEGACY_ALL_HIDDEN, showPortrait: false })).toBe(
+    expect(isHomeMinimalLayout({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
       true,
     );
   });
