@@ -3,6 +3,7 @@ import type { LobeAgentAgencyConfig } from '@lobechat/types';
 import { resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
+import { getAgentOwnDevice, projectTopicFallsBackToSandbox } from '@/helpers/agentOwnDevice';
 import {
   applySoleOwnDeviceDefault,
   applyTopicDeviceBinding,
@@ -169,8 +170,23 @@ export const useEffectiveAgencyConfig = (
       agentAgencyConfig,
     ),
   );
+  // A project conversation its agent fell back to the sandbox for runs there.
+  const ownDeviceId = getAgentOwnDevice(agentAgencyConfig)?.deviceId;
+  const ownDeviceOnline = useDeviceStore((s) => {
+    const device = ownDeviceId
+      ? deviceSelectors.deviceList(s).find((item) => item.deviceId === ownDeviceId)
+      : undefined;
+    return !device || device.onlineUnknown ? undefined : !!device.online;
+  });
+  const projectSandboxTopic = useChatStore((s) =>
+    projectTopicFallsBackToSandbox(
+      agentAgencyConfig,
+      bindingTopicId ? topicSelectors.getTopicById(bindingTopicId)(s) : undefined,
+      ownDeviceOnline,
+    ),
+  );
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
-  const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
+  const { agencyConfig: boundAgencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
       agencyConfig: agentAgencyConfig,
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
@@ -178,6 +194,9 @@ export const useEffectiveAgencyConfig = (
     topicDeviceId,
     currentDeviceId,
   );
+  const agencyConfig = projectSandboxTopic
+    ? { ...boundAgencyConfig, executionTarget: 'sandbox' as const }
+    : boundAgencyConfig;
   // Managers and private-agent owners also keep their `local` pick in the
   // per-user override, so any workspace agent must wait for the preference
   // fetch — not just the member-selection case.
