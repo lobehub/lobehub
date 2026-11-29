@@ -1,7 +1,10 @@
 import { type TaskListFilter } from '@lobechat/types';
 import { type NavigateFunction } from 'react-router';
 
-import { HOME_CUSTOMIZE_DEFAULTS } from '@/features/Home/CustomizeModal/config';
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+} from '@/features/Home/CustomizeModal/config';
 import { type LocaleMode } from '@/types/locale';
 import { SessionDefaultGroup } from '@/types/session';
 import { type TopicGroupMode } from '@/types/topic';
@@ -806,24 +809,31 @@ const restoreBooleanRecord = (value: unknown): Record<string, boolean> | undefin
  */
 export const createInitialSystemStatus = (): SystemStatus => {
   const persistedStatus = statusStorage.getFromLocalStorageSync();
+  // Only a browser with nothing stored opens on the Minimal default. A stored
+  // status without the Home fields predates them and has been showing Full;
+  // the async init merge cannot recover that, so decide it here.
+  const homeDefaults =
+    Object.keys(persistedStatus).length > 0
+      ? HOME_LEGACY_CUSTOMIZE_DEFAULTS
+      : HOME_CUSTOMIZE_DEFAULTS;
 
   return {
     ...INITIAL_STATUS,
     homeRailEmptyByScope: restoreBooleanRecord(persistedStatus.homeRailEmptyByScope),
     hiddenHomeWidgets: Array.isArray(persistedStatus.hiddenHomeWidgets)
       ? persistedStatus.hiddenHomeWidgets
-      : INITIAL_STATUS.hiddenHomeWidgets,
+      : homeDefaults.hiddenHomeWidgets,
     // Restored with the visibility switches: the replica-cached recents paint
     // before async init, and the default count (5) differs from what Full
     // users stored (8), so an unrestored count would cut the list and regrow it.
     homeRecentsCount:
       typeof persistedStatus.homeRecentsCount === 'number'
         ? persistedStatus.homeRecentsCount
-        : INITIAL_STATUS.homeRecentsCount,
+        : homeDefaults.homeRecentsCount,
     homeTaskCount:
       typeof persistedStatus.homeTaskCount === 'number'
         ? persistedStatus.homeTaskCount
-        : INITIAL_STATUS.homeTaskCount,
+        : homeDefaults.homeTaskCount,
     leftPanelWidth:
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
@@ -831,7 +841,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait
-        : INITIAL_STATUS.showHomePortrait,
+        : homeDefaults.showHomePortrait,
     showHomeRail:
       typeof persistedStatus.showHomeRail === 'boolean'
         ? persistedStatus.showHomeRail

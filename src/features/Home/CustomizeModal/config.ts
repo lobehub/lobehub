@@ -74,7 +74,8 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
 // A page nobody customized starts as Minimal: the greeting and the composer,
 // nothing else. Derived from the preset so the two cannot drift apart. Only
 // browsers without a stored status get it — `updateSystemStatus` persists the
-// whole status, so earlier sessions already stored the old Full values.
+// whole status, so earlier sessions already stored the old Full values (see
+// `HOME_LEGACY_CUSTOMIZE_DEFAULTS` for statuses that predate the Home fields).
 const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
 
 export const HOME_CUSTOMIZE_DEFAULTS = {
@@ -82,6 +83,16 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
   homeRecentsCount: HOME_DEFAULT_PRESET.count,
   homeTaskCount: HOME_DEFAULT_PRESET.count,
   showHomePortrait: HOME_DEFAULT_PRESET.showPortrait,
+};
+
+// What a browser showed before Minimal became the default. A stored status
+// written before the Home fields existed has been rendering Full all along, so
+// it keeps Full for the fields it lacks rather than switching to Minimal.
+export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
+  hiddenHomeWidgets: [...HOME_PRESETS.full.hiddenWidgets],
+  homeRecentsCount: HOME_PRESETS.full.count,
+  homeTaskCount: HOME_PRESETS.full.count,
+  showHomePortrait: HOME_PRESETS.full.showPortrait,
 };
 
 interface HomeVisibilityState {
