@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useAgentStore } from '@/store/agent';
@@ -10,7 +10,8 @@ interface ActiveTaskDetailState {
   /** A transient fetch failure (network / 500) with no cached detail — distinct from a resolved not-found. Render a reload state, not a 404. */
   error?: unknown;
   /**
-   * Hard loading gate: the first task snapshot isn't ready yet. The assignee
+   * Hard loading gate: the first task snapshot isn't ready yet, or this
+   * surface has not claimed the active task yet (before paint). The assignee
    * agent's config does not hold it — the parts that read that config wait for
    * it on their own (`useAssigneeConfigResolving`).
    */
@@ -73,9 +74,17 @@ export const useActiveTaskDetail = (taskId?: string): ActiveTaskDetailState => {
   // takes over the active task, and closing it must hand it back here rather
   // than clear it — this effect does not re-run, so a cleared id would leave
   // the page rendering an empty task under the right breadcrumb.
-  useEffect(() => {
+  //
+  // Claimed in a layout effect, and the body held until this surface's claim
+  // is in: a cached detail is ready on the first render, while the sections
+  // read the global active task — mounting them before the claim would paint
+  // (and run effects for) the previously active task under the new URL.
+  const [claimedTaskId, setClaimedTaskId] = useState<string>();
+  useLayoutEffect(() => {
     if (!taskId) return;
-    return claimActiveTask(taskId);
+    const release = claimActiveTask(taskId);
+    setClaimedTaskId(taskId);
+    return release;
   }, [taskId, claimActiveTask]);
 
   // `fetchTaskDetail` throws on a missing task, so `error` is the definitive
@@ -104,7 +113,7 @@ export const useActiveTaskDetail = (taskId?: string): ActiveTaskDetailState => {
 
   return {
     error: fetchError,
-    isInitialLoading: isTaskResolving,
+    isInitialLoading: isTaskResolving || claimedTaskId !== taskId,
     isNotFound,
     onRetry: () => mutate(),
   };

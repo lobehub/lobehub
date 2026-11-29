@@ -77,6 +77,22 @@ describe('useActiveTaskDetail', () => {
     expect(result.current.isNotFound).toBe(false);
   });
 
+  it('holds the body until this surface has claimed the route task', () => {
+    // A cached detail is ready on the very first render, but the sections read
+    // the global active task: rendering them before the claim would show the
+    // previously active task under the new URL.
+    const states: boolean[] = [];
+    renderHook(() => {
+      const state = useActiveTaskDetail('T-194');
+      states.push(state.isInitialLoading);
+      return state;
+    });
+
+    expect(states[0]).toBe(true);
+    expect(states.at(-1)).toBe(false);
+    expect(mocks.taskState.claimActiveTask).toHaveBeenCalledWith('T-194');
+  });
+
   it('renders the page while the assignee config fetch is still in flight', () => {
     // Only the parts that read the assignee config wait for it
     // (`useAssigneeConfigResolving`); the page body does not.
