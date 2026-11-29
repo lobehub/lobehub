@@ -9,7 +9,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
-    "generate": "buf generate",
+    "generate": "pnpm dlx @bufbuild/buf generate",
     "test": "bunx vitest run --silent='passed-only'",
     "test:coverage": "bunx vitest run --coverage"
   },
@@ -17,7 +17,6 @@
     "@bufbuild/protobuf": "^2.17.0"
   },
   "devDependencies": {
-    "@bufbuild/buf": "^1.72.0",
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "vitest": "5.0.0"
   }
