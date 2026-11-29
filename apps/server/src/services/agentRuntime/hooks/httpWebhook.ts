@@ -1,4 +1,3 @@
-import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import type { ToolCallHookExecutionResult } from '@lobechat/types';
 import {
   AGENT_HOOK_RESPONSE_MAX_BYTES,
@@ -100,11 +99,7 @@ async function fetchWebhook<T>(
     combinedSignal.throwIfAborted();
     const url = resolveUrl(webhook.url);
     const body = JSON.stringify(payload);
-    const configuredHook = process.env.AGENT_HOOK_WEBHOOK_URL;
-    const trusted =
-      isApplicationOrigin(url) || (configuredHook && url === resolveUrl(configuredHook));
-    const send = trusted ? fetch : ssrfSafeFetch;
-    const response = await send(url, {
+    const response = await fetch(url, {
       body,
       headers: { ...resolveWebhookHeaders(webhook), ...signInternalCallback(url, body) },
       method: 'POST',

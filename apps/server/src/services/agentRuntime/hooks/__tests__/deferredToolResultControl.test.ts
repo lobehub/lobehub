@@ -6,11 +6,6 @@ import { controlDeferredToolResult } from '../deferredToolResultControl';
 import { HookDispatcher } from '../HookDispatcher';
 
 const { fetchHook, queueMode } = vi.hoisted(() => ({ fetchHook: vi.fn(), queueMode: vi.fn() }));
-vi.mock(import('@lobechat/ssrf-safe-fetch'), async (original) => ({
-  ...(await original()),
-  ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
-}));
-
 vi.mock('@/database/models/user', () => ({ UserModel: { getEmailsByIds: async () => [] } }));
 vi.mock('@/database/server', () => ({ getServerDB: async () => ({}) }));
 vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: queueMode }));

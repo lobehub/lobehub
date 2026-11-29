@@ -7,11 +7,6 @@ const { fetchHook, getEmailsByIds } = vi.hoisted(() => ({
   fetchHook: vi.fn(),
   getEmailsByIds: vi.fn(),
 }));
-vi.mock(import('@lobechat/ssrf-safe-fetch'), async (original) => ({
-  ...(await original()),
-  ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
-}));
-
 vi.mock('@/database/models/user', () => ({ UserModel: { getEmailsByIds } }));
 vi.mock('@/database/server', () => ({ getServerDB: async () => ({}) }));
 vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: () => false }));

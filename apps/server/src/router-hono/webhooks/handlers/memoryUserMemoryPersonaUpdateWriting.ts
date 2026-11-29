@@ -41,7 +41,7 @@ export const memoryUserMemoryPersonaUpdateWriting = async (c: Context) => {
 
   try {
     const json = await c.req.json();
-    const baseUrl = webhook.baseUrl || appEnv.INTERNAL_APP_URL || appEnv.APP_URL;
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
     const params = normalizeUserPersonaPayload(json, baseUrl);
 
     if (params.userIds.length === 0) {

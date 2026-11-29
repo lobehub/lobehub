@@ -45,7 +45,7 @@ export const memoryUserMemoryConsolidation = async (c: Context) => {
       return c.json({ message: 'Consolidation run reverted.', ...result }, 200);
     }
 
-    const baseUrl = webhook.baseUrl || appEnv.INTERNAL_APP_URL || appEnv.APP_URL;
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
     const results = await pMap(
       [...new Set(params.userIds)],
       async (userId) => {

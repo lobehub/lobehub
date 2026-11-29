@@ -21,7 +21,7 @@ export const memoryExtractionWebhook = async (c: Context) => {
 
   try {
     const json = await c.req.json();
-    const baseUrl = webhook.baseUrl || appEnv.INTERNAL_APP_URL || appEnv.APP_URL;
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
 
     const payload = memoryExtractionPayloadSchema.parse({
       ...json,

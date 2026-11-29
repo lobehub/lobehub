@@ -46,7 +46,6 @@ describe('HTTP hook network boundary', () => {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Missing test server address');
     base = `http://127.0.0.1:${address.port}`;
-    vi.stubEnv('APP_URL', base);
     vi.stubEnv('SSRF_ALLOW_PRIVATE_IP_ADDRESS', undefined);
     vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', undefined);
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -60,17 +59,6 @@ describe('HTTP hook network boundary', () => {
     vi.restoreAllMocks();
   });
   const config = (url: string) => ({ responseHandling: 'toolCall' as const, url });
-  it('rejects an unconfigured private destination before sending any request', async () => {
-    vi.stubEnv('APP_URL', 'https://application.invalid');
-    vi.stubEnv('INTERNAL_APP_URL', undefined);
-    vi.stubEnv('AGENT_HOOK_WEBHOOK_URL', undefined);
-    await expect(deliverWebhook({ url: base + '/hook' }, {})).rejects.toThrow('network_error');
-    expect(requests).toEqual([]);
-
-    vi.stubEnv('AGENT_HOOK_WEBHOOK_URL', base + '/hook');
-    await deliverWebhook({ url: base + '/hook' }, {});
-    expect(requests).toEqual(['/hook']);
-  });
   it.each(['INTERNAL_APP_URL', 'APP_URL'])(
     'delivers relative hooks through %s without private-network overrides',
     async (variable) => {

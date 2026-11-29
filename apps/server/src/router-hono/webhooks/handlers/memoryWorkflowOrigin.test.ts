@@ -10,7 +10,9 @@ const { trigger, config } = vi.hoisted(() => ({
   config: { webhook: { baseUrl: '' } },
   trigger: vi.fn().mockResolvedValue({ workflowRunId: 'fixture' }),
 }));
-vi.mock('@/envs/app', () => ({ appEnv: { INTERNAL_APP_URL: 'https://application.invalid' } }));
+vi.mock('@/envs/app', () => ({
+  appEnv: { APP_URL: 'https://application.invalid', INTERNAL_APP_URL: 'http://localhost:3210' },
+}));
 vi.mock('@/server/globalConfig/parseMemoryExtractionConfig', () => ({
   parseMemoryExtractionConfig: () => config,
 }));

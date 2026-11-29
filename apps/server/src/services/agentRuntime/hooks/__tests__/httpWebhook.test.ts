@@ -6,11 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverWebhook, executeToolCallWebhook, resolveWebhookHeaders } from '../httpWebhook';
 
 const { fetchMock, publish } = vi.hoisted(() => ({ fetchMock: vi.fn(), publish: vi.fn() }));
-vi.mock(import('@lobechat/ssrf-safe-fetch'), async (original) => ({
-  ...(await original()),
-  ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
-}));
-
 vi.mock('@/libs/qstash', () => ({
   OtelQstashClient: class {
     publishJSON = publish;
