@@ -1,4 +1,4 @@
-import { create, type MessageInitShape, toBinary } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 
 import {
   type ExecInputSchema,
@@ -6,37 +6,20 @@ import {
   type ExecStart,
   ExecStartSchema,
 } from './generated/rbep/v1/exec_pb';
-import { FsRequestSchema, FsResponseSchema } from './generated/rbep/v1/fs_pb';
 import { type Frame, FrameSchema, StatusCode, type Welcome } from './generated/rbep/v1/session_pb';
-import { PROTOCOL_MAJOR, PROTOCOL_MINOR, SessionClosed } from './session';
-import { FrameDecoder, frameLimit, packEncodedFrames, WireError } from './wire';
-
-const PING_INTERVAL_MS = 15_000;
-const MISSED_PONGS = 3;
+import {
+  creditedBytes,
+  initialSessionCredit,
+  initialStreamCredit,
+  MISSED_PONGS,
+  PING_INTERVAL_MS,
+  PROTOCOL_MAJOR,
+  PROTOCOL_MINOR,
+  SessionClosed,
+} from './session';
+import { encodeFrameBatches, FrameDecoder, frameLimit, WireError } from './wire';
 
 export type ClientFrameBody = MessageInitShape<typeof FrameSchema>['body'];
-
-const creditedBytes = (frame: Frame): number => {
-  const { body } = frame;
-  switch (body.case) {
-    case 'execInput': {
-      return body.value.body.case === 'stdin' ? body.value.body.value.length : 0;
-    }
-    case 'execOutput': {
-      const out = body.value.body;
-      return out.case === 'stdout' || out.case === 'stderr' ? out.value.length : 0;
-    }
-    case 'fsRequest': {
-      return toBinary(FsRequestSchema, body.value).length;
-    }
-    case 'fsResponse': {
-      return toBinary(FsResponseSchema, body.value).length;
-    }
-    default: {
-      return 0;
-    }
-  }
-};
 
 export interface ClientSessionOptions {
   /** Capabilities to request in `Hello`. */
@@ -62,9 +45,6 @@ export interface ExecStreamHandle {
   close: (code?: StatusCode, message?: string) => void;
   readonly id: number;
   resize: (rows: number, cols: number) => Promise<void>;
-  sendInput: (
-    body: MessageInitShape<typeof FrameSchema>['body'] & { case: 'execInput' },
-  ) => Promise<void>;
   sendStdin: (data: Uint8Array) => Promise<void>;
   sendStdinEof: () => Promise<void>;
   signal: (name: string) => Promise<void>;
@@ -101,6 +81,7 @@ export class ClientSession {
   private sessionSendAvailable = 0;
   private sessionRecvRemaining: number;
   private welcomeValue?: Welcome;
+  private welcomePromise?: Promise<Welcome>;
   private welcomeResolve?: (welcome: Welcome) => void;
   private welcomeReject?: (error: Error) => void;
   private ended = false;
@@ -109,7 +90,7 @@ export class ClientSession {
 
   constructor(private readonly options: ClientSessionOptions) {
     this.decoder = new FrameDecoder(() => this.ownFrameLimit);
-    this.sessionRecvRemaining = 2 * this.ownFrameLimit;
+    this.sessionRecvRemaining = initialSessionCredit(this.ownFrameLimit);
   }
 
   private get ownFrameLimit() {
@@ -120,10 +101,12 @@ export class ClientSession {
     return this.welcomeValue;
   }
 
-  /** Sends `Hello` on stream 0 and resolves with `Welcome`. */
+  /** Sends `Hello` on stream 0 and resolves with `Welcome`. Idempotent if already connecting or connected. */
   connect(): Promise<Welcome> {
     if (this.ended) return Promise.reject(new SessionClosed('session already ended'));
-    const promise = new Promise<Welcome>((resolve, reject) => {
+    if (this.welcomeValue) return Promise.resolve(this.welcomeValue);
+    if (this.welcomePromise) return this.welcomePromise;
+    this.welcomePromise = new Promise<Welcome>((resolve, reject) => {
       this.welcomeResolve = resolve;
       this.welcomeReject = reject;
     });
@@ -143,7 +126,7 @@ export class ClientSession {
         stream: 0,
       }),
     );
-    return promise;
+    return this.welcomePromise;
   }
 
   /** Feeds bytes from a stream transport (stdio). */
@@ -176,8 +159,8 @@ export class ClientSession {
       onFrame: (frame) => {
         if (frame.body.case === 'execOutput') handlers.onOutput(frame.body.value);
       },
-      recvRemaining: this.ownFrameLimit,
-      sendAvailable: this.peerFrameLimit,
+      recvRemaining: initialStreamCredit(this.ownFrameLimit),
+      sendAvailable: initialStreamCredit(this.peerFrameLimit),
     };
     this.streams.set(id, stream);
     this.enqueue(
@@ -205,7 +188,6 @@ export class ClientSession {
       },
       id,
       resize: (rows, cols) => sendExec({ case: 'resize', value: { cols, rows } }),
-      sendInput: (body) => this.sendOnStream(id, stream, body),
       sendStdin: (data) => sendExec({ case: 'stdin', value: data }),
       sendStdinEof: () => sendExec({ case: 'stdinEof', value: true }),
       signal: (name) => sendExec({ case: 'signal', value: name }),
@@ -227,7 +209,11 @@ export class ClientSession {
     }
     for (const frame of frames) {
       if (this.ended) return;
-      this.dispatch(frame);
+      try {
+        this.dispatch(frame);
+      } catch (error) {
+        this.finish(StatusCode.INTERNAL, error instanceof Error ? error.message : String(error));
+      }
     }
   }
 
@@ -236,7 +222,7 @@ export class ClientSession {
       if (frame.stream === 0 && frame.body.case === 'welcome') {
         this.welcomeValue = frame.body.value;
         this.peerFrameLimit = frameLimit(this.welcomeValue.maxFrameBytes);
-        this.sessionSendAvailable = 2 * this.peerFrameLimit;
+        this.sessionSendAvailable = initialSessionCredit(this.peerFrameLimit);
         this.pinger = setInterval(() => this.ping(), PING_INTERVAL_MS);
         this.pinger.unref?.();
         this.welcomeResolve?.(this.welcomeValue);
@@ -421,25 +407,13 @@ export class ClientSession {
     }
     this.pendingCredit.clear();
     if (this.outbox.length === 0) return;
-    const limit = this.peerFrameLimit;
-    let batch: Uint8Array[] = [];
-    let size = 0;
-    for (const frame of this.outbox.splice(0)) {
-      const encoded = toBinary(FrameSchema, frame);
-      const length = 4 + encoded.length;
-      if (encoded.length > limit) {
-        this.finish(StatusCode.INTERNAL, `refusing to send a ${encoded.length}-byte frame`);
-        return;
+    try {
+      for (const batch of encodeFrameBatches(this.outbox.splice(0), this.peerFrameLimit)) {
+        this.options.write(batch);
       }
-      if (batch.length > 0 && size + length > limit + 4 * (batch.length + 1)) {
-        this.options.write(packEncodedFrames(batch));
-        batch = [];
-        size = 0;
-      }
-      batch.push(encoded);
-      size += length;
+    } catch (error) {
+      this.finish(StatusCode.INTERNAL, error instanceof Error ? error.message : String(error));
     }
-    if (batch.length > 0) this.options.write(packEncodedFrames(batch));
   }
 
   private finish(code: StatusCode, message: string, tell = true) {

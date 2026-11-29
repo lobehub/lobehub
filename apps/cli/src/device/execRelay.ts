@@ -4,7 +4,9 @@ import os from 'node:os';
 import {
   ClientSession,
   createRootResolver,
+  type ExecStreamHandle,
   ExecutorServer,
+  SessionClosed,
   StatusCode,
 } from '@lobechat/device-executor';
 import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
@@ -26,6 +28,87 @@ const toUint8Array = (data: WebSocket.RawData): Uint8Array => {
   if (Array.isArray(data)) return Buffer.concat(data);
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
   return Buffer.from(data);
+};
+
+interface SessionTransportReceiver {
+  message: (data: Uint8Array) => void;
+  transportEnded: () => void;
+}
+
+const makeWebSocketTransport = (ws: WebSocket) => ({
+  end: () => {
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close(1000);
+    }
+  },
+  write: (bytes: Uint8Array) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(bytes, { binary: true });
+    }
+  },
+});
+
+const attachWebSocketSession = (
+  ws: WebSocket,
+  getSession: () => SessionTransportReceiver | undefined,
+  onError?: (err: Error) => void,
+) => {
+  ws.on('message', (data) => {
+    getSession()?.message(toUint8Array(data));
+  });
+  ws.on('close', () => {
+    getSession()?.transportEnded();
+  });
+  ws.on('error', (err) => {
+    onError?.(err);
+    getSession()?.transportEnded();
+  });
+};
+
+const ignoreClosed = (promise: Promise<void>) => {
+  promise.catch((err) => {
+    if (!(err instanceof SessionClosed)) {
+      process.stderr.write(`remote exec input error: ${(err as Error).message}\n`);
+    }
+  });
+};
+
+const attachLocalTerminal = (handle: ExecStreamHandle, useTty: boolean): (() => void) => {
+  const wasRaw = Boolean(process.stdin.isTTY && (process.stdin as NodeJS.ReadStream).isRaw);
+
+  const onStdinData = (chunk: Buffer) => ignoreClosed(handle.sendStdin(chunk));
+  const onStdinEnd = () => ignoreClosed(handle.sendStdinEof());
+  const onResize = () =>
+    ignoreClosed(handle.resize(process.stdout.rows || 24, process.stdout.columns || 80));
+  const onSigInt = () => ignoreClosed(handle.signal('INT'));
+  const onSigTerm = () => ignoreClosed(handle.signal('TERM'));
+
+  if (useTty && process.stdin.isTTY) {
+    process.stdin.setRawMode(true);
+    process.stdout.on('resize', onResize);
+  } else {
+    process.on('SIGINT', onSigInt);
+    process.on('SIGTERM', onSigTerm);
+  }
+  process.stdin.resume();
+  process.stdin.on('data', onStdinData);
+  process.stdin.on('end', onStdinEnd);
+
+  return () => {
+    process.stdin.off('data', onStdinData);
+    process.stdin.off('end', onStdinEnd);
+    process.stdout.off('resize', onResize);
+    process.off('SIGINT', onSigInt);
+    process.off('SIGTERM', onSigTerm);
+    if (useTty && process.stdin.isTTY) {
+      try {
+        process.stdin.setRawMode(wasRaw);
+      } catch {
+        // ignore
+      }
+    }
+    process.stdin.pause();
+  };
 };
 
 export interface ExecRelayServerLogger {
@@ -69,32 +152,14 @@ export function handleExecSessionOpen(
 
   ws.on('open', () => {
     logger.info(`Exec relay connected: session=${msg.sessionId}`);
-    session = server.session({
-      end: () => {
-        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-          ws.close(1000);
-        }
-      },
-      write: (bytes) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(bytes, { binary: true });
-        }
-      },
-    });
+    session = server.session(makeWebSocketTransport(ws));
   });
 
-  ws.on('message', (data) => {
-    session?.message(toUint8Array(data));
-  });
-
-  ws.on('close', () => {
-    session?.transportEnded();
-  });
-
-  ws.on('error', (err) => {
-    logger.error(`Exec relay error (session=${msg.sessionId}): ${err.message}`);
-    session?.transportEnded();
-  });
+  attachWebSocketSession(
+    ws,
+    () => session,
+    (err) => logger.error(`Exec relay error (session=${msg.sessionId}): ${err.message}`),
+  );
 }
 
 export interface RemoteDeviceExecOptions {
@@ -154,36 +219,29 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],
-    end: () => {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close(1000);
-      }
-    },
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
-    write: (bytes) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(bytes, { binary: true });
-      }
-    },
   });
 
-  ws.on('message', (data) => client.message(toUint8Array(data)));
-  ws.on('close', () => client.transportEnded());
-  ws.on('error', () => client.transportEnded());
+  attachWebSocketSession(
+    ws,
+    () => client,
+    (err) => process.stderr.write(`remote exec relay error: ${err.message}\n`),
+  );
 
   await client.connect();
 
   let exitCode = 1;
-  const wasRaw = Boolean(process.stdin.isTTY && (process.stdin as NodeJS.ReadStream).isRaw);
 
   return await new Promise<number>((resolve) => {
     let settled = false;
+    let cleanupTerminal: () => void = () => {};
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
-      cleanup();
+      cleanupTerminal();
       client.close(StatusCode.OK, 'done');
       resolve(code);
     };
@@ -235,47 +293,6 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
       },
     );
 
-    const onStdinData = (chunk: Buffer) => {
-      void handle.sendStdin(chunk);
-    };
-    const onStdinEnd = () => {
-      void handle.sendStdinEof();
-    };
-    const onResize = () => {
-      void handle.resize(process.stdout.rows || 24, process.stdout.columns || 80);
-    };
-    const onSigInt = () => {
-      void handle.signal('INT');
-    };
-    const onSigTerm = () => {
-      void handle.signal('TERM');
-    };
-
-    const cleanup = () => {
-      process.stdin.off('data', onStdinData);
-      process.stdin.off('end', onStdinEnd);
-      process.stdout.off('resize', onResize);
-      process.off('SIGINT', onSigInt);
-      process.off('SIGTERM', onSigTerm);
-      if (useTty && process.stdin.isTTY) {
-        try {
-          process.stdin.setRawMode(wasRaw);
-        } catch {
-          // ignore
-        }
-      }
-      process.stdin.pause();
-    };
-
-    if (useTty && process.stdin.isTTY) {
-      process.stdin.setRawMode(true);
-      process.stdout.on('resize', onResize);
-    } else {
-      process.on('SIGINT', onSigInt);
-      process.on('SIGTERM', onSigTerm);
-    }
-    process.stdin.resume();
-    process.stdin.on('data', onStdinData);
-    process.stdin.on('end', onStdinEnd);
+    cleanupTerminal = attachLocalTerminal(handle, useTty);
   });
 }

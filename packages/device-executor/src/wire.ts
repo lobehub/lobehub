@@ -30,6 +30,39 @@ export const encodeFrames = (frames: Frame[]): Uint8Array =>
   packEncodedFrames(frames.map((frame) => toBinary(FrameSchema, frame)));
 
 /**
+ * Encodes a sequence of frames once each and groups them into length-prefixed
+ * batches whose total payload stays within `maxFrameBytes`. Throws `WireError`
+ * if any single frame exceeds `maxFrameBytes`.
+ */
+export const encodeFrameBatches = (frames: Frame[], maxFrameBytes: number): Uint8Array[] => {
+  const batches: Uint8Array[] = [];
+  let batch: Uint8Array[] = [];
+  let size = 0;
+
+  for (const frame of frames) {
+    const encoded = toBinary(FrameSchema, frame);
+    if (encoded.length > maxFrameBytes) {
+      throw new WireError(
+        `refusing to send a ${encoded.length}-byte frame (limit ${maxFrameBytes})`,
+      );
+    }
+    const length = 4 + encoded.length;
+    if (batch.length > 0 && size + length > maxFrameBytes + 4 * (batch.length + 1)) {
+      batches.push(packEncodedFrames(batch));
+      batch = [];
+      size = 0;
+    }
+    batch.push(encoded);
+    size += length;
+  }
+
+  if (batch.length > 0) {
+    batches.push(packEncodedFrames(batch));
+  }
+  return batches;
+};
+
+/**
  * Splits a byte stream into frames. A frame larger than `limit` ends the
  * session (spec §4), so the decoder refuses it before it buffers the body.
  */

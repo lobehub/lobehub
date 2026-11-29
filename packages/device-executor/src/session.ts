@@ -8,14 +8,14 @@ import {
   StatusCode,
   type StreamOpen,
 } from './generated/rbep/v1/session_pb';
-import { FrameDecoder, frameLimit, packEncodedFrames, WireError } from './wire';
+import { encodeFrameBatches, FrameDecoder, frameLimit, WireError } from './wire';
 
 export const PROTOCOL_MAJOR = 1;
 export const PROTOCOL_MINOR = 0;
 
 /** Spec §4: liveness. */
-const PING_INTERVAL_MS = 15_000;
-const MISSED_PONGS = 3;
+export const PING_INTERVAL_MS = 15_000;
+export const MISSED_PONGS = 3;
 
 export type FrameBody = Frame['body'];
 
@@ -317,16 +317,12 @@ export class ServerSession {
   private async sendOnStream(id: number, stream: OpenStream, body: FrameBody) {
     if (this.ended || stream.closedBySelf || !this.streams.has(id)) return;
     const frame = create(FrameSchema, { body, stream: id });
-    const bytes = this.creditOf(frame);
+    const bytes = creditedBytes(frame);
     if (bytes > 0) {
       await this.acquireCredit(stream, bytes);
       if (this.ended || stream.closedBySelf || !this.streams.has(id)) return;
     }
     this.enqueue(frame);
-  }
-
-  private creditOf(frame: Frame): number {
-    return creditedBytes(frame);
   }
 
   /** Atomically acquires both stream and session send credit without partial deduction. */
@@ -372,7 +368,7 @@ export class ServerSession {
 
   /** Checks and returns credit for a data frame the server consumed (spec §4). */
   private consumed(frame: Frame, stream: OpenStream): boolean {
-    const bytes = this.creditOf(frame);
+    const bytes = creditedBytes(frame);
     if (bytes <= 0) return true;
     if (bytes > stream.recvRemaining || bytes > this.sessionRecvRemaining) {
       this.finish(StatusCode.INVALID, 'peer exceeded credit');
@@ -435,26 +431,13 @@ export class ServerSession {
     }
     this.pendingCredit.clear();
     if (this.outbox.length === 0) return;
-    const limit = this.peerFrameLimit;
-    let batch: Uint8Array[] = [];
-    let size = 0;
-    for (const frame of this.outbox.splice(0)) {
-      const encoded = toBinary(FrameSchema, frame);
-      const length = 4 + encoded.length;
-      if (encoded.length > limit) {
-        // A handler built a frame the client cannot accept; that is a bug here.
-        this.finish(StatusCode.INTERNAL, `refusing to send a ${encoded.length}-byte frame`);
-        return;
+    try {
+      for (const batch of encodeFrameBatches(this.outbox.splice(0), this.peerFrameLimit)) {
+        this.options.write(batch);
       }
-      if (batch.length > 0 && size + length > limit + 4 * (batch.length + 1)) {
-        this.options.write(packEncodedFrames(batch));
-        batch = [];
-        size = 0;
-      }
-      batch.push(encoded);
-      size += length;
+    } catch (error) {
+      this.finish(StatusCode.INTERNAL, error instanceof Error ? error.message : String(error));
     }
-    if (batch.length > 0) this.options.write(packEncodedFrames(batch));
   }
 
   /** Ends the session, telling the client why unless the transport is gone. */
@@ -490,5 +473,5 @@ export class Refusal extends Error {
   }
 }
 
-const initialStreamCredit = (frameBytes: number) => frameBytes;
-const initialSessionCredit = (frameBytes: number) => 2 * frameBytes;
+export const initialStreamCredit = (frameBytes: number) => frameBytes;
+export const initialSessionCredit = (frameBytes: number) => 2 * frameBytes;

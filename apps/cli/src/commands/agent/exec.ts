@@ -2,13 +2,13 @@ import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
-import { resolveToken } from '../../auth/resolveToken';
-import { runRemoteDeviceExec } from '../../device/execRelay';
-import {
-  describeDeviceGatewayFailure,
-  resolveCliDeviceGateway,
-} from '../../device/gatewayEndpoint';
 import { log } from '../../utils/logger';
+import {
+  addRemoteExecOptions,
+  executeRemoteDeviceCommand,
+  parseEnvEntries,
+  type RemoteExecCliOptions,
+} from '../remoteExec';
 import { resolveAgentId } from './resolveAgentId';
 
 const PROVIDER_DEFAULT_CLI: Record<string, string> = {
@@ -16,14 +16,6 @@ const PROVIDER_DEFAULT_CLI: Record<string, string> = {
   'codex': 'codex',
   'opencode': 'opencode',
 };
-
-interface AgentExecOptions {
-  cwd?: string;
-  env: string[];
-  gateway?: string;
-  tty?: boolean;
-  workspace?: string;
-}
 
 function resolveBoundDeviceId(config: any): string | undefined {
   const candidate =
@@ -95,86 +87,49 @@ async function resolveAgentConfig(
 }
 
 export function registerAgentExecCommand(agent: Command) {
-  agent
-    .command('exec <agent> [command...]')
-    .description("Run a command on an agent's bound device")
-    .option('--cwd <dir>', 'Working directory on the remote device')
-    .option(
-      '-e, --env <KEY=VALUE>',
-      'Set an environment variable for the command (repeatable)',
-      (value: string, prev: string[]) => [...prev, value],
-      [] as string[],
-    )
-    .option('-t, --tty', 'Allocate a pseudo-terminal')
-    .option('--no-tty', 'Disable pseudo-terminal allocation')
-    .option('--gateway <url>', 'Device gateway URL override')
-    .option('--workspace <id|slug>', 'Reach the agent and device through this workspace context')
-    .action(async (agentRef: string, command: string[], options: AgentExecOptions) => {
-      const envMap: Record<string, string> = {};
-      for (const entry of options.env) {
-        const eq = entry.indexOf('=');
-        if (eq <= 0) {
-          log.error(`Invalid --env value "${entry}" (expected KEY=VALUE).`);
-          process.exit(2);
-          return;
-        }
-        envMap[entry.slice(0, eq)] = entry.slice(eq + 1);
-      }
+  addRemoteExecOptions(
+    agent
+      .command('exec <agent> [command...]')
+      .description("Run a command on an agent's bound device"),
+    'Reach the agent and device through this workspace context',
+  ).action(async (agentRef: string, command: string[], options: RemoteExecCliOptions) => {
+    const env = parseEnvEntries(options.env);
+    if (!env) return;
 
-      const workspaceId = await resolveWorkspaceRef(options.workspace);
-      const client = await getTrpcClient(workspaceId);
-      const config = await resolveAgentConfig(client, agentRef);
-      if (!config) {
-        log.error(`Agent not found: ${agentRef}`);
-        process.exit(1);
-        return;
-      }
+    const workspaceId = await resolveWorkspaceRef(options.workspace);
+    const client = await getTrpcClient(workspaceId);
+    const config = await resolveAgentConfig(client, agentRef);
+    if (!config) {
+      log.error(`Agent not found: ${agentRef}`);
+      process.exit(1);
+      return;
+    }
 
-      const deviceId = resolveBoundDeviceId(config);
-      if (!deviceId) {
-        log.error(
-          `Agent "${agentRef}" has no bound device. Bind it with 'lh agent connect' or run 'lh device exec <deviceId>' directly.`,
-        );
-        process.exit(1);
-        return;
-      }
+    const deviceId = resolveBoundDeviceId(config);
+    if (!deviceId) {
+      log.error(
+        `Agent "${agentRef}" has no bound device. Bind it with 'lh agent connect' or run 'lh device exec <deviceId>' directly.`,
+      );
+      process.exit(1);
+      return;
+    }
 
-      const argv = resolveDefaultArgv(config, command);
-      const cwd = resolveDefaultCwd(config, deviceId, options.cwd);
+    const argv = resolveDefaultArgv(config, command);
+    const cwd = resolveDefaultCwd(config, deviceId, options.cwd);
+    const execWorkspaceId =
+      workspaceId ??
+      (typeof config?.workspaceId === 'string' && config.workspaceId.length > 0
+        ? config.workspaceId
+        : undefined);
 
-      const auth = await resolveToken({});
-      const gw = await resolveCliDeviceGateway({
-        override: options.gateway,
-        serverUrl: auth.serverUrl,
-      });
-      if (!gw.ok) {
-        const { detail, fix } = describeDeviceGatewayFailure(gw, auth.serverUrl);
-        log.error(`${detail}\n${fix}`);
-        process.exit(1);
-        return;
-      }
-
-      const execWorkspaceId =
-        workspaceId ??
-        (typeof config?.workspaceId === 'string' && config.workspaceId.length > 0
-          ? config.workspaceId
-          : undefined);
-
-      try {
-        const code = await runRemoteDeviceExec({
-          argv,
-          cwd,
-          deviceId,
-          env: envMap,
-          gatewayUrl: gw.endpoint.url,
-          token: auth.token,
-          tty: options.tty,
-          workspaceId: execWorkspaceId,
-        });
-        process.exit(code);
-      } catch (err) {
-        log.error((err as Error).message);
-        process.exit(1);
-      }
+    await executeRemoteDeviceCommand({
+      argv,
+      cwd,
+      deviceId,
+      env,
+      gateway: options.gateway,
+      tty: options.tty,
+      workspaceId: execWorkspaceId,
     });
+  });
 }

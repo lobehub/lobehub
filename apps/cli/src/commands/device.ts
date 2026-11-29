@@ -3,11 +3,14 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
-import { resolveToken } from '../auth/resolveToken';
-import { runRemoteDeviceExec } from '../device/execRelay';
-import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
+import {
+  addRemoteExecOptions,
+  executeRemoteDeviceCommand,
+  parseEnvEntries,
+  type RemoteExecCliOptions,
+} from './remoteExec';
 
 export function registerDeviceCommand(program: Command) {
   const device = program.command('device').description('Manage connected devices');
@@ -184,75 +187,27 @@ export function registerDeviceCommand(program: Command) {
 
   // ── exec ──────────────────────────────────────────────
 
-  device
-    .command('exec <deviceId> [command...]')
-    .description('Run a command on a connected device')
-    .option('--cwd <dir>', 'Working directory on the remote device')
-    .option(
-      '-e, --env <KEY=VALUE>',
-      'Set an environment variable for the command (repeatable)',
-      (value: string, prev: string[]) => [...prev, value],
-      [] as string[],
-    )
-    .option('-t, --tty', 'Allocate a pseudo-terminal')
-    .option('--no-tty', 'Disable pseudo-terminal allocation')
-    .option('--gateway <url>', 'Device gateway URL override')
-    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
-    .action(
-      async (
-        deviceId: string,
-        command: string[],
-        options: {
-          cwd?: string;
-          env: string[];
-          gateway?: string;
-          tty?: boolean;
-          workspace?: string;
-        },
-      ) => {
-        const argv = command.length > 0 ? command : ['/bin/sh'];
-        const envMap: Record<string, string> = {};
-        for (const entry of options.env) {
-          const eq = entry.indexOf('=');
-          if (eq <= 0) {
-            log.error(`Invalid --env value "${entry}" (expected KEY=VALUE).`);
-            process.exit(2);
-          }
-          envMap[entry.slice(0, eq)] = entry.slice(eq + 1);
-        }
+  addRemoteExecOptions(
+    device
+      .command('exec <deviceId> [command...]')
+      .description('Run a command on a connected device'),
+    'Reach the device through this workspace context',
+  ).action(async (deviceId: string, command: string[], options: RemoteExecCliOptions) => {
+    const env = parseEnvEntries(options.env);
+    if (!env) return;
 
-        const auth = await resolveToken({});
-        const gw = await resolveCliDeviceGateway({
-          override: options.gateway,
-          serverUrl: auth.serverUrl,
-        });
-        if (!gw.ok) {
-          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-          log.error(failure.detail);
-          if (failure.fix) log.error(failure.fix);
-          process.exit(1);
-        }
+    const workspaceId = options.workspace
+      ? await resolveWorkspaceRef(options.workspace)
+      : undefined;
 
-        const workspaceId = options.workspace
-          ? await resolveWorkspaceRef(options.workspace)
-          : undefined;
-
-        try {
-          const code = await runRemoteDeviceExec({
-            argv,
-            cwd: options.cwd,
-            deviceId,
-            env: envMap,
-            gatewayUrl: gw.endpoint.url,
-            token: auth.token,
-            tty: options.tty,
-            workspaceId,
-          });
-          process.exit(code);
-        } catch (err) {
-          log.error((err as Error).message);
-          process.exit(1);
-        }
-      },
-    );
+    await executeRemoteDeviceCommand({
+      argv: command.length > 0 ? command : ['/bin/sh'],
+      cwd: options.cwd,
+      deviceId,
+      env,
+      gateway: options.gateway,
+      tty: options.tty,
+      workspaceId,
+    });
+  });
 }
