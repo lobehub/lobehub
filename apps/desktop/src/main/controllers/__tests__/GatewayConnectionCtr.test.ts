@@ -1396,7 +1396,7 @@ describe('GatewayConnectionCtr', () => {
 
       // The builtin local-system switch is keyed on apiName and would reject
       // 'getStock'; the `type: 'mcp'` discriminator routes to the MCP client.
-      expect(mockMcpCtr.runStdioMcpTool).toHaveBeenCalledWith({
+      expect(vi.mocked(mockMcpCtr.runStdioMcpTool).mock.calls[0][0]).toEqual({
         args: '{"symbol":"AAPL"}',
         env: { TOKEN: 'secret' },
         params: { args: ['stock-mcp'], command: 'npx', name: 'kimi-datasource' },

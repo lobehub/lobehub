@@ -54,6 +54,7 @@ import type {
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
 import { discoverDeviceGateway } from './gatewayDiscovery';
+import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
 import { ServiceModule } from './index';
@@ -1246,13 +1247,8 @@ export default class GatewayConnectionService extends ServiceModule {
           // stdio server). Routing is driven by the explicit `type` discriminator,
           // not by sniffing the payload — the builtin local-system tool switch
           // keys on `apiName` and has no MCP server context.
-          if (!this.mcpCallHandler) {
-            throw new Error('No MCP call handler configured');
-          }
-          if (!params) {
-            throw new Error('MCP tool call missing connection params');
-          }
-          return this.mcpCallHandler({ apiName, arguments: argsStr, identifier, params });
+          const mcpCall = { apiName, arguments: argsStr, identifier, params };
+          return runGatewayMcpCall(this.mcpCallHandler, client, mcpCall);
         } else {
           if (!this.toolCallHandler) {
             throw new Error('No tool call handler configured');

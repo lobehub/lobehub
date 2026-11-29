@@ -1,4 +1,4 @@
-/** Native calls outlive a renderer; replay must attach to that bounded invocation. */
+/** A replayed interactive call (a renderer replay, a redelivered device call) attaches to the bounded invocation already running instead of applying it again. */
 export class McpInvocationRegistry {
   private readonly calls = new Map<string, { fingerprint: string; promise: Promise<unknown> }>();
   run<T>(

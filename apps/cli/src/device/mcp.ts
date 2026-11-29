@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type {
   ListedMcpServerTool,
   ListMcpToolsParams,
@@ -5,18 +7,32 @@ import type {
   ReadMcpUiResourceParams,
 } from '@lobechat/device-control';
 import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
-import type { DeviceMcpRuntime, MCPClientParams } from '@lobechat/device-mcp';
+import type {
+  DeviceMcpRuntime,
+  McpCallOptions,
+  MCPClientParams,
+  McpInvocationRegistry,
+  McpToolOutput,
+} from '@lobechat/device-mcp';
 import { resolveUserSpawnPath } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 
 import { createLambdaClient } from '../api/client';
 import { log } from '../utils/logger';
 import { uploadFileBuffer } from '../utils/uploadLocalFile';
+import { canRelayMcpElicitation, createCliMcpProducerServer } from './mcpElicitation';
 
 type ToolAuth = Parameters<typeof createLambdaClient>[0];
+type McpElicitationCall = NonNullable<GatewayMcpParams['elicitation']>;
 
 export interface DeviceMcpCall {
   apiName: string;
   arguments: string;
+  /**
+   * Aborts once the gateway connection that delivered the call is lost: the
+   * result can no longer reach the server, so questions the call is waiting on
+   * end with `cancel`.
+   */
+  cancelOn?: AbortSignal;
   params: GatewayMcpParams;
   timeout?: number;
 }
@@ -29,6 +45,10 @@ export interface DeviceMcpCallResult {
 }
 
 let runtime: Promise<DeviceMcpRuntime> | undefined;
+/** This process's identity as the producer of the interactive calls it runs. */
+const producerId = randomUUID();
+/** Interactive calls under way, so a redelivered one joins its run. */
+let invocations: McpInvocationRegistry | undefined;
 /** The resolved runtime, so a synchronous exit path can still tear it down. */
 let runtimeInstance: DeviceMcpRuntime | undefined;
 /** Read per upload: the device's credentials may be refreshed mid-session. */
@@ -90,6 +110,52 @@ const toClientParams = async (
 };
 
 /**
+ * Run a call during which the MCP server may ask the person a question (MCP
+ * elicitation), in the conversation the server says the call belongs to. The
+ * session announces elicitation; each question goes to the server's
+ * `mcpElicitation` procedures and its answer back to the MCP server, all
+ * within the invocation's deadline. A redelivered call joins the run already
+ * under way instead of running twice.
+ */
+const runInteractiveCall = async (
+  mcp: DeviceMcpRuntime,
+  call: DeviceMcpCall,
+  params: MCPClientParams,
+  options: McpCallOptions,
+  elicitation: McpElicitationCall,
+  auth: ToolAuth,
+): Promise<McpToolOutput> => {
+  const {
+    createProducerElicitationHost,
+    McpInvocationRegistry,
+    mcpInvocationFingerprint,
+    runProducedMcpCall,
+  } = await import('@lobechat/device-mcp');
+  const server = createCliMcpProducerServer(auth, elicitation.workspaceId);
+  invocations ??= new McpInvocationRegistry();
+  return runProducedMcpCall({
+    call: elicitation,
+    execute: () => {
+      const timeoutMs = Math.max(1, elicitation.deadline - Date.now());
+      return mcp.runTool(params, call.apiName, call.arguments, {
+        ...options,
+        interaction: {
+          continuation: elicitation.continuation,
+          host: createProducerElicitationHost(elicitation, server, { cancelOn: call.cancelOn }),
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+        timeoutMs,
+      });
+    },
+    fingerprint: mcpInvocationFingerprint(params, call.apiName, call.arguments),
+    invocations,
+    producerId,
+    scope: auth.serverUrl,
+    server,
+  });
+};
+
+/**
  * Run a tunneled MCP call on this machine — a stdio server, or an HTTP
  * endpoint only this machine's network reaches. Sessions are pooled across
  * calls (stateful stdio servers keep their state) for the life of the
@@ -105,17 +171,14 @@ export async function executeDeviceMcpCall(
     // A server that reads our `'apps'` MCP feature says how the call runs: a
     // view's call keeps its media inline and reaches only app-visible tools.
     const { fromApp, fromEntrypoint, mcpApps } = call.params.mcpCall ?? {};
-    const result = await mcp.runTool(
-      await toClientParams(call.params),
-      call.apiName,
-      call.arguments,
-      {
-        fromApp,
-        fromEntrypoint,
-        mcpApps,
-        timeoutMs: call.timeout,
-      },
-    );
+    const params = await toClientParams(call.params);
+    const options = { fromApp, fromEntrypoint, mcpApps, timeoutMs: call.timeout };
+    const elicitation = call.params.elicitation;
+    const auth = getToolAuth();
+    const result =
+      elicitation && canRelayMcpElicitation(auth)
+        ? await runInteractiveCall(mcp, call, params, options, elicitation, auth)
+        : await mcp.runTool(params, call.apiName, call.arguments, options);
     return {
       content: result.content,
       error: result.error?.message,

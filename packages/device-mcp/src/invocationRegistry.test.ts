@@ -1,7 +1,7 @@
 import { mcpInvocationKey } from '@lobechat/mcp-elicitation/transport';
 import { expect, it, vi } from 'vitest';
 
-import { McpInvocationRegistry } from './mcpInvocation';
+import { McpInvocationRegistry } from './invocationRegistry';
 
 it('reattaches renderer replay to the in-flight result and retains its receipt', async () => {
   const registry = new McpInvocationRegistry();
