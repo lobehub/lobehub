@@ -1,6 +1,6 @@
 // The sections HomeInbox owns. Kept apart from the full key list because the
-// main column's standalone blocks (recents, tasks) are rendered by
-// HomeModeContent rather than HomeInbox.
+// main column's standalone block (recents) is rendered by HomeModeContent
+// rather than HomeInbox.
 export const HOME_INBOX_WIDGET_KEYS = [
   'goals',
   'needsYou',
@@ -11,12 +11,7 @@ export const HOME_INBOX_WIDGET_KEYS = [
   'suggestions',
 ] as const;
 
-export const HOME_WIDGET_KEYS = [
-  ...HOME_INBOX_WIDGET_KEYS,
-  'recents',
-  'tasks',
-  'scheduledTasks',
-] as const;
+export const HOME_WIDGET_KEYS = [...HOME_INBOX_WIDGET_KEYS, 'recents'] as const;
 
 export type HomeInboxWidgetKey = (typeof HOME_INBOX_WIDGET_KEYS)[number];
 export type HomeWidgetKey = (typeof HOME_WIDGET_KEYS)[number];
@@ -29,7 +24,7 @@ export type HomeWidgetKey = (typeof HOME_WIDGET_KEYS)[number];
  * it rather than by recalling a category name.
  *
  * That makes membership a fact about the page, not a taste call: the main
- * column carries the agent feeds and the two task blocks, and the rail carries
+ * column carries the agent feeds, and the rail carries
  * goals, news and suggestions (`RAIL_INBOX_PROPS` hides needs-you, running and
  * unread from the rail; `ownsRailSections` decides the rest). A widget that
  * moves columns must move groups with it.
@@ -39,7 +34,6 @@ export type HomeWidgetKey = (typeof HOME_WIDGET_KEYS)[number];
  */
 export const HOME_WIDGET_GROUPS = [
   { key: 'agent', widgets: ['unread', 'needsYou', 'running', 'recents'] },
-  { key: 'task', widgets: ['tasks', 'scheduledTasks'] },
   { key: 'rail', widgets: ['goals', 'news', 'usage', 'suggestions'] },
 ] as const satisfies ReadonlyArray<{ key: string; widgets: readonly HomeWidgetKey[] }>;
 
@@ -81,7 +75,6 @@ const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
 export const HOME_CUSTOMIZE_DEFAULTS = {
   hiddenHomeWidgets: [...HOME_DEFAULT_PRESET.hiddenWidgets] as string[],
   homeRecentsCount: HOME_DEFAULT_PRESET.count,
-  homeTaskCount: HOME_DEFAULT_PRESET.count,
   showHomePortrait: HOME_DEFAULT_PRESET.showPortrait,
 };
 
@@ -91,7 +84,6 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
 export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
   hiddenHomeWidgets: [...HOME_PRESETS.full.hiddenWidgets],
   homeRecentsCount: HOME_PRESETS.full.count,
-  homeTaskCount: HOME_PRESETS.full.count,
   showHomePortrait: HOME_PRESETS.full.showPortrait,
 };
 
@@ -111,15 +103,12 @@ export const effectiveHomeWidgetKeys = (usageActive: boolean): readonly HomeWidg
   usageActive ? HOME_WIDGET_KEYS : HOME_WIDGET_KEYS.filter((key) => key !== 'usage');
 
 /**
- * `scheduledTasks` rides on `tasks`: the two are one task overview split in
- * half, so switching the main list off must not leave the other half standing
- * under a different heading. It also keeps settings saved before this key
- * existed meaningful — a stored "minimal" selection lists every widget that
- * existed then, and without this fallback those pages would silently grow a
- * section back and drop out of their preset.
+ * Stored lists can carry keys of sections Home no longer has (the task blocks
+ * left with Task mode); only the current keys are ever asked about, so those
+ * leftovers are inert rather than counted.
  */
 export const isHomeWidgetHidden = (key: HomeWidgetKey, hiddenWidgets: string[]): boolean =>
-  hiddenWidgets.includes(key) || (key === 'scheduledTasks' && hiddenWidgets.includes('tasks'));
+  hiddenWidgets.includes(key);
 
 const hiddenKeySet = ({ hiddenWidgets }: HomeVisibilityState, usageActive: boolean): Set<string> =>
   new Set(
