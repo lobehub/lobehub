@@ -32,6 +32,27 @@ describe('toMcpModelContent', () => {
     );
   });
 
+  it('keeps the resource links a result returns', async () => {
+    const result = await processed({
+      content: [
+        { text: 'Exported', type: 'text' },
+        {
+          _meta: { view: 'only' },
+          mimeType: 'text/csv',
+          name: 'report.csv',
+          type: 'resource_link',
+          uri: 'https://files.example.com/report.csv',
+        },
+      ],
+    });
+
+    const content = toMcpModelContent(result);
+
+    expect(content).toBe(
+      'Exported\n\n<resource type="resource_link">{"mimeType":"text/csv","name":"report.csv","uri":"https://files.example.com/report.csv"}</resource>',
+    );
+  });
+
   it('gives an error result its message once', async () => {
     const result = await processed({
       content: [{ text: 'Not Found', type: 'text' }],

@@ -166,6 +166,11 @@ export const contentBlocksToMarkdown = async (
         case 'resource': {
           return `<resource type="${item.type}">${JSON.stringify(item.resource)}</resource>`;
         }
+        case 'resource_link': {
+          // `_meta` is protocol metadata and icons are only for display
+          const { _meta, icons: _icons, type, ...link } = item;
+          return `<resource type="${type}">${JSON.stringify(link)}</resource>`;
+        }
         default: {
           return '';
         }
