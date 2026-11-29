@@ -305,12 +305,25 @@ describe('RunRestService.resolveIntervention', () => {
     expect(mocks.runContextSet).not.toHaveBeenCalled();
   });
 
-  it("hands the parked run's latest context to the continuation", async () => {
+  it("starts the continuation with the parked run's latest context", async () => {
     mocks.loadAgentState.mockResolvedValue({ ...approvalState, additionalContexts: [] });
     mocks.runContextGet.mockResolvedValue([canvasFragment]);
     await service().resolveIntervention('op-1', 'call-1', { action: 'approve' });
-    expect(mocks.runContextGet).toHaveBeenCalledWith('op-1');
-    expect(mocks.runContextSet).toHaveBeenCalledWith('op-2', [canvasFragment]);
+    expect(mocks.startComposerRun.mock.calls[0][1].additionalContexts).toEqual([canvasFragment]);
+    // Pinned under the parked run for a durable continuation, before it exists.
+    expect(mocks.runContextSet).toHaveBeenCalledWith('op-1', [canvasFragment]);
+    expect(mocks.runContextSet.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.bridge.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('inherits the context a run started with when it was never replaced', async () => {
+    mocks.loadAgentState.mockResolvedValue({
+      ...approvalState,
+      additionalContexts: [canvasFragment],
+    });
+    await service().resolveIntervention('op-1', 'call-1', { action: 'approve' });
+    expect(mocks.startComposerRun.mock.calls[0][1].additionalContexts).toEqual([canvasFragment]);
   });
 
   it('maps a reject that continues to rejected_continue with its reason', async () => {
@@ -430,11 +443,9 @@ describe('RunRestService.submitToolResults', () => {
     expect(mocks.runContextSet).not.toHaveBeenCalled();
   });
 
-  it('stores the contexts sent with the results before resuming', async () => {
-    const order: string[] = [];
-    mocks.runContextSet.mockImplementation(async () => (order.push('context'), true));
-    mocks.resumeParkedClientTools.mockImplementation(async () => {
-      order.push('resume');
+  it('stores the contexts only inside the accepted resume', async () => {
+    mocks.resumeParkedClientTools.mockImplementation(async ({ beforeResume }) => {
+      await beforeResume();
       return { callIds: ['call-1'], operationId: 'op-1' };
     });
     await new RunRestService(fakeDb([baseRow]), 'user-1').submitToolResults('op-1', {
@@ -442,18 +453,33 @@ describe('RunRestService.submitToolResults', () => {
       contexts: [canvasContext],
     });
     expect(mocks.runContextSet).toHaveBeenCalledWith('op-1', [canvasFragment]);
-    expect(order).toEqual(['context', 'resume']);
   });
 
-  it('does not resume when the contexts cannot be stored', async () => {
+  it('leaves the context alone when the results are rejected', async () => {
+    mocks.resumeParkedClientTools.mockRejectedValue(
+      new ClientToolResumeError('late', 'already_submitted'),
+    );
+    await expect(
+      new RunRestService(fakeDb([baseRow]), 'user-1').submitToolResults('op-1', {
+        ...body,
+        contexts: [canvasContext],
+      }),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
+    expect(mocks.runContextSet).not.toHaveBeenCalled();
+  });
+
+  it('fails the resume when the contexts cannot be stored', async () => {
     mocks.runContextSet.mockResolvedValue(false);
+    mocks.resumeParkedClientTools.mockImplementation(async ({ beforeResume }) => {
+      await beforeResume();
+      return { callIds: ['call-1'], operationId: 'op-1' };
+    });
     await expect(
       new RunRestService(fakeDb([baseRow]), 'user-1').submitToolResults('op-1', {
         ...body,
         contexts: [canvasContext],
       }),
     ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
-    expect(mocks.resumeParkedClientTools).not.toHaveBeenCalled();
   });
 });
 

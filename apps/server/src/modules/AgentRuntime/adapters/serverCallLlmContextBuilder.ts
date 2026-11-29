@@ -31,8 +31,8 @@ import {
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
-import { redisService } from '@/server/services/redis';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 
 import type { RuntimeExecutorContext } from '../context';
@@ -92,12 +92,14 @@ const resolveAdditionalContexts = async (
   llmPayload: BuildServerCallLlmContextInput['llmPayload'],
 ) => {
   // Only API runs can be handed a context: a run started with one, or the
-  // continuation of one (resolving an intervention starts a new run, which
-  // inherits the context through Redis only). Other runs never pay the read.
+  // continuation of one (resolving an intervention starts a new run, which may
+  // inherit it from the run it continues). Other runs never pay the read.
   const mayHaveRunContext =
-    state.additionalContexts !== undefined || state.origin?.trigger === RequestTrigger.Api;
+    state.additionalContexts !== undefined ||
+    state.origin?.trigger === RequestTrigger.Api ||
+    state.origin?.continuation !== undefined;
   const runContexts = mayHaveRunContext
-    ? ((await redisService.agentRunContext.get(operationId)) ?? state.additionalContexts ?? [])
+    ? ((await readRunAdditionalContexts(operationId, state)) ?? [])
     : [];
   const stepContexts = llmPayload.additionalContexts ?? [];
   if (runContexts.length === 0 && stepContexts.length === 0) return;

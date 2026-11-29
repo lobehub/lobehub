@@ -26,6 +26,7 @@ import { stopPendingApprovalBatch } from '@/server/routers/lambda/aiAgent/interv
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { startComposerRun } from '@/server/services/aiAgent/composerRun';
+import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   listFollowUps,
   queueFollowUp,
@@ -622,6 +623,19 @@ export class RunRestService extends BaseService {
       userId: this.userId,
       workspaceId: this.workspaceId,
     };
+    // The continuation is a new run and must start with this run's context:
+    // the message-row resume is handed it directly; a durable continuation
+    // reads it from the run it continues (`readRunAdditionalContexts`), so it
+    // is pinned under this run's id first. Both before the continuation can
+    // make its first model call.
+    const inheritedContexts = await readRunAdditionalContexts(id, state);
+    if (
+      inheritedContexts?.length &&
+      !(await redisService.agentRunContext.set(id, inheritedContexts))
+    ) {
+      this.log('warn', 'Run context not pinned for a durable continuation', { operationId: id });
+    }
+
     // Cloud resolves the durable intervention row first; OSS falls through to
     // the message-row resume the app uses.
     const continuation =
@@ -638,6 +652,7 @@ export class RunRestService extends BaseService {
             threadId: row.threadId ?? undefined,
             topicId: row.topicId,
           },
+          ...(inheritedContexts && { additionalContexts: inheritedContexts }),
           parentMessageId: toolMessageId,
           prompt: '',
           trigger: RequestTrigger.Api,
@@ -654,7 +669,6 @@ export class RunRestService extends BaseService {
     await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(id, {
       [CONTINUED_BY_METADATA_KEY]: continuation.operationId,
     });
-    await this.carryContext(id, continuation.operationId, state);
     this.log('info', 'Intervention resolved', {
       action: body.action,
       continuedByRunId: continuation.operationId,
@@ -674,16 +688,16 @@ export class RunRestService extends BaseService {
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
     if (!row.topicId) throw notWaiting();
-    // Stored before the results: the resume may run its next model call right
-    // away, and that call must already read the state these tools left behind.
-    if (body.contexts) await this.storeContexts(id, body.contexts);
-
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
     try {
       resumed = await resumeParkedClientTools({
         agentRuntimeService: new AgentRuntimeService(this.db, this.userId, {
           workspaceId: this.workspaceId,
         }),
+        // Only once these results are accepted and claimed — a rejected or late
+        // delivery must not replace a newer context — and before the resume, so
+        // its next model call already reads the state these tools left behind.
+        beforeResume: body.contexts ? () => this.storeContexts(id, body.contexts!) : undefined,
         db: this.db,
         operationId: id,
         outputs: body.results.map(({ callId, output }) => ({
@@ -744,17 +758,6 @@ export class RunRestService extends BaseService {
       code: 'SERVICE_UNAVAILABLE',
       name: 'TRPCError',
     });
-  }
-
-  /**
-   * A continuation is a new run: hand it the parked run's current context, so
-   * resolving an intervention does not drop what the caller attached. Best
-   * effort — the continuation's first model call comes after the resumed tool.
-   */
-  private async carryContext(fromId: string, toId: string, state: AgentState | null) {
-    const contexts =
-      (await redisService.agentRunContext.get(fromId)) ?? state?.additionalContexts ?? undefined;
-    if (contexts?.length) await redisService.agentRunContext.set(toId, contexts);
   }
 
   // ==================== Queued messages ====================
