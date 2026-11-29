@@ -53,6 +53,8 @@ import {
 import { buildConnectorMcpParams, type ConnectorToolSyncContext } from './sync';
 import { ensureFreshConnectorToken } from './tokens';
 
+const DEVICE_ELICITATION_RESULT_GRACE_MS = 5_000;
+
 export type ConnectorToolCallErrorCode =
   | 'NOT_FOUND'
   | 'FORBIDDEN'
@@ -748,7 +750,7 @@ const runConnectorToolOnDevice = async (
           elicitation.deadline,
         )
       : undefined;
-  const result = await deviceGateway.executeMcpCall({
+  const request = {
     apiName: params.toolName,
     arguments: account.argsStr,
     clientKinds: target.clientKinds,
@@ -773,7 +775,13 @@ const runConnectorToolOnDevice = async (
     },
     userId: ctx.userId!,
     workspaceId: target.workspaceId,
-  });
+  };
+  const result = elicitation
+    ? await deviceGateway.executeMcpCall(
+        request,
+        Math.max(1, elicitation.deadline - Date.now() + DEVICE_ELICITATION_RESULT_GRACE_MS),
+      )
+    : await deviceGateway.executeMcpCall(request);
 
   const state = await relayDeviceViewState(result.state, {
     device: target,

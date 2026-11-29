@@ -162,7 +162,11 @@ describe('callConnectorToolById — connector bound to a device', () => {
           },
         }),
       }),
+      expect.any(Number),
     );
+    const timeout = vi.mocked(deviceGateway.executeMcpCall).mock.calls[0][1];
+    expect(timeout).toBeGreaterThan(34_000);
+    expect(timeout).toBeLessThanOrEqual(35_000);
   });
 
   it("sends the selected account's token and the arguments without the selector", async () => {
