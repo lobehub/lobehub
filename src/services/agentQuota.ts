@@ -11,9 +11,10 @@ import type {
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
   AccountPool,
+  AccountPoolListItem,
   AccountPoolMember,
+  AccountPoolProvider,
   AccountPoolStatus,
-  AccountPoolWithMembers,
   QuotaDeviceAccount,
 } from '@lobechat/types';
 
@@ -160,8 +161,7 @@ class AgentQuotaService {
 
   // ---- account pools ----
 
-  listPools = async (): Promise<AccountPoolWithMembers[]> =>
-    lambdaClient.agentQuota.listPools.query();
+  listPools = async (): Promise<AccountPoolListItem[]> => lambdaClient.agentQuota.listPools.query();
 
   getPoolStatus = async (poolId: string): Promise<AccountPoolStatus> =>
     lambdaClient.agentQuota.getPoolStatus.query({ poolId });
@@ -169,6 +169,7 @@ class AgentQuotaService {
   createPool = async (params: {
     description?: string | null;
     name: string;
+    provider: AccountPoolProvider;
   }): Promise<AccountPool> => lambdaClient.agentQuota.createPool.mutate(params);
 
   updatePool = async (params: {

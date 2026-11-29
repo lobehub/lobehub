@@ -65,6 +65,41 @@ export const PoolMemberHeader = ({ canManage }: { canManage: boolean }) => {
   );
 };
 
+/** Where the scheduler puts an account for the next run: next, its place, or why it is skipped. */
+export const PoolStateTag = ({ status }: { status?: AccountPoolAccountStatus }) => {
+  const { t } = useTranslation('setting');
+  const state = poolMemberState(status);
+  if (state.kind === 'next')
+    return (
+      <Tag color={'success'} size={'small'}>
+        {t('subscriptionAccounts.pools.state.next')}
+      </Tag>
+    );
+  if (state.kind === 'queued')
+    return (
+      <Tag size={'small'}>
+        {t('subscriptionAccounts.pools.state.queued', { position: state.position })}
+      </Tag>
+    );
+  if (state.kind === 'skipped')
+    return (
+      <Tag color={state.reason === 'exhausted' ? 'error' : undefined} size={'small'}>
+        {t(`subscriptionAccounts.pools.skip.${state.reason}`)}
+      </Tag>
+    );
+  return <Text type={'secondary'}>—</Text>;
+};
+
+/** A device's online dot and name. */
+export const PoolDeviceLabel = ({ name, online }: { name: string; online: boolean }) => (
+  <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+    <span style={dot(online)} />
+    <Text ellipsis fontSize={12} type={online ? undefined : 'secondary'}>
+      {name}
+    </Text>
+  </Flexbox>
+);
+
 interface PoolMemberRowProps {
   accountId: string;
   canManage: boolean;
@@ -97,7 +132,6 @@ const PoolMemberRow = ({
     s.setQuotaPoolMember,
     s.removeQuotaPoolMember,
   ]);
-  const state = poolMemberState(status);
 
   const update = async (value: { paused?: boolean; priority?: number }) => {
     try {
@@ -115,22 +149,7 @@ const PoolMemberRow = ({
     }
   };
 
-  const stateTag =
-    state.kind === 'next' ? (
-      <Tag color={'success'} size={'small'}>
-        {t('subscriptionAccounts.pools.state.next')}
-      </Tag>
-    ) : state.kind === 'queued' ? (
-      <Tag size={'small'}>
-        {t('subscriptionAccounts.pools.state.queued', { position: state.position })}
-      </Tag>
-    ) : state.kind === 'skipped' ? (
-      <Tag color={state.reason === 'exhausted' ? 'error' : undefined} size={'small'}>
-        {t(`subscriptionAccounts.pools.skip.${state.reason}`)}
-      </Tag>
-    ) : (
-      <Text type={'secondary'}>—</Text>
-    );
+  const stateTag = <PoolStateTag status={status} />;
 
   const resetNote = (at: number | null | undefined) =>
     at ? t('subscriptionAccounts.pools.resets', { time: formatTime(at, now, t) }) : undefined;
@@ -156,12 +175,7 @@ const PoolMemberRow = ({
           </Text>
         ) : (
           devices.map((device) => (
-            <Flexbox horizontal align={'center'} gap={6} key={device.deviceId}>
-              <span style={dot(device.online)} />
-              <Text ellipsis fontSize={12} type={device.online ? undefined : 'secondary'}>
-                {device.name}
-              </Text>
-            </Flexbox>
+            <PoolDeviceLabel key={device.deviceId} name={device.name} online={device.online} />
           ))
         )}
       </Flexbox>

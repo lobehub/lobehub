@@ -1,14 +1,27 @@
 'use client';
 
-import { Button, createModal, Flexbox, Input, TextArea, toast, useModalContext } from '@lobehub/ui';
+import { ACCOUNT_POOL_PROVIDERS, type AccountPoolProvider } from '@lobechat/types';
+import {
+  Button,
+  createModal,
+  Flexbox,
+  Input,
+  Select,
+  Text,
+  TextArea,
+  toast,
+  useModalContext,
+} from '@lobehub/ui';
 import { t as translate } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { type QuotaPool, useAgentQuotaStore } from '@/store/agentQuota';
 
+import { PROVIDER_NAME, providerAvatar } from '../AccountRow';
+
 interface PoolFormProps {
-  pool?: Pick<QuotaPool, 'description' | 'id' | 'name'>;
+  pool?: Pick<QuotaPool, 'description' | 'id' | 'name' | 'provider'>;
 }
 
 const PoolForm = ({ pool }: PoolFormProps) => {
@@ -20,6 +33,9 @@ const PoolForm = ({ pool }: PoolFormProps) => {
   ]);
   const [name, setName] = useState(pool?.name ?? '');
   const [description, setDescription] = useState(pool?.description ?? '');
+  const [provider, setProvider] = useState<AccountPoolProvider>(
+    (pool?.provider as AccountPoolProvider | undefined) ?? ACCOUNT_POOL_PROVIDERS[0],
+  );
   const [saving, setSaving] = useState(false);
   const trimmed = name.trim();
 
@@ -29,7 +45,7 @@ const PoolForm = ({ pool }: PoolFormProps) => {
     try {
       const value = { description: description.trim() || null, name: trimmed };
       if (pool) await updateQuotaPool({ id: pool.id, ...value });
-      else await createQuotaPool(value);
+      else await createQuotaPool({ ...value, provider });
       close();
     } catch {
       toast.error(t('subscriptionAccounts.pools.saveFailed'));
@@ -40,6 +56,29 @@ const PoolForm = ({ pool }: PoolFormProps) => {
 
   return (
     <Flexbox gap={12}>
+      {/* The type is fixed at creation: members and bound agents are all of it. */}
+      <Flexbox gap={4}>
+        <Select
+          disabled={!!pool}
+          value={provider}
+          variant={'filled'}
+          options={ACCOUNT_POOL_PROVIDERS.map((value) => ({
+            label: (
+              <Flexbox horizontal align={'center'} gap={8}>
+                {providerAvatar(value, 18)}
+                {PROVIDER_NAME[value]}
+              </Flexbox>
+            ),
+            value,
+          }))}
+          onChange={(value) => setProvider(value as AccountPoolProvider)}
+        />
+        <Text fontSize={12} type={'secondary'}>
+          {t('subscriptionAccounts.pools.form.providerHint', {
+            provider: PROVIDER_NAME[provider],
+          })}
+        </Text>
+      </Flexbox>
       <Input
         autoFocus
         maxLength={255}

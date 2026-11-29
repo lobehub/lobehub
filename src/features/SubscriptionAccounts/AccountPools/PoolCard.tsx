@@ -1,10 +1,23 @@
 'use client';
 
-import { ActionIcon, confirmModal, DropdownMenu, Flexbox, Select, Text, toast } from '@lobehub/ui';
+import { agentDisplayName } from '@lobechat/types';
+import {
+  ActionIcon,
+  confirmModal,
+  DropdownMenu,
+  Flexbox,
+  Select,
+  Tag,
+  Text,
+  toast,
+  Tooltip,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -12,7 +25,8 @@ import {
   useAgentQuotaStore,
 } from '@/store/agentQuota';
 
-import { accountDisplayName } from '../AccountRow';
+import { accountDisplayName, PROVIDER_NAME } from '../AccountRow';
+import { isSubscriptionProvider } from '../accountView';
 import { formatTime } from '../QuotaCalendar';
 import { openPoolFormModal } from './PoolFormModal';
 import PoolMemberRow, { PoolMemberHeader } from './PoolMemberRow';
@@ -27,6 +41,60 @@ interface PoolCardProps {
   now: number;
   pool: QuotaPool;
 }
+
+/** The agents running on a pool, each opening its settings; private ones of others are counted. */
+const BoundAgents = ({ pool }: { pool: QuotaPool }) => {
+  const { t } = useTranslation('setting');
+  const navigate = useWorkspaceAwareNavigate();
+  // A list hydrated from storage before the bindings shipped says nothing yet.
+  if (!pool.bindings) return null;
+  const { agents, hiddenCount } = pool.bindings;
+
+  return (
+    <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+      <Text fontSize={12} type={'secondary'}>
+        {t('subscriptionAccounts.pools.agents.title', { count: agents.length + hiddenCount })}
+      </Text>
+      {agents.length + hiddenCount === 0 ? (
+        <Text fontSize={12} type={'secondary'}>
+          {t('subscriptionAccounts.pools.agents.none')}
+        </Text>
+      ) : (
+        <>
+          {agents.map((agent) => {
+            const name = agentDisplayName(agent) || t('subscriptionAccounts.pools.agents.untitled');
+            return (
+              <Tag
+                key={agent.id}
+                size={'small'}
+                style={{ cursor: 'pointer' }}
+                icon={
+                  <AgentAvatar
+                    agentId={agent.id}
+                    avatar={agent.avatar}
+                    background={agent.backgroundColor ?? undefined}
+                    name={name}
+                    size={16}
+                  />
+                }
+                onClick={() => navigate(`/agent/${agent.id}/environment`)}
+              >
+                {name}
+              </Tag>
+            );
+          })}
+          {hiddenCount > 0 && (
+            <Tooltip title={t('subscriptionAccounts.pools.agents.hiddenTip')}>
+              <Tag size={'small'}>
+                {t('subscriptionAccounts.pools.agents.hidden', { count: hiddenCount })}
+              </Tag>
+            </Tooltip>
+          )}
+        </>
+      )}
+    </Flexbox>
+  );
+};
 
 const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
   const { t } = useTranslation('setting');
@@ -72,9 +140,16 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
     }
   };
 
+  const boundCount = pool.bindings ? pool.bindings.agents.length + pool.bindings.hiddenCount : 0;
+  const providerName = isSubscriptionProvider(pool.provider)
+    ? PROVIDER_NAME[pool.provider]
+    : pool.provider;
+
   const remove = () =>
     confirmModal({
-      content: t('subscriptionAccounts.pools.deleteConfirm.desc'),
+      content: boundCount
+        ? t('subscriptionAccounts.pools.deleteConfirm.descBound', { count: boundCount })
+        : t('subscriptionAccounts.pools.deleteConfirm.desc'),
       okButtonProps: { danger: true },
       okText: t('delete', { ns: 'common' }),
       onOk: async () => {
@@ -98,7 +173,15 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
     >
       <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
         <Flexbox gap={2} style={{ minWidth: 0 }}>
-          <Text weight={600}>{pool.name}</Text>
+          <Flexbox horizontal align={'center'} gap={8}>
+            <Text weight={600}>{pool.name}</Text>
+            {/* A pool holds one type of account, and only agents of that type bind to it. */}
+            <Tooltip
+              title={t('subscriptionAccounts.pools.providerTip', { provider: providerName })}
+            >
+              <Tag size={'small'}>{providerName}</Tag>
+            </Tooltip>
+          </Flexbox>
           {pool.description && (
             <Text fontSize={12} type={'secondary'}>
               {pool.description}
@@ -114,7 +197,6 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
           <Flexbox horizontal align={'center'} gap={8}>
             <Select
               disabled={addable.length === 0}
-              placeholder={t('subscriptionAccounts.pools.addAccount')}
               style={{ minWidth: 200 }}
               value={null}
               variant={'filled'}
@@ -122,6 +204,11 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
                 label: accountDisplayName(account),
                 value: account.id,
               }))}
+              placeholder={
+                addable.length
+                  ? t('subscriptionAccounts.pools.addAccountOf', { provider: providerName })
+                  : t('subscriptionAccounts.pools.noAddable', { provider: providerName })
+              }
               onChange={(value) => value && void add(value as string)}
             />
             <DropdownMenu
@@ -146,6 +233,7 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
           </Flexbox>
         )}
       </Flexbox>
+      <BoundAgents pool={pool} />
       {pool.members.length === 0 ? (
         <Text fontSize={12} style={{ paddingBlock: 12 }} type={'secondary'}>
           {canManage

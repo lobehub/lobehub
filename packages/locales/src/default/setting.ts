@@ -5441,6 +5441,28 @@ When I am ___, I need ___
   'subscriptionAccounts.pools.skip.no-device': 'No device',
   'subscriptionAccounts.pools.noDevice': 'Not signed in on a shared device',
   'subscriptionAccounts.pools.resets': 'Resets {{time}}',
+  'subscriptionAccounts.pools.form.providerHint':
+    "This pool holds {{provider}} accounts only, and only {{provider}} agents can bind to it. The type can't be changed later.",
+  'subscriptionAccounts.pools.addAccountOf': 'Add {{provider}} account',
+  'subscriptionAccounts.pools.noAddable': 'No {{provider}} account left to add',
+  'subscriptionAccounts.pools.providerTip':
+    'Holds {{provider}} accounts only; only {{provider}} agents can bind to it',
+  'subscriptionAccounts.pools.agents.title': 'Bound agents ({{count}})',
+  'subscriptionAccounts.pools.agents.none': 'None yet',
+  'subscriptionAccounts.pools.agents.untitled': 'Untitled agent',
+  'subscriptionAccounts.pools.agents.hidden': '+{{count}} private',
+  'subscriptionAccounts.pools.agents.hiddenTip':
+    "Other members' private agents. Only their owners can see them.",
+  'subscriptionAccounts.pools.deleteConfirm.descBound':
+    "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
+  'settingAgent.subscriptionAccounts.title': 'Subscription accounts',
+  'settingAgent.subscriptionAccounts.managePools': 'Manage pools',
+  'settingAgent.subscriptionAccounts.unboundHint':
+    'Runs use the account signed in on the execution device. Bind a pool to let each run pick an account with quota and a device signed in to it.',
+  'settingAgent.subscriptionAccounts.poolAccounts': 'Accounts in {{name}}',
+  'settingAgent.subscriptionAccounts.scopeAccounts': 'Subscription accounts of this type',
+  'settingAgent.subscriptionAccounts.noAccounts':
+    'No subscription account of this type yet. An account shows up once a device signed in to it reports its usage.',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

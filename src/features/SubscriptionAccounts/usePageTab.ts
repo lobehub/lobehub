@@ -12,6 +12,9 @@ export type PageTab = (typeof PAGE_TABS)[number];
 /** Opens the capacity tab, as the home board's "Manage" button does. */
 export const CAPACITY_TAB_SEARCH = `?${TAB_PARAM}=capacity`;
 
+/** The Pools tab of the Subscription Accounts settings page. */
+export const POOLS_TAB_PATH = `/settings/subscription-accounts?${TAB_PARAM}=pools`;
+
 /**
  * The open tab of the Subscription Accounts page, kept in the URL so a reload
  * or a shared link opens the same tab. Accounts is the default and leaves the

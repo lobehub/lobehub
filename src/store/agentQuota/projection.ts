@@ -1,5 +1,6 @@
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
 import type {
+  AccountPoolBindings,
   AccountPoolStatus,
   AccountPoolWithMembers,
   QuotaDeviceAccount,
@@ -15,7 +16,11 @@ export type QuotaLatestReading = Awaited<
 >[number];
 export type QuotaWindowRow = Awaited<ReturnType<typeof agentQuotaService.getWindows>>[number];
 export type QuotaUsageTurn = Awaited<ReturnType<typeof agentQuotaService.listUsageTurns>>[number];
-export type QuotaPool = AccountPoolWithMembers;
+/**
+ * A pool as the list returns it. `bindings` is optional: a list hydrated from
+ * storage may predate it.
+ */
+export type QuotaPool = AccountPoolWithMembers & { bindings?: AccountPoolBindings };
 export type { AccountPoolStatus as QuotaPoolStatus } from '@lobechat/types';
 
 /** The calendar reads 90 days of history: complete data for this month and the last. */

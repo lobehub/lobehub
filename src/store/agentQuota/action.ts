@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import type { ClaudeCodeLocalAccount } from '@lobechat/electron-client-ipc';
+import type { AccountPoolProvider } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { type SWRResponse } from 'swr';
 import { type StateCreator } from 'zustand';
@@ -526,10 +527,19 @@ export class ActionImpl {
 
   // ---- writes (account pools; workspace admins) ----
 
-  createQuotaPool = async (params: { description?: string | null; name: string }) => {
+  createQuotaPool = async (params: {
+    description?: string | null;
+    name: string;
+    provider: AccountPoolProvider;
+  }) => {
     const pool = await agentQuotaService.createPool(params);
     await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
     return pool;
+  };
+
+  /** Re-read the pools, e.g. after an agent bound to or left one. */
+  refreshQuotaPools = async () => {
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
   };
 
   updateQuotaPool = async (params: { description?: string | null; id: string; name?: string }) => {
