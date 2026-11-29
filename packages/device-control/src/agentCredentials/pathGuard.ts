@@ -138,6 +138,7 @@ export const fileRpcGuardedPaths = (method: string, params: unknown): GuardedPat
       if (!root) return [];
       return at(p.relativePath ?? '.', root).concat(at(root));
     }
+    case 'getMessageImagePreview':
     case 'getLocalFilePreview':
     case 'readExternalAssetForPublish': {
       return at(p.path, p.workingDirectory);

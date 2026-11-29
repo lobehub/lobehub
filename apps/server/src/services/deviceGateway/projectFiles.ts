@@ -205,6 +205,7 @@ export async function getLocalFilePreview(
   getClient: DeviceClientGetter,
   params: {
     accept?: 'image';
+    messageImage?: { scratchpad: boolean };
     deviceId: string;
     path: string;
     timeout?: number;
@@ -231,8 +232,8 @@ export async function getLocalFilePreview(
       client,
       { deviceId, timeout, userId, workspaceId },
       {
-        method: 'getLocalFilePreview',
-        params: { accept, path, workingDirectory },
+        method: params.messageImage ? 'getMessageImagePreview' : 'getLocalFilePreview',
+        params: { accept, path, workingDirectory, ...params.messageImage },
       },
       params.worktree,
     );

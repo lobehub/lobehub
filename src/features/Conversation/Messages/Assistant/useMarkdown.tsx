@@ -10,6 +10,7 @@ export const useMarkdown = (id: string, disableStreaming = false, content?: stri
   const isGenerating = useConversationStore(messageStateSelectors.isMessageGenerating(id));
 
   return useChatMarkdown({
+    deviceImages: !!item?.metadata?.operationId && !!item.metadata.heteroSessionId,
     citations: item?.search?.citations,
     enableStream: !disableStreaming,
     content,

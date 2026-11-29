@@ -1,8 +1,11 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { recordDeviceOperation } from '@/business/server/deviceOperationAudit';
 import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
@@ -11,9 +14,11 @@ import {
   isPathWithinRoot,
   isValidDirectoryName,
 } from '@/server/services/deviceGateway';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import {
   assertCanUseTopicTargets,
+  assertCanViewMessageTargets,
   assertCanViewTopicTargets,
 } from '../_helpers/conversationResourceGuard';
 import {
@@ -23,6 +28,7 @@ import {
   registerDeviceSkillRoots,
 } from '../deviceWorkspaceGuard';
 import { assertDeviceOperable } from './guards';
+import { readMessageImage } from './messageImage';
 import { deviceProcedure } from './procedures';
 
 const workspaceFileInput = z.object({
@@ -143,6 +149,52 @@ const resolveAgentClaudeMemoryEnv = async (
 };
 
 export const projectFilesRouter = router({
+  getMessageImagePreview: deviceProcedure
+    .input(z.object({ messageId: z.string().min(1), src: z.string().min(1).max(4096) }))
+    .query(async ({ ctx, input }) => {
+      const { serverDB, userId, workspaceId } = ctx;
+      await assertCanViewMessageTargets(
+        {
+          db: serverDB,
+          userId,
+          workspaceId,
+          grantedPermissions: (ctx as { workspacePermissionCodes?: string[] })
+            .workspacePermissionCodes,
+        },
+        [input.messageId],
+      );
+      const messages = new MessageModel(serverDB, userId, workspaceId);
+      const operations = new AgentOperationModel(serverDB, userId, workspaceId);
+      return readMessageImage(
+        {
+          findMessage: messages.findById,
+          findOperation: (id) => operations.findOwnOperationById(id),
+          getDevice: (id, scope) =>
+            scope
+              ? ctx.deviceModel.findWorkspaceDeviceById(id)
+              : ctx.deviceModel.findPersonalByDeviceId(id),
+          preview: async (request) => {
+            const result = await deviceGateway.getLocalFilePreview(request);
+            if (result.success) {
+              afterUnscoped(() =>
+                recordDeviceOperation({
+                  deviceId: request.deviceId,
+                  input,
+                  operation: 'device.getMessageImagePreview',
+                  userId,
+                  workspaceId: request.workspaceId,
+                }),
+              );
+            }
+            return result;
+          },
+          userId,
+          workspaceId,
+        },
+        input.messageId,
+        input.src,
+      );
+    }),
   /**
    * Project file index (tree) for a directory on a remote device, via the
    * device's `getProjectFileIndex` RPC. Powers the Files tab's tree. Returns

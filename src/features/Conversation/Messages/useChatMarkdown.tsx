@@ -9,6 +9,11 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { type MarkdownElement, markdownElements } from '../Markdown/plugins';
+import {
+  MessageImage,
+  messageImageTag,
+  rehypeMessageImage,
+} from '../Markdown/plugins/MessageImage';
 
 // Honor each plugin's declared `scope`: this hook renders assistant / grouped
 // messages, so user-only constructs (skill, tool, action, mention, …) must not
@@ -20,6 +25,7 @@ const assistantMarkdownElements = markdownElements.filter((s) => s.scope !== 'us
 const rehypePlugins = assistantMarkdownElements
   .map((element: MarkdownElement) => element.rehypePlugin)
   .filter(Boolean);
+const deviceImagePlugins = [...rehypePlugins, rehypeMessageImage];
 const remarkPlugins = assistantMarkdownElements
   .map((element: MarkdownElement) => element.remarkPlugin)
   .filter(Boolean);
@@ -37,6 +43,7 @@ interface UseChatMarkdownOptions {
   citations?: MarkdownProps['citations'];
   /** The message text; a loading placeholder counts as no text. */
   content?: string;
+  deviceImages?: boolean;
   enableStream?: boolean;
   id: string;
   isGenerating: boolean;
@@ -47,6 +54,7 @@ export const useChatMarkdown = ({
   isGenerating,
   citations,
   enableStream: enableStreamOption = true,
+  deviceImages = false,
   content,
 }: UseChatMarkdownOptions): {
   drawer: ReactNode;
@@ -70,15 +78,22 @@ export const useChatMarkdown = ({
 
   const [drawerContent, setDrawerContent] = useState<string | null>(null);
 
+  const pendingImage = deviceImages && isGenerating;
   const components = useMemo(
-    () =>
-      Object.fromEntries(
+    () => ({
+      ...Object.fromEntries(
         markdownElements.map((element: MarkdownElement) => {
           const Component = element.Component;
           return [element.tag, (props: any) => <Component {...props} id={id} />];
         }),
       ),
-    [id],
+      ...(deviceImages && {
+        [messageImageTag]: (props: any) => (
+          <MessageImage {...props} id={id} pending={pendingImage} />
+        ),
+      }),
+    }),
+    [id, deviceImages, pendingImage],
   );
 
   /**
@@ -105,11 +120,11 @@ export const useChatMarkdown = ({
         // @deprecated Inline HTML preview and streaming are superseded by Canvas; kept for existing messages.
         enableHtmlPreview: true,
         enableStream,
-        rehypePlugins,
+        rehypePlugins: deviceImages ? deviceImagePlugins : rehypePlugins,
         remarkPlugins,
         showFootnotes: !citations?.length || citations.every((item) => item.title !== item.url),
       }) satisfies Partial<MarkdownProps>,
-    [animated, citations, componentProps, components, enableStream],
+    [animated, citations, componentProps, components, deviceImages, enableStream],
   );
 
   const drawer = useMemo(

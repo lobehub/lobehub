@@ -142,7 +142,7 @@ const CLAUDE_CODE_TASK_OUTPUT_DIR =
 export const claudeCodeProjectKey = (cwd: string): string => cwd.replaceAll(/[^\da-z]/gi, '-');
 
 /** macOS resolves `/tmp` and `/var` through `/private`; Claude Code keys the resolved path. */
-const projectKeysOf = (root: string): string[] => {
+export const claudeCodeProjectKeys = (root: string): string[] => {
   const trimmed = root.replace(/\/+$/, '');
   const aliases = [trimmed];
   if (/^\/(?:tmp|var)(?:\/|$)/.test(trimmed)) aliases.push(`/private${trimmed}`);
@@ -160,7 +160,7 @@ export const isClaudeCodeTaskOutputDir = (
   }
   const projectKey = CLAUDE_CODE_TASK_OUTPUT_DIR.exec(workingDirectory)?.[1];
   if (!projectKey) return false;
-  return approvedRoots.some((root) => projectKeysOf(root).includes(projectKey));
+  return approvedRoots.some((root) => claudeCodeProjectKeys(root).includes(projectKey));
 };
 
 const findWorkspaceDevice = (deviceModel: DeviceModel, deviceId: string, workspaceId?: string) =>
