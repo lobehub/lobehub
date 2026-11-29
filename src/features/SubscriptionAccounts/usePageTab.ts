@@ -1,0 +1,69 @@
+'use client';
+
+import { useSearchParams } from 'react-router';
+
+/** The search param naming the open tab of the Subscription Accounts page. */
+export const TAB_PARAM = 'tab';
+
+export const PAGE_TABS = ['accounts', 'capacity'] as const;
+
+export type PageTab = (typeof PAGE_TABS)[number];
+
+/** Opens the capacity tab, as the home board's "Manage" button does. */
+export const CAPACITY_TAB_SEARCH = `?${TAB_PARAM}=capacity`;
+
+/**
+ * The open tab of the Subscription Accounts page, kept in the URL so a reload
+ * or a shared link opens the same tab. Accounts is the default and leaves the
+ * URL clean.
+ */
+export const usePageTab = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: PageTab = searchParams.get(TAB_PARAM) === 'capacity' ? 'capacity' : 'accounts';
+
+  const setTab = (next: PageTab) => {
+    if (next === tab) return;
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === 'accounts') params.delete(TAB_PARAM);
+        else params.set(TAB_PARAM, next);
+        return params;
+      },
+      { replace: true },
+    );
+  };
+
+  return [tab, setTab] as const;
+};
+
+/** What the page body shows. */
+export type PageBody = 'loading' | 'loadFailed' | 'empty' | 'filterEmpty' | PageTab;
+
+/**
+ * Which body the page renders, and whether the tabs show. The tabs only switch
+ * views of accounts that exist: an empty or failed list shows its own state
+ * without them, and both tabs read the same filtered set, so a filter that
+ * matches nothing shows one empty state whichever tab is open.
+ */
+export const resolvePageBody = ({
+  failed,
+  settling,
+  tab,
+  total,
+  visible,
+}: {
+  /** The list read failed. */
+  failed: boolean;
+  /** The first list read has not settled. */
+  settling: boolean;
+  tab: PageTab;
+  /** Accounts before the filters. */
+  total: number;
+  /** Accounts the filters leave. */
+  visible: number;
+}): { body: PageBody; showTabs: boolean } => {
+  if (settling) return { body: 'loading', showTabs: false };
+  if (total === 0) return { body: failed ? 'loadFailed' : 'empty', showTabs: false };
+  return { body: visible === 0 ? 'filterEmpty' : tab, showTabs: true };
+};

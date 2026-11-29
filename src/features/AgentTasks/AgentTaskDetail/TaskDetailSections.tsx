@@ -4,16 +4,13 @@ import { memo } from 'react';
 import TaskAcceptance from './TaskAcceptance';
 import TaskActivities from './TaskActivities';
 import TaskArtifacts from './TaskArtifacts';
-import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
-import TaskDetailRunPauseAction from './TaskDetailRunPauseAction';
 import TaskDetailTitleInput from './TaskDetailTitleInput';
-import TaskExecutionConfig from './TaskExecutionConfig';
 import TaskGoalBar from './TaskGoalBar';
 import TaskInstruction from './TaskInstruction';
-import TaskModelConfig from './TaskModelConfig';
 import TaskParentBar from './TaskParentBar';
 import TaskProperties from './TaskProperties';
+import TaskStatusStrip from './TaskStatusStrip';
 import TaskSubtasks from './TaskSubtasks';
 
 /**
@@ -25,29 +22,26 @@ import TaskSubtasks from './TaskSubtasks';
 const TaskDetailSections = memo(() => {
   return (
     <div className={styles.root}>
-      <div className={styles.header}>
+      <div className={styles.grid}>
         <Flexbox className={styles.main} gap={12}>
-          <TaskGoalBar />
-          <TaskParentBar />
+          <div className={styles.meta}>
+            <TaskGoalBar />
+            <TaskParentBar />
+          </div>
           <TaskDetailTitleInput />
-          <Flexbox horizontal align={'center'} gap={8} style={{ maxWidth: '100%' }} wrap={'wrap'}>
-            <TaskDetailRunPauseAction />
-            <TaskDetailAssignee />
-            <TaskModelConfig />
-            <TaskExecutionConfig />
-          </Flexbox>
+          <TaskStatusStrip />
         </Flexbox>
         <div className={styles.side}>
           <TaskProperties />
         </div>
+        <Flexbox className={styles.body} gap={24}>
+          <TaskInstruction />
+          <TaskAcceptance />
+          <TaskSubtasks />
+          <TaskArtifacts />
+          <TaskActivities />
+        </Flexbox>
       </div>
-      <Flexbox gap={24} style={{ paddingBottom: 120 }}>
-        <TaskInstruction />
-        <TaskAcceptance />
-        <TaskSubtasks />
-        <TaskArtifacts />
-        <TaskActivities />
-      </Flexbox>
     </div>
   );
 });

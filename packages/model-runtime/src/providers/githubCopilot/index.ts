@@ -3,15 +3,15 @@ import { type ChatModelCard } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 import OpenAI from 'openai';
 
-import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatibleFactory';
+import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatible';
 import { type LobeRuntimeAI } from '../../core/BaseAI';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { transformResponseAPIToStream } from '../../core/openaiCompatible';
+import { AnthropicStream } from '../../core/protocols/anthropicMessages/stream';
 import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletions/messages';
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
 import { OpenAIResponsesStream } from '../../core/protocols/openaiResponses/stream';
-import { AnthropicStream } from '../../core/streams';
 import { type ChatMethodOptions, type ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -24,6 +24,7 @@ import {
   type SignatureScopeKind,
 } from '../../utils/signatureScope';
 import { assertToolLimits } from '../../utils/validateToolLimits';
+import { resolveAnthropicEffort } from '../anthropic/modelId';
 import { isResponsesAPIModel } from '../openai/modelId';
 
 const COPILOT_BASE_URL = 'https://api.githubcopilot.com';
@@ -228,6 +229,8 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
 
         const anthropicPayload = await buildDefaultAnthropicPayload({
           ...(rest as ChatStreamPayload),
+          // The Messages API reads only `effort`; map the unified `reasoning_effort` like the Anthropic adapter.
+          effort: resolveAnthropicEffort(model, rest.effort, rest.reasoning_effort),
           model,
         });
 

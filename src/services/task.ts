@@ -49,6 +49,8 @@ class TaskService {
     parentTaskId?: string | null;
     priorities?: number[];
     projectId?: string;
+    /** Attach each row's latest N runs and its `awaitingHuman` flag. */
+    recentRuns?: number;
     /** "My tasks" narrowing: assigned to the caller, or created by them. */
     scope?: 'assigned' | 'created';
     statuses?: TaskStatus[];
@@ -61,7 +63,7 @@ class TaskService {
     completedWithin?: TaskCompletedWindow;
     excludeStatuses?: TaskStatus[];
     filter?: TaskListFilter;
-    groupBy?: 'assignee' | 'label' | 'member' | 'priority';
+    groupBy?: 'assignee' | 'label' | 'member' | 'priority' | 'project';
     groups?: Array<{
       key: string;
       limit?: number;
@@ -156,6 +158,10 @@ class TaskService {
     options?: { takeOwnership?: boolean },
   ) => lambdaClient.task.updateVisibility.mutate({ id, visibility, ...options });
 
+  /** File a task without a project, with all its subtasks, under `projectId`. */
+  moveTreeToProject = async (id: string, projectId: string) =>
+    lambdaClient.task.moveTreeToProject.mutate({ id, projectId });
+
   update = async (
     id: string,
     data: {
@@ -183,6 +189,8 @@ class TaskService {
       name?: string;
       parentTaskId?: string | null;
       priority?: number;
+      // null takes the task out of its project
+      projectId?: string | null;
       // schedulePattern: cron expression for scheduled automation (e.g. '0 9 * * *')
       schedulePattern?: string | null;
       // scheduleTimezone: IANA timezone for the cron expression (e.g. 'Asia/Shanghai')
@@ -284,6 +292,11 @@ class TaskService {
   cancelTopic = async (topicId: string) => lambdaClient.task.cancelTopic.mutate({ topicId });
 
   deleteTopic = async (topicId: string) => lambdaClient.task.deleteTopic.mutate({ topicId });
+
+  /** Resolves and checks a Channel delivery without storing it. */
+  checkChannelDelivery = async (
+    ...args: Parameters<typeof lambdaClient.task.checkChannelDelivery.mutate>
+  ) => lambdaClient.task.checkChannelDelivery.mutate(...args);
 
   // Safely merges config without overwriting other config fields such as checkpoint/review
   updateConfig = async (id: string, config: Record<string, unknown>) =>

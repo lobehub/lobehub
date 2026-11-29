@@ -15,8 +15,10 @@ import type { InternalExecAgentParams } from './types';
  */
 export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
+  | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'acceptsMemberRuntimeEnd'
+  | 'additionalContexts'
   | 'agentId'
   | 'agentSender'
   | 'appContext'
@@ -30,6 +32,7 @@ export type ComposerRunRequest = Pick<
   | 'llmExecutor'
   | 'localDeviceId'
   | 'mentionedAgents'
+  | 'openedByTopicId'
   | 'parentMessageId'
   | 'prompt'
   | 'queuedSuccessor'
@@ -107,6 +110,8 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
   let reopenOutcome: TopicRunReopenOutcome | undefined;
 
   const result = await ctx.aiAgentService.execAgent({
+    acceptsArtboardWorks: input.acceptsArtboardWorks,
+    additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
@@ -158,6 +163,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
+    openedByTopicId: input.openedByTopicId,
     parentMessageId,
     prompt: input.prompt,
     queuedSuccessor: input.queuedSuccessor,

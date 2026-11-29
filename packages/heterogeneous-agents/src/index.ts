@@ -1,5 +1,6 @@
 export {
   AmpAdapter,
+  AntigravityAcpAdapter,
   ClaudeCodeAdapter,
   CodeBuddyAdapter,
   CopilotAcpAdapter,
@@ -13,11 +14,9 @@ export {
   type HeteroAttachedFileRef,
 } from './attachedFiles';
 export {
-  buildClaudeCodeEntrypointEnv,
+  CLAUDE_CODE_ENTRYPOINT,
   CLAUDE_CODE_ENTRYPOINT_ENV,
-  DEFAULT_CLAUDE_CODE_ENTRYPOINT,
-  normalizeClaudeCodeEntrypoint,
-  resolveDispatchedClaudeCodeEntrypoint,
+  resolveClaudeCodeEntrypoint,
 } from './claudeCodeEntrypoint';
 export type {
   HeterogeneousAgentCliError,
@@ -100,6 +99,7 @@ export type {
   MainResolveToolResultIntent,
   MainSetToolInterventionIntent,
   MainStreamContentIntent,
+  MainUpdateBackgroundTaskIntent,
   MainUpdateToolStateIntent,
   PersistAssistantIntent,
   SetErrorIntent,
@@ -171,6 +171,9 @@ export {
 export type {
   AgentEventAdapter,
   AgentProcessConfig,
+  BackgroundTaskEventData,
+  HeteroBackgroundTask,
+  HeteroBackgroundTaskStatus,
   HeterogeneousAgentEvent,
   HeterogeneousEventType,
   HeterogeneousTerminalErrorData,

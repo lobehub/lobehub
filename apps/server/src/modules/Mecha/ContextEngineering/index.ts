@@ -13,9 +13,11 @@ import { type ServerMessagesEngineParams } from './types';
  */
 export const toContextSnapshot = ({
   additionalContexts,
+  contextReplay,
   additionalVariables,
   agentAccountContext,
   agentBuilderContext,
+  agentDocumentChanges,
   agentDocuments,
   agentGroup,
   agentIdentity,
@@ -28,6 +30,7 @@ export const toContextSnapshot = ({
   documentReferences,
   enableAgentMode,
   enableExpertise,
+  enableMcpAppContext,
   enableHistoryCount,
   enableStaleToolResultTrim,
   evalContext,
@@ -48,6 +51,8 @@ export const toContextSnapshot = ({
   planTodo,
   projectInstructions,
   provider,
+  revokedDocumentReads,
+  skillChanges,
   skillsConfig,
   systemRole,
   toolDiscoveryConfig,
@@ -58,6 +63,7 @@ export const toContextSnapshot = ({
   workspaceContext,
 }: ServerMessagesEngineParams): ContextSnapshot => ({
   agent: {
+    documentChanges: agentDocumentChanges,
     documents: agentDocuments,
     enableHistoryCount,
     enableStaleToolResultTrim,
@@ -65,6 +71,7 @@ export const toContextSnapshot = ({
     identity: agentIdentity,
     inputTemplate,
     knowledge: { fileContents: knowledge?.fileContents, knowledgeBases: knowledge?.knowledgeBases },
+    revokedDocumentReads,
     systemRole,
   },
   // Server-side file access URLs resolve to stable file-proxy URLs in production.
@@ -82,9 +89,11 @@ export const toContextSnapshot = ({
     provider,
   },
   run: {
+    contextReplay,
     additionalContexts,
     enableAgentMode,
     enableExpertise,
+    enableMcpAppContext,
     expertise,
     forceFinish,
     formatHistorySummary,
@@ -108,6 +117,7 @@ export const toContextSnapshot = ({
     enabledSkills: skillsConfig?.enabledSkills,
     enabledToolIds: toolsConfig?.tools,
     manifests: toolsConfig?.manifests,
+    skillChanges,
     toolDiscoveryConfig,
   },
   variables: additionalVariables,

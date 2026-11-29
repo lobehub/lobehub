@@ -51,23 +51,25 @@ describe('lh legacy-plugin - E2E', () => {
     });
   });
 
-  // ── install / update / uninstall ──────────────────────
-  // Note: Full CRUD requires a valid manifest JSON which is complex.
-  // We test error handling for invalid inputs instead.
+  // ── legacy update compatibility ─────────────────────
 
-  describe('install', () => {
-    it('should reject invalid manifest JSON', () => {
-      expect(() => run('legacy-plugin install -i "test-plugin" --manifest "not-json"')).toThrow();
-    });
-  });
+  describe('legacy update migration guidance', () => {
+    const runError = (args: string) => {
+      try {
+        run(args);
+      } catch (error) {
+        return String((error as { stderr?: string }).stderr || error);
+      }
+      throw new Error(`Expected \`${args}\` to fail`);
+    };
 
-  describe('update', () => {
-    it('should error when no changes specified', () => {
-      expect(() => run('legacy-plugin update nonexistent-id')).toThrow();
-    });
+    it('maps old edit invocations to connector replacement guidance', () => {
+      const output = runError('legacy-plugin update some-id --settings "not-json"');
 
-    it('should reject invalid settings JSON', () => {
-      expect(() => run('legacy-plugin update some-id --settings "not-json"')).toThrow();
+      expect(output).toContain('cannot be edited in place');
+      expect(output).toContain('lh connector add');
+      expect(output).toContain('verify the connector tools');
+      expect(output).toContain('lh legacy-plugin uninstall some-id');
     });
   });
 });

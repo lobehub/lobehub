@@ -1,15 +1,12 @@
-import type { ConversationContext, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
+import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
+import { getSlicedMessages } from '@lobechat/context-engine';
+import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
 
 import type { PlaceholderVariant } from '@/features/ChatInput/InputEditor/Placeholder';
-import type { SendButtonProps } from '@/features/ChatInput/store/initialState';
-import { chatHelpers } from '@/store/chat/helpers';
-import { operationSelectors } from '@/store/chat/selectors';
-import {
-  type QueuedMessage,
-  reconstructUploadFilesFromQueue,
-  SEND_NOW_CANCEL_REASON,
-} from '@/store/chat/slices/operation/types';
-import type { ChatStore } from '@/store/chat/store';
+import type { ContextWindow, SendButtonProps } from '@/features/ChatInput/store/initialState';
+import { type QueuedMessage } from '@/store/chat/slices/operation/types';
+import type { FileStore } from '@/store/file/store';
+import type { UploadFileItem } from '@/types/files/upload';
 import { isMachineErrorMessage } from '@/utils/machineErrorMessage';
 
 type SupportedChatInputRole = Extract<OpenAIChatMessage['role'], 'assistant' | 'tool' | 'user'>;
@@ -79,17 +76,31 @@ export const createQueueSendNowGate = (): QueueSendNowGate => {
  */
 export const getQueuedHintKey = ({
   count,
+  mode,
+  restartsRun,
   waitsForRunEnd,
 }: {
   count: number;
+  /** The user's Follow-up behavior. */
+  mode: FollowUpBehavior;
+  /**
+   * The run can't take a steer and "restart agents that can't steer" is on, so
+   * the queue stops it and starts the next turn instead of waiting.
+   */
+  restartsRun?: boolean;
   waitsForRunEnd: boolean;
 }) => {
   const merged = count > 1;
 
+  // Queue: every follow-up waits for the run end, then goes one per turn.
+  if (mode === 'queue')
+    return merged ? 'inputQueue.queuedOneByOneHint' : 'inputQueue.queuedRunEndHint';
+  // Steer: joins the running turn, unless this run cannot take one mid-run.
+  if (restartsRun)
+    return merged ? 'inputQueue.steerRestartMergeHint' : 'inputQueue.steerRestartHint';
   if (waitsForRunEnd)
-    return merged ? 'inputQueue.queuedRunEndMergeHint' : 'inputQueue.queuedRunEndHint';
-
-  return merged ? 'inputQueue.queuedMergeHint' : 'inputQueue.queuedHint';
+    return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
+  return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
 };
 
 const isSupportedChatInputMessage = (
@@ -103,28 +114,137 @@ export const toChatInputMessages = (messages: UIChatMessage[]): ChatInputMessage
     role: m.role,
   }));
 
-export const getContextWindowMessages = (
+const getRecordedInputTokens = (message: UIChatMessage) =>
+  message.usage?.totalInputTokens ??
+  message.metadata?.usage?.totalInputTokens ??
+  message.metadata?.totalInputTokens;
+
+/**
+ * Resolves what the conversation's next request carries before the composer draft.
+ *
+ * Use when:
+ * - Feeding the composer's context breakdown.
+ *
+ * Expects:
+ * - `messages` are the conversation's flat DB messages in send order.
+ *
+ * Returns:
+ * - `history`: the window the next request includes, sliced with the context
+ *   engine's own group-aware history truncation.
+ * - `request`, when the latest assistant message carries
+ *   `metadata.contextAccounting`: that request's accounting and model. Without
+ *   a history count it also carries the messages sent since — the reply
+ *   itself, its tool results and later turns — which the next request appends
+ *   to the recorded one. With a history count every request re-truncates, so
+ *   those older messages may drop out and only `history` is reliable.
+ */
+export const getContextWindow = (
   messages: UIChatMessage[],
   options: {
     enableHistoryCount?: boolean;
     historyCount?: number;
   },
-) => toChatInputMessages(chatHelpers.getSlicedMessages(messages, options));
+): ContextWindow => {
+  const history = getSlicedMessages(messages, options) as UIChatMessage[];
+  const historyTruncated = !!options.enableHistoryCount && options.historyCount !== undefined;
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    const accounting = message.role === 'assistant' && message.metadata?.contextAccounting;
+    if (!accounting) continue;
+
+    const inputTokens = getRecordedInputTokens(message);
+    return {
+      history,
+      request: {
+        accounting,
+        ...(inputTokens ? { inputTokens } : {}),
+        ...(message.metadata?.usageEstimated ? { inputTokensEstimated: true } : {}),
+        ...(historyTruncated ? {} : { messages: messages.slice(index) }),
+        model: message.model ?? undefined,
+        provider: message.provider ?? undefined,
+      },
+    };
+  }
+
+  return { history };
+};
+
+/**
+ * Picks the recorded request that calibrates estimates for the selected model.
+ *
+ * Use when:
+ * - Building the `anchor` for `resolveInputTokenRatio`.
+ *
+ * Returns:
+ * - The request's provider-reported input against its estimate, only when it went to exactly
+ *   this model and provider (another one measured another tokenizer or relay prompt) and its
+ *   input tokens are not the runtime's own estimate. Otherwise `undefined`.
+ */
+export const getInputTokenRatioAnchor = (
+  request: ContextWindow['request'],
+  selection: { model?: string; provider?: string },
+): InputTokenRatioAnchor | undefined => {
+  if (!request || request.inputTokensEstimated) return;
+  if (request.model !== selection.model || request.provider !== selection.provider) return;
+
+  return {
+    actualTokens: request.inputTokens,
+    estimatedTokens: request.accounting.total,
+    media: request.accounting.media,
+  };
+};
 
 export const getConversationSendButtonProps = (
   defaults: SendButtonProps,
   overrides: Partial<SendButtonProps> | undefined,
-  isUploadingFiles: boolean,
 ): SendButtonProps => ({
   ...defaults,
   ...overrides,
-  // Uploads are a hard gate even when a host explicitly enables sending.
-  disabled: isUploadingFiles || (overrides?.disabled ?? defaults.disabled),
+  disabled: overrides?.disabled ?? defaults.disabled,
 });
+
+/**
+ * Split a composer's uploads into those the message can carry and those it cannot.
+ *
+ * Use when:
+ * - Sending from the composer: a failed or cancelled upload has no stored file, so
+ *   it is left out of the message instead of being sent as a dangling id.
+ *
+ * Returns:
+ * - `sendable` in composer order, which is the order image numbers
+ *   (`[Image #N]`) are counted in, and `failed`, which stays in the composer.
+ */
+export const partitionSendableUploads = <T extends Pick<UploadFileItem, 'status'>>(
+  files: T[],
+): { failed: T[]; sendable: T[] } => {
+  const failed: T[] = [];
+  const sendable: T[] = [];
+  for (const file of files) {
+    if (file.status === 'error' || file.status === 'cancelled') failed.push(file);
+    else sendable.push(file);
+  }
+  return { failed, sendable };
+};
+
+/**
+ * Empty the composer of what a send took: the sent attachments and the context
+ * selections. A failed or cancelled upload was not sent, so it stays to retry or remove.
+ */
+export const clearSentAttachments = (
+  fileStore: Pick<FileStore, 'clearChatContextSelections' | 'clearChatUploadFileList'>,
+  contextKey: string,
+  sentFiles: Pick<UploadFileItem, 'id'>[],
+) => {
+  fileStore.clearChatUploadFileList(
+    contextKey,
+    sentFiles.map((file) => file.id),
+  );
+  fileStore.clearChatContextSelections(contextKey);
+};
 
 export interface ConversationChatInputUiState {
   placeholderVariant: PlaceholderVariant;
-  showSendMenu: boolean;
   /** Show Send beside Stop so a typed follow-up can be queued by click. */
   showSendWhileGenerating: boolean;
   showStopButton: boolean;
@@ -155,7 +275,6 @@ export const getConversationChatInputUiState = ({
   const followUp = !disableFollowUpVariant && isInputLoading && isInputEmpty;
   return {
     placeholderVariant: followUp ? 'followUp' : 'default',
-    showSendMenu: !isInputLoading,
     showSendWhileGenerating: isInputLoading && !isInputEmpty && !disableQueue,
     showStopButton: isInputLoading,
   };
@@ -182,76 +301,6 @@ export const toDisplayableSendErrorMessage = (message?: string): string | undefi
   if (isMachineErrorMessage(trimmed)) return undefined;
 
   return trimmed;
-};
-
-/**
- * "Send now" for one queued message: take it out of the queue, stop every run
- * it waits behind, then send it as a steered turn.
- *
- * Withdrawn first: interrupting a run that already took it from the server
- * would leave that copy unanswered. `withdraw` resolving `false` means it is
- * already on its way, so nothing is stopped or sent. Should the interrupt
- * fail, it goes back to the tray, held by this client only.
- */
-export const sendQueuedMessageNow = async ({
-  chat,
-  context,
-  contextKey,
-  msg,
-  withdraw,
-}: {
-  chat: ChatStore;
-  context: ConversationContext;
-  contextKey: string;
-  msg: QueuedMessage;
-  withdraw: (msg: QueuedMessage) => Promise<boolean>;
-}): Promise<void> => {
-  const index = chat.queuedMessages[contextKey]?.findIndex((queued) => queued.id === msg.id) ?? -1;
-  if (!(await withdraw(msg))) return;
-  // Back where it was, so the order the user queued in holds.
-  const putBack = () =>
-    chat.restoreQueuedMessage(
-      contextKey,
-      { ...msg, serverDelivery: undefined, serverUnconfirmed: undefined },
-      index < 0 ? Number.MAX_SAFE_INTEGER : index,
-    );
-
-  // Cancel EVERY running blocker the item could be queued behind, not just the
-  // first: matching one op would miss an interim blocker or the second of the
-  // two concurrent `regenerate` ops a delAndRegenerate/delAndResendThread retry
-  // runs (outer wrapper + inner regenerateUserMessage). Leaving any blocker
-  // running would make the sendMessage below re-enqueue the item, so "Send now"
-  // becomes a no-op. The selector shares the queue-blocking predicate with the
-  // enqueue check.
-  const runningOpIds = operationSelectors.getRunningQueueBlockingOperationIds(context)(chat);
-  const cancellationConfirmed = await Promise.all(
-    runningOpIds.map((id) => chat.cancelOperation(id, SEND_NOW_CANCEL_REASON)),
-  ).catch((error: unknown) => {
-    putBack();
-    throw error;
-  });
-  if (cancellationConfirmed.some((confirmed) => !confirmed)) {
-    putBack();
-    throw new Error('Running agent cancellation was not confirmed');
-  }
-
-  // Reconstruct UploadFileItem-shaped objects so the optimistic temp message
-  // can rebuild imageList/videoList from the snapshotted preview metadata.
-  const files = msg.filesPreview?.length
-    ? reconstructUploadFilesFromQueue(msg.filesPreview)
-    : msg.files?.length
-      ? (msg.files.map((id) => ({ id })) as any)
-      : undefined;
-  await chat.sendMessage({
-    context,
-    editorData: msg.editorData,
-    files,
-    // Keep the runtime the item was queued for (a task-run drawer forces the
-    // gateway), as the queue drain does.
-    ...(msg.forceRuntime ? { forceRuntime: msg.forceRuntime } : {}),
-    message: msg.content,
-    metadata: { ...msg.metadata, steer: true },
-  });
 };
 
 /**

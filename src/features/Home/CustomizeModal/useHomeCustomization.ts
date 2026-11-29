@@ -30,9 +30,7 @@ interface HomeCustomization {
   recentsCount: number;
   reset: () => void;
   setRecentsCount: (value: number) => void;
-  setTaskCount: (value: number) => void;
   showPortrait: boolean;
-  taskCount: number;
   togglePortrait: () => void;
   toggleWidget: (key: HomeWidgetKey) => void;
   /** Whether the business usage widget exists here — gates its switch. */
@@ -51,7 +49,6 @@ export const useHomeCustomization = (): HomeCustomization => {
   const usageActive = useHomeUsageWidgetActive();
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
   const recentsCount = useGlobalStore(systemStatusSelectors.homeRecentsCount);
-  const taskCount = useGlobalStore(systemStatusSelectors.homeTaskCount);
   const showPortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
@@ -76,13 +73,6 @@ export const useHomeCustomization = (): HomeCustomization => {
     [updateSystemStatus],
   );
 
-  const setTaskCount = useCallback(
-    (value: number) => {
-      updateSystemStatus({ homeTaskCount: clampHomeCount(value) }, 'homeCustomize');
-    },
-    [updateSystemStatus],
-  );
-
   const applyPreset = useCallback(
     (key: HomePresetKey) => {
       const preset = HOME_PRESETS[key];
@@ -91,7 +81,6 @@ export const useHomeCustomization = (): HomeCustomization => {
         {
           hiddenHomeWidgets: [...preset.hiddenWidgets],
           homeRecentsCount: preset.count,
-          homeTaskCount: preset.count,
           showHomePortrait: preset.showPortrait,
         },
         'homeCustomize',
@@ -117,9 +106,7 @@ export const useHomeCustomization = (): HomeCustomization => {
     recentsCount,
     reset,
     setRecentsCount,
-    setTaskCount,
     showPortrait,
-    taskCount,
     toggleWidget,
     togglePortrait,
     usageActive,

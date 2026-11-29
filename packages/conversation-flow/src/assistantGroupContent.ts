@@ -76,7 +76,7 @@ const hasSubstantiveContent = (block: AssistantContentBlock): boolean =>
   !!normalizeAuthoredContent(block.content);
 
 const hasReasoningContent = (block: AssistantContentBlock): boolean =>
-  !!block.reasoning?.content?.trim();
+  !!block.reasoning?.content?.trim() || !!block.reasoning?.contentOmitted;
 
 const isTrailingReasoningCandidate = (block: AssistantContentBlock): boolean =>
   hasReasoningContent(block) && !hasTools(block) && !block.error;
@@ -168,9 +168,6 @@ export const isAssistantGroupStatusText = (content?: string | null): boolean => 
   return sentenceCount <= 1;
 };
 
-const shouldPromoteMixedBlockContent = (block: AssistantContentBlock): boolean =>
-  hasTools(block) && hasSubstantiveContent(block) && !isAssistantGroupStatusText(block.content);
-
 const appendWorkflowRangeBlock = (
   segments: AssistantGroupSegment[],
   block: AssistantContentBlock,
@@ -207,7 +204,7 @@ const appendWorkflowRangeBlock = (
     return;
   }
 
-  if (collapsesIntoWorkflow && shouldPromoteMixedBlockContent(block)) {
+  if (collapsesIntoWorkflow && hasSubstantiveContent(block)) {
     appendAnswerBlock(
       segments,
       createProjectedBlock(block, 'answer', {
@@ -215,13 +212,15 @@ const appendWorkflowRangeBlock = (
         tools: undefined,
       }),
     );
-    appendWorkflowRest(
-      createProjectedBlock(block, 'workflow', {
-        content: '',
-        imageList: undefined,
-        reasoning: undefined,
-      }),
-    );
+    if (hasTools(block)) {
+      appendWorkflowRest(
+        createProjectedBlock(block, 'workflow', {
+          content: '',
+          imageList: undefined,
+          reasoning: undefined,
+        }),
+      );
+    }
     return;
   }
 

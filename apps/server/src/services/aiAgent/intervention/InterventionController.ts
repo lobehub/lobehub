@@ -22,6 +22,8 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
+import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
+import { releaseHeteroSteers } from '../steerQueue/hetero';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -143,9 +145,19 @@ export class InterventionController {
     // bot/messenger stop). Recover it from the owner-scoped operation row so
     // device cancellation is symmetric across every caller.
     let resolvedTopicId = topicId;
+    let operationRow: Awaited<ReturnType<AgentOperationModel['findById']>> | undefined;
+    // Best-effort: without the row there is just no topic or device route to use.
+    const readOperationRow = async () => {
+      operationRow ??= await this.deps.agentOperationModel
+        .findById(resolvedOperationId!)
+        .catch((error: unknown) => {
+          log('interruptTask: reading operation %s failed: %O', resolvedOperationId, error);
+          return undefined;
+        });
+      return operationRow;
+    };
     if (!resolvedTopicId) {
-      const operation = await this.deps.agentOperationModel.findById(resolvedOperationId);
-      resolvedTopicId = operation?.topicId ?? undefined;
+      resolvedTopicId = (await readOperationRow())?.topicId ?? undefined;
     }
 
     // 2. Cancel a device-hosted hetero process if applicable.
@@ -170,10 +182,14 @@ export class InterventionController {
             }>;
           }
         | undefined;
+      // A background sub-agent outlives its parent's marker entry; its own
+      // operation row keeps the device route.
       const targetOperation =
-        runningOp?.operationId === resolvedOperationId
+        (runningOp?.operationId === resolvedOperationId
           ? runningOp
-          : runningOp?.childOperations?.find((child) => child.operationId === resolvedOperationId);
+          : runningOp?.childOperations?.find(
+              (child) => child.operationId === resolvedOperationId,
+            )) ?? readHeteroDeviceRoute((await readOperationRow())?.metadata);
 
       if (
         targetOperation?.deviceId &&
@@ -263,6 +279,19 @@ export class InterventionController {
           'active',
         );
       }
+      // For the same reason, nothing else returns the follow-ups this run had
+      // typed into its session but the agent never picked up. Left alone, they
+      // stay "being delivered" until their lease lapses: a "Send now" of one
+      // is refused as already sent, and every new message queues behind it
+      // with no run left to take it. The process has exited, and the device
+      // confirms an exit only after draining its terminal callback, so none of
+      // them can still be picked up; put them back in the queue now.
+      await releaseHeteroSteers(resolvedOperationId).catch((error) => {
+        console.error('[InterventionController] releaseHeteroSteers failed', {
+          error,
+          operationId: resolvedOperationId,
+        });
+      });
     }
 
     if (!interrupted && deviceCancellationConfirmed !== true) {

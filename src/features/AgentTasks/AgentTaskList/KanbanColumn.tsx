@@ -15,6 +15,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { TaskKanbanGroupBy, TaskListItem } from '@/store/task/slices/list/initialState';
+import { densityVars } from '@/styles/densityVars';
 
 import { createTaskModal } from '../CreateTaskModal';
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
@@ -35,9 +36,7 @@ const cardStyles = createStaticStyles(({ css, cssVar }) => ({
   card: css`
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorBgElevated};
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 4%),
-      0 2px 6px rgb(0 0 0 / 3%);
+    box-shadow: ${cssVar.boxShadowTertiary};
 
     &,
     & * {
@@ -58,25 +57,32 @@ const cardStyles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const DraggableTaskCard = memo<{ routeScope?: TaskItemRouteScope; task: TaskListItem }>(
-  ({ routeScope, task }) => {
-    const { attributes, isDragging, listeners, setNodeRef } = useDraggable({
-      data: { task },
-      id: task.identifier,
-    });
+const DraggableTaskCard = memo<{
+  hideProject?: boolean;
+  routeScope?: TaskItemRouteScope;
+  task: TaskListItem;
+}>(({ hideProject, routeScope, task }) => {
+  const { attributes, isDragging, listeners, setNodeRef } = useDraggable({
+    data: { task },
+    id: task.identifier,
+  });
 
-    return (
-      <div
-        className={cx(cardStyles.card, isDragging && cardStyles.dragging)}
-        ref={setNodeRef}
-        {...listeners}
-        {...attributes}
-      >
-        <AgentTaskItem routeScope={routeScope} task={task} variant="compact" />
-      </div>
-    );
-  },
-);
+  return (
+    <div
+      className={cx(cardStyles.card, isDragging && cardStyles.dragging)}
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+    >
+      <AgentTaskItem
+        hideProject={hideProject}
+        routeScope={routeScope}
+        task={task}
+        variant="compact"
+      />
+    </div>
+  );
+});
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   // The empty-column add pill stays hidden until the column is hovered, or
@@ -119,9 +125,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 6px;
+    gap: ${densityVars.gap};
 
-    padding-block: 4px 12px;
+    padding-block: 0 12px;
     padding-inline: 8px;
   `,
   column: css`
@@ -149,7 +155,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   emptyText: css`
     padding-block: 24px;
-    padding-inline: 16px;
+    padding-inline: ${densityVars.cardPadding};
 
     font-size: 13px;
     color: ${cssVar.colorTextQuaternary};
@@ -160,8 +166,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 6px;
     align-items: center;
 
-    padding-block: 10px 8px;
-    padding-inline: 10px 6px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: 12px 8px;
   `,
   headerActions: css`
     display: flex;
@@ -200,6 +206,8 @@ interface KanbanColumnProps {
   droppable: boolean;
   groupBy: TaskKanbanGroupBy;
   groupMeta?: TaskGroupMeta;
+  /** The board already belongs to one project, so its cards do not repeat it. */
+  hideProject?: boolean;
   loading?: boolean;
   onHide?: () => void;
   projectId?: string;
@@ -216,6 +224,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
     droppable,
     groupBy,
     groupMeta,
+    hideProject,
     loading,
     onHide,
     projectId,
@@ -328,7 +337,12 @@ const KanbanColumn = memo<KanbanColumnProps>(
             ))
           ) : tasks.length > 0 ? (
             tasks.map((task) => (
-              <DraggableTaskCard key={task.identifier} routeScope={routeScope} task={task} />
+              <DraggableTaskCard
+                hideProject={hideProject}
+                key={task.identifier}
+                routeScope={routeScope}
+                task={task}
+              />
             ))
           ) : canCreate ? (
             <div
