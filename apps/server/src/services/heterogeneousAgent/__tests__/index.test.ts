@@ -774,18 +774,23 @@ describe('HeterogeneousAgentService', () => {
     it('routes the terminal transition through CompletionLifecycle with backfilled model/provider', async () => {
       const { service } = createService({ operationId: 'op-verify-align' });
 
-      const finalizeSpy = vi.spyOn(HeteroTraceRecorder.prototype, 'finalize').mockResolvedValue({
-        llmCalls: 3,
-        model: 'claude-opus-4-8',
-        provider: 'anthropic',
-        stepCount: 5,
-        toolCalls: 2,
-        totalCost: 0.12,
-        totalInputTokens: 100,
-        totalOutputTokens: 200,
-        totalTokens: 300,
-        traceS3Key: 'trace-key',
-      } as any);
+      const finalizeSpy = vi
+        .spyOn(HeteroTraceRecorder.prototype, 'prepareFinalize')
+        .mockResolvedValue({
+          commit: async () => true,
+          totals: {
+            llmCalls: 3,
+            model: 'claude-opus-4-8',
+            provider: 'anthropic',
+            stepCount: 5,
+            toolCalls: 2,
+            totalCost: 0.12,
+            totalInputTokens: 100,
+            totalOutputTokens: 200,
+            totalTokens: 300,
+            traceS3Key: 'trace-key',
+          },
+        } as any);
       const dispatchSpy = vi
         .spyOn(CompletionLifecycle.prototype, 'dispatchHooks')
         .mockResolvedValue();

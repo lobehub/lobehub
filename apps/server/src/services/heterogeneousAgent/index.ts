@@ -529,6 +529,31 @@ export class HeterogeneousAgentService {
       );
     }
 
+    // The owning agentId is authoritatively encoded in the operationId
+    // (op_<ts>_agt_<id>_tpc_<id>_<suffix>, built at dispatch from the resolved
+    // agent), so derive it from there. Reading it back off the final assistant
+    // message is unreliable: the message pointer (heteroCurrentMsgId /
+    // runningOperation.assistantMessageId) is absent on single-step desktop
+    // runs, which dropped agentId and landed the trace snapshot under
+    // agent-traces/unknown/... and left terminal hooks without an agentId.
+    const agentId = parseOperationId(operationId)?.agentId;
+    const completionReason = toCompletionReason(result);
+    // Only the real terminal closes the trace (`cancelled` is followed by
+    // another finish). Its roll-up is one storage read of the partial, which
+    // nothing below writes (the CLI sends finish only after draining its ingest
+    // queue), so it runs alongside the settlement instead of
+    // after it. Never rejects; a stale finish below drops it unwritten.
+    const tracePrepared =
+      result === 'cancelled'
+        ? undefined
+        : this.traceRecorder.prepareFinalize(operationId, {
+            agentId,
+            completionReason,
+            error,
+            topicId,
+            userId: this.userId,
+          });
+
     // Flush operation-scoped message state before clearing the topic marker.
     // Zero-event failures bootstrap their assistant message from that marker,
     // so settlement must happen afterwards. Topic-level session binding is
@@ -699,14 +724,16 @@ export class HeterogeneousAgentService {
     // result lands.)
     if (result === 'cancelled') return;
 
-    // The owning agentId is authoritatively encoded in the operationId
-    // (op_<ts>_agt_<id>_tpc_<id>_<suffix>, built at dispatch from the resolved
-    // agent), so derive it from there. Reading it back off the final assistant
-    // message is unreliable: the message pointer (heteroCurrentMsgId /
-    // runningOperation.assistantMessageId) is absent on single-step desktop
-    // runs, which dropped agentId and landed the trace snapshot under
-    // agent-traces/unknown/... and left terminal hooks without an agentId.
-    const agentId = parseOperationId(operationId)?.agentId;
+    // Upload the trace snapshot (the terminal op row is written by
+    // CompletionLifecycle.persistCompletion below) while the rest of the
+    // finish runs: the roll-up is already in hand, and the upload plus the
+    // partial's deletion would otherwise hold `agent_runtime_end` for ~1 s.
+    // `completeOperation` records the snapshot's key on the op row, so it waits
+    // for the upload. An upload failure leaves the roll-up intact: it was read
+    // from the partial, so the op row still gets the run's cost and usage.
+    const preparedTrace = await tracePrepared;
+    const traceWritten = preparedTrace?.commit();
+    const totals = preparedTrace?.totals;
 
     // Still read the assistant message for its content so the bot-callback
     // handler has lastAssistantContent to render.
@@ -757,26 +784,6 @@ export class HeterogeneousAgentService {
       } catch (err) {
         log('heteroFinish: failed to finalize isolation thread (non-fatal): %O', err);
       }
-    }
-
-    // Finalize the trace snapshot (uploads it; the terminal op row is written by
-    // CompletionLifecycle.persistCompletion below). Runs on the real terminal only
-    // (cancelled returned above). Aggregates come from the accumulated steps;
-    // missing fields stay null (schema treats null as "not measured"). Kept inside
-    // its own try so an upload hiccup never blocks the lifecycle dispatch — verify
-    // and hooks still fire, persistCompletion just records null aggregates.
-    const completionReason = toCompletionReason(result);
-    let totals: Awaited<ReturnType<HeteroTraceRecorder['finalize']>> | undefined;
-    try {
-      totals = await this.traceRecorder.finalize(operationId, {
-        agentId,
-        completionReason,
-        error,
-        topicId,
-        userId: this.userId,
-      });
-    } catch (err) {
-      log('heteroFinish: trace finalize failed (non-fatal): %O', err);
     }
 
     let goalContent: unknown = '';
@@ -862,9 +869,14 @@ export class HeterogeneousAgentService {
     // The client refetches messages on `agent_runtime_end`; Works registered after it
     // (the lifecycle backstop) leave the Work card missing until a manual reload.
     let worksRegistered = false;
-    if (result === 'success') {
-      worksRegistered = await lifecycle.registerOperationWorks(completionInput);
-      await publishRuntimeEnd();
+    try {
+      if (result === 'success') {
+        worksRegistered = await lifecycle.registerOperationWorks(completionInput);
+        await publishRuntimeEnd();
+      }
+    } finally {
+      // Settle the upload before the request can end, even when the above throws.
+      await traceWritten;
     }
     await lifecycle.completeOperation({ ...completionInput, worksRegistered }, completionReason);
     log('heteroFinish: dispatched completion lifecycle for op=%s result=%s', operationId, result);

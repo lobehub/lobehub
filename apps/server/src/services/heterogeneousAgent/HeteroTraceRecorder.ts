@@ -41,6 +41,13 @@ export interface HeteroTraceTotals {
   traceS3Key: string;
 }
 
+/** A closed trace not yet written; see {@link HeteroTraceRecorder.prepareFinalize}. */
+export interface PreparedHeteroTrace {
+  /** Uploads the snapshot, then deletes the partial. Resolves `false` when that failed; never rejects. */
+  commit: () => Promise<boolean>;
+  totals: HeteroTraceTotals;
+}
+
 /** Authoritative run-level usage from Claude Code's final `result_usage` event,
  * stashed on the partial so finalize prefers it over summing per-turn steps. */
 interface HeteroSessionUsage {
@@ -201,7 +208,24 @@ export class HeteroTraceRecorder {
     operationId: string,
     params: HeteroFinalizeParams,
   ): Promise<HeteroTraceTotals | null> {
-    if (!this.store) return null;
+    const prepared = await this.prepareFinalize(operationId, params);
+    if (!prepared) return null;
+    return (await prepared.commit()) ? prepared.totals : null;
+  }
+
+  /**
+   * The read half of {@link finalize}: builds the snapshot and the roll-up from
+   * the partial and writes nothing until `commit` runs. The roll-up needs only
+   * that one read; uploading the snapshot and deleting the partial are two more
+   * storage round trips (~1 s together on R2), which `heteroFinish` runs
+   * alongside the rest of its work instead of before it ends the run.
+   */
+  async prepareFinalize(
+    operationId: string,
+    params: HeteroFinalizeParams,
+  ): Promise<PreparedHeteroTrace | null> {
+    const store = this.store;
+    if (!store) return null;
 
     try {
       // Always read the authoritative partial here, even with a copy in hand.
@@ -211,7 +235,7 @@ export class HeteroTraceRecorder {
       // the partial that had them. The per-batch write is fenced against that;
       // this one write is not, so it does not get to guess.
       partialCache.delete(operationId);
-      const partial = await this.store.loadPartial(operationId);
+      const partial = await store.loadPartial(operationId);
       if (!partial) return null;
 
       const steps = (partial.steps ?? []).slice().sort((a, b) => a.stepIndex - b.stepIndex);
@@ -260,10 +284,17 @@ export class HeteroTraceRecorder {
         userId: params.userId ?? undefined,
       };
 
-      await this.store.save(snapshot);
-      await this.store.removePartial(operationId);
-
-      return {
+      const commit = async () => {
+        try {
+          await store.save(snapshot);
+          await store.removePartial(operationId);
+          return true;
+        } catch (e) {
+          log('[%s] finalize upload failed (non-fatal): %O', operationId, e);
+          return false;
+        }
+      };
+      const totals: HeteroTraceTotals = {
         llmCalls: steps.filter(isModelTurn).length,
         model: partial.model ?? null,
         provider: partial.provider ?? null,
@@ -275,6 +306,7 @@ export class HeteroTraceRecorder {
         totalTokens,
         traceS3Key: buildFinalSnapshotKey(agentId ?? 'unknown', topicId ?? 'unknown', operationId),
       };
+      return { commit, totals };
     } catch (e) {
       log('[%s] finalize failed (non-fatal): %O', operationId, e);
       return null;

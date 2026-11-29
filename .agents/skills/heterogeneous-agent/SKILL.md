@@ -105,7 +105,7 @@ Regression coverage must include a clean environment, conflicting ancestor ident
 ## References
 
 - For commands, trace capture, invariants, and focused test commands, read [references/debug-workflow.md](./references/debug-workflow.md).
-- When a change can move gateway-mode Claude Code latency (CLI ingest batching, `spawnAgent` startup, server `heteroIngest`, intervention delivery), run `bun run bench:cc-gateway --agent <agentId>` in `apps/cli` against a connected device before and after, and compare with `apps/cli/scripts/bench/ccGatewayLatency/budgets.ts`, which defines each metric and records the baseline.
+- When a change can move gateway-mode Claude Code latency (CLI ingest batching, `spawnAgent` startup, server `heteroIngest` / `heteroFinish`, intervention delivery), run `bun run bench:cc-gateway --agent <agentId>` in `apps/cli` against a connected device before and after, and compare with `apps/cli/scripts/bench/ccGatewayLatency/budgets.ts`, which defines each metric and records the baseline.
 - Live official-model compatibility checks are available only through explicit
   user invocation of `/testing-heterogeneous-agents` in Claude Code or
   `$testing-heterogeneous-agents` in Codex. Do not automatically load or run that
