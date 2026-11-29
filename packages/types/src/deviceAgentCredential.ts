@@ -26,15 +26,42 @@ export type DeviceAgentCredentialSecret =
   | { expiresAt: string; token: string; type: 'claude-oauth-token' }
   | { authJson: string; type: 'codex-auth-json' };
 
+/** A Claude Code OAuth token for one run, handed to the CLI as `CLAUDE_CODE_OAUTH_TOKEN`. */
+export interface AgentRunClaudeOAuthSecret {
+  /** ISO date; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'claude-oauth-token';
+}
+
+/**
+ * An Anthropic-compatible relay for one run: the CLI sends its model requests
+ * to `baseUrl` with `token` (`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`),
+ * and the relay authenticates them upstream with a credential the device never
+ * holds. `token` only works through that relay and only while the run lasts.
+ */
+export interface AgentRunAnthropicRelaySecret {
+  /** Relay origin (and optional path prefix) Claude Code uses as its API base URL. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'anthropic-relay';
+}
+
+export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
+
 /**
  * A credential the server hands one agent run instead of installing it on the
  * device. The device uses it for that run only: it is never written to disk,
  * logged, or echoed back, and it outranks an installed credential and Claude
- * Code account routing. An expired one rejects the run.
+ * Code account routing. An expired one rejects the run, and so does a secret
+ * type the device does not know: an older client never falls back to another
+ * login.
  */
 export interface AgentRunCredential {
   provider: 'claude-code';
-  secret: { expiresAt: string; token: string; type: 'claude-oauth-token' };
+  secret: AgentRunCredentialSecret;
 }
 
 export interface InstallAgentCredentialParams {

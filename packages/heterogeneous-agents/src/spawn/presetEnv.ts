@@ -1,7 +1,4 @@
-import {
-  CLAUDE_CODE_ENTRYPOINT_ENV,
-  dropClearedClaudeCodeEntrypoint,
-} from '../claudeCodeEntrypoint';
+import { buildClaudeCodeEntrypointEnv, CLAUDE_CODE_ENTRYPOINT_ENV } from '../claudeCodeEntrypoint';
 import { getAntigravitySpawnEnv } from './antigravity';
 
 /**
@@ -25,36 +22,32 @@ const HETEROGENEOUS_AGENT_PRESET_ENV: Partial<Record<string, Readonly<Record<str
 };
 
 /**
- * @param agentEnv the agent's configured `env`, which the host applies over
- * the result. Presets that only make sense next to a setting the agent chose
- * are derived from it.
- */
-const getHeterogeneousAgentPresetEnv = (
-  agentType: string,
-  agentEnv?: Readonly<Record<string, string | undefined>>,
-): Readonly<Record<string, string>> => {
-  const preset = HETEROGENEOUS_AGENT_PRESET_ENV[agentType] ?? {};
-  // An agent that picks its own entrypoint also gets the terminal title off.
-  if (agentType === 'claude-code' && agentEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV]?.trim()) {
-    return { ...preset, CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' };
-  }
-  return preset;
-};
-
-/**
  * The environment a host spawns a run with: what it inherited, then the
- * presets, then the agent's own `env` on top. An entrypoint the agent cleared
- * is removed from the result, so an inherited one does not stand in for it.
+ * presets, then the agent's own `env` on top. For Claude Code,
+ * use the agent's launch source choice, or the one forwarded by a wrapper.
+ * Claude Code receives either the fixed LobeHub entrypoint or its own default.
  */
 export const getHeterogeneousAgentSpawnEnv = <T extends Record<string, string | undefined>>(
   agentType: string,
   agentEnv?: Readonly<Record<string, string>>,
   inheritedEnv?: T,
 ): T => {
-  const env = dropClearedClaudeCodeEntrypoint({
+  const entrypointEnv =
+    agentType === 'claude-code'
+      ? buildClaudeCodeEntrypointEnv(
+          agentEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV] ?? inheritedEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+        )
+      : {};
+  const env: Record<string, string | undefined> = {
     ...inheritedEnv,
-    ...getHeterogeneousAgentPresetEnv(agentType, agentEnv),
+    ...HETEROGENEOUS_AGENT_PRESET_ENV[agentType],
+    ...entrypointEnv,
     ...agentEnv,
-  } as T);
-  return agentType === 'antigravity' ? getAntigravitySpawnEnv(env) : env;
+  };
+  if (agentType === 'claude-code') {
+    const entrypoint = entrypointEnv[CLAUDE_CODE_ENTRYPOINT_ENV];
+    if (entrypoint) env[CLAUDE_CODE_ENTRYPOINT_ENV] = entrypoint;
+    else delete env[CLAUDE_CODE_ENTRYPOINT_ENV];
+  }
+  return agentType === 'antigravity' ? getAntigravitySpawnEnv(env as T) : (env as T);
 };

@@ -43,6 +43,7 @@ export interface StartOperationInput {
   acceptsFileWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
+  additionalContexts?: InternalExecAgentParams['additionalContexts'];
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
@@ -139,6 +140,7 @@ export const startOperation = async (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
     hooks,
@@ -360,6 +362,7 @@ export const startOperation = async (
       botPlatformContext,
       deviceAccessPolicy: { canUseDevice, reason: deviceAccessReason },
       discordContext,
+      additionalContexts,
       evalContext,
       evalRuntime,
       enableExpertise,

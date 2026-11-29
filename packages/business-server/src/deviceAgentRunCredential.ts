@@ -15,6 +15,11 @@ export interface DeviceAgentRunCredentialRequest extends ManagedDeviceScope {
   agentType: string;
   /** `devices.deviceId` the run is dispatched to. */
   deviceId: string;
+  /**
+   * The operation the run belongs to, so a credential can be bound to this
+   * run alone (for example a run token for a model relay that expires with it).
+   */
+  operationId: string;
 }
 
 /**

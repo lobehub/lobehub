@@ -206,6 +206,35 @@ describe('AgentRuntimeService', () => {
       expect(savedState.usage.llm.apiCalls).toBe(7);
     });
 
+    it('keeps the caller context on the state, even an empty one', async () => {
+      const additionalContexts = [
+        {
+          content: { text: 'boards', type: 'text' },
+          placement: 'virtual_tail',
+          presentation: 'tool_result',
+          wrapper: { tag: 'canvas_snapshot' },
+        },
+      ] as const;
+      await service.createOperation({
+        ...mockParams,
+        additionalContexts: [...additionalContexts],
+        autoStart: false,
+      });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual(
+        additionalContexts,
+      );
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, additionalContexts: [], autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual([]);
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1]).not.toHaveProperty(
+        'additionalContexts',
+      );
+    });
+
     it('leaves usage absent when the run carries no baseline', async () => {
       await service.createOperation({ ...mockParams, autoStart: false });
 

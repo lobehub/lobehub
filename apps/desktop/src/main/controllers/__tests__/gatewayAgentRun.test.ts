@@ -35,7 +35,23 @@ describe('executeGatewayAgentRun', () => {
     expect(await executeGatewayAgentRun(request(), deps)).toEqual({ status: 'accepted' });
     expect(deps.heterogeneousAgentCtr.listClaudeCodeAccounts).not.toHaveBeenCalled();
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: {}, jwt: 'dispatch-jwt' }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+        },
+        jwt: 'dispatch-jwt',
+      }),
+    );
+  });
+
+  it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
+    const deps = createDeps();
+
+    await executeGatewayAgentRun(request({ claudeCodeEntrypoint: '' }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ accountEnv: { CLAUDE_CODE_ENTRYPOINT: '' } }),
     );
   });
 
@@ -71,7 +87,13 @@ describe('executeGatewayAgentRun', () => {
     );
 
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: { CLAUDE_CONFIG_DIR: '/profiles/acc-pinned' } }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+          CLAUDE_CONFIG_DIR: '/profiles/acc-pinned',
+        },
+      }),
     );
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Button, Empty, Flexbox, SearchBar, Select, Text } from '@lobehub/ui';
+import { ActionIcon, Button, Empty, Flexbox, SearchBar, Select, Tabs, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { RefreshCwIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -24,6 +24,7 @@ import {
   type SubscriptionProvider,
 } from './accountView';
 import QuotaCalendar from './QuotaCalendar';
+import { type PageTab, resolvePageBody, usePageTab } from './usePageTab';
 
 type ProviderAccount = QuotaAccount & { provider: SubscriptionProvider };
 
@@ -37,6 +38,10 @@ const ALL = 'all';
  *
  * In a workspace the shared accounts and the caller's own private ones list
  * together, the private ones marked with a lock (as on the Devices page).
+ *
+ * Two tabs share one set of filters: the account list (default) and the
+ * capacity calendar (`?tab=capacity`). The calendar grows a row per account,
+ * so stacking it above the list pushed the list below the fold.
  */
 const SubscriptionAccounts = () => {
   const { t } = useTranslation('setting');
@@ -51,6 +56,7 @@ const SubscriptionAccounts = () => {
   const [keyword, setKeyword] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
   const [openId, setOpenId] = useState<string>();
+  const [tab, setTab] = usePageTab();
   const accounts = sortAccounts(
     (loaded ?? []).filter((a): a is ProviderAccount => isSubscriptionProvider(a.provider)),
   );
@@ -87,32 +93,40 @@ const SubscriptionAccounts = () => {
 
   // A hydrated empty list may be stale: only the server's answer settles "none yet".
   const settling = !confirmed && !error && accounts.length === 0;
+  const { body: shown, showTabs } = resolvePageBody({
+    failed: !!error,
+    settling,
+    tab,
+    total: accounts.length,
+    visible: visible.length,
+  });
 
-  const body = settling ? (
-    <Flexbox gap={4}>
-      {Array.from({ length: 5 }, (_, i) => (
-        <SkeletonBar height={56} key={i} radius={cssVar.borderRadius} />
-      ))}
-    </Flexbox>
-  ) : error && accounts.length === 0 ? (
-    // A failed load must not read as "no accounts" — they would look identical.
-    <Flexbox align={'center'} gap={12} paddingBlock={40}>
-      <Empty description={t('subscriptionAccounts.loadFailed')} />
-      <Button onClick={() => void revalidate()}>{t('retry', { ns: 'common' })}</Button>
-    </Flexbox>
-  ) : accounts.length === 0 ? (
-    <Empty
-      description={t('subscriptionAccounts.empty.desc')}
-      style={{ paddingBlock: 40 }}
-      title={t('subscriptionAccounts.empty.title')}
-    />
-  ) : (
-    <Flexbox gap={16}>
-      {visible.length > 0 && (
-        <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
-      )}
-      {/* The settings pane hides horizontal overflow, so a narrow pane scrolls the
-          list sideways rather than clipping the switch and menu off the row. */}
+  const body =
+    shown === 'loading' ? (
+      <Flexbox gap={4}>
+        {Array.from({ length: 5 }, (_, i) => (
+          <SkeletonBar height={56} key={i} radius={cssVar.borderRadius} />
+        ))}
+      </Flexbox>
+    ) : shown === 'loadFailed' ? (
+      // A failed load must not read as "no accounts" — they would look identical.
+      <Flexbox align={'center'} gap={12} paddingBlock={40}>
+        <Empty description={t('subscriptionAccounts.loadFailed')} />
+        <Button onClick={() => void revalidate()}>{t('retry', { ns: 'common' })}</Button>
+      </Flexbox>
+    ) : shown === 'empty' ? (
+      <Empty
+        description={t('subscriptionAccounts.empty.desc')}
+        style={{ paddingBlock: 40 }}
+        title={t('subscriptionAccounts.empty.title')}
+      />
+    ) : shown === 'filterEmpty' ? (
+      <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+    ) : shown === 'capacity' ? (
+      <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
+    ) : (
+      // The settings pane hides horizontal overflow, so a narrow pane scrolls the
+      // list sideways rather than clipping the switch and menu off the row.
       <div style={{ overflowX: 'auto' }}>
         <Flexbox gap={2} style={{ minWidth: LIST_MIN_WIDTH }}>
           <AccountListHeader />
@@ -124,29 +138,44 @@ const SubscriptionAccounts = () => {
               onOpen={() => setOpenId(account.id)}
             />
           ))}
-          {visible.length === 0 && (
-            <Empty
-              description={t('subscriptionAccounts.filterEmpty')}
-              style={{ paddingBlock: 40 }}
-            />
-          )}
         </Flexbox>
       </div>
-    </Flexbox>
-  );
+    );
 
-  const summary = (
-    <Text fontSize={13} type={'secondary'}>
-      {accounts.length > 0 &&
-        t('subscriptionAccounts.summary', { count: visible.length, inRotation })}
-    </Text>
+  // While the first read settles the tabs keep their place, as the settings
+  // skeleton draws them.
+  const leading = (
+    <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0 }}>
+      {settling && (
+        <Flexbox horizontal gap={4}>
+          <SkeletonBar height={28} width={72} />
+          <SkeletonBar height={28} width={72} />
+        </Flexbox>
+      )}
+      {showTabs && (
+        <Tabs
+          activeKey={tab}
+          style={{ flex: 'none', width: 'fit-content' }}
+          variant={'rounded'}
+          items={[
+            { key: 'accounts', label: t('subscriptionAccounts.tabs.accounts') },
+            { key: 'capacity', label: t('subscriptionAccounts.tabs.capacity') },
+          ]}
+          onChange={(key) => setTab(key as PageTab)}
+        />
+      )}
+      <Text fontSize={13} type={'secondary'}>
+        {accounts.length > 0 &&
+          t('subscriptionAccounts.summary', { count: visible.length, inRotation })}
+      </Text>
+    </Flexbox>
   );
 
   return (
     <Flexbox gap={16} width={'100%'}>
-      {/* The summary and the toolbar share one row. */}
+      {/* The tabs, the summary and the toolbar share one row. */}
       <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-        {summary}
+        {leading}
         <Flexbox horizontal align={'center'} gap={8}>
           {/* Nothing to search or filter in an empty list. Filters sit on the right
               as a dropdown: the provider list grows with every coding plan we

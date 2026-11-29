@@ -258,6 +258,7 @@ describe('run credential', () => {
       agentId: 'agent-1',
       agentType: 'claude-code',
       deviceId: 'managed-a',
+      operationId: 'op-1',
       userId: 'user-1',
     });
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(expect.objectContaining({ runCredential }));

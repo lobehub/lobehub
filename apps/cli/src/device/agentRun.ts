@@ -35,7 +35,6 @@ export interface SpawnHeteroAgentRunParams {
   assistantMessageId?: string;
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
-  /** Entrypoint name the agent asked Claude Code to report. */
   claudeCodeEntrypoint?: string;
   /** Codex Plan switch, forwarded in the input envelope. */
   collaborationMode?: CodexCollaborationMode;

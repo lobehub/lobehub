@@ -20,6 +20,7 @@ import type {
   AgentSignalOperationMarker,
   ChatToolPayload,
   ChatTopicBotContext,
+  ContextReplayExecutionBinding,
   EvalConnectorSnapshots,
   EvalToolForwardingConfig,
   ExecutionPlan,
@@ -28,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
   UserInterventionConfig,
@@ -375,6 +377,7 @@ export interface AgentRunBinding {
     platform?: string;
     systemInfo?: Record<string, string>;
   };
+  executionBinding?: ContextReplayExecutionBinding;
   /**
    * The skill-index snapshot (rows + change notes) this run renders from,
    * pinned on its first step so later steps send the same `<available_skills>`
@@ -417,6 +420,14 @@ export interface AgentState {
   activatedStepSkills?: ActivatedStepSkill[];
   /** Cumulative record of tools activated at step level */
   activatedStepTools?: ActivatedStepTool[];
+  /**
+   * Context the run's caller attached when starting it (Runs API), rendered
+   * into every step's request and never written to the conversation. A
+   * replacement sent while the run is live is held outside the state (the
+   * step loop owns this object) and wins over this copy. Present (possibly
+   * empty) only on runs whose caller may replace it; other runs never look.
+   */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   // --- Late-bound execution facts ---
   /**
    * Execution facts bound at a step boundary (device routing, agent-document

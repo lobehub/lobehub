@@ -1,3 +1,4 @@
+import { RequestTrigger } from '@lobechat/types';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,6 +92,7 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 const topicMock = {
+  resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
   create: vi.fn().mockResolvedValue({ id: 'topic-1', metadata: undefined }),
   findById: vi.fn().mockResolvedValue(undefined),
   releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
@@ -198,6 +200,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     topicMock.create.mockResolvedValue({ id: 'topic-1', metadata: undefined });
+    topicMock.resolveConversationMode.mockImplementation(
+      async (_topicId: string, fallback: string) => fallback,
+    );
     topicMock.findById.mockResolvedValue(undefined);
     topicMock.updateMetadata.mockResolvedValue(undefined);
     mockMessageCreate.mockResolvedValue({ id: 'msg-1' });
@@ -317,15 +322,18 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBeUndefined();
     });
 
+    // A bot has no picker, so its unset target keeps the `local` → `auto`
+    // upgrade (keyed on the trigger bot callers always send).
     it('should auto-activate the single online device by default (executionTarget unset → auto)', async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
-      await useAgencyConfig({}); // unset executionTarget → default `auto`
+      await useAgencyConfig({});
 
       await service.execAgent({
         agentId: 'agent-1',
         botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
+        trigger: RequestTrigger.Bot,
       });
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
@@ -356,8 +364,8 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
     // local-system system prompt's {{workingDirectory}} / {{hostname}}
     // placeholders resolve instead of reaching the LLM as literals. Multi-device
     // users still pick explicitly (the model selects via the remote-device
-    // tool). An unset target defaults to `auto`; an explicit `local` never
-    // auto-activates.
+    // tool). An unset target defaults to no device here; an explicit `local`
+    // never auto-activates.
     it('should auto-activate the only online device (executionTarget: auto)', async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
@@ -401,10 +409,11 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBeUndefined();
     });
 
-    it('should auto-activate the single online device by default (unset → auto)', async () => {
+    // The web default for an unset target: the user's only own device …
+    it("should run on the user's only own device by default from the web", async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
-      await useAgencyConfig({}); // unset executionTarget → default `auto`
+      await useAgencyConfig({});
 
       await service.execAgent({
         agentId: 'agent-1',
@@ -413,6 +422,38 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
       expect(createOpArgs.activeDeviceId).toBe('device-001');
+    });
+
+    // … and no device with several, so the user picks one.
+    it('should NOT activate a device by default from the web with several devices', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'List my files',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBeUndefined();
+    });
+
+    // A desktop request carries its own machine, which is the desktop default.
+    it('should run on the sending desktop by default (unset → local)', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        deviceId: 'device-002',
+        localDeviceId: 'device-002',
+        prompt: 'List my files',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBe('device-002');
     });
 
     it('should NOT auto-activate the single online device for an explicit local target', async () => {
@@ -666,12 +707,11 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBe('device-001');
     });
 
-    // An unset target is the same default as `auto`, so it must not resurrect a
-    // stale topic device either: the default agent re-picks the single online
-    // device instead of staying unrouted on the offline one.
-    it('should not reuse topic boundDeviceId for an unset target either', async () => {
+    // An unset target is a concrete platform default, not `auto`: a conversation
+    // that already ran on a machine stays there on later turns.
+    it('should reuse topic boundDeviceId for an unset target', async () => {
       mockDeviceProxy.isConfigured = true;
-      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
       topicMock.findById.mockResolvedValue({ metadata: { boundDeviceId: 'device-002' } });
       await useAgencyConfig({});
 
@@ -682,7 +722,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       });
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
-      expect(createOpArgs.activeDeviceId).toBe('device-001');
+      expect(createOpArgs.activeDeviceId).toBe('device-002');
     });
 
     // An explicit device on the request is a promise to the caller, so the new

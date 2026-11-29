@@ -140,6 +140,107 @@ describe('resolveRunCredentialSpawnEnv', () => {
   });
 });
 
+const RELAY_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.relay-run-token';
+const RELAY_BASE_URL = 'https://relay.example.com/anthropic';
+
+const relayCredential = (
+  overrides: Partial<Record<'baseUrl' | 'expiresAt' | 'token', string>> = {},
+): AgentRunCredential => ({
+  provider: 'claude-code',
+  secret: {
+    baseUrl: RELAY_BASE_URL,
+    expiresAt: '2026-06-01T04:00:00.000Z',
+    token: RELAY_TOKEN,
+    type: 'anthropic-relay',
+    ...overrides,
+  },
+});
+
+describe('resolveRunCredentialSpawnEnv (anthropic-relay)', () => {
+  it('points Claude Code at the relay with the run token and no account credential', async () => {
+    const result = await resolveRunCredentialSpawnEnv('claude-code', relayCredential(), options());
+
+    expect(result).toEqual({
+      env: {
+        ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
+        ANTHROPIC_BASE_URL: RELAY_BASE_URL,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        CLAUDE_CONFIG_DIR: configDir(),
+      },
+      kind: 'spawn',
+      unsetEnv: [
+        'ANTHROPIC_API_KEY',
+        'CLAUDE_CODE_USE_BEDROCK',
+        'CLAUDE_CODE_USE_FOUNDRY',
+        'CLAUDE_CODE_USE_MANTLE',
+        'CLAUDE_CODE_USE_VERTEX',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+      ],
+    });
+  });
+
+  it('takes precedence over an installed OAuth token and never exposes it', async () => {
+    await installAgentCredential(
+      {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2026-07-01T00:00:00.000Z',
+          token: INSTALLED_TOKEN,
+          type: 'claude-oauth-token',
+        },
+      },
+      { rootDir },
+    );
+
+    const result = await resolveRunCredentialSpawnEnv('claude-code', relayCredential(), options());
+
+    expect(result.kind).toBe('spawn');
+    expect(JSON.stringify(result)).not.toContain(INSTALLED_TOKEN);
+    expect(result.kind === 'spawn' && result.unsetEnv).toContain('CLAUDE_CODE_OAUTH_TOKEN');
+  });
+
+  it('allows plain HTTP only to this machine', async () => {
+    const local = await resolveRunCredentialSpawnEnv(
+      'claude-code',
+      relayCredential({ baseUrl: 'http://localhost:3010/relay' }),
+      options(),
+    );
+    expect(local.kind === 'spawn' && local.env.ANTHROPIC_BASE_URL).toBe(
+      'http://localhost:3010/relay',
+    );
+  });
+
+  it.each([
+    ['plain HTTP to another host', { baseUrl: 'http://relay.example.com' }],
+    ['credentials in the URL', { baseUrl: 'https://user:pass@relay.example.com' }],
+    ['a query string', { baseUrl: 'https://relay.example.com/?token=x' }],
+    ['a non-URL base', { baseUrl: 'relay.example.com' }],
+    ['an empty token', { token: ' ' }],
+  ])('rejects a relay credential with %s', async (_label, overrides) => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'claude-code',
+      relayCredential(overrides),
+      options(),
+    );
+
+    expect(result).toEqual({
+      kind: 'reject',
+      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+    });
+  });
+
+  it('rejects an expired run token without naming it', async () => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'claude-code',
+      relayCredential({ expiresAt: '2026-05-31T23:00:00.000Z' }),
+      options(),
+    );
+
+    expect(result.kind).toBe('reject');
+    expect(JSON.stringify(result)).not.toContain(RELAY_TOKEN);
+  });
+});
+
 describe('resolveAgentCredentialSpawnEnv (installed Claude Code credential)', () => {
   it('also scrubs the token from Claude Code subprocesses', async () => {
     await installAgentCredential(

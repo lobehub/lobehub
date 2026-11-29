@@ -678,12 +678,9 @@ export default {
   'heterogeneousStatus.command.label': 'Launch Command',
   'heterogeneousStatus.command.placeholder': 'Command name or absolute path',
   'heterogeneousStatus.detecting': 'Detecting {{name}} CLI...',
-  'heterogeneousStatus.entrypoint.desc':
-    'Tell Claude Code that it is launched by {{name}}, to avoid the doubled usage that unattended runs are charged.',
+  'heterogeneousStatus.entrypoint.description':
+    'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch Source',
-  'heterogeneousStatus.entrypoint.risk':
-    "High risk: this changes how the client identifies itself to Anthropic. We can't tell how Anthropic monitors it, and your account may be restricted or banned. Turn it on at your own risk.",
-  'heterogeneousStatus.entrypoint.switch': 'Report a custom launch source',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -942,8 +939,10 @@ export default {
   'devices.detail.specs': 'Specs',
   'devices.detail.status': 'Status',
   'devices.detail.tabs.agents': 'Agent runtimes',
+  'devices.detail.tabs.connect': 'Connect',
   'devices.detail.tabs.files': 'Directories',
   'devices.detail.tabs.overview': 'Overview',
+  'devices.detail.tabs.terminal': 'Terminal',
   'devices.detail.usage': 'Usage',
   'devices.edit.browse': 'Browse…',
   'devices.edit.cancel': 'Cancel',
@@ -1096,6 +1095,35 @@ export default {
   'devices.status.online': 'Online',
   'devices.status.onlineConnections_one': 'Online · {{count}} connection',
   'devices.status.onlineConnections_other': 'Online · {{count}} connections',
+  'devices.terminal.checking': 'Checking whether the device is online…',
+  'devices.terminal.clear': 'Clear',
+  'devices.terminal.connecting': 'Opening a shell on the device…',
+  'devices.terminal.exitFullscreen': 'Exit full screen',
+  'devices.terminal.exited': 'The shell has ended',
+  'devices.terminal.failed': 'Could not open a terminal on this device',
+  'devices.terminal.fullscreen': 'Full screen',
+  'devices.terminal.hint':
+    'The shell runs on the device and starts in your home directory. It closes when you leave this tab or the page.',
+  'devices.terminal.offline': 'This device is offline',
+  'devices.terminal.offlineDesc':
+    'Start LobeHub Desktop or run lh connect on the device, then come back to open a terminal.',
+  'devices.terminal.reopen': 'Open a new shell',
+  'devices.terminal.restart': 'Restart the shell',
+  'devices.terminal.retry': 'Try again',
+  'devices.terminal.status.connected': 'Connected',
+  'devices.terminal.status.connecting': 'Connecting…',
+  'devices.terminal.status.ended': 'Session ended',
+  'devices.terminal.status.reconnecting': 'Connection lost, reconnecting…',
+  'devices.terminal.status.unavailable': 'Unavailable',
+  'devices.terminal.title': 'Terminal',
+  'devices.terminal.unsupported': 'This device cannot open a terminal yet',
+  'devices.terminal.unsupportedDesc':
+    'Its LobeHub CLI or Desktop version is too old. Update the CLI (lh) or the Desktop app on the device, then reconnect.',
+  'devices.terminal.wakeFailed': 'Could not wake this cloud device',
+  'devices.terminal.wakeSlow': 'The cloud device is still starting',
+  'devices.terminal.waking': 'Waking the cloud device…',
+  'devices.terminal.wakingDesc':
+    'This can take up to two minutes. The terminal opens once the device is online.',
   'devices.title': 'My Devices',
   'devices.summary_one': '{{count}} device',
   'devices.summary_other': '{{count}} devices',
@@ -4762,11 +4790,25 @@ When I am ___, I need ___
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
 
+  'tools.lobehubSkill.disconnectConfirm.sharedWorkspaces':
+    'These workspaces use this authorization too and will lose {{provider}}: {{workspaces}}.',
+
   'tools.lobehubSkill.disconnectConfirm.title': 'Disconnect {{name}}?',
 
   'tools.lobehubSkill.disconnected': 'Disconnected',
 
   'tools.lobehubSkill.error': 'Error',
+
+  'tools.lobehubSkill.reference.disconnectDesc':
+    "This workspace will stop using {{name}}'s personal {{provider}} authorization. Their own connection stays as it is.",
+
+  'tools.lobehubSkill.reference.listSeparator': ', ',
+
+  'tools.lobehubSkill.reference.note': "Using {{name}}'s personal authorization",
+
+  'tools.lobehubSkill.reference.replace': 'Authorize for this workspace',
+
+  'tools.lobehubSkill.reference.unknownMember': 'a member',
   // LobeHub Skill Providers i18n
   'tools.lobehubSkill.providers.github.description':
     'GitHub is a platform for version control and collaboration, enabling developers to host, review, and manage code repositories.',
@@ -5342,6 +5384,8 @@ When I am ___, I need ___
   'subscriptionAccounts.calendar.tomorrow': 'Tomorrow {{time}}',
   'subscriptionAccounts.calendar.tomorrowDay': 'Tomorrow',
   'subscriptionAccounts.summary': '{{inRotation}} of {{count}} in rotation',
+  'subscriptionAccounts.tabs.accounts': 'Accounts',
+  'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

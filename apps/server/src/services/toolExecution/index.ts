@@ -25,6 +25,7 @@ import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveLinkedCall } from '@/server/services/connector/links';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   resolveMcpClientKinds,
@@ -56,6 +57,7 @@ import type { McpElicitationRuntime } from '../mcp/elicitation/resume';
 import { type BuiltinToolsExecutor } from './builtin';
 import { classifyToolError, getToolAccessDeniedError } from './errorClassification';
 import { buildMcpAuthorizationErrorContent, isMcpAuthorizationError } from './mcpAuthError';
+import { toMcpModelContent } from './mcpModelContent';
 import { resolveRunWorkspaceId } from './serverRuntimes/resolveWorkspaceScope';
 import { withoutDeviceReplay } from './serverRuntimes/withoutDeviceReplay';
 import {
@@ -164,22 +166,6 @@ const getThrownErrorText = (error: unknown): string => {
   }
 };
 
-/**
- * What the model reads of a server MCP call. A result with an MCP App view
- * gives its text only: MCP Apps keeps `structuredContent` and `_meta` for the
- * view, out of model context. Any other result (no view, an error, a failed
- * view lookup) keeps its serialized form, `structuredContent` included, but
- * never `_meta`: protocol metadata, where an Apps-aware server keeps what only
- * its views may see.
- */
-const toModelContent = (result: any): string => {
-  if (result?.state?.mcpApp) return result.content;
-  if (!result?.state || typeof result.state !== 'object') return JSON.stringify(result);
-
-  const { _meta, ...state } = result.state;
-  return JSON.stringify({ ...result, state });
-};
-
 export class ToolExecutionService {
   private builtinToolsExecutor: BuiltinToolsExecutor;
   private mcpService: MCPService;
@@ -206,6 +192,29 @@ export class ToolExecutionService {
 
     log('Executing tool: %s:%s (type: %s)', identifier, apiName, type);
 
+    if (context.serverDB && context.userId && context.agentId) {
+      try {
+        await assertCurrentToolDispatch({
+          db: context.serverDB,
+          userId: context.userId,
+          workspaceId: context.workspaceId,
+          agentId: context.agentId,
+          topicId: context.topicId,
+          identifier,
+          apiName,
+          expectedDeviceId: context.activeDeviceId,
+          includeShareVisitor: !!context.agentShareVisitor,
+        });
+      } catch (error) {
+        const message = getThrownErrorText(error);
+        return {
+          content: message,
+          error: { code: 'TOOL_DISPATCH_REFUSED', kind: 'stop', message },
+          executionTime: 0,
+          success: false,
+        };
+      }
+    }
     // ── Connector tool permission gate (covers ALL paths + qstash) ────────
     // Check before any execution so that disabled tools are blocked universally:
     // Lobehub market skills, Composio, MCP connectors, and execAgent/qstash alike.
@@ -601,7 +610,7 @@ export class ToolExecutionService {
       log('MCP tool execution completed for: %s:%s', identifier, apiName);
 
       return {
-        content: typeof result === 'string' ? result : toModelContent(result),
+        content: typeof result === 'string' ? result : toMcpModelContent(result),
         ...(result?.success === false
           ? {
               error: {

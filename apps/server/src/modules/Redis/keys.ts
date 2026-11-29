@@ -224,10 +224,17 @@ export const RedisKeys = {
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
+    contextReplay: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
      */
+    /**
+     * The `additionalContexts` a caller last sent for one live run.
+     * Full key: agentRun:run_context:v1:{operationId}
+     */
+    runContext: (operationId: string): string => `run_context:v1:${operationId}`,
     runSlots: (userId: string): string => `run_slots:v1:${userId}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
