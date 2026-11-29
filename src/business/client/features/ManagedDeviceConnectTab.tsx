@@ -16,8 +16,7 @@ export interface ManagedDeviceConnectTabProps {
 export const hasManagedDeviceConnectTab = false;
 
 /**
- * Data Plane connection panel (SSH command, SSH public keys, HTTP endpoints,
- * and API keys) rendered inside the device detail page's Connect tab.
+ * Connection panel rendered inside the managed device detail page's Connect tab.
  *
  * Nothing in the open-source build: it has no managed device provider.
  */
