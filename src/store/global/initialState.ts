@@ -1,6 +1,10 @@
 import { type TaskListFilter } from '@lobechat/types';
 import { type NavigateFunction } from 'react-router';
 
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+} from '@/features/Home/CustomizeModal/config';
 import { type LocaleMode } from '@/types/locale';
 import { SessionDefaultGroup } from '@/types/session';
 import { type TopicGroupMode } from '@/types/topic';
@@ -721,13 +725,13 @@ export const INITIAL_STATUS = {
   fileManagerViewMode: 'list' as const,
   filePanelWidth: 320,
   groupAgentBuilderPanelWidth: 360,
-  hiddenHomeWidgets: [],
+  hiddenHomeWidgets: HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets,
   hidePWAInstaller: false,
   hideThreadLimitAlert: false,
   hideTopicSharePrivacyWarning: false,
   homeGoalsCollapsed: false,
-  homeRecentsCount: 8,
-  homeTaskCount: 8,
+  homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
+  homeTaskCount: HOME_CUSTOMIZE_DEFAULTS.homeTaskCount,
   imagePanelWidth: 320,
   imageTopicViewMode: 'grid' as const,
   imageTopicPanelWidth: 80,
@@ -745,7 +749,7 @@ export const INITIAL_STATUS = {
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
   showFilePanel: true,
-  showHomePortrait: true,
+  showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,
   /**
    * One column by default: most people prefer the single-column Home. Only
@@ -805,13 +809,31 @@ const restoreBooleanRecord = (value: unknown): Record<string, boolean> | undefin
  */
 export const createInitialSystemStatus = (): SystemStatus => {
   const persistedStatus = statusStorage.getFromLocalStorageSync();
+  // Only a browser with nothing stored opens on the Minimal default. A stored
+  // status without the Home fields predates them and has been showing Full;
+  // the async init merge cannot recover that, so decide it here.
+  const homeDefaults =
+    Object.keys(persistedStatus).length > 0
+      ? HOME_LEGACY_CUSTOMIZE_DEFAULTS
+      : HOME_CUSTOMIZE_DEFAULTS;
 
   return {
     ...INITIAL_STATUS,
     homeRailEmptyByScope: restoreBooleanRecord(persistedStatus.homeRailEmptyByScope),
     hiddenHomeWidgets: Array.isArray(persistedStatus.hiddenHomeWidgets)
       ? persistedStatus.hiddenHomeWidgets
-      : INITIAL_STATUS.hiddenHomeWidgets,
+      : homeDefaults.hiddenHomeWidgets,
+    // Restored with the visibility switches: the replica-cached recents paint
+    // before async init, and the default count (5) differs from what Full
+    // users stored (8), so an unrestored count would cut the list and regrow it.
+    homeRecentsCount:
+      typeof persistedStatus.homeRecentsCount === 'number'
+        ? persistedStatus.homeRecentsCount
+        : homeDefaults.homeRecentsCount,
+    homeTaskCount:
+      typeof persistedStatus.homeTaskCount === 'number'
+        ? persistedStatus.homeTaskCount
+        : homeDefaults.homeTaskCount,
     leftPanelWidth:
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
@@ -819,7 +841,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait
-        : INITIAL_STATUS.showHomePortrait,
+        : homeDefaults.showHomePortrait,
     showHomeRail:
       typeof persistedStatus.showHomeRail === 'boolean'
         ? persistedStatus.showHomeRail
