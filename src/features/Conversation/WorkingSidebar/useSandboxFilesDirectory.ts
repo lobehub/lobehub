@@ -50,7 +50,12 @@ export const useSandboxFilesDirectory = (
     () => sandboxStorageService.resolveSessionPlacement({ topicId: topicId ?? undefined }),
     { revalidateOnFocus: true },
   );
-  const fellBack = placement === null || placement?.mode === 'ephemeral';
+  // Only a refusal with a reason overrides the pick. A topic that does not
+  // carry the pick yet — a new conversation, before its first run writes the
+  // composer's choice onto it — also resolves as temporary, with no reason,
+  // and reading that as a fallback showed a drive conversation as a sandbox
+  // that "has not started".
+  const fellBack = placement === null || !!placement?.fallback;
   const persistent = picked && !fellBack;
   const ephemeral = isSandboxTarget && !persistent && !!topicId;
   const active = persistent || ephemeral;

@@ -8,7 +8,7 @@ import type { SandboxSelection } from '@/features/ChatInput/ControlBar/useSandbo
 const state = vi.hoisted(() => ({
   fetchedInstance: [] as (string | undefined)[],
   instanceDirectory: undefined as string | null | undefined,
-  placement: undefined as { mode: string } | null | undefined,
+  placement: undefined as { fallback?: string; mode: string } | null | undefined,
   selection: {} as SandboxSelection,
 }));
 
@@ -107,7 +107,7 @@ describe('useSandboxFilesDirectory', () => {
   it('shows the temporary sandbox the run actually fell back to', async () => {
     // The picked folder was deleted: the run resolves to a temporary sandbox.
     state.selection = { workingDirectory: 'gone' };
-    state.placement = { mode: 'ephemeral' };
+    state.placement = { fallback: 'directoryMissing', mode: 'ephemeral' };
 
     const result = renderLive({ isSandboxTarget: true, topicId: 'tpc_1' });
     // Until the resolver answers, the pick stands.
@@ -123,5 +123,17 @@ describe('useSandboxFilesDirectory', () => {
     const result = renderLive({ isSandboxTarget: true, topicId: 'tpc_1' });
 
     await waitFor(() => expect(result.current).toMatchObject({ ephemeral: true }));
+  });
+
+  it('keeps the pick for a new conversation whose topic does not carry it yet', async () => {
+    // The composer's choice is written onto the topic by its first run; until
+    // then the resolver reads the topic as temporary, without a reason.
+    state.selection = { workingDirectory: '.' };
+    state.placement = { mode: 'ephemeral' };
+
+    const result = renderLive({ isSandboxTarget: true, topicId: 'tpc_new' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(result.current).toMatchObject({ active: true, directory: '', ephemeral: false });
   });
 });
