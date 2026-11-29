@@ -1,4 +1,4 @@
-export { CLAUDE_CODE_ENTRYPOINT_PRESET_ENV } from '../claudeCodeEntrypoint';
+export { buildClaudeCodeEntrypointEnv } from '../claudeCodeEntrypoint';
 /**
  * Wire contract between hetero dispatch sites and the executing
  * `lh hetero exec` CLI. Pure and isomorphic — no fs, no process, no node-only

@@ -377,9 +377,8 @@ export interface AgentRunRequestMessage {
     mode: 'balanced' | 'pinned';
   };
   /**
-   * Fixed Claude Code entrypoint (`lobehub`) forwarded for pre-change CLI and
-   * desktop connectors that only set `CLAUDE_CODE_ENTRYPOINT` when sent by the
-   * server. Newer connectors pin it locally and ignore this field.
+   * Claude Code launch source. The server sends `lobehub` when enabled and an
+   * empty string to use Claude Code's default. Omitted by older servers.
    */
   claudeCodeEntrypoint?: string;
   /**

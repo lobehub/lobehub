@@ -8,7 +8,7 @@ import {
 } from '@lobechat/device-control/agent-credentials';
 import { resolveClaudeAccountSpawnEnv } from '@lobechat/device-control/claude-code-account-routing';
 import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
-import { CLAUDE_CODE_ENTRYPOINT_PRESET_ENV } from '@lobechat/heterogeneous-agents/protocol';
+import { buildClaudeCodeEntrypointEnv } from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
 
 import type HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -141,7 +141,9 @@ export const executeGatewayAgentRun = async (
     return await heterogeneousAgentCtr.spawnLhHeteroExec({
       accountEnv: {
         ...account.env,
-        ...(request.agentType === 'claude-code' ? CLAUDE_CODE_ENTRYPOINT_PRESET_ENV : {}),
+        ...(request.agentType === 'claude-code'
+          ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)
+          : {}),
       },
       accountUnsetEnv: credential.kind === 'spawn' ? credential.unsetEnv : undefined,
       agentId: request.agentId,

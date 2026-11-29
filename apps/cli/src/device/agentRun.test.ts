@@ -228,6 +228,23 @@ describe('spawnHeteroAgentRun', () => {
     );
   });
 
+  it('forwards a Claude Code launch source opt-out to the wrapper', async () => {
+    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'lobehub');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      claudeCodeEntrypoint: '',
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await ack).toEqual({ status: 'accepted' });
+    expect(spawnMock.mock.calls[0][2].env.CLAUDE_CODE_ENTRYPOINT).toBe('');
+  });
+
   it('appends --resume when resuming a session', () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);

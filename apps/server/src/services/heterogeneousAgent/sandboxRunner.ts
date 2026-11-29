@@ -4,8 +4,8 @@
 // repo source tree into every serverless function (250 MB limit blowout).
 import { isPersistentSandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
 import {
+  buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
-  CLAUDE_CODE_ENTRYPOINT_PRESET_ENV,
   type HeteroExecImageRef,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type { HeteroPermissionMode } from '@lobechat/types';
@@ -28,6 +28,7 @@ export interface SandboxRunParams {
    * the CLI can pass it through the heteroIngest payload, removing the need for the server
    * to re-read topic.metadata.runningOperation on every cold Lambda start. */
   assistantMessageId: string;
+  claudeCodeEntrypoint?: string;
   cwd?: string;
   /** GitHub OAuth token for cloning private repos. */
   githubToken?: string;
@@ -234,7 +235,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     // calls inside the sandbox (e.g. gh CLI, git push, API requests).
     ...(githubToken ? [`GITHUB_TOKEN=${shellQuote(githubToken)}`] : []),
     ...(agentType === 'claude-code'
-      ? Object.entries(CLAUDE_CODE_ENTRYPOINT_PRESET_ENV).map(
+      ? Object.entries(buildClaudeCodeEntrypointEnv(params.claudeCodeEntrypoint)).map(
           ([key, value]) => `${key}=${shellQuote(value)}`,
         )
       : []),
