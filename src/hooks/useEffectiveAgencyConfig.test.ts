@@ -57,14 +57,6 @@ vi.mock('@/store/chat/selectors', () => ({
   },
 }));
 
-const deviceState = vi.hoisted(() => ({
-  devices: [] as { deviceId: string; online: boolean }[],
-}));
-vi.mock('@/store/device', () => ({
-  deviceSelectors: { deviceList: (s: typeof deviceState) => s.devices },
-  useDeviceStore: (selector: (s: typeof deviceState) => unknown) => selector(deviceState),
-}));
-
 vi.mock('@/store/agent', () => ({ useAgentStore: vi.fn() }));
 vi.mock('@/store/agent/selectors', () => ({
   agentByIdSelectors: {
@@ -126,7 +118,6 @@ describe('useEffectiveAgencyConfig', () => {
     vi.clearAllMocks();
     chatSelectors.length = 0;
     topicState.topic = undefined;
-    deviceState.devices = [];
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
     constState.gatewayMode = true;
@@ -385,12 +376,16 @@ describe('useEffectiveAgencyConfig', () => {
     const claudeCode = { ...sharedConfig, heterogeneousProvider: { type: 'claude-code' } };
     setupStores({ agencyConfig: claudeCode });
     topicState.topic = { agentId: 'agent-1', projectId: 'project-1' };
-    deviceState.devices = [{ deviceId: 'creator-device', online: false }];
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
     const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
     expect(result.current.agencyConfig?.executionTarget).toBe('sandbox');
 
     // Lin (11-27): with its device online it runs there, in its own working directory.
-    deviceState.devices = [{ deviceId: 'creator-device', online: true }];
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: true }] as any },
+    });
     expect(
       renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
         ?.executionTarget,
@@ -405,7 +400,9 @@ describe('useEffectiveAgencyConfig', () => {
       renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
         ?.executionTarget,
     ).toBe('sandbox');
-    deviceState.devices = [{ deviceId: 'creator-device', online: false }];
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
 
     // One that already ran on a machine, and a regular agent, keep their target.
     topicState.topic = {
