@@ -5336,6 +5336,8 @@ When I am ___, I need ___
   'subscriptionAccounts.calendar.tomorrow': 'Tomorrow {{time}}',
   'subscriptionAccounts.calendar.tomorrowDay': 'Tomorrow',
   'subscriptionAccounts.summary': '{{inRotation}} of {{count}} in rotation',
+  'subscriptionAccounts.tabs.accounts': 'Accounts',
+  'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

@@ -2463,6 +2463,8 @@
   "subscriptionAccounts.status.exhaustedNoReset": "Used up",
   "subscriptionAccounts.status.noData": "No quota reported yet",
   "subscriptionAccounts.summary": "{{inRotation}} of {{count}} in rotation",
+  "subscriptionAccounts.tabs.accounts": "Accounts",
+  "subscriptionAccounts.tabs.capacity": "Capacity",
   "subscriptionAccounts.updateFailed": "Couldn't update the account. Try again.",
   "subscriptionAccounts.usageTitle": "Usage history",
   "subscriptionAccounts.visibility.privateAction": "Make private",
