@@ -184,8 +184,17 @@ export const mcpElicitationRouter = router({
               workspaceId: ctx.workspaceId ?? undefined,
             }).createMcpElicitationService();
       const { operation } = await interactions.assertIdentity(input.identity, true);
-      if (['done', 'error', 'interrupted', 'abandoned'].includes(operation.status))
+      const invocation = {
+        userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+        operationId: input.identity.operationId,
+        assistantMessageId: input.identity.assistantMessageId,
+        toolCallId: input.identity.toolCallId,
+      };
+      if (['done', 'error', 'interrupted', 'abandoned'].includes(operation.status)) {
+        await interactions.invocations.releaseProducer(invocation);
         return { success: true, ignored: true };
+      }
       const toolMessageId = await interactions.messages.findToolMessageIdByToolCallId(
         input.identity.toolCallId,
         input.identity.assistantMessageId,
@@ -202,6 +211,7 @@ export const mcpElicitationRouter = router({
               : (input.result.error ?? { message: input.result.content }),
           },
         );
+        await interactions.invocations.releaseProducer(invocation);
         return { success: true };
       }
       await redisService.agentToolResults.publishMcpResult(
@@ -212,6 +222,7 @@ export const mcpElicitationRouter = router({
           state: { ...input.result.state, mcpToolMessageId: toolMessageId },
         },
       );
+      await interactions.invocations.releaseProducer(invocation);
       return { success: true };
     }),
   pending: procedure

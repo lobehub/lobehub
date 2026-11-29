@@ -46,5 +46,18 @@ export const useMcpAppInvocationSource = (
       !operationId
     )
       return undefined;
-    return { assistantMessageId: assistant.id, operationId, toolCallId };
+    const clientSteps = s.operations[operationId]?.metadata?.mcpClientSteps as
+      Record<string, { operationId?: unknown }> | undefined;
+    const bindingOperationId = clientSteps?.[toolMessage.id]?.operationId;
+    const persistedOperationId = toolMessage.pluginState?.mcpClientStepOperationId;
+    const durableOperationId =
+      typeof persistedOperationId === 'string' && persistedOperationId
+        ? persistedOperationId
+        : bindingOperationId;
+    if (operationId.startsWith('op_') && typeof durableOperationId !== 'string') return undefined;
+    return {
+      assistantMessageId: assistant.id,
+      operationId: typeof durableOperationId === 'string' ? durableOperationId : operationId,
+      toolCallId,
+    };
   });

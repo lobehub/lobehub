@@ -373,7 +373,11 @@ export class McpInvocationModel {
         .for('update');
       if (!op || (!allowEnded && ['done', 'error', 'interrupted', 'abandoned'].includes(op.status)))
         return false;
-      const claims = toRecord(op.metadata?.mcpProducerClaims) ?? {};
+      const now = Date.now();
+      const storedClaims = toRecord(op.metadata?.mcpProducerClaims) ?? {};
+      const claims = Object.fromEntries(
+        Object.entries(storedClaims).filter(([, claim]) => Number(toRecord(claim)?.deadline) > now),
+      );
       const previous = toRecord(claims[key]);
       if (previous)
         return previous.producerId === producerId && previous.fingerprint === fingerprint;
@@ -391,6 +395,24 @@ export class McpInvocationModel {
         );
       return true;
     });
+  }
+
+  async releaseProducer(identity: McpInvocationIdentity) {
+    const key = mcpInvocationKey(identity);
+    const [row] = await this.db
+      .update(agentOperations)
+      .set({
+        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('mcpProducerClaims', coalesce(${agentOperations.metadata}->'mcpProducerClaims', '{}'::jsonb) - ${key})`,
+      })
+      .where(
+        and(
+          this.ownership(),
+          eq(agentOperations.userId, this.userId),
+          eq(agentOperations.id, identity.operationId),
+        ),
+      )
+      .returning({ id: agentOperations.id });
+    return Boolean(row);
   }
 
   async claimClientDispatch(
