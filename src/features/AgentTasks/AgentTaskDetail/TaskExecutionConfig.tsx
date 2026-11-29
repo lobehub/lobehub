@@ -11,7 +11,9 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import TaskExecutionControls from '../features/TaskExecutionControls';
+import AssigneeConfigPlaceholder from './AssigneeConfigPlaceholder';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
+import { useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 /**
  * Where a task's runs go, on the task detail.
@@ -31,6 +33,8 @@ const TaskExecutionConfig = memo(() => {
   const { allowed: canEditTask } = usePermission('create_content');
   const userId = useUserStore(userProfileSelectors.userId);
   const createdByUserId = useTaskStore(taskDetailSelectors.activeTaskCreatedByUserId);
+  // The repo chip lists the assignee runtime's repositories.
+  const isAssigneeConfigResolving = useAssigneeConfigResolving(assigneeAgentId);
 
   // Derived from the raw `config` reference so the reader runs once per config
   // change: it builds a fresh object, which as a store selector would report a
@@ -45,6 +49,7 @@ const TaskExecutionConfig = memo(() => {
   );
 
   if (!assigneeAgentId) return null;
+  if (isAssigneeConfigResolving) return <AssigneeConfigPlaceholder width={180} />;
 
   // Keyed per task: a "not following" state with nothing picked yet belongs to
   // the task it was set on, not to the next one opened in this view.

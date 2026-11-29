@@ -10,10 +10,9 @@ interface ActiveTaskDetailState {
   /** A transient fetch failure (network / 500) with no cached detail — distinct from a resolved not-found. Render a reload state, not a 404. */
   error?: unknown;
   /**
-   * Hard loading gate: the first task snapshot isn't ready yet, OR it is but the
-   * assignee agent's config (model / heterogeneous runtime) hasn't hydrated. The
-   * detail surfaces depend on the assignee config to render the model picker
-   * correctly, so we hold the skeleton until it lands.
+   * Hard loading gate: the first task snapshot isn't ready yet. The assignee
+   * agent's config does not hold it — the parts that read that config wait for
+   * it on their own (`useAssigneeConfigResolving`).
    */
   isInitialLoading: boolean;
   /** The task fetch settled with a *resolved* not-found (deleted / never existed) and there is no cached detail. */
@@ -21,6 +20,27 @@ interface ActiveTaskDetailState {
   /** Retry the task fetch — wired to the error state's Reload. */
   onRetry: () => void;
 }
+
+/**
+ * Whether the assignee agent's config (model / heterogeneous runtime) is still
+ * on its way. Parts of the detail that render from it show a placeholder until
+ * it lands instead of rendering another agent's config first.
+ *
+ * Shares the request `useActiveTaskDetail` starts (same replica sync key). It
+ * waits only while that fetch is genuinely in flight and nothing is cached:
+ * a settled fetch that resolves to `null` — the assignee was deleted or moved
+ * to another workspace, so the ownership-scoped query returns null *without*
+ * erroring — leaves `isLoading=false` and no error, releasing the wait instead
+ * of holding out for a config that will never land in the map.
+ */
+export const useAssigneeConfigResolving = (assigneeAgentId?: string | null): boolean => {
+  const isLogin = useUserStore(authSelectors.isLogin);
+  const useHydrateAgentConfig = useAgentStore((s) => s.useHydrateAgentConfig);
+  const assigneeInMap = useAgentStore((s) => !!(assigneeAgentId && s.agentMap[assigneeAgentId]));
+  const { isLoading } = useHydrateAgentConfig(isLogin, assigneeAgentId ?? '');
+
+  return !!assigneeAgentId && isLogin === true && !assigneeInMap && isLoading;
+};
 
 /**
  * Shared task-detail data wiring for every surface that shows a single task
@@ -41,13 +61,13 @@ export const useActiveTaskDetail = (taskId?: string): ActiveTaskDetailState => {
     taskId ? !!s.taskDetailMap[s.taskRefIndex?.[taskId] ?? taskId] : false,
   );
   // The assignee comes from the loaded task detail, so this stays undefined
-  // until the first fetch resolves — which is exactly when its hydration kicks in.
+  // until the first snapshot (persisted or fetched) is in — which is exactly
+  // when its hydration kicks in.
   const assigneeAgentId = useTaskStore((s) =>
     taskId
       ? (s.taskDetailMap[s.taskRefIndex?.[taskId] ?? taskId]?.agentId ?? undefined)
       : undefined,
   );
-  const assigneeInMap = useAgentStore((s) => !!(assigneeAgentId && s.agentMap[assigneeAgentId]));
 
   // A claim, not a plain set: a task opened beside this surface (the Portal)
   // takes over the active task, and closing it must hand it back here rather
@@ -64,8 +84,9 @@ export const useActiveTaskDetail = (taskId?: string): ActiveTaskDetailState => {
   const { error: taskError, mutate } = useFetchTaskDetail(taskId);
 
   // Hydrate-only (never touches `activeAgentId`); no-ops on an empty id, so it
-  // simply activates once the assignee is known from the task detail.
-  const { isLoading: agentConfigLoading } = useHydrateAgentConfig(isLogin, assigneeAgentId ?? '');
+  // simply activates once the assignee is known from the task detail. Started
+  // here, at the surface root, so it runs in parallel with the page rendering.
+  useHydrateAgentConfig(isLogin, assigneeAgentId ?? '');
 
   if (!taskId) return { isInitialLoading: false, isNotFound: false, onRetry: () => {} };
 
@@ -81,19 +102,9 @@ export const useActiveTaskDetail = (taskId?: string): ActiveTaskDetailState => {
   // still resolving — keep the skeleton up instead of flashing empty/404.
   const isTaskResolving = !hasTaskDetail && !settledWithoutDetail;
 
-  // Block on the assignee config only while its fetch is genuinely in-flight and
-  // we don't already have it cached. Gating on `isLoading` (not "absent from the
-  // map") is what avoids the deadlock: a settled fetch that resolves to `null` —
-  // the assignee was deleted or moved to another workspace, so the ownership-
-  // scoped query returns null *without* erroring — leaves `isLoading=false` and
-  // no error, releasing the gate instead of waiting forever for a config that
-  // will never land in the map.
-  const isAssigneeResolving =
-    !!assigneeAgentId && isLogin === true && !assigneeInMap && agentConfigLoading;
-
   return {
     error: fetchError,
-    isInitialLoading: isTaskResolving || (hasTaskDetail && isAssigneeResolving),
+    isInitialLoading: isTaskResolving,
     isNotFound,
     onRetry: () => mutate(),
   };

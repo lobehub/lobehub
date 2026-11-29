@@ -31,7 +31,7 @@ import {
   buildOptimisticCommentActivity,
   buildOptimisticPropertyActivity,
 } from './optimisticActivity';
-import { taskDetailResource } from './projection';
+import { taskDetailResource, taskRefIdResource } from './projection';
 import { projectMoveRefusalTitle } from './projectMoveRefusal';
 import type { TaskDetailDispatch } from './reducer';
 import { findSubtaskParentId, taskDetailReducer } from './reducer';
@@ -115,6 +115,32 @@ const toTaskNotFound = (error: unknown): never => {
 const cachedTaskId = (ref: string | undefined, index: Record<string, string>) =>
   ref?.trim().startsWith('task_') ? ref.trim() : ref ? index[ref] : undefined;
 
+/**
+ * A detail confirmed by the server this recently, or a prefetch started this
+ * recently, is fresh enough that hovering its row again sends nothing.
+ */
+const PREFETCH_FRESH_MS = 30_000;
+
+/** A task reference as reads return it; subtasks and parents may omit the id. */
+export interface TaskRefLike {
+  id?: string | null;
+  identifier?: string | null;
+}
+
+/** The detail itself, its parent and every subtask level: all reads that name an id. */
+const collectDetailRefs = (detail: TaskDetailData): TaskRefLike[] => {
+  const refs: TaskRefLike[] = [detail];
+  if (detail.parent) refs.push(detail.parent);
+  const walk = (subtasks: TaskDetailData['subtasks']) => {
+    for (const subtask of subtasks ?? []) {
+      refs.push(subtask);
+      walk(subtask.children);
+    }
+  };
+  walk(detail.subtasks);
+  return refs;
+};
+
 export const createTaskDetailSlice = (set: Setter, get: () => TaskStore, _api?: unknown) =>
   new TaskDetailSliceActionImpl(set, get, _api);
 
@@ -122,6 +148,15 @@ export class TaskDetailSliceActionImpl {
   readonly #get: () => TaskStore;
   readonly #set: Setter;
   readonly #detail;
+  readonly #refId;
+  /** When each id was last prefetched — see `prefetchTaskDetail`. */
+  readonly #prefetchedAt = new Map<string, number>();
+  /**
+   * `identifier → id` rows written this session. Rows persisted earlier are
+   * not in `taskRefIdMap` until hydrated, so without this every list refresh
+   * would rewrite them — and past `maxEntries` keep evicting one another.
+   */
+  readonly #persistedRefs = new Map<string, string>();
   readonly #reconciliations = new WeakMap<TaskDetailData, Promise<void>>();
   readonly #previous = new WeakMap<TaskDetailData, TaskDetailData | undefined>();
   /**
@@ -144,6 +179,7 @@ export class TaskDetailSliceActionImpl {
       effects: {
         onApplied: (detail, id) => {
           this.#rememberTask({ id: detail.id!, identifier: detail.identifier }, id);
+          this.internal_rememberTaskRefs(collectDetailRefs(detail));
           if (hasInstructionSnapshotChanged(this.#previous.get(detail), detail)) {
             const state = this.#get();
             this.#set(
@@ -174,10 +210,23 @@ export class TaskDetailSliceActionImpl {
       stateKey: 'taskDetailReplica',
       view: recordLens<TaskStore, TaskDetailData>('taskDetailMap'),
     });
+    // Written locally from every read that names `{ id, identifier }`; there is
+    // no lookup of its own — the detail read resolves an unknown identifier.
+    this.#refId = createReplicaSlice(taskRefIdResource, {
+      actionPrefix: 'taskRefId',
+      get,
+      merge: (incoming, confirmed) => (incoming === confirmed ? undefined : incoming),
+      set,
+      stateKey: 'taskRefIdReplica',
+      view: recordLens<TaskStore, string>('taskRefIdMap'),
+    });
     subscribeCacheScope((scope) => {
       this.#resolvedDetails.clear();
+      this.#prefetchedAt.clear();
+      this.#persistedRefs.clear();
       this.#set({ taskRefIndex: {}, activeTaskId: undefined }, false, 'taskDetail/scopeChanged');
       this.#detail.ensureScope(scope);
+      this.#refId.ensureScope(scope);
     });
   }
 
@@ -365,6 +414,91 @@ export class TaskDetailSliceActionImpl {
     this.#parkResolvedDetail(data.id, data);
     this.#rememberTask({ id: data.id, identifier: data.identifier }, ref);
     return data.id;
+  };
+
+  /**
+   * The id a reference names, from memory or from its persisted
+   * `identifier → id` row (written by an earlier list or detail read), so a
+   * reload or a new tab finds the persisted detail without asking the server.
+   * Resolves `undefined` when neither knows it.
+   */
+  #hydrateTaskRef = async (ref: string): Promise<string | undefined> => {
+    const known = cachedTaskId(ref, this.#get().taskRefIndex);
+    if (known) return known;
+    const scope = cacheScope.get();
+    this.#refId.ensureScope(scope);
+    await this.#refId.hydrate(ref, scope).catch(() => false);
+    if (cacheScope.get() !== scope) return;
+    const id = this.#get().taskRefIdMap[ref];
+    if (!id) return;
+    this.#rememberTask({ id, identifier: ref }, ref);
+    return id;
+  };
+
+  /**
+   * Seed a task route's persisted detail from the route loader, before the
+   * route commits, so the first frame paints the local copy; the mounted sync
+   * revalidates it.
+   */
+  preHydrateTaskDetail = async (ref: string): Promise<void> => {
+    const id = await this.#hydrateTaskRef(ref);
+    if (!id || this.#get().taskDetailMap[id]) return;
+    const scope = cacheScope.get();
+    this.#detail.ensureScope(scope);
+    await this.#detail.hydrate(id, scope);
+  };
+
+  /**
+   * Warm a task's detail before it is opened (a hovered list row). Joins a
+   * read already in flight, and sends nothing for a detail the server
+   * confirmed — or a prefetch started — within `PREFETCH_FRESH_MS`. Failures
+   * stay silent: opening the task reads it again and reports there.
+   */
+  prefetchTaskDetail = async (ref: string): Promise<void> => {
+    const id = cachedTaskId(ref, this.#get().taskRefIndex);
+    if (!id) return;
+    const now = Date.now();
+    const last = this.#prefetchedAt.get(id);
+    if (last !== undefined && now - last < PREFETCH_FRESH_MS) return;
+    const { taskDetailMap, taskDetailReplica } = this.#get();
+    const meta = taskDetailReplica.entries[id];
+    if (taskDetailMap[id] && meta?.source === 'server' && now - meta.updatedAt < PREFETCH_FRESH_MS)
+      return;
+    this.#prefetchedAt.set(id, now);
+    try {
+      await this.#detail.fetch(id);
+    } catch {
+      // Let the next hover try again instead of waiting out the window.
+      if (this.#prefetchedAt.get(id) === now) this.#prefetchedAt.delete(id);
+    }
+  };
+
+  /**
+   * Index every `{ id, identifier }` a read returned (list rows, board cards,
+   * subtasks), in memory and in the persisted `identifier → id` rows, so
+   * opening one by its identifier finds its detail without resolving it.
+   */
+  internal_rememberTaskRefs = (tasks: Iterable<TaskRefLike>): void => {
+    const { taskRefIdMap, taskRefIndex } = this.#get();
+    let nextIndex: Record<string, string> | undefined;
+    const persisted: { apply: () => string; key: string }[] = [];
+    for (const task of tasks) {
+      const { id, identifier } = task;
+      if (!id || !identifier) continue;
+      if (taskRefIndex[identifier] !== id || taskRefIndex[id] !== id) {
+        nextIndex ??= { ...taskRefIndex };
+        nextIndex[identifier] = id;
+        nextIndex[id] = id;
+      }
+      if (taskRefIdMap[identifier] !== id && this.#persistedRefs.get(identifier) !== id) {
+        persisted.push({ apply: () => id, key: identifier });
+      }
+    }
+    if (nextIndex) this.#set({ taskRefIndex: nextIndex }, false, 'taskDetail/rememberRefs');
+    if (persisted.length > 0) {
+      this.#refId.updateMany(persisted);
+      for (const { apply, key } of persisted) this.#persistedRefs.set(key, apply());
+    }
   };
 
   fetchTaskDetail = async (ref?: string): Promise<TaskDetailData> => {
@@ -840,9 +974,11 @@ export class TaskDetailSliceActionImpl {
   useFetchTaskDetail = (taskRef?: string) => {
     const scope = cacheScope.use();
     const knownId = useTaskStore((state) => cachedTaskId(taskRef, state.taskRefIndex));
+    // A persisted `identifier → id` row answers before the server does; only
+    // an identifier this browser has never seen waits for the detail read.
     const resolution = useClientDataSWR(
       taskRef && !knownId ? ['taskRef', scope, taskRef] : null,
-      () => this.#resolveViaDetail(taskRef!),
+      async () => (await this.#hydrateTaskRef(taskRef!)) ?? this.#resolveViaDetail(taskRef!),
     );
     const taskId = knownId;
     const shouldPoll = useTaskStore((state) =>
@@ -864,10 +1000,21 @@ export class TaskDetailSliceActionImpl {
   };
 
   #forgetTask = (id: string) => {
+    const { taskRefIdMap, taskRefIndex: index } = this.#get();
     const taskRefIndex = Object.fromEntries(
-      Object.entries(this.#get().taskRefIndex).filter(([, taskId]) => taskId !== id),
+      Object.entries(index).filter(([, taskId]) => taskId !== id),
     );
     this.#set({ taskRefIndex }, false, 'taskDetail/forgetRef');
+    // `remove` also drops a persisted row that is not loaded.
+    const staleRefs = new Set(
+      [...Object.entries(index), ...Object.entries(taskRefIdMap)]
+        .filter(([ref, taskId]) => taskId === id && ref !== id)
+        .map(([ref]) => ref),
+    );
+    for (const ref of staleRefs) {
+      this.#refId.remove(ref);
+      this.#persistedRefs.delete(ref);
+    }
   };
 
   #rememberTask = (task: { id: string; identifier: string }, ref: string) => {
@@ -889,6 +1036,14 @@ export class TaskDetailSliceActionImpl {
       false,
       'taskDetail/resolveRef',
     );
+    if (
+      task.identifier &&
+      this.#get().taskRefIdMap[task.identifier] !== task.id &&
+      this.#persistedRefs.get(task.identifier) !== task.id
+    ) {
+      this.#refId.update(task.identifier, () => task.id);
+      this.#persistedRefs.set(task.identifier, task.id);
+    }
   };
 
   // ── Internal Actions ──
