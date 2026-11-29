@@ -1,18 +1,21 @@
-import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
 import { resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import {
+  applySoleOwnDeviceDefault,
   applyTopicDeviceBinding,
   getTopicBoundDeviceId,
   isTopicDeviceUnknown,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 
@@ -97,6 +100,17 @@ export const useEffectiveAgencyConfig = (
     (s) =>
       !!agentId && isHeterogeneousAgentModelId(agentByIdSelectors.getAgentModelById(agentId)(s)),
   );
+  // The web default for a personal agent with no stored target: the user's only
+  // own online device. The server plan applies the same rule; a workspace agent
+  // runs on the workspace pool, which holds none of the user's own devices.
+  // Only a Gateway Mode send reaches that plan: with Gateway Mode off a plain
+  // agent runs in the browser, which no device can serve.
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
+  const soleOwnDeviceId = useDeviceStore((s) =>
+    !isDesktop && gatewayModeEnabled && !agent?.workspaceId
+      ? deviceSelectors.soleOwnDeviceId(s)
+      : undefined,
+  );
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManageAgent;
@@ -115,11 +129,15 @@ export const useEffectiveAgencyConfig = (
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
   const override = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
-  const agentAgencyConfig = resolveAgentAgencyConfig(sharedAgencyConfig, override, {
-    canManage: canManageAgent,
-    visibility: agent?.visibility,
-    workspaceId: agent?.workspaceId,
-  });
+  const agentAgencyConfig = applySoleOwnDeviceDefault(
+    resolveAgentAgencyConfig(sharedAgencyConfig, override, {
+      canManage: canManageAgent,
+      visibility: agent?.visibility,
+      workspaceId: agent?.workspaceId,
+    }),
+    soleOwnDeviceId,
+    isModelOnlyHetero,
+  );
   // Mirrors `resolveAgentAgencyConfig`: a fixed policy shelves a member's
   // override, while managers and private-agent owners keep theirs.
   const executionTargetOverridden =
@@ -159,7 +177,6 @@ export const useEffectiveAgencyConfig = (
     },
     topicDeviceId,
     currentDeviceId,
-    { isHetero: isModelOnlyHetero },
   );
   // Managers and private-agent owners also keep their `local` pick in the
   // per-user override, so any workspace agent must wait for the preference

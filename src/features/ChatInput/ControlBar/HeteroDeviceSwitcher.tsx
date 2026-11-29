@@ -313,11 +313,12 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     ? executionTarget
     : (agencyConfig?.executionTarget ?? executionTarget);
 
-  // Nothing stored means nothing chosen: the desktop's `local` fallback is not
-  // a pick, and the chat input blocks sending until there is one. Never write
-  // a default in on the user's behalf — a persisted guess outlives this window
-  // and routes channel and task runs to this machine.
-  const targetUnselected = isExecutionTargetUnselected(agencyConfig, executionTarget);
+  // Nothing stored means nothing chosen for a hetero agent: the desktop's
+  // `local` fallback is not a pick, and the chat input blocks sending until
+  // there is one. Never write a default in on the user's behalf — a persisted
+  // guess outlives this window and routes channel and task runs to this
+  // machine. A plain agent's `local` is its real desktop default.
+  const targetUnselected = isHetero && isExecutionTargetUnselected(agencyConfig, executionTarget);
 
   // Device-only CLIs cannot fall back to the cloud sandbox, and an unselected
   // target has nothing to run on yet. Open the picker once so either case is
