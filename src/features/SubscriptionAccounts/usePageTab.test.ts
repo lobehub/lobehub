@@ -62,8 +62,12 @@ describe('resolvePageBody', () => {
     expect(resolvePageBody({ ...base, tab: 'capacity', visible: 0 }).body).toBe('filterEmpty');
   });
 
-  it('shows the pools whatever the account filters leave', () => {
+  it('shows the pools whatever the account filters leave, even with no accounts', () => {
     expect(resolvePageBody({ ...base, tab: 'pools', visible: 0 })).toEqual({
+      body: 'pools',
+      showTabs: true,
+    });
+    expect(resolvePageBody({ ...base, tab: 'pools', total: 0, visible: 0 })).toEqual({
       body: 'pools',
       showTabs: true,
     });

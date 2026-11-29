@@ -1,13 +1,9 @@
+import type { AccountPool, AccountPoolMember, AccountPoolWithMembers } from '@lobechat/types';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
-import type { AgentAccountPoolItem, AgentAccountPoolMemberItem } from '../schemas';
 import { agentAccountPoolMembers, agentAccountPools, agentProviderAccounts } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
-
-export interface AgentAccountPoolWithMembers extends AgentAccountPoolItem {
-  members: AgentAccountPoolMemberItem[];
-}
 
 /**
  * Account pools of one scope: a workspace's pools are shared by every member
@@ -33,7 +29,7 @@ export class AgentAccountPoolModel {
   private members = () => buildWorkspaceWhere(this.scope(), agentAccountPoolMembers);
 
   /** Every pool of the scope with its members, members ordered by priority. */
-  list = async (): Promise<AgentAccountPoolWithMembers[]> => {
+  list = async (): Promise<AccountPoolWithMembers[]> => {
     const pools = await this.db
       .select()
       .from(agentAccountPools)
@@ -61,7 +57,7 @@ export class AgentAccountPoolModel {
     }));
   };
 
-  findById = async (id: string): Promise<AgentAccountPoolWithMembers | null> => {
+  findById = async (id: string): Promise<AccountPoolWithMembers | null> => {
     const pool = await this.db.query.agentAccountPools.findFirst({
       where: and(eq(agentAccountPools.id, id), this.pools()),
     });
@@ -73,7 +69,7 @@ export class AgentAccountPoolModel {
     description?: string | null;
     name: string;
     provider: string;
-  }): Promise<AgentAccountPoolItem> => {
+  }): Promise<AccountPool> => {
     const [row] = await this.db
       .insert(agentAccountPools)
       .values(buildWorkspacePayload(this.scope(), params))
@@ -84,7 +80,7 @@ export class AgentAccountPoolModel {
   update = async (
     id: string,
     value: { description?: string | null; name?: string },
-  ): Promise<AgentAccountPoolItem | undefined> => {
+  ): Promise<AccountPool | undefined> => {
     const [row] = await this.db
       .update(agentAccountPools)
       .set({ ...value, updatedAt: new Date() })
@@ -101,7 +97,7 @@ export class AgentAccountPoolModel {
     return rows.length > 0;
   };
 
-  listMembers = async (poolId: string): Promise<AgentAccountPoolMemberItem[]> =>
+  listMembers = async (poolId: string): Promise<AccountPoolMember[]> =>
     this.db
       .select()
       .from(agentAccountPoolMembers)
@@ -117,7 +113,7 @@ export class AgentAccountPoolModel {
     poolId: string,
     accountId: string,
     value: { paused?: boolean; priority?: number } = {},
-  ): Promise<AgentAccountPoolMemberItem | undefined> => {
+  ): Promise<AccountPoolMember | undefined> => {
     const pool = await this.db.query.agentAccountPools.findFirst({
       where: and(eq(agentAccountPools.id, poolId), this.pools()),
     });

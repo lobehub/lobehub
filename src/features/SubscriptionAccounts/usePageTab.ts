@@ -66,8 +66,9 @@ export const resolvePageBody = ({
   visible: number;
 }): { body: PageBody; showTabs: boolean } => {
   if (settling) return { body: 'loading', showTabs: false };
-  if (total === 0) return { body: failed ? 'loadFailed' : 'empty', showTabs: false };
-  // The pools tab lists pools, not the filtered accounts.
+  // The pools tab lists pools, not accounts: a pool outlives its last account,
+  // and one can be created before any account reports in.
   if (tab === 'pools') return { body: 'pools', showTabs: true };
+  if (total === 0) return { body: failed ? 'loadFailed' : 'empty', showTabs: false };
   return { body: visible === 0 ? 'filterEmpty' : tab, showTabs: true };
 };

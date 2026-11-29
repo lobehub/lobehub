@@ -35,6 +35,45 @@ export interface QuotaAgentAvailability {
 export const ACCOUNT_POOL_PROVIDERS = ['claude-code'] as const;
 export type AccountPoolProvider = (typeof ACCOUNT_POOL_PROVIDERS)[number];
 
+/**
+ * A subscription account pool row (`agent_account_pools`). Checked against the
+ * table in `packages/database/src/schemas/agentAccountPoolRowTypes.check.ts`.
+ */
+export interface AccountPool {
+  accessedAt: Date;
+  createdAt: Date;
+  description: string | null;
+  id: string;
+  name: string;
+  /** Every account in the pool belongs to this provider, e.g. `claude-code`. */
+  provider: string;
+  updatedAt: Date;
+  /** The member who created it; `null` once they deleted their account. */
+  userId: string | null;
+  workspaceId: string | null;
+}
+
+/** One account in a pool (`agent_account_pool_members`). */
+export interface AccountPoolMember {
+  accessedAt: Date;
+  accountId: string;
+  createdAt: Date;
+  id: string;
+  /** A paused account stays listed but is never picked. */
+  paused: boolean;
+  poolId: string;
+  /** Lower = preferred when two accounts have the same headroom. */
+  priority: number;
+  updatedAt: Date;
+  userId: string | null;
+  workspaceId: string | null;
+}
+
+/** A pool with its members, ordered by priority. */
+export interface AccountPoolWithMembers extends AccountPool {
+  members: AccountPoolMember[];
+}
+
 /** A device holding a login for a pool account, as the pool view shows it. */
 export interface AccountPoolDevice {
   /** Gateway device id (`devices.device_id`), the id dispatch addresses. */

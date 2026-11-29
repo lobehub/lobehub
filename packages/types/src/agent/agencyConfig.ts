@@ -704,16 +704,6 @@ export interface LobeAgentAgencyConfig {
  * schema cannot express them at all — must never drop them, not even when
  * clearing the column.
  */
-/**
- * Whether the agent's runs are placed by a subscription account pool: a Claude
- * Code agent with `accountPoolId`. Such a run picks its own account and device,
- * so the agent's `boundDeviceId` neither gates nor routes it.
- */
-export const isAccountPoolRouted = (
-  agencyConfig: Pick<LobeAgentAgencyConfig, 'accountPoolId' | 'heterogeneousProvider'> | undefined,
-): boolean =>
-  !!agencyConfig?.accountPoolId && agencyConfig.heterogeneousProvider?.type === 'claude-code';
-
 export const AGENT_PERMISSION_POLICY_KEYS = [
   'executionTargetSelectionPolicy',
   'modelSelectionPolicy',

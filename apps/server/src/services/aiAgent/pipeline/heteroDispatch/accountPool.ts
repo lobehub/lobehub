@@ -1,5 +1,5 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
-import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
+import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
 import debug from 'debug';
 
@@ -50,11 +50,12 @@ export const scheduleAccountPoolRun = async (
   },
 ): Promise<PoolScheduleResult | undefined> => {
   const poolId = params.agencyConfig?.accountPoolId;
-  if (!poolId || params.heteroType !== 'claude-code') return;
+  // The request's runtime decides, not only the stored provider: same rule otherwise.
+  if (!poolId || params.heteroType !== 'claude-code' || !isAccountPoolRouted(params.agencyConfig))
+    return;
   // A caller whose access reason is unknown is not trusted with the pool.
   if (params.shared || !params.deviceAccessReason || !POOL_CALLERS.has(params.deviceAccessReason))
     return;
-  if (claudeCodeAgentEnvPicksLogin(params.agencyConfig?.heterogeneousProvider?.env)) return;
 
   try {
     const result = await new AgentAccountPoolService(

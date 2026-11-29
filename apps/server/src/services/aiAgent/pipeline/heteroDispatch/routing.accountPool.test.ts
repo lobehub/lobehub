@@ -30,7 +30,12 @@ const input = {
   requestedDeviceId: 'topic-device',
 } as any;
 const poolAgent = {
-  agencyConfig: { accountPoolId: 'pool-1', boundDeviceId: 'old-device', executionTarget: 'device' },
+  agencyConfig: {
+    accountPoolId: 'pool-1',
+    boundDeviceId: 'old-device',
+    executionTarget: 'device',
+    heterogeneousProvider: { type: 'claude-code' },
+  },
   userId: 'creator',
 } as any;
 

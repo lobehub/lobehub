@@ -9,7 +9,13 @@ import type {
   QuotaAccountIdentity,
   QuotaLimitReading,
 } from '@lobechat/heterogeneous-agents/quota';
-import type { QuotaDeviceAccount } from '@lobechat/types';
+import type {
+  AccountPool,
+  AccountPoolMember,
+  AccountPoolStatus,
+  AccountPoolWithMembers,
+  QuotaDeviceAccount,
+} from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
@@ -154,15 +160,22 @@ class AgentQuotaService {
 
   // ---- account pools ----
 
-  listPools = async () => lambdaClient.agentQuota.listPools.query();
+  listPools = async (): Promise<AccountPoolWithMembers[]> =>
+    lambdaClient.agentQuota.listPools.query();
 
-  getPoolStatus = async (poolId: string) => lambdaClient.agentQuota.getPoolStatus.query({ poolId });
+  getPoolStatus = async (poolId: string): Promise<AccountPoolStatus> =>
+    lambdaClient.agentQuota.getPoolStatus.query({ poolId });
 
-  createPool = async (params: { description?: string | null; name: string }) =>
-    lambdaClient.agentQuota.createPool.mutate(params);
+  createPool = async (params: {
+    description?: string | null;
+    name: string;
+  }): Promise<AccountPool> => lambdaClient.agentQuota.createPool.mutate(params);
 
-  updatePool = async (params: { description?: string | null; id: string; name?: string }) =>
-    lambdaClient.agentQuota.updatePool.mutate(params);
+  updatePool = async (params: {
+    description?: string | null;
+    id: string;
+    name?: string;
+  }): Promise<AccountPool> => lambdaClient.agentQuota.updatePool.mutate(params);
 
   deletePool = async (id: string) => lambdaClient.agentQuota.deletePool.mutate({ id });
 
@@ -171,7 +184,7 @@ class AgentQuotaService {
     paused?: boolean;
     poolId: string;
     priority?: number;
-  }) => lambdaClient.agentQuota.setPoolMember.mutate(params);
+  }): Promise<AccountPoolMember> => lambdaClient.agentQuota.setPoolMember.mutate(params);
 
   removePoolMember = async (poolId: string, accountId: string) =>
     lambdaClient.agentQuota.removePoolMember.mutate({ accountId, poolId });

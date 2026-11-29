@@ -1,5 +1,9 @@
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
-import type { AccountPoolStatus, QuotaDeviceAccount } from '@lobechat/types';
+import type {
+  AccountPoolStatus,
+  AccountPoolWithMembers,
+  QuotaDeviceAccount,
+} from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
 import type { agentQuotaService } from '@/services/agentQuota';
@@ -11,7 +15,7 @@ export type QuotaLatestReading = Awaited<
 >[number];
 export type QuotaWindowRow = Awaited<ReturnType<typeof agentQuotaService.getWindows>>[number];
 export type QuotaUsageTurn = Awaited<ReturnType<typeof agentQuotaService.listUsageTurns>>[number];
-export type QuotaPool = Awaited<ReturnType<typeof agentQuotaService.listPools>>[number];
+export type QuotaPool = AccountPoolWithMembers;
 export type { AccountPoolStatus as QuotaPoolStatus } from '@lobechat/types';
 
 /** The calendar reads 90 days of history: complete data for this month and the last. */
