@@ -118,6 +118,7 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
       style={{ minWidth: 0, width: '100%' }}
       onMouseEnter={hoverPrefetch.onMouseEnter}
       onMouseLeave={hoverPrefetch.onMouseLeave}
+      onPointerDown={hoverPrefetch.onPointerDown}
     >
       <span
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}

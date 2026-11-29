@@ -67,6 +67,20 @@ describe('useTaskHoverPrefetch', () => {
     expect(mocks.prefetchTaskDetail).toHaveBeenCalledTimes(1);
   });
 
+  it('cancels a pending prefetch when the row is pressed to open it', () => {
+    // The page opened by the click reads the detail itself; a timer firing
+    // after the click (pointer still on a row that stays mounted) would send
+    // a duplicate request.
+    const { result } = renderHook(() => useTaskHoverPrefetch('task_1'));
+
+    act(() => result.current.onMouseEnter());
+    vi.advanceTimersByTime(20);
+    act(() => result.current.onPointerDown());
+    vi.advanceTimersByTime(TASK_HOVER_PREFETCH_DELAY * 2);
+
+    expect(mocks.prefetchTaskDetail).not.toHaveBeenCalled();
+  });
+
   it('cancels a pending prefetch on unmount', () => {
     const { result, unmount } = renderHook(() => useTaskHoverPrefetch('task_1'));
 

@@ -456,7 +456,9 @@ export class TaskDetailSliceActionImpl {
    */
   prefetchTaskDetail = async (ref: string): Promise<void> => {
     const id = cachedTaskId(ref, this.#get().taskRefIndex);
-    if (!id) return;
+    // The opened task is read by its page's own sync; a prefetch would not
+    // join that request and only send a second one.
+    if (!id || this.#get().activeTaskId === id) return;
     const now = Date.now();
     const last = this.#prefetchedAt.get(id);
     if (last !== undefined && now - last < PREFETCH_FRESH_MS) return;

@@ -196,6 +196,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
           onClick={handleClick}
           onMouseEnter={hoverPrefetch.onMouseEnter}
           onMouseLeave={hoverPrefetch.onMouseLeave}
+          onPointerDown={hoverPrefetch.onPointerDown}
         >
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
             <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
@@ -244,6 +245,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         onClick={handleClick}
         onMouseEnter={hoverPrefetch.onMouseEnter}
         onMouseLeave={hoverPrefetch.onMouseLeave}
+        onPointerDown={hoverPrefetch.onPointerDown}
       >
         <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
           {titleRow}

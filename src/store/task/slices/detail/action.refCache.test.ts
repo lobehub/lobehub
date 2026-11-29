@@ -240,6 +240,14 @@ describe('prefetchTaskDetail', () => {
     expect(taskService.getDetail).toHaveBeenCalledTimes(2);
   });
 
+  it('leaves the opened task to its page sync instead of sending a second read', async () => {
+    useTaskStore.setState({ activeTaskId: 'task_1', activeTaskRef: 'T-1' });
+
+    await useTaskStore.getState().prefetchTaskDetail('task_1');
+
+    expect(taskService.getDetail).not.toHaveBeenCalled();
+  });
+
   it('skips a reference it cannot map to an id', async () => {
     await useTaskStore.getState().prefetchTaskDetail('T-9');
     expect(taskService.getDetail).not.toHaveBeenCalled();

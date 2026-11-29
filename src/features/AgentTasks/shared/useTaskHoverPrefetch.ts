@@ -38,5 +38,8 @@ export const useTaskHoverPrefetch = (taskId?: string | null) => {
 
   useEffect(() => cancel, [cancel]);
 
-  return { onMouseEnter, onMouseLeave: cancel };
+  // A press opens the task: from then on the detail page's own sync reads it,
+  // and a prefetch firing after the click (the pointer still resting on a row
+  // that stays mounted, e.g. in the task sidebar) would be a second request.
+  return { onMouseEnter, onMouseLeave: cancel, onPointerDown: cancel };
 };
