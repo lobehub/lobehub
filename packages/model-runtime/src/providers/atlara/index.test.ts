@@ -87,12 +87,12 @@ describe('LobeAtlaraAI - models', () => {
     expect(models.map((model) => model.id)).toEqual(['GLM-5.3', 'new-model']);
   });
 
-  it('keeps the account list when the catalogue is unavailable', async () => {
+  it('passes the account list through when the catalogue is unavailable', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('offline')) as any;
 
-    const models = await params.models!({ client: client(['GLM-5.3', 'sdxl-turbo']) });
+    const models = await params.models!({ client: client(['GLM-5.3', 'new-chat-model']) });
 
-    expect(models.map((model) => model.id)).toEqual(['GLM-5.3', 'sdxl-turbo']);
+    expect(models.map((model) => model.id)).toEqual(['GLM-5.3', 'new-chat-model']);
   });
 
   it('reads the catalogue from a custom base URL without a trailing slash', async () => {
