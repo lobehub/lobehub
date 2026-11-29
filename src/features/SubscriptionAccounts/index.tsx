@@ -15,7 +15,7 @@ import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
 import AccountDetailPanel from './AccountDetailPanel';
-import AccountPools from './AccountPools';
+import AccountPools, { useCanManagePools } from './AccountPools';
 import { poolAccountIds } from './AccountPools/poolView';
 import AccountRow, { AccountListHeader, LIST_MIN_WIDTH, PROVIDER_NAME } from './AccountRow';
 import {
@@ -62,6 +62,7 @@ const SubscriptionAccounts = () => {
   const useFetchQuotaPools = useAgentQuotaStore((s) => s.useFetchQuotaPools);
   useFetchQuotaPools();
   const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
+  const canManagePools = useCanManagePools();
   const [poolFilter, setPoolFilter] = useState<string>(ALL);
   // A pool filter whose pool is gone falls back to everything.
   const inPool = poolAccountIds(pools, poolFilter === ALL ? undefined : poolFilter);
@@ -105,6 +106,7 @@ const SubscriptionAccounts = () => {
   const settling = !confirmed && !error && accounts.length === 0;
   const { body: shown, showTabs } = resolvePageBody({
     failed: !!error,
+    poolsReachable: canManagePools || !!pools?.length,
     settling,
     tab,
     total: accounts.length,

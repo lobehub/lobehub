@@ -62,6 +62,20 @@ describe('resolvePageBody', () => {
     expect(resolvePageBody({ ...base, tab: 'capacity', visible: 0 }).body).toBe('filterEmpty');
   });
 
+  it('keeps the tabs on an empty account list only when Pools has something to offer', () => {
+    expect(resolvePageBody({ ...base, total: 0, visible: 0 })).toEqual({
+      body: 'empty',
+      showTabs: false,
+    });
+    expect(resolvePageBody({ ...base, poolsReachable: true, total: 0, visible: 0 })).toEqual({
+      body: 'empty',
+      showTabs: true,
+    });
+    expect(
+      resolvePageBody({ ...base, failed: true, poolsReachable: true, total: 0, visible: 0 }),
+    ).toEqual({ body: 'loadFailed', showTabs: false });
+  });
+
   it('shows the pools whatever the account filters leave, even with no accounts', () => {
     expect(resolvePageBody({ ...base, tab: 'pools', visible: 0 })).toEqual({
       body: 'pools',

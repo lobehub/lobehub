@@ -1520,6 +1520,7 @@
   "heteroAgent.claudeQuota.manage.notSignedIn": "本机未登录",
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "该账号还没有在这台设备上登录，请先在该设备上登录。",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "新对话会使用池内额度最充足的账号，并派到登录了该账号的设备；之后的轮次留在这台设备上，直到它上面的账号额度用尽。Agent 自己的设备和账号选择不再生效。",
+  "heteroAgent.claudeQuota.manage.pool.envOverride": "这个 Agent 的环境变量指定了自己的 Claude 登录，运行不会使用账号池。",
   "heteroAgent.claudeQuota.manage.pool.hint": "绑定账号池后，每次运行会自动挑选有额度的账号和登录了它的设备。",
   "heteroAgent.claudeQuota.manage.pool.label": "账号池",
   "heteroAgent.claudeQuota.manage.pool.missing": "已删除的账号池",

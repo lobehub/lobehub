@@ -1520,6 +1520,7 @@
   "heteroAgent.claudeQuota.manage.notSignedIn": "Not signed in on this device",
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "That account isn't signed in on this device yet. Sign in there first.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
+  "heteroAgent.claudeQuota.manage.pool.envOverride": "This agent's environment picks its own Claude login, so its runs don't use the pool.",
   "heteroAgent.claudeQuota.manage.pool.hint": "Bind a pool to let each run pick an account with quota and a device signed in to it.",
   "heteroAgent.claudeQuota.manage.pool.label": "Account pool",
   "heteroAgent.claudeQuota.manage.pool.missing": "Deleted pool",

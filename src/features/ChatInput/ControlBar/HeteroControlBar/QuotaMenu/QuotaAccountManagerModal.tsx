@@ -4,6 +4,7 @@ import { isDesktop } from '@lobechat/const';
 import {
   currentUtilization,
   displayPlanTier,
+  isAccountPoolRouted,
   isWeeklyAllLimit,
 } from '@lobechat/heterogeneous-agents/quota';
 import {
@@ -173,7 +174,10 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
   // A pool-bound agent's runs pick their own account and device.
-  const poolBound = !!useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId))?.accountPoolId;
+  // An env that picks its own login keeps the normal controls: the pool is skipped then.
+  const poolBound = isAccountPoolRouted(
+    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
+  );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.

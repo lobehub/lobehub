@@ -50,6 +50,7 @@ export type PageBody = 'loading' | 'loadFailed' | 'empty' | 'filterEmpty' | Page
  */
 export const resolvePageBody = ({
   failed,
+  poolsReachable = false,
   settling,
   tab,
   total,
@@ -57,6 +58,8 @@ export const resolvePageBody = ({
 }: {
   /** The list read failed. */
   failed: boolean;
+  /** Pools exist, or the caller may create one: the Pools tab has something to offer. */
+  poolsReachable?: boolean;
   /** The first list read has not settled. */
   settling: boolean;
   tab: PageTab;
@@ -69,6 +72,9 @@ export const resolvePageBody = ({
   // The pools tab lists pools, not accounts: a pool outlives its last account,
   // and one can be created before any account reports in.
   if (tab === 'pools') return { body: 'pools', showTabs: true };
-  if (total === 0) return { body: failed ? 'loadFailed' : 'empty', showTabs: false };
+  // With no accounts the tabs only show to reach Pools: when some exist, or the
+  // caller can create one.
+  if (total === 0)
+    return { body: failed ? 'loadFailed' : 'empty', showTabs: !failed && poolsReachable };
   return { body: visible === 0 ? 'filterEmpty' : tab, showTabs: true };
 };

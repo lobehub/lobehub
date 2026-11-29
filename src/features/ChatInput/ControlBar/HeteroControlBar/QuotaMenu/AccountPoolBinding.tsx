@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { Flexbox, Icon, Select, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { LayersIcon } from 'lucide-react';
@@ -25,7 +26,10 @@ const AccountPoolBinding = memo<{ agentId: string }>(({ agentId }) => {
   const useFetchQuotaPools = useAgentQuotaStore((s) => s.useFetchQuotaPools);
   useFetchQuotaPools();
   const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
-  const poolId = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId))?.accountPoolId;
+  const agencyConfig = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId));
+  const poolId = agencyConfig?.accountPoolId;
+  // Bound, but the agent's env picks its own login: runs skip the pool.
+  const poolSkipped = !!poolId && !isAccountPoolRouted(agencyConfig);
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const [saving, setSaving] = useState(false);
@@ -74,9 +78,11 @@ const AccountPoolBinding = memo<{ agentId: string }>(({ agentId }) => {
         />
       </Flexbox>
       <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {poolId
-          ? t('heteroAgent.claudeQuota.manage.pool.boundHint')
-          : t('heteroAgent.claudeQuota.manage.pool.hint')}
+        {poolSkipped
+          ? t('heteroAgent.claudeQuota.manage.pool.envOverride')
+          : poolId
+            ? t('heteroAgent.claudeQuota.manage.pool.boundHint')
+            : t('heteroAgent.claudeQuota.manage.pool.hint')}
       </Text>
     </Flexbox>
   );

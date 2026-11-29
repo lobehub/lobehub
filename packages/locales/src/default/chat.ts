@@ -765,6 +765,8 @@ export default {
   'heteroAgent.claudeQuota.manage.pool.label': 'Account pool',
   'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
   'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
+  'heteroAgent.claudeQuota.manage.pool.envOverride':
+    "This agent's environment picks its own Claude login, so its runs don't use the pool.",
   'heteroAgent.claudeQuota.manage.pool.hint':
     'Bind a pool to let each run pick an account with quota and a device signed in to it.',
   'heteroAgent.claudeQuota.manage.pool.boundHint':
