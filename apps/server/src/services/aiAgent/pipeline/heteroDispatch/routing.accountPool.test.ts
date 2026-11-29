@@ -9,7 +9,9 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   findWakeableManagedDevices: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/server/services/agentQuota/accountPool', () => ({
-  AgentAccountPoolService: vi.fn().mockImplementation(() => ({ schedule })),
+  AgentAccountPoolService: vi.fn(function () {
+    return { schedule };
+  }),
 }));
 
 const resolveDeviceWorkspaceId = vi.fn();
