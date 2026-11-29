@@ -75,6 +75,7 @@ type ScopeGroupKey =
   | 'knowledge'
   | 'mcp'
   | 'model'
+  | 'run'
   | 'usage'
   | 'user'
   | 'workspace';
@@ -117,6 +118,8 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
     },
   },
   { key: 'chat', label: 'apikey.scopes.groups.chat', read: 'chat:read', write: 'chat:write' },
+  // Agent runs over the REST API; starting one also takes `model:invoke`.
+  { key: 'run', label: 'apikey.scopes.groups.run', read: 'run:read', write: 'run:write' },
   {
     key: 'model',
     label: 'apikey.scopes.groups.model',
