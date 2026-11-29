@@ -19,6 +19,8 @@ export interface HeteroDeviceRoute {
   heteroType: string;
   /** Same shape as a marker entry; the route's own run. */
   operationId?: string;
+  /** Spawn cwd for relative file references in the historical reply. */
+  workingDirectory?: string;
 }
 
 const ROUTE_KEY = 'heteroDeviceRoute';

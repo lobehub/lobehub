@@ -1,6 +1,9 @@
 import { LOADING_FLAT } from '@lobechat/const';
-import { renderHook } from '@testing-library/react';
+import { Markdown } from '@lobehub/ui';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { projectFileService } from '@/services/projectFile';
 
 import { markdownElements } from '../Markdown/plugins';
 import { useChatMarkdown } from './useChatMarkdown';
@@ -21,6 +24,8 @@ const remarkPluginFor = (tag: string) =>
 
 describe('useChatMarkdown (assistant / grouped message pipeline)', () => {
   afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
     mockTransitionMode = 'none';
   });
 
@@ -38,6 +43,54 @@ describe('useChatMarkdown (assistant / grouped message pipeline)', () => {
     // assistant path (the #2 fix). Before the fix, this hook included them.
     expect(remarkPlugins).not.toContain(skillPlugin);
     expect(remarkPlugins).not.toContain(toolPlugin);
+  });
+
+  it('renders local image paths using the message id only on device-run replies', () => {
+    const { result } = renderHook(() =>
+      useChatMarkdown({ deviceImages: true, id: 'original-message', isGenerating: false }),
+    );
+    const plugin = result.current.markdownProps.rehypePlugins?.at(-1) as () => (
+      tree: unknown,
+    ) => void;
+    const images = [
+      '/tmp/screens/shot.png',
+      'https://example.org/shot.png',
+      '/api/file/shot.png',
+    ].map((src) => ({
+      type: 'element',
+      tagName: 'img',
+      properties: { src },
+      children: [],
+    }));
+    plugin()({ type: 'root', children: images });
+    expect(images.map((node) => node.tagName)).toEqual(['lobeMessageImage', 'img', 'img']);
+    expect(result.current.markdownProps.components).toHaveProperty('lobeMessageImage');
+    const regular = renderHook(() => useChatMarkdown({ id: 'regular', isGenerating: false }));
+    expect(regular.result.current.markdownProps.components).not.toHaveProperty('lobeMessageImage');
+  });
+
+  it('reads the PNG for the original message and retries a failed read inline', async () => {
+    const src = '/tmp/screens/retry.png';
+    const image = 'data:image/png;base64,aW1hZ2U=';
+    const read = vi
+      .spyOn(projectFileService, 'getMessageImagePreview')
+      .mockRejectedValueOnce(new Error('Device offline'))
+      .mockResolvedValue(image);
+    const Reply = () => {
+      const { markdownProps } = useChatMarkdown({
+        deviceImages: true,
+        id: 'reply-image',
+        isGenerating: false,
+      });
+      return <Markdown {...markdownProps}>{`![chart](${src})`}</Markdown>;
+    };
+    render(<Reply />);
+    fireEvent.click(await screen.findByRole('button', { name: /retry/i }));
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'chart' }).getAttribute('src')).toBe(image),
+    );
+    expect(read).toHaveBeenCalledWith('reply-image', src);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('still includes assistant-scoped plugins', () => {

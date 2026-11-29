@@ -59,6 +59,7 @@ import {
 } from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
+import { getMessageImagePreview } from './messageImage';
 import { defaultListProjectDirectory } from './projectFileIndex';
 import { prepareSkillDirectory } from './skillDirectory';
 import type {
@@ -112,6 +113,7 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'getMessageImagePreview',
   'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
@@ -346,6 +348,10 @@ export const executeDeviceRpc = async (
 
     case 'searchProjectFiles': {
       return deps.searchProjectFiles(params as ProjectFileSearchParams);
+    }
+
+    case 'getMessageImagePreview': {
+      return getMessageImagePreview(params as Parameters<typeof getMessageImagePreview>[0]);
     }
 
     case 'getLocalFilePreview': {
