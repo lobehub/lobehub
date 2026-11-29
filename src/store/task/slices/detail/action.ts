@@ -164,6 +164,11 @@ export class TaskDetailSliceActionImpl {
    * id and taken by the first replica fetch for it — see `#resolveViaDetail`.
    */
   readonly #resolvedDetails = new Map<string, { at: number; data: TaskDetailData }>();
+  /**
+   * Detail reads a route loader started before the page mounted, keyed by id
+   * and taken by the first replica fetch for it — see `preHydrateTaskDetail`.
+   */
+  readonly #pendingDetails = new Map<string, Promise<{ data?: TaskDetailData | null }>>();
   /** Mounted task-detail surfaces, oldest first — see `claimActiveTask`. */
   readonly #activeTaskClaims: { ref: string }[] = [];
 
@@ -222,6 +227,7 @@ export class TaskDetailSliceActionImpl {
     });
     subscribeCacheScope((scope) => {
       this.#resolvedDetails.clear();
+      this.#pendingDetails.clear();
       this.#prefetchedAt.clear();
       this.#persistedRefs.clear();
       this.#set({ taskRefIndex: {}, activeTaskId: undefined }, false, 'taskDetail/scopeChanged');
@@ -341,10 +347,34 @@ export class TaskDetailSliceActionImpl {
     }, RESOLVED_DETAIL_TTL);
   };
 
+  /**
+   * Start a task's detail read ahead of the page that will show it, so the
+   * request goes out at navigation instead of after the page mounted and
+   * hydrated. The page's replica fetch takes it instead of asking again; one
+   * nobody claims is dropped at the TTL.
+   */
+  #startPendingDetail = (id: string) => {
+    if (this.#pendingDetails.has(id)) return;
+    const read = taskService.getDetail(id).catch(toTaskNotFound);
+    // Unclaimed reads must not surface as unhandled rejections.
+    read.catch(() => {});
+    this.#pendingDetails.set(id, read);
+    setTimeout(() => {
+      if (this.#pendingDetails.get(id) === read) this.#pendingDetails.delete(id);
+    }, RESOLVED_DETAIL_TTL);
+  };
+
+  #takePendingDetail = (taskId: string) => {
+    const read = this.#pendingDetails.get(taskId);
+    if (read) this.#pendingDetails.delete(taskId);
+    return read;
+  };
+
   #loadTaskDetail = async (taskId: string): Promise<TaskDetailData> => {
     const result =
       this.#takeResolvedDetail(taskId) ??
-      (await taskService.getDetail(taskId).catch(toTaskNotFound));
+      (await (this.#takePendingDetail(taskId) ??
+        taskService.getDetail(taskId).catch(toTaskNotFound)));
     if (!result.data?.id) {
       const error = new Error('Task not found') as Error & { code: string };
       error.code = 'TASK_NOT_FOUND';
@@ -443,6 +473,10 @@ export class TaskDetailSliceActionImpl {
   preHydrateTaskDetail = async (ref: string): Promise<void> => {
     const id = await this.#hydrateTaskRef(ref);
     if (!id || this.#get().taskDetailMap[id]) return;
+    // Nothing in memory: the page will read the detail either way (a cached
+    // copy only paints first), so send that read now, in parallel with the
+    // storage read below, rather than after the page mounts.
+    this.#startPendingDetail(id);
     const scope = cacheScope.get();
     this.#detail.ensureScope(scope);
     await this.#detail.hydrate(id, scope);
@@ -1135,6 +1169,7 @@ export class TaskDetailSliceActionImpl {
     const id = await this.internal_resolveTaskId(ref);
     // A refresh follows a write, so a read parked before it is already stale.
     this.#resolvedDetails.delete(id);
+    this.#pendingDetails.delete(id);
     await this.#detail.revalidate(id);
   };
 }

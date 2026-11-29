@@ -150,11 +150,49 @@ describe('task reference cache', () => {
       taskRefIndex: {},
     });
     vi.mocked(taskService.getDetail).mockClear();
+    let answer!: (value: never) => void;
+    vi.mocked(taskService.getDetail).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
 
-    // The route loader seeds the first frame...
+    // The route loader seeds the first frame from storage while the server
+    // read (by id, never the identifier) is still in flight.
     await useTaskStore.getState().preHydrateTaskDetail('T-1');
     expect(useTaskStore.getState().taskDetailMap.task_1).toMatchObject({ name: 'Cached' });
     expect(useTaskStore.getState().taskRefIndex['T-1']).toBe('task_1');
+    expect(taskService.getDetail).toHaveBeenCalledTimes(1);
+    expect(taskService.getDetail).toHaveBeenCalledWith('task_1');
+    answer({ data: detail, success: true } as never);
+  });
+
+  it('starts the detail read in the route loader and hands it to the page sync', async () => {
+    // A list row named the id, but its detail is not in memory: the loader
+    // sends the read at navigation, and the page's fetch takes it.
+    await loadTaskList([{ id: 'task_1', identifier: 'T-1' }]);
+    vi.mocked(taskService.getDetail).mockClear();
+    vi.mocked(taskService.getDetail).mockResolvedValue({ data: detail, success: true } as never);
+
+    await useTaskStore.getState().preHydrateTaskDetail('T-1');
+    expect(taskService.getDetail).toHaveBeenCalledTimes(1);
+    expect(taskService.getDetail).toHaveBeenCalledWith('task_1');
+
+    await useTaskStore.getState().fetchTaskDetail('T-1');
+    expect(taskService.getDetail).toHaveBeenCalledTimes(1);
+    expect(useTaskStore.getState().taskDetailMap.task_1).toMatchObject({ name: 'Cached' });
+  });
+
+  it('starts no early read for a detail already in memory', async () => {
+    useTaskStore.getState().internal_dispatchTaskDetail({
+      id: 'task_1',
+      type: 'setTaskDetail',
+      value: detail as never,
+    });
+    vi.mocked(taskService.getDetail).mockClear();
+
+    await useTaskStore.getState().preHydrateTaskDetail('T-1');
+
     expect(taskService.getDetail).not.toHaveBeenCalled();
   });
 
