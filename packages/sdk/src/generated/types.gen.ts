@@ -78,11 +78,9 @@ export type DeletedResource = {
     id: string;
 };
 
-export type AgentList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    agents: Array<Agent>;
-    total: PageTotal;
+export type AgentPlugin = {
+    identifier: string;
+    mode: 'pinned' | 'auto' | 'disabled';
 };
 
 export type Agent = {
@@ -109,35 +107,11 @@ export type Agent = {
     updatedAt: string;
 };
 
-export type AgentPlugin = {
-    identifier: string;
-    mode: 'pinned' | 'auto' | 'disabled';
-};
-
-export type AgentDetail = {
-    agencyConfig: {
-        [key: string]: unknown;
-    } | null;
-    avatar: string | null;
-    chatConfig: {
-        [key: string]: unknown;
-    } | null;
-    createdAt: string;
-    description: string | null;
-    id: string;
-    model: string | null;
-    params: {
-        [key: string]: unknown;
-    } | null;
-    personal: boolean;
-    plugins: Array<AgentPlugin>;
-    provider: string | null;
-    slug: string | null;
-    systemRole: string | null;
-    title: string | null;
-    updatedAt: string;
-    files: Array<AgentFile>;
-    knowledgeBases: Array<AgentKnowledgeBase>;
+export type AgentList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    agents: Array<Agent>;
+    total: PageTotal;
 };
 
 export type AgentFile = {
@@ -173,9 +147,37 @@ export type AgentKnowledgeBase = {
     visibility: 'private' | 'public';
 };
 
-export type AgentAccountList = {
-    accounts: Array<AgentAccount>;
-    total: number;
+export type AgentDetail = {
+    agencyConfig: {
+        [key: string]: unknown;
+    } | null;
+    avatar: string | null;
+    chatConfig: {
+        [key: string]: unknown;
+    } | null;
+    createdAt: string;
+    description: string | null;
+    id: string;
+    model: string | null;
+    params: {
+        [key: string]: unknown;
+    } | null;
+    personal: boolean;
+    plugins: Array<AgentPlugin>;
+    provider: string | null;
+    slug: string | null;
+    systemRole: string | null;
+    title: string | null;
+    updatedAt: string;
+    files: Array<AgentFile>;
+    knowledgeBases: Array<AgentKnowledgeBase>;
+};
+
+export type AgentAccountCapabilities = {
+    login?: boolean;
+    receive: boolean;
+    send: boolean;
+    sign?: boolean;
 };
 
 export type AgentAccount = {
@@ -212,11 +214,9 @@ export type AgentAccount = {
     workspaceId: string | null;
 };
 
-export type AgentAccountCapabilities = {
-    login?: boolean;
-    receive: boolean;
-    send: boolean;
-    sign?: boolean;
+export type AgentAccountList = {
+    accounts: Array<AgentAccount>;
+    total: number;
 };
 
 export type ApiKey = {
@@ -226,7 +226,7 @@ export type ApiKey = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write'> | null;
+    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     updatedAt: string;
 };
 
@@ -237,7 +237,7 @@ export type CreatedApiKey = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write'> | null;
+    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     updatedAt: string;
     key: string;
 };
@@ -268,11 +268,11 @@ export type ChatGenerateReplyResponse = {
     reply: string;
 };
 
-export type ChatGroupList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    chatGroups: Array<ChatGroup>;
-    total: PageTotal;
+export type ChatGroupMember = {
+    agentId: string;
+    enabled: boolean | null;
+    order: number | null;
+    role: 'supervisor' | 'participant' | 'assistant' | null;
 };
 
 export type ChatGroup = {
@@ -288,11 +288,11 @@ export type ChatGroup = {
     updatedAt: string;
 };
 
-export type ChatGroupMember = {
-    agentId: string;
-    enabled: boolean | null;
-    order: number | null;
-    role: 'supervisor' | 'participant' | 'assistant' | null;
+export type ChatGroupList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    chatGroups: Array<ChatGroup>;
+    total: PageTotal;
 };
 
 export type DocumentSummary = {
@@ -323,31 +323,6 @@ export type Document = {
     editorData: {
         [key: string]: unknown;
     } | null;
-};
-
-export type EvalRun = {
-    config: {
-        caseSelection?: {
-            caseIds?: Array<string>;
-            mode: 'all' | 'include' | 'exclude';
-        };
-        k: number;
-        maxConcurrency?: number;
-        maxSteps?: number;
-        timeout?: number;
-    };
-    createdAt: string;
-    datasetId: string;
-    executionMode: 'internal' | 'external';
-    experimentId: string | null;
-    id: string;
-    metrics: EvalRunMetrics | null;
-    name: string | null;
-    parentRunId: string | null;
-    startedAt: string | null;
-    status: 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'external';
-    targetAgentId: string | null;
-    updatedAt: string;
 };
 
 export type EvalRunMetrics = {
@@ -388,16 +363,40 @@ export type EvalRunMetrics = {
     totalTokens?: number;
 };
 
-export type EvalRunTopic = {
+export type EvalRun = {
+    config: {
+        caseSelection?: {
+            caseIds?: Array<string>;
+            mode: 'all' | 'include' | 'exclude';
+        };
+        k: number;
+        maxConcurrency?: number;
+        maxSteps?: number;
+        timeout?: number;
+    };
     createdAt: string;
-    evalResult: EvalStoredResult | null;
-    input: string;
-    passed: boolean | null;
-    runId: string;
-    score: number | null;
-    status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'timeout' | 'external' | 'completed' | 'judge_error' | null;
-    testCaseId: string;
-    topicId: string;
+    datasetId: string;
+    executionMode: 'internal' | 'external';
+    experimentId: string | null;
+    id: string;
+    metrics: EvalRunMetrics | null;
+    name: string | null;
+    parentRunId: string | null;
+    startedAt: string | null;
+    status: 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'external';
+    targetAgentId: string | null;
+    updatedAt: string;
+};
+
+export type EvalRubricScore = {
+    reason?: string;
+    rubricId: string;
+    score: number;
+    verdicts?: Array<{
+        reason?: string;
+        rule: string;
+        verdict: 'satisfied' | 'unverifiable' | 'violated';
+    }>;
 };
 
 export type EvalStoredResult = {
@@ -464,26 +463,32 @@ export type EvalStoredResult = {
     operationId?: string;
 };
 
-export type EvalRubricScore = {
-    reason?: string;
-    rubricId: string;
-    score: number;
-    verdicts?: Array<{
-        reason?: string;
-        rule: string;
-        verdict: 'satisfied' | 'unverifiable' | 'violated';
-    }>;
-};
-
-export type EvalRunResult = {
+export type EvalRunTopic = {
     createdAt: string;
+    evalResult: EvalStoredResult | null;
     input: string;
     passed: boolean | null;
-    result: EvalCaseResult | null;
+    runId: string;
     score: number | null;
     status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'timeout' | 'external' | 'completed' | 'judge_error' | null;
     testCaseId: string;
     topicId: string;
+};
+
+export type EvalThreadResult = {
+    completionReason?: string;
+    cost?: number;
+    duration?: number;
+    error?: string;
+    llmCalls?: number;
+    passed?: boolean;
+    rubricScores?: Array<EvalRubricScore>;
+    score?: number;
+    status?: 'error' | 'external' | 'failed' | 'passed' | 'running' | 'timeout' | 'completed' | 'judge_error';
+    steps?: number;
+    threadId: string;
+    tokens?: number;
+    toolCalls?: number;
 };
 
 export type EvalCaseResult = {
@@ -512,35 +517,15 @@ export type EvalCaseResult = {
     totalTokens?: number;
 };
 
-export type EvalThreadResult = {
-    completionReason?: string;
-    cost?: number;
-    duration?: number;
-    error?: string;
-    llmCalls?: number;
-    passed?: boolean;
-    rubricScores?: Array<EvalRubricScore>;
-    score?: number;
-    status?: 'error' | 'external' | 'failed' | 'passed' | 'running' | 'timeout' | 'completed' | 'judge_error';
-    steps?: number;
-    threadId: string;
-    tokens?: number;
-    toolCalls?: number;
-};
-
-export type EvalBenchmark = {
+export type EvalRunResult = {
     createdAt: string;
-    description: string | null;
-    id: string;
-    identifier: string;
-    isSystem: boolean;
-    metadata: {
-        [key: string]: unknown;
-    } | null;
-    name: string;
-    referenceUrl: string | null;
-    rubrics: Array<EvalBenchmarkRubric>;
-    updatedAt: string;
+    input: string;
+    passed: boolean | null;
+    result: EvalCaseResult | null;
+    score: number | null;
+    status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'timeout' | 'external' | 'completed' | 'judge_error' | null;
+    testCaseId: string;
+    topicId: string;
 };
 
 export type EvalBenchmarkRubric = {
@@ -606,6 +591,21 @@ export type EvalBenchmarkRubric = {
     threshold?: number;
     type: 'equals' | 'contains' | 'regex' | 'starts-with' | 'ends-with' | 'any-of' | 'numeric' | 'extract-match' | 'json-schema' | 'javascript' | 'python' | 'llm-rubric' | 'rule-checklist' | 'factuality' | 'answer-relevance' | 'similar' | 'levenshtein' | 'rubric' | 'external';
     weight: number;
+};
+
+export type EvalBenchmark = {
+    createdAt: string;
+    description: string | null;
+    id: string;
+    identifier: string;
+    isSystem: boolean;
+    metadata: {
+        [key: string]: unknown;
+    } | null;
+    name: string;
+    referenceUrl: string | null;
+    rubrics: Array<EvalBenchmarkRubric>;
+    updatedAt: string;
 };
 
 export type EvalDataset = {
@@ -752,13 +752,6 @@ export type EvalReportResult = {
     runStatus: 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'external';
 };
 
-export type EvalBatchReportResult = {
-    items: Array<EvalReportReceipt>;
-    runId: string;
-    runStatus: 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'external';
-    success: true;
-};
-
 export type EvalReportReceipt = {
     idempotent: boolean;
     reportedThreads: number;
@@ -770,11 +763,11 @@ export type EvalReportReceipt = {
     totalThreads: number;
 };
 
-export type InstalledPluginList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    plugins: Array<InstalledPlugin>;
-    total: PageTotal;
+export type EvalBatchReportResult = {
+    items: Array<EvalReportReceipt>;
+    runId: string;
+    runStatus: 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'external';
+    success: true;
 };
 
 export type InstalledPlugin = {
@@ -784,12 +777,42 @@ export type InstalledPlugin = {
     updatedAt: string;
 };
 
-export type FileList = {
+export type InstalledPluginList = {
     hasMore: PageHasMore;
     nextCursor: PageNextCursor;
-    files: Array<FileListItem>;
+    plugins: Array<InstalledPlugin>;
     total: PageTotal;
-    totalSize: string;
+};
+
+export type AsyncTaskError = {
+    body: string | {
+        detail: string;
+        retryAt?: string;
+    };
+    name: string;
+};
+
+export type FileAsyncTask = {
+    count?: number | null;
+    error: AsyncTaskError | null;
+    id?: string;
+    status: 'error' | 'pending' | 'processing' | 'success' | null;
+    type?: 'chunk' | 'embedding';
+};
+
+export type FileKnowledgeBaseRef = {
+    avatar: string | null;
+    description: string | null;
+    id: string;
+    name: string;
+};
+
+export type FileUser = {
+    avatar: string | null;
+    email: string | null;
+    fullName: string | null;
+    id: string;
+    username: string | null;
 };
 
 export type FileListItem = {
@@ -812,40 +835,12 @@ export type FileListItem = {
     users: Array<FileUser>;
 };
 
-export type FileAsyncTask = {
-    count?: number | null;
-    error: AsyncTaskError | null;
-    id?: string;
-    status: 'error' | 'pending' | 'processing' | 'success' | null;
-    type?: 'chunk' | 'embedding';
-};
-
-export type AsyncTaskError = {
-    body: string | {
-        detail: string;
-        retryAt?: string;
-    };
-    name: string;
-};
-
-export type FileKnowledgeBaseRef = {
-    avatar: string | null;
-    description: string | null;
-    id: string;
-    name: string;
-};
-
-export type FileUser = {
-    avatar: string | null;
-    email: string | null;
-    fullName: string | null;
-    id: string;
-    username: string | null;
-};
-
-export type FileDetail = {
-    file: File;
-    parsed?: FileParseResult;
+export type FileList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    files: Array<FileListItem>;
+    total: PageTotal;
+    totalSize: string;
 };
 
 export type File = {
@@ -878,6 +873,11 @@ export type FileParseResult = {
     name: string;
     parseStatus: 'completed' | 'failed';
     parsedAt?: string;
+};
+
+export type FileDetail = {
+    file: File;
+    parsed?: FileParseResult;
 };
 
 export type FileUrl = {
@@ -928,24 +928,6 @@ export type BatchGetFilesResult = {
     total: number;
 };
 
-export type GoalList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    goals: Array<GoalListItem>;
-    total: PageTotal;
-};
-
-export type GoalListItem = {
-    findingCount: number;
-    goal: Goal;
-    pendingDecisions: number;
-    signedOff: boolean;
-    taskDone: number;
-    taskTotal: number;
-    totalRunCost: number;
-    totalRunDuration: number;
-};
-
 export type Goal = {
     agentId: string | null;
     archivedAt: string | null;
@@ -972,13 +954,33 @@ export type Goal = {
     workspaceId: string | null;
 };
 
-export type GoalGraphSnapshot = {
-    decisions: Array<GoalGraphDecision>;
-    edges: Array<GoalGraphEdge>;
-    events: Array<GoalGraphEvent>;
+export type GoalListItem = {
+    findingCount: number;
     goal: Goal;
-    nodes: Array<GoalGraphNode>;
-    workVersions: Array<GoalGraphWorkVersionLink>;
+    pendingDecisions: number;
+    signedOff: boolean;
+    taskDone: number;
+    taskTotal: number;
+    totalRunCost: number;
+    totalRunDuration: number;
+};
+
+export type GoalList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    goals: Array<GoalListItem>;
+    total: PageTotal;
+};
+
+export type GoalDecisionOption = {
+    alsoRetires?: Array<{
+        nodeId: string;
+        title: string;
+    }>;
+    description?: string;
+    effect?: 'retry' | 'retire' | 'retry_after_reset';
+    id: string;
+    label: string;
 };
 
 export type GoalGraphDecision = {
@@ -1000,17 +1002,6 @@ export type GoalGraphDecision = {
     resolvedOptionId: string | null;
     status: 'pending' | 'resolved' | 'canceled';
     updatedAt: string;
-};
-
-export type GoalDecisionOption = {
-    alsoRetires?: Array<{
-        nodeId: string;
-        title: string;
-    }>;
-    description?: string;
-    effect?: 'retry' | 'retire' | 'retry_after_reset';
-    id: string;
-    label: string;
 };
 
 export type GoalGraphEdge = {
@@ -1075,6 +1066,15 @@ export type GoalGraphWorkVersionLink = {
         workId: string;
     };
     workVersionId: string;
+};
+
+export type GoalGraphSnapshot = {
+    decisions: Array<GoalGraphDecision>;
+    edges: Array<GoalGraphEdge>;
+    events: Array<GoalGraphEvent>;
+    goal: Goal;
+    nodes: Array<GoalGraphNode>;
+    workVersions: Array<GoalGraphWorkVersionLink>;
 };
 
 export type GoalGraph = {
@@ -1233,13 +1233,6 @@ export type GoalRestartResult = {
     restartedTaskIds: Array<string>;
 };
 
-export type ImSendResult = {
-    accepted: boolean;
-    operationId: string | null;
-    topicId: string;
-    userMessage: ImMessage;
-};
-
 export type ImMessage = {
     agentId: string | null;
     content: string;
@@ -1254,6 +1247,16 @@ export type ImMessage = {
     }>;
     id: string;
     role: 'assistant' | 'user';
+};
+
+export type ImSendResult = {
+    accepted: boolean;
+    /**
+     * The agent run that will answer (null on an idempotent retry); follow it with `GET /runs/{id}`.
+     */
+    operationId: string | null;
+    topicId: string;
+    userMessage: ImMessage;
 };
 
 export type ImSyncResult = {
@@ -1272,13 +1275,6 @@ export type ImReadResult = {
     unread: number;
 };
 
-export type KnowledgeBaseList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    knowledgeBases: Array<KnowledgeBaseListItem>;
-    total: PageTotal;
-};
-
 export type KnowledgeBaseListItem = {
     avatar: string | null;
     createdAt: string;
@@ -1295,8 +1291,11 @@ export type KnowledgeBaseListItem = {
     accessType: 'owner' | 'userGrant' | 'roleGrant' | 'public';
 };
 
-export type KnowledgeBaseDetail = {
-    knowledgeBase: KnowledgeBase;
+export type KnowledgeBaseList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    knowledgeBases: Array<KnowledgeBaseListItem>;
+    total: PageTotal;
 };
 
 export type KnowledgeBase = {
@@ -1314,12 +1313,26 @@ export type KnowledgeBase = {
     visibility: 'private' | 'public';
 };
 
+export type KnowledgeBaseDetail = {
+    knowledgeBase: KnowledgeBase;
+};
+
 export type KnowledgeBaseFileOperationResult = {
     failed: Array<{
         fileId: string;
         reason: string;
     }>;
     successed: Array<string>;
+};
+
+export type McpServerTool = {
+    description: string | null;
+    id: string;
+    inputSchema: {
+        [key: string]: unknown;
+    } | null;
+    name: string;
+    permission: 'auto' | 'disabled' | 'needs_approval';
 };
 
 export type McpServer = {
@@ -1334,16 +1347,6 @@ export type McpServer = {
     status: 'connected' | 'disconnected' | 'error';
     tools: Array<McpServerTool>;
     updatedAt: string;
-};
-
-export type McpServerTool = {
-    description: string | null;
-    id: string;
-    inputSchema: {
-        [key: string]: unknown;
-    } | null;
-    name: string;
-    permission: 'auto' | 'disabled' | 'needs_approval';
 };
 
 export type McpServerSyncResult = {
@@ -1370,8 +1373,6 @@ export type DeletedResources = {
     count: number;
     deleted: true;
 };
-
-export type MemoryCategoryEntries = Array<MemoryIdentity> | Array<MemoryPreference> | Array<MemoryContext> | Array<MemoryActivity> | Array<MemoryExperience>;
 
 export type MemoryIdentity = {
     accessedAt: string;
@@ -1523,6 +1524,8 @@ export type MemoryExperience = {
     userMemoryId: string | null;
 };
 
+export type MemoryCategoryEntries = Array<MemoryIdentity> | Array<MemoryPreference> | Array<MemoryContext> | Array<MemoryActivity> | Array<MemoryExperience>;
+
 export type MessageTranslationWrite = {
     content?: string;
     from?: string;
@@ -1538,6 +1541,39 @@ export type MessageTranslation = {
     id: string;
     to: string | null;
     userId: string;
+};
+
+export type TopicSummary = {
+    agentId: string | null;
+    completedAt: string | null;
+    content: string | null;
+    cost: {
+        [key: string]: unknown;
+    } | null;
+    createdAt: string;
+    description: string | null;
+    favorite: boolean | null;
+    groupId: string | null;
+    historySummary: string | null;
+    id: string;
+    metadata: {
+        [key: string]: unknown;
+    } | null;
+    mode: string | null;
+    model: string | null;
+    provider: string | null;
+    sessionId: string | null;
+    status: 'active' | 'running' | 'waitingForHuman' | 'scheduled' | 'failed' | 'completed' | 'archived' | 'unread' | null;
+    title: string | null;
+    totalCost: number | null;
+    totalInputTokens: number | null;
+    totalOutputTokens: number | null;
+    totalTokens: number | null;
+    trigger: string | null;
+    updatedAt: string;
+    usage: {
+        [key: string]: unknown;
+    } | null;
 };
 
 export type Message = {
@@ -1604,39 +1640,6 @@ export type Message = {
     topic: TopicSummary | null;
     topicId: string | null;
     traceId: string | null;
-    updatedAt: string;
-    usage: {
-        [key: string]: unknown;
-    } | null;
-};
-
-export type TopicSummary = {
-    agentId: string | null;
-    completedAt: string | null;
-    content: string | null;
-    cost: {
-        [key: string]: unknown;
-    } | null;
-    createdAt: string;
-    description: string | null;
-    favorite: boolean | null;
-    groupId: string | null;
-    historySummary: string | null;
-    id: string;
-    metadata: {
-        [key: string]: unknown;
-    } | null;
-    mode: string | null;
-    model: string | null;
-    provider: string | null;
-    sessionId: string | null;
-    status: 'active' | 'running' | 'waitingForHuman' | 'scheduled' | 'failed' | 'completed' | 'archived' | 'unread' | null;
-    title: string | null;
-    totalCost: number | null;
-    totalInputTokens: number | null;
-    totalOutputTokens: number | null;
-    totalTokens: number | null;
-    trigger: string | null;
     updatedAt: string;
     usage: {
         [key: string]: unknown;
@@ -1767,13 +1770,6 @@ export type NotificationCategoryCount = {
     unreadCount: number;
 };
 
-export type PermissionList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    permissions: Array<Permission>;
-    total: PageTotal;
-};
-
 export type Permission = {
     category: string;
     code: string;
@@ -1783,6 +1779,13 @@ export type Permission = {
     isActive: boolean;
     name: string;
     updatedAt: string;
+};
+
+export type PermissionList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    permissions: Array<Permission>;
+    total: PageTotal;
 };
 
 export type Provider = {
@@ -1808,6 +1811,77 @@ export type Provider = {
 export type PushTokenRegistration = {
     deviceId: string;
     platform: string;
+};
+
+export type ResponseError = {
+    code: 'server_error' | 'invalid_request_error' | 'not_found' | 'model_error' | 'rate_limit_error';
+    message: string;
+};
+
+export type ResponseOutputText = {
+    annotations: Array<{
+        end_index: number;
+        start_index: number;
+        title: string;
+        type: 'url_citation';
+        url: string;
+    } | {
+        file_id: string;
+        filename: string;
+        index: number;
+        type: 'file_citation';
+    }>;
+    logprobs: Array<{
+        bytes: Array<number>;
+        logprob: number;
+        token: string;
+        top_logprobs: Array<{
+            bytes: Array<number>;
+            logprob: number;
+            token: string;
+        }>;
+    }>;
+    text: string;
+    type: 'output_text';
+};
+
+export type ResponseOutputMessage = {
+    content: Array<ResponseOutputText>;
+    id: string;
+    role: 'assistant';
+    status: 'completed' | 'in_progress';
+    type: 'message';
+};
+
+export type ResponseFunctionCall = {
+    arguments: string;
+    call_id: string;
+    id: string;
+    name: string;
+    status: 'completed' | 'in_progress';
+    type: 'function_call';
+};
+
+export type ResponseFunctionCallOutput = {
+    call_id: string;
+    id: string;
+    output: string;
+    status: 'completed' | 'in_progress';
+    type: 'function_call_output';
+};
+
+export type ResponseOutputItem = ResponseOutputMessage | ResponseFunctionCall | ResponseFunctionCallOutput;
+
+export type ResponseUsage = {
+    input_tokens: number;
+    input_tokens_details: {
+        cached_tokens: number;
+    };
+    output_tokens: number;
+    output_tokens_details: {
+        reasoning_tokens: number;
+    };
+    total_tokens: number;
 };
 
 export type ResponseObject = {
@@ -1869,79 +1943,6 @@ export type ResponseObject = {
     usage: ResponseUsage;
     user: string | null;
 };
-
-export type ResponseError = {
-    code: 'server_error' | 'invalid_request_error' | 'not_found' | 'model_error' | 'rate_limit_error';
-    message: string;
-};
-
-export type ResponseOutputItem = ResponseOutputMessage | ResponseFunctionCall | ResponseFunctionCallOutput;
-
-export type ResponseOutputMessage = {
-    content: Array<ResponseOutputText>;
-    id: string;
-    role: 'assistant';
-    status: 'completed' | 'in_progress';
-    type: 'message';
-};
-
-export type ResponseOutputText = {
-    annotations: Array<{
-        end_index: number;
-        start_index: number;
-        title: string;
-        type: 'url_citation';
-        url: string;
-    } | {
-        file_id: string;
-        filename: string;
-        index: number;
-        type: 'file_citation';
-    }>;
-    logprobs: Array<{
-        bytes: Array<number>;
-        logprob: number;
-        token: string;
-        top_logprobs: Array<{
-            bytes: Array<number>;
-            logprob: number;
-            token: string;
-        }>;
-    }>;
-    text: string;
-    type: 'output_text';
-};
-
-export type ResponseFunctionCall = {
-    arguments: string;
-    call_id: string;
-    id: string;
-    name: string;
-    status: 'completed' | 'in_progress';
-    type: 'function_call';
-};
-
-export type ResponseFunctionCallOutput = {
-    call_id: string;
-    id: string;
-    output: string;
-    status: 'completed' | 'in_progress';
-    type: 'function_call_output';
-};
-
-export type ResponseUsage = {
-    input_tokens: number;
-    input_tokens_details: {
-        cached_tokens: number;
-    };
-    output_tokens: number;
-    output_tokens_details: {
-        reasoning_tokens: number;
-    };
-    total_tokens: number;
-};
-
-export type ResponseStreamEvent = ResponseCreatedEvent | ResponseInProgressEvent | ResponseCompletedEvent | ResponseFailedEvent | ResponseIncompleteEvent | ResponseOutputItemAddedEvent | ResponseOutputItemDoneEvent | ResponseContentPartAddedEvent | ResponseContentPartDoneEvent | ResponseOutputTextDeltaEvent | ResponseOutputTextDoneEvent | ResponseFunctionCallArgumentsDeltaEvent | ResponseFunctionCallArgumentsDoneEvent;
 
 export type ResponseCreatedEvent = {
     sequence_number: number;
@@ -2059,12 +2060,7 @@ export type ResponseFunctionCallArgumentsDoneEvent = {
     arguments: string;
 };
 
-export type RoleList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    roles: Array<Role>;
-    total: PageTotal;
-};
+export type ResponseStreamEvent = ResponseCreatedEvent | ResponseInProgressEvent | ResponseCompletedEvent | ResponseFailedEvent | ResponseIncompleteEvent | ResponseOutputItemAddedEvent | ResponseOutputItemDoneEvent | ResponseContentPartAddedEvent | ResponseContentPartDoneEvent | ResponseOutputTextDeltaEvent | ResponseOutputTextDoneEvent | ResponseFunctionCallArgumentsDeltaEvent | ResponseFunctionCallArgumentsDoneEvent;
 
 export type Role = {
     createdAt: string;
@@ -2077,10 +2073,10 @@ export type Role = {
     updatedAt: string;
 };
 
-export type RolePermissionList = {
+export type RoleList = {
     hasMore: PageHasMore;
     nextCursor: PageNextCursor;
-    permissions: Array<RolePermission>;
+    roles: Array<Role>;
     total: PageTotal;
 };
 
@@ -2093,21 +2089,310 @@ export type RolePermission = {
     name: string;
 };
 
+export type RolePermissionList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    permissions: Array<RolePermission>;
+    total: PageTotal;
+};
+
 export type RolePermissionsUpdateResult = {
     granted: number;
     revoked: number;
     roleId: string;
 };
 
+export type CreateRunResult = {
+    id: string | null;
+    scheduledAt: string | null;
+    status: 'queued' | 'scheduled';
+    topicId: string;
+    userMessageId: string | null;
+};
+
+export type RunFunctionTool = {
+    description?: string;
+    name: string;
+    parameters?: {
+        [key: string]: unknown;
+    };
+    type: 'function';
+};
+
+export type RunError = {
+    message: string;
+    type: string | null;
+};
+
+export type RunToolCall = {
+    arguments: string;
+    id: string;
+    name: string;
+};
+
+export type RunStatus = 'scheduled' | 'queued' | 'running' | 'waiting_for_human' | 'waiting_for_tool_results' | 'waiting_for_async_tool' | 'completed' | 'failed' | 'cancelled' | 'abandoned';
+
+export type RunUsage = {
+    inputTokens: number;
+    llmCalls: number;
+    outputTokens: number;
+    toolCalls: number;
+    totalTokens: number;
+};
+
+export type Run = {
+    agentId: string | null;
+    completedAt: string | null;
+    completionReason: string | null;
+    continuedByRunId: string | null;
+    cost: {
+        currency: string;
+        total: number | null;
+    };
+    createdAt: string;
+    error: RunError | null;
+    groupId: string | null;
+    id: string;
+    maxSteps: number | null;
+    model: string | null;
+    parentRunId: string | null;
+    pendingInterventionCount: number;
+    pendingToolCalls: Array<RunToolCall>;
+    provider: string | null;
+    result: {
+        content: string | null;
+        messageId: string | null;
+    } | null;
+    startedAt: string | null;
+    status: RunStatus;
+    stepCount: number;
+    taskId: string | null;
+    threadId: string | null;
+    topicId: string | null;
+    trigger: string | null;
+    usage: RunUsage;
+};
+
+export type RunIntervention = {
+    id: string;
+    tool: {
+        apiName: string;
+        arguments: string;
+        identifier: string;
+    };
+    type: 'approval' | 'question';
+};
+
+export type RunEvent = {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        [key: string]: never;
+    };
+    type: 'run.started';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        llmCalls: number;
+    };
+    type: 'step.started';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        llmCalls: number;
+    };
+    type: 'step.completed';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        delta: string;
+    };
+    type: 'message.delta';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        delta: string;
+    };
+    type: 'reasoning.delta';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        content: string | null;
+        reasoning: string | null;
+        toolCalls: Array<RunToolCall>;
+    };
+    type: 'message.completed';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        toolCall: RunToolCall;
+    };
+    type: 'tool_call.started';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        content: string | null;
+        isSuccess: boolean;
+        toolCall: RunToolCall;
+    };
+    type: 'tool_call.completed';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        interventions: Array<RunIntervention>;
+    };
+    type: 'intervention.requested';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        toolCalls: Array<RunToolCall>;
+    };
+    type: 'tool_results.required';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        error: RunError;
+    };
+    type: 'run.error';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        status: 'waiting_for_human' | 'waiting_for_tool_results';
+    };
+    type: 'run.waiting';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        result: {
+            content: string | null;
+            messageId: string | null;
+        } | null;
+    };
+    type: 'run.completed';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        error: RunError;
+    };
+    type: 'run.failed';
+} | {
+    id: string | null;
+    runId: string;
+    stepIndex: number;
+    timestamp: number;
+    data: {
+        [key: string]: never;
+    };
+    type: 'run.cancelled';
+};
+
+export type CancelRunResult = {
+    cancelled: boolean;
+    id: string;
+    status: RunStatus;
+};
+
+export type RunInterventionList = {
+    items: Array<RunIntervention>;
+};
+
+export type ResolveRunInterventionResult = {
+    continuedByRunId: string;
+    interventionId: string;
+};
+
+export type ResolveRunInterventionRequest = {
+    action: 'approve';
+} | {
+    action: 'reject';
+    continue?: boolean;
+    reason?: string;
+} | {
+    action: 'answer';
+    content: string;
+    answers?: {
+        [key: string]: string | Array<string>;
+    };
+} | {
+    action: 'skip';
+    reason?: string;
+};
+
+export type SubmitRunToolResultsResult = {
+    callIds: Array<string>;
+    id: string;
+    state: 'resumed' | 'held';
+};
+
+export type QueueRunMessageResult = {
+    id: string;
+    length: number;
+    state: 'queued' | 'delivering' | 'taken';
+};
+
+export type RunQueuedMessage = {
+    content: string;
+    createdAt: string;
+    delivering: boolean;
+    fileIds: Array<string>;
+    id: string;
+};
+
+export type RunQueuedMessageList = {
+    items: Array<RunQueuedMessage>;
+};
+
+export type RemoveRunQueuedMessageResult = {
+    id: string;
+    removed: boolean;
+    state: 'removed' | 'delivering' | 'taken' | 'absent' | 'queued';
+};
+
 export type AgentSignalEmission = {
     accepted: boolean;
     scopeKey: string;
     workflowRunId: string;
-};
-
-export type AgentSignalReceiptList = {
-    cursor?: number;
-    receipts: Array<AgentSignalReceipt>;
 };
 
 export type AgentSignalReceipt = {
@@ -2254,11 +2539,16 @@ export type AgentSignalReceipt = {
     userId: string;
 };
 
-export type TaskList = {
-    hasMore: PageHasMore;
-    nextCursor: PageNextCursor;
-    tasks: Array<TaskListItem>;
-    total: PageTotal;
+export type AgentSignalReceiptList = {
+    cursor?: number;
+    receipts: Array<AgentSignalReceipt>;
+};
+
+export type TaskLabelRef = {
+    color?: string | null;
+    id: string;
+    name: string;
+    parentId?: string | null;
 };
 
 export type TaskListItem = {
@@ -2311,11 +2601,11 @@ export type TaskListItem = {
     };
 };
 
-export type TaskLabelRef = {
-    color?: string | null;
-    id: string;
-    name: string;
-    parentId?: string | null;
+export type TaskList = {
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    tasks: Array<TaskListItem>;
+    total: PageTotal;
 };
 
 export type Task = {
@@ -2361,110 +2651,6 @@ export type Task = {
     updatedAt: string;
     visibility: 'private' | 'public';
     workspaceId: string | null;
-};
-
-export type TaskDetail = {
-    activities?: Array<TaskDetailActivity>;
-    agentId?: string | null;
-    archivedAt?: string | null;
-    automationMode?: 'heartbeat' | 'schedule' | null;
-    channelDelivery?: {
-        channelId: string;
-        lastError?: {
-            at: string;
-            code: 'channel_unavailable';
-            message?: string;
-        } | null;
-        threadId?: string | null;
-    };
-    checkpoint?: {
-        onAgentRequest?: boolean;
-        tasks?: {
-            afterIds?: Array<string>;
-            afterTasks?: Array<{
-                id: string;
-                identifier: string;
-            }>;
-            beforeIds?: Array<string>;
-            beforeTasks?: Array<{
-                id: string;
-                identifier: string;
-            }>;
-        };
-        topic?: {
-            after?: boolean;
-            before?: boolean;
-        };
-    };
-    config?: {
-        [key: string]: unknown;
-    };
-    createdAt?: string;
-    createdByUserId?: string | null;
-    dependencies?: Array<{
-        dependsOn: string;
-        dependsOnId?: string;
-        type: string;
-    }>;
-    description?: string | null;
-    editorData?: unknown;
-    error?: string | null;
-    files?: Array<{
-        content?: string;
-        downloadUrl?: string;
-        fileType: string;
-        id: string;
-        inaccessible?: boolean;
-        name: string;
-        originalCharCount?: number;
-        size: number;
-        url: string;
-    }>;
-    goal?: {
-        id: string;
-        title: string;
-    } | null;
-    heartbeat?: {
-        interval?: number | null;
-        lastAt?: string | null;
-        scheduledAt?: string | null;
-        timeout?: number | null;
-    };
-    id?: string;
-    identifier: string;
-    instruction: string;
-    labels?: Array<TaskLabelRef>;
-    name?: string | null;
-    parent?: {
-        agentId?: string | null;
-        id?: string;
-        identifier: string;
-        name: string | null;
-    } | null;
-    priority?: number | null;
-    projectId?: string | null;
-    schedule?: {
-        maxExecutions?: number | null;
-        pattern?: string | null;
-        timezone?: string | null;
-    };
-    startedAt?: string;
-    status: string;
-    subtasks?: Array<TaskDetailSubtask>;
-    topicCount?: number;
-    updatedAt?: string;
-    userId?: string | null;
-    verify?: {
-        enabled?: boolean;
-        maxIterations?: number;
-        requirement?: string;
-        verifierAgentId?: string;
-        verifyCriteriaIds?: Array<string>;
-        verifyRubricId?: string;
-    } | null;
-    visibility?: 'private' | 'public';
-    workspace?: Array<TaskDetailWorkspaceNode>;
-    workspaceId?: string | null;
 };
 
 export type TaskDetailActivity = {
@@ -2634,6 +2820,110 @@ export type TaskDetailWorkspaceNode = {
     title?: string;
 };
 
+export type TaskDetail = {
+    activities?: Array<TaskDetailActivity>;
+    agentId?: string | null;
+    archivedAt?: string | null;
+    automationMode?: 'heartbeat' | 'schedule' | null;
+    channelDelivery?: {
+        channelId: string;
+        lastError?: {
+            at: string;
+            code: 'channel_unavailable';
+            message?: string;
+        } | null;
+        threadId?: string | null;
+    };
+    checkpoint?: {
+        onAgentRequest?: boolean;
+        tasks?: {
+            afterIds?: Array<string>;
+            afterTasks?: Array<{
+                id: string;
+                identifier: string;
+            }>;
+            beforeIds?: Array<string>;
+            beforeTasks?: Array<{
+                id: string;
+                identifier: string;
+            }>;
+        };
+        topic?: {
+            after?: boolean;
+            before?: boolean;
+        };
+    };
+    config?: {
+        [key: string]: unknown;
+    };
+    createdAt?: string;
+    createdByUserId?: string | null;
+    dependencies?: Array<{
+        dependsOn: string;
+        dependsOnId?: string;
+        type: string;
+    }>;
+    description?: string | null;
+    editorData?: unknown;
+    error?: string | null;
+    files?: Array<{
+        content?: string;
+        downloadUrl?: string;
+        fileType: string;
+        id: string;
+        inaccessible?: boolean;
+        name: string;
+        originalCharCount?: number;
+        size: number;
+        url: string;
+    }>;
+    goal?: {
+        id: string;
+        title: string;
+    } | null;
+    heartbeat?: {
+        interval?: number | null;
+        lastAt?: string | null;
+        scheduledAt?: string | null;
+        timeout?: number | null;
+    };
+    id?: string;
+    identifier: string;
+    instruction: string;
+    labels?: Array<TaskLabelRef>;
+    name?: string | null;
+    parent?: {
+        agentId?: string | null;
+        id?: string;
+        identifier: string;
+        name: string | null;
+    } | null;
+    priority?: number | null;
+    projectId?: string | null;
+    schedule?: {
+        maxExecutions?: number | null;
+        pattern?: string | null;
+        timezone?: string | null;
+    };
+    startedAt?: string;
+    status: string;
+    subtasks?: Array<TaskDetailSubtask>;
+    topicCount?: number;
+    updatedAt?: string;
+    userId?: string | null;
+    verify?: {
+        enabled?: boolean;
+        maxIterations?: number;
+        requirement?: string;
+        verifierAgentId?: string;
+        verifyCriteriaIds?: Array<string>;
+        verifyRubricId?: string;
+    } | null;
+    visibility?: 'private' | 'public';
+    workspace?: Array<TaskDetailWorkspaceNode>;
+    workspaceId?: string | null;
+};
+
 export type TaskStatusUpdateResult = {
     allSubtasksDone?: boolean;
     checkpointTriggered?: boolean;
@@ -2672,6 +2962,9 @@ export type TaskRunStarted = {
     memberOperationId?: string;
     message: string;
     messageId?: string;
+    /**
+     * The started run; follow it with `GET /runs/{id}`.
+     */
     operationId: string;
     status: string;
     success: boolean;
@@ -2822,6 +3115,38 @@ export type Usage = {
     }>;
 };
 
+export type GenerationAsset = {
+    /**
+     * Video cover image URL.
+     */
+    coverUrl: string | null;
+    /**
+     * Video length in seconds.
+     */
+    duration: number | null;
+    height: number | null;
+    /**
+     * Resized preview URL.
+     */
+    thumbnailUrl: string | null;
+    /**
+     * Full-size asset URL.
+     */
+    url: string | null;
+    width: number | null;
+};
+
+export type GenerationError = {
+    /**
+     * Human-readable failure reason.
+     */
+    message: string;
+    /**
+     * Error type, for example `ServerError` or `Timeout`.
+     */
+    name: string;
+};
+
 export type Generation = {
     /**
      * The output; `null` until it succeeded.
@@ -2857,38 +3182,6 @@ export type Generation = {
      */
     topicId: string;
     type: 'image' | 'video' | 'music';
-};
-
-export type GenerationAsset = {
-    /**
-     * Video cover image URL.
-     */
-    coverUrl: string | null;
-    /**
-     * Video length in seconds.
-     */
-    duration: number | null;
-    height: number | null;
-    /**
-     * Resized preview URL.
-     */
-    thumbnailUrl: string | null;
-    /**
-     * Full-size asset URL.
-     */
-    url: string | null;
-    width: number | null;
-};
-
-export type GenerationError = {
-    /**
-     * Human-readable failure reason.
-     */
-    message: string;
-    /**
-     * Error type, for example `ServerError` or `Timeout`.
-     */
-    name: string;
 };
 
 /**
@@ -4227,7 +4520,7 @@ export type PostApiV1ApiKeysData = {
     body: {
         expiresAt?: string | null;
         name: string;
-        scopes?: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write'> | null;
+        scopes?: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     };
     headers?: {
         /**
@@ -13514,6 +13807,657 @@ export type PatchApiV1RolesByIdPermissionsResponses = {
 };
 
 export type PatchApiV1RolesByIdPermissionsResponse = PatchApiV1RolesByIdPermissionsResponses[keyof PatchApiV1RolesByIdPermissionsResponses];
+
+export type PostApiV1RunsData = {
+    body: {
+        agentId?: string;
+        /**
+         * How tool calls that need a person are handled. `headless` (default, as on `/responses` and `/im/messages`): never wait — tools that normally ask for approval run without asking, and calls that always need a person (questions to the user, commands caught by the security audit) are refused so the agent carries on. `auto-run`: the same, except those always-ask calls park the run as `waiting_for_human`. `manual`: every tool that asks for approval parks the run until it is resolved through `/runs/{id}/interventions`. `allow-list`: like `manual`, and every tool not in `allowList` asks.
+         */
+        approvalMode?: 'headless' | 'manual' | 'allow-list' | 'auto-run';
+        allowList?: Array<string>;
+        fileIds?: Array<string>;
+        groupId?: string;
+        input: string;
+        scheduledAt?: string;
+        tools?: Array<RunFunctionTool>;
+        topicId?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/runs';
+};
+
+export type PostApiV1RunsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1RunsError = PostApiV1RunsErrors[keyof PostApiV1RunsErrors];
+
+export type PostApiV1RunsResponses = {
+    /**
+     * Successful response
+     */
+    202: {
+        data: CreateRunResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1RunsResponse = PostApiV1RunsResponses[keyof PostApiV1RunsResponses];
+
+export type GetApiV1RunsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}';
+};
+
+export type GetApiV1RunsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1RunsByIdError = GetApiV1RunsByIdErrors[keyof GetApiV1RunsByIdErrors];
+
+export type GetApiV1RunsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Run;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1RunsByIdResponse = GetApiV1RunsByIdResponses[keyof GetApiV1RunsByIdResponses];
+
+export type GetApiV1RunsByIdEventsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        after?: string;
+    };
+    url: '/api/v1/runs/{id}/events';
+};
+
+export type GetApiV1RunsByIdEventsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1RunsByIdEventsError = GetApiV1RunsByIdEventsErrors[keyof GetApiV1RunsByIdEventsErrors];
+
+export type GetApiV1RunsByIdEventsResponses = {
+    /**
+     * Successful response
+     */
+    200: RunEvent;
+};
+
+export type GetApiV1RunsByIdEventsResponse = GetApiV1RunsByIdEventsResponses[keyof GetApiV1RunsByIdEventsResponses];
+
+export type PostApiV1RunsByIdCancelData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/cancel';
+};
+
+export type PostApiV1RunsByIdCancelErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1RunsByIdCancelError = PostApiV1RunsByIdCancelErrors[keyof PostApiV1RunsByIdCancelErrors];
+
+export type PostApiV1RunsByIdCancelResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: CancelRunResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1RunsByIdCancelResponse = PostApiV1RunsByIdCancelResponses[keyof PostApiV1RunsByIdCancelResponses];
+
+export type GetApiV1RunsByIdInterventionsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/interventions';
+};
+
+export type GetApiV1RunsByIdInterventionsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1RunsByIdInterventionsError = GetApiV1RunsByIdInterventionsErrors[keyof GetApiV1RunsByIdInterventionsErrors];
+
+export type GetApiV1RunsByIdInterventionsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: RunInterventionList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1RunsByIdInterventionsResponse = GetApiV1RunsByIdInterventionsResponses[keyof GetApiV1RunsByIdInterventionsResponses];
+
+export type PostApiV1RunsByIdInterventionsByInterventionIdData = {
+    body: ResolveRunInterventionRequest;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+        interventionId: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/interventions/{interventionId}';
+};
+
+export type PostApiV1RunsByIdInterventionsByInterventionIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1RunsByIdInterventionsByInterventionIdError = PostApiV1RunsByIdInterventionsByInterventionIdErrors[keyof PostApiV1RunsByIdInterventionsByInterventionIdErrors];
+
+export type PostApiV1RunsByIdInterventionsByInterventionIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ResolveRunInterventionResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1RunsByIdInterventionsByInterventionIdResponse = PostApiV1RunsByIdInterventionsByInterventionIdResponses[keyof PostApiV1RunsByIdInterventionsByInterventionIdResponses];
+
+export type PostApiV1RunsByIdToolResultsData = {
+    body: {
+        results: Array<{
+            callId: string;
+            output: string;
+        }>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/tool-results';
+};
+
+export type PostApiV1RunsByIdToolResultsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1RunsByIdToolResultsError = PostApiV1RunsByIdToolResultsErrors[keyof PostApiV1RunsByIdToolResultsErrors];
+
+export type PostApiV1RunsByIdToolResultsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SubmitRunToolResultsResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1RunsByIdToolResultsResponse = PostApiV1RunsByIdToolResultsResponses[keyof PostApiV1RunsByIdToolResultsResponses];
+
+export type GetApiV1RunsByIdMessagesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/messages';
+};
+
+export type GetApiV1RunsByIdMessagesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type GetApiV1RunsByIdMessagesError = GetApiV1RunsByIdMessagesErrors[keyof GetApiV1RunsByIdMessagesErrors];
+
+export type GetApiV1RunsByIdMessagesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: RunQueuedMessageList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1RunsByIdMessagesResponse = GetApiV1RunsByIdMessagesResponses[keyof GetApiV1RunsByIdMessagesResponses];
+
+export type PostApiV1RunsByIdMessagesData = {
+    body: {
+        content: string;
+        fileIds?: Array<string>;
+        id?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/messages';
+};
+
+export type PostApiV1RunsByIdMessagesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type PostApiV1RunsByIdMessagesError = PostApiV1RunsByIdMessagesErrors[keyof PostApiV1RunsByIdMessagesErrors];
+
+export type PostApiV1RunsByIdMessagesResponses = {
+    /**
+     * Successful response
+     */
+    202: {
+        data: QueueRunMessageResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1RunsByIdMessagesResponse = PostApiV1RunsByIdMessagesResponses[keyof PostApiV1RunsByIdMessagesResponses];
+
+export type DeleteApiV1RunsByIdMessagesByMessageIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        messageId: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/messages/{messageId}';
+};
+
+export type DeleteApiV1RunsByIdMessagesByMessageIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type DeleteApiV1RunsByIdMessagesByMessageIdError = DeleteApiV1RunsByIdMessagesByMessageIdErrors[keyof DeleteApiV1RunsByIdMessagesByMessageIdErrors];
+
+export type DeleteApiV1RunsByIdMessagesByMessageIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: RemoveRunQueuedMessageResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1RunsByIdMessagesByMessageIdResponse = DeleteApiV1RunsByIdMessagesByMessageIdResponses[keyof DeleteApiV1RunsByIdMessagesByMessageIdResponses];
 
 export type PostApiV1SignalsSourceEventsData = {
     body: {
