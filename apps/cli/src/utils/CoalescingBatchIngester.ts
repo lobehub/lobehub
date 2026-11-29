@@ -3,6 +3,26 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { BatchIngester, type IngestSink } from './BatchIngester';
 
 /**
+ * Longest a held message-id `stream_start` waits for the event after it; see
+ * {@link isMessageIdStreamStart}.
+ */
+const HELD_STREAM_START_MAX_MS = 1000;
+
+/**
+ * Claude Code's first model output of a turn is preceded by a `stream_start`
+ * that only records the turn's message id (no `newStep`, nothing rendered).
+ * Sent on its own, it went out as a request of its own ~0.3 s before the first
+ * text or tool call, and only one request is in flight at a time, so that
+ * output waited a full server round trip behind it. Held until the next event,
+ * both leave in one request, in the same order.
+ */
+const isMessageIdStreamStart = (event: AgentStreamEvent): boolean =>
+  event.type === 'stream_start' &&
+  !event.data?.newStep &&
+  !event.data?.subagent &&
+  typeof event.data?.messageId === 'string';
+
+/**
  * Server ingester for `lh hetero exec`: coalesces main-agent text and
  * reasoning deltas into `replace` snapshots, then ships every event through
  * `BatchIngester` (≤50 events/batch, lazy-splice worker, 5-retry back-off)
@@ -27,6 +47,8 @@ export class CoalescingBatchIngester {
   private accumulatedReasoning = '';
   private accumulatedText = '';
   private readonly batcher: BatchIngester;
+  private heldStreamStart: AgentStreamEvent | undefined;
+  private heldStreamStartTimer: ReturnType<typeof setTimeout> | undefined;
   private nextReasoningSnapshotSeq = 0;
   private nextTextSnapshotSeq = 0;
   // At most ONE kind is pending at a time: a delta of the other kind flushes
@@ -47,6 +69,7 @@ export class CoalescingBatchIngester {
     onFatal?: (error: Error) => void,
   ) {
     this.batcher = new BatchIngester(sink, undefined, onFatal, () => {
+      this.flushHeldStreamStart();
       this.flushPendingReasoningSnapshot();
       this.flushPendingTextSnapshot();
     });
@@ -60,8 +83,27 @@ export class CoalescingBatchIngester {
       this.accumulatedText = '';
       this.pendingReasoningEvent = undefined;
       this.pendingTextEvent = undefined;
+      this.dropHeldStreamStart();
       return;
     }
+
+    if (isMessageIdStreamStart(event)) {
+      // It opens a message: the previous message's snapshots and anything held
+      // go first, and the accumulators start over (see the reset below).
+      this.flushHeldStreamStart();
+      this.flushPendingReasoningSnapshot();
+      this.flushPendingTextSnapshot();
+      this.accumulatedReasoning = '';
+      this.accumulatedText = '';
+      this.heldStreamStart = event;
+      this.heldStreamStartTimer = setTimeout(
+        () => this.flushHeldStreamStart(),
+        HELD_STREAM_START_MAX_MS,
+      );
+      return;
+    }
+    // Every later event goes after it.
+    this.flushHeldStreamStart();
 
     // Snapshot coalescing is a MAIN-AGENT-ONLY transport optimization: it
     // debounces the main agent's token-level text/reasoning *deltas* into one
@@ -121,9 +163,22 @@ export class CoalescingBatchIngester {
 
   /** Flush pending snapshots and retry queued batches before `sink.finish`. */
   async drain(): Promise<void> {
+    this.flushHeldStreamStart();
     this.flushPendingReasoningSnapshot();
     this.flushPendingTextSnapshot();
     await this.batcher.drain();
+  }
+
+  private dropHeldStreamStart() {
+    if (this.heldStreamStartTimer) clearTimeout(this.heldStreamStartTimer);
+    this.heldStreamStartTimer = undefined;
+    this.heldStreamStart = undefined;
+  }
+
+  private flushHeldStreamStart() {
+    const event = this.heldStreamStart;
+    this.dropHeldStreamStart();
+    if (event) this.batcher.push(event);
   }
 
   private isMainDelta(

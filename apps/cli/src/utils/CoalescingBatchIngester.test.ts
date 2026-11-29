@@ -174,6 +174,79 @@ describe('CoalescingBatchIngester', () => {
     );
   });
 
+  describe('message-id stream_start', () => {
+    const messageIdStart = () =>
+      makeEvent('stream_start', { messageId: 'msg_1', provider: 'claude-code' });
+
+    // Regression: it left alone ~0.3s before the first output, which then
+    // waited a full round trip behind it (one request in flight at a time).
+    it('leaves in the same request as the first output that follows it', async () => {
+      const { batches, ingest, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(messageIdStart());
+      await vi.advanceTimersByTimeAsync(300);
+      expect(ingest).not.toHaveBeenCalled();
+
+      ingester.push(makeEvent('stream_chunk', { chunkType: 'tools_calling', toolsCalling: [] }));
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].map((event) => event.type)).toEqual(['stream_start', 'stream_chunk']);
+    });
+
+    it('goes before a text snapshot of its own message', async () => {
+      const { batches, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(textEvent('previous'));
+      ingester.push(messageIdStart());
+      ingester.push(textEvent('hello'));
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].map((event) => [event.type, (event.data as any).content])).toEqual([
+        ['stream_chunk', 'previous'],
+        ['stream_start', undefined],
+        ['stream_chunk', 'hello'],
+      ]);
+      expect(batches[0][2].data).toMatchObject({ snapshotMode: 'replace', snapshotSeq: 2 });
+    });
+
+    it('still goes out when nothing follows it', async () => {
+      const { batches, ingest, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(messageIdStart());
+      await vi.advanceTimersByTimeAsync(1100);
+
+      expect(ingest).toHaveBeenCalledTimes(1);
+      expect(batches[0].map((event) => event.type)).toEqual(['stream_start']);
+    });
+
+    it('is sent by drain', async () => {
+      const { batches, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(messageIdStart());
+      await ingester.drain();
+
+      expect(batches.flat().map((event) => event.type)).toEqual(['stream_start']);
+    });
+
+    it('does not hold a step-opening or id-less stream_start', async () => {
+      const { batches, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(makeEvent('stream_start', { messageId: 'msg_2', newStep: true }));
+      await vi.advanceTimersByTimeAsync(100);
+      ingester.push(makeEvent('stream_start', { provider: 'claude-code' }));
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
+    });
+  });
+
   it('resets the per-message accumulator at stream boundaries (no cross-message duplication)', async () => {
     const { batches, sink } = createSink();
     const ingester = new CoalescingBatchIngester(sink);
