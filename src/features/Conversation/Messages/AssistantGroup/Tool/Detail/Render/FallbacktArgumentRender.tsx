@@ -2,8 +2,9 @@ import { Block, Divider, Flexbox, Highlighter, Image, PreviewGroup, Text } from 
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { imagesOf, withoutRenderedImageLinks } from '@/libs/toolResultImages';
+
 import Arguments from '../Arguments';
-import { imagesOf, withoutRenderedImageLinks } from './toolResultImages';
 
 interface FallbackArgumentRenderProps {
   content: string;
