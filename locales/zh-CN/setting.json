@@ -675,6 +675,7 @@
   "devices.detail.specs": "规格信息",
   "devices.detail.status": "状态",
   "devices.detail.tabs.agents": "Agent 运行时",
+  "devices.detail.tabs.connect": "连接",
   "devices.detail.tabs.files": "文件目录",
   "devices.detail.tabs.overview": "概览",
   "devices.detail.usage": "资源使用",
