@@ -213,15 +213,70 @@ describe('CoalescingBatchIngester', () => {
       expect(batches[0][2].data).toMatchObject({ snapshotMode: 'replace', snapshotSeq: 2 });
     });
 
-    it('still goes out when nothing follows it', async () => {
+    // Regression: a tool call's input took the model up to 1.7s to stream, past
+    // the previous 1s hold, so the stream_start left alone just before it.
+    it('waits up to 3s for the event after it, then still goes out', async () => {
       const { batches, ingest, sink } = createSink();
       const ingester = new CoalescingBatchIngester(sink);
 
       ingester.push(messageIdStart());
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ingest).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1100);
 
       expect(ingest).toHaveBeenCalledTimes(1);
       expect(batches[0].map((event) => event.type)).toEqual(['stream_start']);
+    });
+
+    // Regression: when a request returned while it was held, the next batch
+    // was cut with it alone, and the first output waited a round trip behind.
+    it('is not sent alone when a request in flight returns', async () => {
+      const batches: AgentStreamEvent[][] = [];
+      const sink: IngestSink = {
+        finish: vi.fn(async () => {}),
+        ingest: vi.fn(async (events: AgentStreamEvent[]) => {
+          batches.push([...events]);
+          await new Promise((resolve) => setTimeout(resolve, 1000)); // server round trip
+          return { accepted: true };
+        }),
+      };
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(makeEvent('step_complete'));
+      await vi.advanceTimersByTimeAsync(100); // in flight until 1100
+      ingester.push(messageIdStart());
+      await vi.advanceTimersByTimeAsync(1500); // the request returned at 1100
+      ingester.push(makeEvent('stream_chunk', { chunkType: 'tools_calling', toolsCalling: [] }));
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches.map((batch) => batch.map((event) => event.type))).toEqual([
+        ['step_complete'],
+        ['stream_start', 'stream_chunk'],
+      ]);
+    });
+
+    it('joins a batch that leaves meanwhile, after the events queued before it', async () => {
+      const batches: AgentStreamEvent[][] = [];
+      const sink: IngestSink = {
+        finish: vi.fn(async () => {}),
+        ingest: vi.fn(async (events: AgentStreamEvent[]) => {
+          batches.push([...events]);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          return { accepted: true };
+        }),
+      };
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(makeEvent('step_complete'));
+      await vi.advanceTimersByTimeAsync(100); // in flight until 1100
+      ingester.push(makeEvent('tool_end'));
+      ingester.push(messageIdStart());
+      await vi.advanceTimersByTimeAsync(1100);
+
+      expect(batches.map((batch) => batch.map((event) => event.type))).toEqual([
+        ['step_complete'],
+        ['tool_end', 'stream_start'],
+      ]);
     });
 
     it('is sent by drain', async () => {
@@ -244,6 +299,59 @@ describe('CoalescingBatchIngester', () => {
       await vi.advanceTimersByTimeAsync(100);
 
       expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
+    });
+  });
+
+  describe('permission producer ACK', () => {
+    const producerAck = () =>
+      makeEvent('agent_intervention_response', { producerAck: true, toolCallId: 'perm-1' });
+    const toolResult = () => makeEvent('tool_result', { toolCallId: 'tool-1' });
+
+    // Regression: after Allow, the ACK left alone 100ms after the answer
+    // arrived, and the approved tool's result (written ~0.2s later) waited a
+    // full round trip behind it.
+    it('leaves in the same request as the tool result that follows it', async () => {
+      const { batches, ingest, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(producerAck());
+      await vi.advanceTimersByTimeAsync(300);
+      expect(ingest).not.toHaveBeenCalled();
+
+      ingester.push(toolResult());
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].map((event) => event.type)).toEqual([
+        'agent_intervention_response',
+        'tool_result',
+      ]);
+    });
+
+    it('goes out after 500ms when the tool is still running, so the card stops resolving', async () => {
+      const { batches, ingest, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(producerAck());
+      await vi.advanceTimersByTimeAsync(499);
+      expect(ingest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(101);
+
+      expect(batches.map((batch) => batch.map((event) => event.type))).toEqual([
+        ['agent_intervention_response'],
+      ]);
+    });
+
+    it('does not hold the server-side delivery leg', async () => {
+      const { batches, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(
+        makeEvent('agent_intervention_response', { producerAck: false, toolCallId: 'perm-1' }),
+      );
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(batches).toHaveLength(1);
     });
   });
 

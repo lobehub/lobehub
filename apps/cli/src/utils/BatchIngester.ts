@@ -103,6 +103,14 @@ export class BatchIngester {
     return this.fatalError !== null;
   }
 
+  /**
+   * Events queued and not yet acknowledged. Read from `beforeSend`, it counts
+   * what the batch about to be cut carries.
+   */
+  get queuedCount(): number {
+    return this.buffer.length;
+  }
+
   push(event: AgentStreamEvent): void {
     if (this.fatalError) return;
     const size = Buffer.byteLength(JSON.stringify(event));

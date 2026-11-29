@@ -3,24 +3,38 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { BatchIngester, type IngestSink } from './BatchIngester';
 
 /**
- * Longest a held message-id `stream_start` waits for the event after it; see
- * {@link isMessageIdStreamStart}.
- */
-const HELD_STREAM_START_MAX_MS = 1000;
-
-/**
  * Claude Code's first model output of a turn is preceded by a `stream_start`
  * that only records the turn's message id (no `newStep`, nothing rendered).
- * Sent on its own, it went out as a request of its own ~0.3 s before the first
- * text or tool call, and only one request is in flight at a time, so that
- * output waited a full server round trip behind it. Held until the next event,
- * both leave in one request, in the same order.
  */
 const isMessageIdStreamStart = (event: AgentStreamEvent): boolean =>
   event.type === 'stream_start' &&
   !event.data?.newStep &&
   !event.data?.subagent &&
   typeof event.data?.messageId === 'string';
+
+/**
+ * How long an event that is reliably followed by output waits for the event
+ * after it, or `undefined` to send it as usual. Only one request is in flight
+ * at a time and the server acknowledges one in 1.5–3 s, so such an event cut
+ * into a request of its own made the output right behind it wait that long;
+ * held, both leave in one request, in the same order. A held event also joins
+ * any batch cut meanwhile, but never leaves alone before its time is up.
+ *
+ * - A message-id `stream_start` comes 0.3–1.7 s before the turn's first text
+ *   or tool call (a tool call's input streams first). It renders nothing, so
+ *   holding it longer costs nothing visible.
+ * - The permission bridge's producer ACK (`agent_intervention_response` with
+ *   `producerAck`) is echoed the moment the user's answer reaches the device,
+ *   and Claude Code reports the approved tool's result once it has run it
+ *   (~50 ms for a file write, longer for a command). The card stays
+ *   "resolving" until the ACK lands, so this hold is shorter: a slow tool
+ *   delays the card by at most this much.
+ */
+const holdMsFor = (event: AgentStreamEvent): number | undefined => {
+  if (isMessageIdStreamStart(event)) return 3000;
+  if (event.type === 'agent_intervention_response' && event.data?.producerAck === true) return 500;
+  return undefined;
+};
 
 /**
  * Server ingester for `lh hetero exec`: coalesces main-agent text and
@@ -47,8 +61,9 @@ export class CoalescingBatchIngester {
   private accumulatedReasoning = '';
   private accumulatedText = '';
   private readonly batcher: BatchIngester;
-  private heldStreamStart: AgentStreamEvent | undefined;
-  private heldStreamStartTimer: ReturnType<typeof setTimeout> | undefined;
+  /** An event waiting for the one after it; see {@link holdMsFor}. */
+  private heldEvent: AgentStreamEvent | undefined;
+  private heldEventTimer: ReturnType<typeof setTimeout> | undefined;
   private nextReasoningSnapshotSeq = 0;
   private nextTextSnapshotSeq = 0;
   // At most ONE kind is pending at a time: a delta of the other kind flushes
@@ -69,7 +84,9 @@ export class CoalescingBatchIngester {
     onFatal?: (error: Error) => void,
   ) {
     this.batcher = new BatchIngester(sink, undefined, onFatal, () => {
-      this.flushHeldStreamStart();
+      // Only alongside other events: a request returning while one is held
+      // would otherwise cut a batch of just that event (see `holdMsFor`).
+      if (this.batcher.queuedCount > 0) this.flushHeldEvent();
       this.flushPendingReasoningSnapshot();
       this.flushPendingTextSnapshot();
     });
@@ -83,27 +100,28 @@ export class CoalescingBatchIngester {
       this.accumulatedText = '';
       this.pendingReasoningEvent = undefined;
       this.pendingTextEvent = undefined;
-      this.dropHeldStreamStart();
+      this.dropHeldEvent();
       return;
     }
 
-    if (isMessageIdStreamStart(event)) {
-      // It opens a message: the previous message's snapshots and anything held
-      // go first, and the accumulators start over (see the reset below).
-      this.flushHeldStreamStart();
+    const holdMs = holdMsFor(event);
+    if (holdMs !== undefined) {
+      // Anything held and pending snapshots precede it.
+      this.flushHeldEvent();
       this.flushPendingReasoningSnapshot();
       this.flushPendingTextSnapshot();
-      this.accumulatedReasoning = '';
-      this.accumulatedText = '';
-      this.heldStreamStart = event;
-      this.heldStreamStartTimer = setTimeout(
-        () => this.flushHeldStreamStart(),
-        HELD_STREAM_START_MAX_MS,
-      );
+      // A `stream_start` opens a message: the accumulators start over (see the
+      // reset below).
+      if (event.type === 'stream_start') {
+        this.accumulatedReasoning = '';
+        this.accumulatedText = '';
+      }
+      this.heldEvent = event;
+      this.heldEventTimer = setTimeout(() => this.flushHeldEvent(), holdMs);
       return;
     }
     // Every later event goes after it.
-    this.flushHeldStreamStart();
+    this.flushHeldEvent();
 
     // Snapshot coalescing is a MAIN-AGENT-ONLY transport optimization: it
     // debounces the main agent's token-level text/reasoning *deltas* into one
@@ -163,21 +181,21 @@ export class CoalescingBatchIngester {
 
   /** Flush pending snapshots and retry queued batches before `sink.finish`. */
   async drain(): Promise<void> {
-    this.flushHeldStreamStart();
+    this.flushHeldEvent();
     this.flushPendingReasoningSnapshot();
     this.flushPendingTextSnapshot();
     await this.batcher.drain();
   }
 
-  private dropHeldStreamStart() {
-    if (this.heldStreamStartTimer) clearTimeout(this.heldStreamStartTimer);
-    this.heldStreamStartTimer = undefined;
-    this.heldStreamStart = undefined;
+  private dropHeldEvent() {
+    if (this.heldEventTimer) clearTimeout(this.heldEventTimer);
+    this.heldEventTimer = undefined;
+    this.heldEvent = undefined;
   }
 
-  private flushHeldStreamStart() {
-    const event = this.heldStreamStart;
-    this.dropHeldStreamStart();
+  private flushHeldEvent() {
+    const event = this.heldEvent;
+    this.dropHeldEvent();
     if (event) this.batcher.push(event);
   }
 
