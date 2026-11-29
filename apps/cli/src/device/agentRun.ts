@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
 
 import {
+  resolveAgentCredentialSpawnEnv,
+  resolveRunCredentialSpawnEnv,
+} from '@lobechat/device-control/agent-credentials';
+import {
   listDefaultClaudeLogin,
   resolveClaudeAccountSpawnEnv,
 } from '@lobechat/device-control/claude-code-account-routing';
 import {
-  buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
@@ -13,9 +16,14 @@ import {
 } from '@lobechat/heterogeneous-agents/protocol';
 import type { ClaudeCodeAccountRouting } from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDirectory';
-import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/types';
+import type {
+  AgentRunCredential,
+  CodexCollaborationMode,
+  HeteroPermissionMode,
+} from '@lobechat/types';
 
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
+import { agentCredentialRootDir } from './agentCredentials';
 import { registerAgentRun } from './agentRunRegistry';
 
 export interface SpawnHeteroAgentRunParams {
@@ -26,8 +34,6 @@ export interface SpawnHeteroAgentRunParams {
   assistantMessageId?: string;
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
-  /** Entrypoint name the agent asked Claude Code to report. */
-  claudeCodeEntrypoint?: string;
   /** Codex Plan switch, forwarded in the input envelope. */
   collaborationMode?: CodexCollaborationMode;
   cwd?: string;
@@ -41,6 +47,12 @@ export interface SpawnHeteroAgentRunParams {
   /** System context used only by the automatic retry without native resume. */
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
+  /**
+   * Credential the server sent for this run only (Claude Code). It outranks
+   * an installed credential and account routing, reaches the child through
+   * its env alone, and is never logged or saved to the task registry.
+   */
+  runCredential?: AgentRunCredential;
   serverUrl: string;
   systemContext?: string;
   topicId: string;
@@ -77,6 +89,39 @@ export function spawnHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
+  // Only agents that accept an installed credential pay for the lookup.
+  if (params.agentType !== 'claude-code' && params.agentType !== 'codex') {
+    return spawnWithAccountRouting(params, logger);
+  }
+
+  // Precedence: a credential the server sent with this run, then one it
+  // installed on this device, win over both the device's own login and Claude
+  // Code account routing; an expired or unreadable one fails the run rather
+  // than falling back to another login.
+  const options = { rootDir: agentCredentialRootDir() };
+  return resolveRunCredentialSpawnEnv(params.agentType, params.runCredential, options)
+    .then((fromRun) =>
+      fromRun.kind === 'none' ? resolveAgentCredentialSpawnEnv(params.agentType, options) : fromRun,
+    )
+    .then((credential) => {
+      if (credential.kind === 'none') return spawnWithAccountRouting(params, logger);
+      if (credential.kind === 'reject') {
+        logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
+        return { reason: credential.reason, status: 'rejected' as const };
+      }
+      const source =
+        params.runCredential && params.agentType === 'claude-code' ? 'run' : 'installed';
+      logger?.info?.(
+        `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
+      );
+      return startHeteroAgentRun(params, credential.env, logger, credential.unsetEnv);
+    });
+}
+
+function spawnWithAccountRouting(
+  params: SpawnHeteroAgentRunParams,
+  logger?: SpawnHeteroAgentRunLogger,
+): Promise<AgentRunAckResult> {
   if (!params.claudeAccountRouting) return startHeteroAgentRun(params, {}, logger);
 
   // A plain CLI device holds one Claude Code login (the one `claude` uses
@@ -96,6 +141,8 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
+  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  unsetEnv: readonly string[] = [],
 ): Promise<AgentRunAckResult> {
   const {
     agentType,
@@ -158,6 +205,7 @@ function startHeteroAgentRun(
   // A connector can itself be started inside another agent run. Its ambient
   // identity (and JWT file) belongs to that ancestor, not this dispatched run.
   const childEnv = stripInheritedRunIdentity(process.env);
+  for (const key of unsetEnv) delete childEnv[key];
 
   return new Promise<AgentRunAckResult>((resolve) => {
     let settled = false;
@@ -182,9 +230,6 @@ function startHeteroAgentRun(
         LOBEHUB_TOPIC_ID: topicId,
         ...(workspaceId ? { LOBEHUB_WORKSPACE_ID: workspaceId } : {}),
         ...accountEnv,
-        ...(agentType === 'claude-code'
-          ? buildClaudeCodeEntrypointEnv(params.claudeCodeEntrypoint)
-          : {}),
       },
       stdio: ['pipe', 'inherit', 'inherit'],
       windowsHide: true,

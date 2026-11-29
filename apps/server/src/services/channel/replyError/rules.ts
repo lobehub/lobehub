@@ -17,16 +17,33 @@ export const HETERO_AGENT_SILENCE_TIMEOUT = 'HeteroAgentSilenceTimeout';
 
 /** Why a reply failed, in the terms the card explains and acts on. */
 export type ChannelReplyFailureKind =
+  /** The Agent's owner declined the requester's request to use it. */
+  | 'access_denied'
+  /**
+   * The requester may not use the Agent as it runs: a local CLI Agent (Claude Code, Codex, …)
+   * whose share does not grant them its owner's device. Only its owner can grant that.
+   */
+  | 'access_required'
   /** The run could not be submitted at all. */
   | 'dispatch'
   /** The device the Agent runs on was offline or could not be reached. */
   | 'device'
+  /**
+   * The run lost its network connection mid-reply (connection reset or refused, DNS, timeout):
+   * on a device that is usually its network or proxy, which the person can check.
+   */
+  | 'network'
   /** The run ended normally but wrote no reply. */
   | 'no_reply'
   /** The CLI's subscription is out of credits: only a top-up (or another account) helps. */
   | 'quota_credit'
   /** The CLI's plan window is spent; it reopens by itself. */
   | 'quota_usage'
+  /**
+   * A shared Agent spent everything that pays for its visitors' runs: what visitors tipped it and
+   * what its creator allows from their own account. A new tip lets it reply again.
+   */
+  | 'share_funding'
   /** A shared Agent's visitor sent all the messages its creator allows. */
   | 'share_message_limit'
   /**
@@ -40,6 +57,17 @@ export type ChannelReplyFailureKind =
   | 'watchdog'
   | 'generic';
 
+/**
+ * A failure message that says the connection itself broke: Node socket codes, undici's
+ * "fetch failed", and how CLIs word it (Claude Code: "Connection dropped (ECONNRESET). Check the
+ * proxy set in https_proxy", "Connection error."; Codex: "stream disconnected").
+ */
+const NETWORK_ERROR =
+  /\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT)\b|connection (?:dropped|reset|refused|error)|socket hang up|fetch failed|network error|stream disconnected|unable to connect|https?_proxy/i;
+
+export const isNetworkErrorMessage = (message: string | null | undefined) =>
+  !!message && NETWORK_ERROR.test(message);
+
 const DEVICE_ERROR_TYPES = new Set<string>([
   ChatErrorType.DeviceGatewayNotConfigured,
   ChatErrorType.ShareHeteroDeviceUnavailable,
@@ -48,9 +76,13 @@ const DEVICE_ERROR_TYPES = new Set<string>([
 export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelReplyFailureKind => {
   const type = facts.operation?.error?.type;
   const message = facts.operation?.error?.message;
+  // Checked first: no run, retry or other device helps until the Agent's owner allows it.
+  if (facts.job.blockedCode === 'access_denied') return 'access_denied';
+  if (type === ChatErrorType.ShareHeterogeneousAgentUnsupported) return 'access_required';
   // Checked before `dispatch`: a share limit refuses the run before it takes its input, and
   // "could not start" would hide that only the creator's limit can change the outcome.
   if (type === ChatErrorType.ShareSpendLimitExceeded) return 'share_spend_limit';
+  if (type === ChatErrorType.ShareFundingExhausted) return 'share_funding';
   if (type === ChatErrorType.ShareMessageLimitExceeded) return 'share_message_limit';
   if (type && DEVICE_ERROR_TYPES.has(type)) return 'device';
   if (type === HETERO_AGENT_SILENCE_TIMEOUT) return 'silence';
@@ -62,6 +94,9 @@ export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelRepl
   )
     return 'watchdog';
   if (!facts.job.acceptedAt) return 'dispatch';
+  // After `dispatch`: a run that never started failed on the server's side, not on a network the
+  // person can fix.
+  if (isNetworkErrorMessage(message)) return 'network';
   if (facts.operation?.status === 'done') return 'no_reply';
   return 'generic';
 };
@@ -90,7 +125,20 @@ export const replyFailureActions = (
       case 'dispatch': {
         return ['retry'];
       }
-      // Resuming or retrying runs into the same limit; only its creator can lift it.
+      // Once the network is back the same conversation can carry on; another device sidesteps one
+      // whose network or proxy stays broken.
+      case 'network': {
+        const again: ChannelReplyErrorAction[] = resume ? ['resume', 'retry'] : ['retry'];
+        return facts.deviceId ? [...again, 'switch_device'] : again;
+      }
+      // Only the Agent's owner can lift it: ask them. Their answer runs the reply again.
+      case 'access_denied':
+      case 'access_required': {
+        return ['request_access'];
+      }
+      // Resuming or retrying runs into the same limit until its creator lifts it or, for the
+      // share's funds, someone tips it.
+      case 'share_funding':
       case 'share_message_limit':
       case 'share_spend_limit': {
         return [];
@@ -104,18 +152,28 @@ export const replyFailureActions = (
   return facts.share ? actions.filter((action) => action !== 'switch_device') : actions;
 };
 
-type Copy = Record<ChannelReplyFailureKind, (name: string, started: boolean) => string>;
+type Copy = Record<
+  ChannelReplyFailureKind,
+  (name: string, started: boolean, onDevice: boolean) => string
+>;
 
 const ZH: Copy = {
+  access_denied: (name) => `${name} 的主人拒绝了你的使用申请，这次没有回复。可以再次申请。`,
+  access_required: (name) => `${name} 需要主人授权后才能使用。申请后，主人同意即可继续。`,
   device: (name, started) =>
     started
       ? `${name} 所在的设备断开了，回复没能完成。`
       : `连不上 ${name} 所在的设备，回复没能开始。`,
   dispatch: (name) => `${name} 的回复没能启动。`,
   generic: (name) => `${name} 的回复中途出错，没能完成。`,
+  network: (name, _started, onDevice) =>
+    onDevice
+      ? `${name} 所在设备的网络连接断开了，回复没能完成。请检查这台设备的网络和代理设置后重试。`
+      : `${name} 的网络连接断开了，回复没能完成。可以稍后重试。`,
   no_reply: (name) => `${name} 运行结束了，但没有写出回复。`,
   quota_credit: (name) => `${name} 使用的账号额度已用完，需要充值或换一台设备。`,
   quota_usage: (name) => `${name} 使用的账号已达到用量上限，额度重置后可以继续。`,
+  share_funding: (name) => `${name} 的访客额度已用完，这次没有回复。打赏后即可继续使用。`,
   share_message_limit: (name) =>
     `发给 ${name} 的消息已达到创建者设置的上限，这次没有回复。需要创建者提高上限才能继续。`,
   share_spend_limit: (name) =>
@@ -125,15 +183,25 @@ const ZH: Copy = {
 };
 
 const EN: Copy = {
+  access_denied: (name) =>
+    `${name}'s owner declined your request to use it, so it did not reply. You can ask again.`,
+  access_required: (name) =>
+    `${name} needs its owner's permission before you can use it. Ask for access; it continues once they allow it.`,
   device: (name, started) =>
     started
       ? `${name}'s device disconnected, so the reply could not finish.`
       : `${name}'s device could not be reached, so the reply did not start.`,
   dispatch: (name) => `${name}'s reply could not start.`,
   generic: (name) => `${name} ran into an error and could not finish this reply.`,
+  network: (name, _started, onDevice) =>
+    onDevice
+      ? `${name}'s device lost its network connection, so the reply could not finish. Check that device's network and proxy settings, then try again.`
+      : `${name} lost its network connection, so the reply could not finish. Try again in a moment.`,
   no_reply: (name) => `${name} finished running without writing a reply.`,
   quota_credit: (name) => `${name}'s account is out of credits; top it up or use another device.`,
   quota_usage: (name) => `${name}'s account hit its usage limit; you can continue once it resets.`,
+  share_funding: (name) =>
+    `${name} has used up the funds for visitor replies, so it did not reply. A tip lets it continue.`,
   share_message_limit: (name) =>
     `Messages to ${name} reached the limit its creator set, so it did not reply. Its creator needs to raise the limit.`,
   share_spend_limit: (name) =>
@@ -177,10 +245,10 @@ export const ruleBasedReplyError = (
   const copy = isChineseLocale(locale) ? ZH : EN;
   return {
     actions: replyFailureActions(kind, facts),
-    deviceId: kind === 'device' || kind === 'silence' ? facts.deviceId : null,
+    deviceId: kind === 'device' || kind === 'silence' || kind === 'network' ? facts.deviceId : null,
     ...visibleError(facts),
     kind,
     occurredAt: now.toISOString(),
-    summary: copy[kind](name, !!facts.job.acceptedAt),
+    summary: copy[kind](name, !!facts.job.acceptedAt, !!facts.deviceId),
   };
 };

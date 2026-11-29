@@ -45,7 +45,6 @@ import { isCanUseAudio, isCanUseVideo, isCanUseVision } from '@/services/chat/he
 import { type ResolvedAgentConfig } from '@/services/chat/mecha';
 import { composeEnabledTools, resolveAgentConfig } from '@/services/chat/mecha';
 import { messageService } from '@/services/message';
-import { hydrateProjectedConversation } from '@/services/message/hydrateProjectedTools';
 import { refreshRunConnectors } from '@/services/runConnectors';
 import { workService } from '@/services/work';
 import { getAgentStoreState } from '@/store/agent';
@@ -76,7 +75,9 @@ import { getFollowUpMode } from '../../lifecycle/followUpMode';
 import type { RunParkedReason, RunScope } from '../../lifecycle/types';
 import { buildViewedTaskPrompt } from '../viewedTaskPrompt';
 import { steerQueuedFollowUps } from './clientSteer';
+import { deferClientSkillsTool } from './deferSkillsTool';
 import { buildRunManifestMap } from './discoverableManifests';
+import { hydrateClientRunContext } from './hydrateClientRun';
 import { clientInterventionAudits } from './interventionAudits';
 
 const log = debug('lobe-store:streaming-executor');
@@ -616,15 +617,18 @@ export class StreamingExecutorActionImpl {
     // bodies, so put the stored payloads back first. Ids come from the raw
     // store list too: a folded tool result no longer carries `payloadOmitted`.
     // Also returns a new array, so the caller's messages are never mutated.
-    const [messages, uninstalledBuiltinTools] = await Promise.all([
-      hydrateProjectedConversation(
-        [...originalMessages],
-        this.#get().dbMessagesMap[messageKey],
-        messageService.getToolResultPayloads,
-      ),
-      params.uninstalledBuiltinTools ??
-        (disableTools ? undefined : getToolStoreState().getUninstalledBuiltinToolsForRun()),
-    ]);
+    const { messages, uninstalledBuiltinTools } = await hydrateClientRunContext({
+      context,
+      disableTools,
+      get: this.#get,
+      messageKey,
+      operationId,
+      originalMessages,
+      parentMessageId,
+      parentMessageType,
+      scope,
+      uninstalledBuiltinTools: params.uninstalledBuiltinTools,
+    });
 
     // Decide tool / function-calling capability from real data, not a guess.
     // The enabled-model list hydrates asynchronously (auth session → aiProvider
@@ -643,12 +647,7 @@ export class StreamingExecutorActionImpl {
     // Step 1: Create Agent State (resolves config once)
     // ===========================================
     // agentConfig already has isSubAgent filtering applied and is passed to callLLM executor
-    const {
-      state: initialAgentState,
-      context: initialAgentContext,
-      agentConfig,
-      toolsEngine,
-    } = this.#get().internal_createAgentState({
+    const createdRun = this.#get().internal_createAgentState({
       messages,
       parentMessageId: params.parentMessageId,
       agentId,
@@ -663,6 +662,18 @@ export class StreamingExecutorActionImpl {
       isSubAgent, // Pass isSubAgent to filter out lobe-agent tool in sub-agent context
       modelOverride: params.modelOverride,
       chatConfigOverride: params.chatConfigOverride,
+    });
+    // A run with no skill to offer starts without the skill APIs of lobe-skills.
+    const {
+      state: initialAgentState,
+      context: initialAgentContext,
+      agentConfig,
+      toolsEngine,
+    } = await deferClientSkillsTool(createdRun, {
+      agentId: groupId && subAgentId ? subAgentId : agentId,
+      disableTools,
+      messages,
+      resumed: !!params.initialState,
     });
 
     if (params.skipCreateFirstMessage) {

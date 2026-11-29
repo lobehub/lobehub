@@ -16,6 +16,7 @@ const facts = (
   deviceId: 'device-1',
   job: {
     acceptedAt: new Date(),
+    blockedCode: null,
     id: 'job',
     messageId: 'msg',
     operationId: 'op',
@@ -37,6 +38,49 @@ const facts = (
   request: 'Why did the deploy fail?',
   requesterUserId: 'user',
   ...overrides,
+});
+
+describe('reply error cards for a requester who may not use the Agent', () => {
+  // A visitor DMing a link-shared Claude Code Agent without its device grant got "the reply could
+  // not start" and a Retry that could never succeed.
+  it('asks the owner for access when a shared local CLI Agent refuses the visitor', () => {
+    const refused = facts(
+      {
+        error: {
+          message: 'This shared Agent cannot run for visitors in its current setup',
+          type: 'ShareHeterogeneousAgentUnsupported',
+        },
+      },
+      { share: { showErrorDetails: false } },
+      { acceptedAt: null },
+    );
+    expect(classifyReplyFailure(refused)).toBe('access_required');
+    expect(ruleBasedReplyError(refused, 'zh-CN', NOW)).toMatchObject({
+      actions: ['request_access'],
+      kind: 'access_required',
+      summary: 'Coder 需要主人授权后才能使用。申请后，主人同意即可继续。',
+    });
+    expect(ruleBasedReplyError(refused, 'en-US', NOW).summary).toBe(
+      "Coder needs its owner's permission before you can use it. Ask for access; it continues once they allow it.",
+    );
+  });
+
+  it('says the owner declined, with asking again as the only step', () => {
+    const declined = facts(
+      null,
+      {},
+      { acceptedAt: null, blockedCode: 'access_denied', operationId: null, topicId: null },
+    );
+    expect(classifyReplyFailure(declined)).toBe('access_denied');
+    expect(ruleBasedReplyError(declined, 'zh-CN', NOW)).toMatchObject({
+      actions: ['request_access'],
+      deviceId: null,
+      errorMessage: null,
+      errorType: null,
+      kind: 'access_denied',
+      summary: 'Coder 的主人拒绝了你的使用申请，这次没有回复。可以再次申请。',
+    });
+  });
 });
 
 describe('rule-based reply error cards', () => {
@@ -112,6 +156,66 @@ describe('rule-based reply error cards', () => {
     });
   });
 
+  // A Claude Code run on a device whose proxy dropped the connection read as a vague "the reply was
+  // cut off by a connection problem", with nothing saying the network or proxy was the cause.
+  it('names the network and proxy when a device run lost its connection', () => {
+    const dropped = facts({
+      error: {
+        message:
+          'API Error: Connection dropped (ECONNRESET). Check the proxy set in https_proxy, then try again.',
+        type: 'AgentRuntimeError',
+      },
+    });
+    expect(classifyReplyFailure(dropped)).toBe('network');
+    expect(ruleBasedReplyError(dropped, 'zh-CN', NOW)).toMatchObject({
+      actions: ['resume', 'retry', 'switch_device'],
+      deviceId: 'device-1',
+      errorType: 'AgentRuntimeError',
+      kind: 'network',
+      summary:
+        'Coder 所在设备的网络连接断开了，回复没能完成。请检查这台设备的网络和代理设置后重试。',
+    });
+    expect(ruleBasedReplyError(dropped, 'en-US', NOW).summary).toBe(
+      "Coder's device lost its network connection, so the reply could not finish. Check that device's network and proxy settings, then try again.",
+    );
+  });
+
+  it('recognises how runtimes word a lost connection', () => {
+    for (const message of [
+      'API Error: Connection error.',
+      'socket hang up',
+      'TypeError: fetch failed',
+      'connect ECONNREFUSED 127.0.0.1:7890',
+      'getaddrinfo ENOTFOUND api.anthropic.com',
+      'stream disconnected before completion: error sending request',
+    ])
+      expect(classifyReplyFailure(facts({ error: { message } }))).toBe('network');
+    // A 429 or a provider's own error is not the network.
+    expect(classifyReplyFailure(facts({ error: { message: 'Rate limited (429)' } }))).toBe(
+      'generic',
+    );
+  });
+
+  it('leaves the proxy out of a cloud run, which the person cannot configure', () => {
+    const card = ruleBasedReplyError(
+      facts({ error: { message: 'read ECONNRESET' } }, { deviceId: null }),
+      'zh-CN',
+      NOW,
+    );
+    expect(card).toMatchObject({
+      actions: ['resume', 'retry'],
+      deviceId: null,
+      kind: 'network',
+      summary: 'Coder 的网络连接断开了，回复没能完成。可以稍后重试。',
+    });
+  });
+
+  it('keeps a run that never started as could-not-start, even on a network error', () => {
+    expect(
+      classifyReplyFailure(facts({ error: { message: 'fetch failed' } }, {}, { acceptedAt: null })),
+    ).toBe('dispatch');
+  });
+
   it('only offers a fresh start for a run that never took its input', () => {
     expect(
       ruleBasedReplyError(
@@ -128,7 +232,9 @@ describe('rule-based reply error cards', () => {
   });
 
   it('falls back to a generic explanation, and to an empty reply when the run finished', () => {
-    expect(classifyReplyFailure(facts({ error: { message: 'socket hang up' } }))).toBe('generic');
+    expect(
+      classifyReplyFailure(facts({ error: { message: 'Cannot read properties of undefined' } })),
+    ).toBe('generic');
     expect(classifyReplyFailure(facts({ status: 'done' }))).toBe('no_reply');
     expect(ruleBasedReplyError(facts({ status: 'done' }), 'en-US').summary).toBe(
       'Coder finished running without writing a reply.',
@@ -168,6 +274,27 @@ describe('rule-based reply error cards', () => {
       'Coder 已用完这个分享的用量额度，这次没有回复。需要创建者提高额度才能继续。',
     );
     expect(card.errorType).toBe('ShareSpendLimitExceeded');
+  });
+
+  it("points a shared Agent's visitor to a tip once its visitor funds ran out", () => {
+    const card = ruleBasedReplyError(
+      facts(
+        {
+          error: {
+            message: 'This shared Agent has run out of funds for visitor replies',
+            type: 'ShareFundingExhausted',
+          },
+        },
+        { share: { showErrorDetails: false } },
+        { acceptedAt: null },
+      ),
+      'zh-CN',
+      NOW,
+    );
+    expect(card.kind).toBe('share_funding');
+    expect(card.actions).toEqual([]);
+    expect(card.summary).toBe('Coder 的访客额度已用完，这次没有回复。打赏后即可继续使用。');
+    expect(card.errorType).toBe('ShareFundingExhausted');
   });
 
   it("explains a shared Agent's message limit without offering a doomed resume", () => {

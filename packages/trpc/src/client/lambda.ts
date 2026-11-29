@@ -252,6 +252,10 @@ const latencyCriticalProcedures = new Set([
   // workspace revalidates every SWR key at once; batched, this read waited for
   // the slowest home read and the admin stayed on the home page.
   'workspace.getSettings',
+  // The member's model override on a shared Workspace Agent: the chat input's
+  // model and Agent-mode controls hold a placeholder until it answers on a
+  // cold load. Batched, that wait grew to the slowest read beside it.
+  'workspaceUserSettings.getPreference',
 ]);
 const SKIP_BATCH_PROCEDURES = new Set([
   ...initialLoadProcedures,
@@ -280,6 +284,9 @@ const LARGE_INPUT_QUERY_PROCEDURES = new Set([
   // the batched GET's 2083-char budget, and a tool-heavy topic is exactly when
   // it is called.
   'message.getToolResultPayloads',
+  // Bulk reasoning hydration for export or multi-block fetches can also exceed
+  // the batched GET's 2083-char URL budget.
+  'message.getReasonings',
   // The sidebar asks for every visible agent group's device binding at once;
   // the supported 100-topic page can hold ~100 distinct agent ids, far past
   // the batched GET's 2083-char budget.

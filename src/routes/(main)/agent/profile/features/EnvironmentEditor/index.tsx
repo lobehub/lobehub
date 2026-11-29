@@ -10,11 +10,10 @@ import {
 import type { HeterogeneousApiConfig, HeterogeneousAuthMode } from '@lobechat/types';
 import { Alert, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint, MonitorSmartphone } from 'lucide-react';
+import { MonitorSmartphone } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ClaudeCodeEntrypointSetting } from '@/features/HeterogeneousAgent/ClaudeCodeEntrypointSetting';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { HeteroExecutionTargetSelect } from '@/features/HeterogeneousAgent/ExecutionEnvironment/HeteroExecutionTargetSelect';
@@ -258,23 +257,24 @@ const EnvironmentEditor = memo(() => {
               />
             </WorkspaceAgentPolicyCard>
             {renderHeterogeneousPanel()}
-            {/* Follows the engine and its sign-in, not where the run lands. */}
-            {heterogeneousProvider.type === 'claude-code' &&
-              (heterogeneousProvider.authMode ?? 'subscription') === 'subscription' && (
-                <WorkspaceAgentPolicyCard
-                  fullWidth
-                  icon={Fingerprint}
-                  title={t('heterogeneousStatus.entrypoint.label')}
-                >
-                  <ClaudeCodeEntrypointSetting
-                    disabled={!canEdit}
-                    env={heterogeneousProvider.env}
-                    onEnvChange={updateHeterogeneousEnv}
-                  />
-                </WorkspaceAgentPolicyCard>
-              )}
           </>
-        ) : null}
+        ) : (
+          // A LobeHub agent: the model runs here, its tools reach the device picked here.
+          <WorkspaceAgentPolicyCard
+            fullWidth
+            icon={MonitorSmartphone}
+            title={t('settingAgent.devicePolicy.title')}
+          >
+            <HeteroExecutionTargetSelect
+              agentId={agentId}
+              deviceId={executionTarget.deviceId}
+              isOverridden={executionTarget.isOverridden}
+              isPending={executionTarget.isPending}
+              isSelectable={executionTarget.isSelectable}
+              target={executionTarget.target}
+            />
+          </WorkspaceAgentPolicyCard>
+        )}
       </Flexbox>
     </Flexbox>
   );
