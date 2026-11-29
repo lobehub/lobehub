@@ -27,6 +27,7 @@ import {
   InfoIcon,
   LockIcon,
   PencilIcon,
+  SquareTerminalIcon,
   TerminalIcon,
   XIcon,
 } from 'lucide-react';
@@ -46,7 +47,9 @@ import { nextWorkingDirs } from '@/store/device';
 
 import AgentRuntimes from './AgentRuntimes';
 import { refreshDeviceList } from './const';
+import { type DetailTab, resolveDetailTab } from './detailTabs';
 import DeviceOverview from './DeviceOverview';
+import DeviceTerminal from './DeviceTerminal';
 import FieldLabel from './FieldLabel';
 import { getDeviceIcon } from './getDeviceIcon';
 import ManagedDeviceBadge from './ManagedDeviceBadge';
@@ -104,12 +107,6 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const DETAIL_TABS = ['overview', 'files', 'agents', 'connect'] as const;
-type DetailTab = (typeof DETAIL_TABS)[number];
-
-const isDetailTab = (value: string | null): value is DetailTab =>
-  !!value && (DETAIL_TABS as readonly string[]).includes(value);
-
 interface DeviceDetailProps {
   device: DeviceListItem;
   /**
@@ -140,8 +137,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   const showConnectTab = hasManagedDeviceConnectTab;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const rawTab: DetailTab = isDetailTab(tabParam) ? tabParam : 'overview';
-  const tab: DetailTab = rawTab === 'connect' && !showConnectTab ? 'overview' : rawTab;
+  const tab = resolveDetailTab(tabParam, { canOperate, showConnect: showConnectTab });
   const setTab = (next: DetailTab) =>
     setSearchParams(
       (prev) => {
@@ -391,6 +387,15 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
                 },
               ]
             : []),
+          ...(canOperate
+            ? [
+                {
+                  icon: <Icon icon={SquareTerminalIcon} />,
+                  key: 'terminal',
+                  label: t('devices.detail.tabs.terminal'),
+                },
+              ]
+            : []),
         ]}
         onChange={(key) => setTab(key as DetailTab)}
       />
@@ -414,6 +419,8 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
         {tab === 'agents' && <AgentRuntimes device={device} />}
 
         {tab === 'connect' && showConnectTab && <ManagedDeviceConnectTab device={device} />}
+
+        {tab === 'terminal' && <DeviceTerminal device={device} />}
 
         {tab === 'files' && (
           <>
