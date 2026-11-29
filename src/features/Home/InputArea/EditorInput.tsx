@@ -21,7 +21,9 @@ import { useDensity } from '@/styles/density';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
 
-const leftActions: ActionKeys[] = ['plus'];
+// Home starts a new conversation, so its `+` carries only the rows that act on
+// the message itself (see `LauncherPlus`).
+const leftActions: ActionKeys[] = ['launcherPlus'];
 const rightActions: ActionKeys[] = ['model'];
 
 /** Clearance from the container edge to the round controls sitting in its corners. */
