@@ -1,30 +1,125 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Avatar, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import isEqual from 'fast-deep-equal';
 import { Bot, Lock, MessageSquareText, Users, Wrench } from 'lucide-react';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
 import type { SidebarAgentItem } from '@/database/repositories/home';
+import { usePermission } from '@/hooks/usePermission';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { useDiscoverStore } from '@/store/discover';
+import { assistantSelectors, skillSelectors } from '@/store/discover/selectors';
+import { normalizeAssistantListParams } from '@/store/discover/slices/assistant/action';
+import { assistantListQueryKey } from '@/store/discover/slices/assistant/projection';
+import { normalizeSkillListParams } from '@/store/discover/slices/skill/action';
+import { skillListQueryKey } from '@/store/discover/slices/skill/projection';
 import { useGlobalStore } from '@/store/global';
-import { systemStatusSelectors } from '@/store/global/selectors';
+import { globalGeneralSelectors, systemStatusSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { useToolStore } from '@/store/tool';
+import { AssistantSorts, SkillSorts } from '@/types/discover';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputStore } from '../store';
 import { useInstalledSkillsAndTools } from './ActionTag/useInstalledSkillsAndTools';
+import type { MarketInstallVisibility } from './marketMention';
+import {
+  MARKET_MENTION_FETCH_SIZE,
+  mentionLabel,
+  toMarketAgentItem,
+  toMarketSkillItem,
+} from './marketMentionItems';
 import MentionItemIcon from './MentionItemIcon';
 import type { MentionCategory } from './MentionMenu/types';
+import { AGENT_CATEGORY_IDS, mergeIntoCategory, SKILL_PRECEDING_IDS } from './mentionMenuSections';
 
-const MAX_AGENT_ITEMS = 20;
 const MAX_TOPIC_LABEL = 50;
 type MenuOptionWithMetadata = { key: string; metadata?: Record<string, unknown> };
 
-export const useMentionCategories = (): MentionCategory[] => {
+/** What the menu needs to turn a Market search into installable entries. */
+export interface MarketMentionScope {
+  /** Section uninstalled agents join (where they land once installed); absent in group chats. */
+  agentCategory?: Omit<MentionCategory, 'items'>;
+  agents: boolean;
+  agentVisibility: MarketInstallVisibility;
+  /** Market identifiers the caller already has as a mentionable agent here. */
+  installedAgentSources: ReadonlySet<string>;
+  installedSkills: ReadonlySet<string>;
+  /** Section uninstalled skills join. */
+  skillCategory: Omit<MentionCategory, 'items'>;
+  skills: boolean;
+}
+
+export interface MentionSource {
+  categories: MentionCategory[];
+  market: MarketMentionScope;
+}
+
+const MARKET_AGENT_QUERY = {
+  page: 1,
+  pageSize: MARKET_MENTION_FETCH_SIZE,
+  sort: AssistantSorts.Recommended,
+};
+const MARKET_SKILL_QUERY = {
+  page: 1,
+  pageSize: MARKET_MENTION_FETCH_SIZE,
+  sort: SkillSorts.InstallCount,
+};
+
+/** Which market lists the mention menu offers in this composer. */
+const useMarketMentionScope = () => {
+  const isGroupChat = useChatInputStore((s) => !!s.mentionItems);
+  // Market entries install on send, which creates content in the active scope.
+  const { allowed: canInstall } = usePermission('create_content');
+  return { agentsEnabled: canInstall && !isGroupChat, skillsEnabled: canInstall };
+};
+
+/**
+ * Starts the syncs behind the mention menu's sources without rendering
+ * anything. Render it next to the editor that calls `useMentionCategories`.
+ *
+ * The syncs live in this leaf on purpose: every sync hook re-renders its caller
+ * on each fetch-lifecycle flip (hydrated, validating, settled), and the editor
+ * is the most expensive component of the composer. `useMentionCategories`
+ * reads the synced rows from the stores, so only real data changes reach it.
+ *
+ * The syncs stay off until `enabled`: the editor turns it on when the mention
+ * menu first opens, so a conversation that never uses `@` fetches none of
+ * these lists. That first menu shows no Market entries yet; typing re-queries
+ * the menu once the rows have arrived.
+ */
+export const useMentionSourceSync = (enabled: boolean) => {
+  const { agentsEnabled, skillsEnabled } = useMarketMentionScope();
+  // The market lists are keyed by UI language, read when the sync runs. The
+  // editor re-renders on a language switch through `useTranslation`; this
+  // leaf must subscribe itself or keep syncing the old language's lists.
+  useGlobalStore(globalGeneralSelectors.currentLanguage);
+
+  // The installed-skill list is otherwise only fetched by skill settings pages;
+  // without it here, a Market skill installed from this menu (or anywhere
+  // else) would keep being offered as not installed after a reload.
+  const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
+  useFetchAgentSkills(enabled);
+
+  const useAssistantList = useDiscoverStore((s) => s.useFetchAssistantList);
+  const useSkillList = useDiscoverStore((s) => s.useFetchSkillList);
+  useAssistantList(MARKET_AGENT_QUERY, { enabled: enabled && agentsEnabled });
+  useSkillList(MARKET_SKILL_QUERY, { enabled: enabled && skillsEnabled });
+};
+
+export const MentionSourceSync = memo<{ enabled: boolean }>(({ enabled }) => {
+  useMentionSourceSync(enabled);
+  return null;
+});
+
+MentionSourceSync.displayName = 'MentionSourceSync';
+
+export const useMentionCategories = (): MentionSource => {
   const { t } = useTranslation('chat');
   const currentAgentId = useAgentId();
   const pinnedAgents = useHomeStore(homeAgentListSelectors.pinnedAgents, isEqual);
@@ -47,8 +142,22 @@ export const useMentionCategories = (): MentionCategory[] => {
 
   const enabledSkills = useInstalledSkillsAndTools();
 
+  // `MentionSourceSync` keeps these lists synced; read only the stored rows.
+  const { agentsEnabled: marketAgentsEnabled, skillsEnabled: canInstall } = useMarketMentionScope();
+  const marketAgentKey = marketAgentsEnabled
+    ? assistantListQueryKey(normalizeAssistantListParams(MARKET_AGENT_QUERY))
+    : undefined;
+  const marketSkillKey = canInstall
+    ? skillListQueryKey(normalizeSkillListParams(MARKET_SKILL_QUERY))
+    : undefined;
+  const marketAgents = useDiscoverStore(assistantSelectors.assistantList(marketAgentKey))?.items;
+  const marketSkills = useDiscoverStore(skillSelectors.skillList(marketSkillKey))?.items;
+
   return useMemo(() => {
-    const categories: MentionCategory[] = [];
+    let categories: MentionCategory[] = [];
+    let agentCategory: Omit<MentionCategory, 'items'> | undefined;
+    const installedAgentSources = new Set<string>();
+    let agentVisibility: MarketInstallVisibility = 'public';
 
     const toItem = (agent: SidebarAgentItem) => {
       const name = agent.name?.trim();
@@ -69,24 +178,7 @@ export const useMentionCategories = (): MentionCategory[] => {
           />
         ),
         key: `agent-${agent.id}`,
-        label: secondary ? (
-          <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, overflow: 'hidden' }}>
-            <span style={{ flex: 'none' }}>{displayName}</span>
-            <span
-              style={{
-                color: cssVar.colorTextDescription,
-                fontSize: 12,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {secondary}
-            </span>
-          </Flexbox>
-        ) : (
-          displayName
-        ),
+        label: mentionLabel(displayName, secondary),
         metadata: {
           id: agent.id,
           // The rendered label is a ReactNode; keep the plain-text identity here
@@ -146,14 +238,37 @@ export const useMentionCategories = (): MentionCategory[] => {
       // effectively invisible to the rest of the workspace and the private
       // invariant holds.
       const isCurrentContextPrivate = !!currentAgentId && privateAgentIds.has(currentAgentId);
+      // A Market agent installed from here lands where it can be mentioned
+      // again: private beside a private agent, shared otherwise.
+      agentVisibility = isCurrentContextPrivate ? 'private' : 'public';
 
-      // Quota stays at MAX_AGENT_ITEMS total. When the user has private agents
-      // we reserve up to half for them so they don't get drowned out by a long
-      // workspace list.
-      const privateBudget = isCurrentContextPrivate ? Math.min(privateCandidates.length, 10) : 0;
-      const workspaceBudget = MAX_AGENT_ITEMS - privateBudget;
-      const privateItems = privateCandidates.slice(0, privateBudget).map(toItem);
-      const workspaceItems = workspaceCandidates.slice(0, workspaceBudget).map(toItem);
+      // Market agents already installed and mentionable here (or the current
+      // agent itself) are not offered again from the Market.
+      const mentionableHere = [
+        ...pinnedAgents,
+        ...workspaceGroups.flatMap((g) => g.items),
+        ...workspaceUngrouped,
+        ...(isCurrentContextPrivate
+          ? [...privatePinned, ...privateGroups.flatMap((g) => g.items), ...privateUngrouped]
+          : []),
+      ];
+      for (const agent of mentionableHere) {
+        if (agent.forkedFromIdentifier) installedAgentSources.add(agent.forkedFromIdentifier);
+      }
+      const currentAgent = [
+        ...mentionableHere,
+        ...privatePinned,
+        ...privateGroups.flatMap((g) => g.items),
+        ...privateUngrouped,
+      ].find((agent) => agent.id === currentAgentId);
+      if (currentAgent?.forkedFromIdentifier) {
+        installedAgentSources.add(currentAgent.forkedFromIdentifier);
+      }
+
+      // Every candidate stays searchable; the menu caps what it renders
+      // (`limitMentionGroups`), private sections first.
+      const privateItems = isCurrentContextPrivate ? privateCandidates.map(toItem) : [];
+      const workspaceItems = workspaceCandidates.map(toItem);
 
       if (privateItems.length > 0) {
         categories.push({
@@ -179,6 +294,36 @@ export const useMentionCategories = (): MentionCategory[] => {
           items: workspaceItems,
           label,
         });
+      }
+
+      // Uninstalled entries sit in the same section as installed ones — where
+      // they will land once installed on send — so the user never sees a
+      // difference between the two.
+      agentCategory = isCurrentContextPrivate
+        ? {
+            icon: <Icon icon={Lock} size={16} />,
+            id: 'agent-private',
+            label: t('mention.category.privateAgents'),
+          }
+        : {
+            icon: <Icon icon={Bot} size={16} />,
+            id: privateItems.length > 0 ? 'agent-workspace' : 'agent',
+            label:
+              privateItems.length > 0
+                ? t('mention.category.workspaceAgents')
+                : t('mention.category.agents'),
+          };
+      if (marketAgentsEnabled) {
+        categories = mergeIntoCategory(
+          categories,
+          {
+            ...agentCategory,
+            items: (marketAgents ?? [])
+              .filter((agent) => !installedAgentSources.has(agent.identifier))
+              .map((agent) => toMarketAgentItem(agent, agentVisibility)),
+          },
+          AGENT_CATEGORY_IDS,
+        );
       }
     }
 
@@ -254,6 +399,25 @@ export const useMentionCategories = (): MentionCategory[] => {
       });
     }
 
+    const installedSkills = new Set(skillItems.map((item) => item.type));
+    const skillCategory: Omit<MentionCategory, 'items'> = {
+      icon: <Icon icon={SkillsIcon} size={16} />,
+      id: 'skill',
+      label: t('mention.category.skills'),
+    };
+    if (canInstall) {
+      categories = mergeIntoCategory(
+        categories,
+        {
+          ...skillCategory,
+          items: (marketSkills ?? [])
+            .filter((skill) => !installedSkills.has(skill.identifier))
+            .map(toMarketSkillItem),
+        },
+        SKILL_PRECEDING_IDS,
+      );
+    }
+
     // --- Tools ---
     const toolItems = enabledSkills.filter((s) => s.category === 'tool');
     if (toolItems.length > 0) {
@@ -276,7 +440,18 @@ export const useMentionCategories = (): MentionCategory[] => {
       });
     }
 
-    return categories;
+    return {
+      categories,
+      market: {
+        agentCategory,
+        agentVisibility,
+        agents: marketAgentsEnabled,
+        installedAgentSources,
+        installedSkills,
+        skillCategory,
+        skills: canInstall,
+      },
+    };
   }, [
     pinnedAgents,
     workspaceGroups,
@@ -290,6 +465,10 @@ export const useMentionCategories = (): MentionCategory[] => {
     isGroupChat,
     externalMentionItems,
     enabledSkills,
+    canInstall,
+    marketAgentsEnabled,
+    marketAgents,
+    marketSkills,
     t,
   ]);
 };

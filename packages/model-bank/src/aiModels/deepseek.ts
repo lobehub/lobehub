@@ -17,6 +17,7 @@ const deepseekChatModels: AIChatModelCard[] = [
     family: 'deepseek',
     generation: 'deepseek-v4',
     id: 'deepseek-flash',
+    isOfficial: true,
     maxOutput: 393_216,
     pricing: {
       currency: 'USD',
@@ -28,7 +29,11 @@ const deepseekChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-10',
     settings: {
-      extendParams: ['deepseekV4GAReasoningEffort'],
+      reasoningEffort: {
+        controlsThinking: true,
+        default: 'high',
+        levels: ['none', 'low', 'high', 'max'],
+      },
     },
     type: 'chat',
   },
@@ -46,6 +51,7 @@ const deepseekChatModels: AIChatModelCard[] = [
     family: 'deepseek',
     generation: 'deepseek-v4',
     id: 'deepseek-v4-flash',
+    isOfficial: true,
     maxOutput: 393_216,
     pricing: {
       currency: 'USD',
@@ -57,7 +63,10 @@ const deepseekChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-31',
     settings: {
-      extendParams: ['deepseekV4GAReasoningEffort'],
+      reasoningEffort: {
+        controlsThinking: true,
+        levels: ['none', 'low', 'high', 'max'],
+      },
     },
     type: 'chat',
   },
@@ -75,6 +84,7 @@ const deepseekChatModels: AIChatModelCard[] = [
     family: 'deepseek',
     generation: 'deepseek-v4',
     id: 'deepseek-v4-pro',
+    isOfficial: true,
     maxOutput: 393_216,
     pricing: {
       currency: 'USD',
@@ -86,7 +96,10 @@ const deepseekChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-08-13',
     settings: {
-      extendParams: ['deepseekV4GAReasoningEffort'],
+      reasoningEffort: {
+        controlsThinking: true,
+        levels: ['none', 'low', 'high', 'max'],
+      },
     },
     type: 'chat',
   },
@@ -105,6 +118,7 @@ const deepseekChatModels: AIChatModelCard[] = [
     family: 'deepseek',
     generation: 'deepseek-v4',
     id: 'deepseek-v4-flash-vision-exp',
+    isOfficial: true,
     maxOutput: 393_216,
     pricing: {
       currency: 'USD',
@@ -116,7 +130,10 @@ const deepseekChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-08-21',
     settings: {
-      extendParams: ['deepseekV4GAReasoningEffort'],
+      reasoningEffort: {
+        controlsThinking: true,
+        levels: ['none', 'low', 'high', 'max'],
+      },
     },
     type: 'chat',
   },

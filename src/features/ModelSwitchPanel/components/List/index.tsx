@@ -9,14 +9,15 @@ import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModel
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useSingleton } from '@/hooks/useSingleton';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
+import { filterHiddenModels } from '@/utils/filterHiddenModels';
 
 import { FOOTER_HEIGHT, ITEM_HEIGHT, MAX_PANEL_HEIGHT, TOOLBAR_HEIGHT } from '../../const';
-import { useBuildListItems } from '../../hooks/useBuildListItems';
+import { resolveListGuardOptions, useBuildListItems } from '../../hooks/useBuildListItems';
 import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
 import { type GroupMode } from '../../types';
-import { menuKey } from '../../utils';
+import { menuKey, resolvePanelHiddenPredicate } from '../../utils';
 import type { PricingMode } from '../ModelDetailPanel';
 import GenerationListItemRenderer from './GenerationListItemRenderer';
 import { ListItemRenderer } from './ListItemRenderer';
@@ -50,18 +51,52 @@ export const List: FC<ListProps> = ({
 }) => {
   const { t: tCommon } = useTranslation('common');
   const newLabel = tCommon('new');
-  const { isModelRestricted, onBeforeModelSelect, onRestrictedModelClick, sortModelLast } =
-    useBusinessModelListGuard();
-  const proLabel = isModelRestricted ? tCommon('pro') : undefined;
+  const {
+    featuredModels,
+    getModelDisabledReason,
+    isModelHidden,
+    isModelRestricted,
+    onBeforeModelSelect,
+    onRestrictedModelClick,
+    restrictedBadgeLabel,
+    sortModelLast,
+  } = useBusinessModelListGuard();
+  const proLabel = tCommon('pro');
+  const getRestrictedLabel = useCallback(
+    (modelId: string, providerId: string) =>
+      restrictedBadgeLabel?.(modelId, providerId) ?? proLabel,
+    [proLabel, restrictedBadgeLabel],
+  );
 
   const chatEnabledList = useEnabledChatModels();
-  const enabledList = enabledListProp ?? chatEnabledList;
+  // Only the chat rows render a disabled state; generation rows (custom `ModelItemComponent`)
+  // would make such a model selectable, so they keep hiding it.
+  const isHiddenInPanel = useMemo(
+    () =>
+      resolvePanelHiddenPredicate(
+        isModelHidden,
+        ModelItemComponent ? undefined : getModelDisabledReason,
+      ),
+    [ModelItemComponent, getModelDisabledReason, isModelHidden],
+  );
+  const enabledList = useMemo(
+    () => filterHiddenModels(enabledListProp ?? chatEnabledList, isHiddenInPanel),
+    [chatEnabledList, enabledListProp, isHiddenInPanel],
+  );
   const { model, provider } = useModelAndProvider(modelProp, providerProp);
   const { handleModelChange, handleClose } = usePanelHandlers({
     onModelChange: onModelChangeProp,
     onOpenChange,
   });
-  const listItems = useBuildListItems(enabledList, groupMode, searchKeyword, sortModelLast);
+  // Generation lists (image, video, music) are the only ones rendered with their own row
+  // component.
+  const listItems = useBuildListItems(
+    enabledList,
+    groupMode,
+    searchKeyword,
+    sortModelLast,
+    resolveListGuardOptions(!!ModelItemComponent, { featuredModels }),
+  );
 
   const resolvePricing = useBusinessModelPricing();
   const resolveRating = useBusinessModelRating();
@@ -139,7 +174,7 @@ export const List: FC<ListProps> = ({
                 : `${item.type}-${index}`,
           );
           const isActive =
-            (item.type === 'provider-model-item' &&
+            ((item.type === 'provider-model-item' || item.type === 'featured-model-item') &&
               menuKey(item.provider.id, item.model.id) === activeKey) ||
             (item.type === 'model-item-single' &&
               menuKey(item.data.providers[0].id, item.data.model.id) === activeKey) ||
@@ -162,11 +197,12 @@ export const List: FC<ListProps> = ({
               <ListItemRenderer
                 activeKey={activeKey}
                 activeSecondaryText={activeSecondaryText}
+                getDisabledReason={getModelDisabledReason}
+                getRestrictedLabel={getRestrictedLabel}
                 isModelRestricted={isModelRestricted}
                 item={item}
                 key={key}
                 newLabel={newLabel}
-                proLabel={proLabel}
                 subscribeScroll={subscribeScroll}
                 onBeforeModelSelect={onBeforeModelSelect}
                 onClose={handleClose}

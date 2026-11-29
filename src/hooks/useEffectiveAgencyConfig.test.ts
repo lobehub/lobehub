@@ -2,9 +2,22 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentStore } from '@/store/agent';
+import { useDeviceStore } from '@/store/device';
+import { DEVICE_LIST_KEY } from '@/store/device/projection';
 import { useUserStore } from '@/store/user';
 
 import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
+
+const constState = vi.hoisted(() => ({ gatewayMode: true, isDesktop: false }));
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return constState.isDesktop;
+  },
+}));
+vi.mock('@/helpers/gatewayMode', () => ({
+  useIsGatewayModeEnabled: () => constState.gatewayMode,
+}));
 
 const managementAccess = vi.hoisted(() => ({
   canManageAgent: false,
@@ -25,8 +38,12 @@ const topicState = vi.hoisted(() => ({
       }
     | undefined,
 }));
+const chatSelectors = vi.hoisted(() => [] as ((s: { activeTopicId: string }) => unknown)[]);
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (s: typeof topicState) => unknown) => selector(topicState),
+  useChatStore: (selector: (s: typeof topicState) => unknown) => {
+    chatSelectors.push(selector);
+    return selector(topicState);
+  },
 }));
 vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: {
@@ -47,6 +64,8 @@ vi.mock('@/store/agent/selectors', () => ({
         agentMap: Record<string, { visibility?: 'private' | 'public'; workspaceId?: string }>;
       }) =>
         s.agentMap[id],
+    getAgentModelById: (id: string) => (s: { agentMap: Record<string, { model?: string }> }) =>
+      s.agentMap[id]?.model ?? 'gpt-4o',
   },
 }));
 vi.mock('@/store/user', () => ({ useUserStore: vi.fn() }));
@@ -92,9 +111,13 @@ const setupStores = ({
 describe('useEffectiveAgencyConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    chatSelectors.length = 0;
     topicState.topic = undefined;
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
+    constState.gatewayMode = true;
+    constState.isDesktop = false;
+    useDeviceStore.setState({ deviceListMap: {} });
   });
 
   it('returns the shared config as-is for personal agents, ignoring any override', () => {
@@ -356,6 +379,111 @@ describe('useEffectiveAgencyConfig', () => {
     };
     expect(renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current).toMatchObject({
       topicDeviceUnknown: false,
+    });
+  });
+
+  // Regression: agent-level callers (sidebar project groups) re-rendered on
+  // every topic switch because the active topic was selected unconditionally.
+  it('does not depend on the active topic when the caller passes an explicit topic', () => {
+    setupStores();
+
+    renderHook(() => useEffectiveAgencyConfig('agent-1', { topicId: null }));
+
+    expect(chatSelectors.length).toBeGreaterThan(0);
+    for (const selector of chatSelectors) {
+      expect(selector({ ...topicState, activeTopicId: 'topic-a' })).toBe(
+        selector({ ...topicState, activeTopicId: 'topic-b' }),
+      );
+    }
+  });
+
+  describe('web default device', () => {
+    const device = (deviceId: string, over: Record<string, unknown> = {}) => ({
+      deviceId,
+      identitySource: 'machine-id',
+      online: true,
+      scope: 'personal',
+      ...over,
+    });
+    const setDevices = (devices: ReturnType<typeof device>[]) =>
+      useDeviceStore.setState({ deviceListMap: { [DEVICE_LIST_KEY]: devices as any } });
+
+    it("binds a personal agent with no stored target to the user's only online own device", () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('old-pc', { online: false })]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+    });
+
+    it('leaves the target unset when no own device is online', () => {
+      setupStores({ agencyConfig: {} });
+      // offline, and a persisted row whose presence the server has not confirmed
+      setDevices([
+        device('laptop', { online: false }),
+        device('desktop', { online: false, onlineUnknown: true }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset when Gateway Mode is off', () => {
+      // Sends then run in the browser, which no device can serve.
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset with several own devices online, so the user picks', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('desktop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('does not count managed cloud devices or workspace devices as own', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([
+        device('laptop'),
+        device('cloud', { identitySource: 'managed-cloud-device' }),
+        device('shared', { scope: 'workspace' }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toMatchObject({ boundDeviceId: 'laptop' });
+    });
+
+    it('keeps an explicit pick, a workspace agent and the desktop default', () => {
+      setDevices([device('laptop')]);
+
+      setupStores({ agencyConfig: { executionTarget: 'none' } });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'none' });
+
+      setupStores({ agencyConfig: {}, workspaceId: 'ws-1' });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.isDesktop = true;
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
     });
   });
 

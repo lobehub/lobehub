@@ -3,7 +3,7 @@ import type { RegisterCanvasWorkParams } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { agents, topics, workspaces } from '../../../schemas';
+import { agents, topics, works, workspaces } from '../../../schemas';
 import { WorkModel } from '..';
 import {
   agentId,
@@ -292,6 +292,48 @@ describe('WorkModel · canvas', () => {
     });
   });
 
+  it('resolves the canvas id behind a work id, owner only', async () => {
+    const model = new WorkModel(serverDB, userId);
+    const work = await model.registerCanvas(params());
+
+    expect(await model.findCanvasIdByWorkId(work.id)).toBe('cvs_cost');
+    expect(await new WorkModel(serverDB, userId2).findCanvasIdByWorkId(work.id)).toBeNull();
+    expect(await model.findCanvasIdByWorkId('wrk_missing')).toBeNull();
+  });
+
+  it('ignores a work of another type when resolving a canvas id', async () => {
+    const model = new WorkModel(serverDB, userId);
+    await serverDB.insert(works).values({
+      id: 'wrk_task_shaped',
+      resourceId: 'tsk_shaped',
+      resourceType: 'task',
+      toolIdentifier: 'lobe-task',
+      toolName: 'createTask',
+      type: 'task',
+      userId,
+      visibility: 'private',
+    });
+
+    expect(await model.findCanvasIdByWorkId('wrk_task_shaped')).toBeNull();
+  });
+
+  it('skips canvas works that captured no resource id when mapping deployments', async () => {
+    const model = new WorkModel(serverDB, userId);
+    await serverDB.insert(works).values({
+      id: 'wrk_canvas_orphan',
+      metadata: { canvasPublish: { deploymentId: 'dep_orphan', publishedVersion: 1 } },
+      resourceId: null,
+      resourceType: 'canvas',
+      toolIdentifier: 'lobe-canvas',
+      toolName: 'createCanvas',
+      type: 'canvas',
+      userId,
+      visibility: 'private',
+    });
+
+    expect(await model.findCanvasIdsByDeploymentIds(['dep_orphan'])).toEqual({});
+  });
+
   it('only surfaces canvas works to clients that opted into newer work types', async () => {
     const model = new WorkModel(serverDB, userId);
     await model.registerCanvas(params());
@@ -305,5 +347,40 @@ describe('WorkModel · canvas', () => {
 
     const legacy = await model.listSummariesByRootOperations({ rootOperationIds: ['op-canvas-1'] });
     expect(legacy['op-canvas-1'] ?? []).toEqual([]);
+  });
+
+  describe('version lookups for artboard sources', () => {
+    it('finds the version row of a canvas and maps version rows back to their canvas', async () => {
+      const owner = new WorkModel(serverDB, userId);
+      await owner.registerCanvas(params());
+      await owner.registerCanvas(params({ toolCallId: 'call-canvas-2', toolName: 'updateCanvas' }));
+
+      const first = await owner.findCanvasVersionId('cvs_cost', 1);
+      const second = await owner.findCanvasVersionId('cvs_cost', 2);
+      expect(first).toBeTruthy();
+      expect(second).toBeTruthy();
+      expect(await owner.findCanvasVersionId('cvs_cost', 3)).toBeNull();
+
+      expect(await owner.findCanvasSourcesByVersionIds([first!, second!])).toEqual({
+        [first!]: { canvasId: 'cvs_cost', version: 1 },
+        [second!]: { canvasId: 'cvs_cost', version: 2 },
+      });
+    });
+
+    it('hides a canvas in the trash and a canvas of another user', async () => {
+      const owner = new WorkModel(serverDB, userId);
+      const work = await owner.registerCanvas(params());
+      const versionId = (await owner.findCanvasVersionId('cvs_cost', 1))!;
+
+      expect(
+        await new WorkModel(serverDB, userId2).findCanvasSourcesByVersionIds([versionId]),
+      ).toEqual({});
+
+      await serverDB
+        .update(works)
+        .set({ deletedAt: new Date(), isDeleted: true })
+        .where(eq(works.id, work.id));
+      expect(await owner.findCanvasSourcesByVersionIds([versionId])).toEqual({});
+    });
   });
 });

@@ -7,10 +7,12 @@
 
 import {
   AmpAdapter,
+  AntigravityAcpAdapter,
   ClaudeCodeAdapter,
   ClaudeCodeSdkAdapter,
   CodeBuddyAdapter,
   CodexAdapter,
+  CopilotAcpAdapter,
   CursorAcpAdapter,
   CursorAdapter,
   DevinAcpAdapter,
@@ -31,6 +33,9 @@ interface AgentRegistryEntry {
 }
 
 const localAgentRegistry = {
+  'antigravity': {
+    createAdapter: () => new AntigravityAcpAdapter(),
+  },
   'amp': {
     createAdapter: () => new AmpAdapter(),
   },
@@ -42,6 +47,9 @@ const localAgentRegistry = {
   },
   'codex': {
     createAdapter: () => new CodexAdapter(),
+  },
+  'copilot': {
+    createAdapter: () => new CopilotAcpAdapter(),
   },
   'cursor': {
     createAdapter: () => new CursorAdapter(),

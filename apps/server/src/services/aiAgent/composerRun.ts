@@ -15,6 +15,7 @@ import type { InternalExecAgentParams } from './types';
  */
 export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
+  | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'acceptsMemberRuntimeEnd'
   | 'agentId'
@@ -30,6 +31,7 @@ export type ComposerRunRequest = Pick<
   | 'llmExecutor'
   | 'localDeviceId'
   | 'mentionedAgents'
+  | 'openedByTopicId'
   | 'parentMessageId'
   | 'prompt'
   | 'queuedSuccessor'
@@ -52,7 +54,7 @@ export type ComposerRunRequest = Pick<
 };
 
 export interface ComposerRunContext {
-  aiAgentService: Pick<AiAgentService, 'execAgent' | 'interruptTask'>;
+  aiAgentService: Pick<AiAgentService, 'execAgent' | 'interruptTask' | 'isOperationInterrupted'>;
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
@@ -87,14 +89,27 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
   // keeps the finished state of the run it replied to, `cancelTopic` refuses
   // to stop the live one, and the detail page stops polling for it.
   const topicRunService = new TopicRunService(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
+  //
+  // A follow-up sent while the Task's run is still live replaces that run, so
+  // it takes the run row over from it rather than reopening a settled one —
+  // the replaced run ends `interrupted`, which never settles the row itself.
   const topicRun = appContext?.topicId
-    ? await topicRunService.resolveOwnableRun(appContext.topicId)
+    ? await topicRunService.resolveOwnableRun(appContext.topicId, {
+        replacesOperationId: input.replacesOperationId,
+        // A queued follow-up sent "now" stops the run itself before this
+        // start, and clears the topic marker: the run still reads `running`
+        // here but has already been asked to stop.
+        isStopRequested: (operationId) => ctx.aiAgentService.isOperationInterrupted(operationId),
+        supersedeLiveRun: ctx.supersedeLiveRun ?? true,
+        threadId: appContext.threadId,
+      })
     : undefined;
   // Recorded on the operation-created boundary and acted on once the
   // dispatch has returned.
   let reopenOutcome: TopicRunReopenOutcome | undefined;
 
   const result = await ctx.aiAgentService.execAgent({
+    acceptsArtboardWorks: input.acceptsArtboardWorks,
     acceptsFileWorks: input.acceptsFileWorks,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
@@ -146,6 +161,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
+    openedByTopicId: input.openedByTopicId,
     parentMessageId,
     prompt: input.prompt,
     queuedSuccessor: input.queuedSuccessor,

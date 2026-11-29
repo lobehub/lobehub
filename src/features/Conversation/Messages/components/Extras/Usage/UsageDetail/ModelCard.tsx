@@ -1,5 +1,4 @@
-import { getCachedTextInputUnitRate, getWriteCacheInputUnitRate } from '@lobechat/utils';
-import { Flexbox, Icon, Tabs, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, Tabs, Tag, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowDownToDot, ArrowUpFromDot, BookUp2Icon, CircleFadingArrowUp } from 'lucide-react';
@@ -11,25 +10,37 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
-import { getPrice } from './pricing';
+import { getPriceLabels } from './pricing';
 
 export const styles = stylex.create({
   container: { fontSize: '12px' },
   desc: { lineHeight: '12px', color: cssVar.colorTextDescription },
-  pricing: { fontSize: '12px', color: cssVar.colorTextSecondary },
+  pricing: {
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  // The rates stay on one line: the popover widens to fit them instead of breaking the row.
+  priceItem: { whiteSpace: 'nowrap' },
 });
 
 interface ModelCardProps extends LobeDefaultAiModelListItem {
+  /**
+   * Hide the Token / cost switch and the per-token pricing, leaving token counts only.
+   * See `canShowUsageCost`.
+   */
+  hideCost?: boolean;
   provider: string;
 }
 
-const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) => {
+const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName, hideCost }) => {
   const { t } = useTranslation('chat');
 
-  const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && !!pricing;
+  const canShowCost = !hideCost && !!pricing;
+  const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && canShowCost;
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
-  const formatPrice = getPrice(pricing || { units: [] });
+  const prices = getPriceLabels(pricing);
 
   return (
     <Flexbox gap={8}>
@@ -50,7 +61,7 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
             <span {...stylex.props(styles.desc)}>{provider}</span>
           </Flexbox>
         </Flexbox>
-        {!!pricing && (
+        {canShowCost && (
           <Flexbox>
             <Tabs
               activeKey={isShowCredit ? 'credit' : 'token'}
@@ -72,6 +83,12 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
             />
           </Flexbox>
         )}
+        {/* Without the switch nothing else names the unit, and bare numbers could read as money */}
+        {hideCost && (
+          <Tag size={'small'} style={{ flex: 'none', margin: 0 }}>
+            {t('messages.tokenDetails.unit')}
+          </Tag>
+        )}
       </Flexbox>
       {isShowCredit ? (
         <Flexbox horizontal justify={'space-between'}>
@@ -83,50 +100,59 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
             gap={8}
           >
             {t('messages.modelCard.creditPricing')}:
-            {getCachedTextInputUnitRate(pricing) && (
+            {prices.cachedInput && (
               <Tooltip
                 title={t('messages.modelCard.pricing.inputCachedTokens', {
-                  amount: formatPrice.cachedInput,
+                  amount: prices.cachedInput.amount,
                 })}
               >
-                <Flexbox horizontal gap={2}>
+                <Flexbox horizontal className={stylex.props(styles.priceItem).className} gap={2}>
                   <Icon icon={CircleFadingArrowUp} />
-                  {formatPrice.cachedInput}
+                  {prices.cachedInput.text}
                 </Flexbox>
               </Tooltip>
             )}
-            {getWriteCacheInputUnitRate(pricing) && (
+            {prices.writeCacheInput && (
               <Tooltip
                 title={t('messages.modelCard.pricing.writeCacheInputTokens', {
-                  amount: formatPrice.writeCacheInput,
+                  amount: prices.writeCacheInput.amount,
                 })}
               >
-                <Flexbox horizontal gap={2}>
+                <Flexbox horizontal className={stylex.props(styles.priceItem).className} gap={2}>
                   <Icon icon={BookUp2Icon} />
-                  {formatPrice.writeCacheInput}
+                  {prices.writeCacheInput.text}
                 </Flexbox>
               </Tooltip>
             )}
             <Tooltip
-              title={t('messages.modelCard.pricing.inputTokens', { amount: formatPrice.input })}
+              title={
+                prices.input.amount === undefined
+                  ? undefined
+                  : t('messages.modelCard.pricing.inputTokens', { amount: prices.input.amount })
+              }
             >
-              <Flexbox horizontal gap={2}>
+              <Flexbox horizontal className={stylex.props(styles.priceItem).className} gap={2}>
                 <Icon icon={ArrowUpFromDot} />
-                {formatPrice.input}
+                {prices.input.text}
               </Flexbox>
             </Tooltip>
             <Tooltip
-              title={t('messages.modelCard.pricing.outputTokens', { amount: formatPrice.output })}
+              title={
+                prices.output.amount === undefined
+                  ? undefined
+                  : t('messages.modelCard.pricing.outputTokens', { amount: prices.output.amount })
+              }
             >
-              <Flexbox horizontal gap={2}>
+              <Flexbox horizontal className={stylex.props(styles.priceItem).className} gap={2}>
                 <Icon icon={ArrowDownToDot} />
-                {formatPrice.output}
+                {prices.output.text}
               </Flexbox>
             </Tooltip>
           </Flexbox>
         </Flexbox>
       ) : (
-        <div style={{ height: 18 }} />
+        // Reserves the pricing row's height; a hidden-cost card never shows that row, so it skips the gap
+        !hideCost && <div style={{ height: 18 }} />
       )}
     </Flexbox>
   );

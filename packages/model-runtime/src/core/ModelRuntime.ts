@@ -15,6 +15,7 @@ import type {
   DecisionPayload,
   DecisionQuestions,
   DecisionResponse,
+  DiscardedChatAttempt,
   EmbeddingsOptions,
   EmbeddingsPayload,
   GenerateObjectOptions,
@@ -22,8 +23,10 @@ import type {
   ModelRequestOptions,
   OnFinishData,
   PullModelParams,
+  RouteAttemptIdentity,
   TextToSpeechOptions,
   TextToSpeechPayload,
+  UsageReportContext,
 } from '../types';
 import { AgentRuntimeErrorType } from '../types/error';
 import type {
@@ -32,6 +35,13 @@ import type {
   CreateImagePayload,
 } from '../types/image';
 import type {
+  CreateMusicOptions,
+  CreateMusicPayload,
+  CreateMusicResult,
+  MusicPollingRoute,
+  PollMusicStatusOptions,
+} from '../types/music';
+import type {
   CreateVideoMethodOptions,
   CreateVideoPayload,
   CreateVideoResponse,
@@ -39,9 +49,11 @@ import type {
   VideoPollingRoute,
 } from '../types/video';
 import { AgentRuntimeError } from '../utils/createError';
+import { getModelType } from '../utils/getModelPricing';
 import { createTimingHelpers, getDurationMs } from '../utils/timing';
 import { createVideoWithCompletionMode } from '../utils/videoCompletionMode';
 import type { LobeRuntimeAI } from './BaseAI';
+import { emulateDecision } from './decision/emulate';
 
 const { logger: timing } = createTimingHelpers('lobe-server:chat:lobehub:timing');
 
@@ -127,6 +139,16 @@ export interface ModelRuntimeHooks {
   ) => Promise<void>;
   beforeTranscribe?: (payload: ASRPayload, options?: ASROptions) => Promise<void>;
   /**
+   * Called for each routed attempt RouterRuntime replaced with a retry or fallback. Its
+   * `onChatFinal` never runs, so this is where any usage the upstream still billed is recorded.
+   * Must not release request-level holds: a later attempt still serves the request.
+   */
+  onChatAttemptDiscarded?: (
+    attempt: DiscardedChatAttempt,
+    context: { options?: ChatMethodOptions; payload: ChatStreamPayload },
+  ) => void | Promise<void>;
+
+  /**
    * Called when chat() throws. Handle side effects (sanitize, log, DB record).
    * The error is re-thrown after the hook completes — callers still handle response formatting.
    */
@@ -187,7 +209,7 @@ export interface ModelRuntimeHooks {
   ) => void | Promise<void>;
 
   onEmbeddingsFinal?: (
-    data: { latencyMs?: number; usage?: ModelUsage },
+    data: { latencyMs?: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
     context: { options?: EmbeddingsOptions; payload: EmbeddingsPayload },
   ) => void | Promise<void>;
 
@@ -216,7 +238,7 @@ export interface ModelRuntimeHooks {
   ) => void | Promise<void>;
 
   onGenerateObjectFinal?: (
-    data: { speed?: ModelPerformance; usage?: ModelUsage },
+    data: { routeAttempt?: RouteAttemptIdentity; speed?: ModelPerformance; usage?: ModelUsage },
     context: { options?: GenerateObjectOptions; payload: GenerateObjectPayload },
   ) => void | Promise<void>;
 
@@ -231,7 +253,7 @@ export interface ModelRuntimeHooks {
    * `beforeTextToSpeech`.
    */
   onTextToSpeechFinal?: (
-    data: { latencyMs: number; usage?: ModelUsage },
+    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
     context: { options?: TextToSpeechOptions; payload: TextToSpeechPayload },
   ) => void | Promise<void>;
 
@@ -246,7 +268,7 @@ export interface ModelRuntimeHooks {
    * settle or release anything taken in `beforeTranscribe`.
    */
   onTranscribeFinal?: (
-    data: { latencyMs: number; usage?: ModelUsage },
+    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
     context: { options?: ASROptions; payload: ASRPayload },
   ) => void | Promise<void>;
 }
@@ -311,6 +333,22 @@ export class ModelRuntime {
 
     try {
       const hooksStartedAt = Date.now();
+      // Messages carry the plan between the context engine and server. Keep it off
+      // vendor payloads, including when a hosted route retries another provider.
+      const plan = payload.messages?.find(
+        (message) => message.toolActivationPlan,
+      )?.toolActivationPlan;
+      if (plan) {
+        payload = {
+          ...payload,
+          messages: payload.messages.map((message) => {
+            if (!message.toolActivationPlan) return message;
+            const { toolActivationPlan: _plan, ...rest } = message;
+            return rest;
+          }),
+        };
+        options = { ...options, toolActivationPlan: plan };
+      }
       const finalOptions = await this.applyHooks(payload, options);
       if (metadata) {
         timing(
@@ -412,14 +450,33 @@ export class ModelRuntime {
       );
     }
 
-    if (!this._hooks?.onChatFinal) return hookOptions;
+    const discardedHook = this._hooks?.onChatAttemptDiscarded;
+    const optionsWithDiscardHook: ChatMethodOptions | undefined = discardedHook
+      ? {
+          ...hookOptions,
+          callback: {
+            ...hookOptions?.callback,
+            async onAttemptDiscarded(attempt) {
+              await hookOptions?.callback?.onAttemptDiscarded?.(attempt);
+              try {
+                await discardedHook(attempt, { options, payload });
+              } catch (e) {
+                // Accounting for a replaced attempt must not break the attempt that replaces it
+                console.error('[ModelRuntime] onChatAttemptDiscarded hook error:', e);
+              }
+            },
+          },
+        }
+      : hookOptions;
+
+    if (!this._hooks?.onChatFinal) return optionsWithDiscardHook;
 
     const hookFn = this._hooks.onChatFinal;
-    const existingOnFinal = hookOptions?.callback?.onFinal;
+    const existingOnFinal = optionsWithDiscardHook?.callback?.onFinal;
     return {
-      ...hookOptions,
+      ...optionsWithDiscardHook,
       callback: {
-        ...hookOptions?.callback,
+        ...optionsWithDiscardHook?.callback,
         async onFinal(data) {
           const finalStartedAt = Date.now();
           if (metadata) {
@@ -495,12 +552,15 @@ export class ModelRuntime {
       const finalOptions = needsUsageCapture
         ? {
             ...hookOptions,
-            onUsage: async (usage: ModelUsage) => {
+            onUsage: async (usage: ModelUsage, context?: UsageReportContext) => {
               usageCapture = usage;
               const speed = buildGenerateObjectSpeed(runtimeStartedAt, usage);
-              await hookOptions?.onUsage?.(usage);
+              await hookOptions?.onUsage?.(usage, context);
               try {
-                await this._hooks?.onGenerateObjectFinal?.({ speed, usage }, { options, payload });
+                await this._hooks?.onGenerateObjectFinal?.(
+                  { routeAttempt: context?.routeAttempt, speed, usage },
+                  { options, payload },
+                );
               } catch (e) {
                 // Hook failures (billing, tracing) must not interfere with response completion
                 console.error('[ModelRuntime] onGenerateObjectFinal hook error:', e);
@@ -553,12 +613,41 @@ export class ModelRuntime {
     return createVideoWithCompletionMode(this._runtime, payload, finalOptions);
   }
 
+  /**
+   * Generate music with the provider runtime. Returns `undefined` when the provider has no
+   * music support. Asynchronous providers return a `pending` result with a task id unless
+   * `options.waitForCompletion` is set; poll it with {@link handlePollMusicStatus}.
+   */
+  async createMusic(
+    payload: CreateMusicPayload,
+    options?: CreateMusicOptions,
+  ): Promise<CreateMusicResult | undefined> {
+    return this._runtime.createMusic?.(payload, options);
+  }
+
+  async handlePollMusicStatus(
+    inferenceId: string,
+    model?: string,
+    route?: MusicPollingRoute,
+    options?: PollMusicStatusOptions,
+  ) {
+    return this._runtime.handlePollMusicStatus?.(inferenceId, model, route, options);
+  }
+
   async handleCreateVideoWebhook(payload: HandleCreateVideoWebhookPayload) {
     return this._runtime.handleCreateVideoWebhook?.(payload);
   }
 
   async handlePollVideoStatus(inferenceId: string, model?: string, route?: VideoPollingRoute) {
     return this._runtime.handlePollVideoStatus?.(inferenceId, model, route);
+  }
+
+  /**
+   * Verify the provider key without a chat model. `undefined` when the runtime has no
+   * credential check, so callers can fall back to a chat check.
+   */
+  async checkCredentials() {
+    return this._runtime.checkCredentials?.();
   }
 
   async models() {
@@ -572,22 +661,33 @@ export class ModelRuntime {
 
       const startTime = Date.now();
 
+      let usage: ModelUsage | undefined;
+      let routeAttempt: UsageReportContext['routeAttempt'];
       const finalOptions = this._hooks?.onEmbeddingsFinal
         ? {
             ...hookOptions,
-            onUsage: async (usage: ModelUsage) => {
-              await hookOptions?.onUsage?.(usage);
-              try {
-                const latencyMs = Date.now() - startTime;
-                await this._hooks!.onEmbeddingsFinal!({ latencyMs, usage }, { options, payload });
-              } catch (e) {
-                console.error('[ModelRuntime] onEmbeddingsFinal hook error:', e);
-              }
+            onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
+              usage = reported;
+              routeAttempt = context?.routeAttempt;
+              await hookOptions?.onUsage?.(reported, context);
             },
           }
         : hookOptions;
 
-      return await this._runtime.embeddings?.(payload, finalOptions);
+      const result = await this._runtime.embeddings?.(payload, finalOptions);
+
+      if (this._hooks?.onEmbeddingsFinal) {
+        try {
+          await this._hooks.onEmbeddingsFinal(
+            { latencyMs: Date.now() - startTime, routeAttempt, usage },
+            { options, payload },
+          );
+        } catch (e) {
+          console.error('[ModelRuntime] onEmbeddingsFinal hook error:', e);
+        }
+      }
+
+      return result;
     } catch (error) {
       if (this._hooks?.onEmbeddingsError) {
         await this._hooks.onEmbeddingsError(error as ChatCompletionErrorPayload, {
@@ -605,12 +705,14 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTextToSpeechFinal
         ? {
             ...hookOptions,
-            onUsage: async (reported: ModelUsage) => {
+            onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
-              await hookOptions?.onUsage?.(reported);
+              routeAttempt = context?.routeAttempt;
+              await hookOptions?.onUsage?.(reported, context);
             },
           }
         : hookOptions;
@@ -620,7 +722,7 @@ export class ModelRuntime {
       if (this._hooks?.onTextToSpeechFinal) {
         try {
           await this._hooks.onTextToSpeechFinal(
-            { latencyMs: Date.now() - startTime, usage },
+            { latencyMs: Date.now() - startTime, routeAttempt, usage },
             { options, payload },
           );
         } catch (e) {
@@ -647,12 +749,14 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTranscribeFinal
         ? {
             ...hookOptions,
-            onUsage: async (reported: ModelUsage) => {
+            onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
-              await hookOptions?.onUsage?.(reported);
+              routeAttempt = context?.routeAttempt;
+              await hookOptions?.onUsage?.(reported, context);
             },
           }
         : hookOptions;
@@ -662,7 +766,7 @@ export class ModelRuntime {
       if (this._hooks?.onTranscribeFinal) {
         try {
           await this._hooks.onTranscribeFinal(
-            { latencyMs: Date.now() - startTime, usage },
+            { latencyMs: Date.now() - startTime, routeAttempt, usage },
             { options, payload },
           );
         } catch (e) {
@@ -682,21 +786,42 @@ export class ModelRuntime {
     }
   }
 
+  /**
+   * Answer typed questions about one state. A model-bank `type: 'decision'` model on a provider
+   * with native `decide` answers natively; any other model is emulated through `generateObject`.
+   * `response.providerMetadata.lobehub.decisionMode` says which path served the call.
+   */
   async decide<Q extends DecisionQuestions>(
     payload: DecisionPayload<Q>,
     options?: DecisionOptions,
   ): Promise<DecisionResponse<Q>> {
+    const runtime = this._runtime;
+    const provider = getRuntimeProviderId(runtime);
+    // A failed model-bank lookup only loses the routing hint: treat the model as unlisted.
+    const isDecisionModel =
+      !!runtime.decide &&
+      (await getModelType(payload.model, provider, options?.pricingContext).catch(
+        () => undefined,
+      )) === 'decision';
+
     // Unlike the optional-chained passthroughs above, an unsupported provider must not
     // resolve to `undefined`: callers branch on the answers and would read it as a result.
     // Thrown before the hooks run, so there is nothing for `onDecideError` to release.
-    const decide = this._runtime.decide?.bind(this._runtime);
-    if (!decide) {
+    if (!isDecisionModel && !runtime.generateObject) {
       throw AgentRuntimeError.chat({
         error: new Error('Decision models are not supported by this provider'),
         errorType: AgentRuntimeErrorType.CapabilityNotSupported,
-        provider: getRuntimeProviderId(this._runtime),
+        provider,
       });
     }
+    const decide = (decideOptions?: DecisionOptions) =>
+      isDecisionModel
+        ? runtime.decide!(payload, decideOptions)
+        : emulateDecision(payload, decideOptions, {
+            generateObject: (objectPayload, objectOptions) =>
+              runtime.generateObject!(objectPayload, objectOptions),
+            provider,
+          });
 
     try {
       const hookOptions = this._hooks?.beforeDecide && !options ? {} : options;
@@ -705,21 +830,28 @@ export class ModelRuntime {
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
       let providerReportedCost: number | undefined;
-      const finalOptions = this._hooks?.onDecideFinal
-        ? {
-            ...hookOptions,
-            onProviderReportedCost: async (cost: number) => {
-              providerReportedCost = cost;
-              await hookOptions?.onProviderReportedCost?.(cost);
-            },
-            onUsage: async (reported: ModelUsage) => {
-              usage = reported;
-              await hookOptions?.onUsage?.(reported);
-            },
-          }
-        : hookOptions;
-
-      const response = await decide(payload, finalOptions);
+      const raw = await decide({
+        ...hookOptions,
+        onProviderReportedCost: async (cost: number) => {
+          providerReportedCost = cost;
+          await hookOptions?.onProviderReportedCost?.(cost);
+        },
+        onUsage: async (reported: ModelUsage) => {
+          usage = reported;
+          await hookOptions?.onUsage?.(reported);
+        },
+      });
+      const response = {
+        ...raw,
+        providerMetadata: {
+          ...raw.providerMetadata,
+          lobehub: {
+            ...raw.providerMetadata?.lobehub,
+            decisionMode: isDecisionModel ? 'native' : 'emulated',
+          },
+        },
+        ...((raw.usage ?? usage) && { usage: raw.usage ?? usage }),
+      } as DecisionResponse<Q>;
 
       if (this._hooks?.onDecideFinal) {
         try {
@@ -732,7 +864,7 @@ export class ModelRuntime {
         }
       }
 
-      return response as DecisionResponse<Q>;
+      return response;
     } catch (error) {
       if (this._hooks?.onDecideError) {
         await this._hooks.onDecideError(error as ChatCompletionErrorPayload, {
@@ -785,13 +917,23 @@ export class ModelRuntime {
     >,
     hooks?: ModelRuntimeHooks,
   ) {
+    return new ModelRuntime(ModelRuntime.createProviderRuntime(provider, params), hooks);
+  }
+
+  /**
+   * Construct the bare provider implementation without wrapping it in a
+   * ModelRuntime, so callers can decorate it (e.g. the server's SSRF guard)
+   * before attaching hooks.
+   */
+  static createProviderRuntime(
+    provider: string,
+    params: Parameters<typeof ModelRuntime.initializeWithProvider>[1],
+  ): LobeRuntimeAI {
     // runtime map does not include every provider id (e.g. vertex), so index loosely
     const runtimeMap: Partial<Record<string, new (params: any) => LobeRuntimeAI>> =
       providerRuntimeMap;
     const providerAI = runtimeMap[provider] ?? LobeOpenAI;
 
-    const runtimeModel: LobeRuntimeAI = new providerAI(params);
-
-    return new ModelRuntime(runtimeModel, hooks);
+    return new providerAI(params);
   }
 }

@@ -139,6 +139,9 @@ export default {
   'version.status.archived': 'Archived',
   'version.status.draft': 'Draft',
   'version.status.published': 'Live',
+  'widget.fullscreen.enter': 'Full screen',
+  'widget.fullscreen.exit': 'Exit full screen',
+  'widget.html.blocked': 'This card tried to leave its sandbox, so it was stopped.',
   'widget.lastAttemptAt': 'Last attempt {{time}}',
   'widget.refresh.action': 'Refresh now',
   'widget.refresh.failed':
@@ -219,4 +222,6 @@ export default {
   'board.emptyPrompt':
     'Build a monitoring widget and put it on the dashboard "{{title}}". I want to see: ',
   'board.emptyAgentUnavailable': "Couldn't open the agent. Try again in a moment.",
+  'form.saveFailedRetry': "Couldn't save the dashboard. Check your network and try again.",
+  'widget.saveFailedRetry': "Couldn't save the widget. Check your network and try again.",
 };

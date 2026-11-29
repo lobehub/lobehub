@@ -14,6 +14,8 @@ import type {
   AIVideoModelCard,
 } from '../../types/aiModel';
 
+import { gptImage26Schema } from './gptImage26Parameters';
+
 /** OpenAI cards for endpoints other than chat and decisions; `allModels` lives in `./index`. */
 
 export const openaiEmbeddingModels: AIEmbeddingModelCard[] = [
@@ -36,6 +38,7 @@ export const openaiEmbeddingModels: AIEmbeddingModelCard[] = [
       'An efficient, cost-effective next-generation embedding model for retrieval and RAG scenarios.',
     displayName: 'Text Embedding 3 Small',
     id: 'text-embedding-3-small',
+    isOfficial: true,
     maxDimension: 1536,
     pricing: {
       currency: 'USD',
@@ -118,6 +121,7 @@ export const openaiASRModels: AIASRModelCard[] = [
       'GPT-4o Transcribe is a speech-to-text model that transcribes audio with GPT-4o, improving word error rate, language ID, and accuracy over the original Whisper model.',
     displayName: 'GPT-4o Transcribe',
     id: 'gpt-4o-transcribe',
+    isOfficial: true,
     maxOutput: 2000,
     pricing: {
       units: [
@@ -135,6 +139,7 @@ export const openaiASRModels: AIASRModelCard[] = [
     displayName: 'GPT-4o Mini Transcribe',
     enabled: true,
     id: 'gpt-4o-mini-transcribe',
+    isOfficial: true,
     maxOutput: 2000,
     pricing: {
       units: [
@@ -151,10 +156,55 @@ export const openaiASRModels: AIASRModelCard[] = [
 export const openaiImageModels: AIImageModelCard[] = [
   {
     description:
+      'GPT Image 2.6 Sunburst generates and edits images from text and image inputs for detailed compositions and precise visual editing.',
+    displayName: 'GPT Image 2.6 Sunburst',
+    enabled: true,
+    id: 'gpt-image-2.6-sunburst',
+    isOfficial: true,
+    parameters: gptImage26Schema,
+    // https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst
+    pricing: {
+      // Token rates match GPT Image 2.5; a GIF bills its frames as image output tokens.
+      units: [
+        { name: 'textInput', rate: 5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 1.25, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput_cacheRead', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-04',
+    type: 'image',
+  },
+  {
+    description:
+      'GPT Image 2.6 Flare generates and edits images from text and image inputs for fast, interactive visual workflows.',
+    displayName: 'GPT Image 2.6 Flare',
+    enabled: true,
+    id: 'gpt-image-2.6-flare',
+    isOfficial: true,
+    parameters: gptImage26Schema,
+    // https://developers.openai.com/api/docs/models/gpt-image-2.6-flare
+    pricing: {
+      // Token rates match GPT Image 2.5; a GIF bills its frames as image output tokens.
+      units: [
+        { name: 'textInput', rate: 5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 1.25, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput_cacheRead', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-04',
+    type: 'image',
+  },
+  {
+    description:
       "OpenAI's most capable image generation and editing model, built for workflows where editing precision matters most, with quality up to max and up to 4K output.",
     displayName: 'GPT Image 2.5 Sunburst',
     enabled: true,
     id: 'gpt-image-2.5-sunburst',
+    isOfficial: true,
     parameters: gptImage2Schema,
     pricing: {
       // Token rates match GPT Image 2; OpenAI publishes no per-image estimate for GPT Image 2.5,
@@ -177,6 +227,7 @@ export const openaiImageModels: AIImageModelCard[] = [
     displayName: 'GPT Image 2.5 Flare',
     enabled: true,
     id: 'gpt-image-2.5-flare',
+    isOfficial: true,
     parameters: gptImage2Schema,
     pricing: {
       // Token rates match GPT Image 2; OpenAI publishes no per-image estimate for GPT Image 2.5,
@@ -199,6 +250,7 @@ export const openaiImageModels: AIImageModelCard[] = [
     displayName: 'GPT Image 2',
     enabled: true,
     id: 'gpt-image-2',
+    isOfficial: true,
     parameters: gptImage2Schema,
     pricing: {
       // Medium quality at 1024x1024: ~1767 output tokens * $30/M = $0.053 per image.
@@ -220,6 +272,7 @@ export const openaiImageModels: AIImageModelCard[] = [
       'An enhanced GPT Image 1 model with 4× faster generation, more precise editing, and improved text rendering.',
     displayName: 'GPT Image 1.5',
     id: 'gpt-image-1.5',
+    isOfficial: true,
     parameters: gptImage1Schema,
     pricing: {
       approximatePricePerImage: 0.034,
@@ -239,6 +292,7 @@ export const openaiImageModels: AIImageModelCard[] = [
     description: 'ChatGPT native multimodal image generation model.',
     displayName: 'GPT Image 1',
     id: 'gpt-image-1',
+    isOfficial: true,
     parameters: gptImage1Schema,
     pricing: {
       approximatePricePerImage: 0.042,

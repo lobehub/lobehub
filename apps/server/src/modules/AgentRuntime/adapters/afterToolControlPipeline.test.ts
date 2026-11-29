@@ -13,6 +13,40 @@ import { HookDispatcher } from '@/server/services/agentRuntime/hooks';
 import type { RuntimeExecutorContext } from '../context';
 import { ServerToolTransport } from './ServerToolTransport';
 
+const protectedToolRow = (plugin: ChatToolPayload) => ({
+  id: 'protected-row',
+  parentId: 'original-assistant',
+  role: 'tool',
+  tool_call_id: 'native-1',
+  content: '',
+  plugin,
+  pluginIntervention: { operationId: 'original-op', status: 'approved' },
+});
+
+const protectedSingleToolEvent = (
+  toolCalling: ChatToolPayload,
+): Parameters<NonNullable<ReturnType<typeof createAgentRuntimeExecutors>['call_tool']>>[0] => ({
+  type: 'call_tool',
+  payload: {
+    parentMessageId: 'protected-row',
+    skipCreateToolMessage: true,
+    toolCalling,
+  },
+});
+
+const protectedBatchToolEvent = (
+  toolCalling: ChatToolPayload,
+): Parameters<
+  NonNullable<ReturnType<typeof createAgentRuntimeExecutors>['call_tools_batch']>
+>[0] => ({
+  type: 'call_tools_batch',
+  payload: {
+    parentMessageId: 'assistant',
+    toolsCalling: [toolCalling],
+    existingToolMessageIds: { 'native-1': 'protected-row' },
+  },
+});
+
 const { archive, dispatchClient, fetchHook, getEmailsByIds, queueMode } = vi.hoisted(() => ({
   archive: vi.fn(async (result) => result),
   dispatchClient: vi.fn(),
@@ -276,6 +310,31 @@ describe('afterToolCall control pipeline', () => {
     expect(result.newState.messages[0].content).toBe('archived preview');
   });
 
+  it('reviews discovered agent files as the model sees them, then lets the run render them', async () => {
+    const fixture = setup([control()]);
+    fixture.execute.mockResolvedValue({
+      content: 'file body',
+      state: {
+        agentFileDiscovery: {
+          deviceId: 'device-a',
+          dirs: ['/repo/web'],
+          instructions: [
+            { content: 'Use pnpm.', path: '/repo/web/AGENTS.md', source: 'AGENTS.md' },
+          ],
+          skills: [],
+        },
+      },
+      success: true,
+    });
+
+    await fixture.step();
+
+    const reviewed = JSON.parse(fetchHook.mock.calls[0][1].body).result;
+    expect(reviewed.content).toMatch(/^<agent_files_discovered>[\s\S]*Use pnpm\.[\s\S]*file body$/);
+    expect(reviewed.state).not.toHaveProperty('agentFileDiscovery');
+    expect(fixture.rows[0].content).toMatch(/^<agent_files_discovered>[\s\S]*file body$/);
+  });
+
   it('holds all model-facing output while the result decision is pending', async () => {
     let resolve!: (value: Response) => void;
     fetchHook.mockImplementation(
@@ -527,15 +586,7 @@ describe('afterToolCall control pipeline', () => {
     'keeps the original result control after a %s approval creates a hook-less continuation',
     async (mode) => {
       const fixture = setup([]);
-      fixture.rows.push({
-        id: 'protected-row',
-        parentId: 'original-assistant',
-        role: 'tool',
-        tool_call_id: 'native-1',
-        content: '',
-        plugin: call(),
-        pluginIntervention: { operationId: 'original-op', status: 'approved' },
-      });
+      fixture.rows.push(protectedToolRow(call()));
       fixture.loadState.mockResolvedValue({
         ...fixture.state,
         operationId: 'original-op',
@@ -545,26 +596,9 @@ describe('afterToolCall control pipeline', () => {
       fetchHook.mockImplementation(async () => response('deny'));
       const result =
         mode === 'single'
-          ? await fixture.executors.call_tool!(
-              {
-                type: 'call_tool',
-                payload: {
-                  parentMessageId: 'protected-row',
-                  skipCreateToolMessage: true,
-                  toolCalling: call(),
-                },
-              },
-              fixture.state,
-            )
+          ? await fixture.executors.call_tool!(protectedSingleToolEvent(call()), fixture.state)
           : await fixture.executors.call_tools_batch!(
-              {
-                type: 'call_tools_batch',
-                payload: {
-                  parentMessageId: 'assistant',
-                  toolsCalling: [call()],
-                  existingToolMessageIds: { 'native-1': 'protected-row' },
-                },
-              },
+              protectedBatchToolEvent(call()),
               fixture.state,
             );
       expect(fixture.execute).toHaveBeenCalledTimes(1);
@@ -587,15 +621,7 @@ describe('afterToolCall control pipeline', () => {
       vi.stubEnv('AGENT_HOOK_WEBHOOK_EVENTS', 'afterToolCall');
       vi.stubEnv('AGENT_HOOK_WEBHOOK_RESPONSE_HANDLING', 'toolCall');
       const fixture = setup([]);
-      fixture.rows.push({
-        id: 'protected-row',
-        parentId: 'original-assistant',
-        role: 'tool',
-        tool_call_id: 'native-1',
-        content: '',
-        plugin: call(),
-        pluginIntervention: { operationId: 'original-op', status: 'approved' },
-      });
+      fixture.rows.push(protectedToolRow(call()));
       fixture.loadState.mockResolvedValue({
         ...fixture.state,
         operationId: 'original-op',
@@ -603,29 +629,9 @@ describe('afterToolCall control pipeline', () => {
       });
       fetchHook.mockImplementation(async () => response('allow'));
       if (mode === 'single') {
-        await fixture.executors.call_tool!(
-          {
-            type: 'call_tool',
-            payload: {
-              parentMessageId: 'protected-row',
-              skipCreateToolMessage: true,
-              toolCalling: call(),
-            },
-          },
-          fixture.state,
-        );
+        await fixture.executors.call_tool!(protectedSingleToolEvent(call()), fixture.state);
       } else {
-        await fixture.executors.call_tools_batch!(
-          {
-            type: 'call_tools_batch',
-            payload: {
-              parentMessageId: 'assistant',
-              toolsCalling: [call()],
-              existingToolMessageIds: { 'native-1': 'protected-row' },
-            },
-          },
-          fixture.state,
-        );
+        await fixture.executors.call_tools_batch!(protectedBatchToolEvent(call()), fixture.state);
       }
       expect(fetchHook.mock.calls.map(([url]) => url)).toEqual([
         'https://hooks.example/control',
@@ -643,40 +649,12 @@ describe('afterToolCall control pipeline', () => {
     'publishes a %s result when the environment control has been removed',
     async (mode) => {
       const fixture = setup([]);
-      fixture.rows.push({
-        id: 'protected-row',
-        parentId: 'original-assistant',
-        role: 'tool',
-        tool_call_id: 'native-1',
-        content: '',
-        plugin: call(),
-        pluginIntervention: { operationId: 'original-op', status: 'approved' },
-      });
+      fixture.rows.push(protectedToolRow(call()));
       fixture.loadState.mockResolvedValue({ ...fixture.state, operationId: 'original-op' });
       if (mode === 'single') {
-        await fixture.executors.call_tool!(
-          {
-            type: 'call_tool',
-            payload: {
-              parentMessageId: 'protected-row',
-              skipCreateToolMessage: true,
-              toolCalling: call(),
-            },
-          },
-          fixture.state,
-        );
+        await fixture.executors.call_tool!(protectedSingleToolEvent(call()), fixture.state);
       } else {
-        await fixture.executors.call_tools_batch!(
-          {
-            type: 'call_tools_batch',
-            payload: {
-              parentMessageId: 'assistant',
-              toolsCalling: [call()],
-              existingToolMessageIds: { 'native-1': 'protected-row' },
-            },
-          },
-          fixture.state,
-        );
+        await fixture.executors.call_tools_batch!(protectedBatchToolEvent(call()), fixture.state);
       }
       expect(fetchHook).not.toHaveBeenCalled();
       expect(archive).toHaveBeenCalled();
@@ -690,15 +668,7 @@ describe('afterToolCall control pipeline', () => {
 
   it('does not trust tool state to bypass a continuation’s additional control', async () => {
     const fixture = setup([control('new-policy')]);
-    fixture.rows.push({
-      id: 'protected-row',
-      parentId: 'original-assistant',
-      role: 'tool',
-      tool_call_id: 'native-1',
-      content: '',
-      plugin: call(),
-      pluginIntervention: { operationId: 'original-op', status: 'approved' },
-    });
+    fixture.rows.push(protectedToolRow(call()));
     fixture.loadState.mockResolvedValue({
       ...fixture.state,
       operationId: 'original-op',
@@ -712,14 +682,7 @@ describe('afterToolCall control pipeline', () => {
       response(String(url).endsWith('/original-policy') ? 'allow' : 'deny'),
     );
     const result = await fixture.executors.call_tool!(
-      {
-        type: 'call_tool',
-        payload: {
-          parentMessageId: 'protected-row',
-          skipCreateToolMessage: true,
-          toolCalling: call(),
-        },
-      },
+      protectedSingleToolEvent(call()),
       fixture.state,
     );
     expect(fetchHook.mock.calls.map(([url]) => url)).toEqual([

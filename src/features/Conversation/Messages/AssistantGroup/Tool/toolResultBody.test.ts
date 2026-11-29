@@ -1,7 +1,7 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
-import { hasToolResultBody } from './toolResultBody';
+import { hasToolResultBody, isPendingMcpToolResult } from './toolResultBody';
 
 describe('hasToolResultBody', () => {
   it('counts a stored body that the read path projected away', () => {
@@ -21,8 +21,32 @@ describe('hasToolResultBody', () => {
     expect(hasToolResultBody(undefined)).toBe(false);
   });
 
+  it('counts an MCP App result whose data is all for its view, with no text', () => {
+    const state = {
+      content: [],
+      mcpApp: { resourceUri: 'ui://dash/view' },
+      structuredContent: { rows: [1, 2] },
+    };
+
+    expect(hasToolResultBody({ content: '', state })).toBe(true);
+    // Nor once the host envelope wraps it
+    expect(hasToolResultBody({ content: '', state: { content: '', state, success: true } })).toBe(
+      true,
+    );
+  });
+
   it('does not count the streaming placeholder', () => {
     expect(hasToolResultBody({ content: LOADING_FLAT })).toBe(false);
     expect(hasToolResultBody({ content: LOADING_FLAT, contentLength: 12 })).toBe(false);
   });
+});
+
+it('retains the waiting MCP state after the client operation yields and clears it only on terminal backfill', () => {
+  expect(
+    isPendingMcpToolResult({
+      state: { mcpElicitation: { kind: 'mcp_elicitation', requests: {} } },
+    }),
+  ).toBe(true);
+  expect(isPendingMcpToolResult({ state: { mcpElicitation: null } })).toBe(false);
+  expect(isPendingMcpToolResult({ state: {} })).toBe(false);
 });

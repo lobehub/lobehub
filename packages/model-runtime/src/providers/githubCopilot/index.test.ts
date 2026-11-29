@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import * as openAIContextBuilders from '../../core/contextBuilders/openai';
+import * as chatCompletionsMessages from '../../core/protocols/openaiChatCompletions/messages';
+import * as responsesInputs from '../../core/protocols/openaiResponses/inputs';
 import { isResponsesAPIModel } from '../openai/modelId';
 import { LobeGithubCopilotAI } from './index';
 
@@ -22,7 +23,7 @@ describe('LobeGithubCopilotAI', () => {
   describe('image payload conversion', () => {
     it('should force image base64 conversion in responses mode', async () => {
       const convertResponseInputsSpy = vi
-        .spyOn(openAIContextBuilders, 'convertOpenAIResponseInputs')
+        .spyOn(responsesInputs, 'convertOpenAIResponseInputs')
         .mockRejectedValue({ status: 400 });
 
       const futureTime = Date.now() + 600_000;
@@ -50,7 +51,7 @@ describe('LobeGithubCopilotAI', () => {
 
     it('should force image base64 conversion in chat completions mode', async () => {
       const convertMessagesSpy = vi
-        .spyOn(openAIContextBuilders, 'convertOpenAIMessages')
+        .spyOn(chatCompletionsMessages, 'convertOpenAIMessages')
         .mockRejectedValue({ status: 400 });
 
       const futureTime = Date.now() + 600_000;
@@ -77,7 +78,7 @@ describe('LobeGithubCopilotAI', () => {
 
     it('should bind signature scopes to the Copilot account', async () => {
       const convertMessagesSpy = vi
-        .spyOn(openAIContextBuilders, 'convertOpenAIMessages')
+        .spyOn(chatCompletionsMessages, 'convertOpenAIMessages')
         .mockRejectedValue({ status: 400 });
       const futureTime = Date.now() + 600_000;
 
@@ -613,6 +614,45 @@ describe('LobeGithubCopilotAI', () => {
           type: 'enabled',
         }),
       );
+
+      vi.doUnmock('@anthropic-ai/sdk');
+    });
+
+    it('should map reasoning_effort to output_config.effort for claude models', async () => {
+      vi.resetModules();
+
+      const anthropicMessagesCreateMock = vi.fn().mockRejectedValue({ status: 500 });
+
+      vi.doMock('@anthropic-ai/sdk', () => {
+        return {
+          default: class MockAnthropic {
+            messages = {
+              create: anthropicMessagesCreateMock,
+            };
+          },
+        };
+      });
+
+      const { LobeGithubCopilotAI: ReloadedLobeGithubCopilotAI } = await import('./index');
+
+      const instance = new ReloadedLobeGithubCopilotAI({
+        bearerToken: 'cached-bearer-token',
+        bearerTokenExpiresAt: Date.now() + 600_000,
+        oauthAccessToken: 'ghu_oauth',
+      });
+
+      await expect(
+        instance.chat({
+          messages: [{ content: 'hello', role: 'user' }],
+          model: 'claude-opus-4.6',
+          reasoning_effort: 'low',
+        } as any),
+      ).rejects.toBeDefined();
+
+      const payload = anthropicMessagesCreateMock.mock.calls[0][0];
+
+      expect(payload.output_config).toEqual({ effort: 'low' });
+      expect(payload).not.toHaveProperty('reasoning_effort');
 
       vi.doUnmock('@anthropic-ai/sdk');
     });

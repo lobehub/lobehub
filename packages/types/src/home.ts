@@ -57,6 +57,12 @@ export interface SidebarAgentItem {
   backgroundColor?: string | null;
   description?: string | null;
   /**
+   * Market identifier of the community agent this agent was installed from
+   * (`params.forkedFromIdentifier`). Lets pickers tell which market agents
+   * the caller already has. Absent for chat groups and agents created locally.
+   */
+  forkedFromIdentifier?: string | null;
+  /**
    * Group's own avatar (emoji or uploaded image URL)
    * Only present for chat groups (type === 'group')
    */
@@ -150,5 +156,12 @@ export interface SidebarAgentListResponse {
    * user. Empty array in personal mode.
    */
   privateUngrouped: SidebarAgentItem[];
+  /**
+   * Workspace-only: the Agents / chat groups owners and admins recommend to
+   * every member, in their order. New members start with them in their
+   * sidebar (unpinned); the Agents page lists them on top. Absent in personal
+   * mode.
+   */
+  recommendedIds?: string[];
   ungrouped: SidebarAgentItem[];
 }

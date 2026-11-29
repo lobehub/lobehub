@@ -5,8 +5,10 @@
 import { isPersistentSandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
 import {
   buildHeteroExecStdinPayload,
+  CLAUDE_CODE_ENTRYPOINT_PRESET_ENV,
   type HeteroExecImageRef,
 } from '@lobechat/heterogeneous-agents/protocol';
+import type { HeteroPermissionMode } from '@lobechat/types';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
@@ -39,6 +41,8 @@ export interface SandboxRunParams {
   jwt: string;
   marketService: MarketService;
   operationId: string;
+  /** Claude Code permission mode. */
+  permissionMode?: HeteroPermissionMode;
   prompt: string;
   /** GitHub repos to clone before running the agent (e.g. ['owner/repo', ...]). */
   repos?: string[];
@@ -210,6 +214,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
   const stdinPayload = buildHeteroExecStdinPayload({
     imageList: params.imageList,
     isNewSession: !resumeSessionId,
+    permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext: params.resumeFallbackSystemContext,
     systemContext: params.systemContext,
@@ -228,6 +233,11 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     // Inject GitHub token so CC can authenticate git operations and GitHub API
     // calls inside the sandbox (e.g. gh CLI, git push, API requests).
     ...(githubToken ? [`GITHUB_TOKEN=${shellQuote(githubToken)}`] : []),
+    ...(agentType === 'claude-code'
+      ? Object.entries(CLAUDE_CODE_ENTRYPOINT_PRESET_ENV).map(
+          ([key, value]) => `${key}=${shellQuote(value)}`,
+        )
+      : []),
   ].join(' ');
   const shellArgs = args.map(shellQuote).join(' ');
   const mainCommand = `echo ${shellQuote(base64Payload)} | base64 -d | ${envVars} ${shellArgs}`;

@@ -5,8 +5,19 @@ import {
 } from '@lobechat/builtin-tool-local-system';
 
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
+import {
+  awaitManagedDeviceForToolCall,
+  isDeviceUnreachableResult,
+} from '@/server/services/deviceGateway/managedDeviceWake';
+import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
 
+import {
+  buildAgentFileScanRequest,
+  collectAgentFileScan,
+  withoutScanRequest,
+  withScanRequest,
+} from './agentFileDiscovery';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
@@ -112,7 +123,9 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // be approved by the audit as a workspace-relative `scope` and then
         // execute against `/etc`. Likewise `readFile({ path: 'passwd', cwd:
         // '/etc' })` — only `path` is audited, and it looks workspace-relative.
-        const { cwd: _offContractCwd, ...sanitized } = (args ?? {}) as Record<string, unknown>;
+        const { cwd: _offContractCwd, ...sanitized } = withoutScanRequest(
+          (args ?? {}) as Record<string, unknown>,
+        );
         let finalArgs = sanitized as typeof args;
         if (workingDirArg && context.workingDirectory) {
           const scopeValue: unknown = finalArgs?.[workingDirArg];
@@ -132,7 +145,17 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // it: `lh goal plan` and the other run-attributed commands need it. The
         // model's own `env` wins: it may be deliberately overriding the scope.
         if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string') {
-          finalArgs = { ...finalArgs, topicId: context.topicId, agentId: context.agentId };
+          // `sandboxRoot` moves the fence; like `sandbox` below it is host-owned
+          // (only the skills runtime sets it), so a model-supplied one is dropped.
+          const { sandboxRoot: _offContractSandboxRoot, ...commandArgs } = finalArgs as Record<
+            string,
+            unknown
+          >;
+          finalArgs = {
+            ...(commandArgs as typeof finalArgs),
+            topicId: context.topicId,
+            agentId: context.agentId,
+          };
           const lhEnv = buildDeviceLhEnv({
             operationId: context.operationId,
             workspaceId: await getContentWorkspaceId(),
@@ -157,24 +180,65 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           }
         }
 
-        const result = await executeAuthorizedDeviceToolCall(
-          context.serverDB,
-          {
-            deviceId: context.activeDeviceId!,
-            operationId: context.operationId,
-            userId: context.userId!,
-            // Workspace devices live under the `workspace:<id>` principal in
-            // the gateway, so the relay needs the workspaceId to address the
-            // right DO pool. Personal device runs resolve to undefined.
-            workspaceId: await getDeviceWorkspaceId(),
-          },
-          {
-            apiName: api.name,
-            arguments: JSON.stringify(finalArgs),
-            identifier: LocalSystemIdentifier,
-          },
-          context.executionTimeoutMs,
-        );
+        // A file tool or command entering a directory the run has not scanned
+        // asks the device, in the same call, for that directory's agent files.
+        // See `agentFileDiscovery`.
+        const scanRequest = buildAgentFileScanRequest({
+          agentFiles: context.agentFiles,
+          apiName: api.name,
+          args: finalArgs,
+          workingDirectory: context.workingDirectory,
+        });
+        finalArgs = withScanRequest(finalArgs, scanRequest);
+
+        const deviceWorkspaceId = await getDeviceWorkspaceId();
+        // Only a command can outlive its call. The device may keep watching it
+        // and report the final result later, which lets the transport park the
+        // run instead of the model polling.
+        const completion =
+          api.name === LocalSystemApiName.runCommand
+            ? buildShellCompletion(context.toolCallId)
+            : undefined;
+        const execute = () =>
+          executeAuthorizedDeviceToolCall(
+            context.serverDB,
+            {
+              completion,
+              deviceId: context.activeDeviceId!,
+              operationId: context.operationId,
+              userId: context.userId!,
+              // Workspace devices live under the `workspace:<id>` principal in
+              // the gateway, so the relay needs the workspaceId to address the
+              // right DO pool. Personal device runs resolve to undefined.
+              workspaceId: deviceWorkspaceId,
+            },
+            {
+              apiName: api.name,
+              arguments: JSON.stringify(finalArgs),
+              identifier: LocalSystemIdentifier,
+            },
+            context.executionTimeoutMs,
+          );
+        let result = await execute();
+
+        // A managed cloud device that is asleep or still starting is woken and
+        // waited for briefly. Nothing ran on it, so the call is sent once more
+        // when it comes online; otherwise the model is told to retry rather
+        // than to ask the user to reconnect a machine.
+        if (isDeviceUnreachableResult(result) && context.serverDB) {
+          const managed = await awaitManagedDeviceForToolCall(
+            { db: context.serverDB, userId: context.userId!, workspaceId: deviceWorkspaceId },
+            context.activeDeviceId!,
+          );
+          if (managed === 'online') result = await execute();
+          else if (managed) return withoutDeviceReplay(managed);
+        }
+
+        result = collectAgentFileScan(result, {
+          deviceId: context.activeDeviceId!,
+          requested: !!scanRequest,
+          run: context.agentFiles ?? { instructionPaths: [], knownDirs: [], skillNames: [] },
+        });
 
         return withoutDeviceReplay(result);
       };

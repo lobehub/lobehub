@@ -1,8 +1,7 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { log } from '../utils/logger';
-import { registerPluginCommand } from './plugin';
+import { registerLegacyPluginCommand } from './plugin';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
@@ -10,11 +9,8 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       getMcpList: { query: vi.fn() },
     },
     plugin: {
-      createOrInstallPlugin: { mutate: vi.fn() },
-      createPlugin: { mutate: vi.fn() },
       getPlugins: { query: vi.fn() },
       removePlugin: { mutate: vi.fn() },
-      updatePlugin: { mutate: vi.fn() },
     },
   },
 }));
@@ -24,13 +20,12 @@ const { getTrpcClient: mockGetTrpcClient } = vi.hoisted(() => ({
 }));
 
 vi.mock('../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
-describe('plugin command', () => {
-  let exitSpy: ReturnType<typeof vi.spyOn>;
+describe('legacy-plugin command', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockGetTrpcClient.mockReset();
     mockGetTrpcClient.mockResolvedValue(mockTrpcClient);
     for (const method of [
       ...Object.values(mockTrpcClient.plugin),
@@ -43,16 +38,34 @@ describe('plugin command', () => {
   });
 
   afterEach(() => {
-    exitSpy.mockRestore();
     consoleSpy.mockRestore();
   });
 
   function createProgram() {
     const program = new Command();
     program.exitOverride();
-    registerPluginCommand(program);
+    registerLegacyPluginCommand(program);
     return program;
   }
+
+  describe('command name', () => {
+    it('should register legacy-plugin with its legacy description and subcommands', () => {
+      const program = createProgram();
+      const command = program.commands.find((c) => c.name() === 'legacy-plugin');
+
+      expect(command).toBeDefined();
+      expect(command!.aliases()).toEqual([]);
+      expect(command!.description()).toBe(
+        'List, search, or uninstall legacy 1.0 plugins (user_installed_plugins). Add MCP servers with lh connector add',
+      );
+      expect(command!.commands.map((subcommand) => subcommand.name())).toEqual([
+        'list',
+        'search',
+        'uninstall',
+      ]);
+      expect(program.commands.some((c) => c.name() === 'plugin')).toBe(false);
+    });
+  });
 
   describe('list', () => {
     it('should list plugins', async () => {
@@ -61,7 +74,7 @@ describe('plugin command', () => {
       ]);
 
       const program = createProgram();
-      await program.parseAsync(['node', 'test', 'plugin', 'list']);
+      await program.parseAsync(['node', 'test', 'legacy-plugin', 'list']);
 
       expect(consoleSpy).toHaveBeenCalledTimes(2);
     });
@@ -71,7 +84,7 @@ describe('plugin command', () => {
       mockTrpcClient.plugin.getPlugins.query.mockResolvedValue(plugins);
 
       const program = createProgram();
-      await program.parseAsync(['node', 'test', 'plugin', 'list', '--json']);
+      await program.parseAsync(['node', 'test', 'legacy-plugin', 'list', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(plugins, null, 2));
     });
@@ -92,7 +105,7 @@ describe('plugin command', () => {
       await program.parseAsync([
         'node',
         'test',
-        'plugin',
+        'legacy-plugin',
         'search',
         'search',
         '--category',
@@ -125,7 +138,7 @@ describe('plugin command', () => {
       mockTrpcClient.plugin.getPlugins.query.mockResolvedValue([]);
 
       const program = createProgram();
-      await program.parseAsync(['node', 'test', 'plugin', 'search']);
+      await program.parseAsync(['node', 'test', 'legacy-plugin', 'search']);
 
       expect(mockTrpcClient.market.getMcpList.query).toHaveBeenCalledWith({
         category: undefined,
@@ -136,129 +149,14 @@ describe('plugin command', () => {
     });
   });
 
-  describe('create', () => {
-    it('should create a plugin', async () => {
-      mockTrpcClient.plugin.createPlugin.mutate.mockResolvedValue({ identifier: 'my-plugin' });
-
-      const program = createProgram();
-      await program.parseAsync([
-        'node',
-        'test',
-        'plugin',
-        'create',
-        '-i',
-        'my-plugin',
-        '--manifest',
-        '{"name":"test"}',
-      ]);
-
-      expect(mockTrpcClient.plugin.createPlugin.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          identifier: 'my-plugin',
-          manifest: { name: 'test' },
-          type: 'plugin',
-        }),
-      );
-      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Created plugin'));
-    });
-
-    it('should reject invalid manifest JSON', async () => {
-      const program = createProgram();
-      await program.parseAsync([
-        'node',
-        'test',
-        'plugin',
-        'create',
-        '-i',
-        'my-plugin',
-        '--manifest',
-        'not-json',
-      ]);
-
-      expect(log.error).toHaveBeenCalledWith('Invalid manifest JSON.');
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
-  });
-
-  describe('install', () => {
-    it('should install a plugin', async () => {
-      mockTrpcClient.plugin.createOrInstallPlugin.mutate.mockResolvedValue({});
-
-      const program = createProgram();
-      await program.parseAsync([
-        'node',
-        'test',
-        'plugin',
-        'install',
-        '-i',
-        'my-plugin',
-        '--manifest',
-        '{"name":"test"}',
-      ]);
-
-      expect(mockTrpcClient.plugin.createOrInstallPlugin.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          identifier: 'my-plugin',
-          manifest: { name: 'test' },
-        }),
-      );
-    });
-
-    it('should reject invalid manifest JSON', async () => {
-      const program = createProgram();
-      await program.parseAsync([
-        'node',
-        'test',
-        'plugin',
-        'install',
-        '-i',
-        'my-plugin',
-        '--manifest',
-        'not-json',
-      ]);
-
-      expect(log.error).toHaveBeenCalledWith('Invalid manifest JSON.');
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
-  });
-
   describe('uninstall', () => {
     it('should uninstall with --yes', async () => {
       mockTrpcClient.plugin.removePlugin.mutate.mockResolvedValue({});
 
       const program = createProgram();
-      await program.parseAsync(['node', 'test', 'plugin', 'uninstall', 'p1', '--yes']);
+      await program.parseAsync(['node', 'test', 'legacy-plugin', 'uninstall', 'p1', '--yes']);
 
       expect(mockTrpcClient.plugin.removePlugin.mutate).toHaveBeenCalledWith({ id: 'p1' });
-    });
-  });
-
-  describe('update', () => {
-    it('should update plugin settings', async () => {
-      mockTrpcClient.plugin.updatePlugin.mutate.mockResolvedValue({});
-
-      const program = createProgram();
-      await program.parseAsync([
-        'node',
-        'test',
-        'plugin',
-        'update',
-        'p1',
-        '--settings',
-        '{"key":"value"}',
-      ]);
-
-      expect(mockTrpcClient.plugin.updatePlugin.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'p1', settings: { key: 'value' } }),
-      );
-    });
-
-    it('should exit when no changes', async () => {
-      const program = createProgram();
-      await program.parseAsync(['node', 'test', 'plugin', 'update', 'p1']);
-
-      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('No changes'));
-      expect(exitSpy).toHaveBeenCalledWith(1);
     });
   });
 });

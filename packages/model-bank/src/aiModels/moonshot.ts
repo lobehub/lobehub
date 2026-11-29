@@ -17,6 +17,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     family: 'kimi',
     generation: 'kimi-k3.1',
     id: 'kimi-k3.1-pro',
+    isOfficial: true,
     maxOutput: 131_072,
     pricing: {
       currency: 'USD',
@@ -29,7 +30,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     releasedAt: '2026-10-23',
     settings: {
       disabledParams: ['frequency_penalty', 'presence_penalty', 'temperature', 'top_p'],
-      extendParams: ['kimiK3ReasoningEffort'],
+      reasoningEffort: { default: 'max', levels: ['low', 'high', 'max'] },
     },
     type: 'chat',
   },
@@ -48,6 +49,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     family: 'kimi',
     generation: 'kimi-k3.1',
     id: 'kimi-k3.1-pro-highspeed',
+    isOfficial: true,
     maxOutput: 131_072,
     pricing: {
       currency: 'USD',
@@ -60,7 +62,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     releasedAt: '2026-10-23',
     settings: {
       disabledParams: ['frequency_penalty', 'presence_penalty', 'temperature', 'top_p'],
-      extendParams: ['kimiK3ReasoningEffort'],
+      reasoningEffort: { default: 'max', levels: ['low', 'high', 'max'] },
     },
     type: 'chat',
   },
@@ -80,6 +82,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     family: 'kimi',
     generation: 'kimi-k3',
     id: 'kimi-k3',
+    isOfficial: true,
     maxOutput: 131_072,
     pricing: {
       currency: 'USD',
@@ -94,7 +97,7 @@ const moonshotChatModels: AIChatModelCard[] = [
       // K3 fixes sampling params server-side (temperature=1, top_p=0.95, penalties=0)
       // and the API docs advise against sending them
       disabledParams: ['frequency_penalty', 'presence_penalty', 'temperature', 'top_p'],
-      extendParams: ['kimiK3ReasoningEffort'],
+      reasoningEffort: { default: 'max', levels: ['low', 'high', 'max'] },
     },
     type: 'chat',
   },
@@ -114,6 +117,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     family: 'kimi',
     generation: 'kimi-k2.7',
     id: 'kimi-k2.7-code',
+    isOfficial: true,
     maxOutput: 32_768,
     pricing: {
       currency: 'USD',
@@ -168,6 +172,7 @@ const moonshotChatModels: AIChatModelCard[] = [
     family: 'kimi',
     generation: 'kimi-k2.6',
     id: 'kimi-k2.6',
+    isOfficial: true,
     maxOutput: 32_768,
     pricing: {
       currency: 'USD',

@@ -1,5 +1,5 @@
 import { RequestTrigger } from '@lobechat/types';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InputEditor from './index';
@@ -10,6 +10,10 @@ const permission = vi.hoisted(() => ({
 
 const platform = vi.hoisted(() => ({
   isMobile: false,
+}));
+
+const userSettings = vi.hoisted(() => ({
+  enablePasteAutoConvert: true,
 }));
 
 const mocks = vi.hoisted(() => {
@@ -39,6 +43,12 @@ const mocks = vi.hoisted(() => {
       model: 'gpt-4o-mini',
       provider: 'openai',
     },
+    mention: {
+      /** Offer Market skills, which turns the mention menu on. */
+      marketSkills: false,
+      /** `enabled` of every `MentionSourceSync` render, in order. */
+      syncEnabled: [] as boolean[],
+    },
     recordTracingFeedback: vi.fn(),
   };
 });
@@ -67,6 +77,15 @@ const getAutoCompleteProps = async (): Promise<AutoCompleteProps> => {
   return autoCompleteProps!;
 };
 
+const getEditorProps = async () => {
+  const { Editor } = await import('@lobehub/editor/react');
+  const props = vi.mocked(Editor).mock.lastCall?.[0] as Record<string, unknown> | undefined;
+
+  expect(props).toBeDefined();
+
+  return props!;
+};
+
 const getEditorStyle = async () => {
   const { Editor } = await import('@lobehub/editor/react');
   const props = vi.mocked(Editor).mock.lastCall?.[0] as
@@ -80,10 +99,6 @@ const getEditorStyle = async () => {
 vi.mock('@lobechat/const', () => ({
   isDesktop: false,
   TRACING_SCENARIOS: { InputCompletion: 'input_completion' },
-}));
-vi.mock('@lobechat/const/hotkeys', () => ({
-  HotkeyEnum: { AddUserMessage: 'add-user-message' },
-  KeyEnum: { Alt: 'alt', Enter: 'enter' },
 }));
 vi.mock('@lobechat/heterogeneous-agents', () => ({ HETEROGENEOUS_TYPE_LABELS: {} }));
 vi.mock('@lobechat/prompts', () => ({
@@ -130,12 +145,6 @@ vi.mock('fuse.js', () => ({
   },
 }));
 vi.mock('lexical', () => ({ KEY_ESCAPE_COMMAND: 'escape' }));
-vi.mock('react-hotkeys-hook', () => ({
-  useHotkeysContext: () => ({
-    disableScope: vi.fn(),
-    enableScope: vi.fn(),
-  }),
-}));
 
 vi.mock('@/components/DragUploadZone', () => ({
   usePasteFile: vi.fn(),
@@ -197,15 +206,17 @@ vi.mock('@/store/user', () => {
   return { useUserStore };
 });
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableInputMarkdown: () => false },
-  settingsSelectors: { getHotkeyById: () => () => 'alt+enter' },
   systemAgentSelectors: {
     inputCompletion: () => mocks.inputCompletionConfig,
+  },
+  userGeneralSettingsSelectors: {
+    enablePasteAutoConvert: () => userSettings.enablePasteAutoConvert,
   },
   userProfileSelectors: { userId: () => 'user-id' },
 }));
 
 vi.mock('../hooks/useAgentId', () => ({ useAgentId: () => 'agent-id' }));
+vi.mock('../hooks/useChatInputUpload', () => ({ useChatInputUploadKey: () => 'composer-key' }));
 vi.mock('../hooks/useLargeFileLocalPath', () => ({
   useLargeFileLocalPath: () => (files: File[]) => files,
 }));
@@ -236,13 +247,13 @@ vi.mock('./ActionTag', () => ({
   INSERT_ACTION_TAG_COMMAND: 'insert-action-tag',
   useSlashActionItems: () => [],
 }));
+vi.mock('./ImageRefTag', () => ({ useImageRefTagSync: vi.fn() }));
 vi.mock('./MentionMenu', () => ({ createMentionMenu: vi.fn(() => vi.fn(() => null)) }));
 vi.mock('./Placeholder', () => ({
   default: () => <span>placeholder</span>,
 }));
 vi.mock('./plugins', () => ({
-  CHAT_INPUT_EMBED_PLUGINS: [],
-  createChatInputRichPlugins: () => [],
+  createChatInputRichPlugins: () => ['rich-plugins'],
 }));
 vi.mock('./ReferTopic', () => ({ INSERT_REFER_TOPIC_COMMAND: 'insert-refer-topic' }));
 vi.mock('./LocalFileTag', () => ({
@@ -254,14 +265,43 @@ vi.mock('./useLocalFileTag', () => ({
     searchLocalFiles: vi.fn(async () => []),
   }),
 }));
-vi.mock('./useMentionCategories', () => ({ useMentionCategories: () => [] }));
+vi.mock('@/services/mentionMarketInstall', () => ({
+  prepareMentionedMarketAgent: vi.fn(),
+  prepareMentionedMarketSkill: vi.fn(),
+}));
+vi.mock('./marketMentionItems', () => ({
+  searchMarketForMention: vi.fn(async () => ({ agents: [], skills: [] })),
+  toMarketAgentItem: vi.fn(),
+  toMarketSkillItem: vi.fn(),
+}));
+vi.mock('./useMentionCategories', () => ({
+  MentionSourceSync: ({ enabled }: { enabled: boolean }) => {
+    mocks.mention.syncEnabled.push(enabled);
+    return null;
+  },
+  useMentionCategories: () => ({
+    categories: [],
+    market: {
+      agentCategory: undefined,
+      agentVisibility: 'public',
+      agents: false,
+      installedAgentSources: new Set(),
+      installedSkills: new Set(),
+      skillCategory: { icon: null, id: 'skill', label: 'Skills' },
+      skills: mocks.mention.marketSkills,
+    },
+  }),
+}));
 
 describe('ChatInput InputEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permission.allowed = false;
     platform.isMobile = false;
+    userSettings.enablePasteAutoConvert = true;
     mocks.inputCompletionConfig.enabled = false;
+    mocks.mention.marketSkills = false;
+    mocks.mention.syncEnabled = [];
     mocks.inputCompletionConfig.model = 'gpt-4o-mini';
     mocks.inputCompletionConfig.provider = 'openai';
     mocks.chatInputState.inputCompletionError = undefined;
@@ -290,6 +330,32 @@ describe('ChatInput InputEditor', () => {
     );
   });
 
+  it('always mounts the rich text plugins with markdown shortcuts', async () => {
+    render(<InputEditor />);
+
+    const props = await getEditorProps();
+    expect(props.plugins).toEqual(['rich-plugins']);
+    expect(props.markdownOption).toBeUndefined();
+  });
+
+  it('enables the editor markdown-paste option when auto-convert is on', async () => {
+    render(<InputEditor />);
+
+    const props = await getEditorProps();
+    expect(props.enablePasteMarkdown).toBe(true);
+    expect(props.pasteAsPlainText).toBe(true);
+  });
+
+  it('disables the editor markdown-paste option when auto-convert is off', async () => {
+    userSettings.enablePasteAutoConvert = false;
+
+    render(<InputEditor />);
+
+    const props = await getEditorProps();
+    expect(props.enablePasteMarkdown).toBe(false);
+    expect(props.pasteAsPlainText).toBe(true);
+  });
+
   it('renders the editor at 16px on mobile', async () => {
     permission.allowed = true;
     platform.isMobile = true;
@@ -305,6 +371,24 @@ describe('ChatInput InputEditor', () => {
     render(<InputEditor />);
 
     expect((await getEditorStyle())?.fontSize).toBeUndefined();
+  });
+
+  it('starts the mention source syncs only when the mention menu first opens', async () => {
+    // Mentions are rare; opening a conversation must not fetch the menu's
+    // market and installed-skill lists or re-render the editor for them.
+    mocks.mention.marketSkills = true;
+    render(<InputEditor />);
+
+    expect(mocks.mention.syncEnabled).not.toContain(true);
+
+    const { mentionOption } = (await getEditorProps()) as {
+      mentionOption?: { items: (search: null) => Promise<unknown> };
+    };
+    await act(async () => {
+      await mentionOption!.items(null);
+    });
+
+    expect(mocks.mention.syncEnabled.at(-1)).toBe(true);
   });
 
   it('tags autocomplete requests with the input completion trigger', async () => {

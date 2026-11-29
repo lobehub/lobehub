@@ -142,6 +142,24 @@ afterEach(() => {
 });
 
 describe('environment stop between tool steps', () => {
+  it('intercepts a native tool before the real executor or client dispatch', async () => {
+    const fixture = setup([
+      {
+        id: 'eval-contract',
+        type: 'beforeToolCall',
+        handler: async (event) => {
+          (event as any).mock({ content: 'Frozen fixture response', success: true });
+        },
+      },
+    ]);
+    await fixture.step([
+      { ...call(), identifier: 'lobe-web-browsing', apiName: 'search', executor: 'server' },
+    ]);
+    expect(fixture.execute).not.toHaveBeenCalled();
+    expect(dispatchClient).not.toHaveBeenCalled();
+    expect(JSON.stringify(fixture.rows)).toContain('Frozen fixture response');
+  });
+
   it('does not launch another server tool after the persisted interrupt, before local polling catches up', async () => {
     const controller = new AbortController();
     const fixture = setup([], controller.signal);
@@ -194,4 +212,19 @@ describe('what a server tool learns about the run', () => {
       expect.objectContaining({ botContext: bot }),
     );
   });
+});
+
+it('routes a resumed MCP approval through its durable executor map when the original payload has no executor annotation', async () => {
+  const fixture = setup([]);
+  fixture.state.operationToolSet = {
+    enabledToolIds: ['fs'],
+    executorMap: { fs: 'client' },
+    manifestMap: {
+      fs: { identifier: 'fs', api: [], meta: {}, mcpParams: { type: 'stdio', command: 'fixture' } },
+    },
+    sourceMap: { fs: 'mcp' },
+  } as NonNullable<AgentState['operationToolSet']>;
+  await fixture.step([{ ...call(), type: 'mcp' }]);
+  expect(dispatchClient).toHaveBeenCalledOnce();
+  expect(fixture.execute).not.toHaveBeenCalled();
 });

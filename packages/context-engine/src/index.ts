@@ -34,16 +34,34 @@ export {
   estimatePendingUploadTokenBuckets,
   estimateSentMessageAttachmentTokenBuckets,
   isTextLikeUploadFile,
+  withoutRecordedOutputUsage,
 } from './tokenAccounting';
 export type {
   AttachmentPreviewPlan,
   PlanAttachmentPreviewsParams,
 } from './tokenAccounting/attachmentBudget';
 export { planAttachmentPreviews } from './tokenAccounting/attachmentBudget';
+export type {
+  CountRequestPayloadTokensParams,
+  RequestPayloadMessage,
+} from './tokenAccounting/requestPayload';
+export {
+  countRequestPayloadTokens,
+  tryCountRequestPayloadTokens,
+} from './tokenAccounting/requestPayload';
+export type { InputTokenRatio, InputTokenRatioAnchor } from '@lobechat/token-estimator';
+export { resolveInputTokenRatio } from '@lobechat/token-estimator';
 // Processors
-export type { PlaceholderValue, PlaceholderValueMap } from './processors';
+export type {
+  DocumentRead,
+  PlaceholderValue,
+  PlaceholderValueMap,
+  RevokedDocumentReads,
+} from './processors';
 export {
   buildPlaceholderGenerators,
+  cacheEconomicsForProvider,
+  collectDocumentReads,
   formatPlaceholderValues,
   getSlicedMessages,
   GroupMessageFlattenProcessor,

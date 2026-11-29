@@ -1,10 +1,10 @@
 import { registerPendingHotkeyCard } from '@lobechat/shared-tool-ui/pending-hotkeys';
 import type { BuiltinRememberApproval, DynamicInterventionResolver } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
-import { Button, Flexbox } from '@lobehub/ui';
+import { Button, Flexbox, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { CircleStop, CornerDownLeft } from 'lucide-react';
+import { CircleStop, CornerDownLeft, Zap } from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,9 @@ import { useTranslation } from 'react-i18next';
 import { clientInterventionAudits } from '@/store/chat/slices/agentRun/actions/transports/client/interventionAudits';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
+import { useUserStore } from '@/store/user';
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useConversationResourceAccess } from '../../../../../hooks/useConversationResourceAccess';
 import { useConversationStore } from '../../../../../store';
@@ -19,6 +22,7 @@ import {
   type ApprovalChoice,
   approveChoiceLabelKeys,
   canRememberViaAllowList,
+  canSwitchToAutoRun,
   dynamicAuditType,
   getApprovalChoices,
   isChoiceSubmitBlocked,
@@ -86,12 +90,17 @@ const styles = stylex.create({
     alignItems: 'center',
     minHeight: '40px',
     paddingBlock: '7px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderRadius: `calc(${cssVar.borderRadiusLG} - 2px)`,
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
     transition: 'background 120ms, color 120ms',
+  },
+  optionCompact: {
+    minHeight: '30px',
+    paddingBlock: '5px',
+    fontSize: '13px',
   },
   optionLabel: {
     flex: '1',
@@ -123,6 +132,12 @@ const styles = stylex.create({
     'cursor': { 'default': null, ':disabled': 'pointer' },
     '::placeholder': { color: cssVar.colorTextSecondary },
   },
+  rejectInputCompact: {
+    fontSize: '13px',
+  },
+  footerCompact: {
+    marginBlockStart: '6px',
+  },
   shortcutHint: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -133,6 +148,9 @@ const styles = stylex.create({
     minWidth: '88px',
     height: '36px',
     borderRadius: `calc(${cssVar.borderRadiusLG} - 2px)`,
+  },
+  submitButtonCompact: {
+    height: '28px',
   },
 });
 
@@ -149,6 +167,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
     toolArgs,
   }) => {
     const { t } = useTranslation(['chat', 'plugin']);
+    const { compact } = useDensity();
+    const buttonSize = compact ? 'small' : 'middle';
     const [choice, setChoice] = useState<Choice>('approve');
     const [reason, setReason] = useState('');
     const [loading, setLoading] = useState(false);
@@ -200,6 +220,13 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       s.stopPendingApprovalForCard,
     ]);
     const [stopping, setStopping] = useState(false);
+    const isShare = useConversationStore((s) => !!s.context.agentShareId);
+    const updateHumanIntervention = useUserStore((s) => s.updateHumanIntervention);
+    const showSwitchToAutoRun = canSwitchToAutoRun({
+      allowListRememberable,
+      approvalMode,
+      isShare,
+    });
 
     /**
      * "Stop here — don't continue." Sits beside Submit because it answers the
@@ -278,6 +305,43 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       rememberAction,
       rememberOption,
       submitBlocked,
+    ]);
+
+    /**
+     * "Switch to auto approve": the one-click way out of being asked call after
+     * call. Approves this call (and the same tool's covered siblings in its
+     * batch) and moves the approval mode to auto-run, so the rest of this run
+     * and later runs stop asking — except for calls that must always ask.
+     * The mode is persisted first: the server continuation reads it.
+     */
+    const handleSwitchToAutoRun = useCallback(async () => {
+      if (loading || isMessageCreating || !canUseResource || approveDisabled) return;
+      setLoading(true);
+      try {
+        await updateHumanIntervention({ approvalMode: 'auto-run' });
+        const editedArguments = await onBeforeApprove?.();
+        await approveToolCallAndCovered(messageId, assistantGroupId ?? '', {
+          editedArguments,
+          isCovered: async (sibling) =>
+            canRememberViaAllowList({
+              config: interventionConfig,
+              toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
+            }),
+        });
+      } finally {
+        setLoading(false);
+      }
+    }, [
+      approveDisabled,
+      approveToolCallAndCovered,
+      assistantGroupId,
+      canUseResource,
+      interventionConfig,
+      isMessageCreating,
+      loading,
+      messageId,
+      onBeforeApprove,
+      updateHumanIntervention,
     ]);
 
     // When choice flips to reject (via click on row, '2', or arrow), pull focus
@@ -388,7 +452,11 @@ const ApprovalActions = memo<ApprovalActionsProps>(
               return (
                 <div
                   aria-checked={choice === 'reject'}
-                  {...stylex.props(styles.option, choice === 'reject' && styles.optionSelected)}
+                  {...stylex.props(
+                    styles.option,
+                    compact && styles.optionCompact,
+                    choice === 'reject' && styles.optionSelected,
+                  )}
                   key={c}
                   role="radio"
                   onClick={() => {
@@ -399,7 +467,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
                   <span {...stylex.props(styles.number)}>{rejectNumber}.</span>
                   <input
                     aria-label={t('tool.intervention.rejectReasonPlaceholder')}
-                    {...stylex.props(styles.rejectInput)}
+                    {...stylex.props(styles.rejectInput, compact && styles.rejectInputCompact)}
                     disabled={loading || isMessageCreating}
                     placeholder={t('tool.intervention.rejectReasonPlaceholder')}
                     ref={rejectInputRef}
@@ -418,7 +486,11 @@ const ApprovalActions = memo<ApprovalActionsProps>(
               <div
                 aria-checked={effectiveChoice === c}
                 aria-disabled={approveDisabled || undefined}
-                {...stylex.props(styles.option, effectiveChoice === c && styles.optionSelected)}
+                {...stylex.props(
+                  styles.option,
+                  compact && styles.optionCompact,
+                  effectiveChoice === c && styles.optionSelected,
+                )}
                 key={c}
                 role="radio"
                 onClick={() => setChoice(c)}
@@ -432,23 +504,38 @@ const ApprovalActions = memo<ApprovalActionsProps>(
           })}
         </div>
 
-        <div {...stylex.props(styles.footer)}>
+        <div {...stylex.props(styles.footer, compact && styles.footerCompact)}>
           <Button
             disabled={loading || isMessageCreating}
             icon={CircleStop}
             loading={stopping}
-            size={'middle'}
+            size={buttonSize}
             type={'text'}
             onClick={handleStop}
           >
             {t('tool.intervention.stop')}
           </Button>
+          {showSwitchToAutoRun && (
+            <Tooltip title={t('tool.intervention.switchToAutoRunDesc')}>
+              <Button
+                disabled={loading || isMessageCreating || approveDisabled}
+                icon={Zap}
+                size={buttonSize}
+                type={'default'}
+                onClick={handleSwitchToAutoRun}
+              >
+                {t('tool.intervention.switchToAutoRun')}
+              </Button>
+            </Tooltip>
+          )}
           <Button
-            className={stylex.props(styles.submitButton).className}
             disabled={isMessageCreating || submitBlocked}
             loading={loading}
-            size={'middle'}
+            size={buttonSize}
             type={'primary'}
+            className={
+              stylex.props(styles.submitButton, compact && styles.submitButtonCompact).className
+            }
             onClick={handleSubmit}
           >
             {t('tool.intervention.submit')}

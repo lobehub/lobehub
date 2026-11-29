@@ -13,6 +13,8 @@ const createDeps = (ctr: Partial<GatewayAgentRunDeps['heterogeneousAgentCtr']> =
       ...ctr,
     },
     platformTasks: new Map(),
+    // Never read this machine's real credential store.
+    resolveAgentCredential: vi.fn().mockResolvedValue({ kind: 'none' }),
   }) as unknown as GatewayAgentRunDeps;
 
 const request = (extra: Record<string, unknown> = {}) =>
@@ -33,7 +35,13 @@ describe('executeGatewayAgentRun', () => {
     expect(await executeGatewayAgentRun(request(), deps)).toEqual({ status: 'accepted' });
     expect(deps.heterogeneousAgentCtr.listClaudeCodeAccounts).not.toHaveBeenCalled();
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: {}, jwt: 'dispatch-jwt' }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+        },
+        jwt: 'dispatch-jwt',
+      }),
     );
   });
 
@@ -69,7 +77,13 @@ describe('executeGatewayAgentRun', () => {
     );
 
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: { CLAUDE_CONFIG_DIR: '/profiles/acc-pinned' } }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+          CLAUDE_CONFIG_DIR: '/profiles/acc-pinned',
+        },
+      }),
     );
   });
 
