@@ -53,6 +53,7 @@ describe('environment hooks through real HTTP transport', () => {
     queueMode.mockReturnValue(false);
     await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
     url = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/ingress`;
+    vi.stubEnv('APP_URL', new URL(url).origin);
     vi.stubEnv('AGENT_HOOK_WEBHOOK_URL', url);
     vi.stubEnv('AGENT_HOOK_WEBHOOK_TOKEN', 'synthetic-secret-one');
     vi.stubEnv(

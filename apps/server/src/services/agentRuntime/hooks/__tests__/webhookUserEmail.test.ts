@@ -71,6 +71,7 @@ afterAll(async () => {
   );
 });
 beforeEach(() => {
+  vi.stubEnv('APP_URL', new URL(url).origin);
   queueMode.enabled = true;
   dispatcher = new HookDispatcher();
   received.length = 0;

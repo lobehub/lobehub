@@ -7,6 +7,11 @@ import * as serverHooks from '../serverHooks';
 import type { AgentHook, AgentHookEvent } from '../types';
 
 const { fetchMock, queueMode } = vi.hoisted(() => ({ fetchMock: vi.fn(), queueMode: vi.fn() }));
+vi.mock(import('@lobechat/ssrf-safe-fetch'), async (original) => ({
+  ...(await original()),
+  ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+
 vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: queueMode }));
 vi.mock('@/libs/qstash', () => ({ OtelQstashClient: class {} }));
 vi.mock('@/database/models/user', () => ({

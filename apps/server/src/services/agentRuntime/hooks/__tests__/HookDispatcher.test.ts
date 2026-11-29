@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverWebhook, HookDispatcher } from '../HookDispatcher';
 import type { AgentHook, AgentHookEvent } from '../types';
 
+vi.mock(import('@lobechat/ssrf-safe-fetch'), async (original) => ({
+  ...(await original()),
+  ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+
 vi.mock('@/database/models/user', () => ({
   UserModel: { getEmailsByIds: async () => [] },
 }));
