@@ -14,11 +14,16 @@ import { gatewayEnv } from '@/envs/gateway';
 import { imageEnv } from '@/envs/image';
 import { knowledgeEnv } from '@/envs/knowledge';
 import { langfuseEnv } from '@/envs/langfuse';
+import { getManagedChatModelIds, isManagedChatEnabled } from '@/envs/managedChat';
 import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { OIDC_ISSUER_PATH } from '@/libs/oidc-provider/routes';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
+import {
+  getManagedChatCatalog,
+  MANAGED_CHAT_PROVIDER,
+} from '@/server/services/managedChat/catalog';
 import {
   isLegacyPageCollabEnabled,
   isWorkspacePageCollabEnabled,
@@ -134,8 +139,21 @@ const getAiProviderSpecificConfig = () => {
   return aiProviderSpecificConfig;
 };
 
+const getManagedProviderConfig = (provider: string) => {
+  const serverModelLists =
+    provider === MANAGED_CHAT_PROVIDER ? getManagedChatCatalog().enabledAiModels : [];
+  return {
+    enabled: serverModelLists.length > 0,
+    enabledModels: serverModelLists.map((model) => model.id),
+    fetchOnClient: false,
+    serverModelLists,
+  };
+};
+
 /** Resolve one provider without rebuilding the global config or reloading its catalog. */
 export const getServerAiProviderConfig = async (provider: ModelProvider) => {
+  if (isManagedChatEnabled()) return getManagedProviderConfig(provider);
+
   const models = await loadModels();
   const configs = await genServerAiProvidersConfig(
     getAiProviderSpecificConfig(),
@@ -165,8 +183,6 @@ const getDeploymentFileEmbeddingModel = () => {
 };
 
 export const getServerGlobalConfig = async () => {
-  const { DEFAULT_AGENT_CONFIG } = getAppConfig();
-
   const enableGatewayMode =
     ENABLE_BUSINESS_FEATURES || (!!appEnv.ENABLE_AGENT_GATEWAY && !!appEnv.AGENT_GATEWAY_URL);
 
@@ -181,9 +197,11 @@ export const getServerGlobalConfig = async () => {
       !!(agentIdentityEnv.AGENT_MAIL_WEBHOOK_URL || agentIdentityEnv.AGENT_MAIL_WEBHOOK_SECRET)
         ? ['agent-mail']
         : [],
-    aiProvider: await genServerAiProvidersConfig(getAiProviderSpecificConfig()),
+    aiProvider: isManagedChatEnabled()
+      ? { [MANAGED_CHAT_PROVIDER]: getManagedProviderConfig(MANAGED_CHAT_PROVIDER) }
+      : await genServerAiProvidersConfig(getAiProviderSpecificConfig()),
     defaultAgent: {
-      config: parseAgentConfig(DEFAULT_AGENT_CONFIG),
+      config: getServerDefaultAgentConfig(),
     },
     deviceGatewayConfigured: !!gatewayEnv.DEVICE_GATEWAY_URL,
     // Never fall back to the server-internal DEVICE_GATEWAY_URL.
@@ -252,8 +270,13 @@ export const getServerGlobalConfig = async () => {
 
 export const getServerDefaultAgentConfig = () => {
   const { DEFAULT_AGENT_CONFIG } = getAppConfig();
+  const config = parseAgentConfig(DEFAULT_AGENT_CONFIG);
+  if (isManagedChatEnabled()) {
+    const [model] = getManagedChatModelIds();
+    return { ...config, model, provider: MANAGED_CHAT_PROVIDER };
+  }
 
-  return parseAgentConfig(DEFAULT_AGENT_CONFIG) || {};
+  return config || {};
 };
 
 export const getServerDefaultFilesConfig = () => {

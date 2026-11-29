@@ -6,6 +6,7 @@ import { isProviderFetchOnClient } from 'model-bank/modelProviders';
 
 import { AiProviderModel } from '@/database/models/aiProvider';
 import type { LobeChatDatabase } from '@/database/type';
+import { isManagedChatEnabled } from '@/envs/managedChat';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -58,6 +59,7 @@ export const resolveProviderRelay = async ({
   userId,
   workspaceId,
 }: ResolveProviderRelayParams): Promise<{ runtimeProvider: string } | undefined> => {
+  if (isManagedChatEnabled()) return;
   if (provider === BRANDING_PROVIDER || provider === ModelProvider.LobeHub) return;
 
   const featureFlags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);

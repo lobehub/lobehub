@@ -50,6 +50,7 @@ export * from './goalTrace';
 export * from './inboundWebhook';
 export * from './linear';
 export * from './llmGenerationTracing';
+export * from './managedChat';
 export * from './meeting';
 export * from './message';
 export * from './messengerAccountLink';

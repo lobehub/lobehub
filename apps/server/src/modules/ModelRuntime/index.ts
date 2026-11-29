@@ -36,8 +36,10 @@ import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { type LobeChatDatabase } from '@/database/type';
 import { getLLMConfig } from '@/envs/llm';
+import { isManagedChatEnabled } from '@/envs/managedChat';
 import { getServerAiProviderConfig } from '@/server/globalConfig';
 import { createLLMGenerationTracingHook } from '@/server/services/llmGenerationTracing/hook';
+import { createManagedChatRuntime } from '@/server/services/managedChat/runtime';
 import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh';
 
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
@@ -488,6 +490,12 @@ export const initModelRuntimeWithUserPayload = (
   params: any = {},
   hooks?: ModelRuntimeHooks,
 ) => {
+  if (isManagedChatEnabled()) {
+    throw AgentRuntimeError.createError(ChatErrorType.Forbidden, {
+      message: 'This site uses server-managed model credentials.',
+    });
+  }
+
   const runtimeProvider = payload.runtimeProvider ?? provider;
 
   /**
@@ -553,6 +561,15 @@ export const initModelRuntimeFromDB = async (
   provider: string,
   workspaceId?: string,
 ): Promise<ModelRuntime> => {
+  if (isManagedChatEnabled()) {
+    return createManagedChatRuntime(
+      db,
+      userId,
+      provider,
+      createLLMGenerationTracingHook(userId, provider, workspaceId),
+    );
+  }
+
   // 1. Get user's provider configuration from database
   const aiProviderModel = new AiProviderModel(db, userId, workspaceId);
 
@@ -624,6 +641,8 @@ export const resolveProviderResponseApiMode = async (
   provider: string,
   workspaceId?: string,
 ): Promise<ProviderResponseApiMode | undefined> => {
+  if (isManagedChatEnabled()) return;
+
   try {
     const providerConfig = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
       provider,
@@ -777,6 +796,12 @@ export const initModelRuntimeFromServerConfig = async (params: {
   actorUserId: string;
   workspaceId?: string;
 }): Promise<ModelRuntime> => {
+  if (isManagedChatEnabled()) {
+    throw AgentRuntimeError.createError(ChatErrorType.Forbidden, {
+      message: 'This site uses server-managed chat models.',
+    });
+  }
+
   const businessHooks = getBusinessModelRuntimeHooks(
     params.actorUserId,
     ModelProvider.LobeHub,

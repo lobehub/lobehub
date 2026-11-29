@@ -5,6 +5,7 @@ import { createNanoId, idGenerator, serverDB } from '@lobechat/database';
 import * as schema from '@lobechat/database/schemas';
 import bcrypt from 'bcryptjs';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { APIError } from 'better-auth/api';
 import { verifyPassword as defaultVerifyPassword } from 'better-auth/crypto';
 import { type BetterAuthOptions } from 'better-auth/minimal';
 import { betterAuth } from 'better-auth/minimal';
@@ -14,6 +15,7 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
+import { isManagedChatEnabled } from '@/envs/managedChat';
 import {
   getChangeEmailVerificationTemplate,
   getMagicLinkEmailTemplate,
@@ -131,11 +133,12 @@ interface CustomBetterAuthOptions {
 
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
+  const managedChat = isManagedChatEnabled();
 
   const options = {
     account: {
       accountLinking: {
-        allowDifferentEmails: true,
+        allowDifferentEmails: !managedChat,
         enabled: true,
         trustedProviders: enabledSSOProviders,
       },
@@ -147,7 +150,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
 
     emailAndPassword: {
       autoSignIn: true,
-      disableSignUp: authEnv.AUTH_DISABLE_EMAIL_PASSWORD,
+      disableSignUp: managedChat || authEnv.AUTH_DISABLE_EMAIL_PASSWORD,
       enabled: !authEnv.AUTH_DISABLE_EMAIL_PASSWORD,
       maxPasswordLength: 64,
       minPasswordLength: 8,
@@ -244,6 +247,14 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       },
       user: {
         create: {
+          before: async () => {
+            if (managedChat) {
+              throw new APIError('FORBIDDEN', {
+                code: 'MANAGED_CHAT_REGISTRATION_CLOSED',
+                message: 'The site administrator must create your account.',
+              });
+            }
+          },
           after: async (user) => {
             const userService = new UserService(serverDB);
             await userService.initUser({

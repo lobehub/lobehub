@@ -8,6 +8,7 @@ import debug from 'debug';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import { isManagedChatEnabled } from '@/envs/managedChat';
 import type { MemoryAgentConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { createUserEndpointGuardedRuntime } from '@/server/modules/ModelRuntime/userEndpointGuard';
@@ -70,6 +71,10 @@ export const resolveRuntimeAgentConfig = (
   options?: RuntimeResolveOptions,
   hooks?: ModelRuntimeHooks,
 ) => {
+  if (isManagedChatEnabled()) {
+    throw new Error('Memory extraction is unavailable in managed chat mode.');
+  }
+
   const normalizedPreferredProviders = (options?.preferred?.providerIds || [])
     .map(normalizeProvider)
     .filter(Boolean);

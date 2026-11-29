@@ -8,6 +8,7 @@ import {
   getExplicitServerFeatureFlags,
   mapFeatureFlagsEnvToState,
 } from '@/config/featureFlags';
+import { isManagedChatEnabled } from '@/envs/managedChat';
 import type {
   RuntimeConfigDomain,
   RuntimeConfigProvider,
@@ -95,7 +96,7 @@ export const getServerFeatureFlagsFromRuntimeConfig = async (userId?: string) =>
 
   debug('Using runtime feature flags for user: %s', userId || 'anonymous');
 
-  return flags;
+  return isManagedChatEnabled() ? { ...flags, provider_settings: false } : flags;
 };
 
 /**

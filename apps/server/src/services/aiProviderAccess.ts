@@ -5,6 +5,8 @@ import type {
 } from 'model-bank';
 
 import { getHiddenBuiltinModelsForUser, getModelRedirects } from '@/business/server/aiProvider';
+import { isManagedChatEnabled } from '@/envs/managedChat';
+import { getManagedChatCatalog } from '@/server/services/managedChat/catalog';
 import {
   filterEnabledProvidersByModelType,
   filterHiddenBuiltinModels,
@@ -85,6 +87,8 @@ export const getUserScopedAiProviderRuntimeState = async (
   loadRuntimeState: () => Promise<AiProviderRuntimeState>,
   options: UserScopedRuntimeStateOptions = {},
 ): Promise<AiProviderRuntimeState> => {
+  if (isManagedChatEnabled()) return getManagedChatCatalog();
+
   const [runtimeState, hiddenBuiltinModels, modelRedirects] = await Promise.all([
     loadRuntimeState(),
     getHiddenBuiltinModelsForUser(userId),
