@@ -43,6 +43,13 @@ const findCallingAssistantId = (state: AgentState, callId: string): string | und
 
 interface ResumeParams {
   agentRuntimeService: AgentRuntimeService;
+  /**
+   * Runs once this delivery has claimed the park and recorded its results, and
+   * before anything can resume the run: the place for a write the resumed call
+   * must see, which a rejected or late delivery must never make. A throw hands
+   * the park back like a failed write.
+   */
+  beforeResume?: () => Promise<void>;
   db: LobeChatDatabase;
   /** Only resume this run; another run parked on the topic is left alone. */
   operationId?: string;
@@ -176,6 +183,7 @@ export const assertCanResumeParkedRun = ({
 
 export const resumeParkedClientTools = async ({
   agentRuntimeService,
+  beforeResume,
   db,
   operationId: expectedOperationId,
   outputs,
@@ -243,6 +251,7 @@ export const resumeParkedClientTools = async ({
         topicId,
       });
     }
+    await beforeResume?.();
   } catch (error) {
     await releaseClaim(db, userId, operationId);
     throw error;

@@ -31,6 +31,7 @@ const service = {
   listQueuedMessages: vi.fn(),
   queueMessage: vi.fn(),
   removeQueuedMessage: vi.fn(),
+  replaceContext: vi.fn(),
   requireRun: vi.fn(),
   resolveIntervention: vi.fn(),
   snapshot: vi.fn(),
@@ -357,6 +358,39 @@ describe('POST /runs/:id/tool-results', () => {
   });
 });
 
+describe('PUT /runs/:id/context', () => {
+  const contexts = [{ content: [{ tag: 'boards', value: [] }], name: 'canvas_snapshot' }];
+
+  it('needs run:write but not model:invoke', async () => {
+    service.replaceContext.mockResolvedValue({ id: 'op-1', state: 'next_call' });
+    const res = await request('/op-1/context', {
+      body: { contexts },
+      method: 'PUT',
+      scopes: ['run:write'],
+    });
+    expect(res.status).toBe(200);
+    expect(service.replaceContext).toHaveBeenCalledWith('op-1', { contexts });
+  });
+
+  it('maps an unavailable context store to 503', async () => {
+    service.replaceContext.mockRejectedValue(
+      Object.assign(new Error('retry'), { code: 'SERVICE_UNAVAILABLE', name: 'TRPCError' }),
+    );
+    const res = await request('/op-1/context', { body: { contexts }, method: 'PUT' });
+    expect(res.status).toBe(503);
+  });
+
+  it('takes contexts on a new run', async () => {
+    service.createRun.mockResolvedValue({ id: 'op-1', status: 'queued' });
+    const res = await request('/', {
+      body: { agentId: 'agt-1', contexts, input: 'Hi' },
+      method: 'POST',
+    });
+    expect(res.status).toBe(202);
+    expect(service.createRun).toHaveBeenCalledWith(expect.objectContaining({ contexts }));
+  });
+});
+
 describe('queued messages', () => {
   it('queues a message with 202', async () => {
     service.queueMessage.mockResolvedValue({ id: 'm1', length: 1, state: 'queued' });
@@ -424,6 +458,12 @@ const ENDPOINTS = [
     serviceMethod: 'queueMessage',
   },
   { method: 'GET', path: '/op-1/messages', serviceMethod: 'listQueuedMessages' },
+  {
+    body: { contexts: [] },
+    method: 'PUT',
+    path: '/op-1/context',
+    serviceMethod: 'replaceContext',
+  },
   { method: 'DELETE', path: '/op-1/messages/m1', serviceMethod: 'removeQueuedMessage' },
 ] as const;
 
@@ -479,6 +519,28 @@ describe('every /runs endpoint', () => {
       'POST',
       '/op-1/tool-results',
       { results: [{ output: 'x' }] },
+    ],
+    [
+      'PUT /op-1/context with a tag name that is not one',
+      'PUT',
+      '/op-1/context',
+      { contexts: [{ content: 'x', name: 'two words' }] },
+    ],
+    [
+      'PUT /op-1/context with a prefix context as a tool result',
+      'PUT',
+      '/op-1/context',
+      {
+        contexts: [
+          { content: 'x', name: 'rules', placement: 'prefix', presentation: 'tool_result' },
+        ],
+      },
+    ],
+    [
+      'POST / with contexts on a group run',
+      'POST',
+      '/',
+      { contexts: [{ content: 'x', name: 'note' }], groupId: 'grp-1', input: 'Hi' },
     ],
   ] as const)('%s answers 400', async (_label, method, path, body) => {
     const res = await request(path, { body, method });

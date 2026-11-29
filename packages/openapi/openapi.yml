@@ -7119,6 +7119,69 @@ components:
         - topicId
         - userMessageId
       additionalProperties: false
+    RunContext:
+      type: object
+      properties:
+        attributes:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: string
+        content:
+          anyOf:
+            - type: string
+            - minItems: 1
+              maxItems: 32
+              type: array
+              items:
+                $ref: "#/components/schemas/RunContextSection"
+        name:
+          type: string
+          pattern: ^[A-Za-z_][\w-]{0,63}$
+        placement:
+          description: "`tail` (default): after the conversation, re-rendered on every
+            model call — for state that changes, such as what the user is
+            looking at. `prefix`: before the first message, for background that
+            stays fixed; changing it invalidates the prompt cache of the whole
+            conversation."
+          type: string
+          enum:
+            - prefix
+            - tail
+        presentation:
+          description: "How a `tail` context reaches the model. `tool_result` (default):
+            the result of a synthetic call to a function named `name`, so it
+            reads as environment state rather than something the user said.
+            `message`: text appended to a synthetic last user message. `prefix`
+            contexts are always messages."
+          type: string
+          enum:
+            - message
+            - tool_result
+      required:
+        - content
+        - name
+      additionalProperties: false
+    RunContextSection:
+      type: object
+      properties:
+        format:
+          description: "How `value` is rendered: `json` (default, indented),
+            `compact_json`, or `text`."
+          type: string
+          enum:
+            - compact_json
+            - json
+            - text
+        tag:
+          type: string
+          pattern: ^[A-Za-z_][\w-]{0,63}$
+        value: {}
+      required:
+        - tag
+        - value
+      additionalProperties: false
     RunFunctionTool:
       type: object
       properties:
@@ -8054,6 +8117,18 @@ components:
             - held
       required:
         - callIds
+        - id
+        - state
+      additionalProperties: false
+    ReplaceRunContextResult:
+      type: object
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          const: next_call
+      required:
         - id
         - state
       additionalProperties: false
@@ -38460,6 +38535,11 @@ paths:
                   items:
                     type: string
                     minLength: 1
+                contexts:
+                  maxItems: 16
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/RunContext"
                 fileIds:
                   maxItems: 50
                   type: array
@@ -39426,6 +39506,21 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Service unavailable
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - model:invoke
         - run:write
@@ -39461,6 +39556,11 @@ paths:
                       - callId
                       - output
                     additionalProperties: false
+                contexts:
+                  maxItems: 16
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/RunContext"
               required:
                 - results
               additionalProperties: false
@@ -39468,6 +39568,208 @@ paths:
               results:
                 - callId: call_2b3c
                   output: '{"temperature":21}'
+  /api/v1/runs/{id}/context:
+    put:
+      operationId: runs.replaceContext
+      description: >-
+        Replaces the contexts of a live run (all of them: send the full list).
+        They are never written to the conversation; the run reads them at its
+        next model call, so a step already talking to the model finishes with
+        the previous ones. A continuation started by resolving an intervention
+        inherits them.
+
+
+        **API key scopes:** `run:write`.
+      summary: Replace a run's context
+      tags:
+        - runs
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ReplaceRunContextResult"
+                  message:
+                    type: string
+                  success:
+                    type: boolean
+                    const: true
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                  - data
+                  - success
+                  - timestamp
+                additionalProperties: false
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Resource not found
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Resource conflict
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Service unavailable
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - run:write
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+            minLength: 1
+          required: true
+        - $ref: "#/components/parameters/WorkspaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contexts:
+                  maxItems: 16
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/RunContext"
+              required:
+                - contexts
+              additionalProperties: false
+            example:
+              contexts:
+                - content:
+                    - tag: boards
+                      value:
+                        - id: b1
+                          title: Front view
+                  name: canvas_snapshot
   /api/v1/runs/{id}/messages:
     post:
       operationId: runs.queueMessage

@@ -26,6 +26,7 @@ import { stopPendingApprovalBatch } from '@/server/routers/lambda/aiAgent/interv
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { startComposerRun } from '@/server/services/aiAgent/composerRun';
+import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   listFollowUps,
   queueFollowUp,
@@ -35,6 +36,7 @@ import {
   ForeignLiveRunError,
   TopicStartReservationError,
 } from '@/server/services/aiAgent/topicStartReservation';
+import { redisService } from '@/server/services/redis';
 
 import { BaseService } from '../common/base.service';
 import type { ServiceResult } from '../types';
@@ -45,9 +47,12 @@ import type {
   QueueRunMessageRequest,
   QueueRunMessageResult,
   RemoveRunQueuedMessageResult,
+  ReplaceRunContextRequest,
+  ReplaceRunContextResult,
   ResolveRunInterventionRequest,
   ResolveRunInterventionResult,
   Run,
+  RunContext,
   RunIntervention,
   RunQueuedMessage,
   RunStatus,
@@ -57,6 +62,7 @@ import type {
 } from '../types/run.type';
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
 import { ClientToolResumeError, resumeParkedClientTools } from './client-tool-resume.responses';
+import { toContextFragments } from './run-context';
 
 /** Function tools the API caller supplied and runs itself (`lobe-client-fn____<name>`). */
 const CALLER_TOOL_IDENTIFIER = 'lobe-client-fn';
@@ -352,6 +358,9 @@ export class RunRestService extends BaseService {
               agentId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
+              // Always set on an API run, even empty: it is what lets the run's
+              // context be replaced while it is live.
+              additionalContexts: toContextFragments(input.contexts ?? []),
               functionTools: input.tools?.length
                 ? input.tools.map(({ description, name, parameters }) => ({
                     description,
@@ -614,6 +623,19 @@ export class RunRestService extends BaseService {
       userId: this.userId,
       workspaceId: this.workspaceId,
     };
+    // The continuation is a new run and must start with this run's context:
+    // the message-row resume is handed it directly; a durable continuation
+    // reads it from the run it continues (`readRunAdditionalContexts`), so it
+    // is pinned under this run's id first. Both before the continuation can
+    // make its first model call.
+    const inheritedContexts = await readRunAdditionalContexts(id, state);
+    if (
+      inheritedContexts?.length &&
+      !(await redisService.agentRunContext.set(id, inheritedContexts))
+    ) {
+      this.log('warn', 'Run context not pinned for a durable continuation', { operationId: id });
+    }
+
     // Cloud resolves the durable intervention row first; OSS falls through to
     // the message-row resume the app uses.
     const continuation =
@@ -630,6 +652,7 @@ export class RunRestService extends BaseService {
             threadId: row.threadId ?? undefined,
             topicId: row.topicId,
           },
+          ...(inheritedContexts && { additionalContexts: inheritedContexts }),
           parentMessageId: toolMessageId,
           prompt: '',
           trigger: RequestTrigger.Api,
@@ -665,13 +688,16 @@ export class RunRestService extends BaseService {
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
     if (!row.topicId) throw notWaiting();
-
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
     try {
       resumed = await resumeParkedClientTools({
         agentRuntimeService: new AgentRuntimeService(this.db, this.userId, {
           workspaceId: this.workspaceId,
         }),
+        // Only once these results are accepted and claimed — a rejected or late
+        // delivery must not replace a newer context — and before the resume, so
+        // its next model call already reads the state these tools left behind.
+        beforeResume: body.contexts ? () => this.storeContexts(id, body.contexts!) : undefined,
         db: this.db,
         operationId: id,
         outputs: body.results.map(({ callId, output }) => ({
@@ -701,6 +727,37 @@ export class RunRestService extends BaseService {
     });
 
     return { callIds: resumed.callIds, id, state: resumed.held ? 'held' : 'resumed' };
+  }
+
+  // ==================== Context ====================
+
+  /**
+   * Replace the contexts of a live run; its next model call reads them. A
+   * settled run has no next call, so a replacement there is a conflict rather
+   * than a silent no-op.
+   */
+  async replaceContext(
+    id: string,
+    body: ReplaceRunContextRequest,
+  ): ServiceResult<ReplaceRunContextResult> {
+    const row = await this.requireWritableRun(id);
+    if (isAgentOperationSettled(row.status)) {
+      throw this.createConflictError('The run has finished; start a new run with its context');
+    }
+    if (row.chatGroupId) throw this.createConflictError('Contexts are not supported on group runs');
+    await this.storeContexts(id, body.contexts);
+    this.log('info', 'Run context replaced', { count: body.contexts.length, operationId: id });
+    return { id, state: 'next_call' };
+  }
+
+  private async storeContexts(id: string, contexts: RunContext[]) {
+    if (await redisService.agentRunContext.set(id, toContextFragments(contexts))) return;
+    // Nothing is stored, so the run keeps reading its previous context: say so
+    // instead of answering as if the replacement landed.
+    throw Object.assign(new Error('The run context cannot be stored right now; retry'), {
+      code: 'SERVICE_UNAVAILABLE',
+      name: 'TRPCError',
+    });
   }
 
   // ==================== Queued messages ====================

@@ -2110,6 +2110,31 @@ export type CreateRunResult = {
     userMessageId: string | null;
 };
 
+export type RunContext = {
+    attributes?: {
+        [key: string]: string;
+    };
+    content: string | Array<RunContextSection>;
+    name: string;
+    /**
+     * `tail` (default): after the conversation, re-rendered on every model call — for state that changes, such as what the user is looking at. `prefix`: before the first message, for background that stays fixed; changing it invalidates the prompt cache of the whole conversation.
+     */
+    placement?: 'prefix' | 'tail';
+    /**
+     * How a `tail` context reaches the model. `tool_result` (default): the result of a synthetic call to a function named `name`, so it reads as environment state rather than something the user said. `message`: text appended to a synthetic last user message. `prefix` contexts are always messages.
+     */
+    presentation?: 'message' | 'tool_result';
+};
+
+export type RunContextSection = {
+    /**
+     * How `value` is rendered: `json` (default, indented), `compact_json`, or `text`.
+     */
+    format?: 'compact_json' | 'json' | 'text';
+    tag: string;
+    value: unknown;
+};
+
 export type RunFunctionTool = {
     description?: string;
     name: string;
@@ -2363,6 +2388,11 @@ export type SubmitRunToolResultsResult = {
     callIds: Array<string>;
     id: string;
     state: 'resumed' | 'held';
+};
+
+export type ReplaceRunContextResult = {
+    id: string;
+    state: 'next_call';
 };
 
 export type QueueRunMessageResult = {
@@ -13816,6 +13846,7 @@ export type PostApiV1RunsData = {
          */
         approvalMode?: 'headless' | 'manual' | 'allow-list' | 'auto-run';
         allowList?: Array<string>;
+        contexts?: Array<RunContext>;
         fileIds?: Array<string>;
         groupId?: string;
         input: string;
@@ -14195,6 +14226,7 @@ export type PostApiV1RunsByIdToolResultsData = {
             callId: string;
             output: string;
         }>;
+        contexts?: Array<RunContext>;
     };
     headers?: {
         /**
@@ -14242,6 +14274,10 @@ export type PostApiV1RunsByIdToolResultsErrors = {
      * Internal server error
      */
     500: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
 };
 
 export type PostApiV1RunsByIdToolResultsError = PostApiV1RunsByIdToolResultsErrors[keyof PostApiV1RunsByIdToolResultsErrors];
@@ -14259,6 +14295,74 @@ export type PostApiV1RunsByIdToolResultsResponses = {
 };
 
 export type PostApiV1RunsByIdToolResultsResponse = PostApiV1RunsByIdToolResultsResponses[keyof PostApiV1RunsByIdToolResultsResponses];
+
+export type PutApiV1RunsByIdContextData = {
+    body: {
+        contexts: Array<RunContext>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/context';
+};
+
+export type PutApiV1RunsByIdContextErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type PutApiV1RunsByIdContextError = PutApiV1RunsByIdContextErrors[keyof PutApiV1RunsByIdContextErrors];
+
+export type PutApiV1RunsByIdContextResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ReplaceRunContextResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1RunsByIdContextResponse = PutApiV1RunsByIdContextResponses[keyof PutApiV1RunsByIdContextResponses];
 
 export type GetApiV1RunsByIdMessagesData = {
     body?: never;

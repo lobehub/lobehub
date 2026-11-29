@@ -28,6 +28,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
   UserInterventionConfig,
@@ -417,6 +418,14 @@ export interface AgentState {
   activatedStepSkills?: ActivatedStepSkill[];
   /** Cumulative record of tools activated at step level */
   activatedStepTools?: ActivatedStepTool[];
+  /**
+   * Context the run's caller attached when starting it (Runs API), rendered
+   * into every step's request and never written to the conversation. A
+   * replacement sent while the run is live is held outside the state (the
+   * step loop owns this object) and wins over this copy. Present (possibly
+   * empty) only on runs whose caller may replace it; other runs never look.
+   */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   // --- Late-bound execution facts ---
   /**
    * Execution facts bound at a step boundary (device routing, agent-document

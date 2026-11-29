@@ -10,6 +10,7 @@ import type {
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
   WorkingDirConfig,
@@ -112,6 +113,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
    */
   acceptsMemberRuntimeEnd?: boolean;
+  /**
+   * Context the caller attaches to this run (`POST /api/v1/runs`): rendered
+   * into every step's request and never written to the conversation. Replaced
+   * mid-run through `redisService.agentRunContext`.
+   */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   /** Additional plugin IDs to inject (e.g., task tool during task execution) */
   additionalPluginIds?: string[];
   /** Trusted settings frozen by a durable dispatcher, never accepted from a client. */

@@ -62,6 +62,7 @@ export const buildPreInitState = (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
     initialLlmCalls = 0,
@@ -166,6 +167,9 @@ export const buildPreInitState = (
     // can pick up a step. The `expertise` mirror is the init's.
     enableExpertise,
     userInterventionConfig,
+    // The caller's own context for this run (Runs API), kept even when empty:
+    // its presence is what makes each step look for a mid-run replacement.
+    ...(additionalContexts && { additionalContexts }),
     // What the model is told about the run's world — frozen from here on;
     // the context engine reads it on every step.
     world: {

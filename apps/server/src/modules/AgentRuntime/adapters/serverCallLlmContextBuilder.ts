@@ -19,7 +19,11 @@ import {
   CONTEXT_ENGINEERING_SPAN_NAME,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { type ResolveToolActivationContext, type UIChatMessage } from '@lobechat/types';
+import {
+  RequestTrigger,
+  type ResolveToolActivationContext,
+  type UIChatMessage,
+} from '@lobechat/types';
 
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 import {
@@ -27,6 +31,7 @@ import {
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 
@@ -75,6 +80,31 @@ export interface ServerCallLlmContextBuildResult {
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
 }
+
+/**
+ * What this LLM call carries besides the conversation: the caller's run context
+ * (its latest mid-run replacement, else what the run started with), then what
+ * the agent itself materialized for this step (graph nodes).
+ */
+const resolveAdditionalContexts = async (
+  operationId: string,
+  state: AgentState,
+  llmPayload: BuildServerCallLlmContextInput['llmPayload'],
+) => {
+  // Only API runs can be handed a context: a run started with one, or the
+  // continuation of one (resolving an intervention starts a new run, which may
+  // inherit it from the run it continues). Other runs never pay the read.
+  const mayHaveRunContext =
+    state.additionalContexts !== undefined ||
+    state.origin?.trigger === RequestTrigger.Api ||
+    state.origin?.continuation !== undefined;
+  const runContexts = mayHaveRunContext
+    ? ((await readRunAdditionalContexts(operationId, state)) ?? [])
+    : [];
+  const stepContexts = llmPayload.additionalContexts ?? [];
+  if (runContexts.length === 0 && stepContexts.length === 0) return;
+  return [...runContexts, ...stepContexts];
+};
 
 export const buildServerCallLlmContext = async ({
   ctx,
@@ -194,7 +224,7 @@ export const buildServerCallLlmContext = async ({
 
   const contextEngineInput = {
     enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
-    additionalContexts: llmPayload.additionalContexts,
+    additionalContexts: await resolveAdditionalContexts(operationId, state, llmPayload),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
     agentDocuments: facts.agentDocuments,

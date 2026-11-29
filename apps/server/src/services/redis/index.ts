@@ -1,6 +1,7 @@
 import { agentAvailability } from './agentAvailability';
 import { agentDocumentIndex } from './agentDocumentIndex';
 import { agentIdentity } from './agentIdentity';
+import { agentRunContext } from './agentRunContext';
 import { agentRunSlots } from './agentRunSlots';
 import { agentSignal } from './agentSignal';
 import { agentToolResults } from './agentToolResults';
@@ -30,6 +31,7 @@ export const redisService = {
   agentAvailability,
   agentDocumentIndex,
   agentIdentity,
+  agentRunContext,
   agentRunSlots,
   agentToolResults,
   agentSignal,
