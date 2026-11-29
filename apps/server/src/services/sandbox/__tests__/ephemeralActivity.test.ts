@@ -157,6 +157,60 @@ describe('SandboxMiddlewareService — temporary sandbox activity', () => {
     expect(order).toEqual(['recorded', 'tool ran']);
   });
 
+  it('refreshes the agent activity when a long call finishes, so idle time starts there', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    const stamps: number[] = [];
+    redis.recordAgentActivity.mockImplementation(async () => {
+      stamps.push(Date.now());
+    });
+    const { callTool, service } = serviceWith(ok);
+    callTool.mockImplementationOnce(async () => {
+      vi.setSystemTime(1_800_000_000_000 + 13 * 60 * 1000);
+      return ok;
+    });
+
+    await service.callTool('runCommand', { command: 'npm run build' });
+
+    expect(stamps).toEqual([1_800_000_000_000, 1_800_000_000_000 + 13 * 60 * 1000]);
+    redis.recordAgentActivity.mockReset();
+    vi.useRealTimers();
+  });
+
+  it('marks the sandbox alive when a viewer previews an image exported from it', async () => {
+    const { service } = serviceWith(ok, {
+      activity: 'viewer',
+      fileService: {} as SandboxServiceOptions['fileService'],
+    });
+    vi.spyOn(service, 'exportAndUploadFile').mockResolvedValue({
+      filename: 'chart.png',
+      mimeType: 'image/png',
+      size: 10,
+      success: true,
+      url: 'https://files.example/chart.png',
+    });
+
+    await service.callTool('readLocalFile', { path: 'chart.png' });
+
+    expect(redis.recordAlive).toHaveBeenCalledWith('user-1', 'topic-1');
+  });
+
+  it('does not mark the sandbox alive when an image preview could not export the file', async () => {
+    const { service } = serviceWith(ok, {
+      activity: 'viewer',
+      fileService: {} as SandboxServiceOptions['fileService'],
+    });
+    vi.spyOn(service, 'exportAndUploadFile').mockResolvedValue({
+      error: { message: 'No such file' },
+      filename: 'chart.png',
+      success: false,
+    });
+
+    await service.callTool('readLocalFile', { path: 'chart.png' });
+
+    expect(redis.recordAlive).not.toHaveBeenCalled();
+  });
+
   it('still counts a failed agent call as the agent working there', async () => {
     await serviceWith({ error: { message: 'x' }, result: null, success: false }).service.callTool(
       'runCommand',

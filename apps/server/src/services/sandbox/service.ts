@@ -82,13 +82,21 @@ export class SandboxMiddlewareService implements SandboxService {
 
     if (READ_FILE_TOOL_NAMES.has(toolName) && typeof params.path === 'string') {
       const mimeType = getLocalImageMimeType(params.path);
-      if (mimeType) return this.readSandboxImageFile(params.path, mimeType);
+      if (mimeType) {
+        const image = await this.readSandboxImageFile(params.path, mimeType);
+        await withinActivityBudget(this.recordAgentActivity(toolName, params));
+        return image;
+      }
     }
 
     const result = await this.provider.callTool(
       toolName,
       this.applyEnvironmentVariables(toolName, params),
     );
+    // Again after the work: the idle window starts when the agent stops, so a
+    // command that ran for minutes must not leave the sandbox looking idle
+    // since it started.
+    await withinActivityBudget(this.recordAgentActivity(toolName, params));
     // A viewer's call says whether the agent's sandbox is still the one there.
     await withinActivityBudget(this.recordViewerOutcome(result));
 
@@ -285,6 +293,10 @@ export class SandboxMiddlewareService implements SandboxService {
         `[Image: ${filename}] (upload unavailable — export failed; the model cannot view this image)`,
       );
     }
+
+    // The export read the agent's file, so the sandbox it lives in is still
+    // there. Placeholders above say nothing about that and record nothing.
+    await withinActivityBudget(this.recordViewerOutcome({ result: null, success: true }));
 
     if (exported.size !== undefined && exported.size > MAX_IMAGE_READ_BYTES) {
       return buildResult(
