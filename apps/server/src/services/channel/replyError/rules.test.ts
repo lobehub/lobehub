@@ -28,6 +28,8 @@ const facts = (
   operation: operation && {
     error: null,
     interruption: null,
+    model: 'claude-opus-4-7',
+    provider: 'anthropic',
     startedAt: new Date(),
     status: 'error',
     topicId: 'tpc',
@@ -241,6 +243,32 @@ describe('rule-based reply error cards', () => {
     );
   });
 
+  // A provider's content filter refused the request: the card used to read as a vague "could not
+  // reply" with a Retry that met the same filter again.
+  it('names a content-policy refusal and offers no doomed retry or resume', () => {
+    for (const type of [
+      'ProviderContentModeration',
+      'ProviderContentPolicyViolation',
+      'ContentModeration',
+      'ModelContentModerationCooldownUntil',
+    ]) {
+      expect(classifyReplyFailure(facts({ error: { message: 'blocked', type } }))).toBe(
+        'content_moderation',
+      );
+    }
+    const blocked = facts({ error: { message: 'blocked', type: 'ProviderContentModeration' } });
+    expect(ruleBasedReplyError(blocked, 'zh-CN', NOW)).toMatchObject({
+      actions: [],
+      errorType: 'ProviderContentModeration',
+      kind: 'content_moderation',
+      summary:
+        'Coder 的回复被模型的内容安全策略拦截了。调整请求内容后重新发送，或换一个 Agent 接力。',
+    });
+    expect(ruleBasedReplyError(blocked, 'en-US', NOW).summary).toBe(
+      "Coder's reply was blocked by the model's content policy. Rephrase the request and send it again, or hand it to another Agent.",
+    );
+  });
+
   it("keeps a shared Agent's owner details and device out of the visitor's card", () => {
     const card = ruleBasedReplyError(
       facts(
@@ -323,5 +351,79 @@ describe('rule-based reply error cards', () => {
     );
     expect(card.errorMessage ?? '').not.toContain('sk-123');
     expect(card.actions).not.toContain('switch_device');
+  });
+});
+
+describe('the classified error a client renders the card from', () => {
+  it("files a model call's failure by the runtime's error table, with its provider and model", () => {
+    const card = ruleBasedReplyError(
+      facts({ error: { message: 'blocked', type: 'ContentModeration' } }),
+      'en-US',
+      NOW,
+    );
+    expect(card.kind).toBe('content_moderation');
+    expect(card.error).toEqual({
+      attribution: 'user',
+      category: 'safety',
+      code: 'ContentModeration',
+      model: 'claude-opus-4-7',
+      provider: 'anthropic',
+      ref: 'E5001',
+      retryable: false,
+    });
+  });
+
+  it("takes a CLI Agent's own classification over its umbrella type's", () => {
+    const card = ruleBasedReplyError(
+      facts({
+        error: {
+          body: { details: { kind: 'usage_limit' } },
+          category: 'quota',
+          errorRef: 'H2001',
+          message: "You've hit your session limit",
+          type: 'AgentRuntimeError',
+        },
+      }),
+      'en-US',
+      NOW,
+    );
+    expect(card.error).toMatchObject({
+      attribution: 'user',
+      category: 'quota',
+      code: 'AgentRuntimeError',
+      ref: 'H2001',
+      retryable: false,
+    });
+  });
+
+  it("names no provider, model or owner's error type on a shared Agent's card", () => {
+    const hidden = ruleBasedReplyError(
+      facts(
+        { error: { message: 'Owner key sk-123 was rejected', type: 'InvalidProviderAPIKey' } },
+        { share: { showErrorDetails: false } },
+      ),
+      'en-US',
+      NOW,
+    );
+    expect(hidden.error).toEqual({ code: hidden.errorType });
+    expect(JSON.stringify(hidden)).not.toMatch(/InvalidProviderAPIKey|E1001|anthropic|claude/);
+
+    const safe = ruleBasedReplyError(
+      facts(
+        { error: { message: 'Monthly usage limit reached', type: 'ShareSpendLimitExceeded' } },
+        { share: { showErrorDetails: false } },
+      ),
+      'en-US',
+      NOW,
+    );
+    expect(safe.error?.code).toBe('ShareSpendLimitExceeded');
+    expect(safe.error).not.toHaveProperty('provider');
+    expect(safe.error).not.toHaveProperty('model');
+  });
+
+  it('carries no classified error when the run recorded none', () => {
+    const card = ruleBasedReplyError(facts(null, {}, { acceptedAt: null }), 'en-US', NOW);
+    expect(card.kind).toBe('dispatch');
+    expect(card).not.toHaveProperty('error');
   });
 });

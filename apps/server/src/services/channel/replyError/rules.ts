@@ -1,6 +1,12 @@
 import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
-import { classifyCliQuotaMessage } from '@lobechat/heterogeneous-agents/errors';
-import type { ChannelReplyErrorAction, ChatMessageError } from '@lobechat/types';
+import { classifyCliQuotaMessage, getHeteroErrorSpec } from '@lobechat/heterogeneous-agents/errors';
+import { formatErrorRef, getErrorCodeSpec } from '@lobechat/model-runtime/errors';
+import type {
+  ChannelReplyErrorAction,
+  ChannelReplyErrorDetail,
+  ChannelReplyFailureKind,
+  ChatMessageError,
+} from '@lobechat/types';
 import { ChatErrorType } from '@lobechat/types';
 
 import { sanitizeVisitorError } from '@/database/models/message/visitor';
@@ -15,47 +21,8 @@ import type {
  */
 export const HETERO_AGENT_SILENCE_TIMEOUT = 'HeteroAgentSilenceTimeout';
 
-/** Why a reply failed, in the terms the card explains and acts on. */
-export type ChannelReplyFailureKind =
-  /** The Agent's owner declined the requester's request to use it. */
-  | 'access_denied'
-  /**
-   * The requester may not use the Agent as it runs: a local CLI Agent (Claude Code, Codex, …)
-   * whose share does not grant them its owner's device. Only its owner can grant that.
-   */
-  | 'access_required'
-  /** The run could not be submitted at all. */
-  | 'dispatch'
-  /** The device the Agent runs on was offline or could not be reached. */
-  | 'device'
-  /**
-   * The run lost its network connection mid-reply (connection reset or refused, DNS, timeout):
-   * on a device that is usually its network or proxy, which the person can check.
-   */
-  | 'network'
-  /** The run ended normally but wrote no reply. */
-  | 'no_reply'
-  /** The CLI's subscription is out of credits: only a top-up (or another account) helps. */
-  | 'quota_credit'
-  /** The CLI's plan window is spent; it reopens by itself. */
-  | 'quota_usage'
-  /**
-   * A shared Agent spent everything that pays for its visitors' runs: what visitors tipped it and
-   * what its creator allows from their own account. A new tip lets it reply again.
-   */
-  | 'share_funding'
-  /** A shared Agent's visitor sent all the messages its creator allows. */
-  | 'share_message_limit'
-  /**
-   * A shared Agent spent the usage its share allows. The copy promises no reset: a zero limit
-   * stops visitor runs for good, and a cap set elsewhere raises the same error.
-   */
-  | 'share_spend_limit'
-  /** The CLI on the device produced no output for too long and was stopped there. */
-  | 'silence'
-  /** The platform found the run without progress for too long and abandoned it. */
-  | 'watchdog'
-  | 'generic';
+/** Why a reply failed; each kind is described on the type. */
+export type { ChannelReplyFailureKind } from '@lobechat/types';
 
 /**
  * A failure message that says the connection itself broke: Node socket codes, undici's
@@ -73,6 +40,14 @@ const DEVICE_ERROR_TYPES = new Set<string>([
   ChatErrorType.ShareHeteroDeviceUnavailable,
 ]);
 
+/**
+ * Content-safety refusals the error table does not file under `safety`: `ProviderContentPolicyViolation`
+ * (filed under `provider`) from adapters such as Gemini's `SAFETY` finish, and
+ * `ProviderContentModeration[Warning]` and the model cooldowns from LobeHub's own moderation,
+ * which the table does not list.
+ */
+const CONTENT_MODERATION_TYPE = /ContentModeration|ContentPolicy/;
+
 export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelReplyFailureKind => {
   const type = facts.operation?.error?.type;
   const message = facts.operation?.error?.message;
@@ -85,6 +60,8 @@ export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelRepl
   if (type === ChatErrorType.ShareFundingExhausted) return 'share_funding';
   if (type === ChatErrorType.ShareMessageLimitExceeded) return 'share_message_limit';
   if (type && DEVICE_ERROR_TYPES.has(type)) return 'device';
+  if (type && (getErrorCodeSpec(type)?.category === 'safety' || CONTENT_MODERATION_TYPE.test(type)))
+    return 'content_moderation';
   if (type === HETERO_AGENT_SILENCE_TIMEOUT) return 'silence';
   const quota = classifyCliQuotaMessage(message);
   if (quota) return quota.kind === 'credit_limit' ? 'quota_credit' : 'quota_usage';
@@ -137,7 +114,9 @@ export const replyFailureActions = (
         return ['request_access'];
       }
       // Resuming or retrying runs into the same limit until its creator lifts it or, for the
-      // share's funds, someone tips it.
+      // share's funds, someone tips it. The same request meets the same content filter: change
+      // it, or hand it to another Agent.
+      case 'content_moderation':
       case 'share_funding':
       case 'share_message_limit':
       case 'share_spend_limit': {
@@ -160,6 +139,8 @@ type Copy = Record<
 const ZH: Copy = {
   access_denied: (name) => `${name} 的主人拒绝了你的使用申请，这次没有回复。可以再次申请。`,
   access_required: (name) => `${name} 需要主人授权后才能使用。申请后，主人同意即可继续。`,
+  content_moderation: (name) =>
+    `${name} 的回复被模型的内容安全策略拦截了。调整请求内容后重新发送，或换一个 Agent 接力。`,
   device: (name, started) =>
     started
       ? `${name} 所在的设备断开了，回复没能完成。`
@@ -187,6 +168,8 @@ const EN: Copy = {
     `${name}'s owner declined your request to use it, so it did not reply. You can ask again.`,
   access_required: (name) =>
     `${name} needs its owner's permission before you can use it. Ask for access; it continues once they allow it.`,
+  content_moderation: (name) =>
+    `${name}'s reply was blocked by the model's content policy. Rephrase the request and send it again, or hand it to another Agent.`,
   device: (name, started) =>
     started
       ? `${name}'s device disconnected, so the reply could not finish.`
@@ -230,9 +213,57 @@ const visibleError = (facts: ChannelReplyErrorFacts) => {
   };
 };
 
+const ATTRIBUTIONS = new Set<string>(['harness', 'provider', 'system', 'user']);
+
+const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+
+/** The CLI failure kind `normalizeHeterogeneousMessageError` recorded on the error, if any. */
+const heteroKind = (error: Record<string, unknown> | null | undefined) => {
+  const payload = error?.body as { details?: { kind?: unknown } } | undefined;
+  return text(payload?.details?.kind);
+};
+
 /**
- * The card written as soon as a reply fails: a fixed sentence per failure kind in the requester's
- * language, and the actions the server allows. A model may refine the sentence later; this one
+ * The classified failure, from the type the card shows (`errorType`: for a shared Agent already
+ * the visitor-safe one, and then nothing of the owner's raw error, provider or model is read).
+ * A CLI Agent's error carries its own classification (`errorRef`, `category`, ...) under the
+ * umbrella `AgentRuntimeError` type, so that wins over the table's entry for the umbrella.
+ */
+const errorDetail = (
+  facts: ChannelReplyErrorFacts,
+  errorType: string | null,
+): ChannelReplyErrorDetail | undefined => {
+  if (!errorType) return undefined;
+  // A share that replaced the owner's type with the public placeholder classifies nothing: the
+  // placeholder's own entry would describe the placeholder, not what happened.
+  if (facts.share && errorType !== facts.operation?.error?.type) return { code: errorType };
+  const raw = facts.share ? undefined : facts.operation?.error;
+  const kind = heteroKind(raw);
+  const hetero = kind ? getHeteroErrorSpec(kind) : undefined;
+  const spec = getErrorCodeSpec(errorType);
+  const attribution = text(raw?.attribution) ?? hetero?.attribution ?? spec?.attribution;
+  const retryable = raw?.retryable ?? hetero?.retryable ?? spec?.retryable;
+  const detail: ChannelReplyErrorDetail = {
+    attribution:
+      attribution && ATTRIBUTIONS.has(attribution)
+        ? (attribution as ChannelReplyErrorDetail['attribution'])
+        : undefined,
+    category: text(raw?.category) ?? hetero?.category ?? spec?.category,
+    code: errorType,
+    model: facts.share ? undefined : (facts.operation?.model ?? undefined),
+    provider: facts.share ? undefined : (facts.operation?.provider ?? undefined),
+    ref: text(raw?.errorRef) ?? formatErrorRef(errorType),
+    retryable: typeof retryable === 'boolean' ? retryable : undefined,
+  };
+  for (const key of Object.keys(detail) as (keyof ChannelReplyErrorDetail)[])
+    if (detail[key] === undefined) delete detail[key];
+  return detail;
+};
+
+/**
+ * The card written as soon as a reply fails: its kind and classified error, which a client renders
+ * from, a fixed sentence per kind in the requester's language as the fallback, and the actions the
+ * server allows. A model may refine the sentence later; this one
  * stands when it cannot.
  */
 export const ruleBasedReplyError = (
@@ -243,10 +274,13 @@ export const ruleBasedReplyError = (
   const kind = classifyReplyFailure(facts);
   const name = facts.agent.name || 'Agent';
   const copy = isChineseLocale(locale) ? ZH : EN;
+  const visible = visibleError(facts);
+  const error = errorDetail(facts, visible.errorType);
   return {
     actions: replyFailureActions(kind, facts),
     deviceId: kind === 'device' || kind === 'silence' || kind === 'network' ? facts.deviceId : null,
-    ...visibleError(facts),
+    ...visible,
+    ...(error && { error }),
     kind,
     occurredAt: now.toISOString(),
     summary: copy[kind](name, !!facts.job.acceptedAt, !!facts.deviceId),

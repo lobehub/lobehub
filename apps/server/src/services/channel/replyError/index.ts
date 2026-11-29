@@ -117,7 +117,9 @@ export const reportChannelReplyFailure = async (
     if (!facts || stoppedByPerson(facts)) return;
 
     const locale = await resolveLocale(db, facts);
-    const { kind, ...draft } = ruleBasedReplyError(facts, locale);
+    // The kind is stored on the card, so a client renders it in its own words and buttons.
+    const draft = ruleBasedReplyError(facts, locale);
+    const { kind } = draft;
     const posted = await executions.postReplyError(channelId, jobId, draft);
     if (!posted?.changed) return posted && { messageId: posted.messageId };
     log(
@@ -131,11 +133,14 @@ export const reportChannelReplyFailure = async (
 
     // An access card's sentence and its one action are the point; a model adds nothing to them.
     // A network card names what to check (network, proxy), which a model's rewording drops.
+    // A content-policy refusal is stated as such: a model softens it into a vague "could not
+    // reply" (its prompt forbids naming the cause as the person's) and offers a doomed retry.
     if (
       facts.share ||
       kind === 'access_denied' ||
       kind === 'access_required' ||
       kind === 'network' ||
+      kind === 'content_moderation' ||
       deps.createSummarizer === false ||
       !facts.operation
     )
