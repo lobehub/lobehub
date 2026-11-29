@@ -110,21 +110,20 @@ export class CompressionRepository {
     const { topicId, content, editorData, messageIds, metadata } = params;
 
     const selectedIds = [...new Set(messageIds)];
+    const selection = and(
+      this.messagesOwnership(),
+      eq(messages.topicId, topicId),
+      this.threadScope(params.threadId),
+      inArray(messages.id, selectedIds),
+      notTrashed(messages.isDeleted),
+    );
     return this.db.transaction(async (tx) => {
       await this.assertGroupScope(tx, [...new Set(params.sourceGroupIds ?? [])], params, true);
       if (selectedIds.length) {
         const selected = await tx
           .select({ id: messages.id, messageGroupId: messages.messageGroupId })
           .from(messages)
-          .where(
-            and(
-              this.messagesOwnership(),
-              eq(messages.topicId, topicId),
-              this.threadScope(params.threadId),
-              inArray(messages.id, selectedIds),
-              notTrashed(messages.isDeleted),
-            ),
-          )
+          .where(selection)
           .for('update');
         if (
           selected.length !== selectedIds.length ||
@@ -148,13 +147,7 @@ export class CompressionRepository {
         await tx
           .update(messages)
           .set({ messageGroupId: group.id })
-          .where(
-            and(
-              this.messagesOwnership(),
-              eq(messages.topicId, topicId),
-              inArray(messages.id, selectedIds),
-            ),
-          );
+          .where(and(selection, isNull(messages.messageGroupId)));
       return group.id;
     });
   }

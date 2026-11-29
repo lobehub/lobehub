@@ -12,6 +12,7 @@ import {
   type WorkAccessScope,
 } from '@lobechat/types';
 import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
+import pMap from 'p-map';
 
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
@@ -570,9 +571,9 @@ export class MessageService {
     options: QueryOptions,
   ) {
     const sourceMembers = (
-      await Promise.all(
-        sourceGroupIds.map((id) => this.compressionRepository.getCompressedMessages(id)),
-      )
+      await pMap(sourceGroupIds, (id) => this.compressionRepository.getCompressedMessages(id), {
+        concurrency: 5,
+      })
     ).flat();
     const sourceMessages = await this.messageModel.queryByIds(
       sourceMembers.map((message) => message.id),
@@ -591,12 +592,13 @@ export class MessageService {
       access,
       contextReplayFileIds(history).map((id) => `file:${id}`),
     );
-    const revokedReads = await Promise.all(
-      collectDocumentReads(history).map((read) =>
+    const revokedReads = await pMap(
+      collectDocumentReads(history),
+      (read) =>
         revokedContextSources({ ...access, agentId: read.agentId ?? access.agentId }, [
           `document-read:${read.documentId}`,
         ]),
-      ),
+      { concurrency: 5 },
     );
     if (
       Object.values(snapshots).some((snapshot) => snapshot.invalidated) ||
