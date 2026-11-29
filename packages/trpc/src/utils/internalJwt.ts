@@ -31,6 +31,11 @@ export const HETERO_OPERATION_JWT_PURPOSE = 'hetero-operation';
  * the `lh` commands an agent runs during a device run. It is accepted only
  * while the operation is running and only in the operation's workspace (see
  * `authorizeHeteroCallerToken`).
+ *
+ * `model:relay` lets a deployment's model relay accept the token as a run's
+ * credential for a model provider whose real credential stays on the server.
+ * Give it only to a token minted for that purpose, never with `caller:act`, so
+ * one exported from the run cannot reach anything but the relay.
  */
 export type HeteroOperationCapability =
   | 'acceptance:evidence'
@@ -42,11 +47,14 @@ export type HeteroOperationCapability =
   | 'hetero:ingest'
   | 'hetero:intervention:read'
   | 'model:invoke'
+  | 'model:relay'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
   aud: typeof HETERO_OPERATION_JWT_AUDIENCE;
   capabilities: HeteroOperationCapability[];
+  /** `devices.deviceId` the run was dispatched to, when the token is bound to it. */
+  device_id?: string;
   exp: number;
   iat: number;
   iss: typeof HETERO_OPERATION_JWT_ISSUER;
@@ -190,6 +198,14 @@ export const signUserJWT = async (
  */
 export const signHeteroOperationJWT = async (params: {
   capabilities: HeteroOperationCapability[];
+  /** Bind the token to the device the run is dispatched to (`device_id`). */
+  deviceId?: string;
+  /**
+   * Token lifetime (a `jose` time span such as `'24h'`). Default `'4h'`. Only
+   * for a token every use of which re-checks that its operation is running,
+   * so a longer one still stops working when the run ends.
+   */
+  expiresIn?: string;
   model?: string;
   operationId: string;
   providerId?: string;
@@ -200,6 +216,7 @@ export const signHeteroOperationJWT = async (params: {
 
   return new SignJWT({
     capabilities: params.capabilities,
+    ...(params.deviceId ? { device_id: params.deviceId } : {}),
     ...(params.model ? { model: params.model } : {}),
     operation_id: params.operationId,
     ...(params.providerId ? { provider_id: params.providerId } : {}),
@@ -212,7 +229,7 @@ export const signHeteroOperationJWT = async (params: {
     .setSubject(params.userId)
     .setJti(randomUUID())
     .setIssuedAt()
-    .setExpirationTime('4h')
+    .setExpirationTime(params.expiresIn ?? '4h')
     .sign(key);
 };
 
@@ -247,12 +264,14 @@ export const validateHeteroOperationClaims = (
         'channel:read',
         'goal:manage',
         'model:invoke',
+        'model:relay',
         'hetero:ingest',
         'hetero:finish',
         'hetero:intervention:read',
         'work:write',
       ].includes(capability as string),
     ) ||
+    (payload.device_id !== undefined && typeof payload.device_id !== 'string') ||
     (payload.model !== undefined && typeof payload.model !== 'string') ||
     (payload.provider_id !== undefined && typeof payload.provider_id !== 'string') ||
     (payload.workspace_id !== undefined && typeof payload.workspace_id !== 'string')

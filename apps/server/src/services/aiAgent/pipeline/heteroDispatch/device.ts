@@ -315,6 +315,7 @@ export const dispatchToCliDevice = async (
           agentId: resolvedAgentId,
           agentType: deviceHeteroParams.agentType,
           deviceId: dispatchDeviceId,
+          operationId,
           userId: deps.userId,
           ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
         }),

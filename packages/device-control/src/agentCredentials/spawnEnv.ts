@@ -1,7 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-import type { AgentRunCredential } from '@lobechat/types';
+import type {
+  AgentRunAnthropicRelaySecret,
+  AgentRunClaudeOAuthSecret,
+  AgentRunCredential,
+} from '@lobechat/types';
 
 import { seedClaudeProfile, seedCodexProfile } from './profile';
 import { AGENT_CREDENTIAL_RUN_DIR_ENV } from './runLease';
@@ -134,15 +138,95 @@ export const resolveAgentCredentialSpawnEnv = async (
 };
 
 /**
+ * Spawn env for Claude Code on a relay credential: model requests go to the
+ * relay with the run token, so the real account credential never reaches this
+ * device. Every other way to authenticate is removed, so the run cannot quietly
+ * use a login the device happens to hold, and non-essential traffic (telemetry,
+ * auto-update checks) stays off so the CLI talks only to the relay.
+ */
+const claudeRelaySpawnEnv = (secret: AgentRunAnthropicRelaySecret, claudeConfigDir: string) =>
+  ({
+    env: {
+      ANTHROPIC_AUTH_TOKEN: secret.token,
+      ANTHROPIC_BASE_URL: secret.baseUrl,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      CLAUDE_CONFIG_DIR: claudeConfigDir,
+    },
+    kind: 'spawn',
+    unsetEnv: [
+      ...CLAUDE_CODE_CREDENTIAL_OVERRIDDEN_ENV.filter(
+        (key) => key !== 'ANTHROPIC_AUTH_TOKEN' && key !== 'ANTHROPIC_BASE_URL',
+      ),
+      'CLAUDE_CODE_OAUTH_TOKEN',
+    ],
+  }) satisfies AgentCredentialSpawnEnv;
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/**
+ * A relay base URL the device accepts: HTTPS, or plain HTTP to this machine
+ * for local development. Credentials in the URL are refused so they cannot
+ * end up in process listings or logs.
+ */
+const isRelayBaseUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password || url.search || url.hash) return false;
+  return (
+    url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))
+  );
+};
+
+type RunSecret =
+  | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
+  | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' };
+
+/** The run secret when it is well formed; `undefined` for anything else. */
+const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefined => {
+  if (runCredential.provider !== 'claude-code') return undefined;
+  const secret = (runCredential as unknown as { secret?: Record<string, unknown> }).secret;
+  if (
+    !secret ||
+    typeof secret.token !== 'string' ||
+    !secret.token.trim() ||
+    typeof secret.expiresAt !== 'string' ||
+    Number.isNaN(Date.parse(secret.expiresAt))
+  ) {
+    return undefined;
+  }
+  const token = secret.token.trim();
+  const expiresAt = secret.expiresAt;
+  if (secret.type === 'claude-oauth-token') {
+    return { secret: { expiresAt, token, type: 'claude-oauth-token' }, type: 'claude-oauth-token' };
+  }
+  if (secret.type === 'anthropic-relay' && isRelayBaseUrl(secret.baseUrl)) {
+    return {
+      secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'anthropic-relay' },
+      type: 'anthropic-relay',
+    };
+  }
+  return undefined;
+};
+
+/**
  * Turn the credential the server sent with one run into spawn env for it.
  * The token stays in memory and the child's env only; nothing is written
  * except the seeded profile dir the installed credential also runs in, so
  * sessions resume across both.
  *
+ * - `claude-oauth-token`: the CLI runs on the token itself.
+ * - `anthropic-relay`: the CLI runs against the relay with a run token, and
+ *   the account credential stays on the server.
+ *
  * `none` when the run carries no credential or its agent is not Claude Code
  * (then the caller resolves the installed credential as before). Otherwise it
- * outranks an installed credential and account routing; an expired or
- * malformed one rejects the run instead of falling back to another login.
+ * outranks an installed credential and account routing; an expired, malformed
+ * or unknown one rejects the run instead of falling back to another login.
  * Reasons never contain the token.
  */
 export const resolveRunCredentialSpawnEnv = async (
@@ -152,15 +236,8 @@ export const resolveRunCredentialSpawnEnv = async (
 ): Promise<AgentCredentialSpawnEnv> => {
   if (!runCredential || agentType !== 'claude-code') return NONE;
 
-  const secret = (runCredential as { secret?: Partial<AgentRunCredential['secret']> }).secret;
-  if (
-    runCredential.provider !== 'claude-code' ||
-    secret?.type !== 'claude-oauth-token' ||
-    typeof secret.token !== 'string' ||
-    !secret.token.trim() ||
-    typeof secret.expiresAt !== 'string' ||
-    Number.isNaN(Date.parse(secret.expiresAt))
-  ) {
+  const parsed = parseRunSecret(runCredential);
+  if (!parsed) {
     return {
       kind: 'reject',
       reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
@@ -168,10 +245,10 @@ export const resolveRunCredentialSpawnEnv = async (
   }
 
   const now = options.now?.() ?? Date.now();
-  if (isAgentCredentialExpired(secret.expiresAt, now)) {
+  if (isAgentCredentialExpired(parsed.secret.expiresAt, now)) {
     return {
       kind: 'reject',
-      reason: `The Claude Code credential LobeHub sent for this run expired at ${new Date(secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
+      reason: `The Claude Code credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
     };
   }
 
@@ -188,5 +265,7 @@ export const resolveRunCredentialSpawnEnv = async (
       reason: 'Could not prepare the Claude Code profile for this run on this device.',
     };
   }
-  return claudeCredentialSpawnEnv(secret.token.trim(), claudeConfigDir);
+  return parsed.type === 'anthropic-relay'
+    ? claudeRelaySpawnEnv(parsed.secret, claudeConfigDir)
+    : claudeCredentialSpawnEnv(parsed.secret.token, claudeConfigDir);
 };
