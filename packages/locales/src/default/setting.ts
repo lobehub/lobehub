@@ -936,6 +936,7 @@ export default {
   'devices.detail.specs': 'Specs',
   'devices.detail.status': 'Status',
   'devices.detail.tabs.agents': 'Agent runtimes',
+  'devices.detail.tabs.connect': 'Connect',
   'devices.detail.tabs.files': 'Directories',
   'devices.detail.tabs.overview': 'Overview',
   'devices.detail.usage': 'Usage',
