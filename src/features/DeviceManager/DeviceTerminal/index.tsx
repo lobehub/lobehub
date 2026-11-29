@@ -1,8 +1,7 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
-import { ActionIcon, Button, Empty, Flexbox, Icon, Select, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { Button, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -14,46 +13,29 @@ import {
   SquareTerminalIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
-import { memo, type ReactNode, useMemo, useState } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import TerminalView from '@/features/ChatTerminal/TerminalView';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 
-import { getTerminalAvailability } from './availability';
+import { getTerminalAvailability, getTerminalConnection } from './availability';
+import TerminalWindow from './TerminalWindow';
 import { useDeviceTerminalSession } from './useDeviceTerminalSession';
 import { useTerminalGate } from './useTerminalGate';
 
-/**
- * Select value for "start in the device user's home directory". Not an empty
- * string: the select renders an empty value as no selection, leaving the
- * trigger blank. A path never has this value.
- */
-const HOME_CWD = '__home__';
-
 const styles = stylex.create({
-  frame: {
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-
-    height: 'min(560px, calc(100vh - 320px))',
-    minHeight: 320,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
-
-    backgroundColor: cssVar.colorBgContainer,
-  },
   view: {
     overflow: 'hidden',
     flex: '1',
     minHeight: 0,
-    paddingBlock: 8,
-    paddingInline: 12,
+    paddingBlock: 10,
+    paddingInline: 14,
   },
 });
+
+/** The last path segment of a shell binary: `/usr/bin/zsh` → `zsh`. */
+const shellName = (shell: string) => shell.split(/[/\\]/).at(-1) || shell;
 
 interface StateProps {
   action?: ReactNode;
@@ -87,7 +69,6 @@ interface DeviceTerminalProps {
  */
 const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
   const { t } = useTranslation('setting');
-  const [cwd, setCwd] = useState(HOME_CWD);
 
   // A sleeping managed cloud device is started as soon as the tab opens, and
   // the shell waits for it to connect.
@@ -97,21 +78,11 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
   const gateOpen = useTerminalGate(availability);
 
   const { reopen, state } = useDeviceTerminalSession({
-    cwd: cwd === HOME_CWD ? undefined : cwd,
     deviceId: device.deviceId,
     enabled: gateOpen,
     scope: device.scope,
   });
   const showAvailability = !gateOpen;
-
-  const cwdOptions = useMemo(() => {
-    const paths = [device.defaultCwd, ...(device.workingDirs ?? []).map((dir) => dir.path)];
-    const unique = [...new Set(paths.filter((path): path is string => !!path))];
-    return [
-      { label: t('devices.terminal.cwdHome'), value: HOME_CWD },
-      ...unique.map((path) => ({ label: path, value: path })),
-    ];
-  }, [device.defaultCwd, device.workingDirs, t]);
 
   const retryButton = (onClick: () => void) => (
     <Button icon={<Icon icon={RotateCwIcon} />} onClick={onClick}>
@@ -227,32 +198,24 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
     }
   };
 
-  const ready = gateOpen;
+  const connection = getTerminalConnection(gateOpen ? undefined : availability, state);
+
+  const title =
+    state.status === 'open'
+      ? `${shellName(state.shell)} — ${state.cwd}`
+      : t('devices.terminal.title');
 
   return (
-    <Flexbox gap={12}>
-      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-        <Text fontSize={12} type={'secondary'}>
-          {t('devices.terminal.cwd')}
-        </Text>
-        <Select
-          disabled={!ready}
-          options={cwdOptions}
-          size={'small'}
-          style={{ maxWidth: 360, minWidth: 180, width: 'auto' }}
-          value={cwd}
-          onChange={(value) => setCwd(String(value ?? HOME_CWD))}
-        />
-        <Flexbox flex={1} />
-        <ActionIcon
-          disabled={!ready || state.status === 'opening'}
-          icon={RotateCwIcon}
-          size={'small'}
-          title={t('devices.terminal.restart')}
-          onClick={reopen}
-        />
-      </Flexbox>
-      <div {...stylex.props(styles.frame)}>{renderBody()}</div>
+    <Flexbox gap={8}>
+      <TerminalWindow
+        connection={connection}
+        restartDisabled={!gateOpen || state.status === 'opening'}
+        sessionId={state.status === 'open' ? state.sessionId : undefined}
+        title={title}
+        onRestart={reopen}
+      >
+        {renderBody()}
+      </TerminalWindow>
       <Text fontSize={12} type={'secondary'}>
         {t('devices.terminal.hint')}
       </Text>

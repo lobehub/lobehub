@@ -1,7 +1,11 @@
 import type { DeviceListItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { classifyTerminalOpenError, getTerminalAvailability } from './availability';
+import {
+  classifyTerminalOpenError,
+  getTerminalAvailability,
+  getTerminalConnection,
+} from './availability';
 
 const device = (overrides: Partial<DeviceListItem> = {}) =>
   ({
@@ -66,5 +70,22 @@ describe('classifyTerminalOpenError', () => {
   it('treats anything else as a plain failure', () => {
     expect(classifyTerminalOpenError(new Error('boom'))).toBe('failed');
     expect(classifyTerminalOpenError(undefined)).toBe('failed');
+  });
+});
+
+describe('getTerminalConnection', () => {
+  it('follows the device before the first shell', () => {
+    expect(getTerminalConnection('waking', { status: 'idle' })).toBe('connecting');
+    expect(getTerminalConnection('offline', { status: 'idle' })).toBe('unavailable');
+  });
+
+  it('follows the session once a shell can run', () => {
+    expect(getTerminalConnection(undefined, { status: 'opening' })).toBe('connecting');
+    expect(getTerminalConnection(undefined, { retrying: false, status: 'open' })).toBe('connected');
+    expect(getTerminalConnection(undefined, { retrying: true, status: 'open' })).toBe(
+      'reconnecting',
+    );
+    expect(getTerminalConnection(undefined, { status: 'exited' })).toBe('ended');
+    expect(getTerminalConnection(undefined, { status: 'error' })).toBe('unavailable');
   });
 });

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
     disposeOnUnload: vi.fn(),
     exitListeners,
     open: vi.fn(),
+    retryListeners: new Set<(retrying: boolean) => void>(),
   };
 });
 
@@ -31,7 +32,21 @@ vi.mock('@/features/ChatTerminal/xtermManager', () => ({
 const fakeSession = (sessionId = 'term_1') => ({
   dispose: mocks.dispose,
   disposeOnUnload: mocks.disposeOnUnload,
+  info: { cwd: '/home/dev', shell: '/bin/zsh' },
+  onRetryingChange: (listener: (retrying: boolean) => void) => {
+    mocks.retryListeners.add(listener);
+    return () => mocks.retryListeners.delete(listener);
+  },
+  retrying: false,
   sessionId,
+});
+
+const openState = (sessionId = 'term_1') => ({
+  cwd: '/home/dev',
+  retrying: false,
+  sessionId,
+  shell: '/bin/zsh',
+  status: 'open',
 });
 
 const params = { deviceId: 'dev-1', enabled: true, scope: 'personal' as const };
@@ -40,21 +55,31 @@ describe('useDeviceTerminalSession', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.exitListeners.clear();
+    mocks.retryListeners.clear();
     mocks.open.mockResolvedValue(fakeSession());
   });
 
   it('opens one shell on the device in its own scope', async () => {
-    const { result } = renderHook(() => useDeviceTerminalSession({ ...params, cwd: '/srv' }));
+    const { result } = renderHook(() => useDeviceTerminalSession(params));
 
-    await waitFor(() =>
-      expect(result.current.state).toEqual({ sessionId: 'term_1', status: 'open' }),
-    );
+    await waitFor(() => expect(result.current.state).toEqual(openState()));
     expect(mocks.open).toHaveBeenCalledTimes(1);
-    expect(mocks.open).toHaveBeenCalledWith(
-      'dev-1',
-      { cols: 80, cwd: '/srv', rows: 24 },
-      { scope: 'personal' },
-    );
+    expect(mocks.open).toHaveBeenCalledWith('dev-1', { cols: 80, rows: 24 }, { scope: 'personal' });
+  });
+
+  it('shows when the connection drops and when it comes back', async () => {
+    const { result } = renderHook(() => useDeviceTerminalSession(params));
+    await waitFor(() => expect(result.current.state.status).toBe('open'));
+
+    act(() => {
+      for (const listener of mocks.retryListeners) listener(true);
+    });
+    expect(result.current.state).toEqual({ ...openState(), retrying: true });
+
+    act(() => {
+      for (const listener of mocks.retryListeners) listener(false);
+    });
+    expect(result.current.state).toEqual(openState());
   });
 
   it('does not open a shell until the device can host one', () => {
@@ -103,20 +128,6 @@ describe('useDeviceTerminalSession', () => {
     await act(async () => resolveOpen(fakeSession('term_late')));
 
     expect(mocks.disposeOnUnload).toHaveBeenCalledTimes(1);
-  });
-
-  it('replaces the shell when the start directory changes', async () => {
-    mocks.open.mockResolvedValueOnce(fakeSession('term_1'));
-    mocks.open.mockResolvedValueOnce(fakeSession('term_2'));
-    const { result, rerender } = renderHook((cwd?: string) =>
-      useDeviceTerminalSession({ ...params, cwd }),
-    );
-    await waitFor(() => expect(result.current.state).toMatchObject({ sessionId: 'term_1' }));
-
-    rerender('/srv');
-
-    expect(mocks.close).toHaveBeenCalledWith('term_1');
-    await waitFor(() => expect(result.current.state).toMatchObject({ sessionId: 'term_2' }));
   });
 
   it('shows the exit and does not route the close through this machine', async () => {

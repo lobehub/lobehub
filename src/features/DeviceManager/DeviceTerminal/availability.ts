@@ -60,3 +60,35 @@ export const classifyTerminalOpenError = (error: unknown): TerminalOpenErrorKind
   if (OFFLINE.test(message)) return 'offline';
   return 'failed';
 };
+
+/** What the terminal's status bar says about the connection. */
+export type TerminalConnection =
+  'connected' | 'connecting' | 'ended' | 'reconnecting' | 'unavailable';
+
+/**
+ * The status bar's connection state. `availability` is passed only while it
+ * still decides what the panel shows (before the first shell); after that the
+ * session speaks for itself.
+ */
+export const getTerminalConnection = (
+  availability: DeviceTerminalAvailability | undefined,
+  session: { retrying?: boolean; status: string },
+): TerminalConnection => {
+  if (availability) {
+    return availability === 'checking' || availability === 'waking' ? 'connecting' : 'unavailable';
+  }
+  switch (session.status) {
+    case 'open': {
+      return session.retrying ? 'reconnecting' : 'connected';
+    }
+    case 'exited': {
+      return 'ended';
+    }
+    case 'error': {
+      return 'unavailable';
+    }
+    default: {
+      return 'connecting';
+    }
+  }
+};

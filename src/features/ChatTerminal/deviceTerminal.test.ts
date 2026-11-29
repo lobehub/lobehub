@@ -97,6 +97,22 @@ describe('DeviceTerminalSession polling', () => {
     expect(mocks.readTerminal.mock.calls.length).toBeGreaterThan(afterRecovery);
   });
 
+  it('reports when reads start failing and when they recover', async () => {
+    mocks.readTerminal.mockRejectedValueOnce(new Error('Device is offline'));
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+    const changes: boolean[] = [];
+
+    const session = await open();
+    // The first read may already have failed; a subscriber reads the getter first.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.retrying).toBe(true);
+    session.onRetryingChange((retrying) => changes.push(retrying));
+
+    await vi.advanceTimersByTimeAsync(TERMINAL_POLL_INTERVAL_MS * 2);
+    expect(session.retrying).toBe(false);
+    expect(changes).toEqual([false]);
+  });
+
   it('ends the session when the device answers that it is gone', async () => {
     // What `lh connect` now returns for a session it no longer holds: the
     // reader must stop polling and close the pane, not retry a dead id forever.

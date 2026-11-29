@@ -9,13 +9,20 @@ import { classifyTerminalOpenError, type TerminalOpenErrorKind } from './availab
 export type DeviceTerminalSessionState =
   | { status: 'idle' }
   | { status: 'opening' }
-  | { sessionId: string; status: 'open' }
+  | {
+      /** Directory the shell started in, as the device resolved it. */
+      cwd: string;
+      /** Reads are failing and the session is retrying on a backoff. */
+      retrying: boolean;
+      sessionId: string;
+      /** The shell binary, e.g. `/bin/zsh`. */
+      shell: string;
+      status: 'open';
+    }
   | { status: 'exited' }
   | { error: TerminalOpenErrorKind; status: 'error' };
 
 interface UseDeviceTerminalSessionParams {
-  /** Directory the shell starts in; absent is the device user's home. */
-  cwd?: string;
   deviceId: string;
   /** Open the shell only once the device can host it. */
   enabled: boolean;
@@ -23,15 +30,14 @@ interface UseDeviceTerminalSessionParams {
 }
 
 /**
- * One interactive shell on a device, for as long as the panel showing it is
- * mounted. Leaving the page, switching tab or picking another directory ends
- * the shell on the device; so does closing the browser tab, through a
+ * One interactive shell on a device, started in the device user's home, for as
+ * long as the panel showing it is mounted. Leaving the page or switching tab
+ * ends the shell on the device; so does closing the browser tab, through a
  * keepalive close sent on `pagehide`. A shell still being created when the panel
  * goes away is closed as soon as the device answers. A tab closed mid-create
  * may cancel that answer; such a shell is left to the device's idle sweep.
  */
 export const useDeviceTerminalSession = ({
-  cwd,
   deviceId,
   enabled,
   scope,
@@ -50,6 +56,7 @@ export const useDeviceTerminalSession = ({
     // The page went away while the shell was still being created.
     let hidden = false;
     let session: DeviceTerminalSession | undefined;
+    let offRetrying: (() => void) | undefined;
     setState({ status: 'opening' });
 
     // A shell that exits at once can report it from the first read, before
@@ -78,7 +85,7 @@ export const useDeviceTerminalSession = ({
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
 
-    DeviceTerminalSession.open(deviceId, { cols: 80, cwd, rows: 24 }, { scope })
+    DeviceTerminalSession.open(deviceId, { cols: 80, rows: 24 }, { scope })
       .then((opened) => {
         session = opened;
         if (unmounted) {
@@ -96,7 +103,17 @@ export const useDeviceTerminalSession = ({
           setState({ status: 'exited' });
           return;
         }
-        setState({ sessionId: opened.sessionId, status: 'open' });
+        const openState = {
+          cwd: opened.info.cwd,
+          sessionId: opened.sessionId,
+          shell: opened.info.shell,
+          status: 'open' as const,
+        };
+        setState({ ...openState, retrying: opened.retrying });
+        offRetrying = opened.onRetryingChange((retrying) => {
+          // An exit or teardown already moved the panel on.
+          if (!exited && !unmounted) setState({ ...openState, retrying });
+        });
       })
       .catch((error) => {
         if (!unmounted) setState({ error: classifyTerminalOpenError(error), status: 'error' });
@@ -105,6 +122,7 @@ export const useDeviceTerminalSession = ({
     return () => {
       unmounted = true;
       offExit();
+      offRetrying?.();
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       if (!session) return;
@@ -113,7 +131,7 @@ export const useDeviceTerminalSession = ({
       if (exited) void session.dispose();
       else xtermManager.close(session.sessionId);
     };
-  }, [attempt, cwd, deviceId, enabled, scope]);
+  }, [attempt, deviceId, enabled, scope]);
 
   /** End the current shell, if any, and open a fresh one. */
   const reopen = useCallback(() => setAttempt((value) => value + 1), []);

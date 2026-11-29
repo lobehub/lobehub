@@ -73,6 +73,7 @@ export class DeviceTerminalSession {
   private exited = false;
   /** Consecutive failed reads, which is what widens the retry delay. */
   private failures = 0;
+  private retryListeners = new Set<(retrying: boolean) => void>();
   private timer?: ReturnType<typeof setTimeout>;
 
   /**
@@ -130,6 +131,19 @@ export class DeviceTerminalSession {
 
   get sessionId() {
     return this.info.id;
+  }
+
+  /** Whether the last read failed and the session is retrying on a backoff. */
+  get retrying() {
+    return this.failures > 0;
+  }
+
+  /** Follow {@link retrying} as reads start failing and recover. */
+  onRetryingChange(listener: (retrying: boolean) => void) {
+    this.retryListeners.add(listener);
+    return () => {
+      this.retryListeners.delete(listener);
+    };
   }
 
   /**
@@ -230,6 +244,7 @@ export class DeviceTerminalSession {
 
   private async poll(): Promise<void> {
     if (this.disposed || this.exited) return;
+    const wasRetrying = this.retrying;
 
     try {
       // Drain until the device has nothing left rather than returning one chunk
@@ -264,6 +279,10 @@ export class DeviceTerminalSession {
       // land here at all: it answers such a read with `exited`.
       this.failures += 1;
       log('readTerminal %s failed (%d in a row): %O', this.info.id, this.failures, error);
+    }
+
+    if (this.retrying !== wasRetrying) {
+      for (const listener of this.retryListeners) listener(this.retrying);
     }
 
     if (this.disposed || this.exited) return;
