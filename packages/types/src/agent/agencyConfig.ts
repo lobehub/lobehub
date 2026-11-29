@@ -550,6 +550,13 @@ export type AgentTopicSharePolicy = 'member' | 'restricted';
  */
 export interface LobeAgentAgencyConfig {
   /**
+   * Subscription account pool the agent runs on (`agent_account_pools.id`).
+   * When set, a Claude Code run no longer uses `boundDeviceId`: each run picks
+   * the pool account with the most headroom, then an online device signed in to
+   * it. `null` clears the binding through a partial config update.
+   */
+  accountPoolId?: string | null;
+  /**
    * Device ID of the machine connected via `lh connect`.
    * Required when `executionTarget === 'device'`.
    */
@@ -697,6 +704,16 @@ export interface LobeAgentAgencyConfig {
  * schema cannot express them at all — must never drop them, not even when
  * clearing the column.
  */
+/**
+ * Whether the agent's runs are placed by a subscription account pool: a Claude
+ * Code agent with `accountPoolId`. Such a run picks its own account and device,
+ * so the agent's `boundDeviceId` neither gates nor routes it.
+ */
+export const isAccountPoolRouted = (
+  agencyConfig: Pick<LobeAgentAgencyConfig, 'accountPoolId' | 'heterogeneousProvider'> | undefined,
+): boolean =>
+  !!agencyConfig?.accountPoolId && agencyConfig.heterogeneousProvider?.type === 'claude-code';
+
 export const AGENT_PERMISSION_POLICY_KEYS = [
   'executionTargetSelectionPolicy',
   'modelSelectionPolicy',

@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router';
 /** The search param naming the open tab of the Subscription Accounts page. */
 export const TAB_PARAM = 'tab';
 
-export const PAGE_TABS = ['accounts', 'capacity'] as const;
+export const PAGE_TABS = ['accounts', 'capacity', 'pools'] as const;
 
 export type PageTab = (typeof PAGE_TABS)[number];
 
@@ -19,7 +19,8 @@ export const CAPACITY_TAB_SEARCH = `?${TAB_PARAM}=capacity`;
  */
 export const usePageTab = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab: PageTab = searchParams.get(TAB_PARAM) === 'capacity' ? 'capacity' : 'accounts';
+  const param = searchParams.get(TAB_PARAM);
+  const tab: PageTab = param === 'capacity' || param === 'pools' ? param : 'accounts';
 
   const setTab = (next: PageTab) => {
     if (next === tab) return;
@@ -43,8 +44,9 @@ export type PageBody = 'loading' | 'loadFailed' | 'empty' | 'filterEmpty' | Page
 /**
  * Which body the page renders, and whether the tabs show. The tabs only switch
  * views of accounts that exist: an empty or failed list shows its own state
- * without them, and both tabs read the same filtered set, so a filter that
- * matches nothing shows one empty state whichever tab is open.
+ * without them, and the accounts and capacity tabs read the same filtered set,
+ * so a filter that matches nothing shows one empty state on either. The pools
+ * tab ignores the account filters.
  */
 export const resolvePageBody = ({
   failed,
@@ -65,5 +67,7 @@ export const resolvePageBody = ({
 }): { body: PageBody; showTabs: boolean } => {
   if (settling) return { body: 'loading', showTabs: false };
   if (total === 0) return { body: failed ? 'loadFailed' : 'empty', showTabs: false };
+  // The pools tab lists pools, not the filtered accounts.
+  if (tab === 'pools') return { body: 'pools', showTabs: true };
   return { body: visible === 0 ? 'filterEmpty' : tab, showTabs: true };
 };

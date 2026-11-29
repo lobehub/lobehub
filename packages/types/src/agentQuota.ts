@@ -30,3 +30,53 @@ export interface QuotaAgentAvailability {
   resetsAt?: number;
   status: 'available' | 'exhausted' | 'untracked';
 }
+
+/** Providers an account pool can hold. The first version schedules Claude Code only. */
+export const ACCOUNT_POOL_PROVIDERS = ['claude-code'] as const;
+export type AccountPoolProvider = (typeof ACCOUNT_POOL_PROVIDERS)[number];
+
+/** A device holding a login for a pool account, as the pool view shows it. */
+export interface AccountPoolDevice {
+  /** Gateway device id (`devices.device_id`), the id dispatch addresses. */
+  deviceId: string;
+  name: string;
+  online: boolean;
+}
+
+/**
+ * Why a pool account cannot take the next run:
+ * - `paused`: an admin paused it in the pool;
+ * - `disabled`: the account itself is turned off;
+ * - `exhausted`: a limit is spent or the account is cooling down after a 429;
+ * - `offline`: it has quota, but no device signed in to it is online;
+ * - `no-device`: no shared device has reported a login for it.
+ */
+export type AccountPoolSkipReason = 'disabled' | 'exhausted' | 'no-device' | 'offline' | 'paused';
+
+/** One account of a pool, with where it is signed in and how much it has left. */
+export interface AccountPoolAccountStatus {
+  accountId: string;
+  devices: AccountPoolDevice[];
+  /** Display name: the account label, else its email. */
+  name: string | null;
+  paused: boolean;
+  priority: number;
+  /** Position in the scheduler's order (0 = picked next); absent when skipped. */
+  rank?: number;
+  /** When the 5-hour window resets (ms epoch). */
+  sessionResetsAt: number | null;
+  sessionUtil: number;
+  skipReason?: AccountPoolSkipReason;
+  /** When the fullest weekly window resets (ms epoch). */
+  weeklyResetsAt: number | null;
+  weeklyUtil: number;
+}
+
+/** A pool with each account's state, in the order the scheduler tries them. */
+export interface AccountPoolStatus {
+  accounts: AccountPoolAccountStatus[];
+  /** The account and device the next run would land on; absent when none can. */
+  next?: { accountId: string; deviceId: string };
+  /** When none can: the earliest moment one comes back (ms epoch). */
+  resetsAt?: number;
+}

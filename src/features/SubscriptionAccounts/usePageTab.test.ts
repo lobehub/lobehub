@@ -29,6 +29,10 @@ describe('usePageTab', () => {
     );
   });
 
+  it('opens the pools tab from the URL', () => {
+    expect(render('/settings/subscription-accounts?tab=pools').result.current.tab).toBe('pools');
+  });
+
   it('keeps the tab in the URL and leaves it clean for accounts', () => {
     const { result } = render('/settings/subscription-accounts?keep=1');
 
@@ -56,6 +60,13 @@ describe('resolvePageBody', () => {
   it('shows one filter-empty state on either tab', () => {
     expect(resolvePageBody({ ...base, visible: 0 }).body).toBe('filterEmpty');
     expect(resolvePageBody({ ...base, tab: 'capacity', visible: 0 }).body).toBe('filterEmpty');
+  });
+
+  it('shows the pools whatever the account filters leave', () => {
+    expect(resolvePageBody({ ...base, tab: 'pools', visible: 0 })).toEqual({
+      body: 'pools',
+      showTabs: true,
+    });
   });
 
   it('hides the tabs while loading, after a failed load and with no accounts', () => {

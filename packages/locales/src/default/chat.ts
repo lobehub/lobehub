@@ -762,6 +762,13 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
+  'heteroAgent.claudeQuota.manage.pool.label': 'Account pool',
+  'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
+  'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
+  'heteroAgent.claudeQuota.manage.pool.hint':
+    'Bind a pool to let each run pick an account with quota and a device signed in to it.',
+  'heteroAgent.claudeQuota.manage.pool.boundHint':
+    "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
   'heteroAgent.claudeQuota.manage.modeAutoHint':
     'Route each run to the account with the most weekly headroom.',
   'heteroAgent.claudeQuota.manage.modeManual': 'Pin one',

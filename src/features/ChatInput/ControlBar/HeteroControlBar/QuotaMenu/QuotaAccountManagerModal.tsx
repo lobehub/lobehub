@@ -40,6 +40,8 @@ import { useTranslation } from 'react-i18next';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { cacheScope } from '@/libs/replica';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -49,6 +51,8 @@ import {
 } from '@/store/agentQuota';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
+
+import AccountPoolBinding from './AccountPoolBinding';
 
 const styles = stylex.create({
   footer: {
@@ -168,6 +172,8 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const scope = cacheScope.use();
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
+  // A pool-bound agent's runs pick their own account and device.
+  const poolBound = !!useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId))?.accountPoolId;
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.
@@ -438,8 +444,16 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
+  if (poolBound)
+    return (
+      <Flexbox gap={2}>
+        <AccountPoolBinding agentId={agentId} />
+      </Flexbox>
+    );
+
   return (
     <Flexbox gap={2}>
+      <AccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}
