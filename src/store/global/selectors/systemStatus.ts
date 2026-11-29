@@ -559,8 +559,6 @@ const teamBoardAttentionCollapsed = (s: GlobalState): boolean =>
   s.status.teamBoardAttentionCollapsed ?? false;
 const homeRecentsCount = (s: GlobalState): number =>
   s.status.homeRecentsCount ?? HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount;
-const homeTaskCount = (s: GlobalState): number =>
-  s.status.homeTaskCount ?? HOME_CUSTOMIZE_DEFAULTS.homeTaskCount;
 const showRightPanel = (s: GlobalState) => s.status.showRightPanel;
 const showWorkingOverview = (s: GlobalState) =>
   s.status.showWorkingOverview ?? !s.status.showRightPanel;
@@ -698,7 +696,6 @@ export const systemStatusSelectors = {
   homeRailEmpty,
   homeRecentsCount,
   homeSelectedAgentId,
-  homeTaskCount,
   imagePanelWidth,
   imageTopicViewMode,
   imageTopicPanelWidth,

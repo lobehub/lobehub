@@ -34,6 +34,7 @@ import {
 } from '@/store/projectWorkingDirectory';
 
 import DeviceDetailPopover from './DeviceDetailPopover';
+import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import OptionRow from './OptionRow';
 import {
   isProjectSandboxRowDisabled,
@@ -99,7 +100,7 @@ interface ProjectDeviceSwitcherProps {
   /** Picked another device's project directory; absent when folders can't be picked here. */
   onSelect?: (target: ProjectDeviceTarget) => void;
   /** Where the menu opens; above the chip by default, as under a chat input. */
-  placement?: 'bottomRight' | 'topLeft';
+  placement?: DeviceSwitcherPlacement;
   /** The project whose execution environments are offered, in its priority order. */
   projectId?: string;
   /**

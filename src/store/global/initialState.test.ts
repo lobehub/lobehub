@@ -99,11 +99,10 @@ describe('createInitialSystemStatus', () => {
     expect(resolveHomePreset(visibility, true)).toBe('minimal');
     expect(isHomeMinimalLayout(visibility, true)).toBe(true);
     expect(status.homeRecentsCount).toBe(5);
-    expect(status.homeTaskCount).toBe(5);
   });
 
   it('keeps a stored Full customization instead of the Minimal default', () => {
-    seed({ hiddenHomeWidgets: [], homeRecentsCount: 8, homeTaskCount: 8, showHomePortrait: true });
+    seed({ hiddenHomeWidgets: [], homeRecentsCount: 8, showHomePortrait: true });
 
     const status = createInitialSystemStatus();
 
@@ -114,7 +113,6 @@ describe('createInitialSystemStatus', () => {
       }),
     ).toBe('full');
     expect(status.homeRecentsCount).toBe(8);
-    expect(status.homeTaskCount).toBe(8);
   });
 
   it('keeps Full for a stored status that predates the Home fields', () => {
@@ -129,7 +127,6 @@ describe('createInitialSystemStatus', () => {
       }),
     ).toBe('full');
     expect(status.homeRecentsCount).toBe(8);
-    expect(status.homeTaskCount).toBe(8);
   });
 
   it('falls back to the Minimal preset when the Home fields are missing from status', () => {
@@ -141,7 +138,6 @@ describe('createInitialSystemStatus', () => {
 
     expect(resolveHomePreset(visibility, true)).toBe('minimal');
     expect(systemStatusSelectors.homeRecentsCount(state)).toBe(5);
-    expect(systemStatusSelectors.homeTaskCount(state)).toBe(5);
   });
 
   it('ignores persisted values of the wrong type', () => {

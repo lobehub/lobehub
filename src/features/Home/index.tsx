@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cx, Flexbox } from '@lobehub/ui';
-import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useState } from 'react';
 
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useHomePromoLine } from '@/business/client/features/useHomePromoLine';
@@ -41,28 +41,6 @@ import {
   HOME_PORTRAIT_WIDTH,
 } from './portraitFraming';
 import { RAIL_INBOX_PROPS, resolveRailEmpty, resolveRailVisibility } from './railVisibility';
-import type { HomeMode } from './types';
-
-export const DEFAULT_HOME_MODE: HomeMode = 'chat';
-export const ONBOARDING_HOME_MODE_PARAM = 'onboarding';
-export const ONBOARDING_HOME_MODE_TASK_VALUE = 'task';
-
-export const resolveInitialHomeMode = (search: string): HomeMode => {
-  const params = new URLSearchParams(search);
-  return params.get(ONBOARDING_HOME_MODE_PARAM) === ONBOARDING_HOME_MODE_TASK_VALUE
-    ? 'task'
-    : DEFAULT_HOME_MODE;
-};
-
-const clearOnboardingHomeModeParam = () => {
-  if (typeof window === 'undefined') return;
-
-  const url = new URL(window.location.href);
-  if (url.searchParams.get(ONBOARDING_HOME_MODE_PARAM) !== ONBOARDING_HOME_MODE_TASK_VALUE) return;
-
-  url.searchParams.delete(ONBOARDING_HOME_MODE_PARAM);
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-};
 
 // The "View run" button on brief cards only writes drawer state to the task
 // store — some component must mount the drawer shell that reacts to it.
@@ -380,9 +358,6 @@ const Home = memo(() => {
     { hiddenWidgets, showPortrait: showHomePortrait },
     usageActive,
   );
-  const [mode, setMode] = useState<HomeMode>(() =>
-    resolveInitialHomeMode(typeof window === 'undefined' ? '' : window.location.search),
-  );
   const [inputValue, setInputValue] = useState('');
 
   const drawerTopicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
@@ -424,10 +399,6 @@ const Home = memo(() => {
   );
   const portraitVisible = Boolean(isLogin && showHomePortrait);
 
-  useEffect(() => {
-    clearOnboardingHomeModeParam();
-  }, []);
-
   const handleInputValueChange = useCallback((value: string) => {
     setInputValue(value);
     useChatStore.setState({ inputMessage: value });
@@ -467,12 +438,7 @@ const Home = memo(() => {
       <Flexbox className={styles.minimal} gap={minimalStackGap}>
         <HomeHeader centered />
         <div className={styles.inputArea}>
-          <InputArea
-            inputValue={inputValue}
-            mode={mode}
-            onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
-          />
+          <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </div>
         {drawers}
       </Flexbox>
@@ -510,14 +476,11 @@ const Home = memo(() => {
           <InputArea
             showNewModelShortcuts
             inputValue={inputValue}
-            mode={mode}
             onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
           />
         </Flexbox>
         <HomeModeContent
           inlineRail={railCollapsed && isLogin}
-          mode={mode}
           onSuggestionSelect={handleSuggestionSelect}
         />
       </Flexbox>

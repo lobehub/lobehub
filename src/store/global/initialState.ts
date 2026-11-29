@@ -363,7 +363,6 @@ export interface SystemStatus {
    * agent list loaded.
    */
   homeSelectedAgentIdByScope?: Record<string, string>;
-  homeTaskCount?: number;
   imagePanelWidth: number;
   imageTopicPanelWidth?: number;
   imageTopicViewMode?: 'grid' | 'list';
@@ -731,7 +730,6 @@ export const INITIAL_STATUS = {
   hideTopicSharePrivacyWarning: false,
   homeGoalsCollapsed: false,
   homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
-  homeTaskCount: HOME_CUSTOMIZE_DEFAULTS.homeTaskCount,
   imagePanelWidth: 320,
   imageTopicViewMode: 'grid' as const,
   imageTopicPanelWidth: 80,
@@ -830,10 +828,6 @@ export const createInitialSystemStatus = (): SystemStatus => {
       typeof persistedStatus.homeRecentsCount === 'number'
         ? persistedStatus.homeRecentsCount
         : homeDefaults.homeRecentsCount,
-    homeTaskCount:
-      typeof persistedStatus.homeTaskCount === 'number'
-        ? persistedStatus.homeTaskCount
-        : homeDefaults.homeTaskCount,
     leftPanelWidth:
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
