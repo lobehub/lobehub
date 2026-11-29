@@ -45,13 +45,6 @@ export const HOME_WIDGET_GROUPS = [
 
 export type HomeWidgetGroupKey = (typeof HOME_WIDGET_GROUPS)[number]['key'];
 
-export const HOME_CUSTOMIZE_DEFAULTS = {
-  hiddenHomeWidgets: [] as string[],
-  homeRecentsCount: 8,
-  homeTaskCount: 8,
-  showHomePortrait: true,
-};
-
 export const HOME_COUNT_MIN = 3;
 export const HOME_COUNT_MAX = 15;
 
@@ -76,6 +69,19 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
   },
   full: { count: 8, hiddenWidgets: [], showPortrait: true },
   minimal: { count: 5, hiddenWidgets: HOME_WIDGET_KEYS, showPortrait: false },
+};
+
+// A page nobody customized starts as Minimal: the greeting and the composer,
+// nothing else. Derived from the preset so the two cannot drift apart. Only
+// browsers without a stored status get it — `updateSystemStatus` persists the
+// whole status, so earlier sessions already stored the old Full values.
+const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
+
+export const HOME_CUSTOMIZE_DEFAULTS = {
+  hiddenHomeWidgets: [...HOME_DEFAULT_PRESET.hiddenWidgets] as string[],
+  homeRecentsCount: HOME_DEFAULT_PRESET.count,
+  homeTaskCount: HOME_DEFAULT_PRESET.count,
+  showHomePortrait: HOME_DEFAULT_PRESET.showPortrait,
 };
 
 interface HomeVisibilityState {

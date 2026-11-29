@@ -137,11 +137,11 @@ afterEach(() => {
 });
 
 describe('Home portrait visibility', () => {
-  it('shows the portrait and its bubble by default for a signed-in viewer', async () => {
+  it('hides the portrait by default, matching the Minimal preset', async () => {
     await renderHome();
 
-    expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
-    expect(screen.getByTestId('portrait-bubble')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-portrait')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('portrait-bubble')).not.toBeInTheDocument();
   }, 20000);
 
   it('keeps the portrait when the preference is explicitly on', async () => {
@@ -152,7 +152,7 @@ describe('Home portrait visibility', () => {
   }, 20000);
 
   it('lets a live model promotion speak through the portrait without changing its shortcuts', async () => {
-    await renderHome({ promo: <span>Campaign</span> });
+    await renderHome({ promo: <span>Campaign</span>, showHomePortrait: true });
 
     expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
     expect(within(screen.getByTestId('portrait-bubble')).getByText('Campaign')).toBeInTheDocument();

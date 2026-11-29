@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { isHomeMinimalLayout, resolveHomePreset } from '@/features/Home/CustomizeModal/config';
+
 import { createInitialSystemStatus, INITIAL_STATUS } from './initialState';
+import { systemStatusSelectors } from './selectors';
 
 const STORAGE_KEY = 'LOBE_SYSTEM_STATUS';
 
@@ -79,6 +82,47 @@ describe('createInitialSystemStatus', () => {
     expect(status.showLeftPanel).toBe(INITIAL_STATUS.showLeftPanel);
     expect(status.showHomePortrait).toBe(INITIAL_STATUS.showHomePortrait);
     expect(status.hiddenHomeWidgets).toEqual(INITIAL_STATUS.hiddenHomeWidgets);
+  });
+
+  it('opens a browser with no stored status on the Minimal preset', () => {
+    const status = createInitialSystemStatus();
+    const visibility = {
+      hiddenWidgets: status.hiddenHomeWidgets!,
+      showPortrait: status.showHomePortrait!,
+    };
+
+    expect(resolveHomePreset(visibility)).toBe('minimal');
+    expect(resolveHomePreset(visibility, true)).toBe('minimal');
+    expect(isHomeMinimalLayout(visibility, true)).toBe(true);
+    expect(status.homeRecentsCount).toBe(5);
+    expect(status.homeTaskCount).toBe(5);
+  });
+
+  it('keeps a stored Full customization instead of the Minimal default', () => {
+    seed({ hiddenHomeWidgets: [], homeRecentsCount: 8, homeTaskCount: 8, showHomePortrait: true });
+
+    const status = createInitialSystemStatus();
+
+    expect(
+      resolveHomePreset({
+        hiddenWidgets: status.hiddenHomeWidgets!,
+        showPortrait: status.showHomePortrait!,
+      }),
+    ).toBe('full');
+    expect(status.homeRecentsCount).toBe(8);
+    expect(status.homeTaskCount).toBe(8);
+  });
+
+  it('falls back to the Minimal preset when the Home fields are missing from status', () => {
+    const state = { status: {} } as Parameters<typeof systemStatusSelectors.showHomePortrait>[0];
+    const visibility = {
+      hiddenWidgets: systemStatusSelectors.hiddenHomeWidgets(state),
+      showPortrait: systemStatusSelectors.showHomePortrait(state),
+    };
+
+    expect(resolveHomePreset(visibility, true)).toBe('minimal');
+    expect(systemStatusSelectors.homeRecentsCount(state)).toBe(5);
+    expect(systemStatusSelectors.homeTaskCount(state)).toBe(5);
   });
 
   it('ignores persisted values of the wrong type', () => {
