@@ -188,6 +188,7 @@ export const toMcpResultState = <T extends object>(
  * Convert content blocks to string
  * - text: Extract text field
  * - image/audio: Extract data field (usually the proxy URL after upload)
+ * - resource/resource_link: Serialize the resource or the link's uri, name and description
  * - others: Return empty string
  */
 export const contentBlocksToString = (blocks: ToolCallContent[] | null | undefined): string => {
@@ -210,6 +211,12 @@ export const contentBlocksToString = (blocks: ToolCallContent[] | null | undefin
 
         case 'resource': {
           return `<resource type="${item.type}">${JSON.stringify(item.resource)}</resource>`;
+        }
+
+        case 'resource_link': {
+          // `_meta` is protocol metadata and icons are only for display
+          const { _meta, icons: _icons, type, ...link } = item;
+          return `<resource type="${type}">${JSON.stringify(link)}</resource>`;
         }
 
         default: {

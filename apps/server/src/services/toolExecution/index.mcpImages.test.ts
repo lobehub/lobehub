@@ -71,9 +71,7 @@ describe('ToolExecutionService MCP result images', () => {
 
     expect(result.success).toBe(true);
     expect(result.state).toMatchObject({ images: [{ mediaType: 'image/png', url: storedUrl }] });
-    expect(result.content).not.toContain(screenshot);
-    // The model reads the images themselves, so the text does not list them again
-    expect(JSON.parse(result.content).state).not.toHaveProperty('images');
+    expect(result.content).toBe(`Screenshot taken\n\n![](${storedUrl})`);
   });
 
   it('stores a cloud MCP image and carries it on state.images', async () => {

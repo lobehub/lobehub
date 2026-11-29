@@ -57,6 +57,7 @@ import { type BuiltinToolsExecutor } from './builtin';
 import { classifyToolError, getToolAccessDeniedError } from './errorClassification';
 import { buildMcpAuthorizationErrorContent, isMcpAuthorizationError } from './mcpAuthError';
 import { createRunMcpMediaProcessor } from './mcpMedia';
+import { toMcpModelContent } from './mcpModelContent';
 import { resolveRunWorkspaceId } from './serverRuntimes/resolveWorkspaceScope';
 import { withoutDeviceReplay } from './serverRuntimes/withoutDeviceReplay';
 import {
@@ -163,23 +164,6 @@ const getThrownErrorText = (error: unknown): string => {
   } catch {
     return 'Unknown tool execution error';
   }
-};
-
-/**
- * What the model reads of a server MCP call. A result with an MCP App view
- * gives its text only: MCP Apps keeps `structuredContent` and `_meta` for the
- * view, out of model context. Any other result (no view, an error, a failed
- * view lookup) keeps its serialized form, `structuredContent` included, but
- * never `_meta`: protocol metadata, where an Apps-aware server keeps what only
- * its views may see.
- */
-const toModelContent = (result: any): string => {
-  if (result?.state?.mcpApp) return result.content;
-  if (!result?.state || typeof result.state !== 'object') return JSON.stringify(result);
-
-  // `images` reaches the model as the images themselves (see toRunToolState)
-  const { _meta, images: _images, ...state } = result.state;
-  return JSON.stringify({ ...result, state });
 };
 
 /**
@@ -612,7 +596,7 @@ export class ToolExecutionService {
       log('MCP tool execution completed for: %s:%s', identifier, apiName);
 
       return {
-        content: typeof result === 'string' ? result : toModelContent(result),
+        content: typeof result === 'string' ? result : toMcpModelContent(result),
         ...(result?.success === false
           ? {
               error: {
