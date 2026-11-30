@@ -14,10 +14,24 @@ import type {
   AdminUserSummary,
   AdminWorkspaceListResult,
   AdminWorkspaceMember,
+  AdminWorkspaceMemberCandidate,
 } from '@lobechat/types';
 import { ADMIN_CONSOLE_SETTINGS_ID, ADMIN_DEVICE_MAX_PAGE_SIZE } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, asc, count, desc, eq, ilike, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import type { AdminConsoleSettingsItem } from '../schemas';
 import {
@@ -31,12 +45,21 @@ import {
   workspaces,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { ilikeContains } from '../utils/like';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE } from './agentTransferJob';
 import { UserModel } from './user';
 
 /** Better Auth stores `role` as free text; anything but `admin` is a normal user. */
 export const normalizeAdminRole = (role: string | null | undefined): AdminRole =>
   role === 'admin' ? 'admin' : 'user';
+
+/**
+ * The picker's "who can I add" predicate: no active membership row for this
+ * workspace and user. Expressed as one `NOT EXISTS` so current members are
+ * filtered in SQL rather than by fetching every row and diffing in JS.
+ */
+const notActiveMemberOf = (workspaceId: string) =>
+  sql`not exists (select 1 from ${workspaceMembers} where ${workspaceMembers.workspaceId} = ${workspaceId} and ${workspaceMembers.userId} = ${users.id} and ${workspaceMembers.deletedAt} is null)`;
 
 /** An account counts as an enabled admin when it is admin and not banned. */
 const isActiveAdmin = () => and(eq(users.role, 'admin'), ne(users.banned, true));
@@ -859,6 +882,7 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
   listWorkspaceMembers = async (workspaceId: string): Promise<AdminWorkspaceMember[]> => {
     const rows = await this.db
       .select({
+        avatar: users.avatar,
         email: users.email,
         fullName: users.fullName,
         joinedAt: workspaceMembers.joinedAt,
@@ -872,6 +896,7 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
       .orderBy(asc(workspaceMembers.joinedAt));
 
     return rows.map((row) => ({
+      avatar: row.avatar,
       email: row.email,
       fullName: row.fullName,
       joinedAt: row.joinedAt,
@@ -881,7 +906,7 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
     }));
   };
 
-  /** Resolve a member picker's email / username to a real account. */
+  /** Resolve an exact email / username to a real account. */
   findUserByIdentity = async (identity: string) => {
     const [row] = await this.db
       .select({ email: users.email, id: users.id, username: users.username })
@@ -889,6 +914,88 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
       .where(or(eq(users.email, identity), eq(users.username, identity)))
       .limit(1);
     return row;
+  };
+
+  /**
+   * Resolve the member picker's selection (user ids) to real accounts. Ids that
+   * do not exist come back missing from the result, so the caller can reject the
+   * whole batch instead of silently adding part of it.
+   */
+  findUsersByIds = async (userIds: string[]): Promise<AdminWorkspaceMemberCandidate[]> => {
+    if (userIds.length === 0) return [];
+    const rows = await this.db
+      .select({
+        avatar: users.avatar,
+        email: users.email,
+        fullName: users.fullName,
+        id: users.id,
+        username: users.username,
+      })
+      .from(users)
+      .where(inArray(users.id, userIds));
+
+    return rows.map((row) => ({
+      avatar: row.avatar,
+      email: row.email,
+      fullName: row.fullName,
+      userId: row.id,
+      username: row.username,
+    }));
+  };
+
+  /**
+   * Search accounts to add to a workspace (`GET /admin/workspaces` picker).
+   *
+   * This used to be an exact email / username lookup, so an administrator had to
+   * know the target's account verbatim and could only add one person at a time.
+   * The picker needs a browsing list before anyone types anything, and a fuzzy
+   * search after that — otherwise an admin who only remembers "that person from
+   * the design team" cannot find them at all.
+   *
+   * Filtering happens in SQL with `ilikeContains`, which escapes LIKE
+   * metacharacters so a literal `%` or `_` in a query matches itself. Banned
+   * accounts are excluded: they cannot sign in, so adding them would hand out a
+   * membership nobody can use.
+   */
+  listUserCandidates = async (params: {
+    /** Workspace whose current members are excluded from the result. */
+    excludeWorkspaceId?: string;
+    limit: number;
+    q?: string;
+  }): Promise<AdminWorkspaceMemberCandidate[]> => {
+    const keyword = params.q?.trim();
+    const conditions = [
+      params.excludeWorkspaceId ? notActiveMemberOf(params.excludeWorkspaceId) : undefined,
+      keyword
+        ? or(
+            ilikeContains(users.email, keyword),
+            ilikeContains(users.username, keyword),
+            ilikeContains(users.fullName, keyword),
+          )
+        : undefined,
+      or(eq(users.banned, false), isNull(users.banned)),
+    ].filter(Boolean);
+
+    const rows = await this.db
+      .select({
+        avatar: users.avatar,
+        email: users.email,
+        fullName: users.fullName,
+        id: users.id,
+        username: users.username,
+      })
+      .from(users)
+      .where(and(...conditions))
+      .orderBy(asc(users.username), asc(users.id))
+      .limit(params.limit);
+
+    return rows.map((row) => ({
+      avatar: row.avatar,
+      email: row.email,
+      fullName: row.fullName,
+      userId: row.id,
+      username: row.username,
+    }));
   };
 
   // ── Admin device shares ───────────────────────────────────────────────

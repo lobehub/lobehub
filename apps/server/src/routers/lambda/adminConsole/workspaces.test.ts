@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MAX_RESOURCE_COLLABORATORS_PER_ADD } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -134,5 +135,108 @@ describe('admin workspace management', () => {
 
     members = await admin().listWorkspaceMembers({ workspaceId: created.id });
     expect(members.map((member) => member.userId)).toEqual([ids.admin]);
+  });
+
+  it('offers non-members as picker candidates and drops members once added', async () => {
+    const created = await admin().createWorkspace({ name: 'Hiring Team' });
+
+    const before = await admin().searchWorkspaceMemberCandidates({ workspaceId: created.id });
+    expect(before.map((candidate) => candidate.userId).sort()).toEqual([ids.alice, ids.bob]);
+
+    await admin().addWorkspaceMembers({
+      role: 'member',
+      userIds: [ids.alice],
+      workspaceId: created.id,
+    });
+
+    const after = await admin().searchWorkspaceMemberCandidates({ workspaceId: created.id });
+    expect(after.map((candidate) => candidate.userId)).toEqual([ids.bob]);
+  });
+
+  it('fuzzy-matches candidates by name and email', async () => {
+    const created = await admin().createWorkspace({ name: 'Search Team' });
+
+    const byName = await admin().searchWorkspaceMemberCandidates({
+      q: 'zhang',
+      workspaceId: created.id,
+    });
+    expect(byName.map((candidate) => candidate.userId)).toEqual([ids.alice]);
+
+    const byEmail = await admin().searchWorkspaceMemberCandidates({
+      q: 'bob@example',
+      workspaceId: created.id,
+    });
+    expect(byEmail.map((candidate) => candidate.userId)).toEqual([ids.bob]);
+  });
+
+  it('adds several members at once, de-duplicating and skipping the owner', async () => {
+    const created = await admin().createWorkspace({ name: 'Batch Team' });
+
+    const result = await admin().addWorkspaceMembers({
+      role: 'admin',
+      userIds: [ids.alice, ids.bob, ids.alice, ids.admin],
+      workspaceId: created.id,
+    });
+
+    // 4 submitted ids: two unique new members, one duplicate and the owner.
+    expect(result).toEqual({ added: 2, skipped: 2 });
+
+    const members = await admin().listWorkspaceMembers({ workspaceId: created.id });
+    expect(
+      members
+        .filter((member) => member.role === 'admin')
+        .map((member) => member.userId)
+        .sort(),
+    ).toEqual([ids.alice, ids.bob]);
+    // The owner keeps its own role; the requested role only applies to the adds.
+    expect(members.find((member) => member.userId === ids.admin)?.role).toBe('owner');
+  });
+
+  it('refuses a batch that contains an existing member and adds nobody', async () => {
+    const created = await admin().createWorkspace({ name: 'Race Team' });
+    await admin().addWorkspaceMembers({
+      role: 'member',
+      userIds: [ids.alice],
+      workspaceId: created.id,
+    });
+
+    await expect(
+      admin().addWorkspaceMembers({
+        role: 'member',
+        userIds: [ids.bob, ids.alice],
+        workspaceId: created.id,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'ALREADY_A_MEMBER' });
+
+    // The refusal is total, so the valid id in the same batch is not added.
+    const members = await admin().listWorkspaceMembers({ workspaceId: created.id });
+    expect(members.map((member) => member.userId).sort()).toEqual([ids.admin, ids.alice]);
+  });
+
+  it('refuses a batch naming an unknown account', async () => {
+    const created = await admin().createWorkspace({ name: 'Ghost Team' });
+
+    await expect(
+      admin().addWorkspaceMembers({
+        role: 'member',
+        userIds: [ids.bob, 'missing-user'],
+        workspaceId: created.id,
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'USER_NOT_FOUND' });
+
+    const members = await admin().listWorkspaceMembers({ workspaceId: created.id });
+    expect(members.map((member) => member.userId)).toEqual([ids.admin]);
+  });
+
+  it('caps a single batch at the shared collaborator limit', async () => {
+    const created = await admin().createWorkspace({ name: 'Cap Team' });
+    const tooMany = Array.from(
+      { length: MAX_RESOURCE_COLLABORATORS_PER_ADD + 1 },
+      (_, index) => `cap-user-${index}`,
+    );
+
+    await expect(
+      admin().addWorkspaceMembers({ role: 'member', userIds: tooMany, workspaceId: created.id }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });

@@ -125,6 +125,15 @@ class AdminConsoleService {
     workspaceId: string;
   }) => lambdaClient.adminConsole.addWorkspaceMember.mutate(input);
 
+  addWorkspaceMembers = (input: {
+    role: 'admin' | 'member';
+    userIds: string[];
+    workspaceId: string;
+  }) => lambdaClient.adminConsole.addWorkspaceMembers.mutate(input);
+
+  searchWorkspaceMemberCandidates = (input: { q?: string; workspaceId: string }) =>
+    lambdaClient.adminConsole.searchWorkspaceMemberCandidates.query(input);
+
   updateWorkspaceMemberRole = (input: {
     role: 'admin' | 'member';
     userId: string;
