@@ -52,7 +52,13 @@ const log = debug('lobe-server:hetero-agent-service');
 export type HeterogeneousAgentType =
   LocalHeterogeneousAgentType | LocalRuntimeHeterogeneousAgentType;
 
-export type HeterogeneousFinishResult = 'success' | 'error' | 'cancelled';
+/**
+ * - `cancelled`: an intermediate stop signal; a terminal callback follows.
+ * - `interrupted`: the agent stopped its own turn (Claude Code after the user
+ *   rejects a tool approval). Terminal like `success`/`error`, but neither a
+ *   delivery nor a failure: no error, works, or queued follow-up.
+ */
+export type HeterogeneousFinishResult = 'success' | 'error' | 'cancelled' | 'interrupted';
 
 export interface HeterogeneousIngestParams {
   agentType: HeterogeneousAgentType;
@@ -105,6 +111,10 @@ export interface HeterogeneousFinishParams {
 }
 
 type HeterogeneousFinishError = NonNullable<HeterogeneousFinishParams['error']>;
+
+/** The operation's terminal status for a finish result (`cancelled` is a stop). */
+const toCompletionReason = (result: HeterogeneousFinishResult) =>
+  result === 'success' ? ('done' as const) : result === 'error' ? 'error' : 'interrupted';
 
 const isInterventionEvent = (event: AgentStreamEvent) =>
   event.type === 'agent_intervention_request' || event.type === 'agent_intervention_response';
@@ -558,7 +568,14 @@ export class HeterogeneousAgentService {
     // the following success/error terminal callback, which owns completion.
     if (result !== 'cancelled') {
       try {
-        const settled = await this.topicModel.settleRunningOperation(topicId, operationId);
+        // The producer ended the run, so an approval it was waiting on is gone
+        // too (Claude Code exits after the user rejects one).
+        const settled = await this.topicModel.settleRunningOperation(
+          topicId,
+          operationId,
+          undefined,
+          { settleWaitingForHuman: true },
+        );
         if (settled.status === 'conflict') {
           staleActiveOperationId = settled.activeOperationId;
         } else {
@@ -607,10 +624,7 @@ export class HeterogeneousAgentService {
       // but this operation still owns its durable row and stream. Settle those
       // independent resources instead of leaving the old row `running`.
       try {
-        await this.agentOperationModel.settleRunning(
-          operationId,
-          result === 'success' ? 'done' : 'error',
-        );
+        await this.agentOperationModel.settleRunning(operationId, toCompletionReason(result));
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }
@@ -718,7 +732,12 @@ export class HeterogeneousAgentService {
               ...(startedAt ? { duration: Date.now() - new Date(startedAt).getTime() } : undefined),
               operationId,
             },
-            status: result === 'success' ? ThreadStatus.Completed : ThreadStatus.Failed,
+            status:
+              result === 'success'
+                ? ThreadStatus.Completed
+                : result === 'interrupted'
+                  ? ThreadStatus.Cancel
+                  : ThreadStatus.Failed,
           });
         }
       } catch (err) {
@@ -732,8 +751,7 @@ export class HeterogeneousAgentService {
     // missing fields stay null (schema treats null as "not measured"). Kept inside
     // its own try so an upload hiccup never blocks the lifecycle dispatch — verify
     // and hooks still fire, persistCompletion just records null aggregates.
-    // `result` is narrowed to 'success' | 'error' here — 'cancelled' returned above.
-    const completionReason = result === 'success' ? ('done' as const) : ('error' as const);
+    const completionReason = toCompletionReason(result);
     let totals: Awaited<ReturnType<HeteroTraceRecorder['finalize']>> | undefined;
     try {
       totals = await this.traceRecorder.finalize(operationId, {

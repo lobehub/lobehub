@@ -504,22 +504,43 @@ describe('Gemini 3.8 introductory pricing', () => {
   });
 });
 
-describe('Gemini 4 Carbon introductory pricing', () => {
+describe('Gemini 4 standard pricing after the introductory period', () => {
   it.each([
+    ['google', 'gemini-4-argon'],
     ['google', 'gemini-4-carbon'],
     ['vertexai', 'gemini-4-carbon'],
-    ['openrouter', 'google/gemini-4-carbon'],
-  ])('bills %s/%s at $2 input and $10 output', (providerId, id) => {
+  ])('bills %s/%s at $4 input, $0.20 cached input and $20 output', (providerId, id) => {
     const model = LOBE_DEFAULT_MODEL_LIST.find(
       (entry) => entry.providerId === providerId && entry.id === id,
     );
     expect(model?.pricing?.units).toEqual(
       expect.arrayContaining([
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ]),
     );
   });
+});
+
+/** OpenRouter cards mirror OpenRouter's own endpoint list, which still showed the introductory
+ * rates on 2026-11-30. https://openrouter.ai/api/v1/models/google/gemini-4-carbon/endpoints
+ */
+describe('Gemini 4 Carbon OpenRouter pricing', () => {
+  it.each([['openrouter', 'google/gemini-4-carbon']])(
+    'bills %s/%s at $2 input and $10 output',
+    (providerId, id) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        ]),
+      );
+    },
+  );
 });
 
 describe('subscription model catalogs', () => {

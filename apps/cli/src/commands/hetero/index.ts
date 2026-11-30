@@ -52,6 +52,7 @@ import { buildExtraArgs } from './buildExtraArgs';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
+import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
 
 const DSH_AGENT_TYPE = 'deepseek-harness';
 export const SUPPORTED_AGENT_TYPES = new Set<string>([
@@ -696,6 +697,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     cancelled: boolean;
     code: number | null;
     ingestError: boolean;
+    endedInterrupted: boolean;
     resumeNotFound: boolean;
     sawTerminalError: boolean;
     sessionId: string | undefined;
@@ -832,6 +834,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
           code: null,
           ingestError: ingestLoss !== undefined,
           resumeNotFound: false,
+          endedInterrupted: false,
           sawTerminalError: false,
           sessionId: undefined,
           signal: cancellationSignal,
@@ -890,6 +893,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // Stream events (steering Claude Code, native Codex or Antigravity, see withHeteroSteer); each is optionally written as JSONL
     // and pushed into the ingester. A resume `error` is withheld and flags a retry instead.
     let resumeNotFound = false;
+    let endedInterrupted = false;
     let sawTerminalError = false;
     let terminalErrorMessage: string | undefined;
     let terminalErrorData: Record<string, unknown> | undefined;
@@ -914,6 +918,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
             continue;
           }
         }
+        if (event.type === 'agent_runtime_end') endedInterrupted = isSelfInterruptedEnd(event);
         // A terminal `error` (e.g. a rate limit CC relays on stdout) fails the run even on
         // exit 0; its message becomes the finish payload's task-level error detail.
         if (event.type === 'error') {
@@ -999,6 +1004,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       // as anything but failed.
       ingestError: ingestLoss !== undefined,
       resumeNotFound,
+      endedInterrupted,
       sawTerminalError,
       sessionId: handle.sessionId,
       signal,
@@ -1123,15 +1129,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     }
   }
 
-  // CC relays API/rate-limit errors as an in-stream terminal `error` event but
-  // still exits 0, so the exit code alone would report `success`. Treat any
-  // pushed terminal error as a failed run so the topic/task is marked failed.
-  const exitedClean =
-    !result.cancelled &&
-    !result.ingestError &&
-    !credentialStopReason &&
-    !result.sawTerminalError &&
-    (code === 0 || signal === 'SIGTERM');
+  const outcome = resolveRunOutcome({ ...result, credentialStopped: !!credentialStopReason });
+  const { exitedClean, result: runResult, selfInterrupted } = outcome;
 
   // When the run failed, pass an error detail so the server surfaces a useful
   // message instead of the generic "Agent execution failed" fallback. Prefer
@@ -1149,7 +1148,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // which would drop `agentType`/`code` and demote the client UI to the
   // generic error card.
   const finishError =
-    result.cancelled || exitedClean
+    result.cancelled || exitedClean || selfInterrupted
       ? undefined
       : result.terminalErrorData && !credentialStopReason
         ? {
@@ -1160,8 +1159,6 @@ const exec = async (options: ExecOptions): Promise<void> => {
         : errorDetail
           ? buildFinishError(errorDetail.slice(-1024), 'AgentRuntimeError')
           : undefined;
-
-  const runResult = result.cancelled ? 'cancelled' : exitedClean ? 'success' : 'error';
 
   // Close the local trace for EVERY run — the outcome is derived above from the
   // same signals the server finish uses, so a standalone run records the same
@@ -1203,7 +1200,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       result.ingestError ||
       !!credentialStopReason ||
       (!result.cancelled && result.sawTerminalError);
-    process.exit(hasRunError ? 1 : code);
+    process.exit(hasRunError ? 1 : selfInterrupted ? 0 : code);
   }
   if (signal === 'SIGINT') process.exit(130);
   if (signal === 'SIGTERM') process.exit(143);

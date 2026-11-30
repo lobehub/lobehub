@@ -700,7 +700,12 @@ describe('HeterogeneousAgentService', () => {
         topicId: 'topic-1',
       });
 
-      expect(topicModel.settleRunningOperation).toHaveBeenCalledWith('topic-1', 'op-old');
+      expect(topicModel.settleRunningOperation).toHaveBeenCalledWith(
+        'topic-1',
+        'op-old',
+        undefined,
+        { settleWaitingForHuman: true },
+      );
       expect(topicModel.updateMetadata).not.toHaveBeenCalled();
       expect(settleRunningSpy).toHaveBeenCalledWith('op-old', 'done');
       expect(published).toHaveLength(1);

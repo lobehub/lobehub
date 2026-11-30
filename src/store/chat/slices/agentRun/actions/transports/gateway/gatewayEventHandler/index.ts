@@ -1009,11 +1009,11 @@ export const createGatewayEventHandler = (
 
         pendingInterventionToolCallIds.delete(data.toolCallId);
         enqueue(async () => {
-          // Successful Web submits, explicit cancellation, producer timeout,
-          // and session teardown all converge on the durable tool row before
-          // this refresh. Do not infer the terminal state from identifier.
+          // Submits, cancellation, producer timeout and teardown all converge on the durable tool
+          // row before this refresh; never infer the terminal state from the identifier. A run
+          // that ended meanwhile was settled by the server: `running` would pin its spinner.
           await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
-          if (pendingInterventionToolCallIds.size === 0) writeTopicStatus('running');
+          if (!terminalState && !pendingInterventionToolCallIds.size) writeTopicStatus('running');
         });
         break;
       }
