@@ -138,6 +138,18 @@ describe('seating Agents in a project Channel', () => {
       service().addAgent('chn_1', { agentId: 'agt_2' }, { joinProject: true }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(addProjectAgent).not.toHaveBeenCalled();
+    expect(addAgent).not.toHaveBeenCalled();
+  });
+
+  it('lets a plain Channel member add an Agent already in the project', async () => {
+    findAccess.mockResolvedValue({
+      channel: { id: 'chn_1', projectId: 'pro_1' },
+      member: { role: 'member' },
+    });
+    hasAgent.mockResolvedValue(true);
+    await service().addAgent('chn_1', { agentId: 'agt_2' }, { joinProject: true });
+    expect(addProjectAgent).not.toHaveBeenCalled();
+    expect(addAgent).toHaveBeenCalledWith('chn_1', expect.objectContaining({ agentId: 'agt_2' }));
   });
 
   it('seats outside Agents of a new project Channel before creating it', async () => {
