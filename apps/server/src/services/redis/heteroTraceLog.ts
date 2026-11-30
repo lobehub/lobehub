@@ -1,6 +1,8 @@
 import { promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
 
+import pMap from 'p-map';
+
 import { getRedisConfig } from '@/envs/redis';
 import { RedisKeys } from '@/server/modules/Redis';
 
@@ -22,6 +24,12 @@ const KEY_TTL_SECONDS = 24 * 60 * 60;
  * inside the client's one-second command timeout.
  */
 const READ_PAGE = 64;
+
+/**
+ * Entries decoded at once. A long run has thousands of entries, and each
+ * decode is a zstd decompress plus a JSON parse.
+ */
+const DECODE_CONCURRENCY = 8;
 
 /** KEYS[1] = log; ARGV[1] = key ttl; ARGV[2] = entry */
 const APPEND_SCRIPT = `
@@ -148,7 +156,9 @@ export const heteroTraceLog = {
         `Trace log changed while it was read (read ${entries.length}, now ${length})`,
       );
 
-    return (await Promise.all(entries.map((entry) => decode<T>(entry)))).flat();
+    return (
+      await pMap(entries, (entry) => decode<T>(entry), { concurrency: DECODE_CONCURRENCY })
+    ).flat();
   },
 
   /**

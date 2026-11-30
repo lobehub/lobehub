@@ -515,7 +515,11 @@ export class HeteroTraceRecorder {
         ]);
         for (const outcome of outcomes) {
           if (outcome.status === 'rejected')
-            log('[%s] trace cleanup failed (non-fatal): %O', operationId, outcome.reason);
+            log(
+              '[%s] trace cleanup failed (non-fatal): %s',
+              operationId,
+              errorMessage(outcome.reason),
+            );
         }
       };
       const commit = async () => {
