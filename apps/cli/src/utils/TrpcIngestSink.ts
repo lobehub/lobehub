@@ -6,6 +6,7 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { TrpcClient } from '../api/client';
 import type { IngestAck, IngestSink } from './BatchIngester';
+import { log } from './logger';
 
 /**
  * `IngestSink` implementation that forwards batches to the server via tRPC
@@ -34,6 +35,19 @@ export class TrpcIngestSink implements IngestSink {
   ) {}
 
   async finish(params: Parameters<IngestSink['finish']>[0]): Promise<void> {
+    try {
+      await this.sendFinish(params);
+    } catch (error) {
+      const code = (error as { data?: { code?: string } } | null)?.data?.code;
+      if (code !== 'BAD_REQUEST' || params.result !== 'interrupted') throw error;
+      // A server that predates `interrupted` rejects it at input validation;
+      // `error` is what it recorded for this run before, and still settles it.
+      log.warn('Server does not accept the interrupted finish result; reporting error instead');
+      await this.sendFinish({ ...params, result: 'error' });
+    }
+  }
+
+  private async sendFinish(params: Parameters<IngestSink['finish']>[0]): Promise<void> {
     const receipt = {
       agentType: this.agentType,
       assistantMessageId: this.assistantMessageId,

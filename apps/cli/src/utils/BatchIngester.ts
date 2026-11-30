@@ -23,7 +23,11 @@ export interface IngestSink {
       message: string;
       type: string;
     };
-    result: 'cancelled' | 'error' | 'success';
+    /**
+     * `interrupted`: the agent stopped its own turn (e.g. Claude Code after the
+     * user rejected a tool approval) — terminal, but neither delivered nor failed.
+     */
+    result: 'cancelled' | 'error' | 'interrupted' | 'success';
     sessionId?: string;
   }) => Promise<void>;
   ingest: (events: AgentStreamEvent[]) => Promise<IngestAck>;
