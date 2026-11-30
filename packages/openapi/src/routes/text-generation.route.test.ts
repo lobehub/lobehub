@@ -369,3 +369,104 @@ describe('object generation', () => {
     ]);
   });
 });
+
+describe('stream: true', () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const decoder = new TextDecoder();
+  const next = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
+    decoder.decode((await reader.read()).value);
+  const events = (text: string) =>
+    text
+      .split('\n\n')
+      .filter((block) => block.startsWith('event:'))
+      .map((block) => ({
+        data: JSON.parse(/^data: (.*)$/m.exec(block)![1]),
+        event: /^event: (.*)$/m.exec(block)![1],
+      }));
+
+  it('opens the event stream before the model answers, then sends the result as one event', async () => {
+    const reply = deferred<unknown>();
+    holder.object = () => reply.promise;
+
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.write },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body!.getReader();
+    expect(await next(reader)).toMatch(/^:/);
+
+    reply.resolve({ name: 'Peg hook' });
+    let rest = '';
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+      rest += decoder.decode(chunk.value);
+    const [completed] = events(rest);
+    expect(completed.event).toBe('generation.completed');
+    expect(completed.data.success).toBe(true);
+    expect(ObjectGenerationSchema.parse(completed.data.data).object).toEqual({ name: 'Peg hook' });
+  });
+
+  it('keeps the stream alive with a comment every 15 seconds while the model works', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const reply = deferred<unknown>();
+      holder.text = () => reply.promise;
+
+      const res = await post('text', { prompt: 'hi', stream: true }, { key: KEYS.write });
+      const reader = res.body!.getReader();
+      await next(reader);
+
+      vi.advanceTimersByTime(15_000);
+      expect(await next(reader)).toMatch(/^: keepalive/);
+
+      reply.resolve({ finishReason: 'stop', text: 'done' });
+      const text = await new Response(
+        new ReadableStream({
+          async pull(controller) {
+            const chunk = await reader.read();
+            if (chunk.done) controller.close();
+            else controller.enqueue(chunk.value);
+          },
+        }),
+      ).text();
+      expect(TextGenerationSchema.parse(events(text)[0].data.data).text).toBe('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends a failure as an error event with the ApiError body', async () => {
+    holder.object = async () => {
+      throw new StructuredOutputError('not json');
+    };
+
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.write },
+    );
+    const [failed] = events(await res.text());
+
+    expect(res.status).toBe(200);
+    expect(failed.event).toBe('error');
+    expect(failed.data).toMatchObject({ code: 'unprocessable_entity', success: false });
+  });
+
+  it('still refuses with an HTTP error before opening the stream', async () => {
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.read },
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(holder.calls).toEqual([]);
+  });
+});
