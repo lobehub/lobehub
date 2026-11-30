@@ -1,3 +1,4 @@
+import { usesHeterogeneousAgentSystemRole } from '@lobechat/heterogeneous-agents';
 import { formatContextSelections, formatPageSelections } from '@lobechat/prompts';
 import type { ContextSelection, PageSelection } from '@lobechat/types';
 
@@ -5,6 +6,8 @@ import {
   formatUncommittedChangesContext,
   type UncommittedChanges,
 } from '@/helpers/uncommittedChanges';
+import { getAgentStoreState } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 
 /** {@link readLocalUncommittedChanges}, for the executor that builds this context. */
 export { readLocalUncommittedChanges as readUncommitted } from './localUncommittedChanges';
@@ -40,4 +43,17 @@ export const buildLocalHeterogeneousSystemContext = ({
   if (selectionContext) parts.push(selectionContext);
 
   return parts.length > 0 ? parts.join('\n\n') : undefined;
+};
+
+/**
+ * What a locally spawned CLI appends to its own system prompt: the agent's core
+ * instruction, for an agent type that takes it (Claude Code). No LobeHub rules
+ * ride along, unlike a dispatched run: a local run has no server operation for
+ * their `lh work` to resolve.
+ */
+export const localSystemPrompt = (agentType: string, agentId: string): string | undefined => {
+  if (!usesHeterogeneousAgentSystemRole(agentType)) return;
+  return (
+    agentByIdSelectors.getAgentSystemRoleById(agentId)(getAgentStoreState())?.trim() || undefined
+  );
 };

@@ -244,6 +244,7 @@ export function bindGatewayClientHandlers(
             runCredential: request.runCredential,
             serverUrl: getAuth().serverUrl,
             systemContext: request.systemContext,
+            systemPrompt: request.systemPrompt,
             topicId: request.topicId,
             workspaceId: request.ingestWorkspaceId ?? request.workspaceId ?? connectionWorkspaceId,
           },

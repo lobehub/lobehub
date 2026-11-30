@@ -40,6 +40,7 @@ import { traceHeteroStage } from '../sendTracing';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
+import { buildHeteroSystemPrompt } from './systemPrompt';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 import { settleInOrder } from './utils';
 
@@ -429,6 +430,9 @@ export const prepareHeteroRun = async (
     resumeFallbackSystemContext,
     resumeSessionId,
     systemContext,
+    // The agent's core instruction reaches the CLI's system prompt, where
+    // `systemContext` above opens the user's turn.
+    systemPrompt: buildHeteroSystemPrompt(heteroType, agentConfig.systemRole),
     topicId,
     userId: deps.userId,
   };

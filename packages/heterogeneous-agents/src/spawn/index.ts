@@ -223,6 +223,12 @@ export { CLAUDE_CODE_BASE_ARGS } from '../adapters/claudeCode/runtime';
 export { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
 export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from '../adapters/claudeCode/stopTask';
 export {
+  CLAUDE_CODE_APPEND_SYSTEM_PROMPT_FILE_MIN_VERSION,
+  claudeCodeAppendsSystemPromptFile,
+  type ClaudeCodeSystemPrompt,
+  prepareClaudeCodeSystemPrompt,
+} from './claudeCodeSystemPrompt';
+export {
   ensureClaudeCodeResumeTranscript,
   type EnsureResumeTranscriptReason,
   type EnsureResumeTranscriptResult,

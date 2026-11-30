@@ -68,6 +68,7 @@ export {
   QODER_CLI_INSTALL_DOCS_URL,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
 export type {

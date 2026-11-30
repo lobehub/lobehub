@@ -59,7 +59,6 @@ import {
   type MessageQueryContext,
   messageService,
 } from '@/services/message';
-import { hydrateProjectedToolMessages } from '@/services/message/hydrateProjectedTools';
 import { threadService } from '@/services/thread';
 import { workService } from '@/services/work';
 import { resolveRunPermissionMode } from '@/store/chat/heteroPermissionMode';
@@ -88,19 +87,20 @@ import {
 } from './heteroMessageError';
 import { getNativeHeteroSessionBindingKey, isRecoverableResumeError } from './heteroResume';
 import { preserveSkippedIntervention } from './interventionAck';
+import { buildLocalResumeReplay } from './localResumeReplay';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
 import { type LocalSteer, startLocalSteer } from './localSteer';
-import { buildLocalHeterogeneousSystemContext, readUncommitted } from './localSystemContext';
+import {
+  buildLocalHeterogeneousSystemContext,
+  localSystemPrompt,
+  readUncommitted,
+} from './localSystemContext';
 import { createMessageWriteBatcher, type ToolMessageUpdateOperation } from './messageWriteBatcher';
 import { createPendingCreateLedger } from './pendingCreateLedger';
 import { waitForPersistQueue } from './persistQueue';
 import { resolveQuotaAccountSpawnPlan } from './resolveQuotaAccountEnv';
-import {
-  buildEditedTopicPreviousConversation,
-  buildResumeReplayMessages,
-  shouldHydrateResumeReplay,
-} from './resumeReplay';
+import { buildEditedTopicPreviousConversation } from './resumeReplay';
 import { buildLobeHubSessionEnv } from './sessionEnv';
 import { createShellWorkScan } from './shellWorkScan';
 import {
@@ -2320,34 +2320,9 @@ export const executeHeterogeneousAgent = async (
       uncommittedChanges: await readUncommitted(get(), params),
     });
 
-    // When resuming, hand main the prior turns so it can rebuild a Claude Code
-    // transcript the CLI already garbage-collected (default 30 days) — without
-    // it, `--resume <staleId>` dies with "No conversation found with session ID".
-
-    // Tool bodies the read path projected away are restored first: this
-    // transcript is written to disk and resumed from, so an emptied tool result
-    // would persist as "this tool returned nothing" for every later turn.
-    //
-    // Only for Claude Code. Main consumes `resumeReplayMessages` in exactly one
-    // place (`HeterogeneousAgentImpl`'s `ensureClaudeCodeResumeTranscript`),
-    // which is gated on `agentType === 'claude-code'` and no-ops when the
-    // transcript is still on disk. Restoring for the other adapters would spend
-    // one authenticated round trip per historical tool, every turn, on a
-    // payload nothing reads.
+    // When resuming, the prior turns rebuild a garbage-collected Claude Code transcript.
     const resumeReplayMessages = resumeSessionId
-      ? buildResumeReplayMessages(
-          shouldHydrateResumeReplay(heterogeneousProvider.type)
-            ? // A degraded transcript still resumes; a thrown error would lose
-              // the prompt, so `missing` is deliberately not acted on here.
-              (
-                await hydrateProjectedToolMessages(
-                  replaySource,
-                  messageService.getToolResultPayloads,
-                )
-              ).messages
-            : replaySource,
-          message,
-        )
+      ? await buildLocalResumeReplay(heterogeneousProvider.type, replaySource, message)
       : undefined;
 
     localSteer = startLocalSteer({
@@ -2394,6 +2369,7 @@ export const executeHeterogeneousAgent = async (
       ...(resumeReplayMessages?.length ? { resumeReplayMessages } : {}),
       sessionId: ipcRunSessionId,
       systemContext: systemContext || undefined,
+      systemPrompt: localSystemPrompt(heterogeneousProvider.type, context.agentId),
       topicId: context.topicId ?? undefined,
     });
     const replayOutcome = (sendResult as HeterogeneousAgentExecutionOutcome | undefined)?.replay;

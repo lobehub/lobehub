@@ -81,6 +81,14 @@ Check all four launch surfaces when changing this contract or adding a launcher:
 
 Regression coverage must include a clean environment, conflicting ancestor identity, and missing current Agent/optional context. Check both OpenClaw and Hermes on CLI and Desktop, plus task comments after JWT fallback. Mocked spawn assertions verify environment construction, not end-to-end propagation through an external runtime.
 
+## Appended System Prompt (Claude Code)
+
+The agent's core instruction (`systemRole`) reaches Claude Code as part of its own system prompt, never as words in the user's turn (`systemContext` opens the turn instead). `usesHeterogeneousAgentSystemRole` in `packages/heterogeneous-agents/src/config.ts` decides which agent types get it; Codex does not.
+
+- Dispatched runs: `buildHeteroSystemPrompt` (`apps/server/src/services/aiAgent/pipeline/heteroDispatch/systemPrompt.ts`) puts `lobeHubSystemPrompt` (the `lh work` rule) before the core instruction. The text travels as `systemPrompt` through the device gateway, the desktop gateway (`spawnLhHeteroExec`) and the sandbox payload into the `lh hetero exec` stdin envelope. An older `lh` ignores the field.
+- Desktop-local runs send only the store's core instruction over IPC (`localSystemPrompt`). Without a server operation, `lh work` cannot resolve the run.
+- `prepareClaudeCodeSystemPrompt` (`packages/heterogeneous-agents/src/spawn/claudeCodeSystemPrompt.ts`) adds nothing, with a `console.warn`, for Claude Code below 2.0.33 or with an undetected version, and when the launch already appends its own system prompt. Check these first when an agent ignores its instruction.
+
 ## Common Bug Patterns
 
 - Claude Code duplicates text or thinking:
