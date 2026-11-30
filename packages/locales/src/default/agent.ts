@@ -1105,7 +1105,7 @@ export default {
   'share.settings.tabs.profile': 'Public profile',
   'share.settings.tabs.stats': 'Stats',
   'share.settings.tips.desc':
-    'Visitors can tip this Agent any whole amount from $5 to $500. Tips pay for visitor runs before your own credits. They can’t be withdrawn, expire 6 months after they’re given, and are lost if you permanently delete the Agent.',
+    'Visitors can tip this Agent. Tips pay for visitor runs before your own credits. They can’t be withdrawn, expire 6 months after they’re given, and are lost if you permanently delete the Agent.',
   'share.settings.tips.emptyForfeit':
     'The Agents being deleted still hold {{amount}} in visitor tips. Emptying the trash forfeits them, and they can’t be refunded.',
   'share.settings.tips.enabled': 'Show the tip button',
