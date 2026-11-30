@@ -352,6 +352,19 @@ describe('mapFeatureFlagsEnvToState', () => {
     ).toEqual(mapFeatureFlagsEnvToState({}, 'tester-123'));
   });
 
+  it('should keep the mobile purchase lock release off by default and out of the client state', () => {
+    expect(DEFAULT_FEATURE_FLAGS.mobile_purchase_lock_release).toBe(false);
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: ['tester-123'] })).toEqual({
+      mobile_purchase_lock_release: ['tester-123'],
+    });
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: true })).toEqual({
+      mobile_purchase_lock_release: true,
+    });
+    expect(mapFeatureFlagsEnvToState({ mobile_purchase_lock_release: true }, 'tester-123')).toEqual(
+      mapFeatureFlagsEnvToState({}, 'tester-123'),
+    );
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(
