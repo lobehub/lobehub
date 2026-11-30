@@ -1,6 +1,10 @@
 export interface ShareTipActionProps {
   /** The shared Agent whose funds for visitor replies ran out. */
   agentId: string;
+  /** The visitor's conversation with that Agent. */
+  channelId: string;
+  /** The refused reply, which a tip lets run again. */
+  jobId: string;
 }
 
 /**

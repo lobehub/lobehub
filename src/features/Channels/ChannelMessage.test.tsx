@@ -40,8 +40,8 @@ vi.mock('@/features/Conversation/ChatItem', () => ({
     ),
 }));
 vi.mock('@/business/client/features/ShareTipAction', () => ({
-  default: ({ agentId }: { agentId: string }) =>
-    createElement('div', { 'data-testid': 'share-tip' }, agentId),
+  default: ({ agentId, channelId, jobId }: { agentId: string; channelId: string; jobId: string }) =>
+    createElement('div', { 'data-testid': 'share-tip' }, [agentId, channelId, jobId].join('|')),
 }));
 vi.mock('@/business/client/features/ShareOwnerContactCard', () => ({
   default: () => createElement('div', { 'data-testid': 'share-owner' }),
@@ -416,7 +416,8 @@ describe('ChannelMessage share refusal', () => {
       />,
     );
 
-    expect(screen.getByTestId('share-tip').textContent).toBe('agt_1');
+    // The tip names the refused reply, so paying lets that reply run again.
+    expect(screen.getByTestId('share-tip').textContent).toBe('agt_1|chn_1|job_1');
     expect(screen.queryByTestId('share-owner')).toBeNull();
   });
 

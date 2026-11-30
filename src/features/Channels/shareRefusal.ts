@@ -20,6 +20,13 @@ const SHARE_REFUSALS: Record<string, { addOwner: boolean; tip?: boolean }> = {
   [ChatErrorType.ShareSpendLimitExceeded]: { addOwner: true },
 };
 
+/** What a visitor tips: the shared Agent, and the refused reply in their conversation a tip lets run again. */
+export interface ShareRefusalTip {
+  agentId: string;
+  channelId: string;
+  jobId: string;
+}
+
 export const isShareRefusal = (job: Pick<ChannelPublicJob, 'errorType' | 'status'>) =>
   job.status === 'failed' && !!job.errorType && Object.hasOwn(SHARE_REFUSALS, job.errorType);
 
@@ -35,24 +42,24 @@ export const withoutShareRefusals = <Job extends Pick<ChannelPublicJob, 'errorTy
 /**
  * The share refusal behind an Agent's failure reply (the job its `replyError` names) in a
  * conversation with another person's shared Agent: the owner whose contact card it offers, and
- * the Agent a visitor can tip when a tip lifts it. Undefined in any other conversation or when
- * the reply did not fail for a share limit.
+ * what a visitor tips when a tip lifts it (the Agent, plus the refused reply a tip lets run
+ * again). Undefined in any other conversation or when the reply did not fail for a share limit.
  */
 export const shareRefusalOf = (
   detail: Pick<ChannelDetail, 'jobs' | 'sharedAgentOwner'> & {
-    channel: Pick<ChannelDetail['channel'], 'agentId'>;
+    channel: Pick<ChannelDetail['channel'], 'agentId' | 'id'>;
   },
   jobId: string,
-): { errorType: string; owner?: ContactUserProfile; tipAgentId?: string } | undefined => {
+): { errorType: string; owner?: ContactUserProfile; tip?: ShareRefusalTip } | undefined => {
   const owner = detail.sharedAgentOwner;
   if (!owner) return;
   const job = (detail.jobs ?? []).find((item) => item.id === jobId && isShareRefusal(item));
   if (!job?.errorType) return;
   const refusal = SHARE_REFUSALS[job.errorType];
-  const tipAgentId = refusal.tip ? detail.channel.agentId : undefined;
+  const agentId = refusal.tip ? detail.channel.agentId : undefined;
   return {
     errorType: job.errorType,
     ...(refusal.addOwner && { owner }),
-    ...(tipAgentId && { tipAgentId }),
+    ...(agentId && { tip: { agentId, channelId: detail.channel.id, jobId: job.id } }),
   };
 };

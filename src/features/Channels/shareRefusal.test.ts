@@ -10,7 +10,7 @@ const detail = (
   sharedAgentOwner: typeof owner | null = owner,
 ) =>
   ({
-    channel: { agentId: 'agent' },
+    channel: { agentId: 'agent', id: 'channel' },
     jobs: [{ id: 'job', messageId: 'msg', ...job }],
     sharedAgentOwner,
   }) as never;
@@ -49,13 +49,16 @@ describe('shareRefusalOf', () => {
         detail({ errorType: ChatErrorType.ShareFundingExhausted, status: 'failed' }),
         'job',
       ),
-    ).toEqual({ errorType: ChatErrorType.ShareFundingExhausted, tipAgentId: 'agent' });
+    ).toEqual({
+      errorType: ChatErrorType.ShareFundingExhausted,
+      tip: { agentId: 'agent', channelId: 'channel', jobId: 'job' },
+    });
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareSpendLimitExceeded, status: 'failed' }),
         'job',
       ),
-    ).not.toHaveProperty('tipAgentId');
+    ).not.toHaveProperty('tip');
   });
 
   it('only explains a message that is too long, which the visitor fixes themselves', () => {
