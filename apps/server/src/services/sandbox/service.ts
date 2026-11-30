@@ -228,9 +228,10 @@ export class SandboxMiddlewareService implements SandboxService {
    * first time this service instance is used. Best-effort: any failure is
    * swallowed so it never blocks the actual tool call.
    *
-   * The downloaded command is guarded by an in-sandbox marker file, which is the
-   * single source of truth for idempotency: it is a cheap no-op once synced, and
-   * if the sandbox session is recycled the marker disappears so the next call
+   * Each download is guarded by an in-sandbox marker per file id, which is the
+   * single source of truth for idempotency: it is a cheap no-op for files already
+   * synced, a file attached later in the topic is fetched by the next call, and
+   * if the sandbox session is recycled the markers disappear so the next call
    * re-syncs automatically. We intentionally do NOT cache the "done" state out of
    * band (e.g. in Redis), because that could skip the re-sync after a recycle and
    * leave the agent believing files exist when /mnt/data is empty.
@@ -255,7 +256,7 @@ export class SandboxMiddlewareService implements SandboxService {
             const url = await fileService
               .createCachedPreSignedUrlForPreview(file.url)
               .catch(() => '');
-            return url ? { name: file.name, url } : null;
+            return url ? { id: file.id, name: file.name, url } : null;
           }),
         )
       ).filter((item): item is SandboxInitDownload => item !== null);
@@ -298,12 +299,14 @@ export class SandboxMiddlewareService implements SandboxService {
       };
     }
 
-    // The object's storage key uses `storageName` when provided so callers can
-    // guarantee a collision-proof, immutable object per (operation, path); the
-    // file record's display `name` always stays the user-facing `filename`, so a
-    // download never surfaces the mangled key. Defaults to `filename` for the
-    // common case where display name and key are the same.
-    const storageName = options?.storageName ?? filename;
+    // The object's storage key uses `storageName` when provided; the file
+    // record's display `name` always stays the user-facing `filename`, so a
+    // download never surfaces the mangled key. The default key carries a random
+    // prefix: a key derived from `filename` alone made a later same-day export of
+    // the same name in this topic overwrite the earlier object, so an older
+    // download link (and any Work version reusing that file record) silently
+    // served the newer bytes. Every export therefore owns an immutable object.
+    const storageName = options?.storageName ?? `${randomUUID()}-${filename}`;
 
     log(
       'Exporting file: %s (key: %s) from path: %s, topicId: %s',

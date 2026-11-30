@@ -1,6 +1,10 @@
 import { type TaskListFilter } from '@lobechat/types';
 import { type NavigateFunction } from 'react-router';
 
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+} from '@/features/Home/CustomizeModal/config';
 import { type LocaleMode } from '@/types/locale';
 import { SessionDefaultGroup } from '@/types/session';
 import { type TopicGroupMode } from '@/types/topic';
@@ -49,6 +53,7 @@ export type WorkingSidebarTab =
   | 'review'
   | 'search'
   | 'skills'
+  | 'tools'
   | 'web'
   | (string & {});
 
@@ -56,6 +61,11 @@ export const CANVAS_TAB_PREFIX = 'canvas:';
 export const canvasTabKey = (canvasId: string) => `${CANVAS_TAB_PREFIX}${canvasId}`;
 export const canvasIdOfTab = (tab: string) =>
   tab.startsWith(CANVAS_TAB_PREFIX) ? tab.slice(CANVAS_TAB_PREFIX.length) : undefined;
+
+export const ARTBOARD_TAB_PREFIX = 'artboard:';
+export const artboardTabKey = (artboardId: string) => `${ARTBOARD_TAB_PREFIX}${artboardId}`;
+export const artboardIdOfTab = (tab: string) =>
+  tab.startsWith(ARTBOARD_TAB_PREFIX) ? tab.slice(ARTBOARD_TAB_PREFIX.length) : undefined;
 
 export const DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS = {
   date: 160,
@@ -73,11 +83,14 @@ export enum SettingsTabs {
   Appearance = 'appearance',
   Automations = 'automations',
   Billing = 'billing',
-  /** @deprecated Use Appearance instead */
+  /** @deprecated Use Conversation instead */
   ChatAppearance = 'chat-appearance',
+  /** Optional business tab; listed only where `useCodingPlansTab` supplies it. */
+  CodingPlans = 'coding-plans',
   /** @deprecated Use Appearance instead */
   Common = 'common',
   Connector = 'connector',
+  Conversation = 'conversation',
   Credits = 'credits',
   Creds = 'credential',
   Devices = 'devices',
@@ -85,12 +98,10 @@ export enum SettingsTabs {
   Hotkey = 'hotkey',
   /** @deprecated Use ServiceModel instead */
   Image = 'image',
-  Integrations = 'integrations',
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',
   Memory = 'memory',
-  Messenger = 'messenger',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',
   // business
@@ -216,10 +227,22 @@ export interface SystemStatus {
    */
   agentListExpandedGroupKeys?: string[];
   /**
-   * Whether the "in sidebar" overview section of the agent view-all page is
-   * collapsed. Defaults to expanded so the section is discoverable.
+   * Whether the "Recommended agents" section of the agent view-all page is
+   * collapsed. Defaults to expanded: it is how members find what their
+   * workspace recommends.
+   */
+  agentListRecommendedSectionCollapsed?: boolean;
+  /**
+   * @deprecated Read and written by earlier builds only, whose default
+   *   (expanded) was persisted for everyone; replaced by
+   *   `agentListSidebarSectionExpanded` so the section starts collapsed.
    */
   agentListSidebarSectionCollapsed?: boolean;
+  /**
+   * Whether the "in sidebar" overview section of the agent view-all page is
+   * expanded. Defaults to collapsed: the sidebar itself already shows it.
+   */
+  agentListSidebarSectionExpanded?: boolean;
   /**
    * View mode of the agent view-all page (badge-wall card grid vs table list); defaults to card
    */
@@ -248,6 +271,11 @@ export interface SystemStatus {
    * Order of the sidebar Channel sections. Device-local view setting.
    */
   channelListSort?: ChannelListSort;
+  /**
+   * Channels whose sidebar thread list is folded, keyed by Channel id. Nested booleans for the
+   * same lodash `merge` reason as `assigneeAgentSelectorCollapsedGroups`. Device-local.
+   */
+  channelThreadsCollapsed?: Record<string, boolean>;
   chatInputHeight?: number;
   /**
    * Which topicGroups are collapsed, bucketed by group mode. We persist the
@@ -312,6 +340,14 @@ export interface SystemStatus {
    * affordance is only a scroll trick.
    */
   homeGoalsCollapsed?: boolean;
+  /**
+   * Whether the home rail last settled with no card, keyed by cache scope
+   * (`${userId}:${workspaceId}`). Restored before the first render so a rail
+   * that is usually empty starts in one column, instead of showing loading
+   * skeletons beside a narrowed page and sliding back once its feeds answer
+   * empty on every reload.
+   */
+  homeRailEmptyByScope?: Record<string, boolean>;
   homeRecentsCount?: number;
   /**
    * Agent picked from the home AgentSelect dropdown, keyed by cache scope
@@ -327,7 +363,6 @@ export interface SystemStatus {
    * agent list loaded.
    */
   homeSelectedAgentIdByScope?: Record<string, string>;
-  homeTaskCount?: number;
   imagePanelWidth: number;
   imageTopicPanelWidth?: number;
   imageTopicViewMode?: 'grid' | 'list';
@@ -494,6 +529,13 @@ export interface SystemStatus {
    */
   taskKanbanHiddenPanelCollapsed?: boolean;
   /**
+   * Folded group / sub-group headers of the task list view, one entry per view
+   * (`taskListCollapseScopeKey`), so a folded group stays folded across
+   * navigation and reloads, as Linear keeps them per view. An array for the
+   * same reason as `taskListFilters`; see `useTaskListGroupCollapse`.
+   */
+  taskListCollapsedGroups?: { keys: string[]; scope: string }[];
+  /**
    * Tasks page filters, one entry per list scope (workspace + global / agent /
    * project page). An array, not a map: status is deep-merged on write, which
    * could never drop a removed condition from a nested object, while arrays
@@ -650,7 +692,8 @@ export interface GlobalState {
 export const INITIAL_STATUS = {
   agentBuilderPanelWidth: 360,
   agentListExpandedGroupKeys: [] as string[],
-  agentListSidebarSectionCollapsed: false,
+  agentListRecommendedSectionCollapsed: false,
+  agentListSidebarSectionExpanded: false,
   agentListViewMode: 'card' as const,
   agentListViewOptions: {
     orderBy: 'updatedAt' as const,
@@ -681,13 +724,12 @@ export const INITIAL_STATUS = {
   fileManagerViewMode: 'list' as const,
   filePanelWidth: 320,
   groupAgentBuilderPanelWidth: 360,
-  hiddenHomeWidgets: [],
+  hiddenHomeWidgets: HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets,
   hidePWAInstaller: false,
   hideThreadLimitAlert: false,
   hideTopicSharePrivacyWarning: false,
   homeGoalsCollapsed: false,
-  homeRecentsCount: 8,
-  homeTaskCount: 8,
+  homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
   imagePanelWidth: 320,
   imageTopicViewMode: 'grid' as const,
   imageTopicPanelWidth: 80,
@@ -705,7 +747,7 @@ export const INITIAL_STATUS = {
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
   showFilePanel: true,
-  showHomePortrait: true,
+  showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,
   /**
    * One column by default: most people prefer the single-column Home. Only
@@ -741,8 +783,8 @@ export const INITIAL_STATUS = {
 
 const statusStorage = new AsyncLocalStorage<SystemStatus>('LOBE_SYSTEM_STATUS');
 
-/** Keeps only `ownerId → boolean` entries of a persisted value of unknown shape. */
-const restoreTopicOnlyMineByAgent = (value: unknown): Record<string, boolean> | undefined => {
+/** Keeps only `key → boolean` entries of a persisted value of unknown shape. */
+const restoreBooleanRecord = (value: unknown): Record<string, boolean> | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return Object.fromEntries(
     Object.entries(value).filter(
@@ -765,12 +807,27 @@ const restoreTopicOnlyMineByAgent = (value: unknown): Record<string, boolean> | 
  */
 export const createInitialSystemStatus = (): SystemStatus => {
   const persistedStatus = statusStorage.getFromLocalStorageSync();
+  // Only a browser with nothing stored opens on the Minimal default. A stored
+  // status without the Home fields predates them and has been showing Full;
+  // the async init merge cannot recover that, so decide it here.
+  const homeDefaults =
+    Object.keys(persistedStatus).length > 0
+      ? HOME_LEGACY_CUSTOMIZE_DEFAULTS
+      : HOME_CUSTOMIZE_DEFAULTS;
 
   return {
     ...INITIAL_STATUS,
+    homeRailEmptyByScope: restoreBooleanRecord(persistedStatus.homeRailEmptyByScope),
     hiddenHomeWidgets: Array.isArray(persistedStatus.hiddenHomeWidgets)
       ? persistedStatus.hiddenHomeWidgets
-      : INITIAL_STATUS.hiddenHomeWidgets,
+      : homeDefaults.hiddenHomeWidgets,
+    // Restored with the visibility switches: the replica-cached recents paint
+    // before async init, and the default count (5) differs from what Full
+    // users stored (8), so an unrestored count would cut the list and regrow it.
+    homeRecentsCount:
+      typeof persistedStatus.homeRecentsCount === 'number'
+        ? persistedStatus.homeRecentsCount
+        : homeDefaults.homeRecentsCount,
     leftPanelWidth:
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
@@ -778,7 +835,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait
-        : INITIAL_STATUS.showHomePortrait,
+        : homeDefaults.showHomePortrait,
     showHomeRail:
       typeof persistedStatus.showHomeRail === 'boolean'
         ? persistedStatus.showHomeRail
@@ -791,7 +848,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
       typeof persistedStatus.showRightPanel === 'boolean'
         ? persistedStatus.showRightPanel
         : INITIAL_STATUS.showRightPanel,
-    topicOnlyMineByAgent: restoreTopicOnlyMineByAgent(persistedStatus.topicOnlyMineByAgent),
+    topicOnlyMineByAgent: restoreBooleanRecord(persistedStatus.topicOnlyMineByAgent),
     showWorkingOverview:
       typeof persistedStatus.showWorkingOverview === 'boolean'
         ? persistedStatus.showWorkingOverview

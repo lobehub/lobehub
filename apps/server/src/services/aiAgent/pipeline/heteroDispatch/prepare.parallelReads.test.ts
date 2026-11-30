@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
     gated,
     getFullFileUrl: vi.fn(),
     getResumeSessionId: vi.fn(),
+    getThreadResumeSessionId: vi.fn(),
     reset: () => {
       started.length = 0;
       spans.ended.length = 0;
@@ -61,7 +62,10 @@ vi.mock('@lobechat/observability-otel/modules/agent-runtime', () => ({
 
 vi.mock('@/server/services/heterogeneousAgent', () => ({
   HeterogeneousAgentService: vi.fn().mockImplementation(function () {
-    return { getHeterogeneousResumeSessionId: mocks.getResumeSessionId };
+    return {
+      getHeterogeneousResumeSessionId: mocks.getResumeSessionId,
+      getThreadResumeSessionId: mocks.getThreadResumeSessionId,
+    };
   }),
 }));
 
@@ -187,6 +191,46 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(mocks.spans.failed).toEqual([]);
   });
 
+  // A sub-agent resumes its own session, never the topic's.
+  it('resumes a sub-agent run from its isolation thread', async () => {
+    const { deps } = createDeps();
+    mocks.getThreadResumeSessionId.mockImplementation(
+      mocks.gated('resume_session', () => 'cc-thread-sess'),
+    );
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, appContext: { isolationThread: true, threadId: 'thread-1' } },
+      input,
+      'op-1',
+    );
+
+    expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
+    expect(mocks.getResumeSessionId).not.toHaveBeenCalled();
+    expect(prepared.resumeSessionId).toBe('cc-thread-sess');
+  });
+
+  // A message the user sends in that thread later is an ordinary run: it has
+  // the thread but not the spawn-time `isolationThread` flag. It still writes
+  // its session to the thread, so it has to read it from there too.
+  it('resumes a later message in the sub-agent thread from that thread', async () => {
+    const { deps } = createDeps();
+    mocks.getThreadResumeSessionId.mockImplementation(
+      mocks.gated('resume_session', () => 'cc-thread-sess'),
+    );
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, appContext: { threadId: 'thread-1' } },
+      input,
+      'op-1',
+    );
+
+    expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
+    expect(mocks.getResumeSessionId).not.toHaveBeenCalled();
+    expect(prepared.resumeSessionId).toBe('cc-thread-sess');
+  });
+
   it('keeps the best-effort reads best-effort when they fail', async () => {
     const { deps, messageModel, topicModel } = createDeps();
     deps.getMarketService.mockRejectedValue(new Error('market down'));
@@ -303,7 +347,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(credsGet).not.toHaveBeenCalled();
     expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
       expect.objectContaining({
-        capabilities: ['hetero:ingest', 'hetero:finish', 'hetero:intervention:read'],
+        capabilities: ['hetero:ingest', 'hetero:finish', 'hetero:intervention:read', 'work:write'],
       }),
     );
   });
@@ -321,5 +365,53 @@ describe('prepareHeteroRun — overlapping reads', () => {
 
     expect(prepared.heteroParams.imageList).toBeUndefined();
     expect(prepared.heteroParams.jwt).toBe('jwt');
+  });
+
+  it.each([
+    { env: undefined, entrypoint: 'lobehub' },
+    { env: { CLAUDE_CODE_ENTRYPOINT: 'custom' }, entrypoint: 'lobehub' },
+    { env: { CLAUDE_CODE_ENTRYPOINT: '' }, entrypoint: '' },
+  ])('forwards the Claude Code launch source for config $env', async ({ env, entrypoint }) => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('no market'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      ctx,
+      {
+        ...input,
+        heteroType: 'claude-code',
+        heterogeneousProvider: { env, type: 'claude-code' },
+      },
+      'op-1',
+    );
+
+    expect(prepared.heteroParams.claudeCodeEntrypoint).toBe(entrypoint);
+  });
+
+  it('omits claudeCodeEntrypoint for non-claude-code runs', async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('no market'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      ctx,
+      {
+        ...input,
+        heteroType: 'codex',
+        heterogeneousProvider: { type: 'codex' },
+      },
+      'op-1',
+    );
+
+    expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();
   });
 });

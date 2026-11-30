@@ -17,6 +17,7 @@ import type {
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
   TopicReferenceItem,
@@ -26,6 +27,7 @@ import type {
 import type { AgentIdentityContext } from '@lobechat/prompts';
 import type {
   AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -79,6 +81,7 @@ export interface ContextModelSnapshot {
  */
 export interface ContextRunSnapshot {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
+  contextReplay?: ContextReplayInput;
   /**
    * Runtime-resolved agent mode. `false` forces chat mode (skills and agent
    * documents are not injected) regardless of the stored chat config.
@@ -112,6 +115,8 @@ export interface ContextToolsSnapshot {
   selectedSkills?: RuntimeSelectedSkill[];
   /** Tools the user pinned for this request. */
   selectedTools?: RuntimeSelectedTool[];
+  /** Change notes for `<available_skills>`, keyed by the user message each belongs to. */
+  skillChanges?: SkillChangesByMessage;
   toolDiscoveryConfig?: ToolDiscoveryConfig;
 }
 

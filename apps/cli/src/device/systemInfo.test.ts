@@ -35,7 +35,10 @@ describe('probeNativeRuntimes', () => {
   });
 
   it('advertises native Codex after a successful handshake on the resolved binary', async () => {
-    await expect(probeNativeRuntimes()).resolves.toEqual(['codex-app-server-v1']);
+    await expect(probeNativeRuntimes()).resolves.toEqual([
+      'codex-app-server-v1',
+      'codex-collaboration-mode-v1',
+    ]);
     /** @example Resolution PATH is carried into the exact probed executable. */
     expect(codexProbe.options).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -65,6 +68,13 @@ describe('probeNativeRuntimes', () => {
   it('reports that this client runs tunneled MCP calls', async () => {
     await expect(collectSystemInfo(uncachedProbe)).resolves.toMatchObject({
       supportedToolCallTypes: ['tool', 'mcp'],
+    });
+  });
+
+  /** @example The server keeps a relayed result's MCP Apps view only for a CLI that serves it. */
+  it('reports that its tunneled MCP calls support MCP Apps views', async () => {
+    await expect(collectSystemInfo(uncachedProbe)).resolves.toMatchObject({
+      supportedMcpFeatures: ['apps'],
     });
   });
 

@@ -1,8 +1,7 @@
 'use client';
 
 import { validateVideoFileSize } from '@lobechat/utils/client';
-import { Icon, Popover, toast, Upload } from '@lobehub/ui';
-import { SkillsIcon } from '@lobehub/ui/icons';
+import { Icon, toast, Upload } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -14,20 +13,20 @@ import {
   TargetIcon,
   TypeIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { memo, Suspense, useCallback, useMemo, useRef } from 'react';
+import { memo, Suspense, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useInRouterContext, useLocation } from 'react-router';
 
 import { openAttachKnowledgeModal } from '@/features/LibraryModal';
 import { useMediaUploadAbility } from '@/hooks/useMediaUploadAbility';
 import { useModelSupportToolUse } from '@/hooks/useModelSupportToolUse';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
+import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAccess';
@@ -39,15 +38,15 @@ import { useChatInputStore } from '../../store';
 import { type ActionDropdownMenuItems } from '../components/ActionDropdown';
 import { ChatInputAction } from '../components/ChatInputAction';
 import SubmenuChevron from '../components/SubmenuChevron';
-import { useDetailPopoverState } from '../components/useDetailPopoverState';
 import { useControls as useKnowledgeControls } from '../Knowledge/useControls';
-import { useControls as useToolsControls } from '../Tools/useControls';
+import { usePopupToolsMenuItem } from './usePopupToolsMenuItem';
 import { useSkillsMenuItem } from './useSkillsMenuItem';
+import { useToolsMenuItem } from './useToolsMenuItem';
 
 const styles = stylex.create({
   activeLabel: {
     display: 'flex',
-    gap: '16px',
+    gap: densityTokens['--lobe-density-section-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
@@ -85,127 +84,44 @@ const styles = stylex.create({
   labelWithChip: { display: 'inline-flex', gap: '8px', alignItems: 'center' },
 });
 
-type DropdownItemWithPopover = NonNullable<ActionDropdownMenuItems>[number] & {
-  label?: ReactNode;
-  popoverContent?: unknown;
-};
+const renderActive = (label: string, active: boolean) =>
+  active ? (
+    <div {...stylex.props(styles.activeLabel)}>
+      <span {...stylex.props(styles.activeLabelText)}>{label}</span>
+      <Icon icon={CheckIcon} size={14} />
+    </div>
+  ) : (
+    label
+  );
 
-interface PopoverLabelProps {
-  disabled?: boolean;
-  label: ReactNode;
-  popoverContent: ReactNode;
-}
+const renderLabelWithCount = (label: string, count: number) =>
+  count > 0 ? (
+    <span {...stylex.props(styles.labelWithChip)}>
+      <span>{label}</span>
+      <span {...stylex.props(styles.countChip)}>{count}</span>
+    </span>
+  ) : (
+    label
+  );
+
+/** Joins non-empty groups with a single divider between each pair. */
+const joinMenuGroups = (groups: ActionDropdownMenuItems[]): ActionDropdownMenuItems =>
+  groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index === 0 ? group : [{ type: 'divider' as const }, ...group]));
 
 /**
- * The detail card must anchor past the whole menu row, not the label cell:
- * anchored to the label, it opens exactly over the item's trailing `extra`
- * slot ("..." menu, re-authorize link, switches), and a press landing on the
- * portal'd card is read by base-ui as an outside press that dismisses the
- * whole submenu. The card is also rendered inert (pointer-events: none) — it
- * is a hover information surface, so it must never swallow a press meant for
- * the controls beneath it.
+ * Rows that act on the message being written and nothing else: attach a file,
+ * mark the message as a goal, toggle the formatting toolbar. They work in any
+ * composer, including one that has no conversation yet.
  */
-const PopoverLabel = memo<PopoverLabelProps>(({ disabled, label, popoverContent }) => {
-  const { close, onOpenChange, open } = useDetailPopoverState(disabled);
-  const wrapperRef = useRef<HTMLSpanElement>(null);
-  const rowAnchorRef = useMemo(
-    () => ({
-      get current() {
-        const wrapper = wrapperRef.current;
-        return (wrapper?.closest('[role="menuitem"]') as HTMLElement | null) ?? wrapper;
-      },
-    }),
-    [],
-  );
-
-  return (
-    <Popover
-      arrow={false}
-      content={popoverContent}
-      disabled={disabled}
-      mouseEnterDelay={0.25}
-      open={open}
-      placement={'rightTop'}
-      positionerProps={{ anchor: rowAnchorRef, sideOffset: 8 }}
-      styles={{ content: { padding: 0 }, root: { pointerEvents: 'none' } }}
-      onOpenChange={onOpenChange}
-    >
-      <span
-        ref={wrapperRef}
-        style={{ display: 'block', width: '100%' }}
-        onClickCapture={close}
-        onContextMenuCapture={close}
-      >
-        {label}
-      </span>
-    </Popover>
-  );
-});
-
-PopoverLabel.displayName = 'PopoverLabel';
-
-const wrapPopoverLabel = (label: ReactNode, popoverContent?: unknown, disabled?: boolean) => {
-  if (!popoverContent) return label;
-
-  return (
-    <PopoverLabel disabled={disabled} label={label} popoverContent={popoverContent as ReactNode} />
-  );
-};
-
-const stripPopoverContent = (
-  items?: ActionDropdownMenuItems,
-  detailPopoverDisabled?: boolean,
-): ActionDropdownMenuItems =>
-  items?.map((item) => {
-    if (!item) return item;
-    if ('type' in item && item.type === 'divider') return item;
-
-    const nextItem = { ...(item as DropdownItemWithPopover) };
-    const popoverContent = nextItem.popoverContent;
-    delete nextItem.popoverContent;
-
-    if ('children' in nextItem && nextItem.children) {
-      return {
-        ...nextItem,
-        children: stripPopoverContent(nextItem.children, detailPopoverDisabled),
-      } as ActionDropdownMenuItems[number];
-    }
-
-    if ('label' in nextItem) {
-      nextItem.label = wrapPopoverLabel(nextItem.label, popoverContent, detailPopoverDisabled);
-    }
-
-    return nextItem;
-  }) ?? [];
-
-const usePlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
+const useMessageMenuItems = (close: () => void) => {
   const { t } = useTranslation('chat');
   const { t: tEditor } = useTranslation('editor');
-  const { t: tSetting } = useTranslation('setting');
   const agentId = useAgentId();
-  const { canConfigureResource } = useChatInputResourceAccess();
-
-  // Goal creation is lab-gated while the product surface is being rolled out.
-  const enableGoals = useUserStore(labPreferSelectors.enableGoals);
 
   const upload = useChatInputUpload();
-  const { enableKnowledgeBase } = useServerConfigStore(featureFlagsSelectors);
-
   const { model, provider } = useEffectiveModel(agentId);
-  const isAgentModeEnabled = useAgentStore(agentSelectors.isAgentModeEnabled);
-  const [showRightPanel, workingSidebarTab, openWorkingSidebar, toggleRightPanel] = useGlobalStore(
-    (s) => [
-      systemStatusSelectors.showRightPanel(s),
-      s.status.workingSidebarTab,
-      s.openWorkingSidebar,
-      s.toggleRightPanel,
-    ],
-  );
-  const isParamsPanelActive = Boolean(showRightPanel) && workingSidebarTab === 'params';
-  const skillActivateMode = useAgentStore((s) =>
-    chatConfigByIdSelectors.getSkillActivateModeById(agentId)(s),
-  );
-
   const [showTypoBar, setShowTypoBar] = useChatInputStore((s) => [s.showTypoBar, s.setShowTypoBar]);
   const editor = useChatInputStore((s) => s.editor);
   const routeLargeFilesToLocalPaths = useLargeFileLocalPath(agentId, editor);
@@ -214,65 +130,8 @@ const usePlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuI
     provider,
     agentId,
   );
-  const enableFC = useModelSupportToolUse(model, provider);
-  const handleOpenKnowledge = useCallback(() => {
-    close();
-    openAttachKnowledgeModal();
-  }, [close]);
-  const {
-    enabledCount: knowledgeEnabledCount,
-    footer: knowledgeFooter,
-    items: knowledgeItems,
-  } = useKnowledgeControls({ openAttachKnowledgeModal: handleOpenKnowledge });
-  const closeDropdown = useCallback(() => close(), [close]);
-  const skillsMenuItem = useSkillsMenuItem(closeDropdown);
-  const {
-    autoCount: skillAutoCount,
-    isPolicyMenuOpen: isSkillPolicyMenuOpen,
-    marketFooter: skillMarketFooter,
-    marketHeader: skillMarketHeader,
-    marketItems: skillItems,
-    pinnedCount: skillPinnedCount,
-  } = useToolsControls({ closeDropdown });
 
-  const handleToggleParams = useCallback(() => {
-    close();
-    if (isParamsPanelActive) {
-      toggleRightPanel(false);
-      return;
-    }
-    openWorkingSidebar('params');
-  }, [close, isParamsPanelActive, openWorkingSidebar, toggleRightPanel]);
-
-  const items = useMemo<ActionDropdownMenuItems>(() => {
-    const renderActive = (label: string, active: boolean) =>
-      active ? (
-        <div {...stylex.props(styles.activeLabel)}>
-          <span {...stylex.props(styles.activeLabelText)}>{label}</span>
-          <Icon icon={CheckIcon} size={14} />
-        </div>
-      ) : (
-        label
-      );
-
-    const renderLabelWithCount = (label: string, count: number) =>
-      count > 0 ? (
-        <span {...stylex.props(styles.labelWithChip)}>
-          <span>{label}</span>
-          <span {...stylex.props(styles.countChip)}>{count}</span>
-        </span>
-      ) : (
-        label
-      );
-
-    // The row detail card and the "..." policy menu anchor to the same right edge,
-    // so leaving hover live lets a neighbouring row's card open on top of the menu
-    // and swallow the click meant for it.
-    const skillMenuItems = stripPopoverContent(
-      skillItems as ActionDropdownMenuItems,
-      isSkillPolicyMenuOpen,
-    );
-
+  return useMemo(() => {
     const uploadItems: ActionDropdownMenuItems = [
       {
         closeOnClick: false,
@@ -311,27 +170,106 @@ const usePlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuI
       },
     ];
 
-    // In auto mode every installed skill is callable, so show pinned + auto.
-    // In manual mode only the pinned ones are active, so show pinned only.
-    const activeSkillCount =
-      skillActivateMode === 'auto' ? skillPinnedCount + skillAutoCount : skillPinnedCount;
+    // Goal creation has one canonical entry: drop the goal chip at the head of
+    // the composer. The agent then plans and calls builtin-goal.createGoal,
+    // regardless of whether this conversation already has a topic.
+    const goalItems: ActionDropdownMenuItems = [
+      {
+        icon: TargetIcon,
+        key: 'set-topic-goal',
+        // Same string as the chip it inserts: one label for the affordance,
+        // so the menu row and the chip can never drift apart.
+        label: tEditor('slash.goal'),
+        onClick: () => {
+          insertGoalTag(editor, tEditor('slash.goal'));
+        },
+      },
+    ];
 
+    // Formatting toolbar toggle — trailing switch; toggle by clicking the switch or the whole row
+    const typoItem: ActionDropdownMenuItems[number] = {
+      checked: Boolean(showTypoBar),
+      icon: TypeIcon,
+      key: 'typo',
+      label: tEditor('actions.typobar.title'),
+      onCheckedChange: (checked: boolean) => setShowTypoBar(checked),
+      type: 'switch',
+    };
+
+    return { goalItems, typoItem, uploadItems };
+  }, [
+    agentId,
+    canUploadAudio,
+    canUploadImage,
+    canUploadVideo,
+    close,
+    editor,
+    routeLargeFilesToLocalPaths,
+    setShowTypoBar,
+    showTypoBar,
+    t,
+    tEditor,
+    upload,
+  ]);
+};
+
+/**
+ * The full menu of a conversation's composer: the message rows plus the ones
+ * that belong to the open conversation — its agent's knowledge, and the tools,
+ * skills and advanced params of its working sidebar.
+ */
+const useConversationPlusMenuItems = ({
+  close,
+  toolsMenuItem,
+}: {
+  close: () => void;
+  toolsMenuItem: ActionDropdownMenuItems[number];
+}): ActionDropdownMenuItems => {
+  const { t } = useTranslation('chat');
+  const { t: tSetting } = useTranslation('setting');
+  const agentId = useAgentId();
+  const { canConfigureResource } = useChatInputResourceAccess();
+  const { goalItems, typoItem, uploadItems } = useMessageMenuItems(close);
+
+  const { enableKnowledgeBase } = useServerConfigStore(featureFlagsSelectors);
+
+  const { model, provider } = useEffectiveModel(agentId);
+  const isAgentModeEnabled = useAgentStore(agentSelectors.isAgentModeEnabled);
+  const [showRightPanel, workingSidebarTab, openWorkingSidebar, toggleRightPanel] = useGlobalStore(
+    (s) => [
+      systemStatusSelectors.showRightPanel(s),
+      s.status.workingSidebarTab,
+      s.openWorkingSidebar,
+      s.toggleRightPanel,
+    ],
+  );
+  const isParamsPanelActive = Boolean(showRightPanel) && workingSidebarTab === 'params';
+
+  const enableFC = useModelSupportToolUse(model, provider);
+  const handleOpenKnowledge = useCallback(() => {
+    close();
+    openAttachKnowledgeModal();
+  }, [close]);
+  const {
+    enabledCount: knowledgeEnabledCount,
+    footer: knowledgeFooter,
+    items: knowledgeItems,
+  } = useKnowledgeControls({ openAttachKnowledgeModal: handleOpenKnowledge });
+  const closeDropdown = useCallback(() => close(), [close]);
+  const skillsMenuItem = useSkillsMenuItem(closeDropdown);
+
+  const handleToggleParams = useCallback(() => {
+    close();
+    if (isParamsPanelActive) {
+      toggleRightPanel(false);
+      return;
+    }
+    openWorkingSidebar('params');
+  }, [close, isParamsPanelActive, openWorkingSidebar, toggleRightPanel]);
+
+  return useMemo<ActionDropdownMenuItems>(() => {
     const toolsItems: ActionDropdownMenuItems =
-      isAgentModeEnabled && enableFC
-        ? [
-            {
-              children: skillMenuItems,
-              // Trailing chevron (replaces base-ui's default triangle submenu arrow,
-              // which is hidden via the .lobe-submenu-chevron rule in ActionDropdown).
-              extra: <SubmenuChevron />,
-              footer: skillMarketFooter,
-              header: skillMarketHeader,
-              icon: SkillsIcon,
-              key: 'tools',
-              label: renderLabelWithCount(tSetting('tools.picker.title'), activeSkillCount),
-            } as ActionDropdownMenuItems[number],
-          ]
-        : [];
+      isAgentModeEnabled && enableFC ? [toolsMenuItem] : [];
 
     // Memory and web search are activation entries of the Tools popover now: they
     // live in its "Auto" group, can be disabled there, and carry their own settings,
@@ -346,15 +284,7 @@ const usePlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuI
     // Formatting toolbar is always available; advanced params only when the
     // user can configure resources.
     const formatItems: ActionDropdownMenuItems = [
-      // Formatting toolbar toggle — trailing switch; toggle by clicking the switch or the whole row
-      {
-        checked: Boolean(showTypoBar),
-        icon: TypeIcon,
-        key: 'typo',
-        label: tEditor('actions.typobar.title'),
-        onCheckedChange: (checked: boolean) => setShowTypoBar(checked),
-        type: 'switch',
-      },
+      typoItem,
       // Advanced parameter settings — only when resources can be configured.
       ...(canConfigureResource
         ? [
@@ -401,88 +331,81 @@ const usePlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuI
         ]
       : uploadItems;
 
-    // Goal creation has one canonical entry: drop the goal chip at the head of
-    // the composer. The agent then plans and calls builtin-goal.createGoal,
-    // regardless of whether this conversation already has a topic.
-    const acceptanceItems: ActionDropdownMenuItems = enableGoals
-      ? [
-          {
-            icon: TargetIcon,
-            key: 'set-topic-goal',
-            // Same string as the chip it inserts: one label for the affordance,
-            // so the menu row and the chip can never drift apart.
-            label: tEditor('slash.goal'),
-            onClick: () => {
-              insertGoalTag(editor, tEditor('slash.goal'));
-            },
-          },
-        ]
-      : [];
-
-    // Grouped with a single divider only between non-empty groups:
     // [attachments] | [tools · skills] | [set goal] | [formatting · params]
-    const menuGroups: ActionDropdownMenuItems[] = [
-      attachmentsItems,
-      coreItems,
-      acceptanceItems,
-      formatItems,
-    ];
-    return menuGroups
-      .filter((group) => group.length > 0)
-      .flatMap((group, index) => (index === 0 ? group : [{ type: 'divider' as const }, ...group]));
+    return joinMenuGroups([attachmentsItems, coreItems, goalItems, formatItems]);
   }, [
-    agentId,
     canConfigureResource,
-    enableGoals,
-    canUploadImage,
-    canUploadVideo,
-    canUploadAudio,
-    editor,
     enableFC,
     enableKnowledgeBase,
+    goalItems,
     handleToggleParams,
     isAgentModeEnabled,
     isParamsPanelActive,
-    isSkillPolicyMenuOpen,
     knowledgeEnabledCount,
-    setShowTypoBar,
-    showTypoBar,
-    skillActivateMode,
-    skillAutoCount,
-    skillPinnedCount,
-    knowledgeItems,
     knowledgeFooter,
-    t,
-    tEditor,
-    tSetting,
-    skillItems,
-    skillMarketFooter,
-    skillMarketHeader,
+    knowledgeItems,
     skillsMenuItem,
-    upload,
-    routeLargeFilesToLocalPaths,
-    close,
+    t,
+    toolsMenuItem,
+    tSetting,
+    typoItem,
+    uploadItems,
   ]);
-
-  return items;
 };
 
 /**
- * The trigger stays hook-free: every store subscription and the whole item tree
- * live in `usePlusMenuItems`, which ActionDropdown only invokes from inside the
- * popup — so opening a conversation no longer pays for a menu nobody opened.
+ * The menu of a composer that starts a new conversation from outside one
+ * (Home). There is no working sidebar to hand off to and no open agent whose
+ * knowledge the picker would edit, so only the message rows remain:
+ * [upload] | [set goal] | [formatting].
  */
-const PlusAction = memo(() => {
+export const useLauncherPlusMenuItems = ({
+  close,
+}: {
+  close: () => void;
+}): ActionDropdownMenuItems => {
+  const { goalItems, typoItem, uploadItems } = useMessageMenuItems(close);
+
+  return useMemo(
+    () => joinMenuGroups([uploadItems, goalItems, [typoItem]]),
+    [goalItems, typoItem, uploadItems],
+  );
+};
+
+export const useMainPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
+  const closeDropdown = useCallback(() => close(), [close]);
+  const toolsMenuItem = useToolsMenuItem(closeDropdown);
+
+  return useConversationPlusMenuItems({ close, toolsMenuItem });
+};
+
+const usePopupPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
+  const closeDropdown = useCallback(() => close(), [close]);
+  const toolsMenuItem = usePopupToolsMenuItem(closeDropdown);
+
+  return useConversationPlusMenuItems({ close, toolsMenuItem });
+};
+
+type PlusMenuItemsHook = (options: { close: () => void }) => ActionDropdownMenuItems;
+
+/**
+ * The trigger stays hook-free: every store subscription and the whole item tree
+ * live in the `use…PlusMenuItems` hook, which ActionDropdown only invokes from
+ * inside the popup — so opening a conversation no longer pays for a menu nobody
+ * opened.
+ */
+const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
   const { t } = useTranslation('chat');
+  const { controlHeight, iconSize } = useDensityTokens();
 
   return (
     <ChatInputAction
       icon={PlusIcon}
-      size={{ blockSize: 32, borderRadius: 16, size: 18 }}
+      size={{ blockSize: controlHeight, borderRadius: controlHeight / 2, size: iconSize }}
       title={t('plus.contextTooltip')}
       tooltipProps={{ placement: 'top' }}
       dropdown={{
-        menu: { useItems: usePlusMenuItems },
+        menu: { useItems },
         minWidth: 196,
         placement: 'topLeft',
       }}
@@ -490,20 +413,54 @@ const PlusAction = memo(() => {
   );
 });
 
+PlusActionBase.displayName = 'PlusActionBase';
+
+const PlusActionInRouter = memo(() => {
+  const { pathname } = useLocation();
+
+  return (
+    <PlusActionBase
+      useItems={pathname.startsWith('/popup') ? usePopupPlusMenuItems : useMainPlusMenuItems}
+    />
+  );
+});
+
+PlusActionInRouter.displayName = 'PlusActionInRouter';
+
+const PlusAction = memo(() => {
+  const inRouter = useInRouterContext();
+
+  return inRouter ? <PlusActionInRouter /> : <PlusActionBase useItems={useMainPlusMenuItems} />;
+});
+
 PlusAction.displayName = 'PlusAction';
 
+const PlusFallback = () => {
+  const { controlHeight, iconSize } = useDensityTokens();
+
+  return (
+    <ChatInputAction
+      disabled
+      icon={PlusIcon}
+      size={{ blockSize: controlHeight, borderRadius: controlHeight / 2, size: iconSize }}
+      title=""
+    />
+  );
+};
+
 const Plus = () => (
-  <Suspense
-    fallback={
-      <ChatInputAction
-        disabled
-        icon={PlusIcon}
-        size={{ blockSize: 32, borderRadius: 16, size: 18 }}
-        title=""
-      />
-    }
-  >
+  <Suspense fallback={<PlusFallback />}>
     <PlusAction />
+  </Suspense>
+);
+
+/**
+ * The `+` of a composer that starts a new conversation (Home): upload, goal and
+ * formatting only. See `useLauncherPlusMenuItems`.
+ */
+export const LauncherPlus = () => (
+  <Suspense fallback={<PlusFallback />}>
+    <PlusActionBase useItems={useLauncherPlusMenuItems} />
   </Suspense>
 );
 

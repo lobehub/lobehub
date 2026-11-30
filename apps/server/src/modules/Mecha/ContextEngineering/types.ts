@@ -17,6 +17,7 @@ import type {
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
   TopicReferenceItem,
@@ -26,6 +27,7 @@ import type {
 import type { AgentIdentityContext } from '@lobechat/prompts';
 import type {
   AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -85,6 +87,7 @@ export interface ServerUserMemoryConfig {
  * instead of fetching from stores
  */
 export interface ServerMessagesEngineParams {
+  contextReplay?: ContextReplayInput;
   /** Agent-materialized presentation contexts for this LLM call */
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   /** Additional variable values to merge with defaults (e.g. device paths) */
@@ -199,6 +202,8 @@ export interface ServerMessagesEngineParams {
   agentAccountContext?: AgentAccountContext;
 
   // ========== Skills ==========
+  /** Skill-index change notes keyed by the user message each belongs to */
+  skillChanges?: SkillChangesByMessage;
   /** Skills configuration for <available_skills> injection */
   skillsConfig?: { enabledSkills?: SkillMeta[] };
   /** Tool discovery configuration for <available_tools> injection */

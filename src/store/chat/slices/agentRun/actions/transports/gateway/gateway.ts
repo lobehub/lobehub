@@ -25,6 +25,7 @@ import type {
   RuntimeMentionedAgent,
 } from '@lobechat/types';
 
+import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import {
@@ -37,8 +38,6 @@ import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/ll
 import { messageService } from '@/services/message';
 import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
-import { getAgentStoreState } from '@/store/agent';
-import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { consumePendingSandboxSelection } from '@/store/chat/pendingSandboxSelection';
 import { consumePendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -54,10 +53,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getFileStoreState } from '@/store/file/store';
-import { getServerConfigStoreState } from '@/store/serverConfig';
 import type { StoreSetter } from '@/store/types';
-import { useUserStore } from '@/store/user';
-import { settingsSelectors } from '@/store/user/selectors';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { buildRunLifecycle } from '../../lifecycle/buildRunLifecycle';
@@ -86,11 +82,6 @@ import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMe
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import * as serverSteerQueue from './serverSteerQueue';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
-
-const getGatewayServerConfig = () =>
-  (typeof window !== 'undefined'
-    ? window.global_serverConfigStore?.getState()?.serverConfig
-    : undefined) ?? getServerConfigStoreState()?.serverConfig;
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -227,7 +218,7 @@ const isSuccessfulGatewayCompletion = (params: {
 
 // ─── Action Implementation ───
 
-interface ReconnectToGatewayOperationParams {
+interface ReconnectToGatewayOperationParams extends Pick<ConversationContext, 'workspaceSlug'> {
   /**
    * Agent that owns the rendered conversation. Callers outside the agent route
    * (task detail / home run drawer) MUST pass it: `activeAgentId` is whatever
@@ -249,11 +240,7 @@ interface ReconnectToGatewayOperationParams {
   heteroType?: string | null;
   operationId: string;
   scope?: string;
-  /**
-   * Server-written ISO timestamp of when the run claimed the topic — carried
-   * on the topic's `runningOperation` marker so elapsed-time anchors survive
-   * a page refresh even when the messages list hasn't loaded yet.
-   */
+  /** Server start time, retained on reconnect before the messages load. */
   startedAt?: string;
   threadId?: string | null;
   topicId: string;
@@ -857,11 +844,6 @@ export class GatewayActionImpl {
   };
 
   /**
-   * Check if Gateway mode is available and enabled.
-   * Returns true when the server supports Gateway mode and the agent config
-   * has not disabled it. `disableGatewayMode: undefined` means enabled.
-   */
-  /**
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
    * `connectToGateway` then only sends a `subscribe` frame on the already-open
@@ -886,23 +868,7 @@ export class GatewayActionImpl {
     });
   };
 
-  isGatewayModeEnabled = (agentId?: string): boolean => {
-    const serverConfig = getGatewayServerConfig();
-    const agentState = getAgentStoreState();
-    const resolvedAgentId = agentId ?? agentState.activeAgentId;
-    const agentDisableGatewayMode = resolvedAgentId
-      ? chatConfigByIdSelectors.getChatConfigById(resolvedAgentId)(agentState).disableGatewayMode
-      : undefined;
-    const defaultDisableGatewayMode = settingsSelectors.defaultAgentConfig(useUserStore.getState())
-      .chatConfig?.disableGatewayMode;
-    const disableGatewayMode = agentDisableGatewayMode ?? defaultDisableGatewayMode;
-
-    return (
-      !!serverConfig?.agentGatewayUrl &&
-      !!serverConfig.enableGatewayMode &&
-      disableGatewayMode !== true
-    );
-  };
+  isGatewayModeEnabled = (_agentId?: string): boolean => resolveGatewayModeEnabled();
 
   /**
    * Execute agent task via Gateway WebSocket.
@@ -1334,15 +1300,15 @@ export class GatewayActionImpl {
         topicId: result.topicId,
       });
 
-      // Refresh the topic list so the new topic appears in topicDataMap (sidebar).
-      // Unlike the direct-API sendMessage path (which receives topics[] in the
-      // response and calls internal_updateTopics), the gateway path only gets a
-      // topicId — we must explicitly refetch so the sidebar shows the new topic.
-      // Share visitors have no owner topic sidebar — their list refreshes via
-      // the share feature's own SWR hook, and refreshTopic is owner-scoped.
+      // The gateway only returns a topicId: refetch the topic's OWN bucket (not the
+      // page's, which differs on a project home) for the row and what only the
+      // server adds, such as the project environment. Share visitors have no
+      // owner topic sidebar; refreshTopic is owner-scoped.
       if (!agentShareId)
         topicRefresh = this.#get()
-          .refreshTopic()
+          .refreshTopic(
+            topicMapKey({ agentId: messageContext.agentId, groupId: messageContext.groupId }),
+          )
           .catch((err) =>
             console.error('[Gateway] refreshTopic after topic creation failed:', err),
           );
@@ -1663,6 +1629,7 @@ export class GatewayActionImpl {
     provider: string;
     threadId?: string | null;
     topicId?: string;
+    workspaceSlug?: string;
   }): Promise<boolean> => {
     const { agentId, assistantMessageId, operationId, provider, threadId, topicId } = params;
     const llmExecutor = getLlmExecutorDeclarationFor(provider);
@@ -1679,6 +1646,7 @@ export class GatewayActionImpl {
         operationId,
         threadId,
         topicId,
+        workspaceSlug: params.workspaceSlug,
       });
     }
     // A socket still handshaking when the call goes out is not counted as a
@@ -1763,11 +1731,11 @@ export class GatewayActionImpl {
     // does — `createGatewayEventHandler` branches on `context.agentShareId` to
     // skip owner-only side effects (agent-signal emission, message.update on
     // error), and this context otherwise matches the one
-    // ReadOnlyConversationArea.tsx builds ({ agentId, agentShareId, scope:
-    // 'main', topicId }) for the visitor-rendered bucket.
+    // ReadOnlyConversationArea.tsx builds for the visitor-rendered bucket.
     const context = {
       agentId,
       ...(agentShareId && { agentShareId }),
+      workspaceSlug: params.workspaceSlug,
       scope: (scope ?? 'main') as ConversationContext['scope'],
       threadId: threadId ?? null,
       topicId,

@@ -583,7 +583,13 @@ describe('syncConnectorToolsById', () => {
       });
 
       expect(mcpService.listRawTools).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: { accessToken: 'token-b', type: 'oauth2' } }),
+        expect.objectContaining({
+          auth: expect.objectContaining({
+            accessToken: 'token-b',
+            clientId: 'client-1',
+            type: 'oauth2',
+          }),
+        }),
         expect.anything(),
       );
       expect(connectorToolModel.upsertMany).toHaveBeenCalledWith('c1', [
@@ -680,6 +686,10 @@ describe('events capability synchronization', () => {
               userId: 'owner',
               workspaceId: null,
             }) as any,
+          // A personal row is read in its own scope (here: this model)
+          forRow() {
+            return this;
+          },
           update,
           updateStatus: vi.fn(),
         } as any,

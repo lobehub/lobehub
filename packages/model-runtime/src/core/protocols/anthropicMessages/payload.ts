@@ -37,6 +37,7 @@ export const buildDefaultAnthropicPayload = async (
     enabledSearch,
   } = payload;
 
+  const cacheTTL = enabledContextCaching ? contextCachingTTL : undefined;
   const { anthropic: anthropicModels } = await import('model-bank');
 
   const resolvedMaxTokens = await resolveMaxTokens({
@@ -53,8 +54,6 @@ export const buildDefaultAnthropicPayload = async (
     typeof systemMessage?.content === 'string' && systemMessage.content.trim()
       ? systemMessage.content
       : undefined;
-
-  const cacheTTL = enabledContextCaching ? contextCachingTTL : undefined;
 
   const systemPrompts = systemPromptText
     ? ([
@@ -136,20 +135,26 @@ export const buildDefaultAnthropicPayload = async (
   return basePayload;
 };
 
+const toPricingOptions = (cacheTTL: string | undefined): ComputeChatCostOptions | undefined =>
+  cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;
+
 /**
- * Resolve cache-aware pricing options for usage cost calculation.
+ * Resolve cache-aware pricing options for usage cost calculation on a Messages-compatible
+ * provider. It reports only a TTL the request states, never Anthropic's implicit default: see
+ * {@link resolveAnthropicPricingOptions} for Anthropic's own cache.
  */
 export const resolveDefaultAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
-): ComputeChatCostOptions | undefined => {
-  const cacheTTL = resolveCacheTTL(requestPayload, {
-    messages: anthropicPayload.messages,
-    system: anthropicPayload.system,
-    tools: anthropicPayload.tools,
-  });
+): ComputeChatCostOptions | undefined =>
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload));
 
-  if (!cacheTTL) return undefined;
-
-  return { lookupParams: { ttl: cacheTTL } };
-};
+/**
+ * Pricing options for Anthropic's own cache, where a `cache_control` block without a TTL lives
+ * for the default 5 minutes. The TTL also becomes the message's recorded prompt cache lifetime.
+ */
+export const resolveAnthropicPricingOptions = (
+  requestPayload: ChatStreamPayload,
+  anthropicPayload: Anthropic.MessageCreateParams,
+): ComputeChatCostOptions | undefined =>
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload, { anthropicCache: true }));

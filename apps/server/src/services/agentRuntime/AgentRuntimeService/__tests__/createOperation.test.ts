@@ -206,12 +206,68 @@ describe('AgentRuntimeService', () => {
       expect(savedState.usage.llm.apiCalls).toBe(7);
     });
 
+    it('keeps the caller context on the state, even an empty one', async () => {
+      const additionalContexts = [
+        {
+          content: { text: 'boards', type: 'text' },
+          placement: 'virtual_tail',
+          presentation: 'tool_result',
+          wrapper: { tag: 'canvas_snapshot' },
+        },
+      ] as const;
+      await service.createOperation({
+        ...mockParams,
+        additionalContexts: [...additionalContexts],
+        autoStart: false,
+      });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual(
+        additionalContexts,
+      );
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, additionalContexts: [], autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual([]);
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1]).not.toHaveProperty(
+        'additionalContexts',
+      );
+    });
+
     it('leaves usage absent when the run carries no baseline', async () => {
       await service.createOperation({ ...mockParams, autoStart: false });
 
       const savedState = mockCoordinator.saveAgentState.mock.calls[0][1];
       expect(savedState.llmCalls).toBe(0);
       expect(savedState).not.toHaveProperty('usage');
+    });
+
+    describe('artboard Works declaration', () => {
+      it('persists the independent artboard capability on operation host state', async () => {
+        await service.createOperation({
+          ...mockParams,
+          acceptsArtboardWorks: true,
+          autoStart: false,
+        });
+        const state = mockCoordinator.saveAgentState.mock.calls[0][1];
+        expect(state.host.acceptsArtboardWorks).toBe(true);
+        expect(state.host.acceptsFileWorks).toBeUndefined();
+      });
+
+      it('inherits the artboard capability for a mirrored group member', async () => {
+        await mockCoordinator.saveAgentState('parent-op', { host: { acceptsArtboardWorks: true } });
+        mockCoordinator.saveAgentState.mockClear();
+        await service.createOperation({
+          ...mockParams,
+          appContext: { ...mockParams.appContext, orchestrationRole: 'member' },
+          autoStart: false,
+          parentOperationId: 'parent-op',
+        });
+        expect(mockCoordinator.saveAgentState.mock.calls[0][1].host.acceptsArtboardWorks).toBe(
+          true,
+        );
+      });
     });
 
     describe('file Works declaration (host.acceptsFileWorks)', () => {

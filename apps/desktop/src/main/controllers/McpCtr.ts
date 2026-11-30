@@ -1,21 +1,26 @@
+import { randomUUID } from 'node:crypto';
+
+import type { buildMcpToolMetadata } from '@lobechat/const/mcpApp';
 import {
-  buildMcpToolMetadata,
+  buildListedMcpAppMeta,
   getMcpAppEntrypoints,
   getMcpToolVisibility,
   isMcpToolVisibleTo,
   partitionMcpToolsForViews,
-  resolveMcpUiToolMeta,
 } from '@lobechat/const/mcpApp';
-import type { ListMcpToolsParams } from '@lobechat/device-control';
+import type { ListMcpToolsParams, ReadMcpUiResourceParams } from '@lobechat/device-control';
 import {
   DeviceMcpRuntime,
   type McpCallOptions,
   type MCPClientParams,
+  mcpInvocationFingerprint,
+  McpInvocationRegistry,
   type McpSessionOptions,
   type McpTool,
   type McpToolOutput,
   withStdioOutput,
 } from '@lobechat/device-mcp';
+import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
 import {
   deserializeMcpIpcPayload,
   type McpIpcPayload,
@@ -25,10 +30,18 @@ import { getMcpServerDescription } from '@lobechat/utils/mcpServerDescription';
 
 import { getDesktopEnv } from '@/env';
 import FileService from '@/services/fileSrv';
+import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { createLogger } from '@/utils/logger';
 
 import { ControllerModule, IpcMethod } from './index';
+import { McpCompletionDelivery } from './mcpCompletionDelivery';
+import {
+  createNativeMcpElicitationHost,
+  relayNativeMcpResult,
+  runNativeMcpElicitation,
+} from './McpCtr/elicitation';
 import { checkDeployOption } from './mcpInstallCheck';
+import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:McpCtr');
 
@@ -109,6 +122,7 @@ interface GetStreamableMcpServerManifestInput extends McpSessionOptions {
 
 export interface StdioCallToolInput extends McpCallOptions {
   args: any;
+  elicitation?: McpElicitationCall;
   env: any;
   http?: undefined;
   params: GetStdioMcpServerManifestInput;
@@ -118,6 +132,7 @@ export interface StdioCallToolInput extends McpCallOptions {
 /** A call to an HTTP endpoint only this machine can reach (localhost / LAN). */
 export interface HttpCallToolInput extends McpCallOptions {
   args: any;
+  elicitation?: McpElicitationCall;
   http: {
     auth?: { accessToken?: string; token?: string; type: 'none' | 'bearer' | 'oauth2' };
     headers?: Record<string, string>;
@@ -128,6 +143,12 @@ export interface HttpCallToolInput extends McpCallOptions {
 }
 
 export type CallToolInput = StdioCallToolInput | HttpCallToolInput;
+
+/** How a call the device gateway delivered is bounded by that delivery. */
+export interface GatewayMcpCallContext {
+  /** Aborts once the connection that must carry the result back is lost: pending questions end with `cancel`. */
+  cancelOn?: AbortSignal;
+}
 
 /** List a stdio or local-network HTTP server's tools, as the server declares them. */
 export type ListToolsInput = McpSessionOptions &
@@ -192,6 +213,24 @@ const toMcpAppsManifestFields = (tools: McpTool[], enabled = false) => {
   };
 };
 
+/** The client params of a connection the device gateway forwarded. */
+const toGatewayClientParams = (params: ListMcpToolsParams['params']): MCPClientParams =>
+  params.type === 'http'
+    ? {
+        auth: params.auth,
+        headers: params.headers,
+        name: params.name,
+        type: 'http',
+        url: params.url,
+      }
+    : {
+        args: params.args ?? [],
+        command: params.command,
+        env: params.env,
+        name: params.name,
+        type: 'stdio',
+      };
+
 const deserializePayload = deserializeMcpIpcPayload;
 
 const serializePayload = serializeMcpIpcPayload;
@@ -207,6 +246,9 @@ const serializePayload = serializeMcpIpcPayload;
 export default class McpCtr extends ControllerModule {
   static override readonly groupName = 'mcp';
 
+  private readonly mcpInvocations = new McpInvocationRegistry();
+  private readonly mcpProducerId = randomUUID();
+  private readonly mcpCompletions = new McpCompletionDelivery();
   private runtimeInstance?: DeviceMcpRuntime;
 
   private get runtime(): DeviceMcpRuntime {
@@ -362,11 +404,7 @@ export default class McpCtr extends ControllerModule {
         name: tool.name,
         visibility: getMcpToolVisibility(tool._meta),
         ...(input.mcpApps && {
-          mcpAppMeta: buildMcpToolMetadata(resolveMcpUiToolMeta(tool._meta, false).visibility, {
-            ...resolveMcpUiToolMeta(tool._meta),
-            entrypoints: resolveMcpUiToolMeta(tool._meta).entrypoints ?? [],
-            threadEntry: getMcpAppEntrypoints([tool], true)[0],
-          }),
+          mcpAppMeta: buildListedMcpAppMeta(tool),
         }),
       }));
 
@@ -392,23 +430,21 @@ export default class McpCtr extends ControllerModule {
    * Listed by the same runtime the tunneled calls run on.
    */
   async listToolsForGateway({ mcpApps, params }: ListMcpToolsParams): Promise<McpTool[]> {
-    const client: MCPClientParams =
-      params.type === 'http'
-        ? {
-            auth: params.auth,
-            headers: params.headers,
-            name: params.name,
-            type: 'http',
-            url: params.url,
-          }
-        : {
-            args: params.args ?? [],
-            command: params.command,
-            env: params.env,
-            name: params.name,
-            type: 'stdio',
-          };
-    return this.runtime.listTools(client, { mcpApps });
+    return this.runtime.listTools(toGatewayClientParams(params), { mcpApps });
+  }
+
+  /**
+   * The device-gateway `readMcpUiResource` RPC: the MCP Apps view of a result a
+   * tunneled call produced here, read on the session the view's calls reuse,
+   * so any client that opens the conversation can render it.
+   */
+  async readUiResourceForGateway({ params, uri }: ReadMcpUiResourceParams) {
+    return this.runtime.readUiResource(toGatewayClientParams(params), uri);
+  }
+
+  @IpcMethod()
+  async getToolTimeoutMs() {
+    return getDesktopEnv().MCP_TOOL_TIMEOUT;
   }
 
   @IpcMethod()
@@ -416,7 +452,7 @@ export default class McpCtr extends ControllerModule {
     const input = deserializePayload<CallToolInput>(payload);
     if ('http' in input && input.http) {
       return serializePayload(
-        await this.runHttpMcpTool(input.http, input.toolName, input.args, {
+        await this.runHttpMcpTool(input.http, input.toolName, input.args, input.elicitation, {
           fromApp: input.fromApp,
           fromEntrypoint: input.fromEntrypoint,
           mcpApps: input.mcpApps,
@@ -470,8 +506,11 @@ export default class McpCtr extends ControllerModule {
    * result envelope; callers serialize as needed. Throws on failure so each
    * caller can shape its own error response.
    */
-  async runStdioMcpTool(input: StdioCallToolInput): Promise<McpToolOutput> {
-    return this.runtime.runTool(
+  async runStdioMcpTool(
+    input: StdioCallToolInput,
+    gateway: GatewayMcpCallContext = {},
+  ): Promise<McpToolOutput> {
+    return this.runMcpTool(
       {
         args: input.params.args || [],
         command: input.params.command,
@@ -481,7 +520,9 @@ export default class McpCtr extends ControllerModule {
       },
       input.toolName,
       input.args,
+      input.elicitation,
       { fromApp: input.fromApp, fromEntrypoint: input.fromEntrypoint, mcpApps: input.mcpApps },
+      gateway,
     );
   }
 
@@ -499,14 +540,54 @@ export default class McpCtr extends ControllerModule {
     },
     toolName: string,
     rawArgs: unknown,
+    elicitation?: McpElicitationCall,
     options: McpCallOptions = {},
+    gateway: GatewayMcpCallContext = {},
   ): Promise<McpToolOutput> {
-    return this.runtime.runTool(
+    return this.runMcpTool(
       { auth: input.auth, headers: input.headers, name: input.name, type: 'http', url: input.url },
       toolName,
       rawArgs,
+      elicitation,
       options,
+      gateway,
     );
+  }
+
+  private async runMcpTool(
+    params: MCPClientParams,
+    toolName: string,
+    rawArgs: unknown,
+    elicitation: McpElicitationCall | undefined,
+    options: McpCallOptions,
+    { cancelOn }: GatewayMcpCallContext = {},
+  ): Promise<McpToolOutput> {
+    if (!elicitation) return this.runtime.runTool(params, toolName, rawArgs, options);
+    const config = this.app.getController(RemoteServerConfigCtr);
+    return runNativeMcpElicitation({
+      config,
+      elicitation,
+      fingerprint: mcpInvocationFingerprint(params, toolName, rawArgs),
+      producerId: this.mcpProducerId,
+      invocations: this.mcpInvocations,
+      completions: this.mcpCompletions,
+      execute: (owner) => {
+        const timeoutMs = Math.max(1, elicitation.deadline - Date.now());
+        return this.runtime.runTool(params, toolName, rawArgs, {
+          ...options,
+          timeoutMs,
+          interaction: {
+            continuation: elicitation.continuation,
+            host: createNativeMcpElicitationHost(config, elicitation, owner, cancelOn)!,
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+        });
+      },
+      relay: (result, owner) =>
+        relayNativeMcpResult(config, elicitation, result, owner, () =>
+          this.app.getService(GatewayConnectionService).resolveCurrentDeviceId(),
+        ),
+    });
   }
 
   @IpcMethod()

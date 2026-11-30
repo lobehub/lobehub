@@ -1,13 +1,17 @@
 import {
   countContextTokens,
+  resolveInputTokenRatio,
   type TokenSourceType,
   ToolNameResolver,
+  withoutRecordedOutputUsage,
 } from '@lobechat/context-engine';
+import { initialToolSelection } from '@lobechat/mecha';
 import { pluginPrompts } from '@lobechat/prompts';
-import type { UIChatMessage } from '@lobechat/types';
+import { type UIChatMessage, withConversationMode } from '@lobechat/types';
 import { debounce } from 'es-toolkit/compat';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 
+import { getInputTokenRatioAnchor } from '@/features/Conversation/ChatInput/utils';
 import { createAgentToolsEngine } from '@/helpers/toolEngineering';
 import { useModelContextWindowTokens } from '@/hooks/useModelContextWindowTokens';
 import { useModelSupportToolUse } from '@/hooks/useModelSupportToolUse';
@@ -25,10 +29,11 @@ import { settingsSelectors } from '@/store/user/selectors';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useEffectiveModel } from '../../hooks/useEffectiveModel';
+import { useTopicConversationMode } from '../../hooks/useTopicConversationMode';
 import { useTopicId } from '../../hooks/useTopicId';
 import { useStoreApi } from '../../store';
 import type { ContextWindow } from '../../store/initialState';
-import { getToolContextRefreshKey, getToolExcludeDefaultToolIds } from './utils';
+import { getToolContextRefreshKey } from './utils';
 
 const toolNameResolver = new ToolNameResolver();
 
@@ -37,24 +42,11 @@ type SourceTokens = Record<TokenSourceType, number>;
 
 const EMPTY_MESSAGES: UIChatMessage[] = [];
 
-/**
- * `countContextTokens` replaces an assistant message's per-field estimate with
- * its recorded provider output count when one exists. Drop that count so the
- * whole breakdown stays on one estimator and the reply's tool calls and
- * reasoning keep their own sources.
- */
-const withoutRecordedUsage = (message: UIChatMessage): UIChatMessage =>
-  message.usage || message.metadata?.usage
-    ? {
-        ...message,
-        metadata: message.metadata && { ...message.metadata, usage: undefined },
-        usage: undefined,
-      }
-    : message;
-
 const countContextWindowMessages = (messages: UIChatMessage[]): SourceTokens =>
   countContextTokens({
-    messages: messages.map(withoutRecordedUsage),
+    // One estimator for the whole breakdown, so the reply's tool calls and
+    // reasoning keep their own sources and one ratio scales them all.
+    messages: messages.map(withoutRecordedOutputUsage),
     options: { driftMultiplier: 1 },
   }).bySource;
 
@@ -146,7 +138,8 @@ const useComposerSource = (): ComposerSource => {
 
 /**
  * Estimated tokens of the conversation's next request, by the parts of the
- * request body they come from. All counts use the `tokenx` estimator.
+ * request body they come from. Counts start from the `tokenx` estimator and are
+ * scaled to the model's own tokens by `resolveInputTokenRatio`.
  */
 export interface TokenBreakdown {
   /** Message text: user and assistant content, tool results, tool call ids and the draft. */
@@ -197,10 +190,10 @@ export const useTokenBreakdown = (): TokenBreakdown => {
   const [
     activeAgentId,
     systemRole,
-    enableAgentMode,
+    preferenceAgentMode,
+    preferenceToolMode,
     searchMode,
     useModelBuiltinSearch,
-    skillActivateMode,
     agentMemoryEnabled,
     runtimeMode,
     hasEnabledKnowledgeBases,
@@ -211,9 +204,9 @@ export const useTokenBreakdown = (): TokenBreakdown => {
       s.activeAgentId,
       agentByIdSelectors.getAgentSystemRoleById(agentId)(s),
       chatConfig.enableAgentMode,
+      chatConfig.toolMode,
       chatConfig.searchMode,
       chatConfig.useModelBuiltinSearch,
-      chatConfigByIdSelectors.getSkillActivateModeById(agentId)(s),
       chatConfig.memory?.enabled,
       chatConfigByIdSelectors.getRuntimeModeById(agentId)(s),
       agentByIdSelectors
@@ -221,6 +214,11 @@ export const useTokenBreakdown = (): TokenBreakdown => {
         .some((item) => item.enabled),
     ];
   });
+  const { conversationMode } = useTopicConversationMode();
+  const { enableAgentMode, toolMode } = withConversationMode(
+    { enableAgentMode: preferenceAgentMode, toolMode: preferenceToolMode },
+    conversationMode,
+  );
   const globalMemoryEnabled = useUserStore(settingsSelectors.memoryEnabled);
   const effectiveMemoryEnabled = agentMemoryEnabled ?? globalMemoryEnabled;
   const [isProviderHasBuiltinSearch, isModelHasBuiltinSearch, isModelBuiltinSearchInternal] =
@@ -239,7 +237,6 @@ export const useTokenBreakdown = (): TokenBreakdown => {
     memoryEnabled: effectiveMemoryEnabled,
     runtimeMode,
     searchMode,
-    skillActivateMode,
     useModelBuiltinSearch,
   });
 
@@ -247,6 +244,9 @@ export const useTokenBreakdown = (): TokenBreakdown => {
 
   const canUseTool = useModelSupportToolUse(model, provider);
   const pluginIds = useAgentStore((s) => agentByIdSelectors.getAgentPluginsById(agentId)(s));
+  const rawPlugins = useAgentStore(
+    (s) => agentByIdSelectors.getAgentConfigById(agentId)(s)?.plugins,
+  );
   const installedPlugins = useToolStore((s) => s.installedPlugins);
 
   // The fallback for a conversation with no recorded request yet. Once the
@@ -254,13 +254,24 @@ export const useTokenBreakdown = (): TokenBreakdown => {
   const { toolsSchema, toolsSystemRole } = useMemo(() => {
     if (hasRequest) return { toolsSchema: '', toolsSystemRole: '' };
 
-    const toolsEngine = createAgentToolsEngine({ model, provider });
+    const toolsEngine = createAgentToolsEngine({ model, provider }, pluginIds, undefined, {
+      runAgent: {
+        id: agentId,
+        chatConfig: {
+          enableAgentMode,
+          toolMode,
+          searchMode,
+          useModelBuiltinSearch,
+          memory: { enabled: agentMemoryEnabled },
+        },
+        plugins: rawPlugins,
+      },
+    });
 
     const { tools, enabledManifests } = toolsEngine.generateToolsDetailed({
-      excludeDefaultToolIds: getToolExcludeDefaultToolIds(skillActivateMode),
       model,
       provider,
-      toolIds: pluginIds,
+      ...initialToolSelection(pluginIds, { enableAgentMode, toolMode }),
     });
 
     return {
@@ -286,13 +297,20 @@ export const useTokenBreakdown = (): TokenBreakdown => {
     // agent/user/aiInfra config), so the engine only re-runs when they change
     // instead of on every render.
   }, [
+    agentId,
+    agentMemoryEnabled,
+    runtimeMode,
+    searchMode,
+    useModelBuiltinSearch,
+    enableAgentMode,
     hasRequest,
     installedPlugins,
     model,
     pluginIds,
     provider,
-    skillActivateMode,
+    rawPlugins,
     toolContextRefreshKey,
+    toolMode,
   ]);
 
   const toolsSchemaToken = useTokenCount(canUseTool ? toolsSchema : '');
@@ -304,14 +322,26 @@ export const useTokenBreakdown = (): TokenBreakdown => {
   const recorded = request?.accounting;
   const sum = (key: TokenSourceType) => (recordedMessages?.[key] ?? 0) + messages[key];
 
-  const systemToken = recorded
-    ? recorded.system
-    : systemRoleToken + historySummaryToken + toolsSystemRoleToken;
-  const toolsToken = recorded ? recorded.bySource.toolDefinition : toolsSchemaToken;
-  const chatsToken = sum('content') + sum('toolCallId') + inputTokenCount;
-  const fileContextToken = sum('fileContext');
-  const toolCallsToken = sum('toolCalls') + sum('thoughtSignature');
-  const reasoningToken = sum('reasoning');
+  const modelFamily = useAiInfraStore(
+    (s) => aiModelSelectors.getModelCard(model, provider)(s)?.family,
+  );
+  // Every count here is a `tokenx` estimate (recorded output usage is dropped
+  // above), so one ratio converts the whole breakdown to the model's tokens.
+  const { ratio } = resolveInputTokenRatio({
+    anchor: getInputTokenRatioAnchor(request, { model, provider }),
+    family: modelFamily,
+    model,
+  });
+  const scale = (tokens: number) => Math.round(tokens * ratio);
+
+  const systemToken = scale(
+    recorded ? recorded.system : systemRoleToken + historySummaryToken + toolsSystemRoleToken,
+  );
+  const toolsToken = scale(recorded ? recorded.bySource.toolDefinition : toolsSchemaToken);
+  const chatsToken = scale(sum('content') + sum('toolCallId') + inputTokenCount);
+  const fileContextToken = scale(sum('fileContext'));
+  const toolCallsToken = scale(sum('toolCalls') + sum('thoughtSignature'));
+  const reasoningToken = scale(sum('reasoning'));
 
   const totalToken =
     systemToken + toolsToken + chatsToken + fileContextToken + toolCallsToken + reasoningToken;

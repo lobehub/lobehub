@@ -38,10 +38,12 @@ export type StartOperationInit =
   | { pendingRequest: OperationInitRequest };
 
 export interface StartOperationInput {
+  acceptsArtboardWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsFileWorks}. */
   acceptsFileWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
+  additionalContexts?: InternalExecAgentParams['additionalContexts'];
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
@@ -124,6 +126,7 @@ export const startOperation = async (
     userMessageId,
   } = ctx;
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
     approvalClaim,
@@ -137,6 +140,7 @@ export const startOperation = async (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
     hooks,
@@ -212,6 +216,11 @@ export const startOperation = async (
         : undefined);
     // Its `file_works` declaration too, or the continuation's terminal push
     // would drop the file Work card the parked client can render.
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsArtboardWorks(approvalSourceOperationId)
+        : undefined);
     const fileWorksAccepted =
       acceptsFileWorks ??
       (approvalSourceOperationId
@@ -236,6 +245,7 @@ export const startOperation = async (
         : await resolveOperationInitSlots(init);
     const result = await deps.agentRuntimeService.createOperation({
       ...initSlots,
+      acceptsArtboardWorks: artboardWorksAccepted,
       pendingInitRequest,
       acceptsFileWorks: fileWorksAccepted,
       acceptsMemberRuntimeEnd: memberRuntimeEndAccepted,
@@ -281,8 +291,6 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
-            showErrorDetails: shareGate.shareConfig.showErrorDetails,
-            showModelInfo: shareGate.shareConfig.showModelInfo,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
@@ -354,6 +362,7 @@ export const startOperation = async (
       botPlatformContext,
       deviceAccessPolicy: { canUseDevice, reason: deviceAccessReason },
       discordContext,
+      additionalContexts,
       evalContext,
       evalRuntime,
       enableExpertise,

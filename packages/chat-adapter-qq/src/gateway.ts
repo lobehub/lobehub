@@ -427,9 +427,11 @@ export class QQGatewayConnection {
       t: payload.t,
     };
 
+    const body = JSON.stringify(webhookPayload);
     fetch(this.webhookUrl, {
-      body: JSON.stringify(webhookPayload),
-      headers: { 'Content-Type': 'application/json' },
+      body,
+      headers: this.api.webhookHeaders(body),
+      redirect: 'error',
       method: 'POST',
       signal: AbortSignal.timeout(30_000),
     }).catch((err) => {

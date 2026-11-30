@@ -45,6 +45,33 @@ describe('Anthropic mixed-ttl cache-write pricing', () => {
     expect(write?.credits).toBe(1_000 * 6.25 + 2_000 * 10);
   });
 
+  it('prices writes added by a cumulative delta using the request ttl', () => {
+    const result = computeChatCost(
+      pricing,
+      { ...usage, inputWriteCacheTokens: 3_500 },
+      { lookupParams: { ttl: '1h' } },
+    );
+    expect(result?.issues).toHaveLength(0);
+
+    const write = result?.breakdown.find((item) => item.unit.name === 'textInput_cacheWrite');
+    expect(write?.quantity).toBe(3_500);
+    expect(write?.segments?.map((segment) => segment.quantity)).toEqual([1_000, 2_000, 500]);
+    expect(write?.credits).toBe(1_000 * 6.25 + 2_500 * 10);
+  });
+
+  it('uses the corrected cumulative total when it is smaller than the earlier split', () => {
+    const result = computeChatCost(
+      pricing,
+      { ...usage, inputWriteCacheTokens: 2_500 },
+      { lookupParams: { ttl: '1h' } },
+    );
+    expect(result?.issues).toHaveLength(0);
+
+    const write = result?.breakdown.find((item) => item.unit.name === 'textInput_cacheWrite');
+    expect(write?.quantity).toBe(2_500);
+    expect(write?.credits).toBe(2_500 * 10);
+  });
+
   it('keeps the other lookup params when a card keys cache writes by more than ttl', () => {
     const compositePricing: Pricing = {
       units: [

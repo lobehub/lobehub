@@ -549,21 +549,26 @@ export const computeChatCost = (
       // goes through the regular lookup contract with only `ttl` overridden, so
       // cards with additional pricingParams keep resolving.
       if (unit.name === 'textInput_cacheWrite') {
-        const ttlSplits: Array<['5m' | '1h', number]> = [];
+        const ttlSplits: Array<['5m' | '1h' | undefined, number]> = [];
         if (typeof usage.inputWriteCacheTokens5m === 'number' && usage.inputWriteCacheTokens5m > 0)
           ttlSplits.push(['5m', usage.inputWriteCacheTokens5m]);
         if (typeof usage.inputWriteCacheTokens1h === 'number' && usage.inputWriteCacheTokens1h > 0)
           ttlSplits.push(['1h', usage.inputWriteCacheTokens1h]);
 
-        if (ttlSplits.length > 0) {
+        // A cumulative message_delta can update the total without sending a new split.
+        // Use the request rate for extra writes, or for the entire corrected total if lower.
+        const splitQuantity = ttlSplits.reduce((sum, [, tokens]) => sum + tokens, 0);
+        if (splitQuantity > 0 && splitQuantity <= quantity) {
+          if (splitQuantity < quantity) ttlSplits.push([undefined, quantity - splitQuantity]);
+
           let rawCredits = 0;
           const segments: Array<{ credits: number; quantity: number; rate: number }> = [];
 
           for (const [ttl, tokens] of ttlSplits) {
-            const bucket = computeLookupCredits(lookupUnit, tokens, usage, {
-              ...options,
-              lookupParams: { ...options?.lookupParams, ttl },
-            });
+            const bucketOptions = ttl
+              ? { ...options, lookupParams: { ...options?.lookupParams, ttl } }
+              : options;
+            const bucket = computeLookupCredits(lookupUnit, tokens, usage, bucketOptions);
             if (bucket.issues) {
               issues.push(bucket.issues);
               continue;

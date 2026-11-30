@@ -342,6 +342,7 @@ const mockMcpCtr = {
 
 const mockRemoteServerConfigCtr = {
   getAccessToken: vi.fn().mockResolvedValue('mock-access-token'),
+  getDesktopBootstrapIdentity: () => ({ userId: 'user-a' }),
   getRemoteServerConfig: vi.fn().mockResolvedValue({
     active: true,
     remoteServerUrl: 'https://server.example.com',
@@ -1395,7 +1396,7 @@ describe('GatewayConnectionCtr', () => {
 
       // The builtin local-system switch is keyed on apiName and would reject
       // 'getStock'; the `type: 'mcp'` discriminator routes to the MCP client.
-      expect(mockMcpCtr.runStdioMcpTool).toHaveBeenCalledWith({
+      expect(vi.mocked(mockMcpCtr.runStdioMcpTool).mock.calls[0][0]).toEqual({
         args: '{"symbol":"AAPL"}',
         env: { TOKEN: 'secret' },
         params: { args: ['stock-mcp'], command: 'npx', name: 'kimi-datasource' },
@@ -2857,7 +2858,6 @@ describe('GatewayConnectionCtr', () => {
           },
         }),
       );
-
       const info = await ctr.getDeviceInfo();
 
       expect(info.deviceId).toBe('my-device');

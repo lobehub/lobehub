@@ -21,6 +21,12 @@ import {
   scheduleTimezoneSchema,
 } from '@/server/services/task/scheduleValidation';
 
+import {
+  CursorPaginationQuerySchema,
+  legacyOffsetQueryShape,
+  pageInfoShape,
+  totalShape,
+} from '../helpers/pagination';
 import { dateTimeSchema, jsonObjectSchema } from './common.type';
 
 export const TaskIdParamSchema = z.object({
@@ -31,8 +37,8 @@ export type TaskIdParam = z.infer<typeof TaskIdParamSchema>;
 /** Query strings carry lists as comma-separated text: `?statuses=running,paused`. */
 export const TaskListQuerySchema = z.object({
   assigneeAgentId: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
+  ...CursorPaginationQuerySchema.shape,
+  ...legacyOffsetQueryShape,
   projectId: z.string().optional(),
   statuses: z
     .string()
@@ -210,7 +216,7 @@ export const TaskListItemSchema = z
   .meta({ id: 'TaskListItem' });
 
 export const TaskListResponseSchema = z
-  .object({ tasks: z.array(TaskListItemSchema), total: z.number().int() })
+  .object({ ...pageInfoShape, tasks: z.array(TaskListItemSchema), ...totalShape })
   .strict()
   .meta({ id: 'TaskList' });
 
@@ -473,6 +479,22 @@ export const TaskDetailSchema = z
     agentId: z.string().nullable().optional(),
     archivedAt: dateTimeSchema.nullable().optional(),
     automationMode: TaskAutomationModeSchema.nullable().optional(),
+    channelDelivery: z
+      .object({
+        channelId: z.string(),
+        lastError: z
+          .object({
+            at: z.string(),
+            code: z.literal('channel_unavailable'),
+            message: z.string().optional(),
+          })
+          .strict()
+          .nullable()
+          .optional(),
+        threadId: z.string().nullable().optional(),
+      })
+      .strict()
+      .optional(),
     checkpoint: CheckpointConfigSchema.optional(),
     /** Task configuration pockets, stored as JSON. */
     config: jsonObjectSchema.optional(),
@@ -587,7 +609,9 @@ export const TaskRunStartedSchema = z
     memberOperationId: z.string().optional(),
     message: z.string(),
     messageId: z.string().optional(),
-    operationId: z.string(),
+    operationId: z
+      .string()
+      .meta({ description: 'The started run; follow it with `GET /runs/{id}`.' }),
     status: z.string(),
     success: z.boolean(),
     supervisorOperationId: z.string().optional(),
