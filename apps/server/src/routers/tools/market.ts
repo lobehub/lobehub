@@ -24,6 +24,7 @@ import { listSkillToolsWithLiveFallback } from '@/server/services/market/listSki
 import {
   contentBlocksToString,
   processContentBlocks,
+  toMcpResultState,
 } from '@/server/services/mcp/contentProcessor';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { isSandboxAuthError } from '@/server/services/sandbox/errors';
@@ -433,7 +434,7 @@ export const marketRouter = router({
 
         // Convert content blocks to string
         const content = contentBlocksToString(newContent);
-        const state = { ...cloudResult, content: newContent };
+        const state = toMcpResultState({ ...cloudResult }, newContent);
 
         result = { content, state, success: true };
         return result;
