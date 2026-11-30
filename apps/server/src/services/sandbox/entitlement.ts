@@ -6,10 +6,13 @@ import {
 import debug from 'debug';
 
 import { resolveSandboxStorageEntitlement } from '@/business/server/sandboxStorage';
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 
 const log = debug('lobe-server:sandbox:entitlement');
 
 export interface SandboxStorageClaimInput extends SandboxStorageScope {
+  /** Internal management operations that only browse or export existing files. */
+  forExport?: boolean;
   /**
    * Whether this run is an Agent Share visitor's. Required rather than optional:
    * such a run executes under the CREATOR's identity, so every input this
@@ -45,6 +48,7 @@ export interface SandboxStorageClaimInput extends SandboxStorageScope {
  */
 export const resolveSandboxStorageClaim = async ({
   drive,
+  forExport,
   isShareVisitorRun,
   userId,
   workspaceId,
@@ -59,6 +63,16 @@ export const resolveSandboxStorageClaim = async ({
   if (!key) return null;
 
   try {
+    const access = getSandboxStorageAccess(key, userId);
+    if (access) {
+      if (!access.quotaBytes || (access.readOnly && !forExport)) return null;
+      const claim = { key, quotaBytes: access.quotaBytes };
+      if (forExport) return claim;
+      const plan = await resolveSandboxStorageEntitlement({ userId, workspaceId }).catch(
+        () => null,
+      );
+      return plan?.overageAllowed ? { ...claim, overageAllowed: true } : claim;
+    }
     const entitlement = await resolveSandboxStorageEntitlement({ userId, workspaceId });
     const quotaBytes = entitlement?.quotaBytes;
     if (typeof quotaBytes !== 'number' || !Number.isSafeInteger(quotaBytes) || quotaBytes <= 0) {

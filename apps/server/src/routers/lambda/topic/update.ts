@@ -6,6 +6,7 @@ import {
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
@@ -125,6 +126,16 @@ export const updateRouter = router({
       await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
       await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
 
+      const { sandboxDrive, sandboxInstanceId, sandboxWorkingDirectory } = input.metadata;
+      if (
+        (sandboxDrive || sandboxInstanceId || sandboxWorkingDirectory != null) &&
+        getSandboxStorageAccess('', ctx.userId)
+      ) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'New sandbox drive bindings are closed',
+        });
+      }
       return ctx.topicModel.updateMetadata(input.id, input.metadata);
     }),
   batchMoveTopics: topicProcedure

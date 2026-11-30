@@ -646,6 +646,31 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(mocks.dispatchAgentRun).toHaveBeenCalledTimes(1);
   });
 
+  it('dispatches to the selected device when the topic previously used a read-only drive', async () => {
+    const { deps, topicModel } = createDeps();
+    topicModel.findById.mockResolvedValue({ metadata: { sandboxWorkingDirectory: '.' } });
+    mocks.resolveSandboxSessionConfig.mockResolvedValue({
+      claim: null,
+      drive: 'personal',
+      executionBlocked: 'read-only',
+      mode: 'ephemeral',
+    });
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx({
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'claude-code' },
+      }),
+      createInput('claude-code'),
+    );
+    expect(result.success).toBe(true);
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-1' }),
+    );
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+  });
+
   it('sends the Claude Code account the agent is routed to', async () => {
     // Without it the device always spawned on its default login, so picking an
     // account in Manage accounts changed nothing for a device-bound agent.

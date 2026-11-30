@@ -5,10 +5,14 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import useSWR from 'swr';
 
 import { openSandboxStorageUpsell } from '@/business/client/features/SandboxStorageUpsell';
+import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { sandboxDrivePath } from '@/features/ResourceHome/paths';
 import { openSandboxDirectoryModal } from '@/features/WorkingDirectory';
+import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { refreshProjectFiles } from '@/services/projectFile';
 import { sandboxStorageService } from '@/services/sandboxStorage';
 
@@ -48,7 +52,8 @@ interface CloudSandboxOptionsProps {
  */
 const CloudSandboxOptions = memo<CloudSandboxOptionsProps>(
   ({ onClose, onEnsureSandbox, options }) => {
-    const { t } = useTranslation(['chat', 'device']);
+    const { t } = useTranslation(['chat', 'device', 'file']);
+    const slug = useActiveWorkspaceSlug();
     const {
       driveStatus,
       entitled,
@@ -131,13 +136,26 @@ const CloudSandboxOptions = memo<CloudSandboxOptionsProps>(
           </Text>
         )}
 
+        {options.legacyPlacement && (
+          <Flexbox gap={4}>
+            <Text className={stylex.props(styles.notice).className}>
+              {t(onDrive ? 'drive.migration.current' : 'drive.migration.switch', { ns: 'file' })}
+            </Text>
+            <Link
+              to={buildWorkspaceAwarePath(sandboxDrivePath(selection.drive), slug)}
+              onClick={onClose}
+            >
+              {t('docs.section.sandboxMigration', { ns: 'file' })}
+            </Link>
+          </Flexbox>
+        )}
         <SandboxDriveMenu
-          entitled={driveStatus === 'hidden' ? undefined : driveStatus !== 'upgrade'}
+          entitled={driveStatus === 'ready' ? true : driveStatus === 'upgrade' ? false : undefined}
           selectedLabel={onDrive ? current.label : undefined}
           // A legacy environment directory can sit on a drive this list does
           // not show, so its row names it and picks nothing.
           selectedPath={onDrive && !selection.instanceId ? current.path : undefined}
-          temporary={!onDrive}
+          temporary={!onDrive && !options.legacyPlacement}
           onBrowse={openBrowser}
           onPick={(folder) => void pickFolder(folder)}
           onPickTemporary={() => void pickTemporary()}
