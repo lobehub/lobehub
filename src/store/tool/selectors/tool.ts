@@ -42,20 +42,23 @@ const metaList = (s: ToolStoreState): LobeToolMeta[] => {
 };
 
 /**
- * The MCP servers the user added as connectors (custom ones and marketplace
- * installs) that a chat can run, one entry per identifier: enabled with synced
- * tools, as the chat input's `@` picker offers them, and executable
- * (`executableMcpConnectors`). Only those reach the tools engine
- * (`buildClientConnectorManifests`); any other row would insert a mention that
- * resolves to nothing.
+ * The MCP connectors `agentId`'s runs can call, one entry per identifier: the
+ * enabled, connected, executable rows visible to that agent (its own rows
+ * first, no row another agent mounted), as connector activation reads them
+ * (`connectedMcpConnectorsForAgent`), and of those only the rows that build a
+ * tool manifest for the model (`buildClientConnectorManifests`). Any other row
+ * would insert a mention for a tool the run never receives.
  */
-const mcpConnectorMetaList = (s: ToolStoreState): LobeToolMeta[] => {
-  const executable = new Set(connectorSelectors.executableMcpConnectors(s).map((c) => c.id));
+const mcpConnectorMetaList = (s: ToolStoreState, agentId = ''): LobeToolMeta[] => {
+  const rows = connectorSelectors.connectedMcpConnectorsForAgent(s, agentId);
+  // A row whose tools are all view-only (MCP Apps off) builds no manifest
+  const callable = new Set(
+    buildClientConnectorManifests(rows).map((manifest) => manifest.connector?.id),
+  );
   const listed = new Set<string>();
 
-  return connectorSelectors.userMcpConnectors(s).flatMap<LobeToolMeta>((connector) => {
-    if (!connector.isEnabled || (connector.tools?.length ?? 0) === 0) return [];
-    if (!executable.has(connector.id) || listed.has(connector.identifier)) return [];
+  return rows.flatMap<LobeToolMeta>((connector) => {
+    if (!callable.has(connector.id) || listed.has(connector.identifier)) return [];
     listed.add(connector.identifier);
 
     const { avatar, description } = connector.metadata ?? {};
@@ -79,14 +82,14 @@ const mcpConnectorMetaList = (s: ToolStoreState): LobeToolMeta[] => {
 
 /**
  * All installed discoverable tools across every source (builtins, plugins,
- * skills, MCP connectors). Excludes only tools with `discoverable: false`
- * (pure infrastructure / internal). Includes hidden and runtime-managed
- * builtins (web-browsing, memory, cloud-sandbox, etc.) that `metaList` hides
- * from the chat toolbar. Each identifier is listed once: an MCP connector whose
- * identifier another source already lists is left out (a legacy plugin row
- * keeps serving its identifier, as in `getManifestById`).
+ * skills, and the MCP connectors `agentId` can call). Excludes only tools with
+ * `discoverable: false` (pure infrastructure / internal). Includes hidden and
+ * runtime-managed builtins (web-browsing, memory, cloud-sandbox, etc.) that
+ * `metaList` hides from the chat toolbar. Each identifier is listed once: an
+ * MCP connector whose identifier another source already lists is left out (a
+ * legacy plugin row keeps serving its identifier, as in `getManifestById`).
  */
-const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
+const discoverableMetaList = (s: ToolStoreState, agentId?: string): LobeToolMeta[] => {
   const pluginList = pluginSelectors.installedPluginMetaList(s) as LobeToolMeta[];
   const lobehubSkillList = lobehubSkillStoreSelectors.metaList(s) as LobeToolMeta[];
 
@@ -96,7 +99,9 @@ const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
     .concat(lobehubSkillList);
   const listed = new Set(list.map((item) => item.identifier));
 
-  return list.concat(mcpConnectorMetaList(s).filter((item) => !listed.has(item.identifier)));
+  return list.concat(
+    mcpConnectorMetaList(s, agentId).filter((item) => !listed.has(item.identifier)),
+  );
 };
 
 const getMetaById =

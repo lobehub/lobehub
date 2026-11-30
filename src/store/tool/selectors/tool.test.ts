@@ -466,18 +466,46 @@ describe('MCP connectors in tool discovery', () => {
       ]);
     });
 
-    it('leaves out connectors a chat cannot run', () => {
+    it('leaves out connectors a run cannot call', () => {
       const s = state([
         marketplace('disabled-mcp', { isEnabled: false }),
         marketplace('no-tools-mcp', { tools: [] }),
         marketplace('unfinished-mcp', { metadata: {} }),
         marketplace('disconnected-mcp', { status: 'disconnected' }),
+        // A custom row keeps its synced tools while disconnected
+        marketplace('broken-custom', { metadata: {}, sourceType: 'custom', status: 'error' }),
+        // Tools only views may call build no manifest while MCP Apps is off
+        marketplace('view-only-mcp', {
+          tools: [{ ...connectorTool('render'), metadata: { visibility: ['app'] } }],
+        }),
       ]);
 
       // Nothing joins the list the other sources make
-      expect(toolSelectors.discoverableMetaList(s)).toEqual(
-        toolSelectors.discoverableMetaList(state([])),
+      expect(toolSelectors.discoverableMetaList(s, 'agt-1')).toEqual(
+        toolSelectors.discoverableMetaList(state([]), 'agt-1'),
       );
+    });
+
+    it("lists the edited agent's connectors, not another agent's", () => {
+      const s = {
+        ...state([
+          marketplace('mounted-mcp', {
+            metadata: { marketplaceInstalled: true, mountedByAgentId: 'agt-other' },
+          }),
+        ]),
+        agentConnectors: {
+          'agt-mine': [
+            marketplace('own-mcp', { agentId: 'agt-mine', metadata: {}, sourceType: 'custom' }),
+          ],
+        },
+      } as unknown as ToolStoreState;
+      const ids = (agentId: string) =>
+        toolSelectors.discoverableMetaList(s, agentId).map((tool) => tool.identifier);
+
+      expect(ids('agt-mine')).toContain('own-mcp');
+      expect(ids('agt-mine')).not.toContain('mounted-mcp');
+      expect(ids('agt-other')).toContain('mounted-mcp');
+      expect(ids('agt-other')).not.toContain('own-mcp');
     });
 
     it('lists each identifier once', () => {
