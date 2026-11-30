@@ -181,18 +181,18 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-4-carbon',
     isOfficial: true,
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-11-10',
@@ -279,18 +279,18 @@ const googleChatModels: AIChatModelCard[] = [
     isOfficial: true,
     knowledgeCutoff: '2026-03',
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-10-13',
