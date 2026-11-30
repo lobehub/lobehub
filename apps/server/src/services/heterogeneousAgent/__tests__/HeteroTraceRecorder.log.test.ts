@@ -120,19 +120,96 @@ describe('HeteroTraceRecorder with a trace log', () => {
     traceLog.traceLog.append.mockRejectedValueOnce(new Error('Redis is unavailable'));
     await recorder.appendBatch('op-1', [text(1, 200, 'b')]);
 
-    expect(storage.partials.get('op-1')?.steps?.map((step) => step.content)).toEqual(['b']);
+    // Kept raw, not folded: its place in the run is only known against the log.
+    expect(
+      (storage.partials.get('op-1') as { heteroFallbackEvents?: AgentStreamEvent[] })
+        .heteroFallbackEvents,
+    ).toHaveLength(1);
+    expect(storage.partials.get('op-1')?.steps).toBeUndefined();
 
     await recorder.finalize('op-1', { completionReason: 'done' });
     const snapshot = storage.saved.get('op-1');
     expect(snapshot?.steps.map((step) => step.content)).toEqual(['a', 'b']);
-    // The partial is folded first, but the run started with the logged batch.
+    // The run started with the logged batch.
     expect(snapshot?.startedAt).toBe(100);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('log append failed'),
       'op-1',
-      expect.any(Error),
+      'Redis is unavailable',
     );
     warn.mockRestore();
+  });
+
+  describe('answers streamed as snapshots', () => {
+    const snapshot = (
+      timestamp: number,
+      content: string,
+      extra: Record<string, unknown> = { snapshotMode: 'replace' },
+    ): AgentStreamEvent => ({
+      data: { chunkType: 'text', content, ...extra },
+      operationId: 'op-1',
+      stepIndex: 0,
+      timestamp,
+      type: 'stream_chunk',
+    });
+    const start = (timestamp: number): AgentStreamEvent => ({
+      data: {},
+      operationId: 'op-1',
+      stepIndex: 0,
+      timestamp,
+      type: 'stream_start',
+    });
+    const splice = (timestamp: number, content: string, snapshotOffset: number) =>
+      snapshot(timestamp, content, { snapshotMode: 'splice', snapshotOffset, snapshotSeq: 9 });
+    const finalText = async () => {
+      await recorder.finalize('op-1', { completionReason: 'done' });
+      return storage.saved.get('op-1')?.steps.map((step) => step.content);
+    };
+
+    it('folds splice snapshots once, including a redelivered one', async () => {
+      const second = splice(120, 'world', 6);
+      await recorder.appendBatch('op-1', [start(100), snapshot(110, 'Hello ')]);
+      await recorder.appendBatch('op-1', [second]);
+      // A retry after a lost ack, with a different timestamp so the key dedupe
+      // does not hide it: the offset alone must make it a no-op.
+      await recorder.appendBatch('op-1', [{ ...second, timestamp: 121 }, splice(130, 'world!', 6)]);
+
+      expect(await finalText()).toEqual(['Hello world!']);
+    });
+
+    it('treats a splice beyond the folded text as a gap: not appended, length unchanged', async () => {
+      await recorder.appendBatch('op-1', [start(100), snapshot(110, 'ab')]);
+      // Offset 5 > length 2: the same rule as the reducer's `spliceHasGap`.
+      await recorder.appendBatch('op-1', [splice(120, 'XYZ', 5)]);
+      await recorder.appendBatch('op-1', [splice(130, 'c', 2)]);
+
+      expect(await finalText()).toEqual(['abc']);
+    });
+
+    it('does not repeat text when a batch the log refused sits inside a message', async () => {
+      // Regression: the partial was folded before the log, and the log's
+      // stream_start restarted the snapshot length the partial had built up,
+      // so the message's earlier snapshots were appended a second time.
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await recorder.appendBatch('op-1', [start(100), snapshot(110, 'ab')]);
+      traceLog.traceLog.append.mockRejectedValueOnce(new Error('Redis is unavailable'));
+      await recorder.appendBatch('op-1', [splice(120, 'c', 2)]);
+      await recorder.appendBatch('op-1', [splice(130, 'd', 3)]);
+
+      expect(await finalText()).toEqual(['abcd']);
+      warn.mockRestore();
+    });
+
+    it('keeps the whole-snapshot case right when the log refuses a batch mid-message', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await recorder.appendBatch('op-1', [start(100), snapshot(110, 'ab')]);
+      traceLog.traceLog.append.mockRejectedValueOnce(new Error('Redis is unavailable'));
+      await recorder.appendBatch('op-1', [snapshot(120, 'abc')]);
+      await recorder.appendBatch('op-1', [snapshot(130, 'abcd')]);
+
+      expect(await finalText()).toEqual(['abcd']);
+      warn.mockRestore();
+    });
   });
 
   it('publishes nothing when the log cannot be read', async () => {
@@ -140,7 +217,8 @@ describe('HeteroTraceRecorder with a trace log', () => {
     // bill the run from it.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await recorder.appendBatch('op-1', [text(0, 100, 'a'), sessionUsage(110)]);
-    traceLog.traceLog.read.mockRejectedValueOnce(new Error('Redis is unavailable'));
+    // Both attempts fail, and there is no partial to fall back on.
+    traceLog.traceLog.read.mockRejectedValue(new Error('Redis is unavailable'));
 
     expect(await recorder.finalize('op-1', { completionReason: 'done' })).toBeNull();
     expect(storage.store.save).not.toHaveBeenCalled();

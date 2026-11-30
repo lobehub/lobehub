@@ -80,7 +80,11 @@ const createService = (options: {
   const persistenceHandler = {
     filterUnpublishedEvents: (_op: string, events: AgentStreamEvent[]) =>
       events.filter((e) => !publishedKeys.has(key(e))),
-    ingest: vi.fn(async () => options.persist?.()),
+    // Like the real handler: tells the service once the batch is known to apply.
+    ingest: vi.fn(async (params: { beforeApply?: () => void }) => {
+      params.beforeApply?.();
+      await options.persist?.();
+    }),
     markEventPublished: (_op: string, e: AgentStreamEvent) => publishedKeys.add(key(e)),
     publishData: (_op: string, e: AgentStreamEvent) => e.data,
   } as unknown as HeterogeneousPersistenceHandler;
@@ -115,6 +119,28 @@ const stepContent = (store: MemorySnapshotStore) =>
   store.partials.get('op-trace')?.steps?.map((step) => step.content);
 
 describe('HeterogeneousAgentService.heteroIngest — execution trace', () => {
+  it('records and publishes nothing for a batch answered with a resync request', async () => {
+    const traceLog = {
+      append: vi.fn(async () => {}),
+      read: vi.fn(async () => []),
+      remove: vi.fn(async () => {}),
+    };
+    const { ingest, persistenceHandler, published, store } = createService({ traceLog });
+    // The handler found a splice gap before applying anything: it never calls `beforeApply`.
+    vi.mocked(persistenceHandler.ingest).mockResolvedValueOnce({ resyncSnapshots: ['text'] });
+
+    const ack = await ingest([event('stream_chunk', 0, { chunkType: 'text', content: 'hi' })]);
+
+    expect(ack).toEqual({
+      accepted: true,
+      capabilities: ['text-splice'],
+      resyncSnapshots: ['text'],
+    });
+    expect(traceLog.append).not.toHaveBeenCalled();
+    expect(store.writes).toBe(0);
+    expect(published).toEqual([]);
+  });
+
   it('answers once the batch is appended to the trace log, without a partial write', async () => {
     const appended = deferred();
     const traceLog = {
@@ -133,7 +159,7 @@ describe('HeterogeneousAgentService.heteroIngest — execution trace', () => {
     expect(answered).toBe(false);
 
     appended.resolve();
-    await expect(ingesting).resolves.toEqual({ accepted: true });
+    await expect(ingesting).resolves.toEqual({ accepted: true, capabilities: ['text-splice'] });
     expect(store.writes).toBe(0);
   });
 
@@ -156,7 +182,7 @@ describe('HeterogeneousAgentService.heteroIngest — execution trace', () => {
     expect(answered).toBe(false);
 
     written.resolve();
-    await expect(ingesting).resolves.toEqual({ accepted: true });
+    await expect(ingesting).resolves.toEqual({ accepted: true, capabilities: ['text-splice'] });
     expect(stepContent(store)).toEqual(['hi']);
   });
 

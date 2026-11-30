@@ -7,7 +7,15 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
  */
 export interface IngestAck {
   accepted: boolean;
+  /** Wire features the server applies; absent on servers that predate the field. */
+  capabilities?: string[];
   reason?: string;
+  /**
+   * The server applied NOTHING from this batch because a splice of these
+   * channels would leave a gap: resend the same batch with every splice of
+   * these channels sent whole (`replace`).
+   */
+  resyncSnapshots?: Array<'reasoning' | 'text'>;
 }
 
 export interface IngestSink {
@@ -52,8 +60,16 @@ const MAX_BATCH = 50;
 const FLUSH_INTERVAL_MS = 100;
 const MAX_RETRIES = 5;
 
+/** A send failure retrying cannot fix: the stream fails at once instead of being retried. */
+export class IngestTerminalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'IngestTerminalError';
+  }
+}
+
 /** The server acknowledged a batch and discarded it — see {@link IngestAck}. */
-export class IngestRejectedError extends Error {
+export class IngestRejectedError extends IngestTerminalError {
   constructor(readonly reason?: string) {
     super(
       `Server discarded the agent's output${reason ? ` (${reason})` : ''}: this run is no longer the topic's active operation, so nothing it produced was saved`,
@@ -212,7 +228,7 @@ export class BatchIngester {
         }
         return;
       } catch (error) {
-        if (error instanceof IngestRejectedError) {
+        if (error instanceof IngestTerminalError) {
           this.fail(error);
           throw error;
         }

@@ -100,10 +100,21 @@ export class TrpcIngestSink implements IngestSink {
       events: events as any,
       operationId: this.operationId,
       topicId: this.topicId,
-    })) as { accepted?: boolean; reason?: string } | undefined;
+    })) as
+      | { accepted?: boolean; capabilities?: string[]; reason?: string; resyncSnapshots?: unknown }
+      | undefined;
 
     // Servers older than the refusal contract answer `{ ack: true }` with no
     // verdict; only an explicit `false` means the batch was discarded.
-    return { accepted: ack?.accepted !== false, reason: ack?.reason };
+    return {
+      accepted: ack?.accepted !== false,
+      capabilities: Array.isArray(ack?.capabilities) ? ack.capabilities : undefined,
+      reason: ack?.reason,
+      resyncSnapshots: Array.isArray(ack?.resyncSnapshots)
+        ? ack.resyncSnapshots.filter(
+            (k): k is 'reasoning' | 'text' => k === 'text' || k === 'reasoning',
+          )
+        : undefined,
+    };
   }
 }

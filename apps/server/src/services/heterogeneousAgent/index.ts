@@ -10,6 +10,10 @@ import {
   classifyHeteroProcessFailure,
   isHeteroStatusGuideErrorData,
 } from '@lobechat/heterogeneous-agents/processFailure';
+import {
+  HETERO_TEXT_SPLICE_CAPABILITY,
+  type HeteroResyncChannel,
+} from '@lobechat/heterogeneous-agents/textSnapshot';
 import { type ChatMessageError, ThreadStatus, ThreadType } from '@lobechat/types';
 import debug from 'debug';
 
@@ -83,7 +87,22 @@ export interface HeterogeneousIngestParams {
  */
 export interface HeterogeneousIngestResult {
   accepted: boolean;
+  /**
+   * Features this server applies to what it ingests, sent on an accepted batch.
+   * The CLI and the server deploy independently, so the CLI starts using a newer
+   * wire format (`text-splice`) only after seeing it here; an older server omits
+   * the field and keeps receiving the format it understands.
+   */
+  capabilities?: string[];
   reason?: HeteroIngestRejectionReason;
+  /**
+   * The server applied NOTHING from this batch (no persist, publish or trace
+   * append): a `splice` of these channels would start beyond the text it holds
+   * (a cold replica whose stored copy lags the producer). The producer resends
+   * the same batch with every splice of these channels sent whole (`replace`).
+   * Omitted when empty.
+   */
+  resyncSnapshots?: HeteroResyncChannel[];
 }
 
 export interface HeterogeneousFinishParams {
@@ -347,10 +366,21 @@ export class HeterogeneousAgentService {
     // recorder skips them by event key instead of relying on running last.
     // A batch persistence then refuses as stale stays in the trace: it
     // is what the superseded run printed. `appendBatch` never rejects.
-    const tracing = this.traceRecorder.appendBatch(operationId, events);
+    // The append starts once persistence knows the batch applies (`beforeApply`),
+    // so a batch answered with a resync is not recorded: the producer resends it
+    // and the recorder would otherwise fold it twice. A batch that fails or is
+    // refused as stale before that point is still recorded, below.
+    let tracing: Promise<void> | undefined;
+    const startTracing = () => {
+      tracing ??= this.traceRecorder.appendBatch(operationId, events);
+    };
+    let resynced = false;
     try {
-      return await this.persistAndPublish(params, events);
+      const result = await this.persistAndPublish(params, events, startTracing);
+      resynced = (result.resyncSnapshots?.length ?? 0) > 0;
+      return result;
     } finally {
+      if (!resynced) startTracing();
       await tracing;
     }
   }
@@ -358,6 +388,7 @@ export class HeterogeneousAgentService {
   private async persistAndPublish(
     params: HeterogeneousIngestParams,
     events: AgentStreamEvent[],
+    beforeApply: () => void,
   ): Promise<HeterogeneousIngestResult> {
     const { assistantMessageId, operationId, topicId } = params;
 
@@ -368,7 +399,23 @@ export class HeterogeneousAgentService {
     // events that already landed are skipped via the handler's idempotency
     // map keyed on (stepIndex, type, timestamp).
     try {
-      await this.persistenceHandler.ingest({ assistantMessageId, events, operationId, topicId });
+      const outcome = await this.persistenceHandler.ingest({
+        assistantMessageId,
+        beforeApply,
+        events,
+        operationId,
+        topicId,
+      });
+      const resyncSnapshots = outcome?.resyncSnapshots ?? [];
+      // The server applied nothing: no publish either. The producer resends the
+      // batch with those channels whole.
+      if (resyncSnapshots.length > 0) {
+        return {
+          accepted: true,
+          capabilities: [HETERO_TEXT_SPLICE_CAPABILITY],
+          resyncSnapshots,
+        };
+      }
     } catch (err) {
       if (err instanceof StaleHeteroOperationError) {
         log(
@@ -391,11 +438,9 @@ export class HeterogeneousAgentService {
     // (`publishedKeys`, peer of the persistence dedupe) makes a BatchIngester
     // retry invisible to live subscribers: a batch that fully succeeded but
     // lost its tRPC response republishes nothing, while one that died
-    // mid-publish resumes from the first unpublished event — each event is
-    // latched only after its own XADD succeeds. Sequential publish preserves
-    // stepIndex ordering — Redis XADD itself is serialized but awaiting
-    // in-order avoids interleaving with concurrent ingest batches sharing the
-    // same operationId.
+    // mid-publish republishes the unpublished events — each event is latched
+    // only after its XADD succeeded (a batch publish: after the whole batch did).
+    // Publishing in order preserves stepIndex ordering.
     const unpublished = this.persistenceHandler.filterUnpublishedEvents(operationId, events);
     if (unpublished.length < events.length) {
       log(
@@ -404,23 +449,55 @@ export class HeterogeneousAgentService {
         operationId,
       );
     }
+    const toPublish: AgentStreamEvent[] = [];
     for (const event of unpublished) {
       if (isCleanRuntimeEnd(event)) {
         this.persistenceHandler.markEventPublished(operationId, event);
         continue;
       }
-      // Each event already carries operationId; the wire shape matches
-      // gateway-driven runs, which also name the step's assistant row on
-      // `stream_start` (see `publishData`).
-      await this.streamEventManager.publishStreamEvent(operationId, {
-        data: this.persistenceHandler.publishData(operationId, event),
-        stepIndex: event.stepIndex,
-        type: event.type,
-      });
-      this.persistenceHandler.markEventPublished(operationId, event);
+      toPublish.push(event);
+    }
+    // Each event already carries operationId; the wire shape matches
+    // gateway-driven runs, which also name the step's assistant row on
+    // `stream_start` (see `publishData`).
+    const wireEvents = toPublish.map((event) => ({
+      data: this.persistenceHandler.publishData(operationId, event),
+      stepIndex: event.stepIndex,
+      type: event.type,
+    }));
+    if (this.streamEventManager.publishStreamEvents && wireEvents.length > 0) {
+      // One round trip for the batch instead of two per event. Each event is
+      // latched as its own XADD is reported stored, so a retry after a partly
+      // failed batch republishes only the events that did not make it.
+      const latched = new Set<number>();
+      const latch = (index: number) => {
+        if (latched.has(index)) return;
+        latched.add(index);
+        this.persistenceHandler.markEventPublished(operationId, toPublish[index]);
+      };
+      await this.streamEventManager.publishStreamEvents(operationId, wireEvents, latch);
+      // A manager that reports no per-event progress still resolved: all stored.
+      for (const index of toPublish.keys()) latch(index);
+    } else {
+      for (const [index, event] of toPublish.entries()) {
+        await this.streamEventManager.publishStreamEvent(operationId, wireEvents[index]);
+        this.persistenceHandler.markEventPublished(operationId, event);
+      }
     }
 
-    return { accepted: true };
+    // Gateway pushes are not awaited (only the ordering barriers are), so some may
+    // still be in flight when the ack goes out; a serverless host can freeze the
+    // instance right after the response and lose them. Hand the drain to the host
+    // so it keeps the invocation alive for them without delaying the ack.
+    const { drainPushes } = this.streamEventManager;
+    if (drainPushes && toPublish.length > 0) {
+      afterUnscoped(() => drainPushes.call(this.streamEventManager, operationId));
+    }
+
+    return {
+      accepted: true,
+      capabilities: [HETERO_TEXT_SPLICE_CAPABILITY],
+    };
   }
 
   /**
@@ -739,17 +816,31 @@ export class HeterogeneousAgentService {
     // `completeOperation` records the snapshot's key on the op row, so it waits
     // for the upload. An upload failure leaves the roll-up intact: it was read
     // from the partial, so the op row still gets the run's cost and usage.
+    // Only the upload runs here. The partial and the log it was built from are
+    // deleted after `completeOperation` succeeded: until then a retry of this
+    // finish (a failed `completeOperation` throws) rebuilds the roll-up from
+    // them, and deleting them first left the retry without model, provider,
+    // cost and usage.
     const preparedTrace = await tracePrepared;
-    const traceWritten = preparedTrace?.commit();
+    const traceWritten = preparedTrace?.upload();
     const totals = preparedTrace?.totals;
+    if (totals?.truncated) {
+      log('heteroFinish: trace of op=%s is truncated, totals may be low', operationId);
+    }
 
     // Still read the assistant message for its content so the bot-callback
     // handler has lastAssistantContent to render.
     let lastAssistantContent: string | undefined;
+    // The row carries the model/provider the persistence handler backfilled from
+    // the stream, so the verify gate still has them when the trace has none.
+    let assistantModel: string | undefined;
+    let assistantProvider: string | undefined;
     if (assistantMessageId) {
       try {
         const msg = await this.messageModel.findById(assistantMessageId);
         lastAssistantContent = msg?.content as string | undefined;
+        assistantModel = msg?.model ?? undefined;
+        assistantProvider = msg?.provider ?? undefined;
       } catch (err) {
         log('heteroFinish: failed to read final assistant message (non-fatal): %O', err);
       }
@@ -853,10 +944,10 @@ export class HeterogeneousAgentService {
       error: error ?? undefined,
       goal: goalContent,
       // Backfilled executed model/provider — the verify gate bails when absent.
-      model: totals?.model,
+      model: totals?.model ?? assistantModel,
       operationId,
       orchestrationRole,
-      provider: totals?.provider,
+      provider: totals?.provider ?? assistantProvider,
       serializedHooks,
       shareVisitor: this.shareVisitor,
       stepCount: totals?.stepCount ?? null,
@@ -877,6 +968,7 @@ export class HeterogeneousAgentService {
     // The client refetches messages on `agent_runtime_end`; Works registered after it
     // (the lifecycle backstop) leave the Work card missing until a manual reload.
     let worksRegistered = false;
+    let traceUploaded = false;
     try {
       if (result === 'success') {
         worksRegistered = await lifecycle.registerOperationWorks(completionInput);
@@ -884,9 +976,20 @@ export class HeterogeneousAgentService {
       }
     } finally {
       // Settle the upload before the request can end, even when the above throws.
-      await traceWritten;
+      traceUploaded = (await traceWritten) === true;
     }
     await lifecycle.completeOperation({ ...completionInput, worksRegistered }, completionReason);
+    // The run is settled, so what the roll-up was built from can go. Off the
+    // request: it is storage round trips (~1 s on R2) nobody waits for, and a
+    // failure only leaves data that expires (the log within a day).
+    if (preparedTrace && traceUploaded) {
+      const { cleanup } = preparedTrace;
+      afterUnscoped(() => cleanup());
+    } else if (preparedTrace) {
+      // The upload failed: the partial and the Redis log are the only copies of
+      // the trace left, so keep both.
+      log('heteroFinish: trace upload failed, keeping partial and log op=%s', operationId);
+    }
     log('heteroFinish: dispatched completion lifecycle for op=%s result=%s', operationId, result);
 
     // The completion's thread hooks rewrite the thread's metadata from what the

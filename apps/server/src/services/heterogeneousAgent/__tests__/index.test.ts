@@ -230,7 +230,7 @@ describe('HeterogeneousAgentService', () => {
           operationId: 'op-1',
           topicId: 'topic-1',
         }),
-      ).resolves.toEqual({ accepted: true });
+      ).resolves.toEqual({ accepted: true, capabilities: ['text-splice'] });
     });
 
     it('reports and records a refusal when the operation lost its lease', async () => {
@@ -777,6 +777,7 @@ describe('HeterogeneousAgentService', () => {
       const finalizeSpy = vi
         .spyOn(HeteroTraceRecorder.prototype, 'prepareFinalize')
         .mockResolvedValue({
+          cleanup: async () => {},
           commit: async () => true,
           totals: {
             llmCalls: 3,
@@ -790,6 +791,7 @@ describe('HeterogeneousAgentService', () => {
             totalTokens: 300,
             traceS3Key: 'trace-key',
           },
+          upload: async () => true,
         } as any);
       const dispatchSpy = vi
         .spyOn(CompletionLifecycle.prototype, 'dispatchHooks')

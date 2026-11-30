@@ -5,6 +5,7 @@ import {
   parseOperationId,
   type StepSnapshot,
 } from '@lobechat/agent-tracing';
+import { spliceGapAtLength } from '@lobechat/heterogeneous-agents/textSnapshot';
 import debug from 'debug';
 
 import { buildFinalSnapshotKey } from '@/server/modules/AgentTracing';
@@ -12,6 +13,13 @@ import { buildFinalSnapshotKey } from '@/server/modules/AgentTracing';
 import { eventKey } from './HeterogeneousPersistenceHandler/operationState';
 
 const log = debug('lobe-server:hetero-trace-recorder');
+
+/**
+ * What to log for a failure. Never the error object: an ioredis `ReplyError`
+ * carries `command.args`, here the base64 payload of the user's conversation,
+ * which would land in the logs.
+ */
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface HeteroFinalizeParams {
   agentId?: string | null;
@@ -24,7 +32,12 @@ export interface HeteroFinalizeParams {
 /** Roll-up returned by {@link HeteroTraceRecorder.finalize}, fed into the
  * operation row's aggregate columns by `heteroFinish`. */
 export interface HeteroTraceTotals {
-  llmCalls: number;
+  /**
+   * The usage and cost fields below are null when the run's usage is unknown
+   * (the Redis log could not be read at finalize), so a roll-up never records
+   * a run as free or empty. Model and provider are kept: the partial has them.
+   */
+  llmCalls: number | null;
   /** Real executed model, resolved from the CLI's stream_start / turn_metadata
    * (e.g. `claude-opus-4-8`). Null until an event carries it. Lets `heteroFinish`
    * backfill the op row, which `recordStart` can only seed as null at dispatch. */
@@ -32,20 +45,36 @@ export interface HeteroTraceTotals {
   /** Heterogeneous provider the run executed on (e.g. `claude-code`). Mirrors the
    * provider `recordStart` already seeds, returned so the backfill stays consistent. */
   provider: string | null;
-  stepCount: number;
-  toolCalls: number;
-  totalCost: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalTokens: number;
+  stepCount: number | null;
+  toolCalls: number | null;
+  totalCost: number | null;
+  totalInputTokens: number | null;
+  totalOutputTokens: number | null;
+  totalTokens: number | null;
   traceS3Key: string;
+  /**
+   * The trace is known to be incomplete: its Redis log could not be read at
+   * finalize, or the raw fallback list hit its cap. The roll-up is then what the
+   * partial held, so cost and usage may be low; model and provider usually are
+   * still right.
+   */
+  truncated?: boolean;
 }
 
 /** A closed trace not yet written; see {@link HeteroTraceRecorder.prepareFinalize}. */
 export interface PreparedHeteroTrace {
-  /** Uploads the snapshot, then deletes the partial and log it was built from. Resolves `false` when the upload failed; never rejects. */
+  /**
+   * Deletes the partial and log the snapshot was built from. Run it only once
+   * nothing can need them again: until `completeOperation` succeeds a finish
+   * retry rebuilds the roll-up from them (the log expires within a day anyway).
+   * Never rejects.
+   */
+  cleanup: () => Promise<void>;
+  /** {@link upload} then {@link cleanup}. Resolves `false` when the upload failed; never rejects. */
   commit: () => Promise<boolean>;
   totals: HeteroTraceTotals;
+  /** Uploads the snapshot. Resolves `false` when it failed; never rejects. */
+  upload: () => Promise<boolean>;
 }
 
 /** Authoritative run-level usage from Claude Code's final `result_usage` event,
@@ -60,12 +89,23 @@ interface HeteroSessionUsage {
 
 /** Fields the recorder keeps on the partial for itself; finalize never copies them. */
 interface HeteroPartial extends Partial<ExecutionSnapshot> {
+  /** JSON size of `heteroFallbackEvents`, kept so a batch need not re-measure the list. */
+  heteroFallbackBytes?: number;
+  /**
+   * Raw events of batches the log refused (Redis down), in arrival order.
+   * Folding them on arrival would fix their place in the run: the partial is
+   * read before the log, and the fold state that makes snapshots idempotent
+   * (`heteroSnapshotLength`, restarted by every `stream_start`) depends on
+   * the order events are folded in. They are merged with the log by time
+   * at finalize instead (see `mergeInRunOrder`).
+   */
+  heteroFallbackEvents?: AgentStreamEvent[];
   /**
    * Length of the current main message's text and reasoning as of its latest
-   * `replace` snapshot. The CLI sends the message's whole text so far once per
-   * request; only what a snapshot adds beyond this is appended to the step.
-   * Reset on `stream_start` / `stream_end`, where the CLI restarts its own
-   * accumulator.
+   * snapshot (`replace`, or `splice` = offset + its text). The CLI sends the
+   * message's text so far, or what changed since its previous snapshot; only
+   * what a snapshot adds beyond this is appended to the step. Reset on
+   * `stream_start` / `stream_end`, where the CLI restarts its own accumulator.
    */
   heteroSnapshotLength?: { content: number; reasoning: number };
   /**
@@ -78,6 +118,8 @@ interface HeteroPartial extends Partial<ExecutionSnapshot> {
    * whichever instance it lands.
    */
   heteroTracedEvents?: string[];
+  /** Set once the raw fallback list hit its cap and events were dropped. */
+  heteroTruncated?: boolean;
 }
 
 /**
@@ -85,6 +127,37 @@ interface HeteroPartial extends Partial<ExecutionSnapshot> {
  * batch (50) of them, so a few batches of history suffices.
  */
 const TRACED_EVENTS_MAX = 200;
+
+/**
+ * Bounds of the raw fallback list. While Redis keeps failing, every batch is
+ * appended to it and the whole partial is rewritten in object storage, so an
+ * unbounded list makes each ack slower than the last. Past the cap only the
+ * small events that carry the run's model, step boundaries and usage are kept;
+ * the content between them is dropped and the trace is marked truncated.
+ */
+const FALLBACK_MAX_BYTES = 2 * 1024 * 1024;
+const FALLBACK_MAX_EVENTS = 5000;
+const FALLBACK_KEPT_PAST_CAP = new Set(['step_complete', 'stream_end', 'stream_start']);
+
+/**
+ * Interleave two sources of one run's events by time, keeping each source's own
+ * order (a snapshot's timestamp is its last delta's, so a source is not strictly
+ * sorted and a plain sort would reshuffle it). On a tie `first` goes ahead.
+ * Only the seam between the sources can come out slightly off.
+ */
+const mergeInRunOrder = (
+  first: readonly AgentStreamEvent[],
+  second: readonly AgentStreamEvent[],
+): AgentStreamEvent[] => {
+  if (second.length === 0) return [...first];
+  const merged: AgentStreamEvent[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < first.length && j < second.length) {
+    merged.push(first[i].timestamp <= second[j].timestamp ? first[i++] : second[j++]);
+  }
+  return merged.concat(first.slice(i), second.slice(j));
+};
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -150,7 +223,7 @@ const rememberPartial = (
  */
 export interface HeteroTraceLog {
   append: (operationId: string, events: readonly AgentStreamEvent[]) => Promise<void>;
-  read: (operationId: string) => Promise<AgentStreamEvent[]>;
+  read: (operationId: string, options?: { patient?: boolean }) => Promise<AgentStreamEvent[]>;
   remove: (operationId: string) => Promise<void>;
 }
 
@@ -190,7 +263,7 @@ export class HeteroTraceRecorder {
         console.warn(
           '[hetero-trace] log append failed, folding into the partial op=%s',
           operationId,
-          e,
+          errorMessage(e),
         );
       }
     }
@@ -198,8 +271,12 @@ export class HeteroTraceRecorder {
     await this.appendToPartial(this.store, operationId, events);
   }
 
-  /** Fold a batch into the stored partial. Events folded before (see
-   * {@link HeteroPartial}) are skipped. Never rejects. */
+  /**
+   * Add a batch to the stored partial. Without a log it is folded in; with one
+   * (the log refused it) it is kept raw, to be folded in its place in the run at
+   * finalize. Events recorded before (see {@link HeteroPartial}) are skipped.
+   * Never rejects.
+   */
   private async appendToPartial(
     store: ISnapshotStore,
     operationId: string,
@@ -207,7 +284,42 @@ export class HeteroTraceRecorder {
   ): Promise<void> {
     try {
       const cached = partialCache.get(operationId);
+      const keepRaw = this.traceLog !== null;
       const fold = (partial: HeteroPartial): HeteroPartial | undefined => {
+        if (keepRaw) {
+          const held = partial.heteroFallbackEvents ?? [];
+          const keys = new Set(held.map(eventKey));
+          let bytes = partial.heteroFallbackBytes ?? JSON.stringify(held).length;
+          const added: AgentStreamEvent[] = [];
+          let dropped = 0;
+          for (const event of events) {
+            const key = eventKey(event);
+            if (keys.has(key)) continue;
+            keys.add(key);
+            const size = JSON.stringify(event).length;
+            const overCap =
+              bytes + size > FALLBACK_MAX_BYTES ||
+              held.length + added.length >= FALLBACK_MAX_EVENTS;
+            if (overCap && !FALLBACK_KEPT_PAST_CAP.has(event.type)) {
+              dropped += 1;
+              continue;
+            }
+            bytes += size;
+            added.push(event);
+          }
+          if (dropped > 0 && !partial.heteroTruncated) {
+            partial.heteroTruncated = true;
+            // Once per run: the flag is on the partial, which every instance reads.
+            console.warn(
+              '[hetero-trace] fallback list hit its cap, dropping content events op=%s',
+              operationId,
+            );
+          }
+          if (added.length === 0 && dropped === 0) return undefined;
+          partial.heteroFallbackEvents = [...held, ...added];
+          partial.heteroFallbackBytes = bytes;
+          return partial;
+        }
         const traced = new Set(partial.heteroTracedEvents);
         if (!this.foldEvents(partial, events, traced)) return undefined;
         partial.heteroTracedEvents = [...traced].slice(-TRACED_EVENTS_MAX);
@@ -234,7 +346,7 @@ export class HeteroTraceRecorder {
       rememberPartial(operationId, partial, result?.token);
     } catch (e) {
       partialCache.delete(operationId);
-      log('[%s] appendBatch failed (non-fatal): %O', operationId, e);
+      log('[%s] appendBatch failed (non-fatal): %s', operationId, errorMessage(e));
     }
   }
 
@@ -273,22 +385,63 @@ export class HeteroTraceRecorder {
       // the partial that had them. The per-batch write is fenced against that;
       // this one write is not, so it does not get to guess.
       partialCache.delete(operationId);
-      // A log that cannot be read rejects here rather than reading as empty:
-      // finalizing without it would publish a truncated trace and record the
-      // run's cost and usage from whatever the partial happens to hold.
-      const [stored, logged] = await Promise.all([
+      // The log is read on its own longer-timeout connection, outside the shared
+      // circuit, and once more when that fails: the one read per run that
+      // decides the run's cost and usage must not be lost to the 1 s budget of
+      // the per-batch appends. See `getPatientRedisServiceClient`.
+      let readFailure = '';
+      const readLog = async (): Promise<AgentStreamEvent[] | undefined> => {
+        if (!traceLog) return [];
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            return await traceLog.read(operationId, { patient: true });
+          } catch (e) {
+            readFailure = errorMessage(e);
+            log(
+              '[%s] trace log read failed (attempt %d): %s',
+              operationId,
+              attempt + 1,
+              readFailure,
+            );
+          }
+        }
+        return undefined;
+      };
+      const [stored, loggedOrUnreadable] = await Promise.all([
         store.loadPartial(operationId),
-        traceLog ? traceLog.read(operationId) : [],
+        readLog(),
       ]);
+      // An unreadable log is not an empty one. Finalizing from the partial alone
+      // still gives the operation its model and provider (the verify gate needs
+      // them) and whatever totals the partial held, flagged as truncated. The
+      // unreadable log is removed with the partial once the operation is
+      // completed (see cleanup), so it is not kept for a retry.
+      const logUnreadable = loggedOrUnreadable === undefined;
+      const logged = loggedOrUnreadable ?? [];
+      if (logUnreadable) {
+        console.warn(
+          '[hetero-trace] trace log unreadable at finalize, publishing the partial as truncated op=%s: %s',
+          operationId,
+          readFailure,
+        );
+      }
       if (!stored && logged.length === 0) return null;
 
-      // The partial holds batches of a run that began before the log existed,
-      // and any batch whose append failed. Folding it first is the run's order
-      // in the first case; in the second, only a step that straddles the outage
-      // can fold out of order (the start time is the earliest event either way).
-      // Repeats are dropped across both.
+      // The partial holds batches (already folded) of a run that began before
+      // the log existed, which precede everything else, and the raw events of any
+      // batch whose append failed, which belong between the logged ones. Those
+      // are merged with the log by time and folded in one pass: folding them
+      // separately, in either order, restarts the snapshot state of a message
+      // that straddles the outage and repeats its text. Repeats are dropped
+      // across both.
       const partial: HeteroPartial = stored ?? {};
-      this.foldEvents(partial, logged, new Set(partial.heteroTracedEvents));
+      const fallback = partial.heteroFallbackEvents ?? [];
+      delete partial.heteroFallbackEvents;
+      this.foldEvents(
+        partial,
+        mergeInRunOrder(logged, fallback),
+        new Set(partial.heteroTracedEvents),
+      );
 
       const steps = (partial.steps ?? []).slice().sort((a, b) => a.stepIndex - b.stepIndex);
 
@@ -336,41 +489,63 @@ export class HeteroTraceRecorder {
         userId: params.userId ?? undefined,
       };
 
-      const commit = async () => {
+      const truncated = logUnreadable || partial.heteroTruncated === true;
+      if (truncated)
+        (snapshot as ExecutionSnapshot & { heteroTruncated?: boolean }).heteroTruncated = true;
+
+      const upload = async () => {
         try {
           await store.save(snapshot);
+          return true;
         } catch (e) {
-          log('[%s] finalize upload failed (non-fatal): %O', operationId, e);
+          log('[%s] finalize upload failed (non-fatal): %s', operationId, errorMessage(e));
           return false;
         }
+      };
+      const cleanup = async () => {
         // The snapshot is written, so the run's trace is complete whatever
         // happens below: a leftover partial or log only takes up space (the
         // log expires within a day).
-        const cleanup = await Promise.allSettled([
+        const outcomes = await Promise.allSettled([
           stored ? store.removePartial(operationId) : undefined,
-          traceLog && logged.length > 0 ? traceLog.remove(operationId) : undefined,
+          // An unreadable log is removed too: it was not read, but it is not needed.
+          traceLog && (logged.length > 0 || logUnreadable)
+            ? traceLog.remove(operationId)
+            : undefined,
         ]);
-        for (const outcome of cleanup) {
+        for (const outcome of outcomes) {
           if (outcome.status === 'rejected')
             log('[%s] trace cleanup failed (non-fatal): %O', operationId, outcome.reason);
         }
+      };
+      const commit = async () => {
+        if (!(await upload())) return false;
+        await cleanup();
         return true;
       };
+      // With the log unreadable the partial's roll-up is a fragment (often no
+      // steps at all), so it is reported as unknown rather than as zero.
+      const known = <T>(value: T): T | null => (logUnreadable ? null : value);
       const totals: HeteroTraceTotals = {
-        llmCalls: steps.filter(isModelTurn).length,
+        llmCalls: known(steps.filter(isModelTurn).length),
         model: partial.model ?? null,
         provider: partial.provider ?? null,
-        stepCount: steps.length,
-        toolCalls: steps.filter((s) => s.stepType === 'call_tool').length,
-        totalCost,
-        totalInputTokens,
-        totalOutputTokens,
-        totalTokens,
+        stepCount: known(steps.length),
+        toolCalls: known(steps.filter((s) => s.stepType === 'call_tool').length),
+        totalCost: known(totalCost),
+        totalInputTokens: known(totalInputTokens),
+        totalOutputTokens: known(totalOutputTokens),
+        totalTokens: known(totalTokens),
         traceS3Key: buildFinalSnapshotKey(agentId ?? 'unknown', topicId ?? 'unknown', operationId),
+        ...(truncated ? { truncated: true } : {}),
       };
-      return { commit, totals };
+      return { cleanup, commit, totals, upload };
     } catch (e) {
-      console.warn('[hetero-trace] finalize failed, no trace written op=%s', operationId, e);
+      console.warn(
+        '[hetero-trace] finalize failed, no trace written op=%s',
+        operationId,
+        errorMessage(e),
+      );
       return null;
     }
   }
@@ -443,15 +618,28 @@ export class HeteroTraceRecorder {
         break;
       }
       case 'stream_chunk': {
-        // Appending a `replace` snapshot whole would repeat every earlier
-        // snapshot of the message. Appending only its new tail (rather than
-        // overwriting the step) keeps subagent text folded into the same step
-        // and any earlier message of that step.
+        // Appending a snapshot whole would repeat every earlier snapshot of the
+        // message. Appending only its new tail (rather than overwriting the
+        // step) keeps subagent text folded into the same step and any earlier
+        // message of that step. A `replace` snapshot starts at 0, a `splice` at
+        // its offset; the part below the length already folded is skipped, which
+        // also makes a redelivered snapshot a no-op.
         const added = (kind: 'content' | 'reasoning', text: string): string => {
-          if (data.snapshotMode !== 'replace') return text;
+          const mode = data.snapshotMode;
+          const snapshot =
+            mode === 'replace' ||
+            (mode === 'splice' &&
+              Number.isInteger(data.snapshotOffset) &&
+              data.snapshotOffset >= 0);
+          if (!snapshot) return text;
+          const offset = mode === 'splice' ? (data.snapshotOffset as number) : 0;
           const length = (partial.heteroSnapshotLength ??= { content: 0, reasoning: 0 });
-          const tail = text.slice(length[kind]);
-          length[kind] = Math.max(length[kind], text.length);
+          // A splice starting beyond what was folded is a gap, as in the main
+          // agent reducer (`spliceHasGap`): neither appended nor counted. Ingest
+          // pre-checks batches, so this only keeps the fold consistent.
+          if (mode === 'splice' && spliceGapAtLength(length[kind], offset)) return '';
+          const tail = text.slice(Math.max(0, length[kind] - offset));
+          length[kind] = Math.max(length[kind], offset + text.length);
           return tail;
         };
         if (data.chunkType === 'text' && typeof data.content === 'string') {

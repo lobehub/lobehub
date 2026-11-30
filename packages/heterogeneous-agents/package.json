@@ -25,6 +25,7 @@
     "./runtimeProbeCache": "./src/runtimeProbeCache.ts",
     "./scanHost": "./src/scan/scanHost.ts",
     "./spawn": "./src/spawn/index.ts",
+    "./textSnapshot": "./src/textSnapshot.ts",
     "./transcript": "./src/transcript/index.ts",
     "./workingDirectory": "./src/spawn/workingDirectory.ts"
   },

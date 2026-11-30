@@ -22,13 +22,20 @@ const PARTIAL = {
  * `uploadError`). Lifecycle writes are stubbed; `order` records what ran.
  */
 const setup = ({
+  partial = PARTIAL as Record<string, unknown>,
   settle = { assistantMessageId: 'asst-1', status: 'settled' },
+  traceLog = null,
   uploadError,
-}: { settle?: Record<string, unknown>; uploadError?: Error } = {}) => {
+}: {
+  partial?: Record<string, unknown>;
+  settle?: Record<string, unknown>;
+  traceLog?: any;
+  uploadError?: Error;
+} = {}) => {
   const order: string[] = [];
   let releaseUpload!: () => void;
   const store = {
-    loadPartial: vi.fn(async () => structuredClone(PARTIAL)),
+    loadPartial: vi.fn(async () => structuredClone(partial)),
     removePartial: vi.fn(async () => {
       order.push('partial removed');
     }),
@@ -66,8 +73,8 @@ const setup = ({
     persistenceHandler: { finish: vi.fn(async () => undefined) } as any,
     snapshotStore: store as any,
     streamEventManager: { publishStreamEvent } as any,
-    // The partial path, as on a deployment without Redis.
-    traceLog: null,
+    // The partial path, as on a deployment without Redis, unless a log is given.
+    traceLog,
     topicModel: {
       settleRunningOperation: vi.fn(async () => settle),
       updateMetadata: vi.fn(async () => undefined),
@@ -114,15 +121,75 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
 
     releaseUpload();
     await done;
+    // The partial goes only after the operation is settled, off the request.
+    await vi.waitFor(() => expect(order).toContain('partial removed'));
 
     expect(order).toEqual([
       'upload started',
       'works',
       'end',
       'upload done',
-      'partial removed',
       'complete',
+      'partial removed',
     ]);
+  });
+
+  // Regression: the partial was deleted as soon as the snapshot was uploaded, so
+  // when `completeOperation` then failed, the retry of the finish found nothing
+  // to roll up and wrote the operation without model, provider, cost and usage.
+  it('keeps the partial when completing the operation fails, so a retry still has totals', async () => {
+    const { dispatchHooks, finish, order, releaseUpload, store } = setup();
+    dispatchHooks.mockRejectedValueOnce(new Error('db down'));
+
+    const first = finish('success');
+    const settled = first.catch((e) => e);
+    await vi.waitFor(() => expect(order).toContain('upload started'));
+    releaseUpload();
+    expect(((await settled) as Error).message).toBe('db down');
+    await flush();
+    expect(store.removePartial).not.toHaveBeenCalled();
+
+    // The retry rebuilds the totals from the partial that is still there.
+    const retry = finish('success');
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalledTimes(2));
+    releaseUpload();
+    await retry;
+    const [, state] = dispatchHooks.mock.calls[1] as [string, any];
+    expect(state).toMatchObject({ cost: { total: 0.02 }, model: 'claude-opus-4-8' });
+    await vi.waitFor(() => expect(store.removePartial).toHaveBeenCalledTimes(1));
+  });
+
+  // Regression: with the Redis log unreadable the finalize fell back to the
+  // partial and recorded the run as 0 steps / $0 instead of unknown.
+  it('records unknown usage, not zeros, when the log is unreadable and the partial has no steps', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const traceLog = {
+      append: vi.fn(),
+      read: vi.fn(async () => {
+        throw new Error('Command timed out');
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const { dispatchHooks, finish, releaseUpload, store } = setup({
+      partial: { model: 'claude-opus-4-8', provider: 'claude-code', startedAt: 1 },
+      traceLog,
+    });
+
+    const done = finish('success');
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+    releaseUpload();
+    await done;
+
+    const [, state] = dispatchHooks.mock.calls[0] as [string, any];
+    expect(state).toMatchObject({
+      cost: { total: null },
+      model: 'claude-opus-4-8',
+      stepCount: null,
+    });
+    expect(state.usage.llm.tokens.total).toBeNull();
+    // Settled, so the truncated trace's sources are deleted too.
+    await vi.waitFor(() => expect(store.removePartial).toHaveBeenCalledTimes(1));
+    expect(traceLog.remove).toHaveBeenCalledWith('op_1_agt_a1_tpc_t1_x');
   });
 
   it('keeps the run totals on the operation when the upload fails', async () => {
@@ -133,6 +200,36 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
     const [, state] = dispatchHooks.mock.calls[0] as [string, any];
     expect(state).toMatchObject({ cost: { total: 0.02 }, model: 'claude-opus-4-8' });
     expect(state.usage.llm.tokens.total).toBe(300);
+  });
+
+  // Regression: the cleanup was scheduled whatever the upload returned, deleting
+  // the partial and the Redis log, the only copies left of a trace R2 refused.
+  it('keeps the partial and the log when the snapshot upload failed', async () => {
+    const traceLog = {
+      append: vi.fn(),
+      read: vi.fn(async () => []),
+      remove: vi.fn(async () => undefined),
+    };
+    const { finish, store } = setup({ traceLog, uploadError: new Error('R2 down') });
+
+    await finish('success');
+    await flush();
+    await flush();
+
+    expect(store.removePartial).not.toHaveBeenCalled();
+    expect(traceLog.remove).not.toHaveBeenCalled();
+  });
+
+  it('removes the partial after the operation completes when the upload succeeded', async () => {
+    const { finish, order, releaseUpload, store } = setup();
+
+    const done = finish('success');
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+    releaseUpload();
+    await done;
+
+    await vi.waitFor(() => expect(store.removePartial).toHaveBeenCalledTimes(1));
+    expect(order.indexOf('complete')).toBeLessThan(order.indexOf('partial removed'));
   });
 
   it('leaves the trace alone on a cancelled finish', async () => {
