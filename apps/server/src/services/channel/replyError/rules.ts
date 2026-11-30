@@ -1,3 +1,4 @@
+import { SHARE_VISITOR_MAX_FILE_SIZE, SHARE_VISITOR_MAX_FILES_PER_TURN } from '@lobechat/const';
 import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
 import { classifyCliQuotaMessage, getHeteroErrorSpec } from '@lobechat/heterogeneous-agents/errors';
 import { formatErrorRef, getErrorCodeSpec } from '@lobechat/model-runtime/errors';
@@ -59,6 +60,9 @@ export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelRepl
   if (type === ChatErrorType.ShareSpendLimitExceeded) return 'share_spend_limit';
   if (type === ChatErrorType.ShareFundingExhausted) return 'share_funding';
   if (type === ChatErrorType.ShareMessageLimitExceeded) return 'share_message_limit';
+  if (type === ChatErrorType.SharePromptTooLong) return 'share_prompt_too_long';
+  if (type === ChatErrorType.ShareAttachmentTooLarge) return 'share_attachment_too_large';
+  if (type === ChatErrorType.ShareFileStorageExceeded) return 'share_file_storage';
   if (type && DEVICE_ERROR_TYPES.has(type)) return 'device';
   if (type && (getErrorCodeSpec(type)?.category === 'safety' || CONTENT_MODERATION_TYPE.test(type)))
     return 'content_moderation';
@@ -116,9 +120,14 @@ export const replyFailureActions = (
       // Resuming or retrying runs into the same limit until its creator lifts it or, for the
       // share's funds, someone tips it. The same request meets the same content filter: change
       // it, or hand it to another Agent.
+      // A message too long or carrying too many files is refused again as is: the visitor
+      // changes it and sends it again.
       case 'content_moderation':
+      case 'share_attachment_too_large':
+      case 'share_file_storage':
       case 'share_funding':
       case 'share_message_limit':
+      case 'share_prompt_too_long':
       case 'share_spend_limit': {
         return [];
       }
@@ -130,6 +139,10 @@ export const replyFailureActions = (
   // A shared Agent's visitor cannot choose its owner's device.
   return facts.share ? actions.filter((action) => action !== 'switch_device') : actions;
 };
+
+/** The per-message attachment limits a share refusal names. */
+const SHARE_FILES = SHARE_VISITOR_MAX_FILES_PER_TURN;
+const SHARE_FILE_MB = SHARE_VISITOR_MAX_FILE_SIZE / 1024 / 1024;
 
 type Copy = Record<
   ChannelReplyFailureKind,
@@ -154,9 +167,15 @@ const ZH: Copy = {
   no_reply: (name) => `${name} 运行结束了，但没有写出回复。`,
   quota_credit: (name) => `${name} 使用的账号额度已用完，需要充值或换一台设备。`,
   quota_usage: (name) => `${name} 使用的账号已达到用量上限，额度重置后可以继续。`,
+  share_attachment_too_large: (name) =>
+    `发给 ${name} 的一条消息最多带 ${SHARE_FILES} 个文件，每个不超过 ${SHARE_FILE_MB} MB，这次没有回复。请减少附件后重新发送。`,
+  share_file_storage: (name) =>
+    `${name} 的附件空间已满，这次没有回复。可以不带附件发送，或请创建者提高上限。`,
   share_funding: (name) => `${name} 的访客额度已用完，这次没有回复。打赏后即可继续使用。`,
   share_message_limit: (name) =>
     `发给 ${name} 的消息已达到创建者设置的上限，这次没有回复。需要创建者提高上限才能继续。`,
+  share_prompt_too_long: (name) =>
+    `这条消息超出了 ${name} 允许的长度，这次没有回复。请缩短后重新发送。`,
   share_spend_limit: (name) =>
     `${name} 已用完这个分享的用量额度，这次没有回复。需要创建者提高额度才能继续。`,
   silence: (name) => `${name} 在设备上长时间没有任何输出，这次回复被中止了。`,
@@ -183,10 +202,16 @@ const EN: Copy = {
   no_reply: (name) => `${name} finished running without writing a reply.`,
   quota_credit: (name) => `${name}'s account is out of credits; top it up or use another device.`,
   quota_usage: (name) => `${name}'s account hit its usage limit; you can continue once it resets.`,
+  share_attachment_too_large: (name) =>
+    `A message to ${name} can carry up to ${SHARE_FILES} files of up to ${SHARE_FILE_MB} MB each, so it did not reply. Remove some attachments and send it again.`,
+  share_file_storage: (name) =>
+    `${name} has no room for more attachments, so it did not reply. Send your message without files, or ask its creator to raise the limit.`,
   share_funding: (name) =>
     `${name} has used up the funds for visitor replies, so it did not reply. A tip lets it continue.`,
   share_message_limit: (name) =>
     `Messages to ${name} reached the limit its creator set, so it did not reply. Its creator needs to raise the limit.`,
+  share_prompt_too_long: (name) =>
+    `This message is longer than ${name} accepts, so it did not reply. Shorten it and send it again.`,
   share_spend_limit: (name) =>
     `${name} used up the usage this share allows, so it did not reply. Its creator needs to raise the limit.`,
   silence: (name) => `${name} went silent on its device for too long, so this reply was stopped.`,
