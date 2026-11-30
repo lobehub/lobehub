@@ -40,6 +40,8 @@ export default {
     'This run reached its tool-call limit. Break the task into smaller steps, or ask the agent owner to adjust the tool-call limit.',
   HarnessJsonParseError:
     'An internal payload could not be read back, so this operation stopped. Retrying the same request will hit the same failure — please start a new message; if it persists, contact support.',
+  InputFileTooLarge:
+    'An attached file is too large for this model. Remove it or use a smaller file, then try again.',
   InsufficientQuota:
     "Sorry, the quota for this key has been reached. Please check if your account balance is sufficient or try again after increasing the key's quota.",
   InvalidBedrockCredentials:

@@ -288,6 +288,11 @@ export const AgentRuntimeErrorType = {
    */
   ExceededImageLimit: 'ExceededImageLimit',
   /**
+   * A user-attached file (e.g. audio) is larger than the size this model path can inline.
+   * The file is the same on every channel, so retrying or falling back cannot help.
+   */
+  InputFileTooLarge: 'InputFileTooLarge',
+  /**
    * Upstream proxy / gateway layer failed (openresty, litellm, HTML 5xx,
    * Cloudflare 525) — distinct from the provider's own service. Split out of
    * the `ProviderBizError` catch-all.
