@@ -16,7 +16,7 @@ vi.mock('node:child_process', async () => {
     spawn: vi.fn((_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
       spawnCalls.push({ env: options.env });
       const proc = new EventEmitter() as any;
-      proc.stdin = { end: vi.fn(), once: vi.fn(), write: vi.fn(() => true) };
+      proc.stdin = { end: vi.fn(), on: vi.fn(), once: vi.fn(), write: vi.fn(() => true) };
       proc.stdout = new PassThrough();
       proc.stderr = new PassThrough();
       proc.kill = vi.fn();

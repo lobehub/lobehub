@@ -133,6 +133,12 @@ export interface SpawnAgentOptions {
   /** Resume an existing agent session by its native session id (CC) / thread id (Codex). */
   resumeSessionId?: string;
   /**
+   * Cancels the start-up: image downloads stop, and a Claude Code process
+   * already started while they ran is stopped without its prompt being written.
+   * Once the returned promise resolves it has no effect; use `kill` then.
+   */
+  signal?: AbortSignal;
+  /**
    * Runtime uploader for tool_result images (CC `Read` on an image file). The
    * adapter emits the raw base64 on `pluginState.images`; the pipeline calls
    * this to swap each entry for an uploaded `{ fileId, url }` reference before
@@ -562,7 +568,10 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
           version: options.commandVersion,
         })
       : { args: [], prompt: options.prompt };
-  const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, options.inputOptions);
+  const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
+    ...options.inputOptions,
+    signal: options.signal ?? options.inputOptions?.signal,
+  });
   // Claude Code reads images inline from its stream-json stdin, so its argv
   // never depends on them (`buildClaudeCompatibleStdin` returns no args).
   // Start it while they download: it runs its SessionStart hooks and loads
@@ -857,7 +866,18 @@ const spawnCliAgent = async (
         () => undefined,
         () => undefined,
       ),
+      // A cancel must not wait for a stuck download: it fails this start-up.
+      new Promise<never>((_, reject) => {
+        const { signal } = options;
+        if (!signal) return;
+        const fail = () => reject(signal.reason ?? new Error('Agent start-up aborted'));
+        if (signal.aborted) fail();
+        else signal.addEventListener('abort', fail, { once: true });
+      }),
     ]);
+    // The prompt can land in the same tick as the cancel; the race above
+    // would then have picked the prompt.
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error('Agent start-up aborted');
   } catch (error) {
     // An image never downloaded: stop the process started for it, then fail
     // from `spawnAgent` exactly as when the download ran before the spawn.
@@ -871,9 +891,12 @@ const spawnCliAgent = async (
   } else if (claudeLive) {
     claudeLive.send(stdinPayload);
   } else if (proc.stdin) {
-    proc.stdin.write(stdinPayload, () => {
-      proc.stdin?.end();
-    });
+    const { stdin } = proc;
+    // The child may close its stdin before reading the prompt (it crashed, or
+    // was killed by the process group); an unhandled EPIPE `error` event would
+    // take the whole wrapper down. The exit status already tells the story.
+    stdin.on('error', () => {});
+    if (!stdin.destroyed && !stdin.writableEnded) stdin.write(stdinPayload, () => stdin.end());
   }
 
   const events: AsyncIterable<AgentStreamEvent> = {
