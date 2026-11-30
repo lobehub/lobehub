@@ -50,6 +50,26 @@ export const claudeCodeAgentEnvPicksLogin = (
   CLAUDE_CODE_AGENT_LOGIN_ENV_KEYS.some((key) => agentEnv?.[key]?.trim()) ||
   claudeCodeRoutesExternally(agentEnv);
 
+/**
+ * Whether an agent's runs are placed by a subscription account pool: a Claude
+ * Code agent bound to one (`accountPoolId`) whose env does not pick its own
+ * login. Such a run takes its account and device from the pool, so the agent's
+ * own `boundDeviceId` neither gates nor routes it. The dispatcher, the
+ * availability read and the composer all decide by this one rule.
+ */
+export const isAccountPoolRouted = (
+  agencyConfig:
+    | {
+        accountPoolId?: string | null;
+        heterogeneousProvider?: { env?: Record<string, string | undefined>; type?: string };
+      }
+    | null
+    | undefined,
+): boolean =>
+  !!agencyConfig?.accountPoolId &&
+  agencyConfig.heterogeneousProvider?.type === 'claude-code' &&
+  !claudeCodeAgentEnvPicksLogin(agencyConfig.heterogeneousProvider.env);
+
 /** One account the server routed a device run to. */
 export interface ClaudeCodeRoutedAccount {
   externalAccountId: string;

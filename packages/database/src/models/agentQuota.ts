@@ -392,6 +392,15 @@ export class AgentProviderAccountLoginModel {
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId)));
 
+  /** Logins of several accounts in one read (the account pool's device lookup). */
+  listByAccounts = async (accountIds: string[]) => {
+    if (accountIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(and(this.mine(), inArray(agentProviderAccountLogins.accountId, accountIds)));
+  };
+
   /** Forget logins on a device; device account bindings on them go with them (FK cascade). */
   removeOnDevice = async (deviceId: string, accountIds: string[]) => {
     if (accountIds.length === 0) return;

@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import type { ClaudeCodeLocalAccount } from '@lobechat/electron-client-ipc';
+import type { AccountPoolProvider } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { type SWRResponse } from 'swr';
 import { type StateCreator } from 'zustand';
@@ -33,6 +34,10 @@ import {
   type QuotaLatestReading,
   quotaPanelResource,
   type QuotaPanelSnapshot,
+  type QuotaPool,
+  quotaPoolsResource,
+  type QuotaPoolStatus,
+  quotaPoolStatusResource,
   quotaReadingsResource,
   toPersistedQuotaAccounts,
   toPersistedQuotaPanel,
@@ -50,7 +55,8 @@ type Setter = StoreSetter<Store>;
  */
 export const QUOTA_READ_DEDUPE_MS = 10_000;
 
-type QuotaResourceName = 'accounts' | 'bindings' | 'deviceAccount' | 'history' | 'readings';
+type QuotaResourceName =
+  'accounts' | 'bindings' | 'deviceAccount' | 'history' | 'poolStatus' | 'pools' | 'readings';
 
 interface ReadOptions {
   /** Skip the dedupe window and retire older requests (after a write / ingest). */
@@ -91,6 +97,8 @@ export class ActionImpl {
   readonly #readings;
   readonly #history;
   readonly #panel;
+  readonly #pools;
+  readonly #poolStatus;
   /** When each `<scope>|<resource>|<key>` last applied a server answer. */
   readonly #appliedAt = new Map<string, number>();
   /** Advanced by every `reset()`, so a live panel sample from before it is dropped. */
@@ -192,6 +200,26 @@ export class ActionImpl {
       stateKey: 'quotaHistoryReplica',
       view: recordLens<Store, QuotaHistory>('quotaHistoryMap'),
     });
+    this.#pools = createReplicaSlice(quotaPoolsResource, {
+      actionPrefix: 'quotaPools',
+      effects: confirmOn('pools'),
+      fetcher: () => agentQuotaService.listPools(),
+      get,
+      merge: sameValue,
+      set,
+      stateKey: 'quotaPoolsReplica',
+      view: recordLens<Store, QuotaPool[]>('quotaPoolsMap'),
+    });
+    this.#poolStatus = createReplicaSlice(quotaPoolStatusResource, {
+      actionPrefix: 'quotaPoolStatus',
+      effects: confirmOn('poolStatus'),
+      fetcher: (poolId) => agentQuotaService.getPoolStatus(poolId),
+      get,
+      merge: sameValue,
+      set,
+      stateKey: 'quotaPoolStatusReplica',
+      view: recordLens<Store, QuotaPoolStatus>('quotaPoolStatusMap'),
+    });
     this.#panel = createReplicaSlice(quotaPanelResource, {
       actionPrefix: 'quotaPanel',
       get,
@@ -238,6 +266,25 @@ export class ActionImpl {
 
   useFetchQuotaHistory = (accountId?: string | null): ReplicaSyncResult =>
     this.#history.useSync(accountId || null, this.#syncOptions('history', accountId));
+
+  useFetchQuotaPools = (enabled = true): ReplicaSyncResult =>
+    this.#pools.useSync(
+      enabled ? QUOTA_ACCOUNTS_KEY : null,
+      this.#syncOptions('pools', QUOTA_ACCOUNTS_KEY),
+    );
+
+  /**
+   * Sync one pool's scheduling status. It changes with every run and device
+   * connection, so an open pool view polls it (`refreshInterval`).
+   */
+  useFetchQuotaPoolStatus = (
+    poolId?: string | null,
+    schedule?: { refreshInterval?: number },
+  ): ReplicaSyncResult =>
+    this.#poolStatus.useSync(poolId || null, {
+      ...this.#syncOptions('poolStatus', poolId),
+      ...schedule,
+    });
 
   /**
    * Hydrate the last snapshot a quota panel rendered for `sourceKey`. The panel
@@ -478,6 +525,63 @@ export class ActionImpl {
     await heterogeneousAgentService.cancelClaudeCodeAccountLogin();
   };
 
+  // ---- writes (account pools; workspace admins) ----
+
+  createQuotaPool = async (params: {
+    description?: string | null;
+    name: string;
+    provider: AccountPoolProvider;
+  }) => {
+    const pool = await agentQuotaService.createPool(params);
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+    return pool;
+  };
+
+  /** Re-read the pools, e.g. after an agent bound to or left one. */
+  refreshQuotaPools = async () => {
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  updateQuotaPool = async (params: { description?: string | null; id: string; name?: string }) => {
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) => pools.map((pool) => (pool.id === params.id ? { ...pool, ...params } : pool)),
+      () => agentQuotaService.updatePool(params),
+    );
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  deleteQuotaPool = async (poolId: string) => {
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) => pools.filter((pool) => pool.id !== poolId),
+      () => agentQuotaService.deletePool(poolId),
+    );
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  /** Add an account to a pool, or change its priority / paused state. */
+  setQuotaPoolMember = async (params: {
+    accountId: string;
+    paused?: boolean;
+    poolId: string;
+    priority?: number;
+  }) => {
+    await agentQuotaService.setPoolMember(params);
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, params.poolId),
+    ]);
+  };
+
+  removeQuotaPoolMember = async (poolId: string, accountId: string) => {
+    await agentQuotaService.removePoolMember(poolId, accountId);
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, poolId),
+    ]);
+  };
+
   /**
    * Drop every quota view and confirmation when the data context changes
    * (desktop `refreshUserData` / `disconnectRemoteServer`), even when the next
@@ -496,6 +600,8 @@ export class ActionImpl {
       this.#deviceAccount,
       this.#readings,
       this.#history,
+      this.#pools,
+      this.#poolStatus,
     ])
       void slice.clear().then(() => slice.revalidate());
     void this.#panel.clear();

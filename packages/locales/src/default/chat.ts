@@ -762,6 +762,38 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
+  'heteroAgent.claudeQuota.manage.pool.label': 'Account pool',
+  'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
+  'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
+  'heteroAgent.claudeQuota.manage.pool.envOverride':
+    "This agent's environment picks its own Claude login, so its runs don't use the pool.",
+  'heteroAgent.claudeQuota.manage.pool.hint':
+    'Bind a pool to let each run pick an account with quota and a device signed in to it.',
+  'heteroAgent.claudeQuota.manage.pool.boundHint':
+    "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
+  'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',
+  'heteroAgent.accountPool.error.title.empty': 'The account pool has no active account',
+  'heteroAgent.accountPool.error.title.error': "Couldn't read the account pool",
+  'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',
+  'heteroAgent.accountPool.error.title.not-found': 'The bound account pool no longer exists',
+  'heteroAgent.accountPool.error.title.offline': 'No device for the pool is online',
+  'heteroAgent.accountPool.error.title.provider-mismatch':
+    'The account pool is for another agent type',
+  'heteroAgent.accountPool.error.desc.empty':
+    'Add an account to the pool or resume a paused one, then retry.',
+  'heteroAgent.accountPool.error.desc.error': 'Try again in a moment.',
+  'heteroAgent.accountPool.error.desc.exhausted':
+    'Retry once an account resets, or add accounts to the pool.',
+  'heteroAgent.accountPool.error.desc.exhaustedUntil':
+    'The first account comes back at {{time}}. Retry then, or add accounts to the pool.',
+  'heteroAgent.accountPool.error.desc.not-found':
+    'Bind the agent to another pool or a device in its environment settings.',
+  'heteroAgent.accountPool.error.desc.offline':
+    'Accounts with quota are signed in on devices that are offline. Bring one online, then retry.',
+  'heteroAgent.accountPool.error.desc.provider-mismatch':
+    'Bind the agent to a pool of its own type in its environment settings.',
+  'heteroAgent.accountPool.error.viewPool': 'View pool',
+  'heteroAgent.accountPool.error.retry': 'Retry',
   'heteroAgent.claudeQuota.manage.modeAutoHint':
     'Route each run to the account with the most weekly headroom.',
   'heteroAgent.claudeQuota.manage.modeManual': 'Pin one',

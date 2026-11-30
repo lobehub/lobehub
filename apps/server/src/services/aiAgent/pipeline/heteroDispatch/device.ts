@@ -1,6 +1,6 @@
 import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
 import type { ExecAgentResult } from '@lobechat/types';
-import { getWorkingDirSessionPath } from '@lobechat/types';
+import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
@@ -12,6 +12,7 @@ import {
   shouldCheckUncommittedChanges,
 } from '@/helpers/uncommittedChanges';
 import { AgentQuotaService } from '@/server/services/agentQuota';
+import type { PoolAssignment } from '@/server/services/agentQuota/accountPool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import {
@@ -33,6 +34,11 @@ import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingD
 import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { traceHeteroStage } from '../sendTracing';
+import {
+  describePoolScheduleFailure,
+  type PoolScheduleFailure,
+  poolUnavailableErrorData,
+} from './accountPool';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
@@ -109,6 +115,13 @@ export const dispatchToCliDevice = async (
      * run it has not been told about yet.
      */
     isStopped?: () => Promise<boolean>;
+    /**
+     * The account and device an account pool scheduled this run on. The
+     * device is told to sign in with that account only.
+     */
+    poolAssignment?: PoolAssignment;
+    /** Why the agent's account pool found no account and device for the run. */
+    poolFailure?: PoolScheduleFailure;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -120,6 +133,8 @@ export const dispatchToCliDevice = async (
     heteroType,
     heterogeneousProvider,
     isStopped,
+    poolAssignment,
+    poolFailure,
     prepared,
   } = params;
   const {
@@ -137,6 +152,22 @@ export const dispatchToCliDevice = async (
   const { agentId: resolvedAgentId, operationId, topicId } = run;
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
+  if (!dispatchDeviceId && poolFailure) {
+    log('execAgent: account pool found no account and device: %s', poolFailure.reason);
+    const detail = describePoolScheduleFailure(poolFailure);
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        detail,
+        // Its own card: names the reason, when quota comes back and the way to the pool.
+        errorData: poolUnavailableErrorData(poolFailure),
+        errorType: ChatErrorType.AccountPoolUnavailable,
+        message: 'No account available in the account pool',
+      },
+      { error: detail, message: 'No account available in the account pool' },
+    );
+  }
   if (!dispatchDeviceId) {
     log('execAgent: hetero executionTarget=device but no boundDeviceId set');
     return failHeteroDispatch(
@@ -179,13 +210,15 @@ export const dispatchToCliDevice = async (
         (await deviceModelForCwd.findByDeviceId(dispatchDeviceId)) ??
         (await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)),
     ),
-    traceHeteroStage('device account_routing', () =>
-      resolveClaudeAccountRouting(deps, {
-        agentId: resolvedAgentId,
-        deviceId: dispatchDeviceId,
-        heteroType,
-        heterogeneousProvider,
-      }),
+    traceHeteroStage('device account_routing', async () =>
+      poolAssignment
+        ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
+        : resolveClaudeAccountRouting(deps, {
+            agentId: resolvedAgentId,
+            deviceId: dispatchDeviceId,
+            heteroType,
+            heterogeneousProvider,
+          }),
     ),
   ]);
   if (codexRuntime.kind === 'error') {
