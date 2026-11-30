@@ -21,7 +21,10 @@ export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG = Object.fromEntries(
     type,
     serverDefault,
   ]),
-) as Record<ServerDefaultHeterogeneousAgentType, ServerDefaultHeterogeneousAgentConfig>;
+) as {
+  // Keyed per definition so each entry keeps its literal `ingress` / `tokenHeader`.
+  [D in ServerDefaultDefinition as D['type']]: D['serverDefault'];
+};
 
 export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES = HARNESS_DEFINITIONS.filter(
   isServerDefaultDefinition,
