@@ -13,7 +13,9 @@ import pkg from '../package.json';
  * Node-only (spawn, rpc, quota-sampler, ...) and may freely use `node:*`,
  * `Buffer` or `process`. The root ESLint config reads the same list to stop
  * browser code from value-importing a Node-only entry, and this test stops a
- * browser entry from reaching Node code inside the package.
+ * browser entry from reaching Node code inside the package. A harness folder
+ * under `adapters/` holds both halves (a pure adapter next to its Node session),
+ * so the check follows the import chain instead of trusting directories.
  *
  * Regression: an adapter re-exported by the root pulled in a `node:fs` reader,
  * Vite's externalized stub threw on first access, and the SPA rendered blank.
@@ -28,15 +30,6 @@ const SIDE_EFFECT_IMPORT = /^import\s*['"]([^'"]+)['"]/gm;
 
 const exportTargets = pkg.exports as Record<string, string>;
 const entryFile = (entry: string) => path.join(PACKAGE_ROOT, exportTargets[entry]);
-
-/** Directories owned by Node-only entries; a browser entry must not reach into them. */
-const NODE_ONLY_DIRS = [
-  ...new Set(
-    Object.keys(exportTargets)
-      .filter((entry) => !BROWSER_ENTRIES.includes(entry))
-      .map((entry) => path.dirname(entryFile(entry))),
-  ),
-].filter((dir) => !BROWSER_ENTRIES.some((entry) => path.dirname(entryFile(entry)) === dir));
 
 const stripComments = (source: string) =>
   source.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/^\s*\/\/.*$/gm, '');
@@ -85,12 +78,6 @@ const collectNodeReach = (entry: string) => {
     if (seen.has(file)) continue;
     seen.add(file);
     const where = path.relative(PACKAGE_ROOT, file);
-
-    const ownerDir = NODE_ONLY_DIRS.find((dir) => file.startsWith(`${dir}${path.sep}`));
-    if (ownerDir) {
-      offenders.push(`${where} belongs to Node-only ${path.relative(PACKAGE_ROOT, ownerDir)}`);
-      continue;
-    }
 
     const source = stripComments(readFileSync(file, 'utf8'));
     const global = source.match(NODE_GLOBAL);
