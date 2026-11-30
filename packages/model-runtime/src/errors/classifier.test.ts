@@ -27,6 +27,11 @@ describe('ErrorClassifier', () => {
     ['Your account org-X is suspended due to insufficient balance, please recharge', true],
     ['Insufficient Balance: Your account balance is too low', true],
     ['Billing hard limit has been reached', true],
+    // New API relay quota errors, in both of its languages
+    ['Insufficient user quota, remaining quota: ＄-1.234567', true],
+    ['Not enough quota to pre-consume for this request: ＄0.5 remaining, ＄0.75 required', true],
+    ['用户额度不足, 剩余额度: ＄-1.234567', true],
+    ['预扣费额度失败, 用户剩余额度: ＄0.5, 需要预扣费额度: ＄0.75', true],
     ['Your account has been deactivated', false],
     ['Rate limit reached', false],
     ['Context length exceeded', false],

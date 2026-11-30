@@ -1,5 +1,6 @@
 // @vitest-environment node
 import Anthropic from '@anthropic-ai/sdk';
+import { APIError } from '@anthropic-ai/sdk/error';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,6 +48,11 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 }));
 
 const MockedAnthropic = vi.mocked(Anthropic);
+
+/** Builds the error the Anthropic SDK throws for an HTTP error response. */
+const createAnthropicApiError = (status: number, body: Record<string, unknown>) =>
+  APIError.generate(status, body, undefined, new Headers());
+
 const originalAnthropicClientTimeout = process.env.ANTHROPIC_CLIENT_TIMEOUT;
 
 afterEach(() => {
@@ -201,6 +207,42 @@ describe('handleDefaultAnthropicError', () => {
         type: 'unknown_error',
       },
       errorType: AgentRuntimeErrorType.InsufficientQuota,
+    });
+  });
+
+  it.each([
+    'Insufficient user quota, remaining quota: ＄-1.234567 (request id: 20260101000000000000000000000000)',
+    'Not enough quota to pre-consume for this request: ＄0.500000 remaining, ＄0.750000 required',
+    '用户额度不足, 剩余额度: ＄-1.234567',
+  ])('classifies a relay 403 quota error as insufficient quota: %s', (message) => {
+    const error = createAnthropicApiError(403, {
+      error: { message, type: 'new_api_error' },
+      type: 'error',
+    });
+
+    expect(
+      handleDefaultAnthropicError(error, {
+        apiKey: 'test-key',
+        baseURL: 'https://relay.example.com',
+      }),
+    ).toMatchObject({
+      error: { message, type: 'new_api_error' },
+      errorType: AgentRuntimeErrorType.InsufficientQuota,
+    });
+  });
+
+  it('keeps classifying other 403 errors as location not supported', () => {
+    const options = { apiKey: 'test-key', baseURL: 'https://api.example.com/anthropic' };
+    const permissionError = createAnthropicApiError(403, {
+      error: { message: 'Request not allowed', type: 'permission_error' },
+      type: 'error',
+    });
+
+    expect(handleDefaultAnthropicError(permissionError, options)).toMatchObject({
+      errorType: AgentRuntimeErrorType.LocationNotSupportError,
+    });
+    expect(handleDefaultAnthropicError({ status: 403 }, options)).toMatchObject({
+      errorType: AgentRuntimeErrorType.LocationNotSupportError,
     });
   });
 });

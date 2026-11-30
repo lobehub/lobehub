@@ -177,6 +177,10 @@ export const handleDefaultAnthropicError = <T extends Record<string, any> = any>
   const desensitizedEndpoint =
     baseURL !== DEFAULT_ANTHROPIC_BASE_URL ? desensitizeUrl(baseURL) : baseURL;
 
+  const { errorResult, message } = handleAnthropicError(error);
+
+  const errorMsg = errorResult.message || errorResult.error?.message;
+
   if ('status' in (error as any)) {
     switch ((error as Response).status) {
       case 401: {
@@ -187,6 +191,11 @@ export const handleDefaultAnthropicError = <T extends Record<string, any> = any>
         };
       }
       case 403: {
+        // Relays such as New API also answer 403 when the user's quota is used up.
+        // Leave those to the message classification below instead of reporting a
+        // region restriction.
+        if (ErrorClassifier.isInsufficientQuota(errorMsg)) break;
+
         return {
           endpoint: desensitizedEndpoint,
           error: error as any,
@@ -205,10 +214,6 @@ export const handleDefaultAnthropicError = <T extends Record<string, any> = any>
       }
     }
   }
-
-  const { errorResult, message } = handleAnthropicError(error);
-
-  const errorMsg = errorResult.message || errorResult.error?.message;
 
   if (ErrorClassifier.isAccountDeactivated(errorMsg)) {
     return {

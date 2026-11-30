@@ -82,6 +82,16 @@ export const INSUFFICIENT_QUOTA_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.InsufficientQuota, match: sub('余额不足或无可用资源包') },
   { code: AgentRuntimeErrorType.InsufficientQuota, match: sub('用户额度不足') },
   { code: AgentRuntimeErrorType.InsufficientQuota, match: sub('预扣费额度失败') },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('Insufficient user quota'),
+    note: 'New API user quota used up (English text of 用户额度不足; New API answers it with 403)',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('Not enough quota to pre-consume'),
+    note: 'New API pre-consume failure (English text of 预扣费额度失败; New API answers it with 403)',
+  },
   { code: AgentRuntimeErrorType.InsufficientQuota, match: sub('请检查 API Key 余额是否充足') },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
