@@ -78,6 +78,8 @@ Given('用户在受限宽度下打开 Home 页面', async function (this: Custom
       JSON.stringify({
         ...status,
         hiddenHomeWidgets: [],
+        // Chosen in the customize panel, so the Minimal migration keeps it.
+        homeCustomized: true,
         showHomePortrait: true,
         showHomeRail: true,
       }),

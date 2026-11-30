@@ -66,10 +66,8 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
 };
 
 // A page nobody customized starts as Minimal: the greeting and the composer,
-// nothing else. Derived from the preset so the two cannot drift apart. Only
-// browsers without a stored status get it — `updateSystemStatus` persists the
-// whole status, so earlier sessions already stored the old Full values (see
-// `HOME_LEGACY_CUSTOMIZE_DEFAULTS` for statuses that predate the Home fields).
+// nothing else. Derived from the preset so the two cannot drift apart. Stored
+// statuses reach it through `migrateHomeCustomization`.
 const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
 
 export const HOME_CUSTOMIZE_DEFAULTS = {
@@ -78,13 +76,113 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
   showHomePortrait: HOME_DEFAULT_PRESET.showPortrait,
 };
 
+/**
+ * The Home defaults each version shipped with, indexed by `homeDefaultsVersion`
+ * (a status without one was written under version 0). An untouched page is
+ * recognized by still equaling the defaults of the version it was stored under,
+ * so a page put back on the defaults with Reset follows every later change too.
+ *
+ * Entries are literal snapshots, never derived from the presets or the current
+ * defaults: a later edit to either must not rewrite what an old version stored.
+ * To change the defaults, append the new values here.
+ */
+const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
+  // 0: Full, before Minimal became the default.
+  { hiddenHomeWidgets: [], homeRecentsCount: 8, showHomePortrait: true },
+  // 1: Minimal.
+  {
+    hiddenHomeWidgets: [
+      'goals',
+      'needsYou',
+      'unread',
+      'running',
+      'news',
+      'usage',
+      'suggestions',
+      'recents',
+    ],
+    homeRecentsCount: 5,
+    showHomePortrait: false,
+  },
+];
+
 // What a browser showed before Minimal became the default. A stored status
-// written before the Home fields existed has been rendering Full all along, so
-// it keeps Full for the fields it lacks rather than switching to Minimal.
-export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
-  hiddenHomeWidgets: [...HOME_PRESETS.full.hiddenWidgets],
-  homeRecentsCount: HOME_PRESETS.full.count,
-  showHomePortrait: HOME_PRESETS.full.showPortrait,
+// written before the Home fields existed has been rendering these values.
+export const HOME_LEGACY_CUSTOMIZE_DEFAULTS = HOME_DEFAULTS_HISTORY[0];
+
+export const HOME_DEFAULTS_VERSION = HOME_DEFAULTS_HISTORY.length - 1;
+
+interface StoredHomeCustomization {
+  hiddenHomeWidgets?: unknown;
+  homeCustomized?: unknown;
+  homeDefaultsVersion?: unknown;
+  homeRecentsCount?: unknown;
+  showHomePortrait?: unknown;
+}
+
+const storedDefaultsVersion = (stored: StoredHomeCustomization): number => {
+  const version = stored.homeDefaultsVersion;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 0 ? version : 0;
+};
+
+/**
+ * Whether a stored status still shows exactly the defaults of the version it
+ * was stored under. `updateSystemStatus` persists the whole status on any UI
+ * change, so most browsers stored the defaults without ever opening the
+ * customize panel; a missing or malformed field is read as the default it
+ * rendered as.
+ */
+export const isUntouchedHomeDefault = (stored: StoredHomeCustomization): boolean => {
+  const baseline = HOME_DEFAULTS_HISTORY[storedDefaultsVersion(stored)];
+  if (!baseline) return false;
+
+  const hidden: unknown[] = Array.isArray(stored.hiddenHomeWidgets)
+    ? stored.hiddenHomeWidgets
+    : baseline.hiddenHomeWidgets;
+  const showPortrait =
+    typeof stored.showHomePortrait === 'boolean'
+      ? stored.showHomePortrait
+      : baseline.showHomePortrait;
+  const count =
+    typeof stored.homeRecentsCount === 'number'
+      ? stored.homeRecentsCount
+      : baseline.homeRecentsCount;
+
+  return (
+    hidden.length === baseline.hiddenHomeWidgets.length &&
+    baseline.hiddenHomeWidgets.every((key) => hidden.includes(key)) &&
+    showPortrait === baseline.showHomePortrait &&
+    count === baseline.homeRecentsCount
+  );
+};
+
+/**
+ * Moves untouched Home pages onto the current defaults once per defaults
+ * version (version 1: Full → Minimal).
+ *
+ * The stored data cannot tell "never configured, just persisted the default"
+ * apart from "picked the same values", so a status that still equals the
+ * defaults it was stored under is treated as unconfigured. Accepted cost: the
+ * few who picked Full before `homeCustomized` existed land on Minimal once.
+ * Statuses with `homeCustomized` are never touched, and `homeDefaultsVersion`
+ * keeps each move from running twice — a Full chosen afterwards stays Full.
+ */
+export const migrateHomeCustomization = <T extends StoredHomeCustomization>(stored: T): T => {
+  // Nothing stored: the page opens on the current defaults without any move.
+  if (!stored || typeof stored !== 'object' || Object.keys(stored).length === 0) return stored;
+  if (stored.homeCustomized === true) return stored;
+  if (storedDefaultsVersion(stored) >= HOME_DEFAULTS_VERSION) return stored;
+
+  if (!isUntouchedHomeDefault(stored))
+    return { ...stored, homeDefaultsVersion: HOME_DEFAULTS_VERSION };
+
+  return {
+    ...stored,
+    hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets],
+    homeDefaultsVersion: HOME_DEFAULTS_VERSION,
+    homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
+    showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+  };
 };
 
 interface HomeVisibilityState {
