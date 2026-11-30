@@ -464,8 +464,6 @@
   "floatingChatPanel.expand": "Espandi chat",
   "followUpPlaceholder": "Follow-up. Usa @ per assegnare attività ad altri agenti.",
   "followUpPlaceholderHeterogeneous": "Continua.",
-  "gatewayMode.cardTitle": "Modalità Gateway Agente",
-  "gatewayMode.desc": "Esegui agenti nel cloud tramite l'Agent Gateway di LobeHub. Le attività continuano a funzionare anche dopo aver chiuso la pagina.",
   "globalApproval.collapse": "Comprimi",
   "globalApproval.dismiss": "Ignora",
   "globalApproval.dismissHint": "Nascondilo qui; rimane nella Home",

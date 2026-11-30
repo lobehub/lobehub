@@ -475,8 +475,6 @@
   "floatingChatPanel.expand": "チャットを展開",
   "followUpPlaceholder": "フォローアップ。@で他のエージェントにタスクを割り当てできます。",
   "followUpPlaceholderHeterogeneous": "フォローアップ。",
-  "gatewayMode.cardTitle": "エージェントゲートウェイモード",
-  "gatewayMode.desc": "LobeHubのエージェントゲートウェイを通じてクラウドでエージェントを実行します。ページを閉じた後もタスクは実行され続けます。",
   "globalApproval.collapse": "折りたたむ",
   "globalApproval.dismiss": "閉じる",
   "globalApproval.dismissHint": "ここで非表示にします。ホームには残ります。",

@@ -504,8 +504,6 @@
   "floatingChatPanel.expand": "Agrandir le chat",
   "followUpPlaceholder": "Donner suite. @ pour attribuer des tâches à d’autres agents.",
   "followUpPlaceholderHeterogeneous": "Poursuivre.",
-  "gatewayMode.cardTitle": "Mode Passerelle Agent",
-  "gatewayMode.desc": "Exécutez des agents dans le cloud via la Passerelle Agent de LobeHub. Les tâches continuent de s'exécuter même après la fermeture de la page.",
   "globalApproval.collapse": "Réduire",
   "globalApproval.dismiss": "Ignorer",
   "globalApproval.dismissFailed": "Impossible de l’ignorer. Veuillez réessayer.",

@@ -504,8 +504,6 @@
   "floatingChatPanel.expand": "Chat maximieren",
   "followUpPlaceholder": "Folgen Sie nach. @, um Aufgaben anderen Agenten zuzuweisen.",
   "followUpPlaceholderHeterogeneous": "Weiter ausführen.",
-  "gatewayMode.cardTitle": "Agent-Gateway-Modus",
-  "gatewayMode.desc": "Führen Sie Agenten in der Cloud über LobeHubs Agent-Gateway aus. Aufgaben laufen weiter, auch nachdem Sie die Seite geschlossen haben.",
   "globalApproval.collapse": "Einklappen",
   "globalApproval.dismiss": "Schließen",
   "globalApproval.dismissFailed": "Es konnte nicht ausgeblendet werden. Bitte versuchen Sie es erneut.",

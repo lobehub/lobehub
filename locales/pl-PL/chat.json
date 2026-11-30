@@ -504,8 +504,6 @@
   "floatingChatPanel.expand": "Rozwiń czat",
   "followUpPlaceholder": "Kontynuuj. Użyj @, aby przypisać zadania innym agentom.",
   "followUpPlaceholderHeterogeneous": "Kontynuuj.",
-  "gatewayMode.cardTitle": "Tryb bramy agenta",
-  "gatewayMode.desc": "Uruchamiaj agentów w chmurze za pomocą bramy agenta LobeHub. Zadania będą kontynuowane nawet po zamknięciu strony.",
   "globalApproval.collapse": "Zwiń",
   "globalApproval.dismiss": "Odrzuć",
   "globalApproval.dismissFailed": "Nie udało się odrzucić. Spróbuj ponownie.",
