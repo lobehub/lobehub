@@ -108,10 +108,12 @@ export class CreateVideoActionImpl {
 
     const submittedEdit = store.editingDraftSnapshot;
     const isSubmittedPromptCurrent = (state: VideoStore) =>
-      submittedEdit
-        ? state.editingDraftSnapshot === submittedEdit &&
-          state.parameters.prompt === parameters.prompt
-        : isSubmittedDraftCurrent(state);
+      state.parameters.prompt === parameters.prompt &&
+      (submittedEdit
+        ? state.editingDraftSnapshot === submittedEdit
+        : state.editingGenerationId === store.editingGenerationId &&
+          state.model === store.model &&
+          state.provider === store.provider);
 
     let finalTopicId = activeGenerationTopicId;
 

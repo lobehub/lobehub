@@ -705,6 +705,49 @@ describe('CreateVideoAction', () => {
     expect(useVideoStore.getState().blockedPrompt).toBeUndefined();
   });
 
+  it.each([
+    {
+      change: (store: ReturnType<typeof useVideoStore.getState>) =>
+        store.setParamOnInput('aspectRatio', '9:16'),
+      expected: 'The submitted creation prompt',
+      setting: 'the aspect ratio',
+    },
+    {
+      change: (store: ReturnType<typeof useVideoStore.getState>) =>
+        store.setParamOnInput('prompt', 'A different creation prompt'),
+      expected: undefined,
+      setting: 'the prompt',
+    },
+    {
+      change: (store: ReturnType<typeof useVideoStore.getState>) => {
+        store.setModelAndProviderOnSelect(omniModel.id, 'google');
+        store.setParamOnInput('prompt', 'The submitted creation prompt');
+      },
+      expected: undefined,
+      setting: 'the model',
+    },
+  ])(
+    'checks creation moderation after changing $setting during submission',
+    async ({ change, expected }) => {
+      useVideoStore.setState({
+        model: omni12Model.id,
+        parameters: { aspectRatio: '16:9', prompt: 'The submitted creation prompt' },
+        parametersSchema: omni12Model.parameters,
+        provider: 'google',
+      });
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof videoService.createVideo>>>();
+      vi.mocked(videoService.createVideo).mockReturnValueOnce(pending.promise);
+      isGenerationPromptModerationErrorMock.mockReturnValueOnce(true);
+      const rejection = expect(useVideoStore.getState().createVideo()).rejects.toThrow('blocked');
+      await vi.waitFor(() => expect(videoService.createVideo).toHaveBeenCalledOnce());
+      change(useVideoStore.getState());
+      pending.reject(new Error('blocked'));
+      await rejection;
+
+      expect(useVideoStore.getState().blockedPrompt).toBe(expected);
+    },
+  );
+
   it('should not mark the prompt as blocked for other errors', async () => {
     vi.mocked(videoService.createVideo).mockRejectedValueOnce(new Error('Service error'));
 
