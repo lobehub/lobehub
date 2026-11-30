@@ -116,8 +116,8 @@ vi.mock('@/features/Channels/ChannelList', () => ({
   default: () => <div data-testid="sidebar-channels" />,
 }));
 
-vi.mock('@/features/Channels/useChannelsEnabled', () => ({
-  useChannelsEnabled: () => true,
+vi.mock('@/features/Channels/useChannelSidebarEnabled', () => ({
+  useChannelSidebarEnabled: () => true,
 }));
 
 vi.mock('./Agent', () => ({

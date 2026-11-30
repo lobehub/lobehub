@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelHistoryService } from './ChannelHistoryService';
+import { isChannelSidebarEnabled } from './featureGate';
 
 const getFlags = vi.hoisted(() => vi.fn());
 vi.mock('@/server/featureFlags', () => ({ getServerFeatureFlagsStateFromRuntimeConfig: getFlags }));
@@ -15,27 +16,29 @@ vi.mock('@/database/repositories/channel', async (importOriginal) => ({
   }),
 }));
 
-describe('Channel history behind the `channel` flag', () => {
-  const history = new ChannelHistoryService({} as any, 'user-1', 'op-1');
-
+describe('the `channel` flag', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     readMessages.mockResolvedValue({ cutoffSequence: 1, messages: [], nextBeforeSequence: null });
   });
 
-  it('refuses Agent history reads while the flag is off for the requester', async () => {
-    getFlags.mockResolvedValue({ enableChannels: false });
-    await expect(history.readMessages({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(history.readMessage({ messageId: 'message' })).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-    });
-    expect(getFlags).toHaveBeenCalledWith('user-1');
-    expect(readMessages).not.toHaveBeenCalled();
-    expect(readMessage).not.toHaveBeenCalled();
+  // Agents (`lobe-channel`, `lh channel`) keep working while the sidebar is hidden.
+  it.each([false, undefined])('does not gate Agent history reads while it is %s', async (flag) => {
+    getFlags.mockResolvedValue({ enableChannels: flag });
+    const history = new ChannelHistoryService({} as any, 'user-1', 'op-1');
+
+    await expect(history.readMessages({})).resolves.toMatchObject({ cutoffSequence: 1 });
+    expect(readMessages).toHaveBeenCalled();
+    expect(getFlags).not.toHaveBeenCalled();
   });
 
-  it('reads once the flag is on', async () => {
-    getFlags.mockResolvedValue({ enableChannels: true });
-    await expect(history.readMessages({})).resolves.toMatchObject({ cutoffSequence: 1 });
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('shows the sidebar for %s as %s', async (flag, expected) => {
+    getFlags.mockResolvedValue({ enableChannels: flag });
+    await expect(isChannelSidebarEnabled('user-1')).resolves.toBe(expected);
+    expect(getFlags).toHaveBeenCalledWith('user-1');
   });
 });

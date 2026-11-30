@@ -7,13 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useParams } from 'react-router';
 
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
-import NotFound from '@/components/404';
-import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { EntityLinkHostProvider } from '@/features/EntityLink/host';
 import NavHeader from '@/features/NavHeader';
 import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
 import { useChatStore } from '@/store/chat';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { AgentProfilePanel } from './AgentProfilePanel';
 import { visibleChannelDetail } from './channelAccess';
@@ -35,7 +32,7 @@ import { useThreadMenu } from './useThreadMenu';
 import { useThreadPanel } from './useThreadPanel';
 
 /** One Channel: the main conversation, with a thread beside it, or one thread as the page. */
-function EnabledChannelPage() {
+export default function ChannelPage() {
   const { t } = useTranslation('channel');
   const { channelId } = useParams<{ channelId: string }>();
   const panel = useThreadPanel(channelId ?? '');
@@ -165,6 +162,7 @@ function EnabledChannelPage() {
                 (membersOpen && (conversationWidth ?? 1000) < MEMBER_FLOAT_BREAKPOINT) ||
                 (!!visibleTopic && (conversationWidth ?? 1000) < THREAD_FLOAT_BREAKPOINT)
               }
+              onOpenTopic={openReplyTopic}
               onOpenThread={(nextThreadId, toggle) => {
                 setTopic(null);
                 // A send that finishes behind an open report (toggle: false) must not close it.
@@ -172,7 +170,6 @@ function EnabledChannelPage() {
                 // Under a report the thread only looks closed, so bring it back, don't toggle it off.
                 panel.openThread(nextThreadId, portalOpen ? false : toggle);
               }}
-              onOpenTopic={openReplyTopic}
               onStartThread={(draft) => {
                 setTopic(null);
                 clearPortalStack();
@@ -222,13 +219,4 @@ function EnabledChannelPage() {
       </EntityLinkHostProvider>
     </Flexbox>
   );
-}
-
-/** Do not mount subscriptions or conversations unless the `channel` flag is on for the user. */
-export default function ChannelPage() {
-  const ready = useServerConfigStore((s) => s.serverConfigInit);
-  const enabled = useServerConfigStore(serverConfigSelectors.enableChannels);
-  // Continue the route skeleton while the flag resolves instead of swapping to a spinner.
-  if (!ready) return <RouteLoading />;
-  return enabled ? <EnabledChannelPage /> : <NotFound />;
 }

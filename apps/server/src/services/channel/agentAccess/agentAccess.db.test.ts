@@ -31,11 +31,6 @@ vi.mock('../queue', () => ({ registerLocalChannelAdvance: vi.fn(), wakeChannel: 
 vi.mock('../notify', () => ({ notifyChannel: vi.fn() }));
 vi.mock('../mention', () => ({ notifyChannelMentions: vi.fn() }));
 vi.mock('../routingConfig', () => ({ resolveChannelRoutingConfig: vi.fn() }));
-// Device grants need Channels on for the Agent's owner.
-vi.mock('../featureGate', () => ({
-  assertChannelEnabled: vi.fn(),
-  isChannelEnabled: vi.fn(async () => true),
-}));
 // A deployment that limits shared Agents to some providers: a Channel approval must not need it.
 vi.mock('@/business/agent-share', () => ({ AGENT_SHARE_ALLOWED_PROVIDERS: ['lobehub'] }));
 // The owner has no Agent Share feature: approving in a Channel must not need it.

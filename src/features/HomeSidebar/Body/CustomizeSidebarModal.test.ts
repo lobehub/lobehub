@@ -21,7 +21,7 @@ describe('CustomizeSidebarModal', () => {
     });
   });
 
-  it('offers Channels, hideable, only while Channels are enabled', () => {
+  it('offers Channels, hideable, only while the Channels sidebar is enabled', () => {
     expect(getSortableSidebarItemIds(false).has('channels')).toBe(false);
     expect(getSortableSidebarItemIds(false, { channelsEnabled: true }).has('channels')).toBe(true);
     expect(getSortableSidebarItemIds(true, { channelsEnabled: true }).has('channels')).toBe(true);

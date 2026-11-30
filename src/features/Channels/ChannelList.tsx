@@ -58,7 +58,7 @@ import { sortChannels } from './sortChannels';
 import { threadTitle } from './threadTitle';
 import { duplicateTitleHints } from './titleHints';
 import { useChannelMenu } from './useChannelMenu';
-import { useChannelsEnabled } from './useChannelsEnabled';
+import { useChannelSidebarEnabled } from './useChannelSidebarEnabled';
 import { useChannelThreadFold } from './useChannelThreadFold';
 import { useThreadMenu } from './useThreadMenu';
 
@@ -545,11 +545,11 @@ const EnabledChannelSection = ({
 
 /** One accordion item; place it inside an `AccordionRoot`. */
 export const ChannelSection = (props: ChannelSectionProps) =>
-  useChannelsEnabled() ? <EnabledChannelSection {...props} /> : null;
+  useChannelSidebarEnabled() ? <EnabledChannelSection {...props} /> : null;
 
 /** The home sidebar's standalone Channels, outside any project. */
 const ChannelList = ({ layoutMenuItems }: Pick<ChannelSectionProps, 'layoutMenuItems'>) =>
-  useChannelsEnabled() ? (
+  useChannelSidebarEnabled() ? (
     <AccordionRoot defaultValue={['channels']} indicatorPlacement="inline">
       <EnabledChannelSection
         itemClassName={sectionItemClassName}

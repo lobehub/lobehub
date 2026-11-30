@@ -24,7 +24,6 @@ vi.mock('./queue', () => ({ registerLocalChannelAdvance: vi.fn(), wakeChannel: v
 vi.mock('./notify', () => ({ notifyChannel: vi.fn() }));
 vi.mock('./mention', () => ({ notifyChannelMentions: vi.fn() }));
 vi.mock('./routingConfig', () => ({ resolveChannelRoutingConfig: vi.fn() }));
-vi.mock('./featureGate', () => ({ assertChannelEnabled: vi.fn() }));
 
 const db = await getTestDB();
 const fixture = createChannelFixture(db, 'channel-device-grant-card');

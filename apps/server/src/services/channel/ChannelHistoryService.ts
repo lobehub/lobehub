@@ -23,7 +23,6 @@ import { appEnv } from '@/envs/app';
 import { FileService } from '@/server/services/file';
 
 import { signChannelAttachments } from './attachmentUrls';
-import { assertChannelEnabled } from './featureGate';
 import { notifyChannel } from './notify';
 
 const IDENTIFIER = /^[\w-]{1,64}$/;
@@ -100,7 +99,6 @@ export class ChannelHistoryService {
 
   /** Holds the run's questions; publishing its reply posts them as an `ask` card. */
   askUser = async (params: ChannelAskUserParams): Promise<ChannelAskedUser> => {
-    await assertChannelEnabled(this.userId);
     let input;
     try {
       input = normalizeChannelAskInput(params);
@@ -112,20 +110,17 @@ export class ChannelHistoryService {
   };
 
   readMessages = async (params: ChannelReadMessagesParams) => {
-    await assertChannelEnabled(this.userId);
     return this.repository.readMessages(this.operationId, params);
   };
 
   /** The run's Agent reacts in its conversation; other members repaint like after an edit. */
   react = async (params: ChannelReactParams, add: boolean) => {
-    await assertChannelEnabled(this.userId);
     const { channelId, ...result } = await this.repository.react(this.operationId, params, add);
     await notifyChannel(this.db, channelId);
     return result;
   };
 
   readMessage = async (params: ChannelReadMessageParams) => {
-    await assertChannelEnabled(this.userId);
     const result = await this.repository.readMessage(this.operationId, params);
     const ids = result.message.fileIds ?? [];
     const shared = await channelAttachments(this.db, ids);
@@ -138,7 +133,6 @@ export class ChannelHistoryService {
 
   /** The Threads of the run's Channel, so a read can name one with `threadId`. */
   listThreads = async (params: ChannelListThreadsParams = {}) => {
-    await assertChannelEnabled(this.userId);
     return this.repository.listThreads(this.operationId, params);
   };
 
@@ -150,7 +144,6 @@ export class ChannelHistoryService {
     params: ChannelRequestConnectorParams,
     requestKey: string,
   ): Promise<ChannelConnectorRequestResult> => {
-    await assertChannelEnabled(this.userId);
     const request = resolveConnectorRequest(params);
     const message = await this.repository.postConnectorRequest(
       this.operationId,

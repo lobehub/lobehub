@@ -36,7 +36,6 @@ vi.mock('./ChannelService', () => ({
     return { send: mocks.send, stop: mocks.stop };
   }),
 }));
-vi.mock('./featureGate', () => ({ assertChannelEnabled: vi.fn() }));
 vi.mock('@/server/services/aiAgent/steerQueue/followUpMode', () => ({
   readFollowUpMode: mocks.readFollowUpMode,
 }));

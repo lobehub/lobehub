@@ -31,7 +31,7 @@ describe('refreshChannelListIfEnabled', () => {
     },
   );
 
-  it('refetches the Channel list while Channels are on', async () => {
+  it('refetches the Channel list while the Channels sidebar is on', async () => {
     mocks.enableChannels = true;
     mocks.refreshList.mockResolvedValue(undefined);
     refreshChannelListIfEnabled();

@@ -12,7 +12,6 @@ export type SettingsSearchTab = SettingsTabs | WorkspaceSettingsTabs;
 export interface SettingsSearchContext {
   disableEmailPassword: boolean;
   enableBusinessFeatures: boolean;
-  enableChannels: boolean;
   enableComposio: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
@@ -634,7 +633,6 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['channel', 'decision', 'Jev', '频道', '决策', '回复'],
     labelKey: 'systemAgent.channelRouting.title',
     tab: SettingsTabs.ServiceModel,
-    visible: (ctx) => ctx.enableChannels,
   },
   {
     anchor: 'service-model-image',

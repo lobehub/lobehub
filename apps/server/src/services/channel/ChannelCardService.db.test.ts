@@ -32,7 +32,6 @@ import { runSurfaces } from './runSurfaces';
 
 vi.mock('./queue', () => ({ registerLocalChannelAdvance: vi.fn(), wakeChannel: vi.fn() }));
 vi.mock('./notify', () => ({ notifyChannel: vi.fn() }));
-vi.mock('./featureGate', () => ({ assertChannelEnabled: vi.fn() }));
 
 const db = await getTestDB();
 const fixture = createChannelFixture(db, 'channel-cli-card');

@@ -13,7 +13,6 @@ import {
 const webContext: SettingsSearchContext = {
   disableEmailPassword: false,
   enableBusinessFeatures: true,
-  enableChannels: false,
   enableComposio: true,
   hasEmail: true,
   hideDocs: false,
@@ -25,13 +24,13 @@ const webContext: SettingsSearchContext = {
 };
 
 describe('settings search index', () => {
-  it('only exposes the channel decision setting when channels are enabled', () => {
+  // The `channel` flag only hides the Channels sidebar; Channels still route replies.
+  it('always exposes the channel decision setting', () => {
     const item = SETTINGS_SEARCH_ITEMS.find(
       (entry) => entry.labelKey === 'systemAgent.channelRouting.title',
     )!;
 
-    expect(item.visible?.({ ...webContext, enableChannels: false }) ?? true).toBe(false);
-    expect(item.visible?.({ ...webContext, enableChannels: true }) ?? true).toBe(true);
+    expect(item.visible?.(webContext) ?? true).toBe(true);
   });
 
   it('indexes the conversation settings under the Conversation tab only', () => {

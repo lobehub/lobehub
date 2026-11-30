@@ -31,7 +31,6 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { SteerQueueWriteUnknownError } from '@/server/services/redis/steerQueue';
 
 import { ChannelService } from './ChannelService';
-import { assertChannelEnabled } from './featureGate';
 
 const log = debug('lobe-server:channel-thread');
 
@@ -148,7 +147,6 @@ export class ChannelThreadService {
   }
 
   listThreads = async (params: ChannelListThreadsParams = {}): Promise<ChannelThreadPage> => {
-    await assertChannelEnabled(this.userId);
     return this.history.listThreads(this.operationId, params);
   };
 
@@ -160,7 +158,6 @@ export class ChannelThreadService {
     params: ChannelCreateThreadParams,
     requestId: string,
   ): Promise<ChannelCreatedThread> => {
-    await assertChannelEnabled(this.userId);
     const run = await this.originatingRun();
     const title = bounded(params.title, 'title', TITLE_LENGTH);
     const content = bounded(params.content, 'content');
@@ -204,7 +201,6 @@ export class ChannelThreadService {
 
   /** Stops the requester's replies in the Thread (an admin's: every reply there). */
   stopThread = async (params: ChannelStopThreadParams): Promise<ChannelStoppedThread> => {
-    await assertChannelEnabled(this.userId);
     const target = await this.history.threadTarget(this.operationId, params.threadId);
     await new ChannelService(this.db, this.userId, this.workspaceId).stop(target.channelId, {
       threadId: target.threadId,
@@ -222,7 +218,6 @@ export class ChannelThreadService {
     params: ChannelSteerThreadParams,
     requestId: string,
   ): Promise<ChannelSteeredThread> => {
-    await assertChannelEnabled(this.userId);
     const content = bounded(params.content, 'content');
     const target = await this.history.threadTarget(this.operationId, params.threadId);
     const service = new ChannelService(this.db, this.userId, this.workspaceId);
@@ -326,7 +321,6 @@ export class ChannelThreadService {
     params: ChannelWatchThreadsParams,
     requestId: string,
   ): Promise<ChannelWatchedThreads> => {
-    await assertChannelEnabled(this.userId);
     if (new QueueService().isLocalExecution())
       throw new ChannelError(
         'BAD_REQUEST',
@@ -368,7 +362,6 @@ export class ChannelThreadService {
   };
 
   unwatchThreads = async (params: ChannelUnwatchThreadsParams): Promise<{ watchId: string }> => {
-    await assertChannelEnabled(this.userId);
     await this.history.currentRun(this.operationId);
     const watchId = params.watchId?.trim();
     if (!watchId) throw new ChannelError('BAD_REQUEST', 'watchId is required');

@@ -25,7 +25,6 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentService } from '@/server/services/agent';
 import { listShareGrantableSkills } from '@/server/services/agentShare/grantableSkills';
 import { buildSharedAgentData } from '@/server/services/agentShare/sharedAgentData';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
 import { assertAgentShareCreationEnabled } from './_helpers/agentShareFeatureGate';
@@ -217,7 +216,7 @@ const assertCanManageAgentShare = async (
  * contacts for a workspace Agent. Keyed by the Agent's owner, exactly as the
  * runtime re-check (`resolveShareVisitorDeviceAccess`) is, so a workspace
  * manager other than the owner lists and saves the same people the run then
- * accepts. `enabled` mirrors the runtime's Channels gate on the same owner.
+ * accepts.
  */
 const shareAddressBook = async (ctx: AgentSharePermissionContext, agentId: string) => {
   const [agent] = await ctx.serverDB
@@ -226,10 +225,7 @@ const shareAddressBook = async (ctx: AgentSharePermissionContext, agentId: strin
     .where(eq(agents.id, agentId))
     .limit(1);
   const ownerId = agent?.userId ?? ctx.userId;
-  return {
-    book: getAddressBook(ctx.serverDB, ownerId, ctx.workspaceId),
-    enabled: await isChannelEnabled(ownerId),
-  };
+  return getAddressBook(ctx.serverDB, ownerId, ctx.workspaceId);
 };
 
 /** `updateConfig` / `updateVisibility` / `updateSlug` all return `null` when the share (or its owning agent) does not resolve for this caller. */
@@ -498,8 +494,6 @@ export const agentShareRouter = router({
    * share's scope (`AddressBook.listAddressBookPeople`). `unlisted` resolves
    * the profiles of already-granted people who have since left that book, so
    * the settings page can show them as no longer authorized instead of an id.
-   * `enabled` is false while the address book itself is off for the caller
-   * (Channels flag): nobody can be added then, and runtime grants nothing.
    */
   listDeviceGrantablePeople: agentShareProcedure
     .input(agentIdInput)
@@ -507,8 +501,8 @@ export const agentShareRouter = router({
       await assertCanManageAgentShare(ctx, input.agentId);
       const share = requireShare(await ctx.agentShareModel.getByAgentId(input.agentId));
 
-      const { book, enabled } = await shareAddressBook(ctx, input.agentId);
-      const people = enabled ? await book.listAddressBookPeople() : [];
+      const book = await shareAddressBook(ctx, input.agentId);
+      const people = await book.listAddressBookPeople();
       const inBook = new Set(people.map((person) => person.id));
       const outside = (share.shareConfig.deviceAllowUserIds ?? []).filter((id) => !inBook.has(id));
       // Approved by request: authorized outside the book, so listed as people, not as unlisted.
@@ -535,7 +529,6 @@ export const agentShareRouter = router({
       ]);
 
       return {
-        enabled,
         people: [...people, ...approved],
         unlisted: unlisted.filter((user) => !!user),
       };
@@ -561,14 +554,7 @@ export const agentShareRouter = router({
         deviceAccess === 'contacts' ||
         deviceAllowUserIds?.length
       ) {
-        const { book, enabled } = await shareAddressBook(ctx, input.agentId);
-        // The runtime grants nothing while contacts are off, so refuse to store
-        // a grant that would silently do nothing (or wake up when they turn on).
-        if (!enabled)
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Device access needs contacts, which are not available',
-          });
+        const book = await shareAddressBook(ctx, input.agentId);
         const inBook = new Set(
           deviceAllowUserIds?.length ? await book.filterAddressBookPeople(deviceAllowUserIds) : [],
         );

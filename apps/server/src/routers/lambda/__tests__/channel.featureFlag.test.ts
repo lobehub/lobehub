@@ -34,14 +34,10 @@ describe('channelRouter feature flag', () => {
     list.mockResolvedValue([]);
   });
 
-  it.each([false, undefined])('refuses every call while `channel` is %s', async (value) => {
+  // The flag only hides the Channels sidebar; Agents and pages still call the API.
+  it.each([false, undefined, true])('serves the call while `channel` is %s', async (value) => {
     flags.enableChannels = value;
-    await expect(caller.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(list).not.toHaveBeenCalled();
-  });
-
-  it('serves the call once the flag is on for the user', async () => {
-    flags.enableChannels = true;
     await expect(caller.list()).resolves.toEqual({ data: [], success: true });
+    expect(list).toHaveBeenCalled();
   });
 });

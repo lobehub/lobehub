@@ -541,7 +541,7 @@ describe('agentShareRouter', () => {
       );
     });
 
-    it('stores an open grant for every visitor even while contacts are off', async () => {
+    it('stores an open grant for every visitor while the Channels sidebar is off', async () => {
       const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: false });
 
@@ -553,31 +553,21 @@ describe('agentShareRouter', () => {
       );
     });
 
-    // The runtime grants nothing while contacts are off, so a grant must not be
-    // stored then either (it would also come alive when they turn on).
-    it('refuses a grant while contacts are off for the Agent owner', async () => {
+    // The `channel` flag only hides the Channels sidebar: contacts stay available, so a
+    // contact grant is stored and the address book is listed while it is off.
+    it('accepts a contact grant while the Channels sidebar is off for the Agent owner', async () => {
       const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: false });
       mockFilterAddressBookPeople.mockResolvedValue(['user-bob']);
+      mockListAddressBookPeople.mockResolvedValue([bob]);
 
-      await expect(
-        caller.updateShareConfig({
-          agentId: 'agent-1',
-          config: { deviceAccess: 'allowlist', deviceAllowUserIds: ['user-bob'] },
-        }),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      await expect(
-        caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'allowlist' } }),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      await expect(
-        caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'contacts' } }),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      expect(mockUpdateConfig).not.toHaveBeenCalled();
+      const config = { deviceAccess: 'allowlist' as const, deviceAllowUserIds: ['user-bob'] };
+      await caller.updateShareConfig({ agentId: 'agent-1', config });
+      expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toMatchObject(
-        { enabled: false, people: [] },
+        { people: [bob] },
       );
-      expect(mockListAddressBookPeople).not.toHaveBeenCalled();
     });
 
     // A workspace manager other than the owner must see and save the same
@@ -591,7 +581,6 @@ describe('agentShareRouter', () => {
       await caller.listDeviceGrantablePeople({ agentId: 'agent-1' });
 
       expect(getAddressBook).toHaveBeenCalledWith(expect.anything(), 'owner-9', undefined);
-      expect(mockGetFeatureFlagsState).toHaveBeenCalledWith('owner-9');
     });
 
     it('lists the address book and the granted people who left it', async () => {
@@ -606,7 +595,6 @@ describe('agentShareRouter', () => {
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: true });
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toEqual({
-        enabled: true,
         people: [bob],
         unlisted: [carol],
       });
@@ -638,7 +626,6 @@ describe('agentShareRouter', () => {
       ]);
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toEqual({
-        enabled: true,
         people: [bob, dave],
         unlisted: [],
       });

@@ -39,7 +39,6 @@ import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getPlatformIcon } from '@/features/AgentChannel/const';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDensityTokens } from '@/styles/density';
@@ -269,20 +268,16 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
   const viewMode = useTopicsViewStore((s) => s.viewMode);
   const setViewMode = useTopicsViewStore((s) => s.setViewMode);
 
-  const channelsEnabled = useChannelsEnabled();
   const triggerItems: DropdownItem[] = useMemo(
     () =>
-      // Visitor conversations are Channels too, opened on the Channel page.
-      TRIGGER_OPTIONS.filter((tr) => (tr !== 'channel' && tr !== 'share') || channelsEnabled).map(
-        (tr) => ({
-          extra: <CheckMark visible={triggers.includes(tr)} />,
-          icon: <Icon icon={TRIGGER_ICON[tr]} size={14} />,
-          key: tr,
-          label: t(`management.filters.trigger.${tr}` as any) as string,
-          onClick: () => toggleTrigger(tr),
-        }),
-      ),
-    [channelsEnabled, triggers, t, toggleTrigger],
+      TRIGGER_OPTIONS.map((tr) => ({
+        extra: <CheckMark visible={triggers.includes(tr)} />,
+        icon: <Icon icon={TRIGGER_ICON[tr]} size={14} />,
+        key: tr,
+        label: t(`management.filters.trigger.${tr}` as any) as string,
+        onClick: () => toggleTrigger(tr),
+      })),
+    [triggers, t, toggleTrigger],
   );
 
   const projectItems: DropdownItem[] = useMemo(() => {

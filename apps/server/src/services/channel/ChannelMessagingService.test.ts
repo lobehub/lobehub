@@ -32,7 +32,6 @@ vi.mock('@/database/models/workspace', () => ({
   },
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com/' } }));
-vi.mock('./featureGate', () => ({ assertChannelEnabled: vi.fn() }));
 vi.mock('./ChannelService', () => ({
   ChannelService: class {
     send = send;

@@ -9,8 +9,6 @@ import { ChannelError } from '@/database/repositories/channel';
 import { channelJobs } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-import { assertChannelEnabled } from './featureGate';
-
 /** The builtin `renderUI` itself: the same validation and messages; stateless. */
 const runtime = new A2uiExecutionRuntime();
 /** Docs worded for `lh card guide --components`; built on first use. */
@@ -51,14 +49,12 @@ export class ChannelCardService {
    * component; with names, their full schemas and smallest examples.
    */
   guide = async (components?: string[]) => {
-    await assertChannelEnabled(this.userId);
     if (!components?.length) return { guide: A2UI_CLI_SYSTEM_PROMPT };
     cliProcessor ??= createA2uiProcessor({ delivery: 'cli' });
     return { guide: cliProcessor.docs({ components }) };
   };
 
   render = async (operations: unknown): Promise<ChannelCardRenderResult> => {
-    await assertChannelEnabled(this.userId);
     const output = await runtime.renderUI({ operations });
     if (!output.success) {
       const errors = (output.error?.body as { errors?: string[] } | undefined)?.errors ?? [];

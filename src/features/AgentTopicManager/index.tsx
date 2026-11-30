@@ -12,7 +12,6 @@ import { useSearchParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
 import { useChatStore } from '@/store/chat';
@@ -132,8 +131,7 @@ const AgentTopicManager = memo(() => {
   const isLoading = !isHydrated || isValidating;
 
   // Channel conversations are listed as Channels: the Agent's run topics there stay hidden.
-  const channelsEnabled = useChannelsEnabled();
-  const showChannels = channelsEnabled && triggers.includes('channel');
+  const showChannels = triggers.includes('channel');
   const channelSync = channelActions.useFetchList(showChannels);
   const allChannels = useChannelStore(channelSelectors.list);
   const { error: channelsError, loading: channelsLoading } = channelListState(
@@ -144,10 +142,7 @@ const AgentTopicManager = memo(() => {
   const retryChannels = () => {
     void channelActions.refreshList().catch(() => {});
   };
-  const shareVisitors = useShareVisitors(
-    activeAgentId,
-    channelsEnabled && triggers.includes('share'),
-  );
+  const shareVisitors = useShareVisitors(activeAgentId, triggers.includes('share'));
 
   const trimmedSearch = search.trim();
   const { data: searchResults } = useSearchTopics(

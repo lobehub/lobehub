@@ -4,7 +4,6 @@ import { getAddressBook } from '@/business/server/contact/addressBook';
 import { AgentShareModel } from '@/database/models/agentShare';
 import type { AgentShareConfig } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 
 import { DEVICE_TOOL_IDENTIFIERS, REMOTE_DEVICE_TOOL_IDENTIFIERS } from '../deviceToolRegistry';
 
@@ -53,8 +52,7 @@ export interface ShareDeviceAccessSubject {
  * the owner's personal contacts, or the workspace's members and external
  * contacts. The list was checked against the same book when written; checking
  * again here makes removing a contact, or leaving the workspace, revoke the
- * grant without anyone editing the share. The address book exists only while
- * Channels are enabled for the owner, so turning them off grants nothing.
+ * grant without anyone editing the share.
  *
  * A listed visitor outside the book is still granted (under `allowlist` or
  * `contacts`) while they hold the share grant the owner gave them by approving
@@ -75,11 +73,6 @@ export const resolveShareVisitorDeviceAccess = async (
   // `contacts` skips the list: being in the address book is the whole grant.
   if (deviceAccess === 'allowlist' && !listed) {
     log('allowlist denied visitor %s: not listed', visitorUserId);
-    return false;
-  }
-
-  if (!(await isChannelEnabled(share.ownerId))) {
-    log('allowlist denied visitor %s: contacts are off for the owner', visitorUserId);
     return false;
   }
 

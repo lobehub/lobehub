@@ -24,7 +24,6 @@ import type { LobeChatDatabase } from '@/database/type';
 import { ChannelService } from './ChannelService';
 import { channelUrl } from './channelUrl';
 import { channelContacts } from './contacts';
-import { assertChannelEnabled } from './featureGate';
 
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 20;
@@ -93,7 +92,6 @@ export class ChannelMessagingService {
   }
 
   listChannels = async (params: ChannelListChannelsParams = {}): Promise<ChannelDirectoryPage> => {
-    await assertChannelEnabled(this.userId);
     const run = await this.history.currentRun(this.operationId, { allowShared: true });
     const limit = params.limit ?? DEFAULT_LIMIT;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT)
@@ -150,7 +148,6 @@ export class ChannelMessagingService {
     params: ChannelSendMessageParams,
     requestId: string,
   ): Promise<ChannelSentMessage> => {
-    await assertChannelEnabled(this.userId);
     const run = await this.history.currentRun(this.operationId);
     // A request an Agent posted (a Thread it opened, a scheduled report) is answered, not passed on.
     if (run.requestVia)

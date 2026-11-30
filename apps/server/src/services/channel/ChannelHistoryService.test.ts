@@ -11,7 +11,6 @@ vi.mock('@/database/repositories/channel', async (importOriginal) => ({
     return { postConnectorRequest: mocks.postConnectorRequest };
   }),
 }));
-vi.mock('./featureGate', () => ({ assertChannelEnabled: vi.fn() }));
 vi.mock('./notify', () => ({ notifyChannel: mocks.notifyChannel }));
 
 vi.mock('@/config/composio', () => ({ composioEnv: { COMPOSIO_API_KEY: 'key' } }));

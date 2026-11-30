@@ -4,12 +4,9 @@ import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 
-import NotFound from '@/components/404';
 import AsyncBoundary from '@/components/AsyncBoundary';
-import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import NavHeader from '@/features/NavHeader';
 import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { visibleChannelDetail } from '../channelAccess';
 import { styles } from '../styles';
@@ -22,7 +19,7 @@ import { channelSettingsTabs, resolveChannelSettingsTab } from './tabs';
 import { VisibilitySection } from './VisibilitySection';
 
 /** Everything an admin manages about a group Channel: its conversation stays uncluttered. */
-function EnabledChannelSettings() {
+export default function ChannelSettingsPage() {
   const { t } = useTranslation('channel');
   const { channelId } = useParams<{ channelId: string }>();
   const navigate = useNavigate();
@@ -100,11 +97,4 @@ function EnabledChannelSettings() {
       </div>
     </Flexbox>
   );
-}
-
-export default function ChannelSettingsPage() {
-  const ready = useServerConfigStore((s) => s.serverConfigInit);
-  const enabled = useServerConfigStore(serverConfigSelectors.enableChannels);
-  if (!ready) return <RouteLoading />;
-  return enabled ? <EnabledChannelSettings /> : <NotFound />;
 }

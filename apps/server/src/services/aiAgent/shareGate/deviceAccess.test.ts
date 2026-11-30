@@ -5,13 +5,13 @@ import type { LobeChatDatabase } from '@/database/type';
 
 import { resolveShareVisitorDeviceAccess, type ShareDeviceAccessSubject } from './deviceAccess';
 
-const { filterAddressBookPeople, isChannelEnabled, requestGrantedUserIds } = vi.hoisted(() => ({
+const { filterAddressBookPeople, getFlags, requestGrantedUserIds } = vi.hoisted(() => ({
   filterAddressBookPeople: vi.fn(),
-  isChannelEnabled: vi.fn(),
+  getFlags: vi.fn(),
   requestGrantedUserIds: vi.fn(),
 }));
 vi.mock('@/database/models/agentShare', () => ({ AgentShareModel: { requestGrantedUserIds } }));
-vi.mock('@/server/services/channel/featureGate', () => ({ isChannelEnabled }));
+vi.mock('@/server/featureFlags', () => ({ getServerFeatureFlagsStateFromRuntimeConfig: getFlags }));
 vi.mock('@/business/server/contact/addressBook', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getAddressBook: vi.fn(() => ({ filterAddressBookPeople })),
@@ -27,7 +27,7 @@ const share = (
 describe('resolveShareVisitorDeviceAccess', () => {
   beforeEach(() => {
     filterAddressBookPeople.mockReset();
-    isChannelEnabled.mockReset().mockResolvedValue(true);
+    getFlags.mockReset().mockResolvedValue({ enableChannels: false });
     requestGrantedUserIds.mockReset().mockResolvedValue([]);
     vi.mocked(getAddressBook).mockClear();
   });
@@ -81,32 +81,24 @@ describe('resolveShareVisitorDeviceAccess', () => {
     // A stranger, or someone removed from contacts, gets nothing.
     filterAddressBookPeople.mockResolvedValue([]);
     expect(await resolveShareVisitorDeviceAccess(db, share(config), 'visitor-1')).toBe(false);
-
-    // Contacts off for the owner grants nothing either.
-    filterAddressBookPeople.mockResolvedValue(['visitor-1']);
-    isChannelEnabled.mockResolvedValue(false);
-    expect(await resolveShareVisitorDeviceAccess(db, share(config), 'visitor-1')).toBe(false);
   });
 
   it('grants any visitor under `everyone`, without the list or the address book', async () => {
-    isChannelEnabled.mockResolvedValue(false);
-
     expect(
       await resolveShareVisitorDeviceAccess(db, share({ deviceAccess: 'everyone' }), 'stranger'),
     ).toBe(true);
     expect(filterAddressBookPeople).not.toHaveBeenCalled();
-    expect(isChannelEnabled).not.toHaveBeenCalled();
   });
 
-  it('denies a listed contact while contacts are off for the owner', async () => {
+  // The `channel` flag only hides the Channels sidebar; it no longer turns contacts off.
+  it('grants a listed contact while the Channels sidebar is off for the owner', async () => {
     const config = { deviceAccess: 'allowlist', deviceAllowUserIds: ['visitor-1'] } as const;
     filterAddressBookPeople.mockResolvedValue(['visitor-1']);
-    isChannelEnabled.mockResolvedValue(false);
 
     expect(await resolveShareVisitorDeviceAccess(db, share(config, 'ws-1'), 'visitor-1')).toBe(
-      false,
+      true,
     );
-    expect(isChannelEnabled).toHaveBeenCalledWith('owner');
+    expect(getFlags).not.toHaveBeenCalled();
   });
 
   // The owner approved the visitor's request to use the Agent (a group mention, or a DM card):

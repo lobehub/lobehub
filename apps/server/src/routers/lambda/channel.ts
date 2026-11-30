@@ -16,7 +16,6 @@ import type { AuthContext } from '@/libs/trpc/lambda/context';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentAccessService } from '@/server/services/channel/agentAccess';
 import { ChannelService } from '@/server/services/channel/ChannelService';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 import {
   CHANNEL_WAKE_FOLLOWUP_REASONS,
   channelWakeScopeKey,
@@ -41,11 +40,6 @@ const agentSelection = z.object({
 const channelBaseProcedure = wsExternalCompatProcedure
   .use(serverDatabase)
   .use(async ({ ctx, next }) => {
-    if (!(await isChannelEnabled(ctx.userId)))
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message: 'Channels are not enabled for this account',
-      });
     const result = await next({
       ctx: {
         channelService: new ChannelService(

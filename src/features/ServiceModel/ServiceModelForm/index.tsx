@@ -17,7 +17,6 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
 import { usePermission } from '@/hooks/usePermission';
 import { useSaveState } from '@/hooks/useSaveState';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import {
   PERSONAL_SYSTEM_AGENT_KEYS,
@@ -105,7 +104,6 @@ interface ServiceModelFormProps {
 
 const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const { t } = useTranslation('setting');
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
   const { allowed: canManage, reason } = usePermission('manage_settings');
   const [storedSystemAgent, storedDefaultAgent, defaults, defaultAgentDefaults] = useUserStore(
     (s) => [
@@ -516,50 +514,46 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
     },
   ];
 
-  if (enableChannels) {
-    const row = 'channelRouting';
-    const state = rowState(row);
-    const title = t('systemAgent.channelRouting.title');
-    groups.push({
-      children: (
-        <Form.Field label={t('serviceModel.tierPicker')}>
-          <Flexbox
-            horizontal
-            align={'center'}
-            gap={12}
-            justify={'flex-end'}
-            style={{ flex: 'none', width: PICKER_WIDTH }}
-          >
-            {state.kind !== 'off' && (
-              <SlotRow
-                canDisable={false}
-                disabled={!canManage || saveStatus === 'saving'}
-                followLabel={followLabelOf(row)}
-                followModel={followModelOf(row)}
-                modelKind={'decision'}
-                state={state}
-                title={title}
-                width={PICKER_WIDTH - 48}
-                onChange={(choice) => writeSlot(row, choice)}
-              />
-            )}
-            <Switch
-              aria-label={title}
-              checked={state.kind !== 'off'}
+  const row = 'channelRouting';
+  const state = rowState(row);
+  const title = t('systemAgent.channelRouting.title');
+  groups.push({
+    children: (
+      <Form.Field label={t('serviceModel.tierPicker')}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={12}
+          justify={'flex-end'}
+          style={{ flex: 'none', width: PICKER_WIDTH }}
+        >
+          {state.kind !== 'off' && (
+            <SlotRow
+              canDisable={false}
               disabled={!canManage || saveStatus === 'saving'}
-              onChange={(enabled) => writeSlotField(row, { enabled })}
+              followLabel={followLabelOf(row)}
+              followModel={followModelOf(row)}
+              modelKind={'decision'}
+              state={state}
+              title={title}
+              width={PICKER_WIDTH - 48}
+              onChange={(choice) => writeSlot(row, choice)}
             />
-          </Flexbox>
-        </Form.Field>
-      ),
-      collapsible: false,
-      desc: withReason(t('systemAgent.channelRouting.modelDesc')),
-      extra: saveHint(row),
-      title: (
-        <SettingsSearchAnchor id={'service-model-channelRouting'}>{title}</SettingsSearchAnchor>
-      ),
-    });
-  }
+          )}
+          <Switch
+            aria-label={title}
+            checked={state.kind !== 'off'}
+            disabled={!canManage || saveStatus === 'saving'}
+            onChange={(enabled) => writeSlotField(row, { enabled })}
+          />
+        </Flexbox>
+      </Form.Field>
+    ),
+    collapsible: false,
+    desc: withReason(t('systemAgent.channelRouting.modelDesc')),
+    extra: saveHint(row),
+    title: <SettingsSearchAnchor id={'service-model-channelRouting'}>{title}</SettingsSearchAnchor>,
+  });
 
   return (
     <Form

@@ -22,7 +22,6 @@ import { notTrashed } from '@/database/utils/softDelete';
 
 import { channelUrl } from './channelUrl';
 import { channelContacts } from './contacts';
-import { assertChannelEnabled } from './featureGate';
 import { notifyChannelMentions } from './mention';
 import { notifyChannel } from './notify';
 import { wakeChannel } from './queue';
@@ -69,7 +68,6 @@ export class ChannelPostService {
     params: ChannelPostMessageParams,
     requestId: string,
   ): Promise<ChannelPostedMessage> => {
-    await assertChannelEnabled(this.userId);
     const run = await this.history.currentRun(this.operationId, { allowShared: true });
     const channelId = params.channelId?.trim() || run.channelId;
     // Read before the Thread, so a Channel the requester is not in tells nothing about its Threads.

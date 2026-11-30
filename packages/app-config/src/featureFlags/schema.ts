@@ -116,9 +116,10 @@ export const FeatureFlagsSchema = z.object({
   agent_knowledge_space: FeatureFlagValue.optional(),
 
   /**
-   * Multi-agent Channels: the sidebar section, Channel pages and every Channel API, including
-   * Agent history reads (`lobe-channel`, `lh channel`). Off: none of it is reachable. Work that
-   * was already queued still finishes. Array values are user ids, checked per member.
+   * Multi-agent Channels in the sidebar: the Channels section of the home and project sidebars,
+   * its entry in the sidebar customizer, and the direct Channel opened for each new Agent (which
+   * only shows up there). Off: those are hidden; Channel pages, every Channel API and Agent history
+   * reads (`lobe-channel`, `lh channel`) stay available. Array values are user ids.
    */
   channel: FeatureFlagValue.optional(),
 

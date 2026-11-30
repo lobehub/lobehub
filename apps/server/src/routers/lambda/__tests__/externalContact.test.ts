@@ -21,9 +21,6 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
     ),
   };
 });
-vi.mock('@/server/services/channel/featureGate', () => ({
-  isChannelEnabled: vi.fn().mockResolvedValue(true),
-}));
 
 const channelService = vi.hoisted(() => ({
   create: vi.fn(),

@@ -22,8 +22,8 @@ vi.mock('@/store/global', () => ({
   useGlobalStore: (selector: (s: unknown) => unknown) =>
     selector({ status: mocks.status, updateSystemStatus: mocks.updateSystemStatus }),
 }));
-vi.mock('@/features/Channels/useChannelsEnabled', () => ({
-  useChannelsEnabled: () => mocks.channelsEnabled,
+vi.mock('@/features/Channels/useChannelSidebarEnabled', () => ({
+  useChannelSidebarEnabled: () => mocks.channelsEnabled,
 }));
 vi.mock('@/features/Favorites', () => ({
   useFetchFavorites: () => ({ error: mocks.favoritesError }),

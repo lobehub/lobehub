@@ -42,7 +42,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { getRouteById } from '@/config/routes';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
+import { useChannelSidebarEnabled } from '@/features/Channels/useChannelSidebarEnabled';
 import { useGlobalStore } from '@/store/global';
 import { DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -307,7 +307,7 @@ const CustomizeSidebarContent = memo(() => {
   );
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const isWorkspaceMode = !!useActiveWorkspaceSlug();
-  const channelsEnabled = useChannelsEnabled();
+  const channelsEnabled = useChannelSidebarEnabled();
   const sortableItemIds = useMemo(
     () => getSortableSidebarItemIds(isWorkspaceMode, { channelsEnabled }),
     [isWorkspaceMode, channelsEnabled],
