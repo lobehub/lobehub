@@ -15,9 +15,13 @@ import {
   ChannelHistoryRepository,
   ChannelRepository,
 } from '@/database/repositories/channel';
+import { findSharedChannelAgent } from '@/database/repositories/channel/agent';
+import { requirePeerRelation } from '@/database/repositories/channel/peer';
+import type { ChannelRunRequester } from '@/database/repositories/channel/runRequester';
 import { findChannelRunRequester } from '@/database/repositories/channel/runRequester';
-import { channels as channelsTable, channelThreads } from '@/database/schemas';
+import { agents, channels as channelsTable, channelThreads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { agentUsableByWhere } from '@/database/utils/agent-access';
 import { notTrashed } from '@/database/utils/softDelete';
 
 import { channelUrl } from './channelUrl';
@@ -39,11 +43,21 @@ import { runSurfaces, unpostedRunSurfaces } from './runSurfaces';
  * limit counted from the request this run answers. The run itself (live, unrevoked, requester
  * still a member) is checked first, exactly as a history read checks it.
  *
+ * With `userId` it posts to a person instead: in that person's direct conversation with the Agent,
+ * opened for them when there is none, so their reply comes to the Agent there and runs as their
+ * own request. Only someone the requester could message one-on-one (`requirePeerRelation`) and
+ * who can use the Agent themselves (as their own or their workspace's, or through its live share)
+ * is reached; a private Agent is refused rather than handing its owner's Agent to someone else.
+ * The post names the requester it was sent for (`metadata.postedFor`).
+ *
  * Another person's shared Agent runs for a visitor as its owner, so the Channels it reaches are
- * the owner's: it posts only where it is itself an active member, and a post outside the
- * visitor's conversation names the visitor it was sent for (`metadata.postedFor`), linking back
- * when they asked in a public Channel.
+ * the owner's: it posts only where it is itself an active member, never to a person by `userId`
+ * (the conversation would be opened in its owner's name), and a post outside the visitor's
+ * conversation names the visitor it was sent for, linking back when they asked in a public
+ * Channel.
  */
+type Run = Awaited<ReturnType<ChannelHistoryRepository['currentRun']>>;
+
 export class ChannelPostService {
   private readonly history: ChannelHistoryRepository;
   private readonly channels: ChannelRepository;
@@ -71,6 +85,8 @@ export class ChannelPostService {
   ): Promise<ChannelPostedMessage> => {
     await assertChannelEnabled(this.userId);
     const run = await this.history.currentRun(this.operationId, { allowShared: true });
+    const personId = params.userId?.trim();
+    if (personId) return this.postToPerson(run, personId, params, requestId);
     const channelId = params.channelId?.trim() || run.channelId;
     // Read before the Thread, so a Channel the requester is not in tells nothing about its Threads.
     const access = await this.channels.findAccess(channelId);
@@ -81,15 +97,7 @@ export class ChannelPostService {
         'BAD_REQUEST',
         'That is where you are answering; your final answer is posted there',
       );
-    const content = params.content?.trim() ?? '';
-    if (content.length > CHANNEL_LIMITS.contentLength)
-      throw new ChannelError('BAD_REQUEST', 'The message is too long');
-    const surfaces = params.includeCards === false ? [] : await this.runCards(params.surfaceIds);
-    if (!content && !surfaces.length)
-      throw new ChannelError(
-        'BAD_REQUEST',
-        'Give content, or draw a card with lobe-a2ui renderUI in this run first (cards you already posted are not posted again unless you name them in surfaceIds)',
-      );
+    const { content, surfaces } = await this.body(params);
 
     const postedFor = channelId === run.channelId ? undefined : await this.visitorPostedFor(run);
 
@@ -165,21 +173,171 @@ export class ChannelPostService {
   };
 
   /**
-   * Who a shared Agent's post is for, when the run answers a visitor rather than the Agent's owner
-   * (the execution identity); undefined for the owner's own runs. The link back is offered only
-   * from a public Channel, which the post's readers can open.
+   * The post in `personId`'s direct conversation with this run's Agent; see the class comment for
+   * who is reached. The checks run before the conversation is opened, so a refused post leaves
+   * nothing behind.
    */
-  private visitorPostedFor = async (run: {
-    channelId: string;
-    manifest: { requesterMemberId: string };
-  }): Promise<ChannelMessagePostedFor | undefined> => {
+  private postToPerson = async (
+    run: Run,
+    personId: string,
+    params: ChannelPostMessageParams,
+    requestId: string,
+  ): Promise<ChannelPostedMessage> => {
+    if (params.channelId?.trim() || params.threadId?.trim())
+      throw new ChannelError(
+        'BAD_REQUEST',
+        'Give either userId, or channelId and threadId; a person is reached in their direct conversation with you',
+      );
+    const requester = await findChannelRunRequester(
+      this.db,
+      run.channelId,
+      run.manifest.requesterMemberId,
+    );
+    if (!requester) throw new ChannelError('FORBIDDEN', 'Only a person’s request reaches a person');
+    if (requester.userId !== this.userId)
+      throw new ChannelError(
+        'FORBIDDEN',
+        'Answering through your owner’s share, you can post only in Channels you are a member of',
+      );
+    const { content, surfaces } = await this.body(params);
+
+    const agentId = run.manifest.self.agentId;
+    if (personId !== requester.userId) {
+      try {
+        await this.db.transaction((tx) =>
+          requirePeerRelation(
+            tx,
+            channelContacts,
+            this.workspaceId ?? null,
+            requester.userId,
+            personId,
+          ),
+        );
+      } catch (error) {
+        if (!(error instanceof ChannelError)) throw error;
+        throw new ChannelError(
+          'NOT_FOUND',
+          `${requester.name} cannot message that person here; reach them in a Channel you share with them`,
+        );
+      }
+      if (!(await this.usableBy(agentId, personId)))
+        throw new ChannelError(
+          'FORBIDDEN',
+          `That person cannot use you: your owner keeps you private and has not shared you. Tell ${requester.name}; they can share you or make you visible in the workspace`,
+        );
+    }
+
+    const person = new ChannelRepository(this.db, personId, this.workspaceId, channelContacts);
+    const existing = await person.findDirectAccess(agentId);
+    if (existing?.channel.isDeleted)
+      throw new ChannelError(
+        'CONFLICT',
+        'That person moved their conversation with you to the trash; reach them in a Channel you share instead',
+      );
+    // `sharedAgent` admits an Agent the person reaches through its share; one they can use as
+    // their own opens as usual. The repository checks that again under its lock.
+    const access =
+      existing ??
+      (await person.create({
+        agentConfig: {},
+        agentId,
+        sharedAgent: true,
+        title: run.manifest.self.name.slice(0, CHANNEL_LIMITS.titleLength),
+      }));
+    const channelId = access.channel.id;
+    if (channelId === run.channelId && !run.manifest.threadId)
+      throw new ChannelError(
+        'BAD_REQUEST',
+        'That is where you are answering; your final answer is posted there',
+      );
+    const self = personId === requester.userId;
+    const postedFor = self ? undefined : await this.postedFor(run, requester);
+    const message = await person.postAgentMessage(channelId, {
+      agentId,
+      content,
+      metadata: {
+        operationId: this.operationId,
+        ...(postedFor && { postedFor }),
+        source: 'agent-post',
+      },
+      requestKey: `agent-post:${this.operationId}:${requestId}`,
+      ...(surfaces.length > 0 && { surfaces }),
+      threadId: null,
+    });
+    await notifyChannel(this.db, channelId);
+    const name = self
+      ? requester.name
+      : ((await findChannelRunRequester(this.db, channelId, access.member.id))?.name ?? '');
+
+    return {
+      cards: surfaces.length,
+      channelId,
+      channelTitle: access.channel.title,
+      messageId: message.id,
+      person: name,
+      surfaceIds: [...new Set(surfaces.map((surface) => surface.surfaceId))],
+      threadId: null,
+      // Only its person opens the conversation; the requester gets a link to their own.
+      ...(self && {
+        url: await channelUrl(
+          this.db,
+          { userId: this.userId, workspaceId: this.workspaceId },
+          channelId,
+          access.channel.projectId,
+        ),
+      }),
+    };
+  };
+
+  /** The post's text and cards, checked before anything is written. */
+  private body = async (params: ChannelPostMessageParams) => {
+    const content = params.content?.trim() ?? '';
+    if (content.length > CHANNEL_LIMITS.contentLength)
+      throw new ChannelError('BAD_REQUEST', 'The message is too long');
+    const surfaces = params.includeCards === false ? [] : await this.runCards(params.surfaceIds);
+    if (!content && !surfaces.length)
+      throw new ChannelError(
+        'BAD_REQUEST',
+        'Give content, or draw a card with lobe-a2ui renderUI in this run first (cards you already posted are not posted again unless you name them in surfaceIds)',
+      );
+    return { content, surfaces };
+  };
+
+  /**
+   * Whether a person can run this Agent themselves, so a reply in their direct conversation with
+   * it runs: as their own or their workspace's, or through a live share that admits them.
+   */
+  private usableBy = async (agentId: string, userId: string) => {
+    const [usable] = await this.db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(agentUsableByWhere(agentId, { userId, workspaceId: this.workspaceId }))
+      .limit(1);
+    return !!usable || !!(await findSharedChannelAgent(this.db, userId, agentId));
+  };
+
+  /**
+   * Who a shared Agent's post is for, when the run answers a visitor rather than the Agent's owner
+   * (the execution identity); undefined for the owner's own runs.
+   */
+  private visitorPostedFor = async (run: Run): Promise<ChannelMessagePostedFor | undefined> => {
     const requester = await findChannelRunRequester(
       this.db,
       run.channelId,
       run.manifest.requesterMemberId,
     );
     if (!requester || requester.userId === this.userId) return undefined;
+    return this.postedFor(run, requester);
+  };
 
+  /**
+   * The requester a post names, with a link back to where they asked when that Channel is public,
+   * which the post's readers can open.
+   */
+  private postedFor = async (
+    run: Run,
+    requester: ChannelRunRequester,
+  ): Promise<ChannelMessagePostedFor> => {
     const [source] = await this.db
       .select({
         projectId: channelsTable.projectId,

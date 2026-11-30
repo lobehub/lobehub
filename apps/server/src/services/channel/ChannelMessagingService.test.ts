@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelMessagingService } from './ChannelMessagingService';
 
-const { channelPeopleNames, currentRun, directory, findChannelRunRequester, openAgentPair, send } =
+const { channelPeople, currentRun, directory, findChannelRunRequester, openAgentPair, send } =
   vi.hoisted(() => ({
-    channelPeopleNames: vi.fn(),
+    channelPeople: vi.fn(),
     currentRun: vi.fn(),
     directory: vi.fn(),
     findChannelRunRequester: vi.fn(),
@@ -13,7 +13,7 @@ const { channelPeopleNames, currentRun, directory, findChannelRunRequester, open
     send: vi.fn(),
   }));
 vi.mock('@/database/repositories/channel/runRequester', () => ({
-  channelPeopleNames,
+  channelPeople,
   findChannelRunRequester,
 }));
 vi.mock('@/database/repositories/channel', async (original) => ({
@@ -78,7 +78,17 @@ describe('ChannelMessagingService', () => {
     currentRun.mockResolvedValue(run());
     directory.mockResolvedValue([current, lobehub]);
     findChannelRunRequester.mockResolvedValue({ name: 'Owner', userId: 'user-1' });
-    channelPeopleNames.mockResolvedValue(new Map([['channel-lobehub', ['Owner', 'Mia']]]));
+    channelPeople.mockResolvedValue(
+      new Map([
+        [
+          'channel-lobehub',
+          [
+            { name: 'Owner', userId: 'user-owner' },
+            { name: 'Mia', userId: 'user-mia' },
+          ],
+        ],
+      ]),
+    );
     send.mockResolvedValue({ id: 'message-sent' });
   });
   const service = () =>
@@ -100,7 +110,10 @@ describe('ChannelMessagingService', () => {
           current: false,
           id: 'channel-lobehub',
           kind: 'group',
-          people: ['Owner', 'Mia'],
+          people: [
+            { name: 'Owner', userId: 'user-owner' },
+            { name: 'Mia', userId: 'user-mia' },
+          ],
           projectId: 'project-lobehub',
           title: 'General',
         },

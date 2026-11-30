@@ -167,7 +167,8 @@ export const channelSurfacesText = (surfaces: ChannelMessageSurface[]) => surfac
 
 /**
  * A message the running Agent posts as itself (`lobe-channel.postMessage`): on the main timeline
- * or a Thread of its current Channel, or of another Channel where it is an active member.
+ * or a Thread of its current Channel, of another Channel where it is an active member, or in a
+ * person's direct conversation with it.
  */
 export interface ChannelPostMessageParams {
   /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
@@ -185,6 +186,11 @@ export interface ChannelPostMessageParams {
   surfaceIds?: string[];
   /** A Thread of that Channel; omit for its main timeline. */
   threadId?: string;
+  /**
+   * A person (from `listChannels`) to post to directly instead: the post lands in their direct
+   * conversation with the Agent, opened for them when there is none. Not with `channelId`.
+   */
+  userId?: string;
 }
 
 /** Where a `postMessage` landed. */
@@ -194,9 +200,12 @@ export interface ChannelPostedMessage {
   channelId: string;
   channelTitle: string;
   messageId: string;
+  /** With `userId`: the person whose direct conversation it landed in. */
+  person?: string;
   /** The cards it carried; neither a later post nor the run's own answer carries them again. */
   surfaceIds?: string[];
   /** The Thread it is in; null on the main timeline. */
   threadId: string | null;
-  url: string;
+  /** Absent for a person's direct conversation, which only that person opens. */
+  url?: string;
 }

@@ -323,6 +323,7 @@
   "builtins.lobe-channel.postError": "消息没有发出。请确认此 Agent 仍是该频道的成员后重试。",
   "builtins.lobe-channel.postedCards": "卡片：{{count}}",
   "builtins.lobe-channel.postedTo": "已发到 #{{channel}}",
+  "builtins.lobe-channel.postedToPerson": "已私信发给 {{name}}",
   "builtins.lobe-channel.postedToThread": "已发到 #{{channel}} 的子区",
   "builtins.lobe-channel.readError": "无法读取此对话，请稍后重试。",
   "builtins.lobe-channel.sendError": "消息没有发出。请检查频道和其中的 Agent 后重试。",

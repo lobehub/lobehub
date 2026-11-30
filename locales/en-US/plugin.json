@@ -323,6 +323,7 @@
   "builtins.lobe-channel.postError": "The message wasn't posted. Check that this Agent is still an active member of that Channel, then try again.",
   "builtins.lobe-channel.postedCards": "Cards: {{count}}",
   "builtins.lobe-channel.postedTo": "Posted in #{{channel}}",
+  "builtins.lobe-channel.postedToPerson": "Sent to {{name}} privately",
   "builtins.lobe-channel.postedToThread": "Posted in a Thread of #{{channel}}",
   "builtins.lobe-channel.readError": "Couldn't read this conversation. Try again in a moment.",
   "builtins.lobe-channel.sendError": "The message wasn't sent. Check the Channel and its Agents, then try again.",

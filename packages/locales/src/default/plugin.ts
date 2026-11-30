@@ -62,6 +62,7 @@ export default {
     "The message wasn't posted. Check that this Agent is still an active member of that Channel, then try again.",
   'builtins.lobe-channel.postedCards': 'Cards: {{count}}',
   'builtins.lobe-channel.postedTo': 'Posted in #{{channel}}',
+  'builtins.lobe-channel.postedToPerson': 'Sent to {{name}} privately',
   'builtins.lobe-channel.postedToThread': 'Posted in a Thread of #{{channel}}',
   'builtins.lobe-channel.errorDetailHide': 'Hide details',
   'builtins.lobe-channel.errorDetailShow': 'Show details',

@@ -20,7 +20,11 @@ export const PostMessageInspector = memo<
   return (
     <div className={cx(inspectorTextStyles.root, loading && shinyTextStyles.shinyText)}>
       <span>{t('builtins.lobe-channel.apiName.postMessage')}</span>
-      {!loading && pluginState?.channelTitle && <span>{`#${pluginState.channelTitle}`}</span>}
+      {!loading && pluginState?.person ? (
+        <span>{`@${pluginState.person}`}</span>
+      ) : (
+        !loading && pluginState?.channelTitle && <span>{`#${pluginState.channelTitle}`}</span>
+      )}
     </div>
   );
 });
