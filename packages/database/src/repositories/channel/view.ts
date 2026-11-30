@@ -6,8 +6,10 @@ import {
   channelMessageDeletedAt,
   channelMessageDeviceGrant,
   channelMessageEditedAt,
+  channelMessagePostedFor,
   channelMessageReceipt,
   channelMessageReplyError,
+  channelMessageSurfaces,
   channelMessageVia,
   type ChannelReplyError,
   type ChatMessageError,
@@ -110,7 +112,7 @@ const sharedCardMessageIds = async (tx: Transaction, rows: MessageRow[]) => {
  * details keeps that text; a read after the owner turned details off must not hand it back, so
  * every read applies the share page's projection, as `readJobs` does on the job.
  */
-const redactCardError = (card: ChannelReplyError): ChannelReplyError => ({
+const redactCardError = ({ error: _error, ...card }: ChannelReplyError): ChannelReplyError => ({
   ...card,
   errorMessage: null,
   errorType: null,
@@ -154,6 +156,8 @@ export const publicMessage = (
     connector: (isAgent && channelMessageConnector(message.metadata)) || null,
     deletedAt: channelMessageDeletedAt(message.metadata),
     editedAt: channelMessageEditedAt(message.metadata),
+    // A shared Agent's post for a visitor who is not in this Channel: whom it was sent for.
+    postedFor: (isAgent && channelMessagePostedFor(message.metadata)) || null,
     // On an Agent's message, the exchange between Agents it reports from.
     receipt: (() => {
       const receipt = channelMessageReceipt(message.metadata);
@@ -163,6 +167,16 @@ export const publicMessage = (
     })(),
     // An Agent's failed reply, shown as a card in its reply slot.
     replyError,
+    // Cards the Agent drew in this reply.
+    // A deleted reply is a tombstone: its cards are gone with its text.
+    surfaces:
+      isAgent && !channelMessageDeletedAt(message.metadata)
+        ? channelMessageSurfaces(message.metadata)
+        : [],
+    surfacesBodyLength:
+      typeof message.metadata?.surfacesBodyLength === 'number'
+        ? message.metadata.surfacesBodyLength
+        : undefined,
     via: isAgent
       ? null
       : (() => {
@@ -765,12 +779,16 @@ export const readChannelView = async (
     ...page,
     ...(rootMessage ? [rootMessage] : []),
   ]);
+  // A reply still at work carries a preview of the request it answers, so a profile card can say
+  // what the Agent is on even when that request sits in a Thread this view did not load.
+  const workingJobs = jobs.filter((job) => job.status === 'queued' || job.status === 'running');
   const quoteIds = [
-    ...new Set(
-      [...page, ...(rootMessage ? [rootMessage] : [])].flatMap((message) =>
+    ...new Set([
+      ...[...page, ...(rootMessage ? [rootMessage] : [])].flatMap((message) =>
         message.replyToId ? [message.replyToId] : [],
       ),
-    ),
+      ...workingJobs.map((job) => job.messageId),
+    ]),
   ];
   const quoted = quoteIds.length
     ? await tx
@@ -824,7 +842,11 @@ export const readChannelView = async (
   return {
     attachments,
     hasMore: reversed.length > limit,
-    jobs,
+    jobs: jobs.map((job) =>
+      job.status === 'queued' || job.status === 'running'
+        ? { ...job, request: quotes.get(job.messageId) ?? null }
+        : job,
+    ),
     members: environments.map((row) => {
       const {
         agencyConfig: _agencyConfig,

@@ -1,5 +1,5 @@
 import type { AiModelReasoningConfig } from 'model-bank';
-import { AiModelReasoningConfigSchema } from 'model-bank/aiModel';
+import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
@@ -174,6 +174,8 @@ export interface TopicOpenedBy {
   topicId: string;
 }
 
+export type ConversationMode = 'agent' | 'chat';
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -191,11 +193,13 @@ export interface ChatTopicMetadata {
     version: number;
   };
   bot?: ChatTopicBotContext;
-
   botCreator?: BotSenderMetadata | null;
+
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+  /** Committed with the first user turn; later turns inherit this intent. */
+  conversationMode?: ConversationMode;
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -376,6 +380,19 @@ export interface ChatTopicMetadata {
    * the client-writable metadata schema. See `./ownedWorktree`.
    */
   ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A project folder this conversation moves to when its next turn starts —
+   * set by the Project tool's `switchRunner`, which runs inside a turn and so
+   * cannot move the conversation under it. Server-only; cleared once applied.
+   */
+  pendingProjectWorkingDirectoryId?: string;
+  /**
+   * A project conversation of a heterogeneous agent with a device of its own
+   * (Claude Code, Codex) whose first run found that device offline, so it runs
+   * in the cloud sandbox — and keeps running there, where its session lives.
+   * Written by the server on that run (`withProjectSandboxFallback`).
+   */
+  projectSandboxFallback?: boolean;
   /** Measured dominant provider by token volume — see {@link ChatTopicMetadata.model}. */
   provider?: string;
   /**
@@ -809,7 +826,7 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
-  reasoningConfig: AiModelReasoningConfigSchema.optional(),
+  reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
   repos: z.array(z.string()).optional(),
   // Runtime state and hooks are server-owned; clients may only clear a stale marker.
   runningOperation: z.null().optional(),

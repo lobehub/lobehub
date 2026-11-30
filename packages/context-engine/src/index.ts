@@ -34,6 +34,7 @@ export {
   estimatePendingUploadTokenBuckets,
   estimateSentMessageAttachmentTokenBuckets,
   isTextLikeUploadFile,
+  withoutRecordedOutputUsage,
 } from './tokenAccounting';
 export type {
   AttachmentPreviewPlan,
@@ -48,7 +49,10 @@ export {
   countRequestPayloadTokens,
   tryCountRequestPayloadTokens,
 } from './tokenAccounting/requestPayload';
+export type { InputTokenRatio, InputTokenRatioAnchor } from '@lobechat/token-estimator';
+export { resolveInputTokenRatio } from '@lobechat/token-estimator';
 // Processors
+export { isWithholdableContextSource } from './engine/messages/contextReplay/access';
 export type {
   DocumentRead,
   PlaceholderValue,
@@ -72,3 +76,10 @@ export {
   ToolCallProcessor,
   ToolMessageReorder,
 } from './processors';
+export {
+  contextReplayFileIds,
+  contextReplayMessageIds,
+  withContextReplays,
+} from './utils/contextReplayMessages';
+export { memoryPersonaRevision } from './utils/memorySources';
+export { replayToolActivationContext } from './utils/replayToolActivationContext';

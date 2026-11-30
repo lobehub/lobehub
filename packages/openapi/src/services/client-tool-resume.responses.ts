@@ -17,7 +17,11 @@ import type { FunctionCallOutputItem, OutputItem } from '../types/responses.type
  * left without one. Surfaces as a failed response rather than a silent re-run.
  */
 export class ClientToolResumeError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** `already_submitted`: a retry after another delivery claimed the park. */
+    readonly reason: 'already_submitted' | 'mismatch' = 'mismatch',
+  ) {
     super(message);
     this.name = 'ClientToolResumeError';
   }
@@ -39,8 +43,22 @@ const findCallingAssistantId = (state: AgentState, callId: string): string | und
 
 interface ResumeParams {
   agentRuntimeService: AgentRuntimeService;
+  /**
+   * Runs once this delivery has claimed the park and recorded its results, and
+   * before anything can resume the run: the place for a write the resumed call
+   * must see, which a rejected or late delivery must never make. A throw hands
+   * the park back like a failed write.
+   */
+  beforeResume?: () => Promise<void>;
   db: LobeChatDatabase;
+  /** Only resume this run; another run parked on the topic is left alone. */
+  operationId?: string;
   outputs: FunctionCallOutputItem[];
+  /**
+   * Hand the resume to the runtime's queue instead of returning it for the
+   * caller to execute in-request (`POST /runs/{id}/tool-results`).
+   */
+  resumeInBackground?: boolean;
   topicId: string;
   userId: string;
   workspaceId?: string;
@@ -165,8 +183,11 @@ export const assertCanResumeParkedRun = ({
 
 export const resumeParkedClientTools = async ({
   agentRuntimeService,
+  beforeResume,
   db,
+  operationId: expectedOperationId,
   outputs,
+  resumeInBackground = false,
   topicId,
   userId,
   workspaceId,
@@ -180,6 +201,7 @@ export const resumeParkedClientTools = async ({
   });
   if (!parked) return;
   const { callerCalls, operation, operationId, operationModel, pending, state } = parked;
+  if (expectedOperationId && operationId !== expectedOperationId) return;
 
   // Preflight already checked this; enforce again here so a state change
   // between them can never slip a claim past the parked agent's guard.
@@ -200,7 +222,10 @@ export const resumeParkedClientTools = async ({
   // Claim before writing: only one delivery may record results, so a racing
   // retry cannot add duplicate rows or replace the outputs the run resumes on.
   if (!(await operationModel.tryResumeFromAsyncTool(operationId)))
-    throw new ClientToolResumeError('These function call outputs were already submitted.');
+    throw new ClientToolResumeError(
+      'These function call outputs were already submitted.',
+      'already_submitted',
+    );
 
   const callIds = callerCalls.map((tool) => tool.id);
   try {
@@ -226,14 +251,15 @@ export const resumeParkedClientTools = async ({
         topicId,
       });
     }
+    await beforeResume?.();
   } catch (error) {
     await releaseClaim(db, userId, operationId);
     throw error;
   }
 
-  if (callerCalls.length === pending.length) return { callIds, operationId };
+  if (callerCalls.length === pending.length && !resumeInBackground) return { callIds, operationId };
 
-  // Mixed batch: hand the park back to the runtime's completion barrier, which
+  // Mixed batch (or a background resume): hand the park back to the runtime's completion barrier, which
   // resumes it once every tool of the batch has a result. If the other tools
   // already finished, the barrier passes now and this request runs the resume.
   await releaseClaim(db, userId, operationId);

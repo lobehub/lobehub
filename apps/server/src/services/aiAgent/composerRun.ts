@@ -18,6 +18,7 @@ export type ComposerRunRequest = Pick<
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'acceptsMemberRuntimeEnd'
+  | 'additionalContexts'
   | 'agentId'
   | 'agentSender'
   | 'appContext'
@@ -110,6 +111,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
 
   const result = await ctx.aiAgentService.execAgent({
     acceptsArtboardWorks: input.acceptsArtboardWorks,
+    additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,

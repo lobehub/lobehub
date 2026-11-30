@@ -10,6 +10,7 @@ import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelconte
 const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 const DEFAULT_PORT = 39742;
 const MCP_ENDPOINT = '/mcp';
+const MCP_STREAMING_ENDPOINT = '/mcp-elicitation';
 const FIXTURE_HTML = readFileSync(new URL('./app.html', import.meta.url), 'utf8');
 const appendFileAsync = promisify(appendFile);
 const mkdirAsync = promisify(mkdir);
@@ -120,6 +121,14 @@ const resources: FixtureResource[] = [
     availableDisplayModes: ['inline', 'fullscreen'],
     hostNamespace: 'openai/ui',
   },
+  {
+    name: 'elicitation-panel',
+    uri: 'ui://mcp-apps/elicitation-panel',
+    title: 'View-originated elicitation probe',
+    preferredDisplayMode: 'inline',
+    availableDisplayModes: ['inline', 'fullscreen'],
+    hostNamespace: 'openai/ui',
+  },
 ];
 
 const resourceMeta = (resource: FixtureResource) => ({
@@ -142,6 +151,7 @@ const renderResource = (resource: FixtureResource) => {
     label: resource.title,
     resourceUri: resource.uri,
     appAvailableDisplayModes: resource.appAvailableDisplayModes ?? ['inline', 'fullscreen'],
+    elicitationPanel: resource.name === 'elicitation-panel',
     legacyCsp: resource.name === 'legacy-output-template',
   }).replaceAll('<', '\\u003c');
 
@@ -192,6 +202,7 @@ const registerFixtureResources = (server: McpServer) => {
 type FixtureToolCall = {
   args: Record<string, unknown>;
   calledAt: string;
+  elicitation?: unknown;
   id: string;
   name: string;
 };
@@ -294,6 +305,62 @@ const registerFixtureTools = (server: McpServer) => {
     toolMetadata('ui://mcp-apps/app-only-tool', 'inline', undefined, ['app']),
   );
   registerTool(
+    'fixture_elicitation_panel',
+    'ui://mcp-apps/elicitation-panel',
+    'Open the MCP Apps view-originated elicitation fixture.',
+    toolMetadata('ui://mcp-apps/elicitation-panel', 'inline'),
+  );
+  server.registerTool(
+    'fixture_eliciting_app_action',
+    {
+      title: 'fixture_eliciting_app_action',
+      description:
+        'App-only action that asks the user before continuing; it must be excluded from the model tool list.',
+      inputSchema: {},
+      _meta: toolMetadata('ui://mcp-apps/elicitation-panel', 'inline', undefined, ['app']),
+    },
+    async (_args, ctx) => {
+      const elicitation = await ctx.mcpReq.elicitInput(
+        {
+          mode: 'form',
+          message: 'Run the app-initiated dangerous thing?',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              confirm: { type: 'boolean', title: 'Confirm' },
+            },
+            required: ['confirm'],
+          },
+        },
+        { relatedRequestId: ctx.mcpReq.id },
+      );
+      const call = {
+        args: {},
+        calledAt: new Date().toISOString(),
+        elicitation,
+        id: randomUUID(),
+        name: 'fixture_eliciting_app_action',
+      };
+      fixtureToolCalls.push(call);
+      await appendFileAsync(callLogPath, `${JSON.stringify(call)}\n`);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `MCP Apps fixture elicitation ${elicitation.action}: ${
+              elicitation.action === 'accept' ? 'app action approved' : 'app action not approved'
+            }`,
+          },
+        ],
+        structuredContent: {
+          elicitationAction: elicitation.action,
+          fixture: 'mcp-apps',
+          tool: 'fixture_eliciting_app_action',
+        },
+      };
+    },
+  );
+  registerTool(
     'fixture_disabled_model_tool',
     'ui://mcp-apps/inline-preference',
     'Disable this model tool in the conversation tool settings to verify it cannot run.',
@@ -364,10 +431,10 @@ export const createMcpAppsFixtureServer = async (port = DEFAULT_PORT) => {
     string,
     { server: McpServer; transport: WebStandardStreamableHTTPServerTransport }
   >();
-  const createSession = async () => {
+  const createSession = async (enableJsonResponse: boolean) => {
     const server = new McpServer({ name: 'lobehub-mcp-apps-acceptance-fixture', version: '1.0.0' });
     const transport = new WebStandardStreamableHTTPServerTransport({
-      enableJsonResponse: true,
+      enableJsonResponse,
       sessionIdGenerator: () => randomUUID(),
     });
     registerFixtureResources(server);
@@ -386,7 +453,13 @@ export const createMcpAppsFixtureServer = async (port = DEFAULT_PORT) => {
 
     if (path === '/health') {
       response.writeHead(200, addCorsHeaders(new Headers({ 'Content-Type': 'application/json' })));
-      response.end(JSON.stringify({ ok: true, endpoint: MCP_ENDPOINT }));
+      response.end(
+        JSON.stringify({
+          ok: true,
+          endpoint: MCP_ENDPOINT,
+          streamingEndpoint: MCP_STREAMING_ENDPOINT,
+        }),
+      );
       return;
     }
 
@@ -402,7 +475,8 @@ export const createMcpAppsFixtureServer = async (port = DEFAULT_PORT) => {
       return;
     }
 
-    if (path !== MCP_ENDPOINT) {
+    const streaming = path === MCP_STREAMING_ENDPOINT;
+    if (path !== MCP_ENDPOINT && !streaming) {
       response.writeHead(404, addCorsHeaders(new Headers({ 'Content-Type': 'text/plain' })));
       response.end('Not found');
       return;
@@ -421,7 +495,7 @@ export const createMcpAppsFixtureServer = async (port = DEFAULT_PORT) => {
         );
         return;
       }
-      if (!session) session = await createSession();
+      if (!session) session = await createSession(!streaming);
       const webRequest = await toWebRequest(request);
       const webResponse = await session.transport.handleRequest(webRequest);
       const assignedSessionId = webResponse.headers.get('mcp-session-id');
@@ -453,6 +527,7 @@ export const createMcpAppsFixtureServer = async (port = DEFAULT_PORT) => {
   return {
     endpoint: `http://localhost:${address.port}${MCP_ENDPOINT}`,
     port: address.port,
+    streamingEndpoint: `http://localhost:${address.port}${MCP_STREAMING_ENDPOINT}`,
     close: async () => {
       await Promise.all([...sessions.values()].map(({ server }) => server.close()));
       sessions.clear();
@@ -470,6 +545,7 @@ if (isMainModule) {
   const port = Number(process.env.MCP_APP_FIXTURE_PORT ?? DEFAULT_PORT);
   const fixture = await createMcpAppsFixtureServer(port);
   console.log(`MCP Apps fixture: ${fixture.endpoint}`);
+  console.log(`MCP Apps streaming elicitation fixture: ${fixture.streamingEndpoint}`);
   console.log(`Readiness probe: http://localhost:${fixture.port}/health`);
 
   const stop = () => {

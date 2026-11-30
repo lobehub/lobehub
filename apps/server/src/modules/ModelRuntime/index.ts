@@ -435,7 +435,26 @@ const buildVertexOptions = (
 ): GoogleGenAIOptions => {
   const rawCredentials =
     payload.apiKey || (useServerConfig ? process.env.VERTEXAI_CREDENTIALS : undefined) || '';
-  const credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  let credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  if (payload.apiKey) {
+    if (
+      credentials?.type !== 'service_account' ||
+      typeof credentials.client_email !== 'string' ||
+      !credentials.client_email ||
+      typeof credentials.private_key !== 'string' ||
+      !credentials.private_key ||
+      typeof credentials.project_id !== 'string' ||
+      !credentials.project_id
+    ) {
+      throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+        message: 'Expected VertexAI service account credentials',
+      });
+    }
+    // Only these fields are needed to sign as the service account. SDK transport options
+    // and credential-source descriptors are reserved for deployment-owned configuration.
+    const { client_email, private_key, project_id, type } = credentials;
+    credentials = { client_email, private_key, project_id, type };
+  }
 
   const projectFromParams = params.project as string | undefined;
   const projectFromCredentials = credentials?.project_id;

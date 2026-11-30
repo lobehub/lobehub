@@ -8,10 +8,10 @@ import {
   BrainCircuit,
   ChartColumnBigIcon,
   ChartPieIcon,
+  CodeXmlIcon,
   ContainerIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
   EthernetPort,
   FlaskConical,
   GaugeIcon,
@@ -24,6 +24,7 @@ import {
   MonitorSmartphoneIcon,
   PaletteIcon,
   Sparkles,
+  Stethoscope,
   TagIcon,
   TerminalSquare,
   Trash2,
@@ -34,6 +35,7 @@ import {
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
@@ -87,10 +89,6 @@ export const useCategory = () => {
   const remoteServerUrl = useElectronStore(electronSyncSelectors.remoteServerUrl);
   const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
   const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
-  // Advanced holds gateway mode and desktop diagnostics; on the web without
-  // gateway mode it would be an empty page.
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
-  const showAdvanced = isDesktop || enableGatewayMode;
 
   const avatarUrl = useMemo(() => {
     if (!avatar) return undefined;
@@ -100,6 +98,7 @@ export const useCategory = () => {
     return avatar;
   }, [avatar, remoteServerUrl]);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const codingPlansTab = useCodingPlansTab();
   const categoryGroups: CategoryGroup[] = useMemo(() => {
     const groups: CategoryGroup[] = [];
 
@@ -163,10 +162,12 @@ export const useCategory = () => {
         key: SettingsTabs.SystemTools,
         label: t('tab.systemTools'),
       },
-      showAdvanced && {
-        icon: EllipsisIcon,
+      // Diagnostics (route key `advanced`) holds desktop-only rows: the
+      // diagnostics package, debug logs and remote debugging.
+      isDesktop && {
+        icon: Stethoscope,
         key: SettingsTabs.Advanced,
-        label: t('tab.advanced'),
+        label: t('tab.diagnostics'),
       },
       enableOAuthApps && {
         icon: AppWindowIcon,
@@ -204,7 +205,7 @@ export const useCategory = () => {
           label: tSubscription('tab.usage'),
         },
         { icon: CreditCard, key: SettingsTabs.Billing, label: tSubscription('tab.billing') },
-      ];
+      ].filter(Boolean) as CategoryItem[];
 
       groups.push({
         items: subscriptionItems,
@@ -247,6 +248,43 @@ export const useCategory = () => {
       title: t('group.aiConfig'),
     });
 
+    // Resource group — where agents run, right after the Agent group that uses it.
+    const resourceItems: CategoryItem[] = [
+      {
+        icon: MonitorSmartphoneIcon,
+        key: SettingsTabs.Devices,
+        label: t('tab.devices'),
+      },
+      // The coding-agent subscriptions this member's devices signed in to:
+      // the capacity their agents are balanced onto.
+      {
+        icon: GaugeIcon,
+        key: SettingsTabs.SubscriptionAccounts,
+        label: t('tab.subscriptionAccounts'),
+      },
+      // An optional business tab: listed only where its slot supplies a label.
+      codingPlansTab && {
+        icon: CodeXmlIcon,
+        key: SettingsTabs.CodingPlans,
+        label: codingPlansTab.label,
+      },
+      // Environments & Vault, always there: what a run starts from and
+      // the secrets it reads, in one place. An environment is a definition,
+      // written down before anything runs it, so it needs no drive.
+      {
+        icon: ContainerIcon,
+        key: SettingsTabs.Environments,
+        label: t('tab.environmentsAndCreds'),
+      },
+    ].filter(Boolean) as CategoryItem[];
+
+    groups.push({
+      items: resourceItems,
+      key: SettingsGroupKey.Resource,
+      scope: 'space',
+      title: t('group.resource'),
+    });
+
     // Connection group — the outside services the space's agents can reach.
     const connectionItems: CategoryItem[] = [
       // What connectors fire on their own: the event subscriptions agents made
@@ -272,37 +310,6 @@ export const useCategory = () => {
         scope: 'space',
         title: t('group.connection'),
       });
-
-    // Resource group — where agents run.
-    const resourceItems: CategoryItem[] = [
-      {
-        icon: MonitorSmartphoneIcon,
-        key: SettingsTabs.Devices,
-        label: t('tab.devices'),
-      },
-      // The coding-agent subscriptions this member's devices signed in to:
-      // the capacity their agents are balanced onto.
-      {
-        icon: GaugeIcon,
-        key: SettingsTabs.SubscriptionAccounts,
-        label: t('tab.subscriptionAccounts'),
-      },
-      // Environments & Vault, always there: what a run starts from and
-      // the secrets it reads, in one place. An environment is a definition,
-      // written down before anything runs it, so it needs no drive.
-      {
-        icon: ContainerIcon,
-        key: SettingsTabs.Environments,
-        label: t('tab.environmentsAndCreds'),
-      },
-    ].filter(Boolean) as CategoryItem[];
-
-    groups.push({
-      items: resourceItems,
-      key: SettingsGroupKey.Resource,
-      scope: 'space',
-      title: t('group.resource'),
-    });
 
     // Data & developer group — what the space stores and spent, and the keys
     // that act on it. API Key has a single home whichever flag turned it on.
@@ -343,13 +350,13 @@ export const useCategory = () => {
     tLabs,
     tSubscription,
     enableBusinessFeatures,
+    codingPlansTab,
     hideDocs,
     mobile,
     showApiKeyManage,
     showProvider,
     enableOAuthApps,
     enableWebhook,
-    showAdvanced,
     avatarUrl,
     username,
   ]);

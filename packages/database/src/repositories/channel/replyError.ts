@@ -53,6 +53,10 @@ export interface ChannelReplyErrorFacts {
   operation: {
     error: AgentOperationError | null;
     interruption: AgentOperationInterruption | null;
+    /** The model the run called, as its operation recorded it. */
+    model: string | null;
+    /** The provider the run called, as its operation recorded it. */
+    provider: string | null;
     startedAt: Date | null;
     status: string;
     topicId: string | null;
@@ -175,6 +179,8 @@ export const readReplyErrorFacts = async (
     operation: operation && {
       error: operation.error ?? null,
       interruption: operation.interruption ?? null,
+      model: operation.model,
+      provider: operation.provider,
       startedAt: operation.startedAt,
       status: operation.status,
       topicId: operation.topicId,
