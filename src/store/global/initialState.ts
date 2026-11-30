@@ -165,6 +165,9 @@ export const MODEL_DETAIL_PANEL_EXPANDABLE_KEYS = [
 
 export type TaskViewMode = 'kanban' | 'list';
 
+/** Display mode of the Scheduled tasks tab: its month calendar or its table. */
+export type ScheduledTaskViewMode = 'calendar' | 'list';
+
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
 
@@ -462,6 +465,11 @@ export interface SystemStatus {
     uploader: number;
   };
   /**
+   * Display mode of the Scheduled tasks tab, kept apart from the ordinary
+   * list's: only recurring tasks have a time to place on a calendar.
+   */
+  scheduledTaskViewMode?: ScheduledTaskViewMode;
+  /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
    */
@@ -714,6 +722,7 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
+  scheduledTaskViewMode: 'calendar' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',
