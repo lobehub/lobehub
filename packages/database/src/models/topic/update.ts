@@ -7,7 +7,7 @@ import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
-import type { TopicMetadataPatch } from './types';
+import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
 
 /** Empty topics stay selectable; legacy transcripts snapshot their mode once under the topic lock. */
 export const resolveConversationMode = async (
@@ -79,7 +79,12 @@ export const withCurrentReasoningPin = <T extends { reasoningConfig?: unknown } 
   return next === reasoningConfig ? metadata : { ...metadata, reasoningConfig: next };
 };
 
-export const update = async (ctx: TopicModelContext, id: string, data: Partial<TopicItem>) => {
+export const update = async (
+  ctx: TopicModelContext,
+  id: string,
+  data: Partial<TopicItem>,
+  options: TopicUpdateOptions = {},
+) => {
   /**
    * Older clients switch models through the general update endpoint. Clear
    * the old model's reasoning pin in the same statement, comparing against
@@ -122,7 +127,15 @@ export const update = async (ctx: TopicModelContext, id: string, data: Partial<T
   const updated = await ctx.db
     .update(topics)
     .set({ ...data, metadata, updatedAt: new Date() })
-    .where(and(eq(topics.id, id), ctx.ownership()))
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.ownership(),
+        options.runOperationId
+          ? sql`${topics.metadata}->>'lastSettledOperationId' is distinct from ${options.runOperationId}`
+          : undefined,
+      ),
+    )
     .returning();
 
   // Moving a topic into a project, or handing it to another agent, makes that

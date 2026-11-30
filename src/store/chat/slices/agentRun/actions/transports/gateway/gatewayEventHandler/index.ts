@@ -434,11 +434,13 @@ export const createGatewayEventHandler = (
     get().replaceMessages(messages, { context, ...params });
   };
 
+  // A queued resume write can outlive the run; `running` after the end would undo the settle.
   const writeTopicStatus = (status: 'running' | 'waitingForHuman') => {
-    if (!context.topicId) return;
+    if (!context.topicId || terminalState) return;
     const statusWrite = get().updateTopicStatus?.({
       agentId: context.agentId,
       groupId: context.groupId,
+      runOperationId: gatewayOperationId,
       ...(context.scope === 'group' || context.scope === 'group_agent'
         ? { scope: context.scope }
         : {}),
@@ -767,10 +769,8 @@ export const createGatewayEventHandler = (
             return;
           }
 
-          // `lh hetero exec` coalesces main-agent text and reasoning into
-          // `replace` (whole text) or `splice` (text from an offset) snapshots;
-          // native gateway runs stream plain deltas. A splice may be empty
-          // (the text got shorter). Redelivered seqs are dropped, not appended.
+          // `lh hetero exec` sends `replace`/`splice` text snapshots (a splice may be empty);
+          // native gateway runs stream plain deltas. Redelivered seqs are dropped.
           if (data.chunkType === 'text' && (data.content || data.snapshotMode === 'splice')) {
             const next = snapshots.apply(data, 'content', accumulatedContent);
             const text = typeof next === 'string' || next === undefined ? next : await next;

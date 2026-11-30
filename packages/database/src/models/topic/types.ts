@@ -33,6 +33,16 @@ export interface SettleRunningOperationOptions {
   settleWaitingForHuman?: boolean;
 }
 
+export interface TopicUpdateOptions {
+  /**
+   * The run this write belongs to. The write is dropped once that run has
+   * settled the topic (`metadata.lastSettledOperationId`), so a run-status
+   * write that lands after the settle cannot put a finished run back to
+   * `running` / `waitingForHuman`.
+   */
+  runOperationId?: string;
+}
+
 export interface TopicListItem extends TopicItem {
   /** The topic's last non-empty assistant reply, truncated with a trailing `…`. Only set when `queryTopics` is called with `withLastMessage`. */
   lastAssistantMessage?: string | null;
