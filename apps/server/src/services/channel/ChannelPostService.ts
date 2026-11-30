@@ -11,6 +11,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import {
   ChannelError,
+  ChannelExecutionRepository,
   ChannelHistoryRepository,
   ChannelRepository,
 } from '@/database/repositories/channel';
@@ -22,7 +23,9 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { channelUrl } from './channelUrl';
 import { channelContacts } from './contacts';
 import { assertChannelEnabled } from './featureGate';
+import { notifyChannelMentions } from './mention';
 import { notifyChannel } from './notify';
+import { wakeChannel } from './queue';
 import { runSurfaces, unpostedRunSurfaces } from './runSurfaces';
 
 /**
@@ -30,9 +33,11 @@ import { runSurfaces, unpostedRunSurfaces } from './runSurfaces';
  * (`lobe-channel.postMessage`): the main timeline or a Thread of its Channel, or of another
  * Channel the requester and the Agent are active members of. Agents may speak where they were not
  * called; the target Channel's own guards still apply (Agent active and unmuted, Channel not
- * archived, requester a member). The post carries the cards the run drew, answers no request and
- * wakes no one. The run itself (live, unrevoked, requester still a member) is checked first,
- * exactly as a history read checks it.
+ * archived, requester a member). The post carries the cards the run drew and answers no request.
+ * Its `@Name` text mentions members there like a reply's does: people are notified, and a
+ * mentioned Agent is woken to answer there for the same requester, within the reply ping-pong
+ * limit counted from the request this run answers. The run itself (live, unrevoked, requester
+ * still a member) is checked first, exactly as a history read checks it.
  *
  * Another person's shared Agent runs for a visitor as its owner, so the Channels it reaches are
  * the owner's: it posts only where it is itself an active member, and a post outside the
@@ -101,6 +106,16 @@ export class ChannelPostService {
       threadId,
     });
     await notifyChannel(this.db, channelId);
+    // A visitor of a shared Agent is not a member of the owner's other Channels: nobody there
+    // can be woken on their behalf, so the post stays text.
+    const requesterMemberId =
+      channelId === run.channelId
+        ? run.manifest.requesterMemberId
+        : postedFor
+          ? undefined
+          : access.member.id;
+    if (requesterMemberId)
+      await this.deliverMentions(run, channelId, message.id, requesterMemberId);
 
     return {
       cards: surfaces.length,
@@ -116,6 +131,37 @@ export class ChannelPostService {
         access.channel.projectId,
       ),
     };
+  };
+
+  /** `@Name` in the post: people are notified and mentioned Agents woken there. */
+  private deliverMentions = async (
+    run: { channelId: string; manifest: { requestMessageId: string } },
+    channelId: string,
+    messageId: string,
+    requesterMemberId: string,
+  ) => {
+    const executions = new ChannelExecutionRepository(this.db);
+    const mentioned = await executions
+      .requestMentionHops(run.channelId, run.manifest.requestMessageId)
+      .then((hops) =>
+        executions.deliverPostMentions(channelId, messageId, { hops: hops + 1, requesterMemberId }),
+      )
+      .catch((error) => {
+        console.error('[channel:post-mentions]', error);
+        return undefined;
+      });
+    if (!mentioned?.mentions.length) return;
+    notifyChannelMentions(
+      this.db,
+      {
+        // The Agent wrote it, so the person it ran for is notified like anyone else.
+        includeActor: true,
+        userId: this.userId,
+        workspaceId: mentioned.workspaceId ?? undefined,
+      },
+      { channelId, id: messageId, mentions: mentioned.mentions },
+    );
+    if (mentioned.woke) await wakeChannel(channelId);
   };
 
   /**

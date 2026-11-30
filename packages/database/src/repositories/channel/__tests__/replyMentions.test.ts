@@ -119,3 +119,63 @@ describe('@mentions in Agent replies', () => {
     }
   });
 });
+
+// A coordinator hands work to a member by posting `@Name` in the project's group Channel
+// (`postMessage`); the post wakes the member there like a reply's mention would.
+describe('@mentions in Agent posts', () => {
+  const post = (
+    team: Awaited<ReturnType<typeof setup>>['team'],
+    agentId: string,
+    content: string,
+  ) =>
+    team.asOwner.postAgentMessage(team.channel.id, {
+      agentId,
+      content,
+      metadata: { source: 'agent-post' },
+      requestKey: `post:${content}`,
+    });
+
+  it('records them and wakes the mentioned Agent for the given requester', async () => {
+    const { alpha, beta, channelId, reply, team } = await setup();
+    const posted = await post(team, alpha.agentId!, '@Beta please fix the build');
+
+    const result = await execution.deliverPostMentions(channelId, posted.id, {
+      hops: 1,
+      requesterMemberId: team.owner.id,
+    });
+    expect(result).toMatchObject({ mentions: [beta.id], woke: true });
+    expect(await reply(posted.id)).toMatchObject({
+      mentions: [beta.id],
+      metadata: { mentionHops: 1 },
+    });
+    const [job] = await jobsOf(db, posted.id);
+    expect(job).toMatchObject({ memberId: beta.id, requesterMemberId: team.owner.id });
+
+    expect(
+      await execution.deliverPostMentions(channelId, posted.id, {
+        hops: 1,
+        requesterMemberId: team.owner.id,
+      }),
+    ).toMatchObject({ mentions: [], woke: false });
+    expect(await jobsOf(db, posted.id)).toHaveLength(1);
+  });
+
+  it('keeps the ping-pong limit carried over from the posting run', async () => {
+    const { alpha, beta, channelId, team } = await setup();
+    const posted = await post(team, alpha.agentId!, '@Beta your turn');
+
+    const result = await execution.deliverPostMentions(channelId, posted.id, {
+      hops: MAX_REPLY_MENTION_HOPS + 1,
+      requesterMemberId: team.owner.id,
+    });
+    expect(result).toMatchObject({ mentions: [beta.id], woke: false });
+    expect(await jobsOf(db, posted.id)).toEqual([]);
+  });
+
+  it("counts a person's request as no hop and an Agent's as at least one", async () => {
+    const { alpha, answer, channelId, request } = await setup();
+    expect(await execution.requestMentionHops(channelId, request.id)).toBe(0);
+    const replyId = await answer(request.id, alpha.id, 'done');
+    expect(await execution.requestMentionHops(channelId, replyId)).toBe(1);
+  });
+});
