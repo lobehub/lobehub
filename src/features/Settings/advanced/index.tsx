@@ -1,10 +1,12 @@
 'use client';
 
+import { isDesktop } from '@lobechat/const';
 import { Spin } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Navigate, useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import AdvancedSkeleton from '@/components/Skeleton/Settings/tabs/Advanced';
@@ -82,4 +84,9 @@ const Page = memo<{ showSettingHeader?: boolean }>(({ showSettingHeader = true }
   );
 });
 
-export default Page;
+const WebSettingsRedirect = () => {
+  const { workspaceSlug } = useParams();
+  return <Navigate replace to={workspaceSlug ? `/${workspaceSlug}/settings` : '/settings'} />;
+};
+
+export default isDesktop ? Page : WebSettingsRedirect;
