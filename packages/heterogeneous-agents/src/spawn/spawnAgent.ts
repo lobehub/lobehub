@@ -457,16 +457,18 @@ const buildSpawnArgs = (params: BuildSpawnArgsParams): string[] => {
 };
 
 const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: boolean): void => {
-  // Skip only a process that has exited. `proc.killed` turns true as soon as
-  // `proc.kill()` delivers any signal, so it would swallow a SIGKILL sent to a
-  // process still ignoring the SIGTERM before it.
-  if (!proc.pid || proc.exitCode != null || proc.signalCode != null) return;
+  if (!proc.pid) return;
+  // `proc.killed` turns true as soon as `proc.kill()` delivers any signal, so it
+  // cannot be the guard: it would swallow a SIGKILL sent to a process still
+  // ignoring the SIGTERM before it.
+  const leaderExited = proc.exitCode != null || proc.signalCode != null;
 
   // On Windows the spawn `detached` flag has different semantics; fall back
   // to a direct signal. Tree-kill via `taskkill` is what the desktop
   // controller does for end-user CC, but the CLI's primary use case is
   // sandbox + Unix dev terminals, so keep this minimal.
   if (platform() === 'win32') {
+    if (leaderExited) return;
     try {
       proc.kill(signal);
     } catch {
@@ -476,6 +478,11 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
   }
 
   if (detached) {
+    // The detached leader is the process-group leader, and the group outlives
+    // it: Claude Code can exit on its own while its MCP servers or Bash tool
+    // children keep running. Signal the group even after the leader exited so
+    // a later kill or startup abort still reaches them. ESRCH means the group
+    // is already gone.
     try {
       process.kill(-proc.pid, signal);
       return;
@@ -483,6 +490,8 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
       // Fall through to a direct signal when the process group is gone.
     }
   }
+
+  if (leaderExited) return;
 
   try {
     proc.kill(signal);
