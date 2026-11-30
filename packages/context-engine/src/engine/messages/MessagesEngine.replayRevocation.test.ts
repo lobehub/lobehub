@@ -129,4 +129,44 @@ describe('context replay after source changes', () => {
     });
     expect(JSON.stringify(retry.messages)).not.toContain('LIKES GREEN TEA');
   });
+
+  it('keeps the current turn tool results when a revoked source resets history', async () => {
+    const toolCall = {
+      apiName: 'activateSkill',
+      arguments: '{"name":"reply"}',
+      id: 'call_1',
+      identifier: 'lobe-skills',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      { id: 'a0', content: 'OLD ANSWER', role: 'assistant' },
+      {
+        id: 'u2',
+        content: 'said hello',
+        role: 'user',
+        fileList: [{ id: 'kb-file', name: 'kb.md' }],
+      },
+      { id: 'a2', content: '', role: 'assistant', tools: [toolCall] },
+      {
+        id: 't2',
+        content: 'SKILL BODY',
+        plugin: toolCall,
+        role: 'tool',
+        tool_call_id: 'call_1',
+      },
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'file:kb-file'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('OLD ANSWER');
+    expect(rendered).toContain('said hello');
+    expect(rendered).toContain('SKILL BODY');
+    expect(rendered).toContain('call_1');
+  });
 });

@@ -115,7 +115,11 @@ export const prepareContextReplay = async (
   }
   const reset =
     replay.resetHistory || revoked.size > 0 || historical.some((snapshot) => snapshot.invalidated);
-  const latestUser = visibleMessages.findLast((message) => message.role === 'user');
+  const latestUserIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
+  const latestUser = latestUserIndex >= 0 ? visibleMessages[latestUserIndex] : undefined;
+  // A reset drops the history before the latest user turn but keeps that turn's own
+  // assistant and tool messages. Without them every step of the run sees the same input
+  // and repeats the same tool call until the repeat guard stops it.
   const messages = reset
     ? latestUser
       ? [
@@ -131,6 +135,7 @@ export const prepareContextReplay = async (
                     .trim()
                 : latestUser.content,
           },
+          ...visibleMessages.slice(latestUserIndex + 1),
         ]
       : []
     : visibleMessages;
