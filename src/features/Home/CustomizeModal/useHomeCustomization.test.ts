@@ -5,11 +5,13 @@ import { useGlobalStore } from '@/store/global';
 import { initialState } from '@/store/global/initialState';
 
 import {
+  HOME_CUSTOMIZE_DEFAULTS,
   HOME_PRESETS,
   HOME_WIDGET_GROUPS,
   HOME_WIDGET_KEYS,
   isHomeMinimalLayout,
   isHomeWidgetHidden,
+  isUntouchedHomeDefault,
   isWidgetSectionVisible,
   resolveHomePreset,
 } from './config';
@@ -251,5 +253,46 @@ describe('useHomeCustomization marks the page as customized', () => {
         showPortrait: useGlobalStore.getState().status.showHomePortrait!,
       }),
     ).toBe('minimal');
+  });
+});
+
+// Each stored status is compared with the defaults of the version it was
+// stored under; otherwise a page Reset under version 1 would read as
+// customized the next time the defaults change.
+describe('isUntouchedHomeDefault', () => {
+  it('reads an unversioned status by the old Full defaults', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [],
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('reads a version 1 status by the Minimal defaults, in any stored order', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets].reverse(),
+        homeDefaultsVersion: 1,
+        homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
+        showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+      }),
+    ).toBe(true);
+  });
+
+  it('treats the old Full values stored under version 1 as a choice', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [],
+        homeDefaultsVersion: 1,
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('treats a version it does not know as a choice', () => {
+    expect(isUntouchedHomeDefault({ homeDefaultsVersion: 99 })).toBe(false);
   });
 });

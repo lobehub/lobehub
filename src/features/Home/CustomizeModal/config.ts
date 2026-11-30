@@ -85,10 +85,18 @@ export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
 };
 
 /**
- * Bumped each time the Home defaults change and stored statuses must be
- * re-read against them. Version 1 moved untouched pages from Full to Minimal.
+ * The Home defaults each version shipped with, indexed by `homeDefaultsVersion`
+ * (a status without one was written under version 0). Changing the defaults
+ * means appending an entry: an untouched page is recognized by still equaling
+ * the defaults of the version it was stored under, so a page put back on the
+ * defaults with Reset follows every later change too.
  */
-export const HOME_DEFAULTS_VERSION = 1;
+const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
+  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+  HOME_CUSTOMIZE_DEFAULTS,
+];
+
+export const HOME_DEFAULTS_VERSION = HOME_DEFAULTS_HISTORY.length - 1;
 
 interface StoredHomeCustomization {
   hiddenHomeWidgets?: unknown;
@@ -98,53 +106,60 @@ interface StoredHomeCustomization {
   showHomePortrait?: unknown;
 }
 
+const storedDefaultsVersion = (stored: StoredHomeCustomization): number => {
+  const version = stored.homeDefaultsVersion;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 0 ? version : 0;
+};
+
 /**
- * Whether a stored status still shows exactly what the old Full default
- * showed. `updateSystemStatus` persists the whole status on any UI change, so
- * most browsers stored these values without ever opening the customize panel;
- * a missing or malformed field is read as the legacy default it rendered as.
+ * Whether a stored status still shows exactly the defaults of the version it
+ * was stored under. `updateSystemStatus` persists the whole status on any UI
+ * change, so most browsers stored the defaults without ever opening the
+ * customize panel; a missing or malformed field is read as the default it
+ * rendered as.
  */
-export const isLegacyHomeDefault = (stored: StoredHomeCustomization): boolean => {
-  const hidden = Array.isArray(stored.hiddenHomeWidgets)
+export const isUntouchedHomeDefault = (stored: StoredHomeCustomization): boolean => {
+  const baseline = HOME_DEFAULTS_HISTORY[storedDefaultsVersion(stored)];
+  if (!baseline) return false;
+
+  const hidden: unknown[] = Array.isArray(stored.hiddenHomeWidgets)
     ? stored.hiddenHomeWidgets
-    : HOME_LEGACY_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets;
+    : baseline.hiddenHomeWidgets;
   const showPortrait =
     typeof stored.showHomePortrait === 'boolean'
       ? stored.showHomePortrait
-      : HOME_LEGACY_CUSTOMIZE_DEFAULTS.showHomePortrait;
+      : baseline.showHomePortrait;
   const count =
     typeof stored.homeRecentsCount === 'number'
       ? stored.homeRecentsCount
-      : HOME_LEGACY_CUSTOMIZE_DEFAULTS.homeRecentsCount;
+      : baseline.homeRecentsCount;
 
   return (
-    hidden.length === HOME_LEGACY_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets.length &&
-    showPortrait === HOME_LEGACY_CUSTOMIZE_DEFAULTS.showHomePortrait &&
-    count === HOME_LEGACY_CUSTOMIZE_DEFAULTS.homeRecentsCount
+    hidden.length === baseline.hiddenHomeWidgets.length &&
+    baseline.hiddenHomeWidgets.every((key) => hidden.includes(key)) &&
+    showPortrait === baseline.showHomePortrait &&
+    count === baseline.homeRecentsCount
   );
 };
 
 /**
- * One-time move of untouched Home pages onto the current default (Minimal).
+ * Moves untouched Home pages onto the current defaults once per defaults
+ * version (version 1: Full → Minimal).
  *
- * The stored data cannot tell "never configured, just persisted the old
- * default" apart from "picked Full", so a status that still equals the old Full
- * default is treated as unconfigured. Accepted cost: the few who picked Full
- * before `homeCustomized` existed land on Minimal once. Statuses with
- * `homeCustomized` are never touched, and `homeDefaultsVersion` keeps the move
- * from running twice — a Full chosen afterwards stays Full.
+ * The stored data cannot tell "never configured, just persisted the default"
+ * apart from "picked the same values", so a status that still equals the
+ * defaults it was stored under is treated as unconfigured. Accepted cost: the
+ * few who picked Full before `homeCustomized` existed land on Minimal once.
+ * Statuses with `homeCustomized` are never touched, and `homeDefaultsVersion`
+ * keeps each move from running twice — a Full chosen afterwards stays Full.
  */
 export const migrateHomeCustomization = <T extends StoredHomeCustomization>(stored: T): T => {
   // Nothing stored: the page opens on the current defaults without any move.
   if (!stored || typeof stored !== 'object' || Object.keys(stored).length === 0) return stored;
   if (stored.homeCustomized === true) return stored;
-  if (
-    typeof stored.homeDefaultsVersion === 'number' &&
-    stored.homeDefaultsVersion >= HOME_DEFAULTS_VERSION
-  )
-    return stored;
+  if (storedDefaultsVersion(stored) >= HOME_DEFAULTS_VERSION) return stored;
 
-  if (!isLegacyHomeDefault(stored))
+  if (!isUntouchedHomeDefault(stored))
     return { ...stored, homeDefaultsVersion: HOME_DEFAULTS_VERSION };
 
   return {
