@@ -203,22 +203,39 @@ export async function createOperation(
 
     // A child inherits its parent's root so the whole run tree is attributed
     // to the agent the user started (see `AgentRunLineage.rootAgentId`).
-    // A parent whose state is gone leaves the child without a root; its spend
-    // then falls back to ordinary attribution, so say so in the logs.
+    // `parentOperationId` can come from the client, so the root is taken only
+    // from a parent run by the same user on the same topic: a sub-agent or
+    // group member always runs on its spawner's topic. Otherwise, or when the
+    // parent's state is gone, the child has no root and its spend falls back
+    // to ordinary attribution.
+    const resolveInheritedRootAgentId = async () => {
+      const parentOrigin = (
+        await deps.coordinator.loadAgentState(parentOperationId!).catch((error) => {
+          log(
+            '[%s] parent %s state unavailable for root agent: %O',
+            operationId,
+            parentOperationId,
+            error,
+          );
+          return null;
+        })
+      )?.origin;
+      if (!parentOrigin) return undefined;
+      if (
+        parentOrigin.userId !== userId ||
+        parentOrigin.topicId !== (appContext?.topicId ?? undefined)
+      ) {
+        log(
+          "[%s] parent %s is not this run's spawner; no root agent inherited",
+          operationId,
+          parentOperationId,
+        );
+        return undefined;
+      }
+      return resolveRunRootAgentId(parentOrigin);
+    };
     const rootAgentId = parentOperationId
-      ? resolveRunRootAgentId(
-          (
-            await deps.coordinator.loadAgentState(parentOperationId).catch((error) => {
-              log(
-                '[%s] parent %s state unavailable for root agent: %O',
-                operationId,
-                parentOperationId,
-                error,
-              );
-              return null;
-            })
-          )?.origin,
-        )
+      ? await resolveInheritedRootAgentId()
       : appContext?.agentId;
 
     const preInitState = buildPreInitState(params, {
