@@ -98,7 +98,15 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
         <IdentityFields form={form} withDescription={false} withSlug={false} />
         <DeviceField value={form.device} onChange={form.setDevice} />
         <CreateVisibilityField state={visibilityState} />
-        <Flexbox horizontal gap={8} justify={'flex-end'}>
+        {/* The slug field, which carries the form error on the edit form, is not
+          shown here, so a failed create reports itself beside the button that
+          caused it. */}
+        <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
+          {form.error && (
+            <Text fontSize={12} role={'alert'} style={{ flex: 1 }} type={'danger'}>
+              {form.error}
+            </Text>
+          )}
           <Button disabled={form.saving} onClick={() => close()}>
             {t('cancel', { ns: 'common' })}
           </Button>
