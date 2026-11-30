@@ -702,11 +702,11 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   log via stdout); confirm the rebuilt bundle actually contains the probe string
   (`grep "<probe>" apps/desktop/dist/main/index.js`) before interpreting silence.
 
-### E18. Cloud-connected desktop routes even `local` agents to the SERVER runtime — force client with `disableGatewayMode`
+### E18. Cloud-connected desktop routes even `local` agents to the SERVER runtime
 
 - **Situation**: verifying a **client-only** builtin tool (`executors: ['client']`) via a real agent turn on the desktop. The agent's `executionTarget` is `local` and the tool-enable gate (`isLocalSystemEnabled` = runtime `local`) passes, so it _looks_ like it will run client-side.
 - **Doesn't work**: sending the message as-is. On a cloud-connected desktop, gateway mode is on by default, so the run dispatches to `execServerAgentRuntime` (server/queue path) even for a `local` agent. The client-only tool isn't executable there — the model flails and returns a non-answer (e.g. "browser closed") with no real tool effect. Confirm the path by reading the running op's `type` in `window.__LOBE_STORES.chat().operations` (`execServerAgentRuntime` = server; `executeToolCall` = client).
-- **Works**: set the agent's `chatConfig.disableGatewayMode = true` (via `agentStore.updateAgentChatConfigById(id, { disableGatewayMode: true })`) before sending. The run then goes through `executeToolCall` (client runtime); the composer's runtime chip flips to "Local device" and the client executor runs. The gate (`isLocalSystemEnabled`) and the transport (`disableGatewayMode`) are INDEPENDENT — enabling the tool does not force client execution.
+- To exercise the client runtime, use a self-hosted test deployment with Gateway disabled. Changing the execution target on a Gateway-enabled deployment still sends ordinary agent runs through the server.
 
 ### E19. Desktop has no classic session store — reconfigure the existing agent, don't `createSession`
 

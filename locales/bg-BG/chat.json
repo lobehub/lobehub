@@ -464,8 +464,6 @@
   "floatingChatPanel.expand": "Разширяване на чата",
   "followUpPlaceholder": "Последващо действие. Използвайте @, за да възлагате задачи на други агенти.",
   "followUpPlaceholderHeterogeneous": "Последващ въпрос.",
-  "gatewayMode.cardTitle": "Режим на шлюза за агенти",
-  "gatewayMode.desc": "Стартирайте агенти в облака чрез шлюза за агенти на LobeHub. Задачите продължават да се изпълняват дори след като затворите страницата.",
   "globalApproval.collapse": "Свиване",
   "globalApproval.dismiss": "Отхвърли",
   "globalApproval.dismissHint": "Скрийте го тук; остава на Началната страница",

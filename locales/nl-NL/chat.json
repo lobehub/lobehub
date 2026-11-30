@@ -464,8 +464,6 @@
   "floatingChatPanel.expand": "Chat uitvouwen",
   "followUpPlaceholder": "Vervolgen. @ om taken toe te wijzen aan andere agenten.",
   "followUpPlaceholderHeterogeneous": "Vervolgbericht.",
-  "gatewayMode.cardTitle": "Agent Gateway-modus",
-  "gatewayMode.desc": "Voer agents uit in de cloud via LobeHub's Agent Gateway. Taken blijven doorgaan, zelfs nadat u de pagina hebt gesloten.",
   "globalApproval.collapse": "Inklappen",
   "globalApproval.dismiss": "Sluiten",
   "globalApproval.dismissHint": "Verberg het hier; het blijft op Home",

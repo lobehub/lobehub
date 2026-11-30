@@ -464,8 +464,6 @@
   "floatingChatPanel.expand": "باز کردن چت",
   "followUpPlaceholder": "پیگیری. برای واگذاری وظیفه به عامل‌های دیگر از @ استفاده کنید.",
   "followUpPlaceholderHeterogeneous": "پیگیری.",
-  "gatewayMode.cardTitle": "حالت دروازه نماینده",
-  "gatewayMode.desc": "اجرای نمایندگان در فضای ابری از طریق دروازه نماینده LobeHub. وظایف حتی پس از بستن صفحه ادامه می‌یابند.",
   "globalApproval.collapse": "بستن",
   "globalApproval.dismiss": "رد کردن",
   "globalApproval.dismissHint": "اینجا پنهان کنید؛ در صفحه اصلی باقی می‌ماند",
