@@ -397,8 +397,22 @@ describe('a friend mentions the owner’s personal Agent in a group', () => {
       }),
     ).toMatchObject({ missing: [], state: 'ok', via: 'share' });
 
-    // Revoking the approval for every Channel takes it back everywhere.
+    // Revoking the approval for every Channel takes it back everywhere, the requests approved
+    // along with it included: with a link share still admitting the friend, the other group's
+    // approval alone would keep letting them in.
+    await db
+      .update(agentShares)
+      .set({ visibility: 'link' })
+      .where(eq(agentShares.agentId, agentId));
     await owner.decide(request.id, 'revoke');
+    expect(await grantsOf(second.member.id)).toEqual([
+      expect.objectContaining({ status: 'revoked' }),
+    ]);
+    const secondAgain = await second.ask('second group after revoke');
+    expect(await execution.claim(second.group.id, secondAgain.id, lease)).toBeNull();
+    expect(await jobById(db, secondAgain.id)).toMatchObject({
+      blockedCode: 'access_request_pending',
+    });
     expect(
       await resolveAgentAccess(db, {
         agentId,

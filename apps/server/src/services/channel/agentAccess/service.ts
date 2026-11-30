@@ -12,6 +12,7 @@ import { AgentShareModel } from '@/database/models/agentShare';
 import { ChannelError } from '@/database/repositories/channel';
 import {
   accessRequestMetadata,
+  approvalsCoveredBy,
   decideAgentAccessGrant,
   fileAgentAccessRequest,
   findAgentAccessRequest,
@@ -127,7 +128,8 @@ export class AgentAccessService {
    * recorded on their share grant ({@link grantAgentAccess}), so later groups admit them without
    * a request, and their other requests for it that still wait are approved along with this one
    * ({@link approveCoveredRequests}). Approving an approved request this way widens it in place.
-   * Revoking this request takes it all back, as it withdraws the share grant it issued.
+   * Revoking this request takes it all back: it withdraws the share grant it issued, and revokes
+   * the requests approved along with it, which a link share would otherwise keep admitting.
    */
   decide = async (
     grantId: string,
@@ -219,6 +221,9 @@ export class AgentAccessService {
     });
     if (allChannels && grant.status === 'approved' && requesterUserId)
       await this.approveCoveredRequests({ agentId, grantId, requesterUserId });
+    if (decision === 'revoke' && grant.status === 'revoked')
+      for (const covered of await approvalsCoveredBy(this.db, grantId))
+        await this.decide(covered.id, 'revoke');
     return { grant: { id: grant.id, status: grant.status } };
   };
 
@@ -226,7 +231,8 @@ export class AgentAccessService {
    * After an approval for every Channel, approves the requester's other requests for the Agent
    * that still wait, so their cards settle and the replies they hold run. Their share half is
    * already granted, and re-granting it per request would move the share grant's source off the
-   * approval for every Channel; so each only records the decision and requeues its replies.
+   * approval for every Channel; so each only records the decision, marked as covered by it so
+   * revoking it revokes them too, and requeues its replies.
    * Best-effort per request: a request that cannot settle stays pending, and the requester's
    * replies there still run, since the approval for every Channel admits them.
    */
@@ -247,6 +253,7 @@ export class AgentAccessService {
             this.userId,
             other.id,
             'approve',
+            { coveredBy: params.grantId },
           );
           if (decided.changed)
             for (const jobId of accessRequestMetadata(decided.grant).jobIds)

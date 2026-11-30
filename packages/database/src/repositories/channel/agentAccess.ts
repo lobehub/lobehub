@@ -31,6 +31,12 @@ export const agentAccessCardKey = (grantId: string) => `agent-access:${grantId}`
 
 /** What a grant row's `metadata` holds for an access request. */
 interface AccessRequestMetadata {
+  /**
+   * The approval for every Channel that approved this request along with it: revoking that one
+   * revokes this one too, or this approval would outlive it wherever the share still admits the
+   * requester (a link share).
+   */
+  coveredBy?: string;
   /** Failed replies to run again once the owner decides (a refused CLI device, a declined ask). */
   jobIds?: string[];
   missing?: AgentAccessMissing[];
@@ -259,14 +265,15 @@ const FROM_STATUS: Record<AgentAccessDecision, ChannelAgentGrantStatus> = {
  * conflict. A revoke takes back only an approval. The share half of an approval is the caller's
  * (`grantAgentAccess`), done first, and so is undoing it on a revoke (`revokeAgentAccess`).
  * `allChannels` is recorded on the approval's audit entry; the approval for every Channel itself
- * lives on the share grant.
+ * lives on the share grant. `coveredBy` approves a request on behalf of an approval for every
+ * Channel (`approvalsCoveredBy`).
  */
 export const decideAgentAccessGrant = async (
   db: LobeChatDatabase,
   userId: string,
   grantId: string,
   decision: AgentAccessDecision,
-  options: AgentAccessDecisionOptions = {},
+  options: AgentAccessDecisionOptions & { coveredBy?: string } = {},
 ): Promise<{ changed: boolean; grant: ChannelAgentGrantItem }> => {
   const [found] = await db
     .select({ channelId: channelAgentGrants.channelId })
@@ -294,7 +301,19 @@ export const decideAgentAccessGrant = async (
       .set(
         decision === 'revoke'
           ? { revokeReason: 'revoked_by_owner', revokedAt: now, status: to, updatedAt: now }
-          : { decidedAt: now, status: to, updatedAt: now },
+          : {
+              decidedAt: now,
+              ...(options.coveredBy
+                ? {
+                    metadata: {
+                      ...(grant.metadata as AccessRequestMetadata | null),
+                      coveredBy: options.coveredBy,
+                    },
+                  }
+                : {}),
+              status: to,
+              updatedAt: now,
+            },
       )
       .where(eq(channelAgentGrants.id, grantId))
       .returning();
@@ -308,6 +327,18 @@ export const decideAgentAccessGrant = async (
     return { changed: true, grant: updated };
   });
 };
+
+/** Approvals given on behalf of the approval for every Channel `grantId`, still standing. */
+export const approvalsCoveredBy = (db: LobeChatDatabase | Transaction, grantId: string) =>
+  db
+    .select({ id: channelAgentGrants.id })
+    .from(channelAgentGrants)
+    .where(
+      and(
+        eq(channelAgentGrants.status, 'approved'),
+        sql`${channelAgentGrants.metadata} ->> 'coveredBy' = ${grantId}`,
+      ),
+    );
 
 /**
  * The requester's other requests to use an Agent that still wait for its owner, in any Channel:
