@@ -56,7 +56,7 @@ const AddMailboxForm = ({ agentId, channel, onAdded, onChanged }: AddMailboxForm
         {t('identity.prefix.requiredHint')}
       </Text>
       <Flexbox horizontal justify={'flex-end'} paddingBlock={'8px 0'}>
-        <Button disabled={empty} loading={loading} type={'primary'} onClick={submit}>
+        <Button disabled={empty} loading={loading} variant={'primary'} onClick={submit}>
           {t('identity.provision')}
         </Button>
       </Flexbox>

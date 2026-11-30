@@ -556,7 +556,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                     disabled={!canCreate}
                     icon={RotateCw}
                     size={'small'}
-                    type={'text'}
+                    variant={'ghost'}
                     onClick={() => void handleNext()}
                   >
                     {t('regenerate', { ns: 'common' })}
@@ -660,7 +660,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                   {t('createGoal.criteriaHint')}
                 </Text>
               </Flexbox>
-              <Button icon={Plus} size={'small'} type={'text'} onClick={addCriterion}>
+              <Button icon={Plus} size={'small'} variant={'ghost'} onClick={addCriterion}>
                 {t('createGoal.addCriterion')}
               </Button>
             </Flexbox>
@@ -830,7 +830,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
               size={'small'}
               style={{ color: cssVar.colorTextTertiary }}
               title={canCreate ? undefined : reason}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleCreateBlank}
             >
               {t('createModal.createBlank')}
@@ -841,7 +841,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
             shape={'round'}
             size={'small'}
             title={canCreate ? undefined : reason}
-            type={'primary'}
+            variant={'primary'}
             disabled={
               !canCreate ||
               isCreating ||

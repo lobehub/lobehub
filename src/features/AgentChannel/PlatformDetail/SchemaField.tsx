@@ -493,7 +493,7 @@ const ObjectListField = memo<ObjectListFieldProps>(
                 icon={<Plus size={14} />}
                 size="small"
                 style={{ alignSelf: 'flex-start' }}
-                type="text"
+                variant="ghost"
                 onClick={() => add({ id: '', name: '' })}
               >
                 {addLabel}

@@ -40,7 +40,7 @@ const WorkingDirectoryState = ({
             <Button
               icon={<Undo2 size={14} />}
               loading={resetting}
-              type="primary"
+              variant="primary"
               onClick={handleReset}
             >
               {t('workingDirectoryGuide.actions.resetToSource', {

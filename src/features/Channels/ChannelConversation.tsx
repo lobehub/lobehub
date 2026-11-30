@@ -219,7 +219,7 @@ const Timeline = ({
                     {before !== undefined && (
                       <Button
                         size="small"
-                        type="text"
+                        variant="ghost"
                         onClick={() => {
                           followLatest.current = true;
                           setBefore(undefined);

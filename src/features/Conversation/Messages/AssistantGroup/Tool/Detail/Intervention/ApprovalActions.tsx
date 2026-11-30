@@ -510,7 +510,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
             icon={CircleStop}
             loading={stopping}
             size={buttonSize}
-            type={'text'}
+            variant={'ghost'}
             onClick={handleStop}
           >
             {t('tool.intervention.stop')}
@@ -521,7 +521,6 @@ const ApprovalActions = memo<ApprovalActionsProps>(
                 disabled={loading || isMessageCreating || approveDisabled}
                 icon={Zap}
                 size={buttonSize}
-                type={'default'}
                 onClick={handleSwitchToAutoRun}
               >
                 {t('tool.intervention.switchToAutoRun')}
@@ -532,7 +531,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
             disabled={isMessageCreating || submitBlocked}
             loading={loading}
             size={buttonSize}
-            type={'primary'}
+            variant={'primary'}
             className={
               stylex.props(styles.submitButton, compact && styles.submitButtonCompact).className
             }

@@ -232,7 +232,7 @@ const ConnectorAccounts = ({ canManage, connector, disabledReason }: ConnectorAc
         icon={<Icon icon={PlusIcon} />}
         loading={busy?.kind === 'connect'}
         size={'small'}
-        type={model.add.primary ? 'primary' : 'default'}
+        variant={model.add.primary ? 'primary' : 'outline'}
         onClick={() => void connect()}
       >
         {model.add.kind === 'connect'

@@ -35,7 +35,7 @@ const ModelConfigFooter = memo<ModelConfigFooterProps>(({ formRef, id, showDeplo
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button
           loading={loading}
-          type="primary"
+          variant="primary"
           onClick={async () => {
             const form = formRef.current;
             if (!editingProvider || !id || !form) return;

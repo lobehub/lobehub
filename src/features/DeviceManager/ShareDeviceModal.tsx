@@ -226,7 +226,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         </Flexbox>
         <Flexbox horizontal gap={8}>
           <Button onClick={close}>{tSetting('devices.share.done')}</Button>
-          <Button type={'primary'} onClick={goToTarget}>
+          <Button variant={'primary'} onClick={goToTarget}>
             {tSetting('devices.share.goToTarget', { name: completion.name })}
           </Button>
         </Flexbox>
@@ -296,7 +296,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         <Button
           disabled={!effectiveTargetId}
           loading={sharing}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => handleShare()}
         >
           {tSetting('devices.share.confirm')}

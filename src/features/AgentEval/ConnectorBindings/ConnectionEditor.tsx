@@ -182,7 +182,7 @@ const ConnectionForm = ({
         <Button
           disabled={invalid || !!pending}
           loading={pending === 'save'}
-          type="primary"
+          variant="primary"
           onClick={() => void save(false)}
         >
           {t('connections.save')}

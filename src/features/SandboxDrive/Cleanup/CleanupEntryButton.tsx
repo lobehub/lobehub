@@ -26,8 +26,8 @@ const cleanupPathFromHere = () => {
  * The way out of a full drive, wherever its refusal is shown: the storage
  * page, opened on its space analysis and cleanup.
  */
-const CleanupEntryButton = memo<Pick<ButtonProps, 'size' | 'type'>>(
-  ({ size = 'small', type = 'primary' }) => {
+const CleanupEntryButton = memo<Pick<ButtonProps, 'size' | 'variant'>>(
+  ({ size = 'small', variant = 'primary' }) => {
     const { t } = useTranslation('setting');
     const navigate = useWorkspaceAwareNavigate();
 
@@ -35,7 +35,7 @@ const CleanupEntryButton = memo<Pick<ButtonProps, 'size' | 'type'>>(
       <Button
         icon={<Icon icon={ChartPieIcon} />}
         size={size}
-        type={type}
+        variant={variant}
         onClick={() => navigate(cleanupPathFromHere())}
       >
         {t('drive.cleanup.open')}

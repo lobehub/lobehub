@@ -626,7 +626,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
           <Button disabled={busy} onClick={() => setPending(null)}>
             {i18nT('cancel', { ns: 'common' })}
           </Button>
-          <Button loading={busy} type={'primary'} onClick={() => void applySelection()}>
+          <Button loading={busy} variant={'primary'} onClick={() => void applySelection()}>
             {t('heteroAgent.claudeQuota.manage.confirmSwitch')}
           </Button>
         </Flexbox>

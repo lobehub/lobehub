@@ -578,7 +578,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             shape={'round'}
             size={'small'}
             title={canCreateTask ? undefined : reason}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {t(isScheduled ? 'createTask.submitScheduled' : 'createTask.submit')}

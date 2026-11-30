@@ -307,7 +307,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             <Button
               icon={<Icon icon={TerminalIcon} />}
               style={{ marginBlockStart: 8 }}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => onConnect('cli')}
             >
               {t('devices.empty.methodCli.title')}
@@ -365,7 +365,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         <Button
           icon={<Icon icon={TerminalIcon} />}
           size={size}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => onConnect('cli')}
         >
           {t('devices.empty.methodCli.title')}
@@ -374,7 +374,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         <Button
           icon={<Icon icon={MonitorUpIcon} />}
           size={size}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => onConnect()}
         >
           {t('devices.connectWizard.button')}

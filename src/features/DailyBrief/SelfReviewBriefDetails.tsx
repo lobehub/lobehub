@@ -119,7 +119,7 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
             <Button
               className={styles.more}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setExpanded(true)}
             >
               {t('brief.agentSignal.selfReview.list.more', { count: String(hidden) })}
@@ -129,7 +129,7 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
             <Button
               className={styles.more}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => createSelfReviewProposalModal(content)}
             >
               {t('brief.agentSignal.selfReview.detail.open')}

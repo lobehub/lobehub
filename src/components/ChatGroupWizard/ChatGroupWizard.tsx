@@ -555,7 +555,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
             <Button
               disabled={confirmDisabled}
               loading={confirmLoading}
-              type="primary"
+              variant="primary"
               onClick={handleConfirm}
             >
               {t('groupWizard.createGroup')}

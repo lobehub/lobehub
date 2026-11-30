@@ -185,7 +185,7 @@ const InstallButton = memo<{ identifier?: string; name?: string }>(({ identifier
       loading={installing}
       size={'middle'}
       style={{ borderRadius: 999, fontWeight: 600, paddingInline: 18 }}
-      type={'primary'}
+      variant={'primary'}
       onClick={handleInstall}
     >
       {t('store.actions.install')}

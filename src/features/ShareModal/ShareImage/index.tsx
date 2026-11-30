@@ -49,7 +49,7 @@ const ShareImage = memo<{ mobile?: boolean }>(({ mobile }) => {
           <Button icon={CopyIcon} loading={copyLoading} onClick={() => onCopy()}>
             {t('shareModal.actions.copyImage')}
           </Button>
-          <Button icon={DownloadIcon} loading={loading} type={'primary'} onClick={onDownload}>
+          <Button icon={DownloadIcon} loading={loading} variant={'primary'} onClick={onDownload}>
             {t('shareModal.actions.download')}
           </Button>
         </>

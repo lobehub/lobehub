@@ -303,7 +303,7 @@ export const PushResourceContent = memo<PushResourceModalProps>(
 
         <ModalFooter>
           <Button onClick={() => close()}>{t('cancel', { ns: 'common' })}</Button>
-          <Button disabled={!canPush} loading={sending} type="primary" onClick={handleSend}>
+          <Button disabled={!canPush} loading={sending} variant="primary" onClick={handleSend}>
             {t('messenger.push.send', { platform: platformName })}
           </Button>
         </ModalFooter>

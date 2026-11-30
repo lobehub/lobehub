@@ -91,7 +91,7 @@ export function MembersSettings({ project }: MembersSettingsProps) {
         </Flexbox>
         <Button
           icon={UserPlusIcon}
-          type="primary"
+          variant="primary"
           onClick={() => openAddMemberModal({ candidates: availableMembers, onAdd: add })}
         >
           {t('review.members.add')}

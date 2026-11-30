@@ -59,7 +59,7 @@ const ConnectorAddAction = () => {
         <Button
           disabled={!canManage || isPending}
           icon={Plus}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => setOpen(true)}
         >
           {td('apps.addMcp')}
@@ -75,7 +75,7 @@ const SkillImportAction = () => {
   const { allowed: canCreate } = usePermission('create_content');
 
   return (
-    <Button disabled={!canCreate} icon={Plus} type={'primary'} onClick={openSkillImportModal}>
+    <Button disabled={!canCreate} icon={Plus} variant={'primary'} onClick={openSkillImportModal}>
       {t('agentSkillModal.title')}
     </Button>
   );

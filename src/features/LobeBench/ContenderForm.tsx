@@ -179,7 +179,7 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
       </Flexbox>
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={close}>{t('lobeBench.new.cancel')}</Button>
-        <Button disabled={!target} type={'primary'} onClick={submit}>
+        <Button disabled={!target} variant={'primary'} onClick={submit}>
           {submitLabel ?? t('lobeBench.contender.save')}
         </Button>
       </Flexbox>

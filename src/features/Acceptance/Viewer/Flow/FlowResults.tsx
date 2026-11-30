@@ -361,7 +361,7 @@ export function FlowResults({
             disabled={saving || attempt.review === 'accepted'}
             icon={<Icon icon={Check} />}
             loading={saving}
-            type="primary"
+            variant="primary"
             onClick={accept}
           >
             {t('acceptance.review.accept')}

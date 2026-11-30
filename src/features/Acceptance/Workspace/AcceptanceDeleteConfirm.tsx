@@ -137,7 +137,7 @@ const DeleteConfirmContent = memo<DeleteConfirmProps>(({ description, ids, onDel
         <Button disabled={pending} onClick={close}>
           {translate('actions.cancel')}
         </Button>
-        <Button danger loading={pending} type={'primary'} onClick={() => void run()}>
+        <Button loading={pending} variant={'destructive'} onClick={() => void run()}>
           {okLabel}
         </Button>
       </Flexbox>

@@ -67,7 +67,7 @@ const RequestChangesContent = ({ onConfirm }: RequestChangesContentProps) => {
         <Button disabled={loading} onClick={close}>
           {t('goalProcess.result.signOff.cancel')}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={submit}>
+        <Button loading={loading} variant={'primary'} onClick={submit}>
           {t('goalProcess.result.signOff.changes.submit')}
         </Button>
       </Flexbox>

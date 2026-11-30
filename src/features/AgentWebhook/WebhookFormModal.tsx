@@ -123,7 +123,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           <Text weight={500}>{t('webhook.created.title')}</Text>
         </Flexbox>
         <KeyReveal endpoint={created.item.endpoint} secret={created.secret} />
-        <Button block type={'primary'} onClick={() => close()}>
+        <Button block variant={'primary'} onClick={() => close()}>
           {t('webhook.created.done')}
         </Button>
       </Flexbox>
@@ -185,7 +185,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
         </span>
       </Flexbox>
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
-      <Button block loading={saving} type={'primary'} onClick={submit}>
+      <Button block loading={saving} variant={'primary'} onClick={submit}>
         {t(item ? 'webhook.form.save' : 'webhook.form.create')}
       </Button>
     </Flexbox>

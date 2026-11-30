@@ -56,7 +56,7 @@ const InboxSection = memo<InboxSectionProps>(({ accountId, agentId, onOpen, sele
         <Text fontSize={12} type={'secondary'}>
           {t('identity.inbox.unread', { count: unreadCount })}
         </Text>
-        <Button size={'small'} type={'text'} onClick={() => void markAllRead()}>
+        <Button size={'small'} variant={'ghost'} onClick={() => void markAllRead()}>
           {t('identity.inbox.markAllRead')}
         </Button>
       </Flexbox>
@@ -163,7 +163,13 @@ const InboxSection = memo<InboxSectionProps>(({ accountId, agentId, onOpen, sele
         })}
         {refreshError ??
           (hasMore && (
-            <Button block size={'small'} style={{ flexShrink: 0 }} type={'text'} onClick={loadMore}>
+            <Button
+              block
+              size={'small'}
+              style={{ flexShrink: 0 }}
+              variant={'ghost'}
+              onClick={loadMore}
+            >
               {t('identity.inbox.loadMore')}
             </Button>
           ))}

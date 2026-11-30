@@ -154,7 +154,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
           disabled={patch.length === 0}
           icon={Stethoscope}
           loading={repairing}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleRepair}
         >
           {t('doctor.repair')}

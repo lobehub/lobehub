@@ -36,7 +36,7 @@ const Toolbar = ({
             icon={Link2}
             loading={linking}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={(event) => {
               event.stopPropagation();
               void link();

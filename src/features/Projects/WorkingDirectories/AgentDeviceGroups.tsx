@@ -184,7 +184,7 @@ const AgentOwnDeviceRow = ({
           icon={<Icon icon={PlusIcon} />}
           size="small"
           style={{ flex: 'none' }}
-          type="text"
+          variant="ghost"
           onClick={() =>
             openAddDirectoryModal(projectId, environmentId, {
               deviceId: ownDevice.deviceId,

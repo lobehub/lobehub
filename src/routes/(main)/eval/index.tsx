@@ -122,7 +122,7 @@ const EvalOverview = memo(() => {
         <Button
           icon={Plus}
           style={{ marginTop: 16 }}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => createCreateBenchmarkModal()}
         >
           {t('overview.createBenchmark')}
@@ -139,7 +139,7 @@ const EvalOverview = memo(() => {
         <Button
           icon={Plus}
           style={{ marginTop: 16 }}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => createExperimentModal()}
         >
           {t('overview.createExperiment')}
@@ -159,7 +159,7 @@ const EvalOverview = memo(() => {
           <Text type={'secondary'}>{t('overview.subtitle')}</Text>
         </Flexbox>
         {benchmarkList.length > 0 && (
-          <Button icon={Plus} type={'primary'} onClick={() => createCreateBenchmarkModal()}>
+          <Button icon={Plus} variant={'primary'} onClick={() => createCreateBenchmarkModal()}>
             {t('overview.createBenchmark')}
           </Button>
         )}

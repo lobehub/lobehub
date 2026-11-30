@@ -311,7 +311,7 @@ const TaskCalendar = memo<TaskCalendarProps>(
                 title={t('taskList.calendar.empty.title')}
                 action={
                   canCreate && onCreateScheduled ? (
-                    <Button icon={Plus} type={'primary'} onClick={() => onCreateScheduled()}>
+                    <Button icon={Plus} variant={'primary'} onClick={() => onCreateScheduled()}>
                       {t('taskList.calendar.empty.create')}
                     </Button>
                   ) : undefined

@@ -146,7 +146,7 @@ const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
           disabled={disabled}
           size={'small'}
           title={meta.name}
-          type={'text'}
+          variant={'ghost'}
         >
           <AgentAvatar
             agentId={selected.id}

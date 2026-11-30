@@ -513,7 +513,7 @@ const Body = memo<BodyProps>(
                         disabled={disabled}
                         icon={<RotateCcw size={14} />}
                         size="small"
-                        type="text"
+                        variant="ghost"
                         onClick={() =>
                           confirmModal({
                             content: t('channel.settingsResetConfirm'),

@@ -316,7 +316,7 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, readOnly, 
           <Button
             disabled={!!files.error}
             icon={<Icon icon={FolderPlusIcon} />}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => setCreating(true)}
           >
             {t('drive.explorer.newFolder')}

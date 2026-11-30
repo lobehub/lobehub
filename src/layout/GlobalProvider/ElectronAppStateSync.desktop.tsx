@@ -53,7 +53,7 @@ const ElectronAppStateSync = () => {
             {t('cancel')}
           </Button>
           <Button
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               void resolve(true);
               modal.close();

@@ -161,7 +161,7 @@ const MetricCard = memo<{ canEdit: boolean; card: NorthStarCard; goalId: string 
                 aria-label={t('goalProcess.northStar.record.title')}
                 icon={<Icon icon={Plus} size={13} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={(event) => {
                   // Recording from the card must not also open the detail.
                   event.stopPropagation();
@@ -210,7 +210,7 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
           {t('goalProcess.northStar.emptyHint')}
         </Text>
         {canEdit && (
-          <Button size={'small'} type={'text'} onClick={() => openDeclareMetricModal(goalId)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => openDeclareMetricModal(goalId)}>
             {t('goalProcess.northStar.declare.title')}
           </Button>
         )}
@@ -250,7 +250,7 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
             aria-label={t('goalProcess.northStar.declare.title')}
             icon={<Icon icon={Plus} size={14} />}
             style={{ alignSelf: 'center' }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => openDeclareMetricModal(goalId)}
           />
         </Tooltip>
