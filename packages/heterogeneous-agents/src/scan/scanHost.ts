@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { homedir, platform } from 'node:os';
 import path from 'node:path';
 
+import { detectDshCommand } from '../adapters/deepseekHarness/session';
 import type { RemoteHeterogeneousAgentDescriptor, RemoteHeterogeneousAgentType } from '../config';
 import {
   HETEROGENEOUS_AGENT_CONFIGS,
@@ -9,7 +10,6 @@ import {
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from '../config';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
-import { detectDshCommand } from '../spawn/dshAcpSession';
 import type { CliCommandStatus } from '../spawn/resolveCliCommand';
 import {
   detectHeterogeneousCliCommand,

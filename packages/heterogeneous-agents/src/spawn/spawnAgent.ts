@@ -8,8 +8,14 @@ import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/typ
 import { isHeteroPermissionMode } from '@lobechat/types';
 import { spawnManaged } from '@lobechat/utils/managedProcess';
 
-import { ClaudeCodeAdapter } from '../adapters/claudeCode';
-import type { AskUserBridge } from '../askUser/AskUserBridge';
+import { ClaudeCodeAdapter } from '../adapters/claudeCode/adapter';
+import { CLAUDE_CODE_DISALLOWED_TOOLS } from '../adapters/claudeCode/disallowedTools';
+import {
+  type ClaudeCodeControlRequest,
+  type ClaudeCodeControlRequestHandle,
+  ClaudeCodeLiveInput,
+  resolveClaudeCodeLiveRuntimeEnd,
+} from '../adapters/claudeCode/liveInput';
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
@@ -17,7 +23,15 @@ import {
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
-} from '../claudeCodePermission';
+} from '../adapters/claudeCode/permission';
+import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
+import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
+import {
+  buildCodexLobeHubContextArgs,
+  type CodexJwtFile,
+  createCodexJwtFile,
+} from '../adapters/codex/shellEnv';
+import type { AskUserBridge } from '../askUser/AskUserBridge';
 import { resolveHeterogeneousAgentCommand } from '../config';
 import {
   spawnAntigravityAcpAgent,
@@ -27,23 +41,9 @@ import {
   spawnDroidAcpAgent,
   spawnGrokAcpAgent,
   spawnTraeAcpAgent,
-} from './acpSpawnAgent';
+} from '../core/acp/spawnAgent';
 import { AgentStreamPipeline, type UploadHeterogeneousImage } from './agentStreamPipeline';
-import { CLAUDE_CODE_DISALLOWED_TOOLS } from './claudeCodeDisallowedTools';
-import {
-  type ClaudeCodeControlRequest,
-  type ClaudeCodeControlRequestHandle,
-  ClaudeCodeLiveInput,
-  resolveClaudeCodeLiveRuntimeEnd,
-} from './claudeCodeLiveInput';
-import { readClaudeCodeSessionCost } from './claudeCodeSessionCost';
 import { resolveCliSpawnPlan } from './cliSpawn';
-import { readCodexSessionModel, resolveCodexInitialModel } from './codexModel';
-import {
-  buildCodexLobeHubContextArgs,
-  type CodexJwtFile,
-  createCodexJwtFile,
-} from './codexShellEnv';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';
 import { prepareClaudeCodeLobeHubCli } from './lobeHubCliPlugin';
@@ -996,4 +996,4 @@ const spawnCliAgent = async (
   };
 };
 
-export { spawnTraeAcpAgent } from './acpSpawnAgent';
+export { spawnTraeAcpAgent } from '../core/acp/spawnAgent';

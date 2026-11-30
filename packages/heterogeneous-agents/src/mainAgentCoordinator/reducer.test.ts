@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CursorAdapter } from '../adapters/cursor';
+import { CursorAdapter } from '../adapters/cursor/adapter';
 import type { SubagentIntent } from '../subagentCoordinator';
 import { createMainAgentRunState, reduceMainAgent } from './index';
 import type { MainAgentIntent, MainAgentReduceCtx, MainAgentRunState } from './types';
