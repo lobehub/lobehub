@@ -1,0 +1,59 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
+} from '../config';
+import { getHarnessDefinition, HARNESS_DEFINITIONS } from './definitions';
+import { listAgentTypes } from './registry';
+
+const SRC = path.resolve(__dirname, '..');
+
+/**
+ * Capability tables derived from the definitions. A harness type literal here
+ * means a per-harness fact was written outside its definition again.
+ */
+const DERIVED_FILES = [
+  'adapters/definitions.ts',
+  'adapters/registry.ts',
+  'config.ts',
+  'imageInput.ts',
+  'providerBinding/resolveBinding.ts',
+  'providerBinding/serverDefault.ts',
+];
+
+describe('harness definitions', () => {
+  it('defines each agent type once', () => {
+    const types = HARNESS_DEFINITIONS.map(({ type }) => type);
+    expect(new Set(types).size).toBe(types.length);
+  });
+
+  it('defines every local CLI type with an executable probe', () => {
+    for (const type of LOCAL_HETEROGENEOUS_AGENT_TYPES) {
+      expect(getHarnessDefinition(type)?.cliDetection, type).toBeDefined();
+    }
+  });
+
+  it('defines every local protocol runtime', () => {
+    for (const { type } of LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS) {
+      expect(getHarnessDefinition(type), type).toBeDefined();
+    }
+  });
+
+  it('registers an adapter for every definition and nothing else', () => {
+    expect(listAgentTypes().toSorted()).toEqual(
+      HARNESS_DEFINITIONS.map(({ type }) => type).toSorted(),
+    );
+  });
+
+  it.each(DERIVED_FILES)('%s names no harness type', (file) => {
+    const source = readFileSync(path.join(SRC, file), 'utf8');
+    const literals = HARNESS_DEFINITIONS.map(({ type }) => type).filter((type) =>
+      new RegExp(String.raw`['"\`]${type}['"\`]`).test(source),
+    );
+    expect(literals).toEqual([]);
+  });
+});
