@@ -5,6 +5,272 @@ import { type AIChatModelCard } from '../types/aiModel';
 
 const opencodeCodingPlanChatModels: AIChatModelCard[] = [
   {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Claude Opus 5.5 by Anthropic — flagship model for agentic coding and long-horizon reasoning.',
+    displayName: 'Claude Opus 5.5',
+    enabled: true,
+    family: 'claude-opus',
+    generation: 'claude-5.5',
+    id: 'claude-opus-5-5',
+    knowledgeCutoff: '2026-06',
+    maxOutput: 128_000,
+    organization: 'Anthropic',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-09-22',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Claude Sonnet 5.5 by Anthropic — balanced model for coding agents, with the same 1M context window as Opus.',
+    displayName: 'Claude Sonnet 5.5',
+    enabled: true,
+    family: 'claude-sonnet',
+    generation: 'claude-5.5',
+    id: 'claude-sonnet-5-5',
+    knowledgeCutoff: '2026-06',
+    maxOutput: 128_000,
+    organization: 'Anthropic',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-09-28',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Claude Haiku 5.5 by Anthropic — fast, low-cost model for high-volume coding and agent loops.',
+    displayName: 'Claude Haiku 5.5',
+    enabled: false,
+    family: 'claude-haiku',
+    generation: 'claude-5.5',
+    id: 'claude-haiku-5-5',
+    maxOutput: 128_000,
+    organization: 'Anthropic',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.01, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 0.125, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-10-07',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      files: true,
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Neon by Google — flagship multimodal model for coding, with image, video and audio input.',
+    displayName: 'Gemini 4 Neon',
+    enabled: true,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'gemini-4-neon',
+    knowledgeCutoff: '2026-03',
+    maxOutput: 65_536,
+    organization: 'Google',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-18',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      files: true,
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Hydrogen by Google — mid-tier Gemini 4 model, cheaper than Neon with the same multimodal input support.',
+    displayName: 'Gemini 4 Hydrogen',
+    enabled: false,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'gemini-4-hydrogen',
+    knowledgeCutoff: '2026-03',
+    maxOutput: 65_536,
+    organization: 'Google',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-12',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      files: true,
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Argon Contributor by Google — the contributor tier of Gemini 4 Argon, billed at the higher contributor rate.',
+    displayName: 'Gemini 4 Argon Contributor',
+    enabled: false,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'gemini-4-argon-contributor',
+    knowledgeCutoff: '2026-03',
+    maxOutput: 65_536,
+    organization: 'Google',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-10-13',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_050_000,
+    description:
+      'GPT-6 Luna by OpenAI — the cheap GPT-6 tier, tuned for high-volume agent traffic.',
+    displayName: 'GPT-6 Luna',
+    enabled: false,
+    family: 'gpt',
+    generation: 'gpt-6',
+    id: 'gpt-6-luna',
+    maxOutput: 128_000,
+    organization: 'OpenAI',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.01, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 0.125, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-09-22',
+    settings: {
+      reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_050_000,
+    description:
+      'GPT-6.2 Sol by OpenAI — mid tier of the GPT-6.2 generation, positioned between Luna and Astra on price.',
+    displayName: 'GPT-6.2 Sol',
+    enabled: true,
+    family: 'gpt',
+    generation: 'gpt-6.2',
+    id: 'gpt-6.2-sol',
+    maxOutput: 128_000,
+    organization: 'OpenAI',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-17',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, vision: true },
+    contextWindowTokens: 1_050_000,
+    description:
+      'GPT-6.2 Astra by OpenAI — flagship of the GPT-6.2 generation, priced at the top of the OpenAI lineup here.',
+    displayName: 'GPT-6.2 Astra',
+    enabled: true,
+    family: 'gpt',
+    generation: 'gpt-6.2',
+    id: 'gpt-6.2-astra',
+    maxOutput: 128_000,
+    organization: 'OpenAI',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 40, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-17',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
     abilities: { functionCall: true, reasoning: true },
     contextWindowTokens: 202_752,
     description:
@@ -26,7 +292,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-11',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -52,7 +318,59 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-07',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { functionCall: true, reasoning: true },
+    contextWindowTokens: 1_000_000,
+    description:
+      'GLM-5.3 by Zhipu AI — million-token coding model, the generation after GLM-5.1 on this plan.',
+    displayName: 'GLM-5.3',
+    enabled: true,
+    family: 'glm',
+    generation: 'glm-5.3',
+    id: 'glm-5.3',
+    maxOutput: 131_072,
+    organization: 'Zhipu',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 1.4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 4.4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.26, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-08-14',
+    settings: {
+      reasoningEffort: { levels: ['low', 'high', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { files: true, functionCall: true, reasoning: true, video: true, vision: true },
+    contextWindowTokens: 1_000_000,
+    description:
+      'GLM-5.3-Flash by Zhipu AI — cheap, natively multimodal GLM for high-volume coding and agent work.',
+    displayName: 'GLM-5.3-Flash',
+    enabled: false,
+    family: 'glm',
+    generation: 'glm-5.3-flash',
+    id: 'glm-5.3-flash',
+    maxOutput: 131_072,
+    organization: 'Zhipu',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.03, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-08-26',
+    settings: {
+      reasoningEffort: { levels: ['low', 'high', 'max'] },
     },
     type: 'chat',
   },
@@ -78,7 +396,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-01-27',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -104,7 +422,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-21',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -130,7 +448,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-22',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -156,7 +474,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-22',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -238,6 +556,58 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     type: 'chat',
   },
   {
+    abilities: { functionCall: true, reasoning: true, structuredOutput: true, vision: true },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Muse Spark 1.2 is a coding-focused update to Muse Spark 1.1 with improvements in code generation, complex debugging, codebase understanding, and end-to-end developer workflows.',
+    displayName: 'Muse Spark 1.2 Contributor',
+    enabled: false,
+    family: 'muse',
+    generation: 'muse-spark-1.2',
+    id: 'muse-spark-1.2-contributor',
+    maxOutput: 131_072,
+    organization: 'Meta',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.002, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-08-05',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: { functionCall: true, reasoning: true, structuredOutput: true, vision: true },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Muse Spark 1.3 is a multimodal reasoning model from Meta for coding and agentic workflows.',
+    displayName: 'Muse Spark 1.3 Contributor',
+    enabled: true,
+    family: 'muse',
+    generation: 'muse-spark-1.3',
+    id: 'muse-spark-1.3-contributor',
+    maxOutput: 131_072,
+    organization: 'Meta',
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.002, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-09-02',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
     abilities: { functionCall: true, reasoning: true, vision: true },
     contextWindowTokens: 262_144,
     description:
@@ -260,7 +630,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-02',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -287,7 +657,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-21',
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -313,7 +683,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-24',
     settings: {
-      extendParams: ['deepseekV4ReasoningEffort'],
+      reasoningEffort: { controlsThinking: true, levels: ['none', 'high', 'max'] },
     },
     type: 'chat',
   },
@@ -339,7 +709,7 @@ const opencodeCodingPlanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-24',
     settings: {
-      extendParams: ['deepseekV4ReasoningEffort'],
+      reasoningEffort: { controlsThinking: true, levels: ['none', 'high', 'max'] },
     },
     type: 'chat',
   },
