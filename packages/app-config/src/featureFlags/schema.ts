@@ -153,6 +153,7 @@ export const FeatureFlagsSchema = z.object({
   onboarding_v2: FeatureFlagValue.optional(),
   mobile_new_tier_sales: FeatureFlagValue.optional(),
   mobile_sandbox_grant: FeatureFlagValue.optional(),
+  mobile_purchase_lock_release: FeatureFlagValue.optional(),
 
   // the flags below can only be used with commercial license
   // if you want to use it in the commercial usage
@@ -275,6 +276,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Server-only: Cloud lets a store sandbox purchase grant entitlement only for user IDs listed
   // explicitly; `true` and percentage rollout count as off, and it never reaches the client state.
   mobile_sandbox_grant: false,
+  // Server-only: Cloud releases an unpaid Mobile purchase lock after its grace period for user IDs
+  // listed explicitly, or for everyone when `true`; percentage rollout counts as off, and it never
+  // reaches the client state.
+  mobile_purchase_lock_release: false,
 
   market: true,
   speech_to_text: true,
