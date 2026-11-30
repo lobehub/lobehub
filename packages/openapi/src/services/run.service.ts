@@ -372,6 +372,10 @@ export class RunRestService extends BaseService {
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
               ...modelOverride,
+              ...(input.runtimePrompt === 'none' && {
+                exclusivePluginIds: [],
+                runtimePrompt: 'none' as const,
+              }),
               // Always set on an API run, even empty: it is what lets the run's
               // context be replaced while it is live.
               additionalContexts: toContextFragments(input.contexts ?? []),
@@ -483,6 +487,7 @@ export class RunRestService extends BaseService {
       topicId: row.topicId ?? null,
       trigger: row.trigger ?? null,
       usage: {
+        cachedInputTokens: tokens?.cachedInput ?? null,
         inputTokens: row.totalInputTokens ?? tokens?.input ?? 0,
         llmCalls: row.llmCalls ?? state?.usage?.llm?.apiCalls ?? 0,
         outputTokens: row.totalOutputTokens ?? tokens?.output ?? 0,

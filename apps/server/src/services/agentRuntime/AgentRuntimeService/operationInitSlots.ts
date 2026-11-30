@@ -74,6 +74,7 @@ export const buildPreInitState = (
     parentOperationId,
     queueRetries,
     queueRetryDelay,
+    runtimePrompt,
     stream,
     userId,
     userInterventionConfig,
@@ -181,6 +182,7 @@ export const buildPreInitState = (
       disabledPluginIds,
       enableExpertise,
       eval: evalContext,
+      ...(runtimePrompt && { runtimePrompt }),
       userTimezone,
     },
   } as Partial<AgentState>;

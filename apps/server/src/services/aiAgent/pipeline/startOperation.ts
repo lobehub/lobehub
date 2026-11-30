@@ -86,6 +86,7 @@ export interface StartOperationInput {
   queueRetryDelay?: string;
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
+  runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
   signal?: AbortSignal;
   stream?: boolean;
   topicStartOwnerOperationId?: string;
@@ -143,6 +144,7 @@ export const startOperation = async (
     additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
     hooks,
     init,
     initialLlmCalls,
@@ -365,6 +367,7 @@ export const startOperation = async (
       additionalContexts,
       evalContext,
       evalRuntime,
+      runtimePrompt,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,

@@ -135,6 +135,7 @@ export interface ServerMessagesEngineParams {
   evalContext?: EvalContext;
   /** A project's root instruction files, injected into the system message. */
   projectInstructions?: ProjectInstructionFile[];
+  runtimePrompt?: 'none';
   // ========== Onboarding context ==========
   /** Onboarding context for injecting phase guidance and documents */
   onboardingContext?: OnboardingContext;
