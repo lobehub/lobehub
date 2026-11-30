@@ -43,6 +43,21 @@ const toBufferedChunk = (event: AgentStreamEvent, kind: BufferedChunkKind): Buff
   kind,
 });
 
+const textOf = (data: StreamChunkData, kind: BufferedChunkKind) =>
+  (kind === 'text' ? data.content : data.reasoning) ?? '';
+
+/**
+ * A `splice` snapshot only merges into the buffered one when it starts inside
+ * (or right at the end of) the text that one carries. Anything else leaves a
+ * gap or reaches back before it, which concatenation would corrupt.
+ */
+const canMergeSplice = (current: BufferedChunk, incomingData: StreamChunkData): boolean => {
+  const start = current.data.snapshotOffset;
+  const at = incomingData.snapshotOffset;
+  if (typeof start !== 'number' || typeof at !== 'number') return false;
+  return at >= start && at <= start + textOf(current.data, current.kind).length;
+};
+
 const mergeBufferedChunk = (
   current: BufferedChunk,
   incomingEvent: AgentStreamEvent,
@@ -60,6 +75,32 @@ const mergeBufferedChunk = (
     }
 
     return toBufferedChunk(incomingEvent, current.kind);
+  }
+
+  if (current.data.snapshotMode === 'splice') {
+    const currentSequence = current.data.snapshotSeq;
+    const incomingSequence = incomingData.snapshotSeq;
+    if (
+      typeof currentSequence === 'number' &&
+      typeof incomingSequence === 'number' &&
+      incomingSequence <= currentSequence
+    ) {
+      return current;
+    }
+
+    // Both replace the text from their own offset: the later one wins from its
+    // offset on, and the earlier one's text before it stays.
+    const merged = `${textOf(current.data, current.kind).slice(0, (incomingData.snapshotOffset ?? 0) - (current.data.snapshotOffset ?? 0))}${textOf(incomingData, current.kind)}`;
+    const data = {
+      ...incomingData,
+      snapshotOffset: current.data.snapshotOffset,
+      ...(current.kind === 'text' ? { content: merged } : { reasoning: merged }),
+    };
+    return {
+      data,
+      event: { ...incomingEvent, data } as AgentStreamEvent,
+      kind: current.kind,
+    };
   }
 
   if (current.kind === 'text') {
@@ -229,7 +270,8 @@ export const createGatewayEventBuffer = (
       buffered?.kind === kind &&
       buffered.event.operationId === event.operationId &&
       buffered.event.stepIndex === event.stepIndex &&
-      buffered.data.snapshotMode === data.snapshotMode;
+      buffered.data.snapshotMode === data.snapshotMode &&
+      (data.snapshotMode !== 'splice' || canMergeSplice(buffered, data));
 
     if (buffered && canMerge) {
       buffered = mergeBufferedChunk(buffered, event, data);

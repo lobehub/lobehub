@@ -180,6 +180,7 @@ export const requireChannelAgent = async (
   const [agent] = await tx
     .select({
       name: agents.name,
+      ownerId: agents.userId,
       slug: agents.slug,
       title: agents.title,
       visibility: agents.visibility,
@@ -191,6 +192,7 @@ export const requireChannelAgent = async (
     // LobeAI rows are stored without a title; label it the way the rest of the product does.
     return {
       name: agent.name,
+      ownerId: agent.ownerId,
       title: normalizeInboxAgentTitle(agent.title, agent),
       visibility: agent.visibility,
     };
@@ -198,7 +200,7 @@ export const requireChannelAgent = async (
     ? await findSharedChannelAgent(tx, userId, agentId)
     : undefined;
   if (!shared) throw new ChannelError('NOT_FOUND', 'Agent not found');
-  return { name: shared.name, title: shared.title, visibility: null };
+  return { name: shared.name, ownerId: shared.ownerId, title: shared.title, visibility: null };
 };
 
 /**
@@ -212,9 +214,27 @@ const acceptsPrivateAgent = (
   agentId: string,
 ) => !channel.workspaceId || channel.agentId === agentId || !!channel.agentPairKey;
 
+/** The owner and admins manage every member of a Channel. */
+export const managesChannel = (member: Pick<ChannelMemberItem, 'role'>) =>
+  member.role === 'owner' || member.role === 'admin';
+
 /**
- * Called under the Channel lock after the caller's admin role has been checked. `inviter` is the
- * caller's own member: its person must be able to use the Agent, and the join line names it.
+ * Who may remove an Agent member or change where it runs: the Channel's owner and admins, and
+ * the person who brought it in. A plain member adds only their own Agents (see
+ * {@link addAgentMember}), so this hands them back what they added, nothing more.
+ */
+export const managesAgentMember = (
+  caller: Pick<ChannelMemberItem, 'id' | 'role'>,
+  target: Pick<ChannelMemberItem, 'actorType' | 'metadata'>,
+) =>
+  managesChannel(caller) ||
+  (target.actorType === 'agent' && target.metadata?.invitedBy === caller.id);
+
+/**
+ * Called under the Channel lock. `inviter` is the caller's own member: its person must be able to
+ * use the Agent, and the join line names it. The owner and admins add any Agent they can use; any
+ * other member adds only an Agent they own, so a group never runs a colleague's Agent because a
+ * third person put it there.
  */
 export const addAgentMember = async (
   tx: Transaction,
@@ -241,6 +261,8 @@ export const addAgentMember = async (
   const agent = await requireChannelAgent(tx, channel.workspaceId, userId, input.agentId, {
     allowShared: acceptsSharedAgent(channel, input.agentId),
   });
+  if (!managesChannel(inviter) && agent.ownerId !== userId)
+    throw new ChannelError('FORBIDDEN', 'A member adds only their own Agents to a Channel');
   if (agent.visibility === 'private' && !acceptsPrivateAgent(channel, input.agentId))
     throw new ChannelError(
       'FORBIDDEN',
@@ -273,6 +295,22 @@ export const addAgentMember = async (
     })
     .returning();
   await syncMemberGrant(tx, channel, member, inviter);
+  return member;
+};
+
+/** {@link requireAgentMember} for a caller who manages it ({@link managesAgentMember}). */
+export const requireManagedAgentMember = async (
+  tx: Transaction,
+  access: { member: Pick<ChannelMemberItem, 'id' | 'role'> },
+  channelId: string,
+  memberId: string,
+) => {
+  const member = await requireAgentMember(tx, channelId, memberId);
+  if (!managesAgentMember(access.member, member))
+    throw new ChannelError(
+      'FORBIDDEN',
+      'Only a Channel admin or the person who added this Agent can manage it',
+    );
   return member;
 };
 

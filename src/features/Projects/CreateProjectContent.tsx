@@ -227,7 +227,7 @@ const CreateProjectContent = memo<CreateProjectOptions>(({ onCreated }) => {
         <Button
           disabled={!createInput || identifierTaken || slugTaken || form.avatarUploading}
           loading={form.loading}
-          type="primary"
+          variant="primary"
           onClick={handleCreate}
         >
           {t('create.action')}

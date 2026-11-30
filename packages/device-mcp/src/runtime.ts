@@ -11,6 +11,7 @@ import {
   contentBlocksToMarkdown,
   type McpMediaUploader,
   type McpMediaUrlResolver,
+  uploadedImagesOf,
   uploadMediaBlocks,
 } from './content';
 import {
@@ -521,17 +522,19 @@ export class DeviceMcpRuntime {
     ) as ToolCallResult;
     // A view gets the tool's own MCP result: its media stays base64
     // `data`, not the uploaded keys the chat stores and renders
-    const processed: ToolCallContent[] =
-      raw.isError || fromApp || fromEntrypoint
-        ? raw.content
-        : await uploadMediaBlocks(raw.content, this.options.uploadMedia);
+    const uploads = !(raw.isError || fromApp || fromEntrypoint);
+    const processed: ToolCallContent[] = uploads
+      ? await uploadMediaBlocks(raw.content, this.options.uploadMedia)
+      : raw.content;
     const content =
       fromApp || fromEntrypoint
         ? processed.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
         : await contentBlocksToMarkdown(processed, this.options.getMediaUrl);
+    const images = uploads ? await uploadedImagesOf(processed, this.options.getMediaUrl) : [];
     const state = {
       ...raw,
       content: processed,
+      ...(images.length > 0 && { images }),
       // MCP Apps: the `ui://` resource the chat renders this result with,
       // and the server it may be read back from
       ...(uiResourceUri &&

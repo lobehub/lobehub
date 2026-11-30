@@ -66,7 +66,7 @@ const FileHero = ({ data }: { data: SharedFileData }) => {
         <Button
           href={file.downloadUrl}
           icon={DownloadIcon}
-          type={'primary'}
+          variant={'primary'}
           // The address answers with `Content-Disposition: attachment`, so
           // following it downloads without leaving the page.
         >

@@ -54,7 +54,7 @@ export default {
   'workingDirectory.checkoutAction': 'Checkout',
   'workingDirectory.checkoutFailed': 'Checkout failed',
   'workingDirectory.chooseDifferentFolder': 'Choose a folder...',
-  'workingDirectory.clear': 'Reset to default',
+  'workingDirectory.clear': 'Clear selection',
   'workingDirectory.clearDefault': 'Clear default',
   'workingDirectory.clean': 'clean',
   'workingDirectory.createBranchAction': 'Checkout new branch…',

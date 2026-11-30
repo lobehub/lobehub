@@ -361,7 +361,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
               <Button
                 icon={<Play size={14} />}
                 loading={starting}
-                type="primary"
+                variant="primary"
                 onClick={handleStart}
               >
                 {t('run.actions.start')}

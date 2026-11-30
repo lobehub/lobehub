@@ -157,7 +157,7 @@ const AgentFilter = memo<AgentFilterProps>(({ active, agentId, onSelect }) => {
   return (
     <Button
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       className={cx(
         styles.agentFilter,
         styles.agentFilterWithAvatar,
@@ -371,7 +371,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
             <Button
               className={cx(styles.agentFilter, !activeAgentId && styles.agentFilterActive)}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setActiveAgentId(null)}
             >
               {t('work.agentFilter.all')}

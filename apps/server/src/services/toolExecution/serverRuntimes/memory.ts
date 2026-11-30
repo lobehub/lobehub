@@ -29,7 +29,7 @@ import type {
   SpendOrigin,
   UpdateIdentityMemoryResult,
 } from '@lobechat/types';
-import { LayersEnum, RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { LayersEnum } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 
@@ -62,6 +62,7 @@ import {
 } from '@/server/services/memory/userMemory/searchParams';
 
 import type { ToolExecutionMemoryEmbeddingRuntime } from '../types';
+import { buildToolSpendOrigin } from './spendOrigin';
 import type { ServerRuntimeRegistration } from './types';
 
 type MemoryEffort = 'high' | 'low' | 'medium';
@@ -903,14 +904,7 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       memoryModel,
       operationId: context.operationId,
       serverDB: context.serverDB,
-      // Projected fields only — `context.agentShareVisitor` also carries the
-      // run's tool/memory permissions, which have no place in billing metadata.
-      spendOrigin: context.agentShareVisitor
-        ? {
-            agentShare: toAgentShareVisitorIds(context.agentShareVisitor),
-            trigger: RequestTrigger.AgentShare,
-          }
-        : undefined,
+      spendOrigin: buildToolSpendOrigin(context),
       taskId: context.taskId,
       toolCallId: context.toolCallId,
       topicId: context.topicId,

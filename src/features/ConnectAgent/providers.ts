@@ -4,7 +4,6 @@ import type {
   LocalRuntimeHeterogeneousAgentType,
   RemoteHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { DroidIcon } from '@lobechat/heterogeneous-agents/client';
 import type { ConnectableAgentDescriptor } from '@lobechat/heterogeneous-agents/connectAgent';
 import { CONNECTABLE_AGENT_DESCRIPTORS } from '@lobechat/heterogeneous-agents/connectAgent';
 import {
@@ -26,6 +25,8 @@ import {
   Qoder,
   Trae,
 } from '@lobehub/icons';
+
+import { DroidIcon } from '@/features/HeterogeneousAgent/clientConfig';
 
 export type {
   BuildConnectAgentConfigOptions,

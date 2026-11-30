@@ -1,5 +1,4 @@
 import { type MessageReadQueryContext, messageService } from '@/services/message';
-import { getAgentStoreState } from '@/store/agent';
 
 import { resolveGatewayModeEnabled } from './gatewayMode';
 import { canUseGatewayProtocolV2 } from './gatewayProtocol';
@@ -19,17 +18,13 @@ import { canUseGatewayProtocolV2 } from './gatewayProtocol';
  *   are the answer that cannot lose data, so that is what an unknown or
  *   client-side agent gets.
  *
- * The choice deliberately stays out of the message-list cache key: a list
- * cached while Gateway mode was on can still be read by a run the user has
- * since switched to the browser, which is why `ClientMessageTransport` refills
- * omitted payloads before building a context rather than trusting this gate.
+ * ClientMessageTransport refills omitted payloads before building a client context.
  */
-export const isProjectedConversationRead = (agentId?: string | null): boolean =>
-  canUseGatewayProtocolV2() &&
-  resolveGatewayModeEnabled(getAgentStoreState(), agentId ?? undefined);
+export const isProjectedConversationRead = (): boolean =>
+  canUseGatewayProtocolV2() && resolveGatewayModeEnabled();
 
 const withConversationReadOptions = (context: MessageReadQueryContext): MessageReadQueryContext => {
-  const projected = isProjectedConversationRead(context.agentId);
+  const projected = isProjectedConversationRead();
 
   return {
     ...context,

@@ -190,7 +190,7 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
               <Center paddingBlock={12}>
                 <Button
                   loading={isLoadingMoreListThreads}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() => void loadMoreListThreads()}
                 >
                   {t('pageEditor.comments.loadMore')}

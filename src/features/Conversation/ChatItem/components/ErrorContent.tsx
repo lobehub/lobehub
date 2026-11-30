@@ -77,7 +77,7 @@ const ErrorContent = memo<ErrorContentProps>(({ customErrorRender, error, id, on
             icon={<RotateCcw size={14} />}
             loading={retrying}
             size="small"
-            type="fill"
+            variant="secondary"
             onClick={onRegenerate}
           >
             {t('regenerate')}

@@ -679,6 +679,34 @@ describe('MCPService', () => {
       expect(result.success).toBe(false);
     });
 
+    it('carries the uploaded images of a model call on state.images', async () => {
+      mockClient.callTool.mockResolvedValue({
+        content: [
+          { text: 'Screenshot taken', type: 'text' },
+          { data: 'aGVsbG8=', mimeType: 'image/png', type: 'image' },
+        ],
+        isError: false,
+      });
+      const processContentBlocks = vi.fn(async (blocks: any[]) =>
+        blocks.map((block) =>
+          block.type === 'image' ? { ...block, data: 'https://files.example.com/a.png' } : block,
+        ),
+      );
+
+      const uploaded = await mcpService.callTool({
+        ...testToolInput(mockParams),
+        processContentBlocks,
+      });
+      const inline = await mcpService.callTool(testToolInput(mockParams));
+
+      expect(uploaded.content).toBe('Screenshot taken\n\n![](https://files.example.com/a.png)');
+      expect(uploaded.state.images).toEqual([
+        { mediaType: 'image/png', url: 'https://files.example.com/a.png' },
+      ]);
+      // Base64 the host did not upload is not an image a model can be given by URL
+      expect(inline.state).not.toHaveProperty('images');
+    });
+
     it("returns a view the tool's own media, not the chat's uploaded copies", async () => {
       const image = { data: 'aGVsbG8=', mimeType: 'image/png', type: 'image' };
       mockClient.callTool.mockResolvedValue({ content: [image], isError: false });
@@ -697,6 +725,7 @@ describe('MCPService', () => {
 
       expect(processContentBlocks).not.toHaveBeenCalled();
       expect(result.state.content).toEqual([image]);
+      expect(result.state).not.toHaveProperty('images');
     });
 
     it("refuses a view's call while the mcp_apps flag is off", async () => {

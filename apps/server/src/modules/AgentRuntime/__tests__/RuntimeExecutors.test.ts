@@ -61,7 +61,7 @@ const mockBuiltinModels = vi.hoisted(() => [
 vi.mock('@/server/services/redis/contextReplay', () => ({
   contextReplay: {
     commit: vi.fn(async (userId: string, snapshot: object) => ({ ...snapshot, createdBy: userId })),
-    getMany: vi.fn(async () => ({})),
+    getMany: vi.fn(async () => ({ snapshots: {}, storeFailed: false })),
   },
 }));
 vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
@@ -2902,7 +2902,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const hasForceFinishMessage = chatMessages.some(
           (m: any) =>
             m.role === 'system' &&
-            m.content.includes('maximum step limit') &&
+            m.content.includes('list what remains unfinished') &&
             m.content.includes('Do not attempt to use any tools'),
         );
         expect(hasForceFinishMessage).toBe(true);

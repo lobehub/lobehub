@@ -23,7 +23,7 @@ export interface OpenCreateAgentIdentityModalOptions extends CreateAgentIdentity
   onClosed?: () => void;
 }
 
-/** Open the create-agent form: avatar plus the identity fields. */
+/** Open the create-agent form: avatar, name, role and the device it runs on. */
 export const openCreateAgentIdentityModal = ({
   onClosed,
   ...contentProps

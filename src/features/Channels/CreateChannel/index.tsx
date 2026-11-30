@@ -202,7 +202,12 @@ function CreateChannel({ existing, onCreated, projectId }: CreateChannelProps) {
         <Button disabled={busy} onClick={close}>
           {t('cancel')}
         </Button>
-        <Button disabled={!canSubmit} loading={busy} type="primary" onClick={() => void submit()}>
+        <Button
+          disabled={!canSubmit}
+          loading={busy}
+          variant="primary"
+          onClick={() => void submit()}
+        >
           {t(existing && !direct ? 'invite.submit' : 'submit')}
         </Button>
       </Flexbox>

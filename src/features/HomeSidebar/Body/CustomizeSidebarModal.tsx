@@ -484,7 +484,7 @@ const CustomizeSidebarContent = memo(() => {
         >
           {commonT('navPanel.resetDefault')}
         </Button>
-        <Button block htmlType="button" type="primary" onClick={handleConfirm}>
+        <Button block htmlType="button" variant="primary" onClick={handleConfirm}>
           {commonT('confirm')}
         </Button>
       </div>

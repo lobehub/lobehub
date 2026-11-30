@@ -88,7 +88,7 @@ const EngineEditor = memo(() => {
       <Text type={'secondary'}>{t('settingAgent.engine.heteroHint', { name: driverName })}</Text>
       <Button
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => navigate(buildAgentProfileTabPath(agentId, 'environment'))}
       >
         {t('tab.environment', { ns: 'chat' })}

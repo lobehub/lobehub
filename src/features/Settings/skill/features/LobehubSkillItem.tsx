@@ -330,7 +330,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
     const renderAction = () => {
       if (isConnecting || isWaitingAuth) {
         return (
-          <Button disabled loading type="default">
+          <Button disabled loading>
             {t('tools.lobehubSkill.connect')}
           </Button>
         );
@@ -342,7 +342,6 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
             <Button
               disabled={!canCreate || !canEdit}
               icon={<Icon icon={SquareArrowOutUpRight} />}
-              type="default"
               onClick={handleConnect}
             >
               {t('tools.lobehubSkill.connect')}
@@ -432,7 +431,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
       if (isPage) return renderPageExtra();
       if (!isConnected && !connectable) return null;
       if (isConnecting || isWaitingAuth) {
-        return <Button disabled loading size="small" type="text" />;
+        return <Button disabled loading size="small" variant="ghost" />;
       }
       if (isConnected) {
         if (hideConnectedStatus) return null;
@@ -448,7 +447,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
             disabled={!canCreate || !canEdit}
             icon={<Icon icon={SquareArrowOutUpRight} />}
             size="small"
-            type={'text'}
+            variant={'ghost'}
             onClick={handleConnect}
           >
             {t('tools.lobehubSkill.connect')}

@@ -604,6 +604,7 @@ export const registerWorksForOperation = async (
   // where a workspace or drive-entitled run's file does not exist, so the
   // export fails and the file card never appears.
   const sandbox = await resolveSandboxSessionConfig({
+    forExecution: true,
     isShareVisitorRun: Boolean(params.agentShareVisitor),
     serverDB,
     topicId,

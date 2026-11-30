@@ -269,7 +269,7 @@ const NorthStarDetail = memo<{ goalId: string; metricKey: string }>(({ goalId, m
                           key={task.id}
                           size={'small'}
                           title={task.title}
-                          type={'text'}
+                          variant={'ghost'}
                           onClick={() => openNode(task.id)}
                         >
                           <span className={styles.taskTitle}>{task.title}</span>

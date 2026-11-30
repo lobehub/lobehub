@@ -129,4 +129,99 @@ describe('context replay after source changes', () => {
     });
     expect(JSON.stringify(retry.messages)).not.toContain('LIKES GREEN TEA');
   });
+
+  it('keeps the current turn tool results when a revoked source resets history', async () => {
+    const toolCall = {
+      apiName: 'activateSkill',
+      arguments: '{"name":"reply"}',
+      id: 'call_1',
+      identifier: 'lobe-skills',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      { id: 'a0', content: 'OLD ANSWER', role: 'assistant' },
+      {
+        id: 'u2',
+        content: 'said hello',
+        role: 'user',
+        fileList: [{ id: 'kb-file', name: 'kb.md' }],
+      },
+      { id: 'a2', content: '', role: 'assistant', tools: [toolCall] },
+      {
+        id: 't2',
+        content: 'SKILL BODY',
+        plugin: toolCall,
+        role: 'tool',
+        tool_call_id: 'call_1',
+      },
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'file:kb-file'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('OLD ANSWER');
+    expect(rendered).toContain('said hello');
+    expect(rendered).toContain('SKILL BODY');
+    expect(rendered).toContain('call_1');
+  });
+
+  it('drops current-turn output that depended on a source revoked mid-turn', async () => {
+    const call = (id: string) => ({
+      apiName: 'readKnowledge',
+      arguments: '{}',
+      id,
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    });
+    const snapshot = (invocationId: string, sourceIds: string[]) =>
+      ({ changes: [], invocationId, sessionKey: 'x', sourceIds, version: 1 }) as never;
+    const messages = [
+      user('u1'),
+      {
+        id: 'a-old',
+        content: 'USED SECRET',
+        role: 'assistant',
+        tools: [call('call_old')],
+        metadata: { contextReplay: snapshot('a-old', ['file:secret']) },
+      },
+      {
+        id: 't-old',
+        content: 'SECRET BODY',
+        plugin: call('call_old'),
+        role: 'tool',
+        tool_call_id: 'call_old',
+      },
+      {
+        id: 'a-new',
+        content: 'CLEAN STEP',
+        role: 'assistant',
+        tools: [call('call_new')],
+        metadata: { contextReplay: snapshot('a-new', []) },
+      },
+      {
+        id: 't-new',
+        content: 'CLEAN RESULT',
+        plugin: call('call_new'),
+        role: 'tool',
+        tool_call_id: 'call_new',
+      },
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'file:secret'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('USED SECRET');
+    expect(rendered).not.toContain('SECRET BODY');
+    expect(rendered).toContain('CLEAN STEP');
+    expect(rendered).toContain('CLEAN RESULT');
+  });
 });

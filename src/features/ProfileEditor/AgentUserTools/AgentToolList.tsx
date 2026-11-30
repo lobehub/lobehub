@@ -184,7 +184,7 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
           }}
           onOpenChange={setOpen}
         >
-          <Button disabled={!tools.canEdit} icon={PlusIcon} size="small" type="text">
+          <Button disabled={!tools.canEdit} icon={PlusIcon} size="small" variant="ghost">
             {t('settingAgent.agentTools.add')}
           </Button>
         </ActionDropdown>

@@ -132,6 +132,11 @@ export const spawnInCloudSandbox = async (
   const { heteroExecArgs, heteroParams, sandbox } = prepared;
   const { agentId: resolvedAgentId, assistantMessageId, operationId, topicId } = run;
 
+  if (sandbox?.executionBlocked) {
+    const message = sandbox.executionBlocked;
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
   if (!supportsCloudHeterogeneousSandbox(heteroType)) {
     const message = `${getHeterogeneousAgentTitle(heteroType)} requires a local or connected device; cloud sandbox execution is not supported.`;
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });

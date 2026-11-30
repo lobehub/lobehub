@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { RemoteHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import {
+  isLocalHeterogeneousType,
+  type RemoteHeterogeneousAgentType,
+} from '@lobechat/heterogeneous-agents';
+import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type {
   HeterogeneousAgentCancellationResult,
   HeterogeneousAgentCancellationSignal,
@@ -86,6 +90,12 @@ export interface RunHeteroTaskParams {
 }
 
 export interface CancelHeteroTaskParams {
+  /**
+   * The run's agent type, sent by servers that know it. It decides whether the
+   * process table can prove an untracked run gone; absent (an older server),
+   * the answer stays unconfirmed.
+   */
+  heteroType?: string;
   signal?: HeterogeneousAgentCancellationSignal;
   taskId: string;
 }
@@ -97,6 +107,40 @@ export interface CancelHeteroTaskResult extends HeterogeneousAgentCancellationRe
 export interface CancelHeteroTaskNotFoundResult {
   message: string;
   success: false;
+}
+
+/**
+ * The answer for an operation neither registry tracks, settled from the OS
+ * process table. `reason` matches the desktop app's answer for the same case,
+ * so the server reads both clients the same way.
+ */
+export interface CancelUntrackedHeteroTaskResult {
+  exited: boolean;
+  message?: string;
+  pids?: number[];
+  reason: 'lookup_failed' | 'not_found' | 'orphan_alive' | 'orphan_terminated';
+  signal?: HeterogeneousAgentCancellationSignal;
+  success: boolean;
+  taskId: string;
+}
+
+/**
+ * Process groups of directly spawned platform agents (OpenClaw, Hermes) whose
+ * leader already closed. The leader's close removes the registry entry, but a
+ * detached tool child can outlive it in the same group, and `ps` cannot tie
+ * that child to the operation (it is not an `lh hetero exec` wrapper). Kept as
+ * long as `agentRunRegistry` keeps an exited wrapper, so a stop retried within
+ * that window still reaches the group.
+ */
+const closedPlatformGroups = new Map<string, number>();
+const CLOSED_GROUP_RETENTION_MS = 300_000;
+
+function rememberClosedPlatformGroup(taskId: string, pid: number) {
+  if (process.platform === 'win32') return;
+  closedPlatformGroups.set(taskId, pid);
+  setTimeout(() => {
+    if (closedPlatformGroups.get(taskId) === pid) closedPlatformGroups.delete(taskId);
+  }, CLOSED_GROUP_RETENTION_MS).unref();
 }
 
 const CANCEL_GRACE_MS = 2000;
@@ -309,6 +353,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     child.on('close', (code, signal) => {
       if (getTask(taskId)?.pid !== pid) return;
       removeTask(taskId);
+      rememberClosedPlatformGroup(taskId, pid);
       if (code !== 0 || signal !== null) {
         const cancelled = signal !== null;
         const text = cancelled
@@ -404,6 +449,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     child.on('close', (code, signal) => {
       if (getTask(taskId)?.pid !== pid) return;
       removeTask(taskId);
+      rememberClosedPlatformGroup(taskId, pid);
 
       if (code !== 0 || signal !== null) {
         const cancelled = signal !== null;
@@ -475,16 +521,119 @@ async function killWindowsProcessTree(pid: number): Promise<boolean> {
   });
 }
 
+/**
+ * Cancels an operation that neither in-memory registry knows about.
+ *
+ * Use when:
+ * - The run already exited and its registry entry expired, so a repeated stop
+ *   has nothing left to signal.
+ * - The connect daemon restarted after dispatching `lh hetero exec`: the
+ *   registries are empty, but a detached wrapper may still be running.
+ *
+ * Expects:
+ * - `taskId` is the operation id passed as `--operation-id` to the wrapper.
+ *
+ * Returns:
+ * - `exited: true` only when the OS shows no wrapper for the operation, or
+ *   after every orphaned wrapper group has exited.
+ * - `exited: false` when an orphan survives SIGKILL or the process table
+ *   cannot be read, so the server never settles a run with a live writer.
+ * - The legacy unconfirmed answer when nothing can prove the run gone: on
+ *   Windows (no process-group lookup), and for a run that is not a local
+ *   `lh hetero exec` wrapper (or of unknown type) whose group this daemon no
+ *   longer remembers. Platform agents are spawned directly, so the process
+ *   table cannot tie a survivor to the operation (e.g. after a restart).
+ */
+async function cancelUntrackedHeteroTask(
+  taskId: string,
+  signal: HeterogeneousAgentCancellationSignal,
+  heteroType: string | undefined,
+): Promise<CancelHeteroTaskNotFoundResult | CancelUntrackedHeteroTaskResult> {
+  const notFound = { message: `No task found with taskId: ${taskId}`, success: false } as const;
+  if (process.platform === 'win32') return notFound;
+
+  // A platform agent's group that outlived its leader; its exit is not over
+  // until the whole group is gone.
+  const closedGroup = closedPlatformGroups.get(taskId);
+  const provableByProcessTable = !!heteroType && isLocalHeterogeneousType(heteroType);
+  if (closedGroup === undefined && !provableByProcessTable) return notFound;
+  const survivingGroups =
+    closedGroup !== undefined && isUnixProcessGroupAlive(closedGroup) ? [closedGroup] : [];
+
+  let pids: number[];
+  try {
+    pids = [
+      ...survivingGroups,
+      ...(await findHeteroExecProcesses(taskId)).map((orphan) => orphan.pid),
+    ];
+  } catch (err) {
+    log.warn(
+      `Could not inspect running processes for ${taskId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return {
+      exited: false,
+      message: `Could not inspect running processes for taskId: ${taskId}`,
+      reason: 'lookup_failed',
+      success: false,
+      taskId,
+    };
+  }
+
+  // Once the group is confirmed gone its id may be reused; never signal it again.
+  const forgetClosedGroup = () => {
+    if (closedPlatformGroups.get(taskId) === closedGroup) closedPlatformGroups.delete(taskId);
+  };
+
+  if (pids.length === 0) {
+    forgetClosedGroup();
+    return { exited: true, reason: 'not_found', success: true, taskId };
+  }
+
+  log.warn(`Terminating orphaned hetero exec for ${taskId}: ${pids.join(', ')}`);
+  // Each wrapper leads a detached group shared by its native agent child.
+  const exits = await Promise.all(
+    pids.map(async (pid) => {
+      try {
+        process.kill(-pid, signal);
+      } catch (err) {
+        // Gone between the lookup and the signal; any other failure (EPERM)
+        // leaves a writer we could not reach.
+        return (err as NodeJS.ErrnoException).code === 'ESRCH';
+      }
+      if (await waitForUnixProcessGroupExit(pid, CANCEL_GRACE_MS)) return true;
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        // The group exited between the bounded wait and escalation.
+      }
+      return waitForUnixProcessGroupExit(pid, CANCEL_FORCE_MS);
+    }),
+  );
+  const exited = exits.every(Boolean);
+  if (exited) forgetClosedGroup();
+
+  return {
+    exited,
+    pids,
+    reason: exited ? 'orphan_terminated' : 'orphan_alive',
+    signal,
+    success: exited,
+    taskId,
+  };
+}
+
 export async function cancelHeteroTask(
   params: CancelHeteroTaskParams,
-): Promise<CancelHeteroTaskNotFoundResult | CancelHeteroTaskResult> {
-  const { signal = 'SIGINT', taskId } = params;
+): Promise<
+  CancelHeteroTaskNotFoundResult | CancelHeteroTaskResult | CancelUntrackedHeteroTaskResult
+> {
+  const { heteroType, signal = 'SIGINT', taskId } = params;
   const entry = getTask(taskId);
 
   if (!entry) {
     const local = await cancelAgentRun(taskId, signal);
     if (local) return { ...local, signal, taskId };
-    return { message: `No task found with taskId: ${taskId}`, success: false };
+    return cancelUntrackedHeteroTask(taskId, signal, heteroType);
   }
 
   // Kill the whole process group so the CLI wrapper, its inherited-group agent,

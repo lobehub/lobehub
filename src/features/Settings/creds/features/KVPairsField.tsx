@@ -77,7 +77,7 @@ const KVPairsField: FC<KVPairsFieldProps> = ({ disabled, hint, type }) => {
                 disabled={disabled}
                 icon={Plus}
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() => add({ key: '', value: '' })}
               >
                 {type === 'kv-env' ? t('creds.form.addEnvVar') : t('creds.form.addHeader')}

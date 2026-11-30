@@ -317,7 +317,7 @@ export const AskCard = ({
           <Button
             disabled={!complete}
             loading={submitting}
-            type="primary"
+            variant="primary"
             onClick={() => submit(drafts.map(toAnswer))}
           >
             {t('ask.submit')}

@@ -223,7 +223,7 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
   if (isStarting) {
     const pendingLabel = isRerun ? t('taskDetail.rerunTask') : t('taskDetail.runTask');
     return (
-      <Button disabled loading type={'primary'}>
+      <Button disabled loading variant={'primary'}>
         {pendingLabel}
       </Button>
     );
@@ -250,7 +250,7 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
       disabled={!canEditTask}
       icon={runIcon}
       title={canEditTask ? undefined : reason}
-      type={emphasis === 'primary' ? 'primary' : 'default'}
+      variant={emphasis === 'primary' ? 'primary' : 'outline'}
       onClick={handleRunOrPause}
     >
       {runLabel}

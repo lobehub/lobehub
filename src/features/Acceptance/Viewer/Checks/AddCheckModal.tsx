@@ -96,7 +96,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
             <Text fontSize={12} type={'secondary'}>
               {tv('or', { ns: 'common' })}
             </Text>
-            <Button size={'small'} type={'text'} onClick={() => setMode('rubric')}>
+            <Button size={'small'} variant={'ghost'} onClick={() => setMode('rubric')}>
               {tv('acceptance.checkCreate.rubric')}
             </Button>
           </Flexbox>
@@ -106,7 +106,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
           <Button
             size={'small'}
             style={{ alignSelf: 'flex-start' }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setMode('manual')}
           >
             {tv('acceptance.checkCreate.manual')}
@@ -134,7 +134,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
                     <Button
                       key={criterion.id}
                       style={{ height: 'auto', justifyContent: 'flex-start', padding: 10 }}
-                      type={selected ? 'primary' : 'default'}
+                      variant={selected ? 'primary' : 'outline'}
                       onClick={() =>
                         setSelectedIds((previous) => {
                           const next = new Set(previous);
@@ -199,7 +199,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
         <Button
           disabled={!canSave || saving}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSave}
         >
           {tv('acceptance.checkCreate.addToScope')}

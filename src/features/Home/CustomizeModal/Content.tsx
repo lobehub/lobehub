@@ -142,7 +142,7 @@ const CustomizeModalContent = memo(() => {
           htmlType={'button'}
           icon={<RotateCcw size={14} />}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={reset}
         >
           {t('dashboard.customize.reset')}

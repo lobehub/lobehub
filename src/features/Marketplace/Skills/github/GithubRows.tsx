@@ -152,7 +152,7 @@ export const GithubSkillRow = memo<{
       action={
         <>
           {check?.status === 'update' && (
-            <Button loading={pending} type={'fill'} onClick={update}>
+            <Button loading={pending} variant={'secondary'} onClick={update}>
               {t('market.skills.github.updateOne')}
             </Button>
           )}

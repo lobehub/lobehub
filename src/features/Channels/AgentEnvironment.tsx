@@ -90,7 +90,7 @@ function EnvironmentForm({
         <Button
           disabled={!changed || !!draft.issue}
           loading={busy}
-          type="primary"
+          variant="primary"
           onClick={() => void save()}
         >
           {t('save', { ns: 'common' })}

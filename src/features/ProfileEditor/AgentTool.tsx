@@ -860,7 +860,7 @@ const AgentTool = memo<AgentToolProps>(
         loading={updating}
         size={'small'}
         style={variant === 'list' ? undefined : { color: cssVar.colorTextSecondary }}
-        type={'text'}
+        variant={'ghost'}
       >
         {kind === 'tools'
           ? t('settingAgent.agentTools.add')

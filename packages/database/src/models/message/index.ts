@@ -80,6 +80,7 @@ export class MessageModel {
   createMessageQuery: MessageWriteMutations['createMessageQuery'];
   update: MessageWriteMutations['update'];
   updateMetadata: MessageWriteMutations['updateMetadata'];
+  updateStreamedContent: MessageWriteMutations['updateStreamedContent'];
 
   updatePluginState: MessagePluginStore['updatePluginState'];
   updateMessagePlugin: MessagePluginStore['updateMessagePlugin'];
@@ -201,6 +202,7 @@ export class MessageModel {
     this.createMessageQuery = writes.createMessageQuery;
     this.update = writes.update;
     this.updateMetadata = writes.updateMetadata;
+    this.updateStreamedContent = writes.updateStreamedContent;
     this.updatePluginState = plugins.updatePluginState;
     this.updateMessagePlugin = plugins.updateMessagePlugin;
     // The approval claim locks and writes message roots and plugin rows in one

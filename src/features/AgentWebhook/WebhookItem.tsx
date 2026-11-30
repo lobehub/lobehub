@@ -364,7 +364,7 @@ const WebhookItem = memo<WebhookItemProps>(
             <Button
               aria-expanded={section === 'usage'}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => toggle('usage')}
             >
               {t('webhook.actions.usage')}
@@ -374,7 +374,7 @@ const WebhookItem = memo<WebhookItemProps>(
             <Button
               aria-expanded={section === 'deliveries'}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => toggle('deliveries')}
             >
               {t('webhook.actions.deliveries')}

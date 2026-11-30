@@ -15,6 +15,8 @@ import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
 import AccountDetailPanel from './AccountDetailPanel';
+import AccountPools, { useCanManagePools } from './AccountPools';
+import { poolAccountIds } from './AccountPools/poolView';
 import AccountRow, { AccountListHeader, LIST_MIN_WIDTH, PROVIDER_NAME } from './AccountRow';
 import {
   isSubscriptionProvider,
@@ -57,6 +59,14 @@ const SubscriptionAccounts = () => {
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
   const [openId, setOpenId] = useState<string>();
   const [tab, setTab] = usePageTab();
+  const useFetchQuotaPools = useAgentQuotaStore((s) => s.useFetchQuotaPools);
+  useFetchQuotaPools();
+  const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
+  const canManagePools = useCanManagePools();
+  const [poolFilter, setPoolFilter] = useState<string>(ALL);
+  // A pool filter whose pool is gone falls back to everything.
+  const inPool = poolAccountIds(pools, poolFilter === ALL ? undefined : poolFilter);
+  const activePool = inPool ? poolFilter : ALL;
   const accounts = sortAccounts(
     (loaded ?? []).filter((a): a is ProviderAccount => isSubscriptionProvider(a.provider)),
   );
@@ -70,6 +80,7 @@ const SubscriptionAccounts = () => {
   const visible = accounts.filter(
     (a) =>
       (active === ALL || a.provider === active) &&
+      (!inPool || inPool.has(a.id)) &&
       (!showVisibilityFilter || matchesVisibilityFilter(isPrivateAccount(a), visibilityFilter)) &&
       matchesKeyword(a, keyword),
   );
@@ -95,6 +106,7 @@ const SubscriptionAccounts = () => {
   const settling = !confirmed && !error && accounts.length === 0;
   const { body: shown, showTabs } = resolvePageBody({
     failed: !!error,
+    poolsReachable: canManagePools || !!pools?.length,
     settling,
     tab,
     total: accounts.length,
@@ -122,6 +134,8 @@ const SubscriptionAccounts = () => {
       />
     ) : shown === 'filterEmpty' ? (
       <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+    ) : shown === 'pools' ? (
+      <AccountPools accounts={accounts} />
     ) : shown === 'capacity' ? (
       <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
     ) : (
@@ -150,6 +164,7 @@ const SubscriptionAccounts = () => {
         <Flexbox horizontal gap={4}>
           <SkeletonBar height={28} width={72} />
           <SkeletonBar height={28} width={72} />
+          <SkeletonBar height={28} width={72} />
         </Flexbox>
       )}
       {showTabs && (
@@ -160,14 +175,17 @@ const SubscriptionAccounts = () => {
           items={[
             { key: 'accounts', label: t('subscriptionAccounts.tabs.accounts') },
             { key: 'capacity', label: t('subscriptionAccounts.tabs.capacity') },
+            { key: 'pools', label: t('subscriptionAccounts.tabs.pools') },
           ]}
           onChange={(key) => setTab(key as PageTab)}
         />
       )}
-      <Text fontSize={13} type={'secondary'}>
-        {accounts.length > 0 &&
-          t('subscriptionAccounts.summary', { count: visible.length, inRotation })}
-      </Text>
+      {tab !== 'pools' && (
+        <Text fontSize={13} type={'secondary'}>
+          {accounts.length > 0 &&
+            t('subscriptionAccounts.summary', { count: visible.length, inRotation })}
+        </Text>
+      )}
     </Flexbox>
   );
 
@@ -180,7 +198,7 @@ const SubscriptionAccounts = () => {
           {/* Nothing to search or filter in an empty list. Filters sit on the right
               as a dropdown: the provider list grows with every coding plan we
               support, which a segmented control cannot hold. */}
-          {accounts.length > 0 && (
+          {accounts.length > 0 && tab !== 'pools' && (
             <>
               <SearchBar
                 allowClear
@@ -209,6 +227,19 @@ const SubscriptionAccounts = () => {
                 ]}
                 onChange={(value) => setProvider(value as SubscriptionProvider | typeof ALL)}
               />
+              {/* Narrows both views to one pool's accounts: its capacity at a glance. */}
+              {!!pools?.length && (
+                <Select
+                  style={{ minWidth: 148 }}
+                  value={activePool}
+                  variant={'filled'}
+                  options={[
+                    { label: t('subscriptionAccounts.filter.allPools'), value: ALL },
+                    ...pools.map((pool) => ({ label: pool.name, value: pool.id })),
+                  ]}
+                  onChange={(value) => setPoolFilter(value as string)}
+                />
+              )}
             </>
           )}
           <ActionIcon

@@ -208,7 +208,7 @@ const IssueList = memo<IssueListProps>(({ disabled, filter, onSelectionChange, s
               disabled={disabled}
               loading={isValidating && size > data.length}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setSize(size + 1)}
             >
               {t('linear.sync.list.loadMore')}

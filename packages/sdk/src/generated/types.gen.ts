@@ -2740,6 +2740,10 @@ export type TaskDetail = {
         size: number;
         url: string;
     }>;
+    fusePause?: {
+        cause: 'insufficientBudget' | 'paidModelRequired' | null;
+        consecutiveFailures: number;
+    } | null;
     goal?: {
         id: string;
         title: string;
@@ -16810,6 +16814,10 @@ export type PostApiV1TextGenerationsData = {
          */
         provider?: string;
         /**
+         * Answer as `text/event-stream` instead: the headers go out at once and a `: keepalive` comment every 15 s holds the connection, so a proxy with a first-byte timeout (Cloudflare answers 524 after about 100 s) does not cut a slow generation. The result arrives as one `generation.completed` event whose data is the body the plain request answers, or one `error` event whose data is the `ApiError` body.
+         */
+        stream?: boolean;
+        /**
          * System prompt, placed first.
          */
         system?: string;
@@ -16944,6 +16952,10 @@ export type PostApiV1ObjectsGenerationsData = {
          * Provider id (for example `lobehub`, `openai`). Omit with `model` for the default.
          */
         provider?: string;
+        /**
+         * Answer as `text/event-stream` instead: the headers go out at once and a `: keepalive` comment every 15 s holds the connection, so a proxy with a first-byte timeout (Cloudflare answers 524 after about 100 s) does not cut a slow generation. The result arrives as one `generation.completed` event whose data is the body the plain request answers, or one `error` event whose data is the `ApiError` body.
+         */
+        stream?: boolean;
         /**
          * System prompt, placed first.
          */

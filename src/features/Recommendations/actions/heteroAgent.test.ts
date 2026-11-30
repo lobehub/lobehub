@@ -1,6 +1,7 @@
-import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@lobechat/heterogeneous-agents/client';
 import { isValidElement } from 'react';
 import { describe, expect, it } from 'vitest';
+
+import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@/features/HeterogeneousAgent/clientConfig';
 
 import { RECOMMENDATION_ICON_SIZE } from '../iconSize';
 import { buildHeteroAgentAction } from './heteroAgent';

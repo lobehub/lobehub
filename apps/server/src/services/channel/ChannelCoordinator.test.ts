@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelCoordinator } from './ChannelCoordinator';
+import { notifyChannel } from './notify';
 
 const { executions, executeToolCall, interruptTask } = vi.hoisted(() => ({
   interruptTask: vi.fn().mockResolvedValue({ success: true }),
@@ -72,6 +73,7 @@ describe('Channel completion physical writer confirmation', () => {
     status = 'done',
     topicId: string | null = null,
     deviceId: string | null = 'device',
+    patch: Record<string, unknown> = {},
   ) => {
     const job = {
       channelId: 'channel',
@@ -83,6 +85,7 @@ describe('Channel completion physical writer confirmation', () => {
       publicationRevoked,
       topicId,
       writerHeld: true,
+      ...patch,
     };
     const operation = { id: 'op', status, userId: 'user', workspaceId: null };
     const rows = [
@@ -129,6 +132,31 @@ describe('Channel completion physical writer confirmation', () => {
       expect(executions.publish).not.toHaveBeenCalled();
     },
   );
+
+  // A terminal callback settles the job, and the wake that follows notifies only while work is
+  // left; viewers saw the reply at work until their next poll.
+  it.each([
+    ['failed', () => coordinator(false, 'codex', null, 'error')],
+    ['revoked while running', () => coordinator(true, 'codex', null, 'running')],
+    ['revoked after it ended', () => coordinator(true)],
+    [
+      'settled in silence',
+      () => coordinator(false, 'codex', null, 'done', null, 'device', { status: 'silent' }),
+    ],
+    [
+      'retired before it started',
+      () => {
+        executions.retireReservation.mockResolvedValueOnce(true);
+        return coordinator(false, 'codex', null, 'idle', null, 'device', {
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        });
+      },
+    ],
+  ])('tells viewers when a run %s', async (_label, build) => {
+    executeToolCall.mockResolvedValue({ success: true, state: { exited: false } });
+    await build().complete('channel', 'job', 'op');
+    expect(notifyChannel).toHaveBeenCalledWith(expect.anything(), 'channel');
+  });
 
   it('names an untitled topic from the request and the published reply', async () => {
     executeToolCall.mockResolvedValue({ success: true, state: { exited: true } });

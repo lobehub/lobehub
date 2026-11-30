@@ -33,10 +33,10 @@ const VERIFY_REPORT_SWR_CONFIG = {
 const TERMINAL_ACCEPTANCE_STATUSES = new Set(['accepted', 'closed']);
 
 /**
- * Most subjects never get an acceptance, so a missing one is checked every 10s rather than
- * every 2s, which kept every open task page reading it around the clock.
+ * Most subjects never get an acceptance, so a missing one is checked once a minute: every open
+ * task page reads it around the clock, and a faster check made it one of the busiest polls.
  */
-export const ACCEPTANCE_ABSENT_REFRESH_MS = 10_000;
+export const ACCEPTANCE_ABSENT_REFRESH_MS = 60_000;
 
 /**
  * Readers on one task page (state row, acceptance section, result portal) poll the same subject
@@ -149,7 +149,7 @@ export const useAcceptanceBySubject = (
     refreshInterval: getAcceptanceBySubjectRefreshInterval(data),
   });
 
-  // A subject without an acceptance polls every 10s. Once a request for this key
+  // A subject without an acceptance polls every minute. Once a request for this key
   // has settled, "no acceptance" is a known answer: later polls must not flip the
   // caller back to its loading placeholder (that swapped the task's Acceptance
   // trigger for a spinner on every tick and made the section jump).

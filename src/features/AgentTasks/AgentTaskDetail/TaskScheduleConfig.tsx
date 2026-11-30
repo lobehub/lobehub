@@ -389,7 +389,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
               disabled={!canEditTask}
               icon={CalendarClockIcon}
               loading={isStartingSchedule}
-              type="primary"
+              variant="primary"
               onClick={handleStartScheduling}
             >
               {t('taskSchedule.startScheduling')}

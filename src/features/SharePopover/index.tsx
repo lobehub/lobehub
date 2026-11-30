@@ -208,7 +208,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
         <Text strong>{t('share', { ns: 'common' })}</Text>
         <Text type="secondary">{t('shareModal.popover.loadError')}</Text>
         <Flexbox horizontal justify={'flex-end'}>
-          <Button size="small" type="text" onClick={handleRetry}>
+          <Button size="small" variant="ghost" onClick={handleRetry}>
             {t('retry', { ns: 'common' })}
           </Button>
         </Flexbox>
@@ -264,7 +264,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
               value={shareUrl}
               onFocus={(e) => e.currentTarget.select()}
             />
-            <Button icon={CopyIcon} type={'primary'} onClick={handleCopyLink}>
+            <Button icon={CopyIcon} variant={'primary'} onClick={handleCopyLink}>
               {t('copy', { ns: 'common' })}
             </Button>
           </Flexbox>

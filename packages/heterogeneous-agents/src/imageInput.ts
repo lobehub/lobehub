@@ -1,7 +1,7 @@
 /**
  * Agent types whose input builder turns image blocks into something the CLI
  * reads (stream-json base64, `--image`, `--file`, ACP image parts, …). See
- * `spawn/input/buildAgentInput.ts` and `spawn/grokAcpSession.ts`.
+ * `spawn/input/buildAgentInput.ts` and `adapters/grokBuild/session.ts`.
  *
  * Everything else is text-only: Cursor, Droid, Devin and TRAE throw on image
  * blocks, DeepSeek Harness sends only the prompt text, and remote-task agents

@@ -124,7 +124,7 @@ const DeclareMetricContent = memo<{ goalId: string; initial?: GoalMetricCriterio
           <Button
             disabled={!key.trim() || !Number.isFinite(Number(target)) || target.trim() === ''}
             loading={busy}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void submit()}
           >
             {initial

@@ -464,8 +464,6 @@
   "floatingChatPanel.expand": "Развернуть чат",
   "followUpPlaceholder": "Продолжение. Используйте @, чтобы назначать задачи другим агентам.",
   "followUpPlaceholderHeterogeneous": "Продолжить.",
-  "gatewayMode.cardTitle": "Режим шлюза агента",
-  "gatewayMode.desc": "Запускайте агентов в облаке через шлюз агентов LobeHub. Задачи продолжают выполняться даже после закрытия страницы.",
   "globalApproval.collapse": "Свернуть",
   "globalApproval.dismiss": "Отклонить",
   "globalApproval.dismissHint": "Скрыть здесь; останется на главной странице",

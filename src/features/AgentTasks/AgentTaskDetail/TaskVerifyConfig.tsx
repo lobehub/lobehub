@@ -813,7 +813,7 @@ const TaskVerifyConfig = memo(() => {
         </CriterionList>
 
         <Flexbox horizontal align={'center'} gap={8}>
-          <Button icon={Plus} size={'small'} type={'text'} onClick={handleManualAdd}>
+          <Button icon={Plus} size={'small'} variant={'ghost'} onClick={handleManualAdd}>
             {t('verifyConfig.addCriterion')}
           </Button>
         </Flexbox>

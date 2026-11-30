@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { QQApiClient } from './api';
+import { verifyWebhookRequest } from './crypto';
 import type { QQGatewayOptions } from './gateway';
 import { QQGatewayConnection } from './gateway';
 import { QQ_WS_OP_CODES } from './types';
@@ -65,10 +67,10 @@ class MockWebSocket {
 // ---- Mock API Client ----
 
 function createMockApi() {
-  return {
-    getAccessToken: vi.fn().mockResolvedValue('mock_access_token'),
-    getGatewayUrl: vi.fn().mockResolvedValue({ url: 'wss://mock-gateway.qq.com/websocket/' }),
-  } as any;
+  const api = new QQApiClient('test_app', 'secret');
+  vi.spyOn(api, 'getAccessToken').mockResolvedValue('mock_access_token');
+  vi.spyOn(api, 'getGatewayUrl').mockResolvedValue({ url: 'wss://mock-gateway.qq.com/websocket/' });
+  return api;
 }
 
 const createReadyPayload = () => ({
@@ -240,13 +242,21 @@ describe('QQGatewayConnection', () => {
         'http://localhost:3000/api/agent/webhooks/qq/test_app',
         expect.objectContaining({
           body: expect.any(String),
-          headers: { 'Content-Type': 'application/json' },
+          headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
           method: 'POST',
         }),
       );
 
       const fetchCall = vi.mocked(fetch).mock.calls[0];
-      const body = JSON.parse(fetchCall[1]!.body as string);
+      const forwarded = fetchCall[1]!;
+      expect(
+        verifyWebhookRequest(
+          new Headers(forwarded.headers),
+          Buffer.from(String(forwarded.body)),
+          'secret',
+        ),
+      ).toBe(true);
+      const body = JSON.parse(forwarded.body as string);
       expect(body.op).toBe(0);
       expect(body.t).toBe('GROUP_AT_MESSAGE_CREATE');
       expect(body.d.content).toBe('hello');

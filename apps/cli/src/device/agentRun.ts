@@ -24,6 +24,7 @@ import type {
 } from '@lobechat/types';
 
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
+import { resolveCompileCacheDir } from '../utils/compileCache';
 import { agentCredentialRootDir } from './agentCredentials';
 import { registerAgentRun } from './agentRunRegistry';
 
@@ -222,6 +223,10 @@ function startHeteroAgentRun(
       cwd: spawnCwd,
       detached: true,
       env: {
+        // Start-up compiles the whole CLI bundle; a code cache makes that a
+        // read after the first run (see `compileCache.ts`). An explicit
+        // NODE_COMPILE_CACHE in the device's env wins.
+        NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),

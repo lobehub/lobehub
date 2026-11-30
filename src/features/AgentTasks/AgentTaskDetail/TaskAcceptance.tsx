@@ -89,7 +89,7 @@ const AcceptanceError = memo<AcceptanceErrorProps>(({ onRetry }) => {
       <Text fontSize={12} style={{ flex: 1 }} type={'danger'}>
         {t('taskDetail.acceptance.loadError')}
       </Text>
-      <Button icon={<Icon icon={RotateCcw} />} size={'small'} type={'text'} onClick={onRetry}>
+      <Button icon={<Icon icon={RotateCcw} />} size={'small'} variant={'ghost'} onClick={onRetry}>
         {t('taskDetail.acceptance.retry')}
       </Button>
     </Flexbox>
@@ -235,7 +235,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
       <Button
         icon={<Icon icon={ExternalLink} />}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openReport(acceptanceSubject.id)}
       >
         {t('taskDetail.acceptance.openReport')}

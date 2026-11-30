@@ -31,7 +31,8 @@ const EditorModalFooter = memo<EditorModalFooterProps>((props) => {
 
     setConfirmLoading(true);
     try {
-      const finalValue = (editor.getDocument('markdown', { format: false }) as unknown as string) || '';
+      const finalValue =
+        (editor.getDocument('markdown', { format: false }) as unknown as string) || '';
       const editorData = editor.getDocument('json');
       await onConfirm?.(finalValue, editorData);
       close();
@@ -48,7 +49,12 @@ const EditorModalFooter = memo<EditorModalFooterProps>((props) => {
         </Text>
       )}
       <Button onClick={close}>{t('cancel')}</Button>
-      <Button disabled={!ready} loading={confirmLoading} type={'primary'} onClick={handleConfirm}>
+      <Button
+        disabled={!ready}
+        loading={confirmLoading}
+        variant={'primary'}
+        onClick={handleConfirm}
+      >
         {okText ?? t('ok', { defaultValue: 'OK' })}
       </Button>
     </ModalFooter>

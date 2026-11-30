@@ -54,7 +54,7 @@ const DashboardListPage = memo(() => {
               data-dashboard-create
               icon={PlusIcon}
               style={{ flex: 'none' }}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleCreate}
             >
               {t('create.action')}

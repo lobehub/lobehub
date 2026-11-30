@@ -2,11 +2,6 @@
 
 import { isDesktop } from '@lobechat/const';
 import { type BinaryStatus, type ClaudeAuthStatus } from '@lobechat/electron-client-ipc';
-import {
-  getHeterogeneousAgentClientConfig,
-  isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents/client';
 import type {
   HeterogeneousApiConfig,
   HeterogeneousAuthMode,
@@ -36,6 +31,11 @@ import { useTranslation } from 'react-i18next';
 import { ProviderItemRender } from '@/components/ModelSelect';
 import HeterogeneousAgentStatusGuide from '@/features/Electron/HeterogeneousAgent/StatusGuide';
 import { supportsHeterogeneousApiMode } from '@/features/HeterogeneousAgent/apiMode';
+import {
+  getHeterogeneousAgentClientConfig,
+  isLocalRuntimeHeterogeneousType,
+  isRemoteHeterogeneousType,
+} from '@/features/HeterogeneousAgent/clientConfig';
 import { useProviderBindingCompatibleProviders } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import {
   buildServerDefaultModelOptions,
@@ -730,7 +730,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               <>
                 <Text className={styles.unavailableText}>{serverDefaultUnavailableReason}</Text>
                 {onServerDefaultRetry && (
-                  <Button size="small" type="text" onClick={onServerDefaultRetry}>
+                  <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
                     {t('heterogeneousStatus.apiMode.serverDefault.retry')}
                   </Button>
                 )}
@@ -839,7 +839,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                       t('heterogeneousStatus.apiMode.serverDefault.noModels')}
                   </Text>
                   {onServerDefaultRetry && (
-                    <Button size="small" type="text" onClick={onServerDefaultRetry}>
+                    <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
                       {t('heterogeneousStatus.apiMode.serverDefault.retry')}
                     </Button>
                   )}

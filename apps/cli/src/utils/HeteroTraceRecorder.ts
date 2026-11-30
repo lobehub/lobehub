@@ -65,7 +65,7 @@ export interface HeteroTraceRecorderOptions {
   topicId?: string;
 }
 
-export type HeteroRunResult = 'cancelled' | 'error' | 'success';
+export type HeteroRunResult = 'cancelled' | 'error' | 'interrupted' | 'success';
 
 /**
  * Records a heterogeneous agent run as an `ExecutionSnapshot` on local disk.
@@ -149,7 +149,7 @@ export class HeteroTraceRecorder {
         reason:
           completion.result === 'success'
             ? 'done'
-            : completion.result === 'cancelled'
+            : completion.result === 'cancelled' || completion.result === 'interrupted'
               ? 'interrupted'
               : 'error',
         totalCost: this.totalCost,

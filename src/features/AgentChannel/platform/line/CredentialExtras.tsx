@@ -62,7 +62,6 @@ const CredentialExtras = memo<PlatformCredentialExtrasProps>(({ disabled }) => {
         loading={loading}
         size="small"
         style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
-        type="default"
         disabled={
           disabled || !channelAccessToken?.trim() || isMaskedBotCredential(channelAccessToken)
         }

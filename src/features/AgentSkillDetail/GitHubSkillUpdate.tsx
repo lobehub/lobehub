@@ -106,7 +106,7 @@ export const GitHubSkillUpdate = memo<{ compact?: boolean; skill: SkillListItem 
             disabled={disabled}
             loading={saving}
             size="small"
-            type={compact ? 'text' : 'default'}
+            variant={compact ? 'ghost' : 'outline'}
             onClick={onClick}
           >
             {compact ? t('common:update') : label}

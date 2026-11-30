@@ -310,7 +310,12 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
         right={
           !isListPending &&
           !hasNoGoals && (
-            <Button icon={PlusIcon} size={'small'} type={'fill'} onClick={() => openCreateGoal()}>
+            <Button
+              icon={PlusIcon}
+              size={'small'}
+              variant={'secondary'}
+              onClick={() => openCreateGoal()}
+            >
               {t('goalPage.create')}
             </Button>
           )

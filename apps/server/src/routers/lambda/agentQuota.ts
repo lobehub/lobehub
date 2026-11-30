@@ -1,17 +1,29 @@
-import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types';
+import {
+  ACCOUNT_POOL_PROVIDERS,
+  type AccountPoolListItem,
+  type AccountPoolStatus,
+  type QuotaAgentAvailability,
+  type QuotaDeviceAccount,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
+import {
+  cloudWorkspaceAuth,
+  requireWorkspaceRoleWhenScoped,
+} from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentAccountPoolModel } from '@/database/models/agentAccountPool';
 import {
   AgentAccountBindingModel,
   AgentProviderAccountModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
 import { DeviceModel } from '@/database/models/device';
+import type { LobeChatDatabase } from '@/database/type';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
+import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
@@ -32,6 +44,29 @@ const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
 });
 
 const providerSchema = z.enum(['claude-code', 'codex', 'kimi-code']);
+
+/**
+ * Account pools are shared workspace capacity: every member reads them and
+ * binds agents to them, only workspace admins (owners included) change them.
+ * Personal-scope pools are their owner's.
+ */
+const poolAdminProcedure = quotaProcedure
+  .use(cloudWorkspaceAuth)
+  .use(requireWorkspaceRoleWhenScoped('admin'));
+
+const poolNameSchema = z.string().trim().min(1).max(255);
+
+/** Built per call: only the pool procedures need them. */
+const poolModelOf = (ctx: {
+  serverDB: LobeChatDatabase;
+  userId: string;
+  workspaceId?: string | null;
+}) => new AgentAccountPoolModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+
+const requirePool = <T>(row: T | null | undefined, message = 'Account pool not found'): T => {
+  if (!row) throw new TRPCError({ code: 'NOT_FOUND', message });
+  return row;
+};
 /** `devices.id` of a device the client names by its gateway id; see `resolveDeviceRowId`. */
 const deviceRowIdOf = (
   ctx: { deviceModel: DeviceModel; workspaceId?: string | null },
@@ -459,6 +494,87 @@ export const agentQuotaRouter = router({
         provider: input.provider,
       }),
     ),
+
+  // ── Account pools ──────────────────────────────────────────────────────────
+
+  /** The scope's pools, each with its members and the agents bound to it. */
+  listPools: quotaProcedure.query(async ({ ctx }): Promise<AccountPoolListItem[]> => {
+    const model = poolModelOf(ctx);
+    const pools = await model.list();
+    const bindings = await model.listBindings(pools.map((pool) => pool.id));
+    return pools.map((pool) => ({
+      ...pool,
+      bindings: bindings[pool.id] ?? { agents: [], hiddenCount: 0 },
+    }));
+  }),
+
+  /** A pool's accounts in scheduling order, where each is signed in and what is next. */
+  getPoolStatus: quotaProcedure
+    .input(z.object({ modelScope: z.string().optional(), poolId: z.string().uuid() }))
+    .query(async ({ ctx, input }): Promise<AccountPoolStatus> =>
+      requirePool(
+        await new AgentAccountPoolService(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).getStatus(input.poolId, { modelScope: input.modelScope }),
+      ),
+    ),
+
+  createPool: poolAdminProcedure
+    .input(
+      z.object({
+        description: z.string().max(2000).nullish(),
+        name: poolNameSchema,
+        provider: z.enum(ACCOUNT_POOL_PROVIDERS).default('claude-code'),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => poolModelOf(ctx).create(input)),
+
+  updatePool: poolAdminProcedure
+    .input(
+      z.object({
+        description: z.string().max(2000).nullish(),
+        id: z.string().uuid(),
+        name: poolNameSchema.optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { id, ...value } = input;
+      return requirePool(await poolModelOf(ctx).update(id, value));
+    }),
+
+  deletePool: poolAdminProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      requirePool(await poolModelOf(ctx).delete(input.id));
+    }),
+
+  /** Add an account to a pool, or change its priority / paused state. */
+  setPoolMember: poolAdminProcedure
+    .input(
+      z.object({
+        accountId: z.string().uuid(),
+        paused: z.boolean().optional(),
+        poolId: z.string().uuid(),
+        priority: z.number().int().min(0).max(1000).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { accountId, poolId, ...value } = input;
+      return requirePool(
+        await poolModelOf(ctx).setMember(poolId, accountId, value),
+        // The model refuses a pool or account outside the scope, a private
+        // account, or one of another provider, without saying which.
+        'Account pool or shared account not found',
+      );
+    }),
+
+  removePoolMember: poolAdminProcedure
+    .input(z.object({ accountId: z.string().uuid(), poolId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      await poolModelOf(ctx).removeMember(input.poolId, input.accountId);
+    }),
 
   selectAccountForAgent: quotaProcedure
     .input(

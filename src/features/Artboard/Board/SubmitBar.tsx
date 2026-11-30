@@ -153,7 +153,7 @@ const SubmitBar = ({ narrow }: { narrow: boolean }) => {
         disabled={summary.undecided > 0}
         loading={submitting}
         shape={'round'}
-        type={'primary'}
+        variant={'primary'}
         {...stylex.props(styles.primary)}
         onClick={submit}
       >

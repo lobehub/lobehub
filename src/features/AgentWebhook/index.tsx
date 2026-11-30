@@ -70,7 +70,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
         style={{ position: 'relative' }}
         right={
           !disabled && rows.length > 0 ? (
-            <Button icon={PlusIcon} size={'small'} type={'primary'} onClick={create}>
+            <Button icon={PlusIcon} size={'small'} variant={'primary'} onClick={create}>
               {t('webhook.create')}
             </Button>
           ) : undefined
@@ -101,7 +101,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
                     title={t('webhook.empty.title')}
                   />
                   {!disabled && (
-                    <Button icon={PlusIcon} type={'primary'} onClick={create}>
+                    <Button icon={PlusIcon} variant={'primary'} onClick={create}>
                       {t('webhook.create')}
                     </Button>
                   )}

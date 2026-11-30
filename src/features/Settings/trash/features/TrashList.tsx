@@ -492,7 +492,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
               danger
               disabled={busy}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => void handlePurge(item)}
             >
               {t('trash.actions.purge')}
@@ -621,7 +621,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
           <Button
             loading={isLoadingMore}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => loadMore(filter).catch(reportFailure)}
           >
             {t('trash.actions.loadMore')}

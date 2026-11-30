@@ -76,7 +76,12 @@ const EnvironmentDetailPage = memo<EnvironmentDetailPageProps>(
 
     const back = (
       <Flexbox horizontal>
-        <Button icon={<Icon icon={ArrowLeftIcon} />} size={'small'} type={'text'} onClick={onBack}>
+        <Button
+          icon={<Icon icon={ArrowLeftIcon} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={onBack}
+        >
           {t('environments.detail.back')}
         </Button>
       </Flexbox>

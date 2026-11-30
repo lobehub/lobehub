@@ -69,7 +69,7 @@ const ConfigGroupModal = memo<ConfigGroupModalProps>(({ open, onCancel, defaultI
           disabled={!canManageProvider}
           loading={loading}
           style={{ bottom: 0, position: 'sticky' }}
-          type={'primary'}
+          variant={'primary'}
           onClick={async () => {
             if (!canManageProvider) return;
 

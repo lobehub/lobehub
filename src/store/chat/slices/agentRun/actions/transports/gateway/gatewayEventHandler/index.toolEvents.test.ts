@@ -84,6 +84,31 @@ describe('createGatewayEventHandler — tool and step events', () => {
     });
   });
 
+  describe('agent_intervention_response', () => {
+    it('does not mark the topic running again when the run ended after the answer', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store);
+
+      handler(makeEvent('agent_intervention_request', { toolCallId: 'permission-1' }));
+      // Claude Code exits right after the user rejects the approval, so the
+      // run's end can arrive before the answer's refresh finishes.
+      handler(
+        makeEvent('agent_intervention_response', {
+          producerAck: true,
+          resolutionRequestId: 'request-1',
+          result: { approved: false },
+          toolCallId: 'permission-1',
+        }),
+      );
+      handler(makeEvent('agent_runtime_end', { reason: 'interrupted' }));
+      await flush();
+
+      expect(store.updateTopicStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'running' }),
+      );
+    });
+  });
+
   describe('tool_execute', () => {
     const toolExecuteData = {
       apiName: 'readFile',

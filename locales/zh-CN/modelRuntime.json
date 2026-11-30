@@ -20,6 +20,7 @@
   "ExceededImageLimit": "当前对话中的图片数量超过了模型提供商单次请求允许的上限。请新建话题或删除部分图片后重试。",
   "ExceededToolLimit": "本次任务已达到工具调用次数上限。请将任务拆分成较小步骤，或联系 Agent 管理员调整调用次数上限。",
   "HarnessJsonParseError": "内部数据回读失败，本次操作已中止。重试同一请求会遇到同样的失败，请重新发起一条消息；如果问题仍然存在，请联系支持。",
+  "InputFileTooLarge": "附件过大，当前模型无法处理。请移除该附件或换用更小的文件后重试。",
   "InsufficientQuota": "抱歉，此密钥的配额已用尽。请检查您的账户余额是否充足或在增加密钥配额后重试。",
   "InvalidBedrockCredentials": "Bedrock身份验证失败。请检查AccessKeyId/SecretAccessKey并重试。",
   "InvalidComfyUIArgs": "ComfyUI配置无效。请检查设置并重试。",

@@ -909,6 +909,50 @@ it('authorizes a client-to-durable approval continuation only for its server-per
   ).rejects.toThrow('conversation');
 });
 
+it('anchors a view-initiated elicitation to its source tool after the model operation ended', async () => {
+  const sourceMessageId = await service.ensureToolMessage(identity);
+  await db
+    .update(agentOperations)
+    .set({ status: 'done' })
+    .where(eq(agentOperations.id, identity.operationId));
+  const viewIdentity = {
+    ...identity,
+    apiName: 'refresh',
+    sourceToolCallId: identity.toolCallId,
+    toolCallId: `${identity.toolCallId}:refresh:view-call`,
+  };
+
+  await expect(service.assertIdentity(viewIdentity)).resolves.toMatchObject({
+    tool: { apiName: 'refresh', id: viewIdentity.toolCallId },
+  });
+  const pending = await service.open(viewIdentity, {
+    deadline: Date.now() + 60_000,
+    legacy: true,
+    requests: { input: request },
+  });
+  expect(pending.toolMessageId).not.toBe(sourceMessageId);
+  expect(await messageModel.findMessagePlugin(pending.toolMessageId)).toMatchObject({
+    apiName: 'refresh',
+    identifier: identity.identifier,
+    toolCallId: viewIdentity.toolCallId,
+  });
+  await expect(service.loadContinuation(pending.toolMessageId)).resolves.toMatchObject({
+    identity: { sourceToolCallId: identity.toolCallId, toolCallId: viewIdentity.toolCallId },
+  });
+  expect(await service.invocations.listPending('mcp-topic')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        apiName: 'refresh',
+        toolCallId: viewIdentity.toolCallId,
+        toolMessageId: pending.toolMessageId,
+      }),
+    ]),
+  );
+  await expect(
+    service.assertIdentity({ ...viewIdentity, toolCallId: 'unrelated-view-call' }),
+  ).rejects.toThrow('view tool call identity');
+});
+
 it('settles a stopped queued continuation without sending tools/call', async () => {
   const { item, toolMessageId } = await open({
     legacy: false,

@@ -36,7 +36,7 @@ const ReviewActions = ({ boardId, compact, onReviewed, state }: ReviewActionsPro
       <Button
         loading={saving}
         size={size}
-        type={compact ? 'default' : 'primary'}
+        variant={compact ? 'outline' : 'primary'}
         onClick={() => act('accepted')}
       >
         {t('artboard.verify.accept')}

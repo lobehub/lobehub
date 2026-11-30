@@ -418,14 +418,21 @@ export class ChannelService {
     input: ChannelAgentSelection,
     options: { joinProject?: boolean } = {},
   ) => {
-    // Check membership before probing a device; the write rechecks the current admin role.
+    // Check membership before probing a device; the write rechecks who may add which Agent.
     const access = await this.repository.findAccess(channelId);
     if (!access) throw new ChannelError('NOT_FOUND', 'Channel not found');
     const agent = await this.resolveAgent(input);
     if (access.channel.projectId) {
-      // Only an admin may add, so no one else can seat an Agent in the project through here.
-      if (access.member.role === 'member')
-        throw new ChannelError('FORBIDDEN', 'Requires the admin role in this channel');
+      // Any member may add their own Agent, but only one already in the project: a plain member
+      // never seats an Agent in the project through a Channel, so a refused add leaves no trace.
+      if (
+        access.member.role === 'member' &&
+        !(await this.projectModel.hasAgent(access.channel.projectId, agent.agentId))
+      )
+        throw new ChannelError(
+          'FORBIDDEN',
+          'Only the project creator or a workspace admin can add an Agent to the project',
+        );
       await this.seatAgentsInProject(
         access.channel.projectId,
         [agent.agentId],

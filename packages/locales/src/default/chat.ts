@@ -762,6 +762,38 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
+  'heteroAgent.claudeQuota.manage.pool.label': 'Account pool',
+  'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
+  'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
+  'heteroAgent.claudeQuota.manage.pool.envOverride':
+    "This agent's environment picks its own Claude login, so its runs don't use the pool.",
+  'heteroAgent.claudeQuota.manage.pool.hint':
+    'Bind a pool to let each run pick an account with quota and a device signed in to it.',
+  'heteroAgent.claudeQuota.manage.pool.boundHint':
+    "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
+  'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',
+  'heteroAgent.accountPool.error.title.empty': 'The account pool has no active account',
+  'heteroAgent.accountPool.error.title.error': "Couldn't read the account pool",
+  'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',
+  'heteroAgent.accountPool.error.title.not-found': 'The bound account pool no longer exists',
+  'heteroAgent.accountPool.error.title.offline': 'No device for the pool is online',
+  'heteroAgent.accountPool.error.title.provider-mismatch':
+    'The account pool is for another agent type',
+  'heteroAgent.accountPool.error.desc.empty':
+    'Add an account to the pool or resume a paused one, then retry.',
+  'heteroAgent.accountPool.error.desc.error': 'Try again in a moment.',
+  'heteroAgent.accountPool.error.desc.exhausted':
+    'Retry once an account resets, or add accounts to the pool.',
+  'heteroAgent.accountPool.error.desc.exhaustedUntil':
+    'The first account comes back at {{time}}. Retry then, or add accounts to the pool.',
+  'heteroAgent.accountPool.error.desc.not-found':
+    'Bind the agent to another pool or a device in its environment settings.',
+  'heteroAgent.accountPool.error.desc.offline':
+    'Accounts with quota are signed in on devices that are offline. Bring one online, then retry.',
+  'heteroAgent.accountPool.error.desc.provider-mismatch':
+    'Bind the agent to a pool of its own type in its environment settings.',
+  'heteroAgent.accountPool.error.viewPool': 'View pool',
+  'heteroAgent.accountPool.error.retry': 'Retry',
   'heteroAgent.claudeQuota.manage.modeAutoHint':
     'Route each run to the account with the most weekly headroom.',
   'heteroAgent.claudeQuota.manage.modeManual': 'Pin one',
@@ -1015,6 +1047,7 @@ export default {
   'heteroAgent.executionTarget.personalGroup': 'Private Devices',
   'heteroAgent.executionTarget.sandbox': 'Cloud Sandbox',
   'heteroAgent.executionTarget.sandboxDesc': 'Runs in the cloud, no machine needed',
+  'heteroAgent.executionTarget.sandboxFreeTag': 'Free for now',
   'heteroAgent.executionTarget.workspaceGroup': 'Workspace Devices',
   'heteroAgent.executionTarget.myDevicesGroup': 'My devices',
   'heteroAgent.executionTarget.downloadDesktop': 'Get Desktop App',
@@ -1830,9 +1863,6 @@ export default {
   'memory.on.desc': 'Allow AI to actively search and manage your memories during conversation.',
   'memory.on.title': 'Enable Memory Tool',
   'memory.title': 'Memory',
-  'gatewayMode.cardTitle': 'Agent Gateway Mode',
-  'gatewayMode.desc':
-    "Run agents in the cloud through LobeHub's Agent Gateway. Tasks keep running even after you close the page.",
   'sandboxStorage.persistentUpsell': 'Persistent working directory',
   'sandboxStorage.setUpEnvironmentDesc': 'A persistent directory lives in an environment',
   'sandboxStorage.setUpEnvironment': 'Set up an environment',
@@ -2155,8 +2185,14 @@ export default {
   'signalCallbacks.empty': 'No callback messages',
   'signalCallbacks.expand': 'Show details',
   'signalCallbacks.title': '{{tool}} · {{count}} callback updates',
-  'taskCompletion.title': '{{tool}} "{{description}}" finished',
-  'taskCompletion.titleWithoutDescription': '{{tool}} finished',
+  'taskCompletion.notice': '{{subject}} "{{title}}" {{status}}',
+  'taskCompletion.noticeWithoutTitle': '{{subject}} {{status}}',
+  'taskCompletion.status.completed': 'finished',
+  'taskCompletion.status.ended': 'ended',
+  'taskCompletion.status.failed': 'failed',
+  'taskCompletion.status.stopped': 'was stopped',
+  'taskCompletion.subject.command': 'Background command',
+  'taskCompletion.subject.subagent': 'Subagent',
   'skillViewer.files': 'Files',
   'skillViewer.foldFiles': 'Hide files',
   'skillViewer.unfoldFiles': 'Show files',
@@ -2324,6 +2360,16 @@ export default {
   'taskDetail.acceptanceState.verifying': 'Verifying',
   'taskDetail.acceptanceWait.title': 'Waiting on acceptance',
   'taskDetail.assignee': 'Assignee',
+  'taskDetail.fusePause.desc':
+    'The schedule won’t run again until a run succeeds. Check the latest run’s error, then run the task now.',
+  'taskDetail.fusePause.insufficientBudget.desc':
+    'Your account is out of usage for these runs. Upgrade your plan or top up, or wait for your usage to reset, then run the task now.',
+  'taskDetail.fusePause.insufficientBudget.title': 'Paused: out of usage',
+  'taskDetail.fusePause.paidModelRequired.desc':
+    'This task’s model is available on paid plans only. Upgrade your plan, or switch the task to an available model, then run it now.',
+  'taskDetail.fusePause.paidModelRequired.title': 'Paused: model needs a paid plan',
+  'taskDetail.fusePause.title_one': 'Paused after {{count}} failed run',
+  'taskDetail.fusePause.title_other': 'Paused after {{count}} failed runs in a row',
   'taskDetail.goalTimeline.hover.cost': 'Cost',
   'taskDetail.goalTimeline.hover.duration': 'Duration',
   'taskDetail.goalTimeline.hover.status': 'Status',
@@ -3498,6 +3544,26 @@ export default {
   'taskList.bulk.unarchive': 'Unarchive',
   'taskList.bulk.unassignAgent': 'No agent',
   'taskList.bulk.unassignMember': 'Unassign member',
+  'taskList.calendar.cardLabel': '{{time}} {{name}} · {{status}}',
+  'taskList.calendar.createOnDay': 'Schedule a task on this day',
+  'taskList.calendar.dayFormat': 'ddd, MMM D',
+  'taskList.calendar.empty.create': 'Create automated task',
+  'taskList.calendar.empty.description':
+    'Automated tasks run on a schedule. Each run shows up here with its result and a short note.',
+  'taskList.calendar.empty.title': 'No automated tasks yet',
+  'taskList.calendar.monthFormat': 'MMMM YYYY',
+  'taskList.calendar.more': '+{{count}} more',
+  'taskList.calendar.nextMonth': 'Next month',
+  'taskList.calendar.prevMonth': 'Previous month',
+  'taskList.calendar.status.failed': 'Failed',
+  'taskList.calendar.status.planned': 'Planned',
+  'taskList.calendar.status.running': 'Running',
+  'taskList.calendar.status.skipped': 'Skipped',
+  'taskList.calendar.status.succeeded': 'Succeeded',
+  'taskList.calendar.timezone': 'Times are shown in {{timezone}}',
+  'taskList.calendar.today': 'Today',
+  'taskList.calendar.truncated':
+    'This month has more than the calendar can show. Narrow it with a filter to see the rest.',
   'taskList.breadcrumb.task': 'Task',
   'taskList.empty': 'No tasks yet',
   'taskList.emptyHero.greeting': 'What should we tackle today?',
@@ -3601,6 +3667,10 @@ export default {
   'taskList.scheduled.state.stopped_other': 'Stopped after {{count}} failed runs',
   'taskList.scheduled.state.stopped.hint':
     'It won’t run again until a run succeeds. Open the task to see the error, then run it now',
+  'taskList.scheduled.state.stopped.insufficientBudget.hint':
+    'Out of usage. Upgrade or top up, or wait for your usage to reset, then run it now',
+  'taskList.scheduled.state.stopped.paidModelRequired.hint':
+    'Its model is available on paid plans only. Upgrade, or switch to an available model, then run it now',
   'taskList.scheduled.title': 'Scheduled tasks',
   'taskList.subtaskProgress.loadFailed':
     "Couldn't load sub-tasks. Click the progress badge to retry.",
@@ -3666,6 +3736,7 @@ export default {
   'taskList.kanban.runFailed': "Couldn't start the task",
   'taskList.kanban.showColumn': 'Show column',
   'taskList.view.board': 'Board',
+  'taskList.view.calendar': 'Calendar',
   'taskList.view.list': 'List',
   'taskList.viewAll': 'View all',
   'thread.closeSubagentThread': 'Hide Detail',
@@ -4485,6 +4556,17 @@ export default {
   'workingPanel.files.validation.whitespace': "Names can't start or end with a space",
   'workingPanel.files.collapseAll': 'Collapse Folders in Explorer',
   'workingPanel.files.empty': 'No files in this workspace',
+  'workingPanel.files.indexTruncatedNotice':
+    'Too many files to list them all — only the first entries are shown',
+  'workingPanel.files.download.action': 'Download',
+  'workingPanel.files.download.failed': "Couldn't download {{name}} from the sandbox",
+  'workingPanel.files.download.preparing': 'Preparing {{name}}\u2026',
+  'workingPanel.files.sandbox.expired': 'Sandbox recycled',
+  'workingPanel.files.sandbox.expiredDesc':
+    "This conversation's temporary sandbox was recycled, and the files in it are no longer available. To keep files, pick a folder on your cloud drive in the sandbox menu below the input.",
+  'workingPanel.files.sandbox.notStarted': 'Sandbox not started yet',
+  'workingPanel.files.sandbox.notStartedDesc':
+    'Files the agent writes in its temporary sandbox show up here while it runs.',
   'workingPanel.files.unreadable':
     "Couldn't read this workspace — it may not exist yet, or the listing failed",
   'workingPanel.files.filters.changedOnly': 'Show Git Changes Only',

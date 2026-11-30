@@ -59,7 +59,23 @@ export interface AgentRunLineage {
    * placeholder tool message.
    */
   progressAnchor?: { parentOperationId: string; toolMessageId: string };
+  /**
+   * Agent of the run tree's root operation: the agent the user started. A
+   * child copies its parent's value, so a sub-agent or group member resolves
+   * to the agent that was asked, not to itself. Spend attribution reads it
+   * through {@link resolveRunRootAgentId}.
+   */
+  rootAgentId?: string;
 }
+
+/**
+ * Agent at the root of the run tree. A root run is its own root; a child
+ * without a recorded root (its parent's state was gone when it started) has
+ * none, so callers fall back to ordinary attribution instead of guessing.
+ */
+export const resolveRunRootAgentId = (origin?: AgentRunOrigin): string | undefined =>
+  origin?.lineage?.rootAgentId ??
+  (origin?.lineage?.parentOperationId ? undefined : origin?.agentId);
 
 /**
  * Server-authored provenance for a continuation created from a durable human
@@ -467,11 +483,14 @@ export interface AgentState {
   /** @deprecated Use `world.expertise`. */
   expertise?: ExpertiseContextSnapshot;
   /**
-   * When true, the agent is in force-finish mode (maxSteps exceeded).
-   * Tools are allowed to complete, but the next LLM call will have tools stripped
-   * and a summary prompt injected to produce a final text response.
+   * When true, the agent is in force-finish mode (maxSteps exceeded or
+   * {@link timeLimit} passed). Tools are allowed to complete, but the next LLM
+   * call will have tools stripped and a summary prompt injected to produce a
+   * final text response.
    */
   forceFinish?: boolean;
+  /** Which limit set {@link forceFinish}. */
+  forceFinishReason?: 'step_limit' | 'time_limit';
   // --- Host envelope ---
   /** What the host needs to deliver and retry the run. Opaque to the runtime. */
   host?: AgentRunHostEnvelope;
@@ -658,6 +677,16 @@ export interface AgentState {
   stepCount: number;
 
   systemRole?: string;
+  /**
+   * Wall-clock budget fixed at creation. The first step that starts after
+   * `deadline` sets {@link forceFinish}, so the run wraps up with a summary
+   * the same way it does at {@link maxSteps}.
+   */
+  timeLimit?: {
+    /** ISO timestamp. */
+    deadline: string;
+    timeoutMs: number;
+  };
   /**
    * Consecutive LLM turns that emitted the same normalized tool calls.
    * Only signatures present in the latest tool-calling turn are retained.

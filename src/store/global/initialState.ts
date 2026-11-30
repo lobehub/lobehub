@@ -3,7 +3,9 @@ import { type NavigateFunction } from 'react-router';
 
 import {
   HOME_CUSTOMIZE_DEFAULTS,
+  HOME_DEFAULTS_VERSION,
   HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+  migrateHomeCustomization,
 } from '@/features/Home/CustomizeModal/config';
 import { type LocaleMode } from '@/types/locale';
 import { SessionDefaultGroup } from '@/types/session';
@@ -164,6 +166,9 @@ export const MODEL_DETAIL_PANEL_EXPANDABLE_KEYS = [
 ] as const satisfies readonly ModelDetailPanelExpandedKey[];
 
 export type TaskViewMode = 'kanban' | 'list';
+
+/** Display mode of the Scheduled tasks tab: its month calendar or its table. */
+export type ScheduledTaskViewMode = 'calendar' | 'list';
 
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
@@ -335,6 +340,16 @@ export interface SystemStatus {
   hideThreadLimitAlert?: boolean;
   hideTopicSharePrivacyWarning?: boolean;
   /**
+   * Set once the user changes Home in the customize panel. Such a page keeps
+   * its choice through every later change of the Home defaults; Reset clears it.
+   */
+  homeCustomized?: boolean;
+  /**
+   * The `HOME_DEFAULTS_VERSION` this status was last migrated to, so a defaults
+   * migration runs once per browser (see `migrateHomeCustomization`).
+   */
+  homeDefaultsVersion?: number;
+  /**
    * Home rail: the goals card folded to its title. Persisted, because a card
    * you deliberately put away must stay away across reloads — otherwise the
    * affordance is only a scroll trick.
@@ -461,6 +476,11 @@ export interface SystemStatus {
     size: number;
     uploader: number;
   };
+  /**
+   * Display mode of the Scheduled tasks tab, kept apart from the ordinary
+   * list's: only recurring tasks have a time to place on a calendar.
+   */
+  scheduledTaskViewMode?: ScheduledTaskViewMode;
   /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
@@ -714,6 +734,7 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
+  scheduledTaskViewMode: 'calendar' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',
@@ -728,6 +749,7 @@ export const INITIAL_STATUS = {
   hidePWAInstaller: false,
   hideThreadLimitAlert: false,
   hideTopicSharePrivacyWarning: false,
+  homeDefaultsVersion: HOME_DEFAULTS_VERSION,
   homeGoalsCollapsed: false,
   homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
   imagePanelWidth: 320,
@@ -806,10 +828,12 @@ const restoreBooleanRecord = (value: unknown): Record<string, boolean> | undefin
  * async initialization runs — an unrestored filter seeds the unfiltered page.
  */
 export const createInitialSystemStatus = (): SystemStatus => {
-  const persistedStatus = statusStorage.getFromLocalStorageSync();
-  // Only a browser with nothing stored opens on the Minimal default. A stored
-  // status without the Home fields predates them and has been showing Full;
-  // the async init merge cannot recover that, so decide it here.
+  // The async init runs the same migration on the same stored status, so both
+  // paths agree and the first paint does not flash the old Full page.
+  const persistedStatus = migrateHomeCustomization(statusStorage.getFromLocalStorageSync());
+  // A browser with nothing stored opens on the Minimal default. A stored status
+  // the migration left alone was customized; any Home field it lacks has been
+  // rendering as Full, so it keeps Full for that field.
   const homeDefaults =
     Object.keys(persistedStatus).length > 0
       ? HOME_LEGACY_CUSTOMIZE_DEFAULTS

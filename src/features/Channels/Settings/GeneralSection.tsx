@@ -43,7 +43,7 @@ export function GeneralSection({ channel }: { channel: ChannelListItem }) {
         <Button
           disabled={archived || !next || next === channel.title}
           loading={saving}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('settings.save')}

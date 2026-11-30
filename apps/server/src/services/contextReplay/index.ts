@@ -57,8 +57,46 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
     : ordinaryFileAccessScope;
   const files = new FileModel(ctx.db, ctx.userId, ctx.workspaceId);
   const projects = new ProjectModel(ctx.db, ctx.userId, ctx.workspaceId);
+  const agentDocuments = new AgentDocumentModel(ctx.db, ctx.userId, ctx.workspaceId, documentScope);
+  // A conversation that moved into a workspace still references the caller's own
+  // personal-space uploads. The caller never lost access to them, so they are not revoked.
+  const personalFiles =
+    ctx.workspaceId && !ctx.shareVisitor ? new FileModel(ctx.db, ctx.userId) : undefined;
+  const findFile = async (id: string) =>
+    (await files.findById(id, { accessScope: fileScope })) ??
+    (personalFiles && (await personalFiles.findById(id, { accessScope: fileScope })));
+  const canViewResource = async (resourceType: 'document' | 'knowledgeBase', id: string) => {
+    const meta = await getResourceMeta(ctx.db, resourceType, id);
+    if (!meta) return undefined;
+    if (!meta.workspaceId && meta.userId === ctx.userId) return true;
+    if (!ctx.workspaceId) return false;
+    return canPerformResourceAction({
+      ...ctx,
+      workspaceId: ctx.workspaceId,
+      meta,
+      // Mounting and retrieving a knowledge base needs `use`; its `view` means browsing
+      // the file list and requires `edit`, which ordinary members never hold.
+      action: resourceType === 'knowledgeBase' ? 'use' : 'view',
+      resourceType,
+      resourceId: id,
+    });
+  };
+  const uniqueSources = [...new Set(sourceIds)];
+  // Agents can carry hundreds of documents, so resolve every bound document in one query.
+  const documentRefs = uniqueSources
+    .filter((source) => source.startsWith('document:'))
+    .map((source) => source.slice('document:'.length));
+  const readableDocumentRefs = new Set<string>();
+  if (ctx.agentId && documentRefs.length > 0) {
+    const bindings = await agentDocuments.listBindingStatesByRefs(ctx.agentId, documentRefs);
+    for (const binding of bindings) {
+      if (binding.deletedAt || !canReadDocument(binding)) continue;
+      readableDocumentRefs.add(binding.id);
+      readableDocumentRefs.add(binding.documentId);
+    }
+  }
   const checked = await pMap(
-    [...new Set(sourceIds)],
+    uniqueSources,
     async (source) => {
       const separator = source.indexOf(':');
       const kind = source.slice(0, separator);
@@ -66,37 +104,22 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
       try {
         switch (kind) {
           case 'document': {
-            const doc = ctx.agentId && (await documents.getDocumentById(id, ctx.agentId));
-            return !!doc && canReadDocument(doc);
+            return readableDocumentRefs.has(id);
           }
           case 'document-read': {
             if (!ctx.agentId) return false;
-            const revoked = await findRevokedDocumentReads(
-              new AgentDocumentModel(ctx.db, ctx.userId, ctx.workspaceId, documentScope),
-              ctx.agentId,
-              [id],
-            );
+            const revoked = await findRevokedDocumentReads(agentDocuments, ctx.agentId, [id]);
             if (revoked.documentIds.includes(id) || revoked.agentDocumentReadIds?.includes(id))
               return false;
             const doc = await documents.getDocumentById(id, ctx.agentId);
             if (doc) return canReadDocument(doc);
             if (ctx.shareVisitor) return !!(await files.findById(id, { accessScope: fileScope }));
-            const meta = await getResourceMeta(ctx.db, 'document', id);
-            if (meta)
-              return ctx.workspaceId
-                ? await canPerformResourceAction({
-                    ...ctx,
-                    workspaceId: ctx.workspaceId,
-                    meta,
-                    action: 'view',
-                    resourceType: 'document',
-                    resourceId: id,
-                  })
-                : !meta.workspaceId && meta.userId === ctx.userId;
-            return !!(await files.findById(id, { accessScope: fileScope }));
+            const canView = await canViewResource('document', id);
+            if (canView !== undefined) return canView;
+            return !!(await findFile(id));
           }
           case 'file': {
-            return !!(await files.findById(id, { accessScope: fileScope }));
+            return !!(await findFile(id));
           }
           case 'project': {
             return !!(await projects.findById(id));
@@ -122,20 +145,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
             return true;
           }
           case 'knowledgeBase': {
-            const meta = await getResourceMeta(ctx.db, 'knowledgeBase', id);
-            return (
-              !!meta &&
-              (ctx.workspaceId
-                ? await canPerformResourceAction({
-                    ...ctx,
-                    workspaceId: ctx.workspaceId,
-                    meta,
-                    action: 'view',
-                    resourceType: 'knowledgeBase',
-                    resourceId: id,
-                  })
-                : !meta.workspaceId && meta.userId === ctx.userId)
-            );
+            return (await canViewResource('knowledgeBase', id)) ?? false;
           }
           case 'memory': {
             if (ctx.shareVisitor && !ctx.shareVisitor.allowReadMemory) return false;
@@ -216,12 +226,12 @@ export const redactRevokedSnapshots = (
 };
 
 export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
-  const snapshots = await redisService.contextReplay.getMany(ctx.userId, ids);
-  if (!Object.keys(snapshots).length) return snapshots;
+  const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
+  if (!Object.keys(snapshots).length) return { snapshots, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(snapshots));
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),
   );
-  return redactRevokedSnapshots(snapshots, revoked);
+  return { snapshots: redactRevokedSnapshots(snapshots, revoked), storeFailed };
 };

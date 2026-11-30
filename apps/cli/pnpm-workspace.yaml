@@ -49,3 +49,8 @@ overrides:
   react: 19.2.7
   react-dom: 19.2.7
   'zod@^4': 4.6.5
+minimumReleaseAgeExclude:
+  - '@boxide/protocol-rbep@0.1.1'
+  - '@boxide/remote-exec@0.1.1'
+  - '@boxide/remote-fs@0.1.1'
+  - boxide-js@0.1.1

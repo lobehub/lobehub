@@ -145,7 +145,7 @@ const LobeBenchDashboard = memo(() => {
           <Button
             icon={ImportIcon}
             style={{ marginTop: 16 }}
-            type="primary"
+            variant="primary"
             onClick={() => importDataset()}
           >
             {t('dataset.import.title')}
@@ -164,7 +164,7 @@ const LobeBenchDashboard = memo(() => {
           </Text>
           <Text type={'secondary'}>{t('lobeBench.subtitle')}</Text>
         </Flexbox>
-        <Button icon={Plus} type={'primary'} onClick={createBenchmark}>
+        <Button icon={Plus} variant={'primary'} onClick={createBenchmark}>
           {t('lobeBench.overview.createBenchmark')}
         </Button>
       </Flexbox>

@@ -43,7 +43,7 @@ const OtherScopeAsyncError = memo<OtherScopeAsyncErrorProps>(
         action={
           <Button
             icon={<Icon icon={ArrowLeftRightIcon} />}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => navigate(targetPath, { escape: true })}
           >
             {t('otherScope.switch', { name })}

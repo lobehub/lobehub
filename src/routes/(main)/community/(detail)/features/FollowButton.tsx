@@ -57,7 +57,7 @@ const FollowButton = memo<FollowButtonProps>(({ userId }) => {
       loading={loading}
       shape={'round'}
       size={'large'}
-      type={isFollowing ? 'default' : 'primary'}
+      variant={isFollowing ? 'outline' : 'primary'}
       style={{
         fontWeight: 500,
         minWidth: 120,

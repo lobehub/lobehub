@@ -57,6 +57,7 @@ import type { McpElicitationRuntime } from '../mcp/elicitation/resume';
 import { type BuiltinToolsExecutor } from './builtin';
 import { classifyToolError, getToolAccessDeniedError } from './errorClassification';
 import { buildMcpAuthorizationErrorContent, isMcpAuthorizationError } from './mcpAuthError';
+import { createRunMcpMediaProcessor } from './mcpMedia';
 import { toMcpModelContent } from './mcpModelContent';
 import { resolveRunWorkspaceId } from './serverRuntimes/resolveWorkspaceScope';
 import { withoutDeviceReplay } from './serverRuntimes/withoutDeviceReplay';
@@ -165,6 +166,14 @@ const getThrownErrorText = (error: unknown): string => {
     return 'Unknown tool execution error';
   }
 };
+
+/**
+ * The tool-message state of a server MCP call: the whole result, with its
+ * uploaded images (`state.images`) also at the top, where the context builder
+ * reads a tool result's images for vision models.
+ */
+const toRunToolState = (result: any) =>
+  Array.isArray(result?.state?.images) ? { ...result, images: result.state.images } : result;
 
 export class ToolExecutionService {
   private builtinToolsExecutor: BuiltinToolsExecutor;
@@ -501,6 +510,7 @@ export class ToolExecutionService {
         toolMessageId = ensuredMessageId;
         await elicitationService.messages.updatePluginState(ensuredMessageId, {
           mcpInvocationDeadline: deadline,
+          mcpInvocationOperationId: identity.operationId,
         });
       }
 
@@ -583,6 +593,7 @@ export class ToolExecutionService {
         argsStr: args,
         clientParams: mcpParams,
         mcpApps: await isMcpAppsEnabled(context.userId),
+        processContentBlocks: createRunMcpMediaProcessor(context),
         toolName: apiName,
         elicitation: {
           scope: JSON.stringify([context.userId, context.workspaceId]),
@@ -620,7 +631,7 @@ export class ToolExecutionService {
               },
             }
           : {}),
-        state: typeof result === 'object' ? result : undefined,
+        state: typeof result === 'object' ? toRunToolState(result) : undefined,
         ...(toolMessageId && { toolMessageId }),
         success: result?.success !== false,
       };
@@ -940,7 +951,7 @@ export class ToolExecutionService {
     try {
       const { content, state, success } = await callCloudMcpTool(
         { args, identifier, toolName: apiName },
-        runtimeCloudMcpCaller(context.userId),
+        runtimeCloudMcpCaller(context.userId, createRunMcpMediaProcessor(context)),
       );
 
       log('Cloud MCP tool execution successful for: %s:%s', identifier, apiName);

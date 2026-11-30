@@ -40,6 +40,9 @@ class ChannelService {
     messageId: string;
     requestKey: string;
   }) => lambdaClient.channel.answerAsk.mutate(input);
+  /** Runs a failed reply again from the start; only its requester or an admin may. */
+  retryJob = (channelId: string, jobId: string) =>
+    lambdaClient.channel.retryJob.mutate({ channelId, jobId });
   archive = (channelId: string) => lambdaClient.channel.archive.mutate({ channelId });
   unarchive = (channelId: string) => lambdaClient.channel.unarchive.mutate({ channelId });
   archiveThread = (channelId: string, threadId: string) =>

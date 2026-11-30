@@ -129,6 +129,7 @@ interface DriveExplorerProps {
   drive: SandboxDrive;
   /** In a workspace, where the drives are the public one and the member's own. */
   isWorkspace: boolean;
+  readOnly?: boolean;
   /** Before the toolbar's actions — a personal account's usage, which is this drive's alone. */
   toolbarExtra?: ReactNode;
 }
@@ -143,7 +144,7 @@ interface DriveExplorerProps {
  * a checkout like any other — environments are one-time initializers — so
  * the only thing said about it is that it is a git repository.
  */
-const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, toolbarExtra }) => {
+const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, readOnly, toolbarExtra }) => {
   const { t } = useTranslation(['setting', 'device', 'common']);
   const [path, setPath] = useState('');
   const [creating, setCreating] = useState(false);
@@ -244,7 +245,7 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, toolbarExt
             label: t(entry.isDirectory ? 'drive.explorer.downloadZip' : 'drive.explorer.download'),
             onClick: () => void download(entry),
           },
-          ...(entry.isDirectory
+          ...(!readOnly && entry.isDirectory
             ? [
                 {
                   icon: <Icon icon={PencilIcon} />,
@@ -254,13 +255,17 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, toolbarExt
                 },
               ]
             : []),
-          {
-            danger: true,
-            icon: <Icon icon={Trash2Icon} />,
-            key: 'delete',
-            label: t('drive.explorer.delete'),
-            onClick: () => remove(entry),
-          },
+          ...(readOnly
+            ? []
+            : [
+                {
+                  danger: true,
+                  icon: <Icon icon={Trash2Icon} />,
+                  key: 'delete',
+                  label: t('drive.explorer.delete'),
+                  onClick: () => remove(entry),
+                },
+              ]),
         ]}
       >
         <ActionIcon
@@ -307,14 +312,16 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, toolbarExt
           title={t('workingDirectory.refreshFolders', { ns: 'device' })}
           onClick={() => void refreshDrive()}
         />
-        <Button
-          disabled={!!files.error}
-          icon={<Icon icon={FolderPlusIcon} />}
-          type={'primary'}
-          onClick={() => setCreating(true)}
-        >
-          {t('drive.explorer.newFolder')}
-        </Button>
+        {!readOnly && (
+          <Button
+            disabled={!!files.error}
+            icon={<Icon icon={FolderPlusIcon} />}
+            variant={'primary'}
+            onClick={() => setCreating(true)}
+          >
+            {t('drive.explorer.newFolder')}
+          </Button>
+        )}
       </Flexbox>
 
       <Flexbox
@@ -353,7 +360,7 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, toolbarExt
       </Flexbox>
 
       <Flexbox className={stylex.props(styles.list).className} gap={2}>
-        {creating && (
+        {!readOnly && creating && (
           <Flexbox paddingInline={6}>
             <NewFolderInput
               parentPath={path}

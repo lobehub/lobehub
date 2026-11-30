@@ -338,7 +338,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
               <Button
                 icon={isEditingSource ? XIcon : SquarePenIcon}
                 size={'small'}
-                type={isEditingSource ? 'primary' : 'default'}
+                variant={isEditingSource ? 'primary' : 'outline'}
                 onClick={handleEdit}
               >
                 {isEditingSource

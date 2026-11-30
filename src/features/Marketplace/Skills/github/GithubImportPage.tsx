@@ -152,7 +152,7 @@ const ScanResult = memo<{ state: GithubSkillImportState }>(({ state }) => {
             <Button
               disabled={!picked.length}
               loading={pending === 'import' || pending === 'refresh'}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => void install(picked.map((item) => item.path))}
             >
               {updates === picked.length && updates > 0
@@ -224,7 +224,7 @@ const GithubImportPage = memo<{ initialUrl: string; onBack: () => void }>(
             <Button
               disabled={!source}
               loading={pending === 'find'}
-              type={scan ? 'fill' : 'primary'}
+              variant={scan ? 'secondary' : 'primary'}
               onClick={() => void discover()}
             >
               {t('market.skills.github.find')}
@@ -247,7 +247,7 @@ const GithubImportPage = memo<{ initialUrl: string; onBack: () => void }>(
               </Text>
               <Button
                 loading={loading}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() =>
                   void (failure.stage === 'refresh' ? state.refreshLibrary() : discover())
                 }

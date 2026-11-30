@@ -10,6 +10,7 @@ import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { registerAgentAccountCommand, registerAgentInboxCommand } from './agent/account';
 import { registerAgentConnectCommand } from './agent/connect';
+import { registerAgentExecCommand } from './agent/exec';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
 import { registerAgentRunCommand } from './agent/run';
@@ -457,6 +458,10 @@ export function registerAgentCommand(program: Command) {
   // ── run ──────────────────────────────────────────────
 
   registerAgentRunCommand(agent);
+
+  // ── exec ─────────────────────────────────────────────
+
+  registerAgentExecCommand(agent);
 
   // ── pin / unpin ─────────────────────────────────────
 
