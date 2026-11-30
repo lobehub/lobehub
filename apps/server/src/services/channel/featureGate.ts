@@ -8,3 +8,9 @@ import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFla
  */
 export const isChannelSidebarEnabled = async (userId?: string) =>
   (await getServerFeatureFlagsStateFromRuntimeConfig(userId)).enableChannels === true;
+
+/**
+ * @deprecated Channels no longer depend on the `channel` flag, so this is always true. Kept so
+ * existing callers keep compiling until they drop the check.
+ */
+export const isChannelEnabled = async (_userId?: string) => true;

@@ -21,7 +21,9 @@ export const useShareVisitorTopicGroups = (agentId: string | undefined) => {
     // visitors to follow.
     { refreshInterval: (latest) => (latest?.length ? CHANNEL_IDLE_REFRESH_MS : 0) },
   );
-  return { error, groups: data ?? EMPTY, isLoading, mutate };
+  // `enabled` is always true now that Channels do not depend on the `channel` flag; kept so
+  // existing readers keep compiling.
+  return { enabled: true, error, groups: data ?? EMPTY, isLoading, mutate };
 };
 
 /** Visitors' run topics with the Agent's share, by visitor. */

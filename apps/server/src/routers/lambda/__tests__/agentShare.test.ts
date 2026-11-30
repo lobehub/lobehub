@@ -566,7 +566,7 @@ describe('agentShareRouter', () => {
       expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toMatchObject(
-        { people: [bob] },
+        { enabled: true, people: [bob] },
       );
     });
 
@@ -595,6 +595,7 @@ describe('agentShareRouter', () => {
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: true });
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toEqual({
+        enabled: true,
         people: [bob],
         unlisted: [carol],
       });
@@ -626,6 +627,7 @@ describe('agentShareRouter', () => {
       ]);
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toEqual({
+        enabled: true,
         people: [bob, dave],
         unlisted: [],
       });

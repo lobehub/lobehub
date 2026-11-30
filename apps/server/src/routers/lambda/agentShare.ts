@@ -529,6 +529,8 @@ export const agentShareRouter = router({
       ]);
 
       return {
+        /** @deprecated Always true: contacts no longer depend on the `channel` flag. */
+        enabled: true,
         people: [...people, ...approved],
         unlisted: unlisted.filter((user) => !!user),
       };
