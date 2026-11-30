@@ -127,6 +127,95 @@ const REVOKED_LEASE_PREFIX = 'revoked:';
 /** Unseen public messages a run receives ahead of its request; see `recentContext`. */
 export const RECENT_CONTEXT_LIMIT = 5;
 
+/** What turning an Agent message's `@Name` text into mentions did. */
+export interface ChannelMentionDelivery {
+  mentions: string[];
+  woke: boolean;
+  workspaceId: string | null;
+}
+
+/** An Agent's message and its Channel, read under the Channel lock to record its mentions. */
+const mentionSource = async (tx: Transaction, channelId: string, messageId: string) => {
+  const [row] = await tx
+    .select({ channel: channels, reply: channelMessages })
+    .from(channelMessages)
+    .innerJoin(channels, eq(channels.id, channelMessages.channelId))
+    .where(and(eq(channelMessages.channelId, channelId), eq(channelMessages.id, messageId)))
+    .limit(1);
+  return row;
+};
+
+/**
+ * Records the members an Agent's message names (`@Name` in its text) on it, and queues the
+ * mentioned Agents on it for `requesterMemberId`, unless the Channel is a conversation between
+ * two Agents or `hops` passed {@link MAX_REPLY_MENTION_HOPS}. The speaker naming itself is dropped.
+ */
+const recordMentions = async (
+  tx: Transaction,
+  row: NonNullable<Awaited<ReturnType<typeof mentionSource>>>,
+  input: { hops: number; requesterMemberId: string; speakerMemberId: string },
+): Promise<ChannelMentionDelivery> => {
+  const { channel, reply } = row;
+  const none = { mentions: [], woke: false, workspaceId: channel.workspaceId };
+  const members = await tx
+    .select({
+      actorType: channelMembers.actorType,
+      id: channelMembers.id,
+      name: sql<string>`coalesce(nullif(${channelMembers.name}, ''), ${channelMemberNicknameSql(channelMembers.channelId, channelMembers.userId)}, nullif(${users.fullName}, ''), ${users.username}, '')`,
+    })
+    .from(channelMembers)
+    .leftJoin(users, eq(users.id, channelMembers.userId))
+    .where(and(eq(channelMembers.channelId, channel.id), eq(channelMembers.status, 'active')));
+  // Resolve against everyone, the speaker included, so a longer or shared name is still
+  // recognised as the speaker's; only then drop the speaker naming itself.
+  const mentions = findTextMentions(reply.content, members).filter(
+    (id) => id !== input.speakerMemberId,
+  );
+  if (!mentions.length) return none;
+
+  const agentIds = new Set(
+    members.filter((member) => member.actorType === 'agent').map((member) => member.id),
+  );
+  const targets =
+    channel.agentPairKey || input.hops > MAX_REPLY_MENTION_HOPS
+      ? []
+      : await activeMembers(
+          tx,
+          channel.id,
+          mentions.filter((id) => agentIds.has(id)),
+        );
+
+  await tx
+    .update(channelMessages)
+    .set({
+      mentions,
+      ...(targets.length && { metadata: { ...reply.metadata, mentionHops: input.hops } }),
+    })
+    .where(eq(channelMessages.id, reply.id));
+  if (reply.threadId) {
+    // Like a person's mention, the mentioned follow the Thread they were called into.
+    const [thread] = await tx
+      .select({ followerMemberIds: channelThreads.followerMemberIds })
+      .from(channelThreads)
+      .where(eq(channelThreads.id, reply.threadId));
+    if (thread && mentions.some((id) => !thread.followerMemberIds.includes(id)))
+      await tx
+        .update(channelThreads)
+        .set({ followerMemberIds: [...new Set([...thread.followerMemberIds, ...mentions])] })
+        .where(eq(channelThreads.id, reply.threadId));
+  }
+  const woke = targets.length
+    ? (await deliver(tx, { ...reply, mentions }, targets, input.requesterMemberId)).length > 0
+    : false;
+  await audit(tx, channel.id, 'reply_mentioned', reply.id, {
+    hops: input.hops,
+    mentions,
+    woke: targets.map((target) => target.id),
+  });
+
+  return { mentions, woke, workspaceId: channel.workspaceId };
+};
+
 /**
  * Channel writes made by the system rather than by a person: the dispatcher, native
  * completion callbacks, device receipts and reconcile. Mutations lock the channel row
@@ -698,16 +787,9 @@ export class ChannelExecutionRepository {
   deliverReplyMentions = async (
     channelId: string,
     replyMessageId: string,
-  ): Promise<{ mentions: string[]; woke: boolean; workspaceId: string | null }> =>
+  ): Promise<ChannelMentionDelivery> =>
     withChannelLock(this.db, channelId, async (tx) => {
-      const [row] = await tx
-        .select({ channel: channels, reply: channelMessages })
-        .from(channelMessages)
-        .innerJoin(channels, eq(channels.id, channelMessages.channelId))
-        .where(
-          and(eq(channelMessages.channelId, channelId), eq(channelMessages.id, replyMessageId)),
-        )
-        .limit(1);
+      const row = await mentionSource(tx, channelId, replyMessageId);
       const none = { mentions: [], woke: false, workspaceId: row?.channel.workspaceId ?? null };
       if (!row || row.reply.routingStatus !== 'reply' || row.reply.mentions.length) return none;
       const [job] = await tx
@@ -724,22 +806,6 @@ export class ChannelExecutionRepository {
         )
         .limit(1);
       if (!job) return none;
-
-      const members = await tx
-        .select({
-          actorType: channelMembers.actorType,
-          id: channelMembers.id,
-          name: sql<string>`coalesce(nullif(${channelMembers.name}, ''), ${channelMemberNicknameSql(channelMembers.channelId, channelMembers.userId)}, nullif(${users.fullName}, ''), ${users.username}, '')`,
-        })
-        .from(channelMembers)
-        .leftJoin(users, eq(users.id, channelMembers.userId))
-        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.status, 'active')));
-      // Resolve against everyone, the speaker included, so a longer or shared name is still
-      // recognised as the speaker's; only then drop the speaker naming itself.
-      const mentions = findTextMentions(row.reply.content, members).filter(
-        (id) => id !== job.memberId,
-      );
-      if (!mentions.length) return none;
 
       const [request] = row.reply.replyToId
         ? await tx
@@ -759,47 +825,66 @@ export class ChannelExecutionRepository {
       // Only a person's message resets the count; an Agent's reply carries the hops so far.
       const hops =
         (request?.routingStatus === 'reply' ? replyMentionHops(request.metadata) : 0) + 1;
-      const agentIds = new Set(
-        members.filter((member) => member.actorType === 'agent').map((member) => member.id),
-      );
-      const targets =
-        row.channel.agentPairKey || hops > MAX_REPLY_MENTION_HOPS
-          ? []
-          : await activeMembers(
-              tx,
-              channelId,
-              mentions.filter((id) => agentIds.has(id)),
-            );
 
-      await tx
-        .update(channelMessages)
-        .set({
-          mentions,
-          ...(targets.length && { metadata: { ...row.reply.metadata, mentionHops: hops } }),
-        })
-        .where(eq(channelMessages.id, replyMessageId));
-      if (row.reply.threadId) {
-        // Like a person's mention, the mentioned follow the Thread they were called into.
-        const [thread] = await tx
-          .select({ followerMemberIds: channelThreads.followerMemberIds })
-          .from(channelThreads)
-          .where(eq(channelThreads.id, row.reply.threadId));
-        if (thread && mentions.some((id) => !thread.followerMemberIds.includes(id)))
-          await tx
-            .update(channelThreads)
-            .set({ followerMemberIds: [...new Set([...thread.followerMemberIds, ...mentions])] })
-            .where(eq(channelThreads.id, row.reply.threadId));
-      }
-      const woke = targets.length
-        ? (await deliver(tx, { ...row.reply, mentions }, targets, job.requesterMemberId)).length > 0
-        : false;
-      await audit(tx, channelId, 'reply_mentioned', replyMessageId, {
+      return recordMentions(tx, row, {
         hops,
-        mentions,
-        woke: targets.map((target) => target.id),
+        requesterMemberId: job.requesterMemberId,
+        speakerMemberId: job.memberId,
       });
+    });
 
-      return { mentions, woke, workspaceId: row.channel.workspaceId };
+  /**
+   * The Agent-to-Agent hops a run's request already took: none for a person's message, at least
+   * one for an Agent's. A message the run posts elsewhere (`postMessage`) continues from here.
+   */
+  requestMentionHops = async (channelId: string, requestMessageId: string): Promise<number> => {
+    const [request] = await this.db
+      .select({ agentId: channelMessages.agentId, metadata: channelMessages.metadata })
+      .from(channelMessages)
+      .where(
+        and(eq(channelMessages.channelId, channelId), eq(channelMessages.id, requestMessageId)),
+      )
+      .limit(1);
+    if (!request?.agentId) return 0;
+    return Math.max(replyMentionHops(request.metadata), 1);
+  };
+
+  /**
+   * The same for a message an Agent posted with `postMessage`: its `@Name` text becomes real
+   * mentions, and the mentioned Agents are queued on it for `requesterMemberId` (the run's
+   * requester, as a member of this Channel), so a hand-off posted into a project's group Channel
+   * is picked up there. `hops` is the posting run's count ({@link requestMentionHops}) plus one,
+   * so the ping-pong limit holds across Channels. Idempotent like a reply's.
+   */
+  deliverPostMentions = async (
+    channelId: string,
+    messageId: string,
+    input: { hops: number; requesterMemberId: string },
+  ): Promise<ChannelMentionDelivery> =>
+    withChannelLock(this.db, channelId, async (tx) => {
+      const row = await mentionSource(tx, channelId, messageId);
+      const none = { mentions: [], woke: false, workspaceId: row?.channel.workspaceId ?? null };
+      if (
+        !row?.reply.agentId ||
+        row.reply.routingStatus !== 'reply' ||
+        row.reply.replyToId ||
+        row.reply.mentions.length
+      )
+        return none;
+      const [speaker] = await tx
+        .select({ id: channelMembers.id })
+        .from(channelMembers)
+        .where(
+          and(
+            eq(channelMembers.channelId, channelId),
+            eq(channelMembers.actorType, 'agent'),
+            eq(channelMembers.agentId, row.reply.agentId),
+          ),
+        )
+        .limit(1);
+      if (!speaker) return none;
+
+      return recordMentions(tx, row, { ...input, speakerMemberId: speaker.id });
     });
 
   /**
