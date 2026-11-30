@@ -11,6 +11,7 @@ export interface GenerationTopicStoreSlice {
   generationTopics: ImageGenerationTopic[];
   loadingGenerationTopicIds: string[];
   openNewGenerationTopic: () => void;
+  refreshGenerationTopics: () => Promise<void>;
   removeGenerationTopic: (id: string) => Promise<void>;
   setGenerationTopicVisibility: (id: string, visibility: 'private' | 'public') => Promise<void>;
   setNewGenerationTopicVisibility: (visibility: 'private' | 'public') => void;

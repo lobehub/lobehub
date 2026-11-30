@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Avatar,
   ContextMenuTrigger,
   createStaticStyles,
   cx,
@@ -17,6 +16,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { type ImageGenerationTopic } from '@/types/generation';
 
 import { useGenerationTopicContext } from '../StoreContext';
+import { TopicCoverAvatar } from './TopicCoverAvatar';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   gridItem: css`
@@ -80,12 +80,13 @@ const GridItem = memo<TopicItemProps>(
     return (
       <Tooltip title={tooltipTitle}>
         <ContextMenuTrigger items={contextMenuItems}>
-          <Avatar
+          <TopicCoverAvatar
             alt={title}
             avatar={topic.coverUrl ?? title}
             className={cx(styles.gridItem, isActive && styles.gridItemActive)}
             loading={isLoading || isUpdating}
             style={style}
+            topicId={topic.coverUrl ? topic.id : undefined}
             onClick={onClick}
           />
         </ContextMenuTrigger>
