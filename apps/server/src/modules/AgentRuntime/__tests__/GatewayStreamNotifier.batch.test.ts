@@ -75,3 +75,67 @@ describe('GatewayStreamNotifier.publishStreamEvents', () => {
     expect(pushed).toEqual(['stream_start', 'stream_chunk', 'stream_end']);
   });
 });
+
+describe('GatewayStreamNotifier.publishStreamEvents backpressure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('delivers every event of a 30-event batch led by stream_start in order, within the in-flight cap', async () => {
+    let inflight = 0;
+    let maxInflight = 0;
+    const delivered: Array<{ seq: number; type: string }> = [];
+    mockFetch.mockReset().mockImplementation(async (_url: string, init: { body: string }) => {
+      const event = JSON.parse(init.body).event;
+      inflight += 1;
+      maxInflight = Math.max(maxInflight, inflight);
+      delivered.push({ seq: event.data?.seq, type: event.type });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inflight -= 1;
+      return { ok: true, text: () => Promise.resolve('') };
+    });
+    const inner = createMockInner();
+    inner.publishStreamEvents = vi.fn(async (_op, batch) => batch.map((_, i) => `1-${i}`));
+    const notifier = new GatewayStreamNotifier(inner, 'https://gateway.test.com', 'test-token');
+
+    const batch = [
+      { data: { seq: 0 }, stepIndex: 1, type: 'stream_start' as const },
+      ...Array.from({ length: 29 }, (_, i) => ({
+        data: { seq: i + 1 },
+        stepIndex: 1,
+        type: 'tool_start' as const,
+      })),
+    ];
+    await notifier.publishStreamEvents('op-1', batch);
+    await notifier.drainPushes('op-1');
+
+    expect(delivered).toHaveLength(30);
+    expect(delivered.map((d) => d.seq)).toEqual(batch.map((_, i) => i));
+    expect(maxInflight).toBeLessThanOrEqual(20);
+  });
+
+  it('still drops lossy stream_chunk pushes when the in-flight cap is full', async () => {
+    const release: Array<() => void> = [];
+    mockFetch.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release.push(() => resolve({ ok: true, text: () => Promise.resolve('') }));
+        }),
+    );
+    const notifier = new GatewayStreamNotifier(
+      createMockInner(),
+      'https://gateway.test.com',
+      'test-token',
+    );
+
+    for (let i = 0; i < 25; i += 1) {
+      void notifier.publishStreamChunk('op-1', 0, { chunkType: 'text', content: String(i) } as any);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(mockFetch).toHaveBeenCalledTimes(20);
+    for (const r of release) r();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockFetch).toHaveBeenCalledTimes(20);
+  });
+});
