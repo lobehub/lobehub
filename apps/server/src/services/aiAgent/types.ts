@@ -381,6 +381,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** Task ID that triggered this execution (if trigger is 'task') */
   taskId?: string;
   /**
+   * Wall-clock budget in ms. Past it the run wraps up with a summary, like at
+   * `maxSteps` (`state.timeLimit`).
+   */
+  timeLimitMs?: number;
+  /**
    * Custom title for the topic.
    * When provided (including empty string), overrides the default prompt-based title.
    * When undefined, falls back to prompt.slice(0, 50).

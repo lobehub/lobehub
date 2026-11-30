@@ -63,6 +63,21 @@ describe('Channel display titles', () => {
     expect(list.find(({ id }) => id === main.id)?.title).toBe('General');
   });
 
+  it('names an unmarked General Channel from before the mark after its project, if it has no marked one', async () => {
+    const [project] = await db
+      .insert(projects)
+      .values({ name: 'Lobot', userId: fixture.ownerId, workspaceId: fixture.workspaceId })
+      .returning();
+    const { channel: legacy } = await owner().create({ projectId: project.id, title: 'General' });
+    const { channel: renamed } = await owner().create({ projectId: project.id, title: 'Lobby' });
+
+    expect(await displayTitleOf(legacy.id)).toBe('Lobot');
+    expect(await displayTitleOf(renamed.id)).toBe('Lobby');
+    const [row] = await db.select().from(channels).where(eq(channels.id, legacy.id));
+    expect(row).toMatchObject({ title: 'General' });
+    expect(row.metadata?.projectDefault).toBeUndefined();
+  });
+
   it('follows a project rename without touching the Channel', async () => {
     const { main, project } = await lobot();
 
