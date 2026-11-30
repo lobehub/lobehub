@@ -238,4 +238,40 @@ describe('A conversation between Agents', () => {
     const [reply] = await db.select().from(channelMessages).where(eq(channelMessages.id, replyId));
     expect(reply.routingStatus).toBe('reply');
   });
+
+  it("opens an Agent's report onto the conversation only for the person it was asked for", async () => {
+    const { pair } = await setup();
+    await db
+      .insert(workspaceMembers)
+      .values({ workspaceId: fixture.workspaceId, userId: fixture.memberId });
+    const team = await fixture.createTeamChannel();
+    const reporter = await fixture.addAgent(team.channel.id, 'Asker');
+    const receipt = {
+      channelId: pair.channel.id,
+      channelTitle: pair.channel.title,
+      messageId: 'reply-1',
+    };
+    const report = await team.asOwner.postAgentMessage(team.channel.id, {
+      agentId: reporter.agentId!,
+      content: 'The Answerer says it is fixed',
+      metadata: { receipt },
+      requestKey: 'agent-exchange:reply-1',
+    });
+
+    const read = async (repository: ChannelRepository) =>
+      (await repository.detail(team.channel.id)).messages.find((entry) => entry.id === report.id)
+        ?.receipt;
+    // The owner asked, so the conversation is theirs to open.
+    expect(await read(team.asOwner)).toEqual({
+      ...receipt,
+      canOpen: true,
+      requesterUserId: fixture.ownerId,
+    });
+    // Another member of the Channel sees whose it is, without a way in.
+    expect(await read(team.asMember)).toEqual({
+      ...receipt,
+      canOpen: false,
+      requesterUserId: fixture.ownerId,
+    });
+  });
 });

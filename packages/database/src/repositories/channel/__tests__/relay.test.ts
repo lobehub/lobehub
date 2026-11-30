@@ -124,7 +124,8 @@ describe('Relaying a request into another Channel', () => {
     const message = (await team.asOwner.detail(team.channel.id)).messages.find(
       (entry) => entry.id === request.id,
     );
-    expect(message?.receipt).toEqual(receipt);
+    // The Channel it links to is gone here, so the reader cannot open it.
+    expect(message?.receipt).toEqual({ ...receipt, canOpen: false, requesterUserId: null });
     expect(message?.via).toEqual({ agentId: answerer.agentId, avatar: '🦊', name: 'Answerer' });
 
     const [job] = await jobsOf(db, request.id);

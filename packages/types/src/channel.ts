@@ -238,6 +238,21 @@ export interface ChannelMessageReceipt {
 }
 
 /**
+ * A receipt as one reader sees it. The Channel it links to may be closed to them: a conversation
+ * between Agents belongs only to the person they asked for, so other members of the Channel the
+ * report lands in see it without a way in.
+ */
+export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
+  /** Whether the reader is an active member of the linked Channel. Absent without a reader. */
+  canOpen?: boolean;
+  /**
+   * The person a conversation between Agents belongs to: the requester the asking Agent worked
+   * for. Null on a relay receipt or when the conversation is gone.
+   */
+  requesterUserId?: string | null;
+}
+
+/**
  * `metadata.exchange` of a request one Agent wrote to another in their conversation: where the
  * asking began (what the asking Agent concludes is posted there), and how many asks the exchange
  * has taken, counting this one. A request it carries is never a relay, so it has no `via`.
@@ -937,8 +952,11 @@ export interface ChannelPublicMessage {
   mentions: string[];
   /** The visitor a shared Agent posted this for, in a Channel they are not in; null otherwise. */
   postedFor?: ChannelMessagePostedFor | null;
-  /** Another Channel's reply this request brings back to the relaying Agent; null otherwise. */
-  receipt?: ChannelMessageReceipt | null;
+  /**
+   * Another Channel's reply this request brings back to the relaying Agent, or on an Agent's
+   * report, the conversation between Agents it reports from; null otherwise.
+   */
+  receipt?: ChannelPublicMessageReceipt | null;
   recipientMemberIds: string[];
   /** Set while this Agent message is the card of a failed reply; null otherwise. */
   replyError?: ChannelReplyError | null;

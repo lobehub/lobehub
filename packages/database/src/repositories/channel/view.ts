@@ -7,6 +7,7 @@ import {
   channelMessageDeviceGrant,
   channelMessageEditedAt,
   channelMessagePostedFor,
+  type ChannelMessageReceipt,
   channelMessageReceipt,
   channelMessageReplyError,
   channelMessageSurfaces,
@@ -230,6 +231,72 @@ const withRelayAvatar = <
       receipt: { ...message.receipt, agent: avatarOf(message.receipt.agent) },
     }),
   };
+};
+
+interface ReceiptAccess {
+  canOpen: boolean;
+  requesterUserId: string | null;
+}
+
+/**
+ * For each Channel a receipt on this page links to: whether the viewer can open it, by the same
+ * active membership every read requires, and for a conversation between Agents the person it
+ * belongs to (its owner, the requester the asking Agent worked for). That conversation stays
+ * private to its requester, so another reader of the report gets a line that does not open
+ * onto an empty page. Without a viewer, receipts stay as stored.
+ */
+const receiptAccess = async (
+  tx: Transaction,
+  rows: MessageRow[],
+  viewerUserId: string | undefined,
+) => {
+  const access = new Map<string, ReceiptAccess>();
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => {
+        const receipt = channelMessageReceipt(row.metadata);
+        return receipt ? [receipt.channelId] : [];
+      }),
+    ),
+  ];
+  if (!viewerUserId || !ids.length) return access;
+  const found = await tx
+    .select({
+      agentId: channels.agentId,
+      agentPairKey: channels.agentPairKey,
+      id: channels.id,
+      memberId: channelMembers.id,
+      ownerId: channels.userId,
+    })
+    .from(channels)
+    .leftJoin(
+      channelMembers,
+      and(
+        eq(channelMembers.channelId, channels.id),
+        eq(channelMembers.actorType, 'user'),
+        eq(channelMembers.userId, viewerUserId),
+        eq(channelMembers.status, 'active'),
+      ),
+    )
+    .where(inArray(channels.id, ids));
+  const byId = new Map(found.map((row) => [row.id, row]));
+  for (const id of ids) {
+    const row = byId.get(id);
+    access.set(id, {
+      // A direct conversation with an Agent opens only for its owner, as `membershipWhere` reads.
+      canOpen: !!row?.memberId && (!row.agentId || row.ownerId === viewerUserId),
+      requesterUserId: row?.agentPairKey ? row.ownerId : null,
+    });
+  }
+  return access;
+};
+
+const withReceiptAccess = <T extends { receipt?: ChannelMessageReceipt | null }>(
+  message: T,
+  access: Map<string, ReceiptAccess>,
+): T => {
+  const found = message.receipt && access.get(message.receipt.channelId);
+  return found ? { ...message, receipt: { ...message.receipt, ...found } } : message;
 };
 
 /**
@@ -814,8 +881,8 @@ export const readChannelView = async (
   const replyIds = [...page, ...(rootMessage ? [rootMessage] : [])].flatMap((message) =>
     message.routingStatus === 'reply' ? [message.id] : [],
   );
-  const [sourceTopics, works, relayAvatars, grantCards, accessCards, reactions] = await Promise.all(
-    [
+  const [sourceTopics, works, relayAvatars, grantCards, accessCards, reactions, receipts] =
+    await Promise.all([
       sourceTopicsByMessage(tx, channelId, replyIds, viewerUserId),
       replyWorksByMessage(tx, channelId, replyIds, {
         includeCanvasWorks: options.includeCanvasWorks,
@@ -832,8 +899,8 @@ export const readChannelView = async (
         // The viewer's own reaction is always named, so its chip shows as theirs.
         members.find((member) => member.actorType === 'user' && member.userId === viewerUserId)?.id,
       ),
-    ],
-  );
+      receiptAccess(tx, [...page, ...(rootMessage ? [rootMessage] : [])], viewerUserId),
+    ]);
   // A tombstone keeps its row for the Threads and replies that point at it, not its reactions.
   const reactionsOf = (message: MessageRow) =>
     channelMessageDeletedAt(message.metadata) ? [] : (reactions.get(message.id) ?? []);
@@ -917,11 +984,14 @@ export const readChannelView = async (
     }),
     rootMessage: rootMessage
       ? {
-          ...withRelayAvatar(
-            publicMessage(rootMessage, files.get(rootMessage.id) ?? [], {
-              redactCardError: sharedCards.has(rootMessage.id),
-            }),
-            relayAvatars,
+          ...withReceiptAccess(
+            withRelayAvatar(
+              publicMessage(rootMessage, files.get(rootMessage.id) ?? [], {
+                redactCardError: sharedCards.has(rootMessage.id),
+              }),
+              relayAvatars,
+            ),
+            receipts,
           ),
           agentAccess: accessCards.get(rootMessage.id) ?? null,
           deviceGrant: grantCards.get(rootMessage.id) ?? null,
@@ -933,11 +1003,14 @@ export const readChannelView = async (
         }
       : null,
     messages: page.map((message) => ({
-      ...withRelayAvatar(
-        publicMessage(message, files.get(message.id) ?? [], {
-          redactCardError: sharedCards.has(message.id),
-        }),
-        relayAvatars,
+      ...withReceiptAccess(
+        withRelayAvatar(
+          publicMessage(message, files.get(message.id) ?? [], {
+            redactCardError: sharedCards.has(message.id),
+          }),
+          relayAvatars,
+        ),
+        receipts,
       ),
       agentAccess: accessCards.get(message.id) ?? null,
       deviceGrant: grantCards.get(message.id) ?? null,
