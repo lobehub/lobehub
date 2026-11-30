@@ -71,6 +71,12 @@ const TextGenerationInputSchema = z
       .describe(
         'Provider id (for example `lobehub`, `openai`). Omit with `model` for the default.',
       ),
+    stream: z
+      .boolean()
+      .optional()
+      .describe(
+        'Answer as `text/event-stream` instead: the headers go out at once and a `: keepalive` comment every 15 s holds the connection, so a proxy with a first-byte timeout (Cloudflare answers 524 after about 100 s) does not cut a slow generation. The result arrives as one `generation.completed` event whose data is the body the plain request answers, or one `error` event whose data is the `ApiError` body.',
+      ),
     system: z.string().min(1).optional().describe('System prompt, placed first.'),
     temperature: z.number().min(0).max(2).optional().describe('Sampling temperature, 0–2.'),
   })
