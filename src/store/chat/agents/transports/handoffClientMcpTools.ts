@@ -78,7 +78,7 @@ export async function prepareClientMcpTools(
   for (const tool of managedTools) {
     const id = ids[tool.id];
     await host.transports.messages.updatePluginState(id, {
-      mcpClientStepOperationId: anchor.operationId,
+      mcpInvocationOperationId: anchor.operationId,
       mcpInvocationDeadline: anchor.deadlines?.[id] ?? anchor.deadline,
     });
   }

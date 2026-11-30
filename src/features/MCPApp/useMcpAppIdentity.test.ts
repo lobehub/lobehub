@@ -45,7 +45,7 @@ const seed = ({
 
 describe('useMcpAppInvocationSource', () => {
   it('uses the durable client MCP anchor persisted on the rendering tool row', () => {
-    seed({ pluginState: { mcpClientStepOperationId: 'mcp_client_durable' } });
+    seed({ pluginState: { mcpInvocationOperationId: 'mcp_client_durable' } });
 
     const { result } = renderHook(() => useMcpAppInvocationSource('tool-1', 'call_1'));
 
@@ -86,5 +86,17 @@ describe('useMcpAppInvocationSource', () => {
     const { result } = renderHook(() => useMcpAppInvocationSource('tool-1', 'call_1'));
 
     expect(result.current?.operationId).toBe('server-operation-id');
+  });
+
+  it('uses the server operation mapped from a local gateway operation', () => {
+    seed({
+      operations: {
+        op_browser_local: { metadata: { serverOperationId: 'op_1795998975683_server' } },
+      },
+    });
+
+    const { result } = renderHook(() => useMcpAppInvocationSource('tool-1', 'call_1'));
+
+    expect(result.current?.operationId).toBe('op_1795998975683_server');
   });
 });
