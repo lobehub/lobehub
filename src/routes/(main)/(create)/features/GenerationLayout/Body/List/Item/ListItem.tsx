@@ -7,11 +7,11 @@ import type { CSSProperties, MouseEvent } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { TopicCoverAvatar } from '@/features/Generation/TopicCoverAvatar';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { type ImageGenerationTopic } from '@/types/generation';
 
 import { useGenerationTopicContext } from '../StoreContext';
-import { TopicCoverAvatar } from './TopicCoverAvatar';
 
 interface TopicItemProps {
   contextMenuItems?: DropdownItem[] | (() => DropdownItem[]);
@@ -26,7 +26,7 @@ interface TopicItemProps {
 
 const ListItem = memo<TopicItemProps>(
   ({ topic, style, isLoading, onClick, onDelete, isActive, isUpdating, contextMenuItems }) => {
-    const { namespace } = useGenerationTopicContext();
+    const { namespace, useStore } = useGenerationTopicContext();
     const { t } = useTranslation(namespace);
 
     return (
@@ -43,7 +43,9 @@ const ListItem = memo<TopicItemProps>(
           <TopicCoverAvatar
             avatar={topic.coverUrl ?? ''}
             background={cssVar.colorFillSecondary}
+            getTopicState={useStore.getState}
             loading={isLoading}
+            namespace={namespace}
             shape="square"
             size={32}
             topicId={topic.coverUrl ? topic.id : undefined}

@@ -3,13 +3,26 @@
 import { Avatar } from '@lobehub/ui';
 import type { ComponentProps } from 'react';
 
-import { useGenerationTopicContext } from '../StoreContext';
-import { refreshExpiredTopicCover } from './refreshExpiredTopicCover';
+import {
+  refreshExpiredTopicCover,
+  type TopicCoverNamespace,
+  type TopicCoverState,
+} from './refreshExpiredTopicCover';
 
-type Props = ComponentProps<typeof Avatar> & { topicId?: string };
+type Props = ComponentProps<typeof Avatar> & {
+  getTopicState: () => TopicCoverState;
+  namespace: TopicCoverNamespace;
+  topicId?: string;
+};
 
-export function TopicCoverAvatar({ avatar, onErrorCapture, topicId, ...props }: Props) {
-  const { namespace, useStore } = useGenerationTopicContext();
+export function TopicCoverAvatar({
+  avatar,
+  getTopicState,
+  namespace,
+  onErrorCapture,
+  topicId,
+  ...props
+}: Props) {
   if (!topicId || typeof avatar !== 'string' || !avatar) {
     return <Avatar {...props} avatar={avatar} onErrorCapture={onErrorCapture} />;
   }
@@ -24,8 +37,8 @@ export function TopicCoverAvatar({ avatar, onErrorCapture, topicId, ...props }: 
         onErrorCapture?.(event);
         const image = event.target;
         if (image instanceof HTMLImageElement && image.getAttribute('src') === avatar) {
-          void refreshExpiredTopicCover(namespace, useStore.getState, topicId, avatar).catch(
-            (error) => console.warn('Failed to refresh expired generation topic covers', error),
+          void refreshExpiredTopicCover(namespace, getTopicState, topicId, avatar).catch((error) =>
+            console.warn('Failed to refresh expired generation topic covers', error),
           );
         }
       }}

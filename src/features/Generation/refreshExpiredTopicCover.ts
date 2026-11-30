@@ -1,6 +1,12 @@
 import { getCacheScope, isScopeTrusted } from '@/libs/swr/useCacheScope';
+import type { ImageGenerationTopic } from '@/types/generation';
 
-import type { GenerationTopicContextValue, GenerationTopicStoreSlice } from '../StoreContext';
+export type TopicCoverNamespace = 'image' | 'music' | 'video';
+
+export interface TopicCoverState {
+  generationTopics: Pick<ImageGenerationTopic, 'coverUrl' | 'id'>[];
+  refreshGenerationTopics: () => Promise<void>;
+}
 
 const refreshingLists = new Set<string>();
 const signingDatePattern = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
@@ -24,8 +30,8 @@ function isExpiredSignedCover(url: string): boolean {
 }
 
 export async function refreshExpiredTopicCover(
-  namespace: GenerationTopicContextValue['namespace'],
-  getState: () => Pick<GenerationTopicStoreSlice, 'generationTopics' | 'refreshGenerationTopics'>,
+  namespace: TopicCoverNamespace,
+  getState: () => TopicCoverState,
   topicId: string,
   url: string,
 ) {

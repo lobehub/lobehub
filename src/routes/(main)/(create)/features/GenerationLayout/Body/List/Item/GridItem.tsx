@@ -13,10 +13,10 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { TopicCoverAvatar } from '@/features/Generation/TopicCoverAvatar';
 import { type ImageGenerationTopic } from '@/types/generation';
 
 import { useGenerationTopicContext } from '../StoreContext';
-import { TopicCoverAvatar } from './TopicCoverAvatar';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   gridItem: css`
@@ -58,7 +58,7 @@ interface TopicItemProps {
 
 const GridItem = memo<TopicItemProps>(
   ({ isUpdating, topic, style, isLoading, onClick, isActive, contextMenuItems }) => {
-    const { namespace } = useGenerationTopicContext();
+    const { namespace, useStore } = useGenerationTopicContext();
     const { t } = useTranslation(namespace);
     const activeWorkspaceId = useActiveWorkspaceId();
 
@@ -84,7 +84,9 @@ const GridItem = memo<TopicItemProps>(
             alt={title}
             avatar={topic.coverUrl ?? title}
             className={cx(styles.gridItem, isActive && styles.gridItemActive)}
+            getTopicState={useStore.getState}
             loading={isLoading || isUpdating}
+            namespace={namespace}
             style={style}
             topicId={topic.coverUrl ? topic.id : undefined}
             onClick={onClick}
