@@ -57,6 +57,23 @@ describe('TopicModel running-operation guards', () => {
     expect(await readStatus()).toBe('active');
   });
 
+  it('settles a topic left waiting for a human only when the producer ended the run', async () => {
+    const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
+    await serverDB.insert(topics).values([
+      { id: topicId, metadata: { runningOperation }, status: 'waitingForHuman', userId },
+      { id: otherTopicId, metadata: { runningOperation }, status: 'waitingForHuman', userId },
+    ]);
+
+    await topicModel.settleRunningOperation(topicId, 'op-root', 'active', {
+      settleWaitingForHuman: true,
+    });
+    // A client settling a run parked for approval keeps the approval badge.
+    await topicModel.settleRunningOperation(otherTopicId, 'op-root', 'active');
+
+    expect(await readStatus()).toBe('active');
+    expect(await readStatus(otherTopicId)).toBe('waitingForHuman');
+  });
+
   it('refuses to append a child under a parent that does not own the topic', async () => {
     const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
     await serverDB.insert(topics).values({ id: topicId, metadata: { runningOperation }, userId });

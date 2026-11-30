@@ -279,7 +279,7 @@ export class HeterogeneousPersistenceHandler {
     assistantMessageId?: string;
     error?: { body?: Record<string, unknown>; message: string; type: string };
     operationId: string;
-    result: 'success' | 'error' | 'cancelled';
+    result: 'success' | 'error' | 'cancelled' | 'interrupted';
     /**
      * Needed to bootstrap state for a failed run that never ingested: a
      * process-level failure (spawn ENOENT, auth printed straight to stderr)

@@ -130,7 +130,7 @@ const HeteroFinishSchema = z.object({
     })
     .optional(),
   operationId: z.string().min(1),
-  result: z.enum(['success', 'error', 'cancelled']),
+  result: z.enum(['success', 'error', 'cancelled', 'interrupted']),
   sessionId: z.string().optional(),
   topicId: z.string().min(1),
 });
