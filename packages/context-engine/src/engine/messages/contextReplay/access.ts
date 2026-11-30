@@ -1,3 +1,5 @@
+import type { UIChatMessage } from '@lobechat/types';
+
 import { collectDocumentReads } from '../../../processors/RevokedDocumentResultFilter';
 import {
   contextReplayFileIds,
@@ -115,7 +117,39 @@ export const prepareContextReplay = async (
   }
   const reset =
     replay.resetHistory || revoked.size > 0 || historical.some((snapshot) => snapshot.invalidated);
-  const latestUser = visibleMessages.findLast((message) => message.role === 'user');
+  const latestUserIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
+  const latestUser = latestUserIndex >= 0 ? visibleMessages[latestUserIndex] : undefined;
+  // A reset drops the history before the latest user turn but keeps that turn's own
+  // assistant and tool messages. Without them every step of the run sees the same input
+  // and repeats the same tool call until the repeat guard stops it. Output that depended
+  // on a revoked source still goes, with every tool result of the same call.
+  const dependsOnRevoked = (message: UIChatMessage) =>
+    contextReplaySnapshots([message]).some(
+      (snapshot) =>
+        snapshot.invalidated || snapshot.sourceIds.some((source) => revoked.has(source)),
+    ) ||
+    collectDocumentReads([message]).some(
+      ({ documentId }) =>
+        revoked.has(`document-read:${documentId}`) || revoked.has(`document:${documentId}`),
+    );
+  const currentTurn = (messages: UIChatMessage[]) => {
+    const revokedCalls = new Set(
+      messages
+        .filter((message) => message.role === 'tool' && dependsOnRevoked(message))
+        .flatMap((message) => (message.tool_call_id ? [message.tool_call_id] : [])),
+    );
+    const droppedCalls = new Set<string>();
+    return messages
+      .filter((message) => {
+        if (message.role === 'tool')
+          return !(message.tool_call_id && droppedCalls.has(message.tool_call_id));
+        const calls = (message.tools ?? []).map((tool) => tool.id);
+        if (!dependsOnRevoked(message) && !calls.some((id) => revokedCalls.has(id))) return true;
+        for (const id of calls) droppedCalls.add(id);
+        return false;
+      })
+      .map((message) => ({ ...message }));
+  };
   const messages = reset
     ? latestUser
       ? [
@@ -131,6 +165,7 @@ export const prepareContextReplay = async (
                     .trim()
                 : latestUser.content,
           },
+          ...currentTurn(visibleMessages.slice(latestUserIndex + 1)),
         ]
       : []
     : visibleMessages;
