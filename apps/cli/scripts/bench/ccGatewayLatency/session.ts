@@ -4,7 +4,10 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
 
 import { getTrpcClient, type TrpcClient } from '../../../src/api/client';
-import { resolveAgentGatewayUrl } from '../../../src/settings';
+import { resolveAgentGatewayUrl, resolveServerUrl } from '../../../src/settings';
+import { readCcTrace } from './ccTrace';
+import { gatewayMismatch } from './gatewayGuard';
+import type { WebTextReplica } from './longAnswer';
 import type { ClientMark, ReceivedEvent, ScenarioName, TurnRecord } from './metrics';
 
 /** Mirrors the Web composer (`src/services/aiAgent.ts`): protocol v2 delivery. */
@@ -39,10 +42,25 @@ export interface TurnInput {
   permissionMode?: 'bypassPermissions' | 'default';
   prompt: string;
   scenario: ScenarioName;
+  /** Rebuild the streamed text the way the Web does (the `long` scenario). */
+  textReplica?: WebTextReplica;
   /** Give up on a turn that never ends. */
   timeoutMs: number;
   /** Continue this topic (Claude Code resumes its session) instead of opening one. */
   topicId?: string;
+}
+
+export interface BenchSessionOptions {
+  /**
+   * Where the device's Claude Code shim (`ccShim/`) writes its per-operation
+   * stdout traces. Only meaningful when the device runs on this machine.
+   */
+  ccTraceDir?: string;
+}
+
+export interface TurnHooks {
+  /** Called once the operation is known; not awaited, so the stream is read on time. */
+  onOperation?: (operationId: string) => void;
 }
 
 /**
@@ -58,12 +76,23 @@ export class BenchSession {
   private constructor(
     private readonly client: TrpcClient,
     private readonly mux: GatewayMuxClient,
+    private readonly options: BenchSessionOptions,
   ) {}
 
-  static async open(): Promise<BenchSession> {
+  static async open(options: BenchSessionOptions = {}): Promise<BenchSession> {
     const client = await getTrpcClient();
     const gatewayUrl = resolveAgentGatewayUrl();
     if (!gatewayUrl) throw new Error('No agent gateway URL is configured');
+    // Never offer this server's gateway token to a gateway that is not its own.
+    const config = (await client.config.getGlobalConfig.query()) as {
+      serverConfig?: { agentGatewayUrl?: string };
+    };
+    const mismatch = gatewayMismatch({
+      advertisedGatewayUrl: config?.serverConfig?.agentGatewayUrl,
+      gatewayUrl,
+      serverUrl: resolveServerUrl(),
+    });
+    if (mismatch) throw new Error(mismatch);
     const mux = new GatewayMuxClient({
       gatewayUrl,
       getToken: async () => (await client.aiAgent.issueGatewayUserToken.query()).token,
@@ -71,20 +100,32 @@ export class BenchSession {
     });
     // The Web app dials on app entry, so a send never pays for the handshake.
     await mux.connect();
-    return new BenchSession(client, mux);
+    return new BenchSession(client, mux, options);
   }
 
   close() {
     this.mux.disconnect();
   }
 
-  async runTurn(input: TurnInput): Promise<TurnRecord> {
+  /** Assistant texts stored for a topic, oldest first: what a reload shows. */
+  async storedAssistantTexts(agentId: string, topicId: string): Promise<string[]> {
+    const rows = (await this.client.message.getMessages.query({ agentId, topicId } as any)) as {
+      content?: string | null;
+      role?: string;
+    }[];
+    return rows
+      .filter((row) => row.role === 'assistant' && typeof row.content === 'string')
+      .map((row) => row.content as string);
+  }
+
+  async runTurn(input: TurnInput, hooks: TurnHooks = {}): Promise<TurnRecord> {
     const events: ReceivedEvent[] = [];
     const marks: Partial<Record<ClientMark, number>> = {};
     const record: TurnRecord = { events, marks, scenario: input.scenario };
 
     const sentAt = performance.now();
-    record.sentAtEpoch = Date.now();
+    const sentAtEpoch = Date.now();
+    record.sentAtEpoch = sentAtEpoch;
     const since = () => Math.round(performance.now() - sentAt);
 
     let settle!: () => void;
@@ -102,11 +143,15 @@ export class BenchSession {
         detail:
           data?.phase === 'permission_mode'
             ? `permission_mode:${data.permissionMode}${data.fallback ? `(fallback ${data.fallback})` : ''}`
-            : (data?.chunkType ?? data?.phase),
+            : // How the run ended is what the Web settles the run on (failed / cancelled / completed).
+              event.type === 'agent_runtime_end'
+              ? data?.reason
+              : (data?.chunkType ?? data?.phase),
         ...(event.type === 'message_patch' && patchEvidence(data?.upserts)),
         serverTimestamp: event.timestamp,
         type: event.type,
       });
+      input.textReplica?.apply(event.type, data);
       if (event.type === 'agent_intervention_request' && input.approval) {
         void this.resolveApproval(record, input, data?.toolCallId, since).catch(fail);
       }
@@ -145,6 +190,7 @@ export class BenchSession {
       throw new Error(`execAgent failed: ${result.error ?? JSON.stringify(result)}`);
     record.operationId = result.operationId;
     record.topicId = result.topicId;
+    hooks.onOperation?.(result.operationId);
 
     // From the start of the stream: the hub replays what was emitted before we
     // subscribed, and those replays are timestamped on arrival like the Web's.
@@ -160,6 +206,13 @@ export class BenchSession {
     } finally {
       clearTimeout(timeout);
       subscription.unsubscribe();
+    }
+    if (this.options.ccTraceDir) {
+      const trace = readCcTrace(this.options.ccTraceDir, result.operationId, sentAtEpoch);
+      if (trace) {
+        record.cc = trace.marks;
+        record.ccTexts = trace.texts;
+      }
     }
     return record;
   }

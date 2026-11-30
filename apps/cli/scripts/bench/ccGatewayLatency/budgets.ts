@@ -38,6 +38,11 @@ import type { ScenarioBudget, ScenarioName } from './metrics';
  * ~8 s (the 10.65 s reject p90 above), so the ceilings only catch a path that
  * got far slower than any baseline run. `end` and `visibleEnd` follow the
  * model's answer length and are reported, not gated.
+ *
+ * The `cc*` segments from the device shim (see `README.md`) are reported, not
+ * gated: they explain a slow turn, and the model's share swings with the
+ * provider. The `long` scenario is gated on bytes instead
+ * (`LONG_ANSWER_BUDGET` in `longAnswer.ts`).
  */
 export const CC_GATEWAY_BUDGETS: Partial<Record<ScenarioName, ScenarioBudget>> = {
   approve: { ack: 3000, approvalEvent: 13_000, nextTextAfterResolve: 5000 },

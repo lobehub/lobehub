@@ -187,6 +187,63 @@ describe('deriveTurnMetrics', () => {
   });
 });
 
+describe('deriveTurnMetrics with Claude Code marks', () => {
+  it("splits a hello turn into Claude Code's time and the pipeline's", () => {
+    const metrics = deriveTurnMetrics(
+      turn({
+        cc: { firstLine: 4500, firstOutput: 7200, init: 4900, result: 7600, spawn: 4100 },
+        events: [
+          { at: 9300, detail: 'text', type: 'stream_chunk' },
+          { at: 12_700, type: 'agent_runtime_end' },
+        ],
+      }),
+    );
+    expect(metrics).toMatchObject({
+      ccBoot: 800,
+      ccFirstOutputToWeb: 2100,
+      ccModelFirstOutput: 2300,
+      ccResultToWebEnd: 5100,
+      ccSpawnAt: 4100,
+      firstOutput: 9300,
+    });
+  });
+
+  it('splits the time after the click so the parts add up to nextTextAfterResolve', () => {
+    const metrics = deriveTurnMetrics(
+      turn({
+        cc: { ask: 10_100, nextText: 12_000, result: 12_600, spawn: 4000, toolResult: 10_950 },
+        events: [
+          { at: 10_340, type: 'agent_intervention_request' },
+          { at: 12_300, detail: 'text', type: 'stream_chunk' },
+          { at: 13_000, type: 'agent_runtime_end' },
+        ],
+        marks: { resolveSent: 10_760 },
+        scenario: 'approve',
+      }),
+    );
+    expect(metrics).toMatchObject({
+      ccAskToWebApproval: 240,
+      ccModelAfterTool: 1050,
+      ccNextTextToWeb: 300,
+      ccResolveToToolResult: 190,
+      ccToolResultToResult: 1650,
+    });
+    expect(
+      metrics.ccResolveToToolResult! + metrics.ccModelAfterTool! + metrics.ccNextTextToWeb!,
+    ).toBe(metrics.nextTextAfterResolve);
+  });
+
+  it('adds no cc segments without a shim trace, and only those whose marks exist', () => {
+    const bare = deriveTurnMetrics(
+      turn({ events: [{ at: 9300, detail: 'text', type: 'stream_chunk' }] }),
+    );
+    expect(Object.keys(bare).filter((name) => name.startsWith('cc'))).toEqual([]);
+
+    const partial = deriveTurnMetrics(turn({ cc: { spawn: 4100 } }));
+    expect(Object.keys(partial).filter((name) => name.startsWith('cc'))).toEqual(['ccSpawnAt']);
+  });
+});
+
 describe('percentile and summaries', () => {
   it('uses nearest rank', () => {
     expect(percentile([], 50)).toBeUndefined();

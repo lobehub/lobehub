@@ -5,6 +5,7 @@
  * `send`) plus every gateway event with its local receive time. Everything
  * here is deterministic so the derivation is unit-tested without a live run.
  */
+import type { CcMarks } from './ccTrace';
 
 /** One gateway frame as the bench client received it. */
 export interface ReceivedEvent {
@@ -25,11 +26,18 @@ export interface ReceivedEvent {
   type: string;
 }
 
-export type ScenarioName = 'approve' | 'followUp' | 'hello' | 'image' | 'reject';
+export type ScenarioName = 'approve' | 'followUp' | 'hello' | 'image' | 'long' | 'reject';
 
 export interface TurnRecord {
   /** The tool row the approval card resolved; its own update is not the agent continuing. */
   approvalToolMessageId?: string;
+  /**
+   * Claude Code's own marks from the device shim (`ccTrace.ts`), on this
+   * record's clock. Absent when the device runs no shim, e.g. a remote one.
+   */
+  cc?: CcMarks;
+  /** Claude Code's main-agent answer texts from the same shim trace, one per message. */
+  ccTexts?: string[];
   events: ReceivedEvent[];
   /** Client marks in ms since send: `ack`, `approvalCard`, `resolveSent`, `resolveAck`. */
   marks: Partial<Record<ClientMark, number>>;
@@ -69,11 +77,41 @@ export type ClientMark = 'ack' | 'approvalCard' | 'resolveAck' | 'resolveSent';
  *   reject usually ends without any), never filled with the tool echo.
  * - `turnEndAfterResolve`: `agent_runtime_end`; what matters when there is
  *   no assistant text, as on reject.
+ *
+ * With the device shim (`ccShim/`), segments that split a turn into Claude
+ * Code's own time (`cc*Model*`, `ccBoot`) and the pipeline's (the rest). They
+ * are durations, not times since send, except `ccSpawnAt`; all are left out
+ * when the device ran no shim.
+ *
+ * - `ccSpawnAt`: send → Claude Code's process runs (server dispatch, device
+ *   gateway, `lh hetero exec` start-up).
+ * - `ccBoot`: spawn → Claude Code's `init` (its hooks and MCP servers).
+ * - `ccModelFirstOutput`: `init` → Claude Code streams its first output.
+ * - `ccFirstOutputToWeb`: that output → the Web's `firstOutput`.
+ * - `ccAskToWebApproval`: Claude Code's permission request → the approval frame.
+ * - `ccResolveToToolResult`: the click → Claude Code reports the tool result
+ *   (server → device → Claude Code, plus running the tool).
+ * - `ccModelAfterTool`: that tool result → Claude Code's next text or reasoning.
+ * - `ccNextTextToWeb`: that output → the Web's next text. With the two above it
+ *   adds up to `nextTextAfterResolve`.
+ * - `ccToolResultToResult`: tool result → Claude Code's closing `result`
+ *   (on reject, how long it takes to wind down).
+ * - `ccResultToWebEnd`: that `result` → `agent_runtime_end` (finish upload).
  */
 export interface TurnMetrics {
   ack?: number;
   approvalEvent?: number;
   approvalRowReadable?: number;
+  ccAskToWebApproval?: number;
+  ccBoot?: number;
+  ccFirstOutputToWeb?: number;
+  ccModelAfterTool?: number;
+  ccModelFirstOutput?: number;
+  ccNextTextToWeb?: number;
+  ccResolveToToolResult?: number;
+  ccResultToWebEnd?: number;
+  ccSpawnAt?: number;
+  ccToolResultToResult?: number;
   deviceFirstEvent?: number;
   end?: number;
   firstOutput?: number;
@@ -145,7 +183,40 @@ export const deriveTurnMetrics = (turn: TurnRecord): TurnMetrics => {
     metrics.turnEndAfterResolve = afterResolve((e) => e.type === 'agent_runtime_end');
   }
 
+  if (turn.cc) Object.assign(metrics, deriveCcSegments(turn.cc, metrics, marks.resolveSent));
   return metrics;
+};
+
+/** `to - from`, or `undefined` unless both happened. */
+const span = (from: number | undefined, to: number | undefined) =>
+  from === undefined || to === undefined ? undefined : to - from;
+
+/** The `cc*` segments of `TurnMetrics`, from the shim's marks and the Web's. */
+const deriveCcSegments = (
+  cc: CcMarks,
+  web: TurnMetrics,
+  resolveSent: number | undefined,
+): Partial<TurnMetrics> => {
+  const ready = cc.init ?? cc.firstLine;
+  const webNextText =
+    resolveSent === undefined || web.nextTextAfterResolve === undefined
+      ? undefined
+      : resolveSent + web.nextTextAfterResolve;
+  const segments: Partial<TurnMetrics> = {
+    ccAskToWebApproval: span(cc.ask, web.approvalEvent),
+    ccBoot: span(cc.spawn, ready),
+    ccFirstOutputToWeb: span(cc.firstOutput, web.firstOutput),
+    ccModelAfterTool: span(cc.toolResult, cc.nextText),
+    ccModelFirstOutput: span(ready, cc.firstOutput),
+    ccNextTextToWeb: span(cc.nextText, webNextText),
+    ccResolveToToolResult: span(resolveSent, cc.toolResult),
+    ccResultToWebEnd: span(cc.result, web.end),
+    ccSpawnAt: cc.spawn,
+    ccToolResultToResult: span(cc.toolResult, cc.result),
+  };
+  return Object.fromEntries(
+    Object.entries(segments).filter(([, value]) => value !== undefined),
+  ) as Partial<TurnMetrics>;
 };
 
 /** Nearest-rank percentile; `undefined` for an empty sample. */
