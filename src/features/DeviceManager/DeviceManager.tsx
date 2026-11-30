@@ -348,14 +348,23 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
-    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
+    // Wraps (capped to the row) so the search + scope filter fit a narrow mobile
+    // page instead of clipping the actions offscreen.
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      justify={'flex-end'}
+      style={{ flex: 'none', maxWidth: '100%' }}
+      wrap={'wrap'}
+    >
       {devices.length > 0 && (
         <SearchBar
           allowClear
           aria-label={t('devices.search.placeholder')}
           placeholder={t('devices.search.placeholder')}
           size={size}
-          style={{ width: 220 }}
+          style={{ maxWidth: '100%', width: 220 }}
           value={keyword}
           variant={'filled'}
           onInputChange={setKeyword}
