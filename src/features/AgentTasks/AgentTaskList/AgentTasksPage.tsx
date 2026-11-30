@@ -21,7 +21,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useGlobalStore } from '@/store/global';
-import type { TaskViewMode } from '@/store/global/initialState';
+import type { ScheduledTaskViewMode, TaskViewMode } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors, taskListSelectors } from '@/store/task/selectors';
@@ -45,6 +45,7 @@ import {
 } from '../shared/taskCollection';
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { TaskListOriginContext } from '../shared/taskListOrigin';
+import TaskCalendar from '../TaskCalendar';
 import CreateTaskInlineEntry from './CreateTaskInlineEntry';
 import EmptyState from './EmptyState';
 import {
@@ -69,7 +70,7 @@ import { getMyTaskListOptions } from './myTaskListOptions';
 import { shouldRenderTaskAgentPanelToggle } from './taskAgentPanelToggle';
 import TaskList from './TaskList';
 import TaskListVisibilityFilter from './TaskListVisibilityFilter';
-import TasksGroupConfig from './TasksGroupConfig';
+import TasksGroupConfig, { type TaskPanelViewMode } from './TasksGroupConfig';
 import { taskListCollapseScopeKey } from './useTaskListGroupCollapse';
 
 interface TaskCreateActionBehaviorParams {
@@ -220,18 +221,32 @@ export const getMyTaskViewOptions = (viewOptions: TaskListViewOptions): TaskList
  */
 export const PAGINATED_COLLECTION_PINNED_OPTIONS = ['ordering', 'showSubTasks'] as const;
 
+/** The views the scheduled tab offers: its calendar and its schedule table, no board. */
+export const SCHEDULED_TASK_VIEW_MODES = [
+  'calendar',
+  'list',
+] as const satisfies ScheduledTaskViewMode[];
+
 /**
- * Which surface a collection renders in the active view mode. Single-sourced
- * because every collection that is offered the list/board switch has to answer
- * it: "My tasks" rendered its list unconditionally while still showing the
- * switch, so picking Board did nothing at all. The scheduled tab is the one
- * collection with no switch (its config entry is hidden), so it never shows a
- * board; its 'list' is the schedule table.
+ * Which surface a collection renders. Single-sourced because every collection
+ * that is offered a view switch has to answer it: "My tasks" rendered its list
+ * unconditionally while still showing the switch, so picking Board did nothing
+ * at all. The ordinary collections follow the list / board mode. Only recurring
+ * tasks have a time, so only the scheduled tab has a calendar, on its own
+ * mode (the calendar unless the table was picked); it has no board.
  */
 export const resolveTaskCollectionView = (
   collection: TaskCollection,
   viewMode: TaskViewMode,
-): 'board' | 'list' => (collection !== 'scheduled' && viewMode === 'kanban' ? 'board' : 'list');
+  scheduledViewMode: ScheduledTaskViewMode = 'calendar',
+  /** Off on a narrow screen: a month grid's seven columns do not fit a phone. */
+  calendarAvailable = true,
+): 'board' | 'calendar' | 'list' => {
+  if (collection === 'scheduled') {
+    return scheduledViewMode === 'calendar' && calendarAvailable ? 'calendar' : 'list';
+  }
+  return viewMode === 'kanban' ? 'board' : 'list';
+};
 
 const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, projectId }) => {
   const { t } = useTranslation('chat');
@@ -240,6 +255,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   const isMobile = useIsMobile();
   const { allowed: canCreateTask, reason } = usePermission('create_content');
   const viewMode = useGlobalStore(systemStatusSelectors.taskListViewMode);
+  const scheduledViewMode = useGlobalStore(systemStatusSelectors.scheduledTaskViewMode);
   const [searchParams, setSearchParams] = useSearchParams();
   // This list's own URL, filters included: task details opened from here carry
   // it so their breadcrumb returns to this exact view.
@@ -260,7 +276,14 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "My tasks" honours the list/board switch like the ordinary tab does; the
   // board fetches its own server groups, so the paginated list fetch below is
   // gated off while it is up.
-  const isBoardView = resolveTaskCollectionView(collection, viewMode) === 'board';
+  const collectionView = resolveTaskCollectionView(
+    collection,
+    viewMode,
+    scheduledViewMode,
+    !isMobile,
+  );
+  const isBoardView = collectionView === 'board';
+  const isCalendarView = collectionView === 'calendar';
   const isMineBoard = isMineCollection && isBoardView;
   // The Linear-style filter is kept per list scope (workspace + page) and
   // applied server-side by every collection, so paginated pages and board
@@ -325,7 +348,8 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "My tasks" tabs render their own paginated collections, so the fetch is
   // gated to the ordinary tab; and the kanban view fetches its own server
   // groups, so there only the single page behind the empty-hero decision runs.
-  const isListView = !isBoardView;
+  // The calendar fetches its own month, so there too only that first page runs.
+  const isListView = collectionView === 'list';
   const listScope = projectId
     ? { projectId, visibility: 'all' as const }
     : agentId
@@ -473,22 +497,40 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     updateSystemStatus,
   ]);
 
-  const handleCreateScheduledTask = useCallback(() => {
-    if (!canCreateTask) return;
-    createTaskModal({
-      agentId,
-      lockAssignee: !!agentId,
-      projectId,
-      schedule: true,
-      // The scheduled tab has no inline entry to dock into.
-      showInlineToggle: false,
-      onCreated: (task) => {
-        navigate(taskDetailPath(task.identifier, agentId ? task.agentId : undefined, task.name), {
-          state: { taskListOrigin },
-        });
-      },
-    });
-  }, [agentId, canCreateTask, navigate, projectId, taskListOrigin]);
+  /** Opens the scheduled-task form, its schedule optionally prefilled (from a calendar day). */
+  const openScheduledTaskModal = useCallback(
+    (schedulePattern?: string) => {
+      if (!canCreateTask) return;
+      createTaskModal({
+        agentId,
+        lockAssignee: !!agentId,
+        projectId,
+        schedule: true,
+        schedulePattern,
+        // The scheduled tab has no inline entry to dock into.
+        showInlineToggle: false,
+        onCreated: (task) => {
+          navigate(taskDetailPath(task.identifier, agentId ? task.agentId : undefined, task.name), {
+            state: { taskListOrigin },
+          });
+        },
+      });
+    },
+    [agentId, canCreateTask, navigate, projectId, taskListOrigin],
+  );
+  const handleCreateScheduledTask = useCallback(
+    () => openScheduledTaskModal(),
+    [openScheduledTaskModal],
+  );
+
+  const handleScheduledViewModeChange = useCallback(
+    (mode: TaskPanelViewMode) =>
+      updateSystemStatus(
+        { scheduledTaskViewMode: mode === 'calendar' ? 'calendar' : 'list' },
+        'updateScheduledTaskViewMode',
+      ),
+    [updateSystemStatus],
+  );
 
   const handleClearFilter = useCallback(() => setFilter(() => undefined), [setFilter]);
   const handleFindChange = useCallback(
@@ -599,7 +641,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               )}
               {isOrdinaryCollection && !agentId && !projectId && <TaskListVisibilityFilter />}
               {isOrdinaryCollection && headerActions}
-              {isOrdinaryCollection && (inlineCollapsed || viewMode === 'kanban') && (
+              {isOrdinaryCollection && (inlineCollapsed || !isListView) && (
                 <ActionIcon
                   disabled={createActionBehavior.disabled}
                   icon={Plus}
@@ -627,12 +669,19 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                   onClick={handleCreateScheduledTask}
                 />
               )}
-              {!isScheduledCollection && headerVisibility.showViewOptions && (
+              {/* A phone gets no scheduled calendar, so that tab has nothing to switch. */}
+              {headerVisibility.showViewOptions && !(isScheduledCollection && isMobile) && (
                 <TasksGroupConfig
                   canGroupByProject={canGroupByProject}
+                  displayOptions={!isScheduledCollection}
                   options={viewOptions}
                   pinnedOptions={isMineCollection ? PAGINATED_COLLECTION_PINNED_OPTIONS : undefined}
                   setOptions={setViewOptions}
+                  {...(isScheduledCollection && {
+                    viewMode: scheduledViewMode,
+                    viewModes: SCHEDULED_TASK_VIEW_MODES,
+                    onViewModeChange: handleScheduledViewModeChange,
+                  })}
                 />
               )}
               {headerVisibility.showTaskAgentPanelToggle && (
@@ -651,7 +700,24 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
           hideContent={showFind}
           setFilter={setFilter}
         />
-        {isMineBoard ? (
+        {isCalendarView ? (
+          <WideScreenContainer
+            fullWidth
+            gap={16}
+            paddingBlock={16}
+            paddingInline={16}
+            wrapperStyle={{ flex: 1, overflowY: 'auto' }}
+          >
+            <TaskCalendar
+              agentId={agentId}
+              canCreate={canCreateTask}
+              filter={filter}
+              projectId={projectId}
+              routeScope={routeScope}
+              onCreateScheduled={openScheduledTaskModal}
+            />
+          </WideScreenContainer>
+        ) : isMineBoard ? (
           <Flexbox flex={1} style={{ overflowX: 'auto', overflowY: 'hidden' }}>
             <KanbanBoard
               filter={filter}
