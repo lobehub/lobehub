@@ -732,7 +732,7 @@
   "devices.managed.create.desc": "LobeHub runs this device in the cloud for you. It sleeps when idle and wakes when an agent needs it.",
   "devices.managed.create.failed": "Could not create the cloud device. Try again.",
   "devices.managed.create.forbidden": "Only workspace members who can add devices can create a cloud device.",
-  "devices.managed.create.fundsExhausted": "No cloud device time left this month. Upgrade your plan or turn on \"Use balance after limits\" to create a cloud device.",
+  "devices.managed.create.fundsExhausted": "No cloud device time left. Upgrade your plan or add balance to create a cloud device.",
   "devices.managed.create.loadFailed": "Could not load the cloud device options. Try again.",
   "devices.managed.create.name.label": "Name",
   "devices.managed.create.name.placeholder": "My cloud device",

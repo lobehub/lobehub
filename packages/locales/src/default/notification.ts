@@ -139,7 +139,7 @@ export default {
   'inbox.unread': 'Unread',
   'inbox.viewDetail': 'View details',
   'managed_device_funds_exhausted':
-    'Your cloud device time for this month is used up, so {{suspended}} running cloud device(s) were paused. Their disks are kept. Upgrade your plan or turn on "Use balance after limits" to keep them running.',
+    'Your cloud device time is used up, so {{suspended}} running cloud device(s) were paused. Their disks are kept. Upgrade your plan or add balance to keep using them.',
   'managed_device_funds_exhausted_action': 'View usage',
   'managed_device_funds_exhausted_title': 'Cloud device time used up',
   'promotion_gift_granted': '${{credits}} in bonus balance has been added to your account.',

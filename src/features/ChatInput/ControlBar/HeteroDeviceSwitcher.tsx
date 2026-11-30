@@ -65,6 +65,12 @@ import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
 
+/** Toast for each wake refusal the user can act on. */
+const WAKE_REFUSAL_MESSAGE_KEYS = {
+  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
+  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
+} as const;
+
 const styles = stylex.create({
   button: {
     cursor: 'pointer',
@@ -280,13 +286,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
         toast.error(
           t(
-            refusal === 'funds'
-              ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
-              : refusal === 'quota'
-                ? 'heteroAgent.executionTarget.wakeRunningLimit'
-                : managed
-                  ? 'heteroAgent.executionTarget.wakeFailed'
-                  : 'heteroAgent.executionTarget.reconnectFailed',
+            refusal
+              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
+              : managed
+                ? 'heteroAgent.executionTarget.wakeFailed'
+                : 'heteroAgent.executionTarget.reconnectFailed',
           ),
         );
       } finally {

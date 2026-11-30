@@ -125,7 +125,7 @@
   "inbox.title": "通知",
   "inbox.unread": "未读",
   "inbox.viewDetail": "查看详情",
-  "managed_device_funds_exhausted": "本月云端设备时长已用完，{{suspended}} 台运行中的云端设备已暂停，磁盘数据会保留。升级套餐或开启「额度用完后使用余额」后即可继续使用。",
+  "managed_device_funds_exhausted": "云端设备时长已用完，{{suspended}} 台运行中的云端设备已暂停，磁盘数据会保留。升级套餐或充值余额后即可继续使用。",
   "managed_device_funds_exhausted_action": "查看用量",
   "managed_device_funds_exhausted_title": "云端设备时长已用完",
   "promotion_gift_granted": "${{credits}} 赠送余额已到账。",
