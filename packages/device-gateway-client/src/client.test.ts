@@ -139,6 +139,43 @@ describe('GatewayClient', () => {
     });
   });
 
+  describe('connectAndWaitForAuth', () => {
+    it('resolves only after auth_success', async () => {
+      let resolved = false;
+      const pending = client.connectAndWaitForAuth(1000).then(() => {
+        resolved = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(resolved).toBe(false);
+
+      (client as any).handleMessage(JSON.stringify({ type: 'auth_success' }));
+      await pending;
+
+      expect(resolved).toBe(true);
+      expect(client.connectionStatus).toBe('connected');
+    });
+
+    it('rejects when the gateway rejects the handshake', async () => {
+      const pending = client.connectAndWaitForAuth(1000);
+      const assertion = expect(pending).rejects.toThrow('bad token');
+
+      await vi.advanceTimersByTimeAsync(1);
+      (client as any).handleMessage(JSON.stringify({ reason: 'bad token', type: 'auth_failed' }));
+
+      await assertion;
+      expect(client.connectionStatus).toBe('disconnected');
+    });
+
+    it('rejects when the socket opens but never authenticates', async () => {
+      const pending = client.connectAndWaitForAuth(50);
+      const assertion = expect(pending).rejects.toThrow('timed out');
+
+      await vi.advanceTimersByTimeAsync(60);
+      await assertion;
+    });
+  });
+
   describe('connect watchdog', () => {
     const makeClient = (connectTimeoutMs = 15_000) =>
       new GatewayClient({

@@ -252,6 +252,51 @@ export class GatewayClient extends EventEmitter {
     this.doConnect();
   }
 
+  /**
+   * Connect and resolve only once the gateway has accepted the auth handshake.
+   *
+   * `connect()` resolves as soon as the socket is opened, which is enough for a
+   * long-lived personal connection but not for a share: reporting success while
+   * the workspace socket is unauthenticated leaves a device that looks shared
+   * but can never be reached. Rejects on `auth_failed`, and on timeout when the
+   * socket opens but no verdict arrives.
+   */
+  async connectAndWaitForAuth(timeoutMs = this.connectTimeoutMs): Promise<void> {
+    if (this.status === 'connected') return;
+
+    const authenticated = new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const onConnected = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const onAuthFailed = (reason: string) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(reason || 'Gateway authentication failed'));
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('Gateway authentication timed out'));
+      }, timeoutMs);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.off('connected', onConnected);
+        this.off('auth_failed', onAuthFailed);
+      };
+      this.on('connected', onConnected);
+      this.on('auth_failed', onAuthFailed);
+    });
+
+    await this.connect();
+    await authenticated;
+  }
+
   async disconnect(): Promise<void> {
     // Explicit log so a permanent stop (e.g. the auth_failed path calls
     // disconnect()) is provable from logs instead of inferred from the

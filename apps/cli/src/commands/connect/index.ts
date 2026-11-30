@@ -837,7 +837,20 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     workspaceConnections.set(wsId, entry);
-    await wsClient.connect();
+    try {
+      // Do not report the enroll RPC as successful until the workspace socket
+      // has actually authenticated; otherwise the server stores a share whose
+      // device can never be reached.
+      await wsClient.connectAndWaitForAuth();
+    } catch (err) {
+      workspaceConnections.delete(wsId);
+      entry.cancelRefresh?.();
+      wsClient.disconnect();
+      throw new Error(
+        `Workspace ${wsId} connection was not established: ${(err as Error).message}`,
+        { cause: err },
+      );
+    }
     return wsIdentity;
   };
 
