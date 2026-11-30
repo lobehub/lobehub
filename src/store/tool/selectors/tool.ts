@@ -42,16 +42,61 @@ const metaList = (s: ToolStoreState): LobeToolMeta[] => {
 };
 
 /**
- * All installed discoverable tools across every source (builtins, plugins, skills).
- * Excludes only tools with `discoverable: false` (pure infrastructure / internal).
- * Includes hidden and runtime-managed builtins (web-browsing, memory, cloud-sandbox, etc.)
- * that `metaList` hides from the chat toolbar.
+ * The MCP servers the user added as connectors (custom ones and marketplace
+ * installs) that a chat can run, one entry per identifier: enabled with synced
+ * tools, as the chat input's `@` picker offers them, and executable
+ * (`executableMcpConnectors`). Only those reach the tools engine
+ * (`buildClientConnectorManifests`); any other row would insert a mention that
+ * resolves to nothing.
+ */
+const mcpConnectorMetaList = (s: ToolStoreState): LobeToolMeta[] => {
+  const executable = new Set(connectorSelectors.executableMcpConnectors(s).map((c) => c.id));
+  const listed = new Set<string>();
+
+  return connectorSelectors.userMcpConnectors(s).flatMap<LobeToolMeta>((connector) => {
+    if (!connector.isEnabled || (connector.tools?.length ?? 0) === 0) return [];
+    if (!executable.has(connector.id) || listed.has(connector.identifier)) return [];
+    listed.add(connector.identifier);
+
+    const { avatar, description } = connector.metadata ?? {};
+    const meta: MetaData = {
+      // The MCP icon, as on the connector's tool manifest
+      avatar: typeof avatar === 'string' && avatar ? avatar : 'MCP_AVATAR',
+      description: typeof description === 'string' && description ? description : undefined,
+      title: connector.name || connector.identifier,
+    };
+
+    return [
+      {
+        ...meta,
+        identifier: connector.identifier,
+        meta,
+        type: connector.sourceType === 'custom' ? 'customPlugin' : 'plugin',
+      },
+    ];
+  });
+};
+
+/**
+ * All installed discoverable tools across every source (builtins, plugins,
+ * skills, MCP connectors). Excludes only tools with `discoverable: false`
+ * (pure infrastructure / internal). Includes hidden and runtime-managed
+ * builtins (web-browsing, memory, cloud-sandbox, etc.) that `metaList` hides
+ * from the chat toolbar. Each identifier is listed once: an MCP connector whose
+ * identifier another source already lists is left out (a legacy plugin row
+ * keeps serving its identifier, as in `getManifestById`).
  */
 const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
   const pluginList = pluginSelectors.installedPluginMetaList(s) as LobeToolMeta[];
   const lobehubSkillList = lobehubSkillStoreSelectors.metaList(s) as LobeToolMeta[];
 
-  return builtinToolSelectors.discoverableMetaList(s).concat(pluginList).concat(lobehubSkillList);
+  const list = builtinToolSelectors
+    .discoverableMetaList(s)
+    .concat(pluginList)
+    .concat(lobehubSkillList);
+  const listed = new Set(list.map((item) => item.identifier));
+
+  return list.concat(mcpConnectorMetaList(s).filter((item) => !listed.has(item.identifier)));
 };
 
 const getMetaById =

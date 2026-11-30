@@ -422,4 +422,82 @@ describe('MCP connectors in tool discovery', () => {
     // A plugin row keeps serving its identifier
     expect(toolSelectors.getManifestById('plugin-1')(s)?.api).toEqual([{ name: 'api-1' }]);
   });
+
+  describe('discoverableMetaList (agent instruction @ mentions)', () => {
+    it('lists runnable marketplace and custom MCP connectors', () => {
+      // Regression: the list only read builtins, plugin rows and LobeHub skills,
+      // so an MCP installed as a connector could not be @-mentioned in an
+      // agent's instructions while the chat input could mention it.
+      const s = state([
+        marketplace('notes-mcp', {
+          metadata: {
+            avatar: 'https://example.com/notes.png',
+            description: 'Search your notes',
+            marketplaceInstalled: true,
+          },
+        }),
+        marketplace('my-custom', { metadata: {}, sourceType: 'custom' }),
+      ]);
+
+      const list = toolSelectors.discoverableMetaList(s);
+
+      expect(list).toContainEqual({
+        avatar: 'https://example.com/notes.png',
+        description: 'Search your notes',
+        identifier: 'notes-mcp',
+        meta: {
+          avatar: 'https://example.com/notes.png',
+          description: 'Search your notes',
+          title: 'notes-mcp name',
+        },
+        title: 'notes-mcp name',
+        type: 'plugin',
+      });
+      expect(list).toContainEqual(
+        expect.objectContaining({
+          identifier: 'my-custom',
+          meta: { avatar: 'MCP_AVATAR', description: undefined, title: 'my-custom name' },
+          type: 'customPlugin',
+        }),
+      );
+      // The mention's prompt block reads the same connector's tools
+      expect(toolSelectors.getManifestById('notes-mcp')(s)?.api).toEqual([
+        expect.objectContaining({ name: 'search' }),
+      ]);
+    });
+
+    it('leaves out connectors a chat cannot run', () => {
+      const s = state([
+        marketplace('disabled-mcp', { isEnabled: false }),
+        marketplace('no-tools-mcp', { tools: [] }),
+        marketplace('unfinished-mcp', { metadata: {} }),
+        marketplace('disconnected-mcp', { status: 'disconnected' }),
+      ]);
+
+      // Nothing joins the list the other sources make
+      expect(toolSelectors.discoverableMetaList(s)).toEqual(
+        toolSelectors.discoverableMetaList(state([])),
+      );
+    });
+
+    it('lists each identifier once', () => {
+      const s = state([
+        // Another source already lists these identifiers
+        marketplace('plugin-1', { metadata: {}, sourceType: 'custom' }),
+        marketplace('builtin-1', { metadata: {}, sourceType: 'custom' }),
+        // Two rows of one connector
+        marketplace('notes-mcp', { id: 'c-shared' }),
+        marketplace('notes-mcp', { id: 'c-mine', visibility: 'private' }),
+      ]);
+
+      const list = toolSelectors.discoverableMetaList(s);
+      const count = (id: string) => list.filter((tool) => tool.identifier === id).length;
+
+      expect(count('plugin-1')).toBe(1);
+      expect(list.find((tool) => tool.identifier === 'plugin-1')?.type).toBe('plugin');
+      expect(count('builtin-1')).toBe(1);
+      expect(list.find((tool) => tool.identifier === 'builtin-1')?.type).toBe('builtin');
+      expect(count('notes-mcp')).toBe(1);
+    });
+  });
 });
