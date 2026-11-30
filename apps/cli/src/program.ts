@@ -21,7 +21,6 @@ import { registerDeviceCommand } from './commands/device';
 import { registerDocCommand } from './commands/doc';
 import { registerDoctorCommand } from './commands/doctor';
 import { registerEvalCommand } from './commands/eval';
-import { registerExecutorWorkerCommand } from './commands/executorWorker';
 import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
 import { registerGoalCommand } from './commands/goal';
@@ -89,7 +88,6 @@ export function createProgram() {
       process.stdout.write(JSON.stringify(result));
     });
   internalToolWorker.helpInformation = () => '';
-  registerExecutorWorkerCommand(program);
 
   registerLoginCommand(program);
   registerLogoutCommand(program);
