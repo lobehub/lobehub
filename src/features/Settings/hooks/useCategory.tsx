@@ -149,50 +149,6 @@ export const useCategory = () => {
       title: t('group.profile'),
     });
 
-    // Machine and app preferences — low-frequency, so the sidebar starts it
-    // collapsed.
-    const systemItems: CategoryItem[] = [
-      isDesktop && {
-        icon: EthernetPort,
-        key: SettingsTabs.Proxy,
-        label: t('tab.proxy'),
-      },
-      isDesktop && {
-        icon: TerminalSquare,
-        key: SettingsTabs.SystemTools,
-        label: t('tab.systemTools'),
-      },
-      // Diagnostics (route key `advanced`) holds desktop-only rows: the
-      // diagnostics package, debug logs and remote debugging.
-      isDesktop && {
-        icon: Stethoscope,
-        key: SettingsTabs.Advanced,
-        label: t('tab.diagnostics'),
-      },
-      enableOAuthApps && {
-        icon: AppWindowIcon,
-        key: SettingsTabs.OAuthApps,
-        label: tAuth('tab.oauthApps'),
-      },
-      {
-        icon: FlaskConical,
-        key: SettingsTabs.Labs,
-        label: tLabs('title'),
-      },
-      !hideDocs && {
-        icon: Info,
-        key: SettingsTabs.About,
-        label: t('tab.about'),
-      },
-    ].filter(Boolean) as CategoryItem[];
-
-    groups.push({
-      items: systemItems,
-      key: SettingsGroupKey.System,
-      scope: 'account',
-      title: t('group.systemDeveloper'),
-    });
-
     // ── Personal space settings: what the personal space owns and spends.
     // Workspaces keep their own copy under `/:workspaceSlug/settings/*`.
     if (enableBusinessFeatures) {
@@ -341,6 +297,51 @@ export const useCategory = () => {
       key: SettingsGroupKey.Data,
       scope: 'space',
       title: t('group.data'),
+    });
+
+    // Machine and app preferences — account settings, but low-frequency, so
+    // they come last (a flat sidebar reads them after the space groups) and
+    // the sidebar starts them collapsed.
+    const systemItems: CategoryItem[] = [
+      isDesktop && {
+        icon: EthernetPort,
+        key: SettingsTabs.Proxy,
+        label: t('tab.proxy'),
+      },
+      isDesktop && {
+        icon: TerminalSquare,
+        key: SettingsTabs.SystemTools,
+        label: t('tab.systemTools'),
+      },
+      // Diagnostics (route key `advanced`) holds desktop-only rows: the
+      // diagnostics package, debug logs and remote debugging.
+      isDesktop && {
+        icon: Stethoscope,
+        key: SettingsTabs.Advanced,
+        label: t('tab.diagnostics'),
+      },
+      enableOAuthApps && {
+        icon: AppWindowIcon,
+        key: SettingsTabs.OAuthApps,
+        label: tAuth('tab.oauthApps'),
+      },
+      {
+        icon: FlaskConical,
+        key: SettingsTabs.Labs,
+        label: tLabs('title'),
+      },
+      !hideDocs && {
+        icon: Info,
+        key: SettingsTabs.About,
+        label: t('tab.about'),
+      },
+    ].filter(Boolean) as CategoryItem[];
+
+    groups.push({
+      items: systemItems,
+      key: SettingsGroupKey.System,
+      scope: 'account',
+      title: t('group.systemDeveloper'),
     });
 
     return groups;

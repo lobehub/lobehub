@@ -40,4 +40,9 @@ describe('getSettingsIndexUrl', () => {
     expect(getSettingsIndexUrl(groups.slice(0, 1))).toBe('/settings/profile');
     expect(getSettingsIndexUrl([])).toBe('/settings/profile');
   });
+
+  // Without a workspace the sidebar is one flat list, led by Profile.
+  it('opens the flat list on its first tab when the sidebar is not split', () => {
+    expect(getSettingsIndexUrl(groups, false)).toBe('/settings/profile');
+  });
 });
