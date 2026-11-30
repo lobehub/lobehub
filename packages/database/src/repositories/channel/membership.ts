@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { ChannelJobItem } from '../../schemas';
 import { channelJobs, channelMembers, channels } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { managesAgentMember } from './agent';
 import { ChannelError } from './error';
 import { stopScope } from './stop';
 import { audit, lockChannel } from './transaction';
@@ -33,9 +34,10 @@ const stopMemberJobs = async (tx: Transaction, channelId: string, memberId: stri
 };
 
 /**
- * Removes a person or an Agent from a group Channel, under the lock after the caller's admin
- * role was checked. The owner stays, and only the owner removes another admin. A removed person
- * does not come back through an open project Channel; an admin can add them again.
+ * Removes a person or an Agent from a group Channel, under the lock. An admin removes anyone but
+ * the owner, and only the owner removes another admin; a plain member removes only the Agents
+ * they added ({@link managesAgentMember}). A removed person does not come back through an open
+ * project Channel; an admin can add them again.
  */
 export const removeChannelMember = async (
   tx: Transaction,
@@ -56,6 +58,8 @@ export const removeChannelMember = async (
   if (!target) throw new ChannelError('NOT_FOUND', 'Member not found');
   if (target.id === access.member.id)
     throw new ChannelError('BAD_REQUEST', 'Leave the Channel instead of removing yourself');
+  if (!managesAgentMember(access.member, target))
+    throw new ChannelError('FORBIDDEN', 'Requires the admin role in this channel');
   if (target.role === 'owner') throw new ChannelError('FORBIDDEN', 'The owner cannot be removed');
   if (target.role === 'admin' && access.member.role !== 'owner')
     throw new ChannelError('FORBIDDEN', 'Only the owner can remove an admin');

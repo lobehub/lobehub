@@ -67,7 +67,13 @@ Project association does not grant Channel access. Personal channels and direct 
 including workspace ones, are removed with their owner; workspace groups retain their public history
 if the creator leaves or deletes their account.
 
-`ChannelRepository.addAgent` requires an admin and a usable Agent in the current scope. The
+`ChannelRepository.addAgent` takes a usable Agent in the current scope from any member of the
+Channel: the owner and admins add any Agent they can use, every other member only an Agent they
+own (`addAgentMember`), so a group never runs someone's Agent because a third person put it there.
+In a project Channel a plain member adds only an Agent already in the project; seating one is the
+project creator's or a workspace admin's right. The member who added an Agent records it in
+`metadata.invitedBy` and, with the Channel's admins, may remove it or change where it runs
+(`managesAgentMember`); the Agent's other uses go through access requests below. The
 nullable reference exists for deletion history, not for creating an unbound Agent member. The
 member's `config` contains only the Channel device, device owner and working directory. Its name
 and description are Channel routing/execution labels; message author names come from the actual sender.
