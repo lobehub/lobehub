@@ -2,14 +2,14 @@ import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import {
-  MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES,
-  ManagedDeviceWakeRefusedError,
-} from '@/business/server/managedDevice';
 import { router } from '@/libs/trpc/lambda';
 import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { requestManagedDeviceWake } from '@/server/services/deviceGateway/managedDeviceWake';
+import {
+  getManagedDeviceWakeRefusal,
+  MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES,
+  requestManagedDeviceWake,
+} from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
 import { assertDeviceOperable } from './guards';
@@ -350,11 +350,12 @@ export const operateRouter = router({
         );
       } catch (error) {
         // A refusal the user can act on (no running slot, no device time) gets its own code.
-        if (error instanceof ManagedDeviceWakeRefusedError) {
+        const refusal = getManagedDeviceWakeRefusal(error);
+        if (refusal) {
           throw new TRPCError({
             cause: error,
             code: 'FORBIDDEN',
-            message: MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES[error.reason],
+            message: MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES[refusal],
           });
         }
         console.warn('[device] Managed device wake failed', {

@@ -1,8 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ManagedDeviceWakeRefusedError } from '@/business/server/managedDevice';
-
 import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({
@@ -76,7 +74,7 @@ describe('device.wakeManagedDevice', () => {
     ['quota', 'MANAGED_DEVICE_QUOTA_EXCEEDED'],
   ] as const)('answers a %s refusal with its own code', async (reason, message) => {
     mocks.requestManagedDeviceWake.mockRejectedValue(
-      new ManagedDeviceWakeRefusedError(reason, 'refused'),
+      Object.assign(new Error('refused'), { wakeRefusal: reason }),
     );
 
     await expect(

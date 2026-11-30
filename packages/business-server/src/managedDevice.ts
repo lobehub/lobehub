@@ -25,40 +25,10 @@ export interface ManagedDeviceProvider {
   /**
    * Ask a managed device to run. Resolves when the request is accepted, not
    * when the device is online. Callers watch device presence for that.
-   * Throws `ManagedDeviceWakeRefusedError` when the user can act on the refusal.
+   * A refusal the user can act on throws an error carrying `wakeRefusal`
+   * (`ManagedDeviceWakeRefusal` in `@/server/services/deviceGateway/managedDeviceWake`).
    */
   wake: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
-}
-
-/**
- * Why a provider refused to wake a managed device, when the user can act on it:
- *
- * - `quota`: the plan runs no more devices at once.
- * - `funds`: the owner has no device time left to pay for it.
- */
-export type ManagedDeviceWakeRefusal = 'funds' | 'quota';
-
-/**
- * Message of a refused wake, as the wake procedure answers it. The client shows
- * its localized text for each code.
- */
-export const MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES: Record<ManagedDeviceWakeRefusal, string> = {
-  funds: 'MANAGED_DEVICE_FUNDS_EXHAUSTED',
-  quota: 'MANAGED_DEVICE_QUOTA_EXCEEDED',
-};
-
-/**
- * Thrown by `ManagedDeviceProvider.wake` when it refuses the wake for a reason
- * the user can act on. Any other error reads as the device failing to wake.
- */
-export class ManagedDeviceWakeRefusedError extends Error {
-  readonly reason: ManagedDeviceWakeRefusal;
-
-  constructor(reason: ManagedDeviceWakeRefusal, message: string) {
-    super(message);
-    this.name = 'ManagedDeviceWakeRefusedError';
-    this.reason = reason;
-  }
 }
 
 export const managedDeviceProvider: ManagedDeviceProvider = {
