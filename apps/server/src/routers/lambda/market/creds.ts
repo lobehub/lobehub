@@ -407,6 +407,7 @@ export const credsRouter = router({
         const sandbox =
           input.sandbox && ctx.userId
             ? await resolveSandboxSessionConfig({
+                forExecution: true,
                 // Direct client call, so the caller is always acting as themselves.
                 isShareVisitorRun: false,
                 serverDB: ctx.serverDB,

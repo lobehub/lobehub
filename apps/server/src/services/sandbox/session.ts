@@ -1,6 +1,7 @@
 import {
   DEFAULT_SANDBOX_DRIVE,
   DEFAULT_SANDBOX_MODE,
+  deriveSandboxStorageKey,
   isSafeSandboxCwd,
   SANDBOX_DRIVE_ROOT,
   type SandboxDrive,
@@ -11,6 +12,7 @@ import {
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { AgentModel } from '@/database/models/agent';
 import { EnvironmentModel } from '@/database/models/environment';
 import { EnvironmentInstanceModel } from '@/database/models/environmentInstance';
@@ -22,6 +24,9 @@ import { driveFolderExists, ensureDriveFolder } from './driveFolder';
 import { resolveSandboxStorageClaim } from './entitlement';
 import { type SandboxInitialization, toSandboxInitialization } from './environmentInit';
 import type { SandboxSessionSpecification } from './types';
+
+const driveUnavailableMessage =
+  'This sandbox drive is no longer writable. Choose a cloud machine or temporary sandbox to continue.';
 
 const log = debug('lobe-server:sandbox:session');
 
@@ -62,6 +67,7 @@ export interface SandboxSessionConfig {
    * to agree or the snapshot at the end is refused.
    */
   environment?: string;
+  executionBlocked?: string;
   /**
    * Why a placement the topic chose was not honoured, when the run fell back
    * to a temporary sandbox because of it. Set only on that fallback, so the
@@ -115,6 +121,7 @@ export interface SandboxSessionConfig {
 }
 
 interface SandboxSessionConfigInput {
+  forExecution?: boolean;
   /** See `resolveSandboxStorageClaim` — a visitor run never gets an entitlement. */
   isShareVisitorRun: boolean;
   /**
@@ -168,8 +175,11 @@ const resolvePlacement = async ({
   const claimFor = (drive: SandboxDrive) =>
     resolveSandboxStorageClaim({ drive, isShareVisitorRun, userId, workspaceId });
 
+  const accessFor = (drive: SandboxDrive) =>
+    getSandboxStorageAccess(deriveSandboxStorageKey({ drive, userId, workspaceId }) ?? '', userId);
+
   if (!topicId) {
-    const claim = await claimFor(defaultDrive);
+    const claim = accessFor(defaultDrive) ? null : await claimFor(defaultDrive);
     log(
       'Ephemeral without a topic: claim=%s userId=%s workspaceId=%s',
       !!claim,
@@ -200,6 +210,25 @@ const resolvePlacement = async ({
     const folder = topic?.metadata?.sandboxWorkingDirectory;
     if (workspaceId && topic?.metadata?.sandboxDrive === 'personal') drive = 'personal';
 
+    const restrictedPlacement = (): SandboxSessionConfig | undefined => {
+      const access = accessFor(drive);
+      if (!access || isShareVisitorRun) return;
+      if (
+        (!instanceId && folder === undefined) ||
+        !topic ||
+        +new Date(topic.createdAt) >= Date.parse(access.startsAt)
+      ) {
+        return { claim: null, drive, mode: DEFAULT_SANDBOX_MODE };
+      }
+      if (access.readOnly || !access.quotaBytes) {
+        return {
+          claim: null,
+          drive,
+          executionBlocked: driveUnavailableMessage,
+          mode: DEFAULT_SANDBOX_MODE,
+        };
+      }
+    };
     if (instanceId) {
       // A workspace-public agent runs on its caller's session, and a private
       // environment's captured state can hold that caller's credentials — so
@@ -226,6 +255,8 @@ const resolvePlacement = async ({
         ? sandboxDriveOfKey(instance.providerScope ?? '', { userId, workspaceId })
         : undefined;
       if (instanceDrive) drive = instanceDrive;
+      const restricted = restrictedPlacement();
+      if (restricted) return restricted;
       claim = await claimFor(drive);
       if (!claim) return { claim, drive, mode: DEFAULT_SANDBOX_MODE };
 
@@ -298,6 +329,8 @@ const resolvePlacement = async ({
     // execution plane routes to the ephemeral sandbox whatever the request
     // says, and leaving the choice untouched on the topic is what lets a
     // lapsed subscription pick up exactly where it left off.
+    const restricted = restrictedPlacement();
+    if (restricted) return restricted;
     claim = await claimFor(drive);
     if (!claim) {
       log('Ephemeral for topic %s: no claim for drive %s', topicId, drive);
@@ -344,7 +377,11 @@ const resolvePlacement = async ({
     return { claim, cwd: folder, drive, mode: 'drive' };
   } catch (error) {
     log('Failed to read sandbox preferences for topic %s: %O', topicId, error);
-    return { claim: claim ?? (await claimFor(drive)), drive, mode: DEFAULT_SANDBOX_MODE };
+    return {
+      claim: accessFor(drive) ? null : (claim ?? (await claimFor(drive))),
+      drive,
+      mode: DEFAULT_SANDBOX_MODE,
+    };
   }
 };
 
@@ -475,6 +512,10 @@ export const resolveSandboxSessionConfig = async (
   input: SandboxSessionConfigInput,
 ): Promise<SandboxSessionConfig> => {
   const config = await resolvePlacement(input);
+  if (config.executionBlocked) {
+    if (input.forExecution) throw new Error(config.executionBlocked);
+    return config;
+  }
   const { serverDB, topicId } = input;
   if (!serverDB || !topicId) return config;
 
