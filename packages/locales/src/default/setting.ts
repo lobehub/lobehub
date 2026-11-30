@@ -1447,7 +1447,6 @@ export default {
   'settingAgent.slug.error.invalid': 'Use lowercase letters, numbers and hyphens only',
   'settingAgent.slug.error.reserved': 'This identifier is reserved',
   'settingAgent.slug.error.taken': 'This identifier is already in use',
-  'settingAgent.slug.autoPlaceholder': 'Leave empty to generate one',
   'settingAgent.slug.placeholder': 'url-identifier',
   'settingAgent.slug.openWith': 'Open it directly with /agent/{{slug}}',
   'settingAgent.slug.tooltip': 'The agent’s url identifier — open it with /agent/<slug>',
@@ -1583,6 +1582,21 @@ export default {
     'Private devices are for private agents only — other members cannot reach them',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
+  'settingAgent.device.label': 'Device',
+  'settingAgent.device.hint':
+    'Where this agent reads files and runs commands. You can change it later on its profile.',
+  'settingAgent.device.cloudHost.title': 'Cloud host',
+  'settingAgent.device.cloudHost.desc':
+    'Keeps its files, keeps running while you are away, sleeps when idle.',
+  'settingAgent.device.cloudHost.soon': 'Coming soon',
+  'settingAgent.device.sandbox.title': 'Cloud sandbox',
+  'settingAgent.device.sandbox.desc':
+    'A temporary environment; its files are discarded when the session ends.',
+  'settingAgent.device.sandbox.free': 'Free for now',
+  'settingAgent.device.local.title': 'This computer',
+  'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
+  'settingAgent.device.none.title': 'No device',
+  'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
   'settingAgent.modelPolicy.fixedTip':
     'The model is fixed in Agent Profile and cannot be switched while chatting.',
   'settingAgent.modelPolicy.title': 'Model',
