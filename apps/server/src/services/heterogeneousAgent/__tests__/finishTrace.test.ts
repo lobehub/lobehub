@@ -187,9 +187,10 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
       stepCount: null,
     });
     expect(state.usage.llm.tokens.total).toBeNull();
-    // Settled, so the truncated trace's sources are deleted too.
+    // The partial goes once the snapshot is stored; the unreadable log is the
+    // only full copy of the run, so it is kept (it expires by TTL).
     await vi.waitFor(() => expect(store.removePartial).toHaveBeenCalledTimes(1));
-    expect(traceLog.remove).toHaveBeenCalledWith('op_1_agt_a1_tpc_t1_x');
+    expect(traceLog.remove).not.toHaveBeenCalled();
   });
 
   it('keeps the run totals on the operation when the upload fails', async () => {
