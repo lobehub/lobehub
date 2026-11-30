@@ -93,6 +93,30 @@ describe('TopicModel running-operation guards', () => {
     expect(await readStatus()).toBe('unread');
   });
 
+  it('keeps a late waiting write for a run the client settled while it is parked', async () => {
+    const runningOperation = { assistantMessageId: 'msg-root', operationId };
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { runningOperation },
+      status: 'running',
+      userId,
+    });
+    await serverDB
+      .insert(agentOperations)
+      .values({ id: operationId, status: 'waiting_for_human', topicId, userId });
+
+    // The parked run's stream end settles it to `active` before the write lands.
+    await topicModel.settleRunningOperation(topicId, operationId, 'active');
+    const late = await topicModel.updateOperationTopicStatus(
+      topicId,
+      operationId,
+      'waitingForHuman',
+    );
+
+    expect(late).toEqual({ status: 'updated' });
+    expect(await readStatus()).toBe('waitingForHuman');
+  });
+
   it('drops a running write that lands after a later run also settled', async () => {
     await serverDB.insert(topics).values({
       id: topicId,

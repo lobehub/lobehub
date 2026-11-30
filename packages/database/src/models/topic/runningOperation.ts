@@ -204,8 +204,12 @@ export const settleRunningOperation = async (
  * database, so the settle (`heteroFinish`, the runtime's `clearRunningMark`)
  * can commit in between; an unguarded write would then pin the finished topic
  * to `running` until the stale sweep. Root settles stamp
- * `lastSettledOperationId` under the same row lock, which makes it the fence;
- * a terminal `agent_operations` row is the backstop for older runs.
+ * `lastSettledOperationId` under the same row lock, which fences `running`;
+ * a terminal `agent_operations` row fences both statuses and covers older runs.
+ *
+ * `waitingForHuman` skips the stamp fence: a run parked for approval is settled
+ * by the client (marker cleared, stamp written) while the approval is still
+ * pending, so a late `waitingForHuman` for it is still true.
  */
 export const updateOperationTopicStatus = async (
   ctx: TopicModelContext,
@@ -223,6 +227,7 @@ export const updateOperationTopicStatus = async (
 
     const metadata = existing.metadata;
     if (
+      status === 'running' &&
       metadata?.lastSettledOperationId === operationId &&
       metadata.runningOperation?.operationId !== operationId
     ) {
