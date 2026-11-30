@@ -6,11 +6,18 @@ import type { HeteroRunResult } from '../../utils/HeteroTraceRecorder';
  * Claude Code reports a user rejecting a tool approval ("reject and interrupt")
  * with a result line carrying `is_error: true` + `terminal_reason:
  * 'aborted_tools'` and then exits 1 (2.1.332); the adapter maps it to an
- * `agent_runtime_end` with `reason: 'interrupted'` instead of an `error`.
+ * `agent_runtime_end` with `reason: 'interrupted'` and `kind: 'aborted'` instead of an
+ * `error`.
+ *
+ * `reason: 'interrupted'` alone is not enough: Codex ends a turn lost to an app-server
+ * transport crash with a bare interrupted end and exits 1 on purpose, so that run must
+ * still fail. Only the adapter's explicit `kind: 'aborted'` marks a deliberate stop.
  */
-export const isSelfInterruptedEnd = (event: { data?: unknown; type: string }): boolean =>
-  event.type === 'agent_runtime_end' &&
-  (event.data as { reason?: unknown } | undefined)?.reason === 'interrupted';
+export const isSelfInterruptedEnd = (event: { data?: unknown; type: string }): boolean => {
+  if (event.type !== 'agent_runtime_end') return false;
+  const data = event.data as { kind?: unknown; reason?: unknown } | undefined;
+  return data?.reason === 'interrupted' && data.kind === 'aborted';
+};
 
 export interface RunOutcomeInput {
   cancelled: boolean;

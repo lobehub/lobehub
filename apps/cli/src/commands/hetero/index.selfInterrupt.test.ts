@@ -172,6 +172,32 @@ describe('hetero exec when the agent stops its own turn', () => {
     expect(exit).toBe('__exit__1');
   });
 
+  it('still fails a Codex turn lost to an app-server transport crash', async () => {
+    // Codex ends a turn its app-server connection dropped with a bare
+    // interrupted runtime end (no `kind: 'aborted'`) and exits 1 on purpose.
+    mockSpawnAgent.mockResolvedValue(
+      fakeAgent(
+        [
+          {
+            data: { reason: 'interrupted' },
+            operationId: 'op-1',
+            stepIndex: 1,
+            timestamp: 2,
+            type: 'agent_runtime_end',
+          },
+        ],
+        { code: 1, signal: null },
+      ),
+    );
+
+    const exit = await runExec();
+
+    expect(mockHeteroFinishMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ result: 'error' }),
+    );
+    expect(exit).toBe('__exit__1');
+  });
+
   it('still fails a non-zero exit with no interrupted end', async () => {
     mockSpawnAgent.mockResolvedValue(fakeAgent([], { code: 1, signal: null }));
 
