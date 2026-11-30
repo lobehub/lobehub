@@ -15,12 +15,13 @@ import { isAgentOperationInFlight } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { WorkModel } from '@/database/models/work';
 import { type LobeChatDatabase } from '@/database/type';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
-import { createSandboxService } from '@/server/services/sandbox';
+import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
 
 import { UNEXECUTED_INTERVENTION_STATUSES } from './constants';
 import { createShellPullRequestLinking } from './pullRequestLinking';
@@ -99,6 +100,18 @@ export interface WorksRegistrationOutcome {
  * terminal snapshot (and thus perceived loading end). Keep a small ceiling.
  */
 const FILE_WORK_EXPORT_CONCURRENCY = 5;
+
+const UUID_PREFIXED_SEGMENT = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-(.+)$/;
+
+/**
+ * Whether a file record's object key is the random-prefixed `<uuid>-<name>`
+ * key `SandboxMiddlewareService.exportAndUploadFile` assigns by default — the
+ * marker of an object no later export can overwrite. The remainder must equal
+ * the record's own name, so a legacy filename-only key whose name merely
+ * starts with a UUID is not mistaken for one.
+ */
+const isImmutableExportKey = (file: { name: string; url: string }) =>
+  UUID_PREFIXED_SEGMENT.exec(file.url.split('/').pop() ?? '')?.[1] === file.name;
 
 /**
  * Run `task` over `items` with at most `limit` tasks in flight, collecting
@@ -533,21 +546,27 @@ export const registerWorksForOperation = async (
   // persisted record carrying their path is the agent's `exportFile` call —
   // the sandbox tool's, or the skills tool's when a skill drives the flow
   // (see `resolveExportedSandboxPath`). Treat each successfully exported
-  // entity path as a registerable input too. The file still lives in the
-  // sandbox, so it rides the same probe → collision-proof export → register
-  // pipeline below — the object `exportFile` itself uploaded is NOT reused:
-  // its storage key derives from the basename alone, so a later export of the
-  // same file would clobber it and break version immutability. Last export
-  // per path wins; paths already covered by the edit scan keep their richer
-  // (line-delta) entries.
+  // entity path as a registerable input too. Its version reuses the file record
+  // the agent's own `exportFile` call created (`exportedFileIdByPath`) instead
+  // of exporting and uploading the same bytes again, which left a duplicate
+  // object and a duplicate `files` row in the user's library for every exported
+  // file. Every export now owns a random, immutable object key (see
+  // `SandboxMiddlewareService.exportAndUploadFile`), so that record keeps its
+  // bytes for the version's lifetime. Last export per path wins; paths already
+  // covered by the edit scan keep their richer (line-delta) entries and still
+  // export the current sandbox file below.
   const editedPaths = new Set(entities.map((entry) => entry.path));
   const exportedByPath = new Map<string, EditedFileEntry>();
+  const exportedFileIdByPath = new Map<string, string>();
   for (const record of records) {
     if (record.apiName !== 'exportFile') continue;
     if (record.error != null && record.error !== '') continue;
     const path = resolveExportedSandboxPath(record);
     if (!path || editedPaths.has(path)) continue;
     if (classifyEditedFile(path).category !== 'entity') continue;
+    const fileId = (record.state as { fileId?: unknown } | undefined)?.fileId;
+    if (typeof fileId === 'string' && fileId) exportedFileIdByPath.set(path, fileId);
+    else exportedFileIdByPath.delete(path);
     exportedByPath.set(path, {
       diffTexts: [],
       kind: 'modified',
@@ -576,17 +595,70 @@ export const registerWorksForOperation = async (
     };
   }
 
-  // The sandbox is derived from userId + topicId and outlives the operation, so
-  // it is safe to build once here for every export.
-  const marketService = new MarketService({ userInfo: { userId } });
+  // The sandbox outlives the operation, so it is safe to build once here for
+  // every export. It must be the SAME sandbox the run's tools wrote to: the
+  // session is keyed by the acting account (`workspaceId`) and the drive
+  // entitlement (`sandboxStorage` claim) on the trusted token, plus the topic's
+  // placement. Resolve them exactly like the `lobe-skills` / `lobe-cloud-sandbox`
+  // runtimes do; a token without them reaches the personal ephemeral sandbox,
+  // where a workspace or drive-entitled run's file does not exist, so the
+  // export fails and the file card never appears.
+  const sandbox = await resolveSandboxSessionConfig({
+    isShareVisitorRun: Boolean(params.agentShareVisitor),
+    serverDB,
+    topicId,
+    userId,
+    workspaceId,
+  });
+  const marketService = new MarketService({
+    userInfo: {
+      sandboxOperation: { operationId, topicId },
+      sandboxStorage: sandbox.claim,
+      userId,
+      workspaceId: workspaceId ?? undefined,
+    },
+  });
   const fileService = new FileService(serverDB, userId, workspaceId);
   const sandboxService = createSandboxService({
     fileService,
     marketService,
+    sandboxCwd: sandbox.cwd,
+    sandboxInitialization: sandbox.initialization,
+    sandboxInstanceId: sandbox.environment,
+    sandboxMode: sandbox.mode,
+    sandboxSpecification: sandbox.specification,
+    sandboxWorkingDir: sandbox.workingDir,
     serverDB,
     topicId,
     userId,
   });
+
+  const fileModel = new FileModel(serverDB, userId, workspaceId);
+  /**
+   * The file record an export-only path's last `exportFile` call created, in
+   * the export result shape, or `undefined` to export from the sandbox instead.
+   * The id comes from persisted tool state, so it is honored only when it
+   * resolves to a file this account owns. Only a record stored under the
+   * random-prefixed key is reused: an older record keyed by the bare filename
+   * is overwritten by the next same-day export of that name in the topic, so
+   * its Work version would silently change bytes. A share visitor's run always
+   * re-exports: its `exportFile` record carries no Agent Share provenance, and
+   * a visitor Work must point at a file fenced off from the creator's library.
+   */
+  const findReusableExportedFile = async (path: string) => {
+    if (params.agentShareVisitor) return undefined;
+    const fileId = exportedFileIdByPath.get(path);
+    if (!fileId) return undefined;
+    const file = await fileModel.findById(fileId);
+    if (!file || !isImmutableExportKey(file)) return undefined;
+    return {
+      fileId: file.id,
+      mimeType: file.fileType,
+      size: file.size,
+      success: true as const,
+      url: await fileService.getFileAccessUrl({ id: file.id, url: file.url }),
+    };
+  };
 
   // Register each entity file with bounded parallelism. Every file's own
   // export → register → redeploy chain stays sequential inside its task, and each
@@ -643,29 +715,37 @@ export const registerWorksForOperation = async (
         // durable identity (fileId / url), so a failed export means we skip this
         // file entirely rather than register a version pointing at nothing.
         // Display name = basename (clean download filename); storage key uses the
-        // unique `storageName` so the object is never clobbered.
-        const exported = await sandboxService.exportAndUploadFile(entry.path, basename, {
-          // A visitor's exported file gets the same share provenance the
-          // upload path stamps (see `shareChat.createFile`), so it never
-          // surfaces in the creator's library while `/f/:id` stays openable.
-          ...(params.agentShareVisitor
-            ? {
-                metadata: {
-                  agentShare: {
-                    shareId: params.agentShareVisitor.shareId,
-                    visitorUserId: params.agentShareVisitor.visitorUserId,
+        // unique `storageName` so the object is never clobbered. An export-only
+        // file reuses the record its `exportFile` call already created.
+        const exported =
+          (await findReusableExportedFile(entry.path)) ??
+          (await sandboxService.exportAndUploadFile(entry.path, basename, {
+            // A visitor's exported file gets the same share provenance the
+            // upload path stamps (see `shareChat.createFile`), so it never
+            // surfaces in the creator's library while `/f/:id` stays openable.
+            ...(params.agentShareVisitor
+              ? {
+                  metadata: {
+                    agentShare: {
+                      shareId: params.agentShareVisitor.shareId,
+                      visitorUserId: params.agentShareVisitor.visitorUserId,
+                    },
                   },
-                },
-              }
-            : {}),
-          storageName,
-        });
+                }
+              : {}),
+            storageName,
+          }));
         if (!exported.success) {
-          log(
-            '[%s] Skipping file %s: sandbox export failed: %s',
+          // console, not the debug logger: production does not enable this
+          // namespace, and a silent failure here only shows up as a missing card.
+          // Log only structured error fields: the file path and the raw upstream
+          // message can carry user file names into production logs.
+          console.warn(
+            '[work-registration] [%s] Skipping a file: sandbox export failed (code=%s, name=%s, status=%s)',
             operationId,
-            entry.path,
-            exported.error?.message ?? 'unknown error',
+            exported.error?.code ?? 'unknown',
+            exported.error?.name ?? 'unknown',
+            exported.error?.status ?? 'unknown',
           );
           // A failed export leaves nothing to register — count it so the caller
           // withholds the marker and a later call retries this file.

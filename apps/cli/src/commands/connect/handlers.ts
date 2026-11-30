@@ -8,6 +8,7 @@ import type {
   SystemInfoRequestMessage,
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
+import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
@@ -110,15 +111,23 @@ export function bindGatewayClientHandlers(
           const message = 'MCP tool call is missing its connection params.';
           return { content: message, error: message, state: undefined, success: false };
         }
-        return executeDeviceMcpCall(
-          {
-            apiName: toolCall.apiName,
-            arguments: toolCall.arguments,
-            params: toolCall.params,
-            timeout,
-          },
-          getToolAuth,
-        );
+        // The result goes back on this connection: once it is lost, questions
+        // the call is still waiting on end with `cancel`
+        const connection = watchConnectionLoss(client);
+        try {
+          return await executeDeviceMcpCall(
+            {
+              apiName: toolCall.apiName,
+              arguments: toolCall.arguments,
+              cancelOn: connection.signal,
+              params: toolCall.params,
+              timeout,
+            },
+            getToolAuth,
+          );
+        } finally {
+          connection.dispose();
+        }
       }
       if (type !== 'tool') {
         const message = `This device's lh connect does not support "${type}" tool calls. Update the LobeHub CLI and retry.`;
@@ -230,6 +239,7 @@ export function bindGatewayClientHandlers(
             prompt: request.prompt,
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
+            runCredential: request.runCredential,
             serverUrl: getAuth().serverUrl,
             systemContext: request.systemContext,
             topicId: request.topicId,

@@ -298,9 +298,9 @@ export default {
   'agentInfoDescription.model.temperature': 'Temperature',
   'agentInfoDescription.model.title': 'Model Settings',
   'agentInfoDescription.model.topP': 'Top P Value',
-  'agentInfoDescription.plugins.count': 'Skill Settings ({{count}})',
-  'agentInfoDescription.plugins.empty': 'No Skills installed yet',
-  'agentInfoDescription.plugins.title': 'Installed Skills',
+  'agentInfoDescription.plugins.count': 'Tool Settings ({{count}})',
+  'agentInfoDescription.plugins.empty': 'No tools installed yet',
+  'agentInfoDescription.plugins.title': 'Installed Tools',
   'agentInfoDescription.role.systemRole': 'Agent Profile',
   'agentInfoDescription.role.title': 'Agent Profile',
   'agentInfoDescription.value.unset': 'Not Set',
@@ -439,7 +439,7 @@ export default {
   'agentSkillTag': 'Agent Skill',
   'agentTab.graph': 'Graph Runtime',
   'agentTab.opening': 'Opening Settings',
-  'agentTab.plugin': 'Skill Settings',
+  'agentTab.plugin': 'Tool Settings',
   'agentTab.prompt': 'Agent Profile',
   'agentTab.tts': 'Voice Service',
   'identity.add': 'Add mailbox',
@@ -678,12 +678,9 @@ export default {
   'heterogeneousStatus.command.label': 'Launch Command',
   'heterogeneousStatus.command.placeholder': 'Command name or absolute path',
   'heterogeneousStatus.detecting': 'Detecting {{name}} CLI...',
-  'heterogeneousStatus.entrypoint.desc':
-    'Tell Claude Code that it is launched by {{name}}, to avoid the doubled usage that unattended runs are charged.',
+  'heterogeneousStatus.entrypoint.description':
+    'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch Source',
-  'heterogeneousStatus.entrypoint.risk':
-    "High risk: this changes how the client identifies itself to Anthropic. We can't tell how Anthropic monitors it, and your account may be restricted or banned. Turn it on at your own risk.",
-  'heterogeneousStatus.entrypoint.switch': 'Report a custom launch source',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -942,8 +939,10 @@ export default {
   'devices.detail.specs': 'Specs',
   'devices.detail.status': 'Status',
   'devices.detail.tabs.agents': 'Agent runtimes',
+  'devices.detail.tabs.connect': 'Connect',
   'devices.detail.tabs.files': 'Directories',
   'devices.detail.tabs.overview': 'Overview',
+  'devices.detail.tabs.terminal': 'Terminal',
   'devices.detail.usage': 'Usage',
   'devices.edit.browse': 'Browse…',
   'devices.edit.cancel': 'Cancel',
@@ -1096,6 +1095,35 @@ export default {
   'devices.status.online': 'Online',
   'devices.status.onlineConnections_one': 'Online · {{count}} connection',
   'devices.status.onlineConnections_other': 'Online · {{count}} connections',
+  'devices.terminal.checking': 'Checking whether the device is online…',
+  'devices.terminal.clear': 'Clear',
+  'devices.terminal.connecting': 'Opening a shell on the device…',
+  'devices.terminal.exitFullscreen': 'Exit full screen',
+  'devices.terminal.exited': 'The shell has ended',
+  'devices.terminal.failed': 'Could not open a terminal on this device',
+  'devices.terminal.fullscreen': 'Full screen',
+  'devices.terminal.hint':
+    'The shell runs on the device and starts in your home directory. It closes when you leave this tab or the page.',
+  'devices.terminal.offline': 'This device is offline',
+  'devices.terminal.offlineDesc':
+    'Start LobeHub Desktop or run lh connect on the device, then come back to open a terminal.',
+  'devices.terminal.reopen': 'Open a new shell',
+  'devices.terminal.restart': 'Restart the shell',
+  'devices.terminal.retry': 'Try again',
+  'devices.terminal.status.connected': 'Connected',
+  'devices.terminal.status.connecting': 'Connecting…',
+  'devices.terminal.status.ended': 'Session ended',
+  'devices.terminal.status.reconnecting': 'Connection lost, reconnecting…',
+  'devices.terminal.status.unavailable': 'Unavailable',
+  'devices.terminal.title': 'Terminal',
+  'devices.terminal.unsupported': 'This device cannot open a terminal yet',
+  'devices.terminal.unsupportedDesc':
+    'Its LobeHub CLI or Desktop version is too old. Update the CLI (lh) or the Desktop app on the device, then reconnect.',
+  'devices.terminal.wakeFailed': 'Could not wake this cloud device',
+  'devices.terminal.wakeSlow': 'The cloud device is still starting',
+  'devices.terminal.waking': 'Waking the cloud device…',
+  'devices.terminal.wakingDesc':
+    'This can take up to two minutes. The terminal opens once the device is online.',
   'devices.title': 'My Devices',
   'devices.summary_one': '{{count}} device',
   'devices.summary_other': '{{count}} devices',
@@ -1203,8 +1231,8 @@ export default {
     'The current file upload implementation is merely a hack solution and is intended for personal experimentation only. Please wait for a complete file upload capability in future updates.',
   'llm.customModelCards.modelConfig.files.title': 'Support File Upload',
   'llm.customModelCards.modelConfig.functionCall.extra':
-    'This only enables Skill calling in the app. Whether the model actually supports Skill calling depends on the model itself—please test it.',
-  'llm.customModelCards.modelConfig.functionCall.title': 'Supports Skill calling',
+    'This only enables tool calling in the app. Whether the model actually supports tool calling depends on the model itself—please test it.',
+  'llm.customModelCards.modelConfig.functionCall.title': 'Supports tool calling',
   'llm.customModelCards.modelConfig.id.extra': 'Will be displayed as the model label',
   'llm.customModelCards.modelConfig.id.placeholder':
     'Enter the model ID, such as gpt-4-turbo-preview or claude-2.1',
@@ -1295,6 +1323,7 @@ export default {
   'notification.item.image_generation_completed': 'Image generation completed',
   'notification.item.storage_overage_cap_reached': 'Storage pay-as-you-go cap reached',
   'notification.item.subscription_one_time_expired': 'One-time plan ended',
+  'notification.item.subscription_one_time_expiring': 'One-time plan ending soon',
   'notification.item.subscription_payment_failed': 'Subscription renewal payment failed',
   'notification.item.subscription_plan_changed': 'Subscription plan changed',
   'notification.item.subscription_renewed': 'Subscription renewed',
@@ -1344,13 +1373,13 @@ export default {
   'myAgents.status.unpublished': 'Unpublished',
   'myAgents.title': 'My Published Agents',
   'plugin.addMCPPlugin': 'Add MCP',
-  'plugin.addTooltip': 'Custom Skills',
-  'plugin.clearDeprecated': 'Remove Deprecated Skills',
-  'plugin.empty': 'No Skills installed yet. Explore the <1>Skill Store</1> to get started.',
+  'plugin.addTooltip': 'Custom Connectors',
+  'plugin.clearDeprecated': 'Remove Deprecated Tools',
+  'plugin.empty': 'No tools installed yet. Explore the <1>Skill Store</1> to get started.',
   'plugin.installStatus.deprecated': 'Uninstalled',
   'plugin.settings.hint': 'Please fill in the following configurations based on the description',
-  'plugin.settings.title': '{{id}} Skill Configuration',
-  'plugin.settings.tooltip': 'Skill Configuration',
+  'plugin.settings.title': '{{id}} Connector Configuration',
+  'plugin.settings.tooltip': 'Connector Configuration',
   'plugin.store': 'Skill Store',
   'settingAgent.avatar.sizeExceeded': 'Image size exceeds 1MB limit, please choose a smaller image',
   'settingAgent.avatar.title': 'Avatar',
@@ -1386,7 +1415,7 @@ export default {
   'settingAgent.description.placeholder': 'Enter agent description',
   'settingAgent.description.title': 'Agent Description',
   'settingAgent.export.dialogTitle': 'Export Agent Profile',
-  'settingAgent.export.enabledPlugins': 'Enabled Skills',
+  'settingAgent.export.enabledPlugins': 'Enabled Tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
@@ -1487,7 +1516,7 @@ export default {
   'settingAgent.tools.type.composio': 'Connected app',
   'settingAgent.tools.type.custom-connector': 'Custom connector',
   'settingAgent.tools.type.lobehub-skill': 'Connected app',
-  'settingAgent.tools.type.plugin': 'Plugin or skill',
+  'settingAgent.tools.type.plugin': 'Connector',
   'settingAgent.tools.type.skill': 'Skill',
   'settingAgent.driver.groupCli': 'Heterogeneous agent · local CLI',
   'settingAgent.driver.groupHarness': 'Built-in',
@@ -1698,6 +1727,10 @@ export default {
     'Queue follow-ups while the agent runs, or steer the current run',
   'settingChatAppearance.followUpBehavior.options.queue': 'Queue',
   'settingChatAppearance.followUpBehavior.options.steer': 'Steer',
+  'settingChatAppearance.followUpBehavior.restartUnsteerable.desc':
+    'For an agent that can’t take messages mid-run, stop its current run and start again with your message, instead of waiting for the run to finish',
+  'settingChatAppearance.followUpBehavior.restartUnsteerable.title':
+    'Restart agents that can’t steer',
   'settingChatAppearance.followUpBehavior.title': 'Follow-up behavior',
   'settingChatAppearance.fontSize.desc': 'Font size of messages',
   'settingChatAppearance.fontSize.marks.normal': 'Standard',
@@ -1874,7 +1907,7 @@ export default {
   'settingOpening.openingQuestions.repeat': 'Question already exists',
   'settingOpening.openingQuestions.title': 'Opening Questions',
   'settingOpening.title': 'Opening Settings',
-  'settingPlugin.title': 'Skill List',
+  'settingPlugin.title': 'Tool List',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
   'settingGraphRuntime.enabled.title': 'Enable Graph Runtime',
@@ -1894,7 +1927,7 @@ export default {
   'settingsSearch.empty': 'No settings found for "{{keyword}}"',
   'settingsSearch.placeholder': 'Search settings...',
   'settingsSearch.tabKeywords.about': 'about, version, changelog, feedback, help',
-  'settingsSearch.tabKeywords.advanced': 'advanced, developer, labs, experiment, beta',
+  'settingsSearch.tabKeywords.advanced': 'advanced, developer, diagnostics, debug, logs',
   'settingsSearch.tabKeywords.apikey': 'api, api key, apikey, token, secret, personal key',
   'settingsSearch.tabKeywords.appearance':
     'appearance, theme, dark mode, light mode, font, language, color, background',
@@ -2314,10 +2347,6 @@ When I am ___, I need ___
   'systemAgent.translation.title': 'Message Translation',
   'systemAgent.verify.title': 'Task Acceptance',
   'tab.about': 'About',
-  'tab.advanced': 'Advanced',
-  'tab.advanced.gatewayMode.desc':
-    'Run supported agent tasks through the cloud Gateway by default. Individual agents can override this from the chat menu.',
-  'tab.advanced.gatewayMode.title': 'Gateway Mode',
   'tab.advanced.toolsAndDiagnostics.title': 'Tools and diagnostics',
   'tab.addAgentSkill': 'Add Agent Skill',
   'tab.advanced.updateChannel.canary': 'Canary',
@@ -2330,7 +2359,7 @@ When I am ___, I need ___
   'tab.advanced.updateChannel.stable': 'Stable',
   'tab.advanced.updateChannel.stableDesc': 'Production-ready releases.',
   'tab.advanced.updateChannel.title': 'Update channel',
-  'tab.addCustomMcp': 'Add Custom MCP Skill',
+  'tab.addCustomMcp': 'Add Custom MCP Connector',
   'tab.addCustomMcp.desc': 'Manually configure a custom MCP server',
   'tab.addCustomSkill': 'Add',
   'tab.agent': 'Agent',
@@ -2343,6 +2372,7 @@ When I am ___, I need ___
   'tab.conversation': 'Conversation',
   'tab.creds': 'Vault',
   'tab.devices': 'Devices',
+  'tab.diagnostics': 'Diagnostics & Debugging',
   'tab.experiment': 'Experiment',
   'tab.hotkey': 'Hotkeys',
   'tab.image': 'Image Generation',
@@ -2353,7 +2383,7 @@ When I am ___, I need ___
   'tab.labels': 'Labels',
   'tab.llm': 'Language Model',
   'tab.manualFill': 'Manually Fill In',
-  'tab.manualFill.desc': 'Configure a custom MCP skill manually',
+  'tab.manualFill.desc': 'Configure a custom MCP connector manually',
   'tab.memory': 'Memory',
   'tab.messenger': 'Messenger',
   'tab.notification': 'Notifications',
@@ -3358,7 +3388,7 @@ When I am ___, I need ___
   'workspace.general.transferAgents.modal.memberGroup': 'Workspace members',
   'workspace.general.transferAgents.modal.moveAgent': 'Move Agent',
   'workspace.general.transferAgents.modal.moveAgentDesc':
-    'You can move to personal or workspaces that have permission to create an agent. All associated data moves with the agent: topics, documents, custom plugins, file and knowledge base links, scheduled jobs, and related tasks. Multi-agent group associations will be removed, and moved connectors may need to be reauthorized.',
+    'You can move to personal or workspaces that have permission to create an agent. All associated data moves with the agent: topics, documents, custom connectors, file and knowledge base links, scheduled jobs, and related tasks. Multi-agent group associations will be removed, and moved connectors may need to be reauthorized.',
   'workspace.general.transferAgents.modal.moveTitle': 'Move',
   'workspace.general.transferAgents.modal.noAgents': 'No agents in this workspace',
   'workspace.general.transferAgents.modal.requestSent': 'Transfer request sent',
@@ -4425,7 +4455,8 @@ When I am ___, I need ___
   'workspaceSetting.tab.connector': 'Connectors',
   'workspaceSetting.tab.skill': 'Skills',
   'tools.add': 'Add Skill',
-  'tools.noConfigurablePermissions': 'This skill does not expose configurable tool permissions.',
+  'tools.noConfigurablePermissions':
+    'This connector does not expose configurable tool permissions.',
   'tools.legacyConnector.configure': 'Configure',
   'tools.legacyConnector.upgradeDesc':
     'This connector still uses the legacy plugin format. Configure it to finish upgrading, then manage its tool permissions here.',
@@ -4558,7 +4589,7 @@ When I am ___, I need ___
   'tools.builtins.notInstalled': 'Not Installed',
   'tools.builtins.uninstall': 'Uninstall',
   'tools.builtins.uninstallConfirm.desc':
-    'Are you sure you want to uninstall {{name}}? This skill will be removed from the current agent.',
+    'Are you sure you want to uninstall {{name}}? This connector will be removed from the current agent.',
   'tools.builtins.uninstallConfirm.title': 'Uninstall {{name}}',
   'tools.builtins.uninstalled': 'Uninstalled',
   'tools.composio.addServer': 'Add Server',
@@ -4756,11 +4787,25 @@ When I am ___, I need ___
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
 
+  'tools.lobehubSkill.disconnectConfirm.sharedWorkspaces':
+    'These workspaces use this authorization too and will lose {{provider}}: {{workspaces}}.',
+
   'tools.lobehubSkill.disconnectConfirm.title': 'Disconnect {{name}}?',
 
   'tools.lobehubSkill.disconnected': 'Disconnected',
 
   'tools.lobehubSkill.error': 'Error',
+
+  'tools.lobehubSkill.reference.disconnectDesc':
+    "This workspace will stop using {{name}}'s personal {{provider}} authorization. Their own connection stays as it is.",
+
+  'tools.lobehubSkill.reference.listSeparator': ', ',
+
+  'tools.lobehubSkill.reference.note': "Using {{name}}'s personal authorization",
+
+  'tools.lobehubSkill.reference.replace': 'Authorize for this workspace',
+
+  'tools.lobehubSkill.reference.unknownMember': 'a member',
   // LobeHub Skill Providers i18n
   'tools.lobehubSkill.providers.github.description':
     'GitHub is a platform for version control and collaboration, enabling developers to host, review, and manage code repositories.',
@@ -4793,7 +4838,7 @@ When I am ___, I need ___
 
   'tools.notInstalled': 'Not Installed',
   'tools.notInstalledWarning':
-    'This skill is not currently installed, which may affect agent functionality.',
+    'This tool is not currently installed, which may affect agent functionality.',
   'tools.picker.disabled': 'This model does not support tool calling.',
   'tools.picker.management': 'Manage tools',
   'tools.picker.emptyGroup': 'No tools in this group',
@@ -5336,6 +5381,8 @@ When I am ___, I need ___
   'subscriptionAccounts.calendar.tomorrow': 'Tomorrow {{time}}',
   'subscriptionAccounts.calendar.tomorrowDay': 'Tomorrow',
   'subscriptionAccounts.summary': '{{inRotation}} of {{count}} in rotation',
+  'subscriptionAccounts.tabs.accounts': 'Accounts',
+  'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

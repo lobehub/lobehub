@@ -10,11 +10,12 @@ const queryAgentsMock = vi.hoisted(() => vi.fn());
 const getInfoForAIGenerationMock = vi.hoisted(() => vi.fn());
 const getUserSettingsMock = vi.hoisted(() => vi.fn());
 const resolveServerCallLlmContextHintsMock = vi.hoisted(() => vi.fn());
+const parseFileMock = vi.hoisted(() => vi.fn());
+const documentServiceCtorMock = vi.hoisted(() => vi.fn());
 const serverMessagesEngineMock = vi.hoisted(() => vi.fn());
 const marketCredsListMock = vi.hoisted(() => vi.fn());
 const workspaceFindByIdMock = vi.hoisted(() => vi.fn());
-const parseFileMock = vi.hoisted(() => vi.fn());
-const documentServiceCtorMock = vi.hoisted(() => vi.fn());
+const runContextGetMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -60,6 +61,10 @@ vi.mock('@/server/services/document', () => ({
     }
     parseFile = parseFileMock;
   },
+}));
+
+vi.mock('@/server/services/redis', () => ({
+  redisService: { agentRunContext: { get: runContextGetMock } },
 }));
 
 vi.mock('./serverCallLlmContextHints', () => ({
@@ -112,6 +117,7 @@ beforeEach(() => {
   getUserSettingsMock.mockResolvedValue({});
   marketCredsListMock.mockResolvedValue({ data: [] });
   workspaceFindByIdMock.mockResolvedValue(undefined);
+  runContextGetMock.mockResolvedValue(undefined);
   serverMessagesEngineMock.mockResolvedValue({ messages: [], metadata: {} });
   resolveServerCallLlmContextHintsMock.mockResolvedValue({
     capabilities: {
@@ -519,5 +525,52 @@ describe('buildServerCallLlmContext - skill index snapshot', () => {
         },
       ],
     });
+  });
+});
+
+describe('buildServerCallLlmContext - run additional contexts', () => {
+  const fragment = (tag: string) =>
+    ({
+      content: { text: tag, type: 'text' },
+      placement: 'virtual_tail',
+      presentation: 'tool_result',
+      wrapper: { tag },
+    }) as const;
+  const build = (stateOverrides: Partial<AgentState>, payload = llmPayload) =>
+    buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload: payload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState(stateOverrides),
+      tooling,
+    });
+  const engineContexts = () => serverMessagesEngineMock.mock.calls[0][0].additionalContexts;
+
+  it('never reads the context store for a run no caller can hand a context', async () => {
+    await build({ origin: { trigger: 'user' } });
+    expect(runContextGetMock).not.toHaveBeenCalled();
+    expect(engineContexts()).toBeUndefined();
+  });
+
+  it('uses the context the run started with until a replacement arrives', async () => {
+    await build({ additionalContexts: [fragment('canvas')] });
+    expect(runContextGetMock).toHaveBeenCalledWith('operation-1');
+    expect(engineContexts()).toEqual([fragment('canvas')]);
+  });
+
+  it('prefers the latest replacement, and appends what the step itself carries', async () => {
+    runContextGetMock.mockResolvedValue([fragment('canvas_v2')]);
+    await build({ additionalContexts: [fragment('canvas')] }, {
+      ...llmPayload,
+      additionalContexts: [fragment('graph_node')],
+    } as CallLLMPayload);
+    expect(engineContexts()).toEqual([fragment('canvas_v2'), fragment('graph_node')]);
+  });
+
+  it('reads a replacement on an API continuation that started without one', async () => {
+    runContextGetMock.mockResolvedValue([fragment('canvas')]);
+    await build({ origin: { trigger: 'api' } });
+    expect(engineContexts()).toEqual([fragment('canvas')]);
   });
 });

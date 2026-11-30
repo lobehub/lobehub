@@ -176,6 +176,32 @@ describe('MCPService MCP Apps sessions', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([false, true])('isolates elicitation ownership with Apps=%s', async (mcpApps) => {
+    const service = new MCPService();
+    const host = { request: async () => ({ action: 'decline' as const }) };
+    const call = (scope: string, interactive: boolean) =>
+      service.callTool({
+        argsStr: '{}',
+        clientParams: httpParams,
+        mcpApps,
+        toolName: 'forecast',
+        elicitation: { scope, ...(interactive && { host }) },
+      });
+    await call('user-a', false);
+    await call('user-a', true);
+    await call('user-b', true);
+    await call('user-a', true);
+    await call('user-a', false);
+    expect(MCPClient).toHaveBeenCalledTimes(3);
+    expect(MCPClient.prototype.callTool).toHaveBeenCalledTimes(5);
+    const options = vi.mocked(MCPClient).mock.calls.map(([, options]) => options);
+    expect(options).toEqual([
+      { mcpApps, mcpEvents: false },
+      { mcpApps, mcpEvents: false, elicitationEnabled: true },
+      { mcpApps, mcpEvents: false, elicitationEnabled: true },
+    ]);
+  });
+
   it('advertises MCP Apps only on sessions for users with the flag, cached apart', async () => {
     const service = new MCPService();
     const call = (mcpApps: boolean) =>
@@ -371,6 +397,7 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenNthCalledWith(1, expect.anything(), false, {
         mcpApps: true,
         mcpEvents: false,
+        scope: 'metadata',
       });
       expect(getClientSpy).toHaveBeenNthCalledWith(2, expect.anything(), false, { mcpApps: true });
     });
@@ -591,6 +618,7 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: true,
         mcpEvents: false,
+        scope: 'tool:plain',
       });
       expect(mockClient.getToolUiResourceUri).toHaveBeenCalledWith('weather');
       // With the server it may be read back from
@@ -651,6 +679,34 @@ describe('MCPService', () => {
       expect(result.success).toBe(false);
     });
 
+    it('carries the uploaded images of a model call on state.images', async () => {
+      mockClient.callTool.mockResolvedValue({
+        content: [
+          { text: 'Screenshot taken', type: 'text' },
+          { data: 'aGVsbG8=', mimeType: 'image/png', type: 'image' },
+        ],
+        isError: false,
+      });
+      const processContentBlocks = vi.fn(async (blocks: any[]) =>
+        blocks.map((block) =>
+          block.type === 'image' ? { ...block, data: 'https://files.example.com/a.png' } : block,
+        ),
+      );
+
+      const uploaded = await mcpService.callTool({
+        ...testToolInput(mockParams),
+        processContentBlocks,
+      });
+      const inline = await mcpService.callTool(testToolInput(mockParams));
+
+      expect(uploaded.content).toBe('Screenshot taken\n\n![](https://files.example.com/a.png)');
+      expect(uploaded.state.images).toEqual([
+        { mediaType: 'image/png', url: 'https://files.example.com/a.png' },
+      ]);
+      // Base64 the host did not upload is not an image a model can be given by URL
+      expect(inline.state).not.toHaveProperty('images');
+    });
+
     it("returns a view the tool's own media, not the chat's uploaded copies", async () => {
       const image = { data: 'aGVsbG8=', mimeType: 'image/png', type: 'image' };
       mockClient.callTool.mockResolvedValue({ content: [image], isError: false });
@@ -669,6 +725,7 @@ describe('MCPService', () => {
 
       expect(processContentBlocks).not.toHaveBeenCalled();
       expect(result.state.content).toEqual([image]);
+      expect(result.state).not.toHaveProperty('images');
     });
 
     it("refuses a view's call while the mcp_apps flag is off", async () => {
@@ -701,6 +758,7 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: false,
         mcpEvents: false,
+        scope: 'tool:plain',
       });
       expect(mockClient.getToolUiResourceUri).not.toHaveBeenCalled();
       expect(mockClient.getToolUiMeta).not.toHaveBeenCalled();
@@ -787,10 +845,12 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenNthCalledWith(1, mockParams, false, {
         mcpApps: false,
         mcpEvents: false,
+        scope: 'tool:plain',
       });
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
         mcpEvents: false,
+        scope: 'tool:plain',
       });
     });
 
@@ -863,6 +923,7 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: true,
         mcpEvents: false,
+        scope: 'metadata',
       });
     });
 
@@ -1048,6 +1109,7 @@ describe('MCPService', () => {
       expect(mockClient.listResources).toHaveBeenCalledTimes(2);
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
+        scope: 'metadata',
         mcpEvents: false,
       });
     });
@@ -1074,6 +1136,7 @@ describe('MCPService', () => {
       expect(mockClient.listPrompts).toHaveBeenCalledTimes(2);
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
+        scope: 'metadata',
         mcpEvents: false,
       });
     });

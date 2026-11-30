@@ -8,7 +8,6 @@ import {
   COMPUTER_USE_IDENTIFIER as AuvIdentifier,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
-import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
 import type {
   GatewayConnectionState,
@@ -22,7 +21,7 @@ import {
   resolveRemotePlatformCommand,
   resolveRemotePlatformRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
-import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
@@ -45,10 +44,12 @@ import {
   postDeviceRegistration,
   requestWorktreeCleanupDrain,
 } from './gatewayDeviceServerCalls';
+import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
 import McpCtr from './McpCtr';
+import { executeMcpGatewayCall } from './mcpGatewayCall';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 
@@ -207,8 +208,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeToolCall(identifier, apiName, args),
     );
 
-    // Wire up MCP call handler (tunneled stdio MCP calls from the cloud server)
-    srv.setMcpCallHandler((mcpCall) => this.executeMcpCall(mcpCall));
+    // Wire up MCP call handler: tunneled calls from the cloud server run on the
+    // local MCP client, for stdio binaries and localhost / LAN HTTP endpoints
+    srv.setMcpCallHandler((call, context) => executeMcpGatewayCall(this.mcpCtr, call, context));
 
     // Wire up message API handler
     srv.setMessageApiHandler((platform, apiName, payload) =>
@@ -389,24 +391,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
-      const local = this.localFileCtr;
-      const shell = this.shellCommandCtr;
-      const service: ILocalSystemService = {
-        editLocalFile: (p) => local.handleEditFile(p),
-        getCommandOutput: (p) => shell.handleGetCommandOutput(p),
-        globFiles: (p) => local.handleGlobFiles(p),
-        grepContent: (p) => local.handleGrepContent(p),
-        killCommand: (p) => shell.handleKillCommand(p),
-        listLocalFiles: (p) => local.listLocalFiles(p),
-        moveLocalFiles: (p) => local.handleMoveFiles(p),
-        readLocalFile: (p) => local.readFile(p),
-        readLocalFiles: (p) => local.readFiles(p),
-        renameLocalFile: (p) => local.handleRenameFile(p),
-        runCommand: (p) => shell.handleRunCommand(p),
-        searchLocalFiles: (p) => local.handleLocalFilesSearch(p),
-        writeFile: (p) => local.handleWriteFile(p),
-      };
-      this.localSystemRuntime = new LocalSystemExecutionRuntime(service);
+      this.localSystemRuntime = new LocalSystemExecutionRuntime(
+        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+      );
     }
     return this.localSystemRuntime;
   }
@@ -557,38 +544,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
 
     return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
-  }
-
-  /**
-   * Run a tunneled MCP call through the local MCP client, for servers only this
-   * machine can reach: stdio binaries and localhost / LAN HTTP endpoints.
-   */
-  private async executeMcpCall(mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<BuiltinServerRuntimeOutput> {
-    const { apiName, arguments: args, params } = mcpCall;
-
-    if (params.type === 'http') {
-      return this.mcpCtr.runHttpMcpTool(
-        { auth: params.auth, headers: params.headers, name: params.name, url: params.url },
-        apiName,
-        args,
-      );
-    }
-
-    return this.mcpCtr.runStdioMcpTool({
-      args,
-      env: params.env,
-      params: {
-        args: params.args,
-        command: params.command,
-        name: params.name,
-      },
-      toolName: apiName,
-    });
   }
 
   private async executeMessageApi(

@@ -5,6 +5,7 @@ import { DEFAULT_MODEL, isAgentShareModelRestrictionExempt } from '@lobechat/con
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type AgentItem,
+  type AgentShareAuthorizationObserver,
   type CreateAgentConfig,
   isLiveAgentShareVisibility,
   type LobeAgentChatConfig,
@@ -15,6 +16,10 @@ import debug from 'debug';
 import { type PartialDeep } from 'type-fest';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import {
+  getPersonalAgentDefaults,
+  type PersonalAgentDefaults,
+} from '@/business/server/agentDefaults';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
@@ -36,6 +41,11 @@ import { assertCanPerformResourceAction } from '@/server/services/resourcePermis
 import { merge } from '@/utils/merge';
 
 import { type UpdateAgentResult } from './type';
+
+interface DefaultAgentConfigLayers {
+  accountDefault?: PersonalAgentDefaults;
+  userDefault?: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
+}
 
 const log = debug('lobe-agent:service');
 
@@ -179,9 +189,15 @@ export class AgentService {
   async withShareModelLock<T>(
     agentId: string,
     action: (service: AgentService, shares: AgentShareModel) => Promise<T>,
+    /** Handed to the share model, so the mutations `action` makes report what they authorize. */
+    options: { onAuthorizationChange?: AgentShareAuthorizationObserver } = {},
   ): Promise<T> {
+    const { onAuthorizationChange } = options;
     if (!AGENT_SHARE_ALLOWED_PROVIDERS) {
-      return action(this, new AgentShareModel(this.db, this.userId, this.workspaceId));
+      return action(
+        this,
+        new AgentShareModel(this.db, this.userId, this.workspaceId, { onAuthorizationChange }),
+      );
     }
     return this.db.transaction(async (transaction) => {
       const tx = transaction as LobeChatDatabase;
@@ -205,7 +221,7 @@ export class AgentService {
       }
       return action(
         new AgentService(tx, this.userId, this.workspaceId),
-        new AgentShareModel(tx, this.userId, this.workspaceId),
+        new AgentShareModel(tx, this.userId, this.workspaceId, { onAuthorizationChange }),
       );
     });
   }
@@ -238,7 +254,7 @@ export class AgentService {
     // Fetch agent and defaultAgentConfig in parallel
     const [agent, defaultAgentConfig] = await Promise.all([
       this.agentModel.getBuiltinAgent(slug),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.loadDefaultAgentConfig(),
     ]);
 
     const mergedConfig = this.mergeDefaultConfig(agent, defaultAgentConfig);
@@ -287,7 +303,7 @@ export class AgentService {
   async getAgentConfig(idOrSlug: string): Promise<AgentConfigWithId | null> {
     const [agent, defaultAgentConfig] = await Promise.all([
       this.agentModel.getAgentConfig(idOrSlug),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.loadDefaultAgentConfig(),
     ]);
 
     const config = this.mergeDefaultConfig(agent, defaultAgentConfig) as AgentConfigWithId | null;
@@ -309,7 +325,7 @@ export class AgentService {
   async getAgentConfigById(agentId: string) {
     const [agent, defaultAgentConfig, welcomeData] = await Promise.all([
       this.agentModel.getAgentConfigById(agentId),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.loadDefaultAgentConfig(),
       this.getAgentWelcomeFromRedis(agentId),
     ]);
 
@@ -342,7 +358,7 @@ export class AgentService {
     model?: string | null;
     provider?: string | null;
   }): Promise<{ model: string; provider: string }> {
-    const defaultAgentConfig = await this.userModel.getUserSettingsDefaultAgentConfig();
+    const defaultAgentConfig = await this.loadDefaultAgentConfig();
     const merged = this.mergeDefaultConfig(
       { model: agent.model, provider: agent.provider },
       defaultAgentConfig,
@@ -381,8 +397,9 @@ export class AgentService {
    * Merge order (later values override earlier):
    * 1. DEFAULT_AGENT_CONFIG - hardcoded defaults
    * 2. serverDefaultAgentConfig - from environment variable
-   * 3. userDefaultAgentConfig - from user settings (defaultAgent.config)
-   * 4. agent - actual agent config from database
+   * 3. accountDefault - account-level defaults from the business layer (personal scope only)
+   * 4. userDefaultAgentConfig - from user settings (defaultAgent.config)
+   * 5. agent - actual agent config from database
    *
    * Workspace exception: a workspace is a shared resource, so its agents must
    * NOT inherit any individual member's *personal* default model. Otherwise a
@@ -393,15 +410,27 @@ export class AgentService {
    */
   private mergeDefaultConfig(
     agent: any,
-    defaultAgentConfig: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>,
+    defaults: DefaultAgentConfigLayers,
   ): LobeAgentConfig | null {
     if (!agent) return null;
 
     return mergeAgentDefaultConfig(agent, {
+      accountDefault: defaults.accountDefault,
       serverDefault: getServerDefaultAgentConfig(),
-      userDefault: defaultAgentConfig,
+      userDefault: defaults.userDefault,
       workspaceId: this.workspaceId,
     });
+  }
+
+  /** The personal-scope default layers: account defaults and the user's own default Agent settings. */
+  private async loadDefaultAgentConfig(): Promise<DefaultAgentConfigLayers> {
+    if (this.workspaceId) return {};
+
+    const [userDefault, accountDefault] = await Promise.all([
+      this.userModel.getUserSettingsDefaultAgentConfig(),
+      getPersonalAgentDefaults(this.userId),
+    ]);
+    return { accountDefault, userDefault };
   }
 
   /**

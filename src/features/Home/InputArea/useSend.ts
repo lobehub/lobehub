@@ -1,11 +1,9 @@
 import { AGENT_CHAT_TOPIC_URL, AGENT_CHAT_URL } from '@lobechat/const';
 import { toast } from '@lobehub/ui';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import { getDraft, saveDraft } from '@/features/ChatInput/draftStorage';
 import type { SendButtonHandler } from '@/features/ChatInput/store/initialState';
 import { buildMessageContextSelections } from '@/features/ChatInput/utils/contextSelections';
@@ -20,13 +18,10 @@ import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useHomeStore } from '@/store/home';
-import { useTaskStore } from '@/store/task';
+import { appendEditorDocument } from '@/utils/appendEditorDocument';
 
 import { useResolvedHomeAgentId } from '../AgentSelect/useResolvedHomeAgentId';
-import type { HomeMode } from '../types';
 import { HOME_UPLOAD_CONTEXT_KEY } from './constants';
-import { appendTaskAttachments } from './taskAttachments';
-import { taskNameFromMessage } from './taskName';
 
 /**
  * Trim trailing ellipsis the LLM uses on hint placeholders so the sent
@@ -51,22 +46,6 @@ const ensureAgentConfigLoaded = async (agentId: string): Promise<void> => {
 };
 
 type EditorDocument = Record<string, unknown>;
-
-/**
- * Append `extra`'s top-level blocks after `base`'s. Both are serialized
- * editor states (`{ root: { children } }`); when either has another shape,
- * `base` is returned untouched so content the user already has is never lost.
- */
-const appendEditorDocument = (base: EditorDocument, extra: EditorDocument): EditorDocument => {
-  const baseRoot = base.root as { children?: unknown } | undefined;
-  const extraRoot = extra.root as { children?: unknown } | undefined;
-  if (!Array.isArray(baseRoot?.children) || !Array.isArray(extraRoot?.children)) return base;
-
-  return {
-    ...base,
-    root: { ...baseRoot, children: [...baseRoot.children, ...extraRoot.children] },
-  };
-};
 
 /**
  * Put a refused Home send back in the composer of the conversation it moved to.
@@ -118,11 +97,9 @@ const restoreRefusedSendToConversation = ({
   saveDraft(draftKey, existingDraft ? appendEditorDocument(existingDraft, editorData) : editorData);
 };
 
-export const useSend = (mode: HomeMode = 'chat') => {
+export const useSend = () => {
   const { t } = useTranslation('home');
-  const { t: tChat } = useTranslation('chat');
   const router = useQueryRoute();
-  const activeWorkspaceId = useActiveWorkspaceId();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
   const sendMessage = useChatStore((s) => s.sendMessage);
   const clearChatUploadFileList = useFileStore((s) => s.clearChatUploadFileList);
@@ -130,13 +107,11 @@ export const useSend = (mode: HomeMode = 'chat') => {
   const restoreChatContextSelections = useFileStore((s) => s.restoreChatContextSelections);
 
   const homeInputLoading = useHomeStore((s) => s.homeInputLoading);
-  const createTask = useTaskStore((s) => s.createTask);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
   const { agentId: selectedAgentId } = useResolvedHomeAgentId();
   const agentId = selectedAgentId;
-  const contextSelectionKey = `home:${mode}:${selectedAgentId ?? 'unresolved'}`;
+  const contextSelectionKey = `home:chat:${selectedAgentId ?? 'unresolved'}`;
   const { allowed: canCreateContent } = usePermission('create_content');
   const agentVisibility = useAgentStore((s) =>
     selectedAgentId ? s.agentMap[selectedAgentId]?.visibility : undefined,
@@ -172,7 +147,7 @@ export const useSend = (mode: HomeMode = 'chat') => {
       // currently displayed daily-brief hint (with cosmetic ellipsis stripped)
       // and rotate the carousel so the next press shows / sends a different
       // pair.
-      const hint = mode === 'chat' && currentPair?.hint ? stripHintEllipsis(currentPair.hint) : '';
+      const hint = currentPair?.hint ? stripHintEllipsis(currentPair.hint) : '';
       const usedHint = !typed && !!hint;
       const message = typed || hint;
 
@@ -189,13 +164,7 @@ export const useSend = (mode: HomeMode = 'chat') => {
 
       if (!canCreateContent) return;
 
-      if ((mode === 'task' || !inputActiveMode) && !canUseResource) return;
-
-      // Selected context is separate from the task editor's persisted attachments.
-      if (mode === 'task' && contextList.length > 0) {
-        toast.error(t('dashboard.task.unsupportedContext'));
-        return;
-      }
+      if (!inputActiveMode && !canUseResource) return;
 
       // Require input content (except for default inbox which can have files/context)
       if (!message && fileList.length === 0 && contextList.length === 0) return;
@@ -203,52 +172,6 @@ export const useSend = (mode: HomeMode = 'chat') => {
       let submitted = false;
       try {
         const { contextSelections, pageSelections } = buildMessageContextSelections(contextList);
-
-        // Task mode records a task; it does not start one. Pressing send here
-        // writes the row and keeps the user on the Home composer, where the new
-        // task shows up under Recent tasks. Starting the run stays an explicit
-        // action on the task itself, so a quick jot cannot launch an agent the
-        // user only meant to note down.
-        if (mode === 'task') {
-          if (!selectedAgentId) return;
-          if (fileList.some((file) => file.status !== 'success' || !file.fileUrl)) {
-            toast.error(t('dashboard.task.attachmentsNotReady'));
-            return;
-          }
-          setIsSubmitting(true);
-          const name = taskNameFromMessage(message || fileList[0]?.file.name || '');
-          const created = await createTask({
-            assigneeAgentId: selectedAgentId,
-            editorData: appendTaskAttachments(editorData, message, fileList),
-            instruction: message || name,
-            name,
-            visibility: activeWorkspaceId ? 'private' : undefined,
-          });
-          if (!created?.identifier) throw new Error('Task creation returned no identifier');
-          submitted = true;
-          // The task outlives the toast, so the toast is the only handle on the
-          // thing the user just wrote. Say where it went and give it a way in,
-          // mirroring the task list's own create toast.
-          toast.success({
-            actions: [
-              {
-                label: tChat('taskIntent.openCreated'),
-                onClick: () =>
-                  router.push(
-                    taskDetailPath(
-                      created.identifier,
-                      created.assigneeAgentId ?? selectedAgentId,
-                      name,
-                    ),
-                  ),
-                variant: 'text',
-              },
-            ],
-            description: t('dashboard.task.createdHint'),
-            title: t('dashboard.task.created'),
-          });
-          return;
-        }
 
         switch (inputActiveMode) {
           case 'agent': {
@@ -334,19 +257,14 @@ export const useSend = (mode: HomeMode = 'chat') => {
         // Preserve the complete draft when creation or execution fails. The
         // editor, files and context are one unit from the user's perspective.
         if (submitted) {
-          clearChatUploadFileList(
-            HOME_UPLOAD_CONTEXT_KEY,
-            mode === 'task' ? fileList.map((file) => file.id) : undefined,
-          );
+          clearChatUploadFileList(HOME_UPLOAD_CONTEXT_KEY);
           clearChatContextSelections(contextSelectionKey);
           mainInputEditor?.clearContent();
         }
-        setIsSubmitting(false);
       }
     },
     [
       activeWorkspaceSlug,
-      activeWorkspaceId,
       sendMessage,
       clearChatContextSelections,
       restoreChatContextSelections,
@@ -354,21 +272,18 @@ export const useSend = (mode: HomeMode = 'chat') => {
       contextSelectionKey,
       router,
       currentPair,
-      mode,
-      createTask,
       inboxAgentId,
       selectedAgentId,
       canUseResource,
       canCreateContent,
       t,
-      tChat,
     ],
   );
 
   return {
     agentId,
     contextSelectionKey,
-    loading: homeInputLoading || isSubmitting,
+    loading: homeInputLoading,
     send,
   };
 };

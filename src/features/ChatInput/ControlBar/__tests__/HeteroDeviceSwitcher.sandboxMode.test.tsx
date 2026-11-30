@@ -139,6 +139,14 @@ describe('HeteroDeviceSwitcher — cloud sandbox', () => {
     expect(screen.queryByTestId('sandbox-group')).toBeNull();
   });
 
+  it('marks the cloud sandbox row as free for a limited time', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByTestId('cloud-sandbox-row').textContent).toContain(
+      'heteroAgent.executionTarget.sandboxFreeTag',
+    );
+  });
+
   // Its options live one level down; picking one is picking the sandbox.
   it('keeps a conversation already in the cloud sandbox where it is when an option is picked', async () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);

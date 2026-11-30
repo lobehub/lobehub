@@ -108,6 +108,10 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  /* A badge is an aside (a plan or a promotion); the title says what the row
+     is. When the line runs short the badge gives way, never the title. */
+  optionTitleKeep: { flexShrink: 0, maxWidth: '100%' },
+  badge: { display: 'flex', flexShrink: 1, minWidth: '0', overflow: 'hidden' },
   hint: {
     overflow: 'hidden',
     minWidth: '0',
@@ -198,9 +202,11 @@ const OptionRow = memo<OptionRowProps>(
       </div>
       <div {...stylex.props(styles.optionMeta, disabled && styles.dimmed)}>
         <Flexbox horizontal align={'center'} gap={6}>
-          <span {...stylex.props(styles.optionTitle)}>{label}</span>
+          <span {...stylex.props(styles.optionTitle, Boolean(badge) && styles.optionTitleKeep)}>
+            {label}
+          </span>
           {hint ? <span {...stylex.props(styles.hint)}>{hint}</span> : null}
-          {badge}
+          {badge ? <span {...stylex.props(styles.badge)}>{badge}</span> : null}
           {tag ? <span {...stylex.props(styles.tag)}>{tag}</span> : null}
           {tags?.map((item, index) => (
             <span key={index} {...stylex.props(styles.tag)}>

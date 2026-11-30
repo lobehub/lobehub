@@ -5,9 +5,8 @@ export default {
   'agentViewAll.groupBy.noFolder': 'No category',
   'alert.cloud.action': 'Try now',
   'alert.cloud.desc':
-    'All registered users get ${{credit}} of free usage per month—no setup needed. Includes global cloud sync and advanced web search.',
-  'alert.cloud.descOnMobile':
-    'All registered users get ${{credit}} of free usage per month—no setup needed.',
+    'All registered users get ${{credit}} of free usage—no setup needed. Includes global cloud sync and advanced web search.',
+  'alert.cloud.descOnMobile': 'All registered users get ${{credit}} of free usage—no setup needed.',
   'alert.cloud.title': '{{name}} beta is live',
   'agentViewAll.addToSidebar': 'Show in my sidebar',
   'agentViewAll.empty': 'No agents yet',
@@ -225,8 +224,8 @@ export default {
   'cmdk.search.messages': 'Messages',
   'cmdk.search.page': 'Page',
   'cmdk.search.pages': 'Pages',
-  'cmdk.search.plugin': 'Skill',
-  'cmdk.search.plugins': 'Skills',
+  'cmdk.search.plugin': 'Connector',
+  'cmdk.search.plugins': 'Connectors',
   'cmdk.search.searchMore': 'Search more {{type}}',
   'cmdk.search.searching': 'Search Results',
   'cmdk.search.task': 'Task',
@@ -294,6 +293,7 @@ export default {
   'goToTarget': 'Go to target',
   'duplicate': 'Duplicate',
   'edit': 'Edit',
+  'editInNewTopic': 'Edit in new topic',
   'errors.invalidFileFormat': 'Invalid file format',
   'errors.unimplementedType': 'Unimplemented type. Please check the reducer.',
   'export': 'Export Configuration',
@@ -513,6 +513,7 @@ export default {
     'Copies made before environments became one-time setups keep what they captured — files, CLI logins, your signed-in identity — and members can reach them',
   'visibilityConfirm.publish.itemLoaded':
     'After switching back, content others have already loaded can’t be pulled back',
+  'reasoningLoadFailed': "Couldn't load the thinking process",
   'retry': 'Retry',
   'run': 'Run',
   'save': 'Save',

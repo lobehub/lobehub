@@ -3,6 +3,7 @@ import { Chat } from 'chat';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createQQAdapter } from './adapter';
+import { QQApiClient } from './api';
 import { QQ_EVENT_TYPES, QQ_OP_CODES } from './types';
 
 /** Minimal in-memory `StateAdapter`; production wires ioredis. */
@@ -30,8 +31,8 @@ const createMemoryState = (): StateAdapter => {
     },
     extendLock: async () => true,
     forceReleaseLock: async () => {},
-    get: async <T,>(key: string) => (values.get(key) ?? null) as T | null,
-    getList: async <T,>(key: string) => (lists.get(key) ?? []) as T[],
+    get: async <T>(key: string) => (values.get(key) ?? null) as T | null,
+    getList: async <T>(key: string) => (lists.get(key) ?? []) as T[],
     isSubscribed: async (threadId) => subscribed.has(threadId),
     queueDepth: async (threadId) => queues.get(threadId)?.length ?? 0,
     releaseLock: async () => {},
@@ -79,7 +80,7 @@ const stubQQHttp = () => {
 const makeRequest = (body: unknown) =>
   new Request('http://localhost/webhook', {
     body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json' },
+    headers: new QQApiClient('app', 'secret').webhookHeaders(JSON.stringify(body)),
     method: 'POST',
   });
 
@@ -114,7 +115,11 @@ describe('QQ group @-mention routing (real chat-sdk)', () => {
     stubQQHttp();
 
     const adapter = createQQAdapter({ appId: 'app', clientSecret: 'secret' });
-    const chat = new Chat({ adapters: { qq: adapter }, state: createMemoryState(), userName: 'qq-bot' });
+    const chat = new Chat({
+      adapters: { qq: adapter },
+      state: createMemoryState(),
+      userName: 'qq-bot',
+    });
     await chat.initialize();
 
     const seen: string[] = [];
@@ -134,7 +139,11 @@ describe('QQ group @-mention routing (real chat-sdk)', () => {
     stubQQHttp();
 
     const adapter = createQQAdapter({ appId: 'app', clientSecret: 'secret' });
-    const chat = new Chat({ adapters: { qq: adapter }, state: createMemoryState(), userName: 'qq-bot' });
+    const chat = new Chat({
+      adapters: { qq: adapter },
+      state: createMemoryState(),
+      userName: 'qq-bot',
+    });
     await chat.initialize();
 
     let mentions = 0;
@@ -147,9 +156,7 @@ describe('QQ group @-mention routing (real chat-sdk)', () => {
     });
 
     await adapter.handleWebhook(
-      makeRequest(
-        dispatch(QQ_EVENT_TYPES.C2C_MESSAGE_CREATE, { group_openid: undefined }),
-      ),
+      makeRequest(dispatch(QQ_EVENT_TYPES.C2C_MESSAGE_CREATE, { group_openid: undefined })),
     );
     await waitFor(() => dms === 1);
 
