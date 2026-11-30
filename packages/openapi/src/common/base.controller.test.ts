@@ -12,6 +12,10 @@ class TestController extends BaseController {
   respond(c: Context, error: Error) {
     return this.handleError(c, error);
   }
+
+  apiKeyIdOf(c: Context) {
+    return this.getApiKeyId(c);
+  }
 }
 
 const requestThrown = async (error: Error) => {
@@ -95,5 +99,25 @@ describe('BaseController.handleError', () => {
       new HTTPException(403, { message: "insufficient_scope: missing 'agent:read'" }),
     );
     await expect(response.json()).resolves.toMatchObject({ code: 'insufficient_scope' });
+  });
+});
+
+describe('BaseController.getApiKeyId', () => {
+  const apiKeyIdFor = async (authType: string | null, authData: unknown) => {
+    const app = new Hono();
+    app.get('/', (c) => {
+      c.set('authType' as never, authType as never);
+      c.set('authData' as never, authData as never);
+      return c.json({ apiKeyId: new TestController().apiKeyIdOf(c) ?? null });
+    });
+    return (await (await app.request('/')).json()).apiKeyId;
+  };
+
+  it('names the API key a key-authenticated request used', async () => {
+    expect(await apiKeyIdFor('apikey', { apiKeyId: 'key_1', apiKeyName: 'ci' })).toBe('key_1');
+  });
+
+  it('names no key for an OIDC token, whatever its claims carry', async () => {
+    expect(await apiKeyIdFor('oidc', { apiKeyId: 'key_1' })).toBeNull();
   });
 });

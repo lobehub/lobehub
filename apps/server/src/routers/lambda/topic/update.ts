@@ -29,6 +29,8 @@ export const updateRouter = router({
     .input(
       z.object({
         id: z.string(),
+        /** The run writing this status; the write is dropped once that run settled the topic. */
+        runOperationId: z.string().optional(),
         value: z.object({
           agentId: z.string().optional(),
           completedAt: z.date().nullish(),
@@ -61,7 +63,8 @@ export const updateRouter = router({
         ctx.workspaceId ?? undefined,
       );
       const { agentId, sessionId, ...restValue } = input.value;
-      if (!agentId && !sessionId) return archive.updateTopic(input.id, restValue);
+      const options = { runOperationId: input.runOperationId };
+      if (!agentId && !sessionId) return archive.updateTopic(input.id, restValue, options);
       const resolved = await resolveContext(
         { agentId, sessionId },
         ctx.serverDB,
@@ -69,11 +72,11 @@ export const updateRouter = router({
         ctx.workspaceId ?? undefined,
       );
       await assertCanUseConversationTargets(guardCtx(ctx), [resolved]);
-      return archive.updateTopic(input.id, {
-        ...restValue,
-        agentId: resolved.agentId,
-        sessionId: resolved.sessionId,
-      });
+      return archive.updateTopic(
+        input.id,
+        { ...restValue, agentId: resolved.agentId, sessionId: resolved.sessionId },
+        options,
+      );
     }),
   /**
    * Clear the unread mark only while the topic is still unread — see

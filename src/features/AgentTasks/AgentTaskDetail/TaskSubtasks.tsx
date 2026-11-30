@@ -41,6 +41,7 @@ import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { styles } from '../shared/style';
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { useTaskListOriginState } from '../shared/taskListOrigin';
+import { useTaskHoverPrefetch } from '../shared/useTaskHoverPrefetch';
 import RunSubtasksPreview from './RunSubtasksPreview';
 import TaskSectionHeader from './TaskSectionHeader';
 import TaskSubtaskStatusBar from './TaskSubtaskStatusBar';
@@ -106,6 +107,7 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
   const hasRunningTopic = Boolean(task.runningTopic);
   const hasName = !!task.name;
   const activeWorkspaceId = useActiveWorkspaceId();
+  const hoverPrefetch = useTaskHoverPrefetch(task.id);
 
   return (
     <Flexbox
@@ -114,6 +116,9 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
       gap={8}
       justify="space-between"
       style={{ minWidth: 0, width: '100%' }}
+      onMouseEnter={hoverPrefetch.onMouseEnter}
+      onMouseLeave={hoverPrefetch.onMouseLeave}
+      onPointerDown={hoverPrefetch.onPointerDown}
     >
       <span
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}

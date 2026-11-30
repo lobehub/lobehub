@@ -15,7 +15,7 @@ vi.mock('@lobechat/const', () => ({
   isDesktop: true,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/client', () => ({
+vi.mock('@/features/HeterogeneousAgent/clientConfig', () => ({
   getHeterogeneousAgentClientConfig: (type: string) =>
     type === 'deepseek-harness'
       ? {

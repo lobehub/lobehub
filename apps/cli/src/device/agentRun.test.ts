@@ -8,6 +8,7 @@ import {
 } from '@lobechat/heterogeneous-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
@@ -94,6 +95,17 @@ describe('spawnHeteroAgentRun', () => {
     expect(env.LOBEHUB_JWT).toBe('fresh-token');
     expect(env).not.toHaveProperty('LOBEHUB_JWT_FILE');
     expect(env).not.toHaveProperty('LOBEHUB_TASK_ID');
+  });
+
+  it('lets the wrapper reuse the compiled CLI bundle, unless the device chose its own cache', () => {
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[0][2].env.NODE_COMPILE_CACHE).toBe(resolveCompileCacheDir());
+
+    vi.stubEnv('NODE_COMPILE_CACHE', '/my/cache');
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[1][2].env.NODE_COMPILE_CACHE).toBe('/my/cache');
   });
 
   it('spawns `lh hetero exec` in server-ingest mode via the current CLI entry', async () => {

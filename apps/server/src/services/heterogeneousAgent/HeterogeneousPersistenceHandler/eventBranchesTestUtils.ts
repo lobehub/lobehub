@@ -86,6 +86,22 @@ export const createHarness = (
       messages.set(id, { ...existing, ...patch });
       return { success: true };
     }),
+    updateStreamedContent: vi.fn(
+      async (
+        id: string,
+        input: { content?: string; metadata?: Record<string, any>; reasoning?: any },
+      ) => {
+        const existing = messages.get(id);
+        if (!existing) return { applied: false };
+        messages.set(id, {
+          ...existing,
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
+          metadata: { ...existing.metadata, ...input.metadata },
+        });
+        return { applied: true };
+      },
+    ),
     updateToolMessage: vi.fn(
       async (
         id: string,

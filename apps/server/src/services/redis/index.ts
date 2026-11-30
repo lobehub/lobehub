@@ -12,8 +12,10 @@ import { channelWatch } from './channelWatch';
 import { connectorOAuth } from './connectorOAuth';
 import { contextReplay } from './contextReplay';
 import { deviceSystemInfo } from './deviceSystemInfo';
+import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
 import { heteroControl } from './heteroControl';
+import { heteroTraceLog } from './heteroTraceLog';
 import { inboundWebhook } from './inboundWebhook';
 import { linear } from './linear';
 import { mcpDeviceRelay } from './mcpDeviceRelay';
@@ -43,8 +45,10 @@ export const redisService = {
   connectorOAuth,
   contextReplay,
   deviceSystemInfo,
+  ephemeralSandbox,
   gitHubRefs,
   heteroControl,
+  heteroTraceLog,
   inboundWebhook,
   linear,
   mcpDeviceRelay,

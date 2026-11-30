@@ -61,7 +61,7 @@ const mockBuiltinModels = vi.hoisted(() => [
 vi.mock('@/server/services/redis/contextReplay', () => ({
   contextReplay: {
     commit: vi.fn(async (userId: string, snapshot: object) => ({ ...snapshot, createdBy: userId })),
-    getMany: vi.fn(async () => ({})),
+    getMany: vi.fn(async () => ({ snapshots: {}, storeFailed: false })),
   },
 }));
 vi.mock('@/server/services/contextReplay', async (importOriginal) => ({

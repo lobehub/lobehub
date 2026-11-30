@@ -109,6 +109,15 @@ describe('ResponsesService.createStreamingResponse', () => {
     createStreamEventManagerMock.mockReturnValue({ drainPushes: drainPushesMock });
   });
 
+  it('starts the run under the API key that asked for the response', async () => {
+    executeSyncMock.mockResolvedValue({ messages: [], status: 'done', stepCount: 1 });
+    const service = new (ResponsesService as any)(null, 'user_1', 'ws_1', { apiKeyId: 'key_1' });
+
+    for await (const _event of service.createStreamingResponse({ input: 'hello', model: 'agt_1' }));
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
+  });
+
   it('mirrors the run to the gateway while streaming from a private in-memory manager', async () => {
     executeSyncMock.mockImplementation(async () => {
       await publishChunk('op_1', 'hi');

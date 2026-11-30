@@ -584,7 +584,7 @@ export class MessageService {
       agentId: options.agentId ?? undefined,
       topicId: options.topicId ?? undefined,
     };
-    const snapshots = await loadContextReplays(
+    const { snapshots } = await loadContextReplays(
       access,
       history.map((message) => message.id),
     );

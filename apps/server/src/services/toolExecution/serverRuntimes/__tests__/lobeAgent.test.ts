@@ -466,6 +466,24 @@ describe('lobeAgentRuntime', () => {
     expect(mockMessageModelQueryByIds).not.toHaveBeenCalled();
   });
 
+  it('bills media analysis to the root agent, or to the share for a share visitor', async () => {
+    const ids = { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' };
+    const analyze = (origin: object) =>
+      lobeAgentRuntime
+        .factory({ ...baseContext, ...origin } as any)
+        .analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+
+    await analyze({ billingAgentId: 'agt_public' });
+    await analyze({ agentShareVisitor: ids, billingAgentId: 'agt_shared' });
+
+    const [ordinary, share] = mockChat.mock.calls.slice(-2).map(([, options]) => options.metadata);
+    expect(ordinary).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.MultimodalAnalysis,
+    });
+    expect(share).toEqual({ agentShare: ids, trigger: RequestTrigger.AgentShare });
+  });
+
   it('should analyze direct media urls without querying message refs', async () => {
     const runtime = lobeAgentRuntime.factory(baseContext);
 

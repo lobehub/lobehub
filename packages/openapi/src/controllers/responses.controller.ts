@@ -19,7 +19,9 @@ export class ResponsesController extends BaseController {
       const body = await this.getBody<CreateResponseRequest>(c);
       const userId = this.getUserId(c);
       const db = await this.getDatabase();
-      const service = new ResponsesService(db, userId, this.getWorkspaceId(c));
+      const service = new ResponsesService(db, userId, this.getWorkspaceId(c), {
+        apiKeyId: this.getApiKeyId(c),
+      });
 
       if (body.stream) {
         // `streamSSE` answers 200 the moment it opens, so authorization must

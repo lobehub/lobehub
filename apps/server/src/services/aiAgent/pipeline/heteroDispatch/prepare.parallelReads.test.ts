@@ -147,6 +147,8 @@ const input = {
   selfMessageIds: new Set<string>(),
 };
 
+const inSandbox = { runsInSandbox: Promise.resolve(true) };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.reset();
@@ -160,7 +162,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
   it('starts the resume, JWT, topic, GitHub and history reads together', async () => {
     const { credsGet, deps } = createDeps();
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(mocks.started.toSorted()).toEqual(
       ['github_token', 'history', 'resume_session', 'sign_operation_jwt', 'topic'].toSorted(),
@@ -203,6 +205,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
       { ...ctx, appContext: { isolationThread: true, threadId: 'thread-1' } },
       input,
       'op-1',
+      inSandbox,
     );
 
     expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
@@ -224,6 +227,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
       { ...ctx, appContext: { threadId: 'thread-1' } },
       input,
       'op-1',
+      inSandbox,
     );
 
     expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
@@ -239,7 +243,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     mocks.getResumeSessionId.mockResolvedValue(undefined);
     mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(prepared.heteroParams.githubToken).toBeUndefined();
     expect(prepared.conversationHistory).toBeUndefined();
@@ -256,7 +260,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     topicModel.findById.mockRejectedValue(new Error('topic read failed'));
     mocks.getResumeSessionId.mockResolvedValue(undefined);
 
-    await expect(prepareHeteroRun(deps, ctx, input, 'op-1')).rejects.toThrow(
+    await expect(prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox)).rejects.toThrow(
       'Failed to sign operation JWT for hetero agent',
     );
     // The placement may create a drive folder: it waits for the required reads.
@@ -288,7 +292,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
       },
     ]);
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(mocks.getFullFileUrl).toHaveBeenCalledWith('files/spec.pdf');
     expect(prepared.conversationHistory).toEqual([
@@ -317,7 +321,13 @@ describe('prepareHeteroRun — overlapping reads', () => {
       },
     };
 
-    const prepared = await prepareHeteroRun(deps, { ...ctx, prompt: pasted }, attached, 'op-1');
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, prompt: pasted },
+      attached,
+      'op-1',
+      inSandbox,
+    );
 
     expect(mocks.resolveInlineImages).toHaveBeenCalledWith(deps, pasted, ['file_attached']);
     expect(prepared.heteroParams.imageList).toEqual([
@@ -339,6 +349,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
       { ...ctx, shareGate: { shareId: 'share-1', visitorUserId: 'visitor-1' } },
       input,
       'op-1',
+      inSandbox,
     );
 
     expect(mocks.resolveInlineImages).not.toHaveBeenCalled();
@@ -361,7 +372,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
     mocks.resolveInlineImages.mockRejectedValue(new Error('db down'));
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(prepared.heteroParams.imageList).toBeUndefined();
     expect(prepared.heteroParams.jwt).toBe('jwt');
@@ -388,6 +399,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
         heterogeneousProvider: { env, type: 'claude-code' },
       },
       'op-1',
+      inSandbox,
     );
 
     expect(prepared.heteroParams.claudeCodeEntrypoint).toBe(entrypoint);
@@ -410,6 +422,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
         heterogeneousProvider: { type: 'codex' },
       },
       'op-1',
+      inSandbox,
     );
 
     expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();

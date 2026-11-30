@@ -42,7 +42,7 @@ const DEFAULT_KANBAN_GROUPS = [
  * 'all' has no server filter (undefined), 'workspace' translates to the DB
  * 'public' value, and 'private' passes through unchanged.
  */
-const filterToServerVisibility = (
+export const filterToServerVisibility = (
   filter: 'all' | 'private' | 'workspace',
 ): 'private' | 'public' | undefined => {
   if (filter === 'all') return undefined;
@@ -231,6 +231,9 @@ export class TaskListSliceActionImpl {
     this.#get = get;
     this.#taskList = createReplicaSlice(taskListResource, {
       actionPrefix: 'taskList',
+      // Rows carry `{ id, identifier }`: index them so opening one by its
+      // identifier finds the cached detail without resolving it first.
+      effects: { onApplied: (incoming) => this.#get().internal_rememberTaskRefs(incoming.data) },
       entity: taskListEntity,
       fetcher: (query) => this.#fetchList(query),
       get,
@@ -246,6 +249,10 @@ export class TaskListSliceActionImpl {
     });
     this.#taskGroupList = createReplicaSlice(taskGroupListResource, {
       actionPrefix: 'taskGroupList',
+      effects: {
+        onApplied: (incoming) =>
+          this.#get().internal_rememberTaskRefs(incoming.data.flatMap((group) => group.tasks)),
+      },
       entity: taskGroupListEntity,
       fetcher: (query) => this.#fetchGroups(query),
       get,

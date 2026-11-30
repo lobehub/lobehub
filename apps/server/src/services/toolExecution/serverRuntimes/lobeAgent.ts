@@ -28,7 +28,7 @@ import { UserInteractionExecutionRuntime } from '@lobechat/builtin-tool-user-int
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 import { consumeStreamUntilDone } from '@lobechat/model-runtime';
-import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+import type { BuiltinServerRuntimeOutput, SpendOrigin } from '@lobechat/types';
 import { ChatErrorType, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { parseDataUri } from '@lobechat/utils/uriParser';
@@ -49,6 +49,7 @@ import type { ToolExecutionContext } from '../types';
 import { startBackgroundSubAgent } from './backgroundSubAgent';
 import { normalizeMultimodalImageItems } from './lobeAgentImage';
 import { createServerPlanRuntimeService } from './lobeAgentPlan';
+import { buildToolSpendOrigin } from './spendOrigin';
 import type { ServerRuntimeRegistration } from './types';
 
 // The durable record of a vent is the persisted vent tool-call message itself.
@@ -80,6 +81,8 @@ interface LobeAgentRuntimeContext {
   /** The current Agent Run (`agent_operations.id`). */
   operationId?: string;
   serverDB: LobeChatDatabase;
+  /** Who pays for the analysis call: the share visitor's share or the run's root agent. */
+  spendOrigin?: SpendOrigin;
   threadId?: string | null;
   topicId?: string;
   userId: string;
@@ -224,6 +227,7 @@ interface ServerMediaSourceMessage extends MediaSourceMessage {
 class LobeAgentExecutionRuntime {
   private agentId?: string | null;
   private db: LobeChatDatabase;
+  private spendOrigin?: SpendOrigin;
   private groupId?: string | null;
   private userId: string;
   private messageId: string;
@@ -239,6 +243,7 @@ class LobeAgentExecutionRuntime {
 
   constructor(context: LobeAgentRuntimeContext) {
     this.agentId = context.agentId;
+    this.spendOrigin = context.spendOrigin;
     this.db = context.serverDB;
     this.groupId = context.groupId;
     this.messageId = context.messageId;
@@ -729,6 +734,7 @@ class LobeAgentExecutionRuntime {
         },
         metadata: {
           trigger: RequestTrigger.MultimodalAnalysis,
+          ...this.spendOrigin,
         },
       });
 
@@ -780,6 +786,7 @@ export const lobeAgentRuntime: ServerRuntimeRegistration = {
       agentId: context.agentId,
       agentVisibility: context.agentVisibility,
       groupId: context.groupId,
+      spendOrigin: buildToolSpendOrigin(context),
       messageId: context.messageId,
       operationId: context.operationId,
       serverDB: context.serverDB,

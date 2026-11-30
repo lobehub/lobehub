@@ -1,6 +1,7 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
 import { TopicModel } from '@/database/models/topic';
+import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { InMemoryStreamEventManager } from '@/server/modules/AgentRuntime/InMemoryStreamEventManager';
 import type {
@@ -43,6 +44,18 @@ import {
  * with executeSync used when synchronous results are needed.
  */
 export class ResponsesService extends BaseService {
+  private readonly apiKeyId?: string;
+
+  constructor(
+    db: LobeChatDatabase,
+    userId: string | null,
+    workspaceId?: string,
+    caller: { apiKeyId?: string } = {},
+  ) {
+    super(db, userId, workspaceId);
+    this.apiKeyId = caller.apiKeyId;
+  }
+
   /**
    * Extract hosted builtin tool identifiers from tools array
    */
@@ -401,6 +414,7 @@ export class ResponsesService extends BaseService {
     const execResult = await aiAgentService.execAgent({
       additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
       agentId: params.model,
+      apiKeyId: this.apiKeyId,
       appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
       autoStart: false,
       exclusivePluginIds: params.tools_mode === 'exclusive' ? additionalPluginIds : undefined,
