@@ -6,7 +6,7 @@ import { initialState } from '@/store/global/initialState';
 
 import {
   HOME_CUSTOMIZE_DEFAULTS,
-  HOME_DEFAULTS_SNAPSHOT,
+  HOME_DEFAULTS_VERSION,
   HOME_PRESETS,
   HOME_WIDGET_GROUPS,
   HOME_WIDGET_KEYS,
@@ -261,14 +261,15 @@ describe('useHomeCustomization marks the page as customized', () => {
 // stored under; otherwise a page Reset under version 1 would read as
 // customized the next time the defaults change.
 describe('isUntouchedHomeDefault', () => {
-  // Changing the defaults without appending a snapshot would leave pages stored
-  // under the old defaults unrecognized, so a defaults change must fail here.
-  it('has a snapshot for the current defaults', () => {
-    expect(HOME_DEFAULTS_SNAPSHOT.homeRecentsCount).toBe(HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount);
-    expect(HOME_DEFAULTS_SNAPSHOT.showHomePortrait).toBe(HOME_CUSTOMIZE_DEFAULTS.showHomePortrait);
-    expect([...HOME_DEFAULTS_SNAPSHOT.hiddenHomeWidgets].sort()).toEqual(
-      [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets].sort(),
-    );
+  // Changing the defaults without appending a snapshot would leave a page on
+  // the current defaults unrecognized, so a defaults change must fail here.
+  it('recognizes a page on the current defaults as untouched', () => {
+    expect(
+      isUntouchedHomeDefault({
+        ...HOME_CUSTOMIZE_DEFAULTS,
+        homeDefaultsVersion: HOME_DEFAULTS_VERSION,
+      }),
+    ).toBe(true);
   });
 
   it('reads an unversioned status by the old Full defaults', () => {

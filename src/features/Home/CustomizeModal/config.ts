@@ -106,9 +106,6 @@ const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
   },
 ];
 
-/** The newest snapshot; a test keeps it equal to `HOME_CUSTOMIZE_DEFAULTS`. */
-export const HOME_DEFAULTS_SNAPSHOT = HOME_DEFAULTS_HISTORY.at(-1)!;
-
 // What a browser showed before Minimal became the default. A stored status
 // written before the Home fields existed has been rendering these values.
 export const HOME_LEGACY_CUSTOMIZE_DEFAULTS = HOME_DEFAULTS_HISTORY[0];
