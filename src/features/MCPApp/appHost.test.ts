@@ -51,6 +51,7 @@ const setup = ({
   relay?: { relayDeviceId: string; relayWorkspaceId?: string };
 } = {}) => {
   const iframe = document.createElement('iframe');
+  iframe.srcdoc = '';
   document.body.append(iframe);
   const target = iframe.contentWindow!;
   const posted = vi.spyOn(target, 'postMessage');
@@ -640,6 +641,7 @@ describe('connectAppView', () => {
 describe('a view that is leaving', () => {
   it('drops model context updates once it retires, though its frame still runs', async () => {
     const iframe = document.createElement('iframe');
+    iframe.srcdoc = '';
     document.body.append(iframe);
     const target = iframe.contentWindow!;
     const onUpdateModelContext = vi.fn();

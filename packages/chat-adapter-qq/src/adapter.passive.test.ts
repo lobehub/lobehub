@@ -3,6 +3,7 @@ import { Chat } from 'chat';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createQQAdapter } from './adapter';
+import { QQApiClient } from './api';
 import { QQ_DEFERRED_PREFIX } from './passive';
 import { QQ_EVENT_TYPES, QQ_OP_CODES } from './types';
 
@@ -31,8 +32,8 @@ const createMemoryState = (): StateAdapter => {
     },
     extendLock: async () => true,
     forceReleaseLock: async () => {},
-    get: async <T,>(key: string) => (values.get(key) ?? null) as T | null,
-    getList: async <T,>(key: string) => (lists.get(key) ?? []) as T[],
+    get: async <T>(key: string) => (values.get(key) ?? null) as T | null,
+    getList: async <T>(key: string) => (lists.get(key) ?? []) as T[],
     isSubscribed: async (threadId) => subscribed.has(threadId),
     queueDepth: async (threadId) => queues.get(threadId)?.length ?? 0,
     releaseLock: async () => {},
@@ -120,7 +121,7 @@ const stubQQHttp = ({
 const makeRequest = (body: unknown) =>
   new Request('http://localhost/webhook', {
     body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json' },
+    headers: new QQApiClient('app', 'secret').webhookHeaders(JSON.stringify(body)),
     method: 'POST',
   });
 
@@ -155,7 +156,7 @@ describe('QQ passive replies', () => {
     return { adapter, sent };
   };
 
-  it('answers inside the inbound message\'s window', async () => {
+  it("answers inside the inbound message's window", async () => {
     const { adapter, sent } = await setup();
     await adapter.handleWebhook(makeRequest(inbound('msg_1')));
 
