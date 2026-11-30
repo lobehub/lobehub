@@ -22,28 +22,63 @@ export const isProjectDefaultChannel = (channel: Pick<TitledChannel, 'metadata' 
 export const projectDefaultChannelMetadata = (): ChannelMetadata => ({ projectDefault: true });
 
 /**
+ * A project Channel without the mark that still has the default title. Default Channels created
+ * before `projectDefault` existed look like this; one counts as its project's default only while
+ * that project has no marked Channel (see `withDisplayTitles`).
+ */
+const isUnmarkedDefaultCandidate = (channel: TitledChannel) =>
+  !!channel.projectId &&
+  !isProjectDefaultChannel(channel) &&
+  channel.title === PROJECT_DEFAULT_CHANNEL_TITLE;
+
+/**
  * Adds `displayTitle`: the project's name for a project's default Channel while that project is
  * live and named, otherwise the Channel's own `title`. Read every time, so a project rename shows
- * at once; one query for every marked row, none when no row is marked.
+ * at once; one query for every candidate row, none when no row is one.
+ *
+ * Default Channels created before the mark carry none and are not backfilled: an unmarked
+ * `General` Channel in a project with no marked Channel is read as that project's default here, so
+ * every client gets the project's name from the server instead of guessing it.
  */
 export const withDisplayTitles = async <T extends TitledChannel>(
   db: LobeChatDatabase | Transaction,
   rows: T[],
 ): Promise<Array<T & { displayTitle: string }>> => {
   const projectIds = [
-    ...new Set(rows.filter(isProjectDefaultChannel).map(({ projectId }) => projectId!)),
+    ...new Set(
+      rows
+        .filter((row) => isProjectDefaultChannel(row) || isUnmarkedDefaultCandidate(row))
+        .map(({ projectId }) => projectId!),
+    ),
   ];
   const nameOf = new Map<string, string>();
+  const unmarkedProjects = new Set<string>();
   if (projectIds.length) {
     const found = await db
-      .select({ id: projects.id, name: projects.name })
+      .select({
+        // Qualified by hand: Drizzle leaves columns unqualified inside a single-table select,
+        // where `id` would resolve to the subquery's Channel.
+        hasMarkedChannel: sql<boolean>`exists (
+          select 1 from ${channels} as marked
+          where marked.project_id = ${projects}.id
+            and marked.metadata ->> 'projectDefault' = 'true'
+        )`,
+        id: projects.id,
+        name: projects.name,
+      })
       .from(projects)
       .where(and(inArray(projects.id, projectIds), notTrashed(projects.isDeleted)));
-    for (const { id, name } of found) if (name?.trim()) nameOf.set(id, name.trim());
+    for (const { hasMarkedChannel, id, name } of found) {
+      if (name?.trim()) nameOf.set(id, name.trim());
+      if (!hasMarkedChannel) unmarkedProjects.add(id);
+    }
   }
+  const isDefault = (row: T) =>
+    isProjectDefaultChannel(row) ||
+    (isUnmarkedDefaultCandidate(row) && unmarkedProjects.has(row.projectId!));
   return rows.map((row) => ({
     ...row,
-    displayTitle: (isProjectDefaultChannel(row) && nameOf.get(row.projectId!)) || row.title,
+    displayTitle: (isDefault(row) && nameOf.get(row.projectId!)) || row.title,
   }));
 };
 
