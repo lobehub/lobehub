@@ -144,5 +144,12 @@ describe('MessageModel viewModelReasoning (omitReasoningContent)', () => {
     // User isolation: another user cannot read this user's stored reasoning.
     const otherModel = new MessageModel(serverDB, 'other-view-model-reasoning-user');
     expect(await otherModel.findReasoningByIds(['vmr-settled'])).toEqual({});
+
+    // An empty id list short-circuits instead of querying the database.
+    expect(await messageModel.findReasoningByIds([])).toEqual({});
+
+    // `queryByIds` applies the same projection when the caller opts in.
+    const byIds = await messageModel.queryByIds(['vmr-settled'], { omitReasoningContent: true });
+    expect(byIds[0]?.reasoning).toEqual({ contentOmitted: true, duration: 3200 });
   });
 });
