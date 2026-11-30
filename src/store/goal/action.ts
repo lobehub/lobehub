@@ -42,6 +42,7 @@ import { goalArchivedForFilter, goalStatusesForFilter } from './goalListFilter';
 import { buildGoalTitleMessages } from './goalTitle';
 import { useGoalStore } from './index';
 import type { GoalListFilter, GoalState, GoalViewMode } from './initialState';
+import { getPendingClarificationsPollInterval, getPendingIslandPollInterval } from './pendingPoll';
 import {
   GOAL_LIST_FILTERS,
   goalGraphResource,
@@ -101,7 +102,6 @@ const goalStatusPolled = (status: GoalStatus) =>
 
 /** Kept coarse on purpose — this is liveness, not a progress bar. */
 const GOAL_GRAPH_POLL_INTERVAL = 5000;
-const PENDING_CLARIFICATIONS_POLL_INTERVAL = 30_000;
 
 /**
  * Acceptance states in which the Goal's own delivery has nothing left in
@@ -689,13 +689,14 @@ export class GoalActionImpl {
   /**
    * Clarifications waiting on the user across their goals — what the global
    * island asks when the user is not on that goal's page. A goal parks until
-   * answered, so a slow poll plus focus revalidation is enough.
+   * answered, so a slow poll plus focus revalidation is enough; it slows down
+   * further while nothing is waiting, which is most users most of the time.
    */
   useFetchPendingClarifications = (enabled: boolean) =>
     useClientDataSWR(
       enabled ? goalKeys.pendingClarifications() : null,
       () => goalService.pendingClarifications(),
-      { refreshInterval: PENDING_CLARIFICATIONS_POLL_INTERVAL, revalidateOnFocus: true },
+      { refreshInterval: getPendingClarificationsPollInterval, revalidateOnFocus: true },
     );
 
   /**
@@ -706,7 +707,7 @@ export class GoalActionImpl {
     useClientDataSWR(
       enabled ? goalKeys.pendingForIsland() : null,
       () => goalService.pendingForIsland(),
-      { refreshInterval: PENDING_CLARIFICATIONS_POLL_INTERVAL, revalidateOnFocus: true },
+      { refreshInterval: getPendingIslandPollInterval, revalidateOnFocus: true },
     );
 
   /**

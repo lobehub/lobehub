@@ -12,6 +12,7 @@ import {
 } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { scheduleQueuedFollowUp } from '../../lifecycle/queuedFollowUp';
@@ -36,7 +37,7 @@ const RESTORE_ATTEMPTS = 5;
 /** Delay before the next check: backs off after failed reads, and while hidden. */
 const nextPollDelay = (failures: number) => {
   const delay = Math.min(SERVER_QUEUE_POLL_MS * 2 ** failures, MAX_POLL_BACKOFF_MS);
-  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  const hidden = !isPageVisible();
   return hidden ? Math.max(delay, HIDDEN_POLL_MS) : delay;
 };
 /** Reads of the topic after the server took the follow-ups, until its next run shows up. */
