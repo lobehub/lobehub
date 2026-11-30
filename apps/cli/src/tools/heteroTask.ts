@@ -115,6 +115,25 @@ export interface CancelUntrackedHeteroTaskResult {
   taskId: string;
 }
 
+/**
+ * Process groups of directly spawned platform agents (OpenClaw, Hermes) whose
+ * leader already closed. The leader's close removes the registry entry, but a
+ * detached tool child can outlive it in the same group, and `ps` cannot tie
+ * that child to the operation (it is not an `lh hetero exec` wrapper). Kept as
+ * long as `agentRunRegistry` keeps an exited wrapper, so a stop retried within
+ * that window still reaches the group.
+ */
+const closedPlatformGroups = new Map<string, number>();
+const CLOSED_GROUP_RETENTION_MS = 300_000;
+
+function rememberClosedPlatformGroup(taskId: string, pid: number) {
+  if (process.platform === 'win32') return;
+  closedPlatformGroups.set(taskId, pid);
+  setTimeout(() => {
+    if (closedPlatformGroups.get(taskId) === pid) closedPlatformGroups.delete(taskId);
+  }, CLOSED_GROUP_RETENTION_MS).unref();
+}
+
 const CANCEL_GRACE_MS = 2000;
 const CANCEL_FORCE_MS = 3000;
 const PROCESS_GROUP_POLL_MS = 50;
@@ -325,6 +344,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     child.on('close', (code, signal) => {
       if (getTask(taskId)?.pid !== pid) return;
       removeTask(taskId);
+      rememberClosedPlatformGroup(taskId, pid);
       if (code !== 0 || signal !== null) {
         const cancelled = signal !== null;
         const text = cancelled
@@ -420,6 +440,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     child.on('close', (code, signal) => {
       if (getTask(taskId)?.pid !== pid) return;
       removeTask(taskId);
+      rememberClosedPlatformGroup(taskId, pid);
 
       if (code !== 0 || signal !== null) {
         const cancelled = signal !== null;
@@ -518,9 +539,18 @@ async function cancelUntrackedHeteroTask(
     return { message: `No task found with taskId: ${taskId}`, success: false };
   }
 
+  // A platform agent's group that outlived its leader; its exit is not over
+  // until the whole group is gone.
+  const closedGroup = closedPlatformGroups.get(taskId);
+  const survivingGroups =
+    closedGroup !== undefined && isUnixProcessGroupAlive(closedGroup) ? [closedGroup] : [];
+
   let pids: number[];
   try {
-    pids = (await findHeteroExecProcesses(taskId)).map((orphan) => orphan.pid);
+    pids = [
+      ...survivingGroups,
+      ...(await findHeteroExecProcesses(taskId)).map((orphan) => orphan.pid),
+    ];
   } catch (err) {
     log.warn(
       `Could not inspect running processes for ${taskId}: ${err instanceof Error ? err.message : String(err)}`,

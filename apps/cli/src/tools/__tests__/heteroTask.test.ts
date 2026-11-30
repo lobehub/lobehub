@@ -935,6 +935,46 @@ describe('cancelHeteroTask (process-group kill)', () => {
     });
   });
 
+  it.each(['openclaw', 'hermes'] as const)(
+    'still stops a %s group whose leader closed before a detached child',
+    async (agentType) => {
+      execFileSyncMock.mockReturnValue('/usr/local/bin/lh\n');
+      const child = makeMockChild(7171);
+      spawnMock.mockReturnValue(child);
+      await runHeteroTask({
+        agentType,
+        operationId: `op-${agentType}-leader-closed`,
+        prompt: 'hello',
+        taskId: `op-${agentType}-leader-closed`,
+        topicId: 'tpc-platform',
+      });
+      // The leader closes cleanly, but its detached tool child keeps the group alive.
+      child._emit('close', 0, null);
+      findHeteroExecProcessesMock.mockResolvedValue([]);
+      let groupAlive = true;
+      const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+        if (signal === 'SIGINT') groupAlive = false;
+        if (signal === 0 && !groupAlive) {
+          throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+        }
+        return true;
+      });
+
+      const result = await cancelHeteroTask({
+        signal: 'SIGINT',
+        taskId: `op-${agentType}-leader-closed`,
+      });
+
+      expect(killSpy).toHaveBeenCalledWith(-7171, 'SIGINT');
+      expect(result).toMatchObject({
+        exited: true,
+        pids: [7171],
+        reason: 'orphan_terminated',
+        success: true,
+      });
+    },
+  );
+
   it('does not confirm an orphan it is not permitted to signal', async () => {
     findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6363 }]);
     vi.spyOn(process, 'kill').mockImplementation(() => {
