@@ -1,4 +1,4 @@
-import { usesHeterogeneousAgentSystemRole } from '@lobechat/heterogeneous-agents';
+import { buildHeterogeneousSystemPrompt } from '@lobechat/heterogeneous-agents';
 import { formatContextSelections, formatPageSelections } from '@lobechat/prompts';
 import type { ContextSelection, PageSelection } from '@lobechat/types';
 
@@ -46,14 +46,12 @@ export const buildLocalHeterogeneousSystemContext = ({
 };
 
 /**
- * What a locally spawned CLI appends to its own system prompt: the agent's core
- * instruction, for an agent type that takes it (Claude Code). No LobeHub rules
- * ride along, unlike a dispatched run: a local run has no server operation for
- * their `lh work` to resolve.
+ * What a locally spawned CLI appends to its own system prompt: the identity
+ * line and the agent's core instruction, for an agent type that takes them
+ * (Claude Code). The share visitor's `lh work` rule never applies: a share run
+ * is always dispatched by the server.
  */
-export const localSystemPrompt = (agentType: string, agentId: string): string | undefined => {
-  if (!usesHeterogeneousAgentSystemRole(agentType)) return;
-  return (
-    agentByIdSelectors.getAgentSystemRoleById(agentId)(getAgentStoreState())?.trim() || undefined
-  );
-};
+export const localSystemPrompt = (agentType: string, agentId: string): string | undefined =>
+  buildHeterogeneousSystemPrompt(agentType, {
+    systemRole: agentByIdSelectors.getAgentSystemRoleById(agentId)(getAgentStoreState()),
+  });

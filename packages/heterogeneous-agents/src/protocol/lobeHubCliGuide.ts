@@ -22,8 +22,8 @@ import type { AgentTextBlock } from './types';
  *   even when the dispatcher is older or newer than the executor.
  *
  * Either way the agent opens it for LobeHub-shaped requests only, so a rule it
- * must follow unprompted, such as registering a finished report as a Work, goes
- * into the system prompt instead (`lobeHubSystemPrompt`).
+ * must follow unprompted, such as a share visitor's run registering a finished
+ * report as a Work, goes into the system prompt instead (`lobeHubSystemPrompt.ts`).
  *
  * In the user turn the guide sat in front of the user's real request and read
  * as the task: an agent asked about an unrelated session id opened with

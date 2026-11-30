@@ -107,6 +107,11 @@ export type {
   SetErrorIntent,
 } from './mainAgentCoordinator';
 export { createMainAgentRunState, reduceMainAgent } from './mainAgentCoordinator';
+export {
+  buildHeterogeneousSystemPrompt,
+  lobeHubIdentityPrompt,
+  shareVisitorWorkPrompt,
+} from './protocol/lobeHubSystemPrompt';
 export type {
   EnabledProviderBindingModelRef,
   HeterogeneousProviderBindingCapability,

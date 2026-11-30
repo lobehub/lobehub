@@ -85,8 +85,9 @@ Regression coverage must include a clean environment, conflicting ancestor ident
 
 The agent's core instruction (`systemRole`) reaches Claude Code as part of its own system prompt, never as words in the user's turn (`systemContext` opens the turn instead). `usesHeterogeneousAgentSystemRole` in `packages/heterogeneous-agents/src/config.ts` decides which agent types get it; Codex does not.
 
-- Dispatched runs: `buildHeteroSystemPrompt` (`apps/server/src/services/aiAgent/pipeline/heteroDispatch/systemPrompt.ts`) puts `lobeHubSystemPrompt` (the `lh work` rule) before the core instruction. The text travels as `systemPrompt` through the device gateway, the desktop gateway (`spawnLhHeteroExec`) and the sandbox payload into the `lh hetero exec` stdin envelope. An older `lh` ignores the field.
-- Desktop-local runs send only the store's core instruction over IPC (`localSystemPrompt`). Without a server operation, `lh work` cannot resolve the run.
+- `buildHeterogeneousSystemPrompt` (`packages/heterogeneous-agents/src/protocol/lobeHubSystemPrompt.ts`) composes the text for both paths: a one-line LobeHub identity, the `lh work` rule for a share visitor's run only, then the core instruction. Add a default rule there only when every run needs it; a rule for one kind of run goes behind that run's flag, like `shareVisitor`.
+- Dispatched runs (`prepareHeteroRun`) pass `shareVisitor` from the run's `shareGate`. The text travels as `systemPrompt` through the device gateway, the desktop gateway (`spawnLhHeteroExec`) and the sandbox payload into the `lh hetero exec` stdin envelope. An older `lh` ignores the field.
+- Desktop-local runs build it in the renderer and send it over IPC (`localSystemPrompt`); a share run is always server-dispatched.
 - `prepareClaudeCodeSystemPrompt` (`packages/heterogeneous-agents/src/spawn/claudeCodeSystemPrompt.ts`) adds nothing, with a `console.warn`, for Claude Code below 2.0.33 or with an undetected version, and when the launch already appends its own system prompt. Check these first when an agent ignores its instruction.
 
 ## Common Bug Patterns
