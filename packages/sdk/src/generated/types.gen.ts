@@ -13850,6 +13850,8 @@ export type PostApiV1RunsData = {
         fileIds?: Array<string>;
         groupId?: string;
         input: string;
+        model?: string;
+        provider?: string;
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
         topicId?: string;
@@ -14224,6 +14226,7 @@ export type PostApiV1RunsByIdToolResultsData = {
     body: {
         results: Array<{
             callId: string;
+            fileIds?: Array<string>;
             output: string;
         }>;
         contexts?: Array<RunContext>;

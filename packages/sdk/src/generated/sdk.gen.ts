@@ -2284,7 +2284,7 @@ export class Runs extends HeyApiClient {
     /**
      * Start an agent run
      *
-     * Stores the input as a user message and starts the agent in the background. Answers 202 with the run id; follow it through `GET /runs/{id}/events`. With `scheduledAt` the run is only scheduled: the response has status `scheduled` and no run id.
+     * Stores the input as a user message and starts the agent in the background. Answers 202 with the run id; follow it through `GET /runs/{id}/events`. With `scheduledAt` the run is only scheduled: the response has status `scheduled` and no run id. `model` + `provider` run it on another model than the agent's own.
      *
      * **API key scopes:** `model:invoke` + `run:write`.
      */
@@ -2376,7 +2376,7 @@ export class Runs extends HeyApiClient {
     /**
      * Submit client tool results
      *
-     * Results of your own function tools (`pendingToolCalls`) for a run in `waiting_for_tool_results`. Send one for every pending call; the run resumes under the same id.
+     * Results of your own function tools (`pendingToolCalls`) for a run in `waiting_for_tool_results`. Send one for every pending call; the run resumes under the same id. A result can carry already-uploaded images (`fileIds`), which a vision model sees with its output.
      *
      * **API key scopes:** `model:invoke` + `run:write`.
      */

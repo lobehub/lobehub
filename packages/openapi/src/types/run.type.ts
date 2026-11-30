@@ -227,6 +227,10 @@ export const CreateRunRequestSchema = z
     groupId: z.string().min(1).optional(),
     /** The user message that starts the run. */
     input: z.string().min(1),
+    /** Run on this model instead of the agent's own; give `provider` with it. */
+    model: z.string().min(1).optional(),
+    /** The provider of `model`, e.g. `lobehub` or `openai`. */
+    provider: z.string().min(1).optional(),
     /**
      * Start later instead of now (UTC ISO-8601, in the future). Nothing runs
      * until then: the response has status `scheduled` and no run id yet.
@@ -264,6 +268,14 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.approvalMode, {
     message: 'approvalMode is not supported on group runs',
     path: ['approvalMode'],
+  })
+  .refine((data) => Boolean(data.model) === Boolean(data.provider), {
+    message: 'Give `model` and `provider` together',
+    path: ['model'],
+  })
+  .refine((data) => !data.groupId || !data.model, {
+    message: 'A model override is not supported on group runs',
+    path: ['model'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
@@ -378,6 +390,11 @@ export const SubmitRunToolResultsRequestSchema = z
           .object({
             /** The tool call id from `pendingToolCalls` / `tool_results.required`. */
             callId: z.string().min(1),
+            /**
+             * Already-uploaded images that belong to this result, such as a
+             * screenshot the tool took. A vision model sees them with the output.
+             */
+            fileIds: z.array(z.string().min(1)).max(8).optional(),
             /** The tool's output, as the model will read it. */
             output: z.string(),
           })
