@@ -3,7 +3,7 @@ import type { RegisterArtboardWorkParams } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { projects, projectWorks, tasks } from '../../../schemas';
+import { projects, projectWorks, tasks, works } from '../../../schemas';
 import { ArtboardModel } from '../../artboard';
 import { WorkModel } from '..';
 import {
@@ -196,12 +196,16 @@ describe('WorkModel · artboard publish', () => {
 
   it('maps deployments back to their boards', async () => {
     const model = new WorkModel(serverDB, userId);
-    await model.registerArtboard(params());
+    const work = await model.registerArtboard(params());
     await model.recordArtboardPublish(artboardId, publish);
 
     expect(await model.findArtboardIdsByDeploymentIds(['dep_1', 'dep_missing'])).toEqual({
       dep_1: artboardId,
     });
     expect(await model.findArtboardIdsByDeploymentIds([])).toEqual({});
+
+    // A Work whose backing artboard was detached (resourceId NULL) is not mapped.
+    await serverDB.update(works).set({ resourceId: null }).where(eq(works.id, work.id));
+    expect(await model.findArtboardIdsByDeploymentIds(['dep_1'])).toEqual({});
   });
 });

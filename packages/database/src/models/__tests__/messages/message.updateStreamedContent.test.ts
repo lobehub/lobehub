@@ -166,6 +166,19 @@ describe('MessageModel.updateStreamedContent', () => {
     expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 99, operationId: 'op-1' });
   });
 
+  it('flushes metadata alone without touching the stored content', async () => {
+    await seed({ keep: 'me' }, 'unchanged');
+
+    const result = await messageModel.updateStreamedContent('m1', {
+      metadata: { operationId: 'op-2' },
+    });
+
+    const row = await read();
+    expect(result).toEqual({ applied: true });
+    expect(row.content).toBe('unchanged');
+    expect(row.metadata).toEqual({ keep: 'me', operationId: 'op-2' });
+  });
+
   it('moves usage to its column and leaves other users rows alone', async () => {
     await seed({ heteroTextSnapshotSeq: 1 });
 

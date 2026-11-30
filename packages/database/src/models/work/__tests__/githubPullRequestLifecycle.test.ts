@@ -164,3 +164,16 @@ describe('normalizeGithubShellToolResult (pull request lifecycle)', () => {
     }
   });
 });
+
+describe('normalizeGithubShellToolResult (gh pr ready)', () => {
+  it('leaves a ready pull request open, and a --undo one back in draft', () => {
+    expect(shell('gh pr ready 12 -R lobehub/lobehub').params).toMatchObject({
+      identifier: 'lobehub/lobehub#12',
+      status: 'open',
+    });
+    expect(shell('gh pr ready 12 -R lobehub/lobehub --undo').params).toMatchObject({
+      identifier: 'lobehub/lobehub#12',
+      status: 'draft',
+    });
+  });
+});
