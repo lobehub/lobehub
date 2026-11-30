@@ -130,6 +130,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * have settled and could no longer vouch for it. Never client-passable.
    */
   agentSender?: AgentSenderMetadata;
+  /** API key that authenticated the originating OpenAPI request; server-derived, never client input. */
+  apiKeyId?: string;
   /**
    * Server-authored generic intervention claim id. When present, the message
    * claim stores this exact id so a retry after dispatch-but-before-publish can

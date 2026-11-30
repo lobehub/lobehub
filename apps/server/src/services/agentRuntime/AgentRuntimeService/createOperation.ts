@@ -115,6 +115,7 @@ export async function createOperation(
       maxSteps,
       metadata: {
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
+        ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }

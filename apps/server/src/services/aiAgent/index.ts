@@ -625,7 +625,7 @@ export class AiAgentService {
    */
   async execGroupAgent(
     params: ExecGroupAgentParams &
-      Pick<InternalExecAgentParams, 'clientIds' | 'fileIds' | 'interactiveStart'>,
+      Pick<InternalExecAgentParams, 'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart'>,
   ): Promise<ExecGroupAgentResult> {
     const {
       agentId,
@@ -670,6 +670,7 @@ export class AiAgentService {
     // metadata and drives supervisor-flavored UI rendering.
     const result = await this.execAgent({
       agentId,
+      apiKeyId: params.apiKeyId,
       appContext: { groupId, orchestrationRole: 'supervisor', topicId },
       autoStart: true,
       clientIds,
