@@ -450,6 +450,32 @@ const ProviderConfig = memo<ProviderConfigProps>(
 
     const logoUrl = data?.logo ?? logo;
 
+    // A provider that ships its own logo (a custom provider, or a builtin one
+    // whose vendor has no mark in `@lobehub/icons`) renders the same mark and
+    // name here as it does in the settings provider list, so both panes agree.
+    // OAuth providers otherwise sell a subscription plan rather than the vendor
+    // platform, so the plan name reads truer than the combined vendor wordmark
+    // (e.g. ChatGPT vs. OpenAI).
+    const builtinBrandMark = logoUrl ? (
+      <Flexbox horizontal align={'center'} gap={8}>
+        <Avatar avatar={logoUrl} shape={'square'} size={24} title={name || id} />
+        {name}
+      </Flexbox>
+    ) : isOAuthProvider ? (
+      <Flexbox horizontal align={'center'} gap={8}>
+        <ProviderIcon
+          provider={id}
+          shape={'square'}
+          size={24}
+          style={{ borderRadius: 6 }}
+          type={'avatar'}
+        />
+        {name}
+      </Flexbox>
+    ) : (
+      <ProviderCombine provider={id} size={24} />
+    );
+
     // Header components - shared between OAuth card and Form
     const headerTitle = (
       <Flexbox
@@ -477,24 +503,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
           </Flexbox>
         ) : (
           <>
-            {title ??
-              // OAuth providers sell a subscription plan rather than the vendor
-              // platform, so the plan name reads truer than the vendor wordmark
-              // the combined logo would render (e.g. ChatGPT vs. OpenAI).
-              (isOAuthProvider ? (
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <ProviderIcon
-                    provider={id}
-                    shape={'square'}
-                    size={24}
-                    style={{ borderRadius: 6 }}
-                    type={'avatar'}
-                  />
-                  {name}
-                </Flexbox>
-              ) : (
-                <ProviderCombine provider={id} size={24} />
-              ))}
+            {title ?? builtinBrandMark}
             <Tooltip title={t('providerModels.config.helpDoc')}>
               <a
                 href={urlJoin(BASE_PROVIDER_DOC_URL, id)}

@@ -111,6 +111,13 @@ export interface ModelProviderCard {
   enabled?: boolean;
   id: string;
   /**
+   * provider logo url. Built-in vendors normally resolve their mark from
+   * `@lobehub/icons` by id; a provider that has no entry there (for example the
+   * enterprise-only `tellhow`) ships its own logo here so the settings list and
+   * detail header still show an icon instead of the generic fallback.
+   */
+  logo?: string;
+  /**
    * @deprecated
    */
   modelList?: {

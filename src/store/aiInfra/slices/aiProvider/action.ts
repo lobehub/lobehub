@@ -460,7 +460,12 @@ const fetchAiProviderRuntimeState = async (
   );
   const enabledAiProviders: EnabledProvider[] = DEFAULT_MODEL_PROVIDER_LIST.filter(
     (provider) => provider.enabled,
-  ).map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+  ).map((item) => ({
+    id: item.id,
+    logo: item.logo,
+    name: item.name,
+    source: AiProviderSourceEnum.Builtin,
+  }));
 
   const enabledChatAiProviders = enabledAiProviders.filter((provider) => {
     return builtinAiModelList.some(
@@ -474,7 +479,12 @@ const fetchAiProviderRuntimeState = async (
         (model) => model.providerId === provider.id && model.type === 'image',
       );
     })
-    .map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+    .map((item) => ({
+      id: item.id,
+      logo: item.logo,
+      name: item.name,
+      source: AiProviderSourceEnum.Builtin,
+    }));
 
   const enabledVideoAiProviders = enabledAiProviders
     .filter((provider) => {
@@ -482,7 +492,12 @@ const fetchAiProviderRuntimeState = async (
         (model) => model.providerId === provider.id && model.type === 'video',
       );
     })
-    .map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+    .map((item) => ({
+      id: item.id,
+      logo: item.logo,
+      name: item.name,
+      source: AiProviderSourceEnum.Builtin,
+    }));
 
   const enabledEmbeddingAiProviders = enabledAiProviders
     .filter((provider) => {
@@ -490,7 +505,12 @@ const fetchAiProviderRuntimeState = async (
         (model) => model.providerId === provider.id && model.type === 'embedding',
       );
     })
-    .map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+    .map((item) => ({
+      id: item.id,
+      logo: item.logo,
+      name: item.name,
+      source: AiProviderSourceEnum.Builtin,
+    }));
 
   // Build model lists for non-login state as well
   const enabledAiModels = builtinAiModelList.filter((m) => m.enabled);

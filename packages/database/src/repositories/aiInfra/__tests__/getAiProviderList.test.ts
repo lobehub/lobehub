@@ -60,6 +60,36 @@ describe('AiInfraRepos', () => {
       );
     });
 
+    // A vendor without a mark in `@lobehub/icons` ships its own logo on the
+    // built-in card; the repo must pass it through, otherwise every client
+    // surface (settings card, provider menu) loses the vendor's name too.
+    it('should pass the built-in card logo through to the merged list', async () => {
+      vi.spyOn(repo.aiProviderModel, 'getAiProviderList').mockResolvedValue([]);
+
+      const result = await repo.getAiProviderList();
+
+      expect(result.find((provider) => provider.id === 'tellhow')).toMatchObject({
+        logo: '/avatars/tellhow-ai.png',
+        name: 'Tellhow AI',
+        source: 'builtin',
+      });
+      // Vendors that do have a mark in `@lobehub/icons` stay logo-less so the
+      // UI keeps rendering their wordmark instead of a placeholder image.
+      expect(result.find((provider) => provider.id === 'openai')?.logo).toBeUndefined();
+    });
+
+    it('should expose the logo on the enabled provider list used by chat', async () => {
+      const forkRepo = new AiInfraRepos(serverDB, userId, { tellhow: { enabled: true } });
+      vi.spyOn(forkRepo.aiProviderModel, 'getAiProviderList').mockResolvedValue([]);
+
+      const enabled = await forkRepo.getUserEnabledProviderList();
+
+      expect(enabled.find((provider) => provider.id === 'tellhow')).toMatchObject({
+        logo: '/avatars/tellhow-ai.png',
+        name: 'Tellhow AI',
+      });
+    });
+
     // CUST-011-C: `getAiProviderSpecificConfig()` ships
     // `{ tellhow: enabled, ...everyoneElse: disabled }`. These three cases are
     // the whole contract of that default: it seeds a new user's switches, the

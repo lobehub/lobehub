@@ -14,6 +14,10 @@ import type { ModelProviderCard } from '../types';
  * `name` and `description` are plain strings, like every other built-in card
  * (`openai.ts`, `deepseek.ts`): provider names are brand copy, not locale keys,
  * so resolving them needs no extra i18n plumbing in settings or model surfaces.
+ *
+ * `logo` exists because `@lobehub/icons` has no `tellhow` mark: without it every
+ * surface that renders `ProviderCombine` falls back to a generic grey glyph and
+ * drops the name entirely (the settings card showed only the description).
  */
 const Tellhow: ModelProviderCard = {
   chatModels: [],
@@ -21,6 +25,7 @@ const Tellhow: ModelProviderCard = {
   disableBrowserRequest: true,
   enabled: true,
   id: 'tellhow',
+  logo: '/avatars/tellhow-ai.png',
   name: 'Tellhow AI',
   proxyUrl: false,
   settings: {

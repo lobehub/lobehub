@@ -106,6 +106,9 @@ export class AiInfraRepos {
         userProviders.some((provider) => provider.id === item.id && provider.enabled) ||
         this.providerConfigs[item.id]?.enabled,
       id: item.id,
+      // A vendor without a mark in `@lobehub/icons` ships its own logo; without
+      // it the settings card renders the generic fallback and loses the name.
+      logo: item.logo,
       name: item.name,
       source: 'builtin',
     })) as AiProviderListItem[];

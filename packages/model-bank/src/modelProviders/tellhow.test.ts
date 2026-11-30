@@ -24,6 +24,14 @@ describe('Tellhow provider', () => {
     expect(TellhowProviderCard.description).toBe('Enterprise built-in model service');
   });
 
+  // `@lobehub/icons` has no `tellhow` mark, so the card must ship its own logo;
+  // without it every ProviderCombine surface drops the name and shows a grey
+  // fallback glyph. The asset itself lives in the app's `public/`, so the
+  // settings-card test asserts it resolves — this one pins the field.
+  it('ships its own logo because @lobehub/icons has no tellhow mark', () => {
+    expect(TellhowProviderCard.logo).toBe('/avatars/tellhow-ai.png');
+  });
+
   it('hides credentials, endpoint and client-side relay from end users', () => {
     expect(TellhowProviderCard).toMatchObject({
       chatModels: [],

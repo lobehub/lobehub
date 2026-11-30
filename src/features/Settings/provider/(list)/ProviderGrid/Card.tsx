@@ -11,18 +11,10 @@ import { useDensityTokens } from '@/styles/density';
 import { type AiProviderListItem } from '@/types/aiProvider';
 
 import EnableSwitch from './EnableSwitch';
+import { showsOwnTitle } from './showsOwnTitle';
 import { styles } from './style';
 
 const isCodingPlanProvider = (id: string) => id.endsWith('codingplan');
-
-/**
- * ChatGPT is an OpenAI subscription, so its icon config points at the OpenAI
- * mark — ProviderCombine renders the OpenAI wordmark and the card reads as a
- * duplicate of the OpenAI one right beside it. Name these providers after the
- * plan instead, the way the detail page header does. Doubao Speech borrows the Doubao
- * mark, whose wordmark reads 豆包大模型 (the Ark models), so it is named too.
- */
-const sharesVendorMark = (id: string) => id === 'chatgpt' || id === 'doubaospeech';
 
 interface ProviderCardProps extends AiProviderListItem {
   loading?: boolean;
@@ -67,47 +59,38 @@ const ProviderCard = memo<ProviderCardProps>(
           >
             <Flexbox gap={12} width={'100%'}>
               <Flexbox horizontal align={'center'} justify={'space-between'}>
-                {source === 'builtin' ? (
-                  <Flexbox horizontal align={'center'} gap={8}>
-                    {sharesVendorMark(id) ? (
-                      <Flexbox horizontal align={'center'} gap={12}>
+                <Flexbox horizontal align={'center'} gap={8}>
+                  {showsOwnTitle(id, source, logo) ? (
+                    <Flexbox horizontal align={'center'} gap={12}>
+                      {logo ? (
+                        <Avatar
+                          alt={name || id}
+                          avatar={logo}
+                          size={24}
+                          style={{ borderRadius: 6 }}
+                        />
+                      ) : (
                         <ProviderIcon
                           provider={id}
                           size={24}
                           style={{ borderRadius: 6 }}
                           type={'avatar'}
                         />
-                        <Text style={{ fontSize: pageTitleFontSize, fontWeight: 'bold' }}>
-                          {name || id}
-                        </Text>
-                      </Flexbox>
-                    ) : (
-                      <ProviderCombine
-                        provider={id}
-                        size={24}
-                        style={{ color: cssVar.colorText }}
-                        title={name}
-                      />
-                    )}
-                    {isCodingPlanProvider(id) && <Tag color={'geekblue'}>{'Coding Plan'}</Tag>}
-                  </Flexbox>
-                ) : (
-                  <Flexbox horizontal align={'center'} gap={12}>
-                    {logo ? (
-                      <Avatar alt={name || id} avatar={logo} size={28} />
-                    ) : (
-                      <ProviderIcon
-                        provider={id}
-                        size={24}
-                        style={{ borderRadius: 6 }}
-                        type={'avatar'}
-                      />
-                    )}
-                    <Text style={{ fontSize: pageTitleFontSize, fontWeight: 'bold' }}>
-                      {name || id}
-                    </Text>
-                  </Flexbox>
-                )}
+                      )}
+                      <Text style={{ fontSize: pageTitleFontSize, fontWeight: 'bold' }}>
+                        {name || id}
+                      </Text>
+                    </Flexbox>
+                  ) : (
+                    <ProviderCombine
+                      provider={id}
+                      size={24}
+                      style={{ color: cssVar.colorText }}
+                      title={name}
+                    />
+                  )}
+                  {isCodingPlanProvider(id) && <Tag color={'geekblue'}>{'Coding Plan'}</Tag>}
+                </Flexbox>
               </Flexbox>
               <Text
                 className={stylex.props(styles.desc).className}
