@@ -593,7 +593,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
                   — it stays set through the post-visible-output tail where the
                   ring is deliberately masked (#16518) and the terminal
                   bookkeeping can run for tens of seconds. Users who want the
-                  title width back can hide the timer from the filter menu
+                  title width back can hide the timer from the topic list "…" menu
                   (`topicShowRunningTime`); the ring stays. */}
               {shouldShowRunningIcon && showRunningTime && (
                 <RunningElapsedTime
