@@ -1,5 +1,4 @@
 import react from '@vitejs/plugin-react';
-import { codeInspectorPlugin } from 'code-inspector-plugin';
 import type { BuildOptions, ModulePreloadOptions, Plugin } from 'vite';
 
 import { canvasRuntime } from './canvasRuntime';
@@ -534,12 +533,6 @@ export function sharedRendererPlugins(options: SharedRendererOptions) {
       },
     },
 
-    isDev &&
-      codeInspectorPlugin({
-        bundler: 'vite',
-        exclude: [/\.(css|json|html)$/],
-        hotKeys: ['altKey', 'ctrlKey'],
-      }),
     stylexPlugin({ overlaySrcDirs: options.stylexOverlaySrcDirs }),
     react(),
     ...(options.platform === 'desktop' ? [] : [...lobeIconImports(), ...lobeUiImports()]),
