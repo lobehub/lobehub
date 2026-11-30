@@ -22,6 +22,7 @@ import {
 } from '@/store/chat/utils/interventionSync';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type StoreSetter } from '@/store/types';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 import { getMessageTranscript } from '../transcript';
 
@@ -336,7 +337,7 @@ export class MessageTranscriptActionImpl {
       };
       const tick = () => {
         if (cancelled || inFlight) return;
-        const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+        const visible = isPageVisible();
         const online = typeof navigator === 'undefined' || navigator.onLine !== false;
         if (visible && online && !validatingRef.current) {
           inFlight = true;
@@ -366,7 +367,7 @@ export class MessageTranscriptActionImpl {
       // Returning to the window answers "was it answered elsewhere?" at once,
       // even while SWR throttles focus revalidation.
       const onReturn = () => {
-        if (document.visibilityState === 'hidden' || !pendingInterventions.has(syncKey)) return;
+        if (!isPageVisible() || !pendingInterventions.has(syncKey)) return;
         clearTimeout(timer);
         tick();
       };
