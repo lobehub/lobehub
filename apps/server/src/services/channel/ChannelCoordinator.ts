@@ -589,7 +589,11 @@ export class ChannelCoordinator {
     }
   }
 
-  /** Callbacks carry identity only; read the authoritative final reply from ordinary storage. */
+  /**
+   * Callbacks carry identity only; read the authoritative final reply from ordinary storage.
+   * Every outcome that settles the job notifies its viewers: the wake that follows a callback
+   * notifies only while work is left, so a settled job would otherwise show at work until a poll.
+   */
   complete = async (channelId: string, jobId: string, operationId?: string) => {
     const [row] = await this.db
       .select({ job: channelJobs, operation: agentOperations })
@@ -609,23 +613,20 @@ export class ChannelCoordinator {
       // initialise this now-terminal operation, even if it resumes after a process stall.
       const retired = await this.executions.retireReservation(channelId, jobId);
       if (job.executionConfig?.share) countShareAdmission(retired);
-      if (retired) await this.reportFailure(channelId, jobId);
+      if (retired) {
+        await this.reportFailure(channelId, jobId);
+        await notifyChannel(this.db, channelId);
+      }
       return;
     }
-    if (job.publicationRevoked && operation.status !== 'done') {
+    // Already settled in silence (no draft to publish), or its publication was revoked: there is
+    // only the writer to release.
+    if (job.publicationRevoked || (operation.status === 'done' && job.status === 'silent')) {
       await this.stopWriters([job]);
+      await notifyChannel(this.db, channelId);
       return;
     }
     if (operation.status === 'done') {
-      // Already settled in silence: there is no draft to publish, only the writer to release.
-      if (job.status === 'silent') {
-        await this.stopWriters([job]);
-        return;
-      }
-      if (job.publicationRevoked) {
-        await this.stopWriters([job]);
-        return;
-      }
       let reply = job.draft;
       const messages =
         operation.userId && job.topicId
@@ -717,6 +718,7 @@ export class ChannelCoordinator {
       await this.reportFailure(channelId, jobId);
       if (job.writerHeld) await this.stopWriters([job]);
       // Device cancellation/unknown outcomes keep the physical writer until confirmed by stop.
+      await notifyChannel(this.db, channelId);
     }
   };
 
