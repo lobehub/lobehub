@@ -8,7 +8,7 @@ import { HeteroTraceRecorder } from '../HeteroTraceRecorder';
 
 const finish = async (result: 'error' | 'success') => {
   const order: string[] = [];
-  vi.spyOn(HeteroTraceRecorder.prototype, 'finalize').mockResolvedValue(undefined as any);
+  vi.spyOn(HeteroTraceRecorder.prototype, 'prepareFinalize').mockResolvedValue(null);
   const registerFileWorks = vi
     .spyOn(CompletionLifecycle.prototype, 'registerFileWorks')
     .mockImplementation(async (_operationId, state) => {

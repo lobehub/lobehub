@@ -23,6 +23,7 @@ import { CompressionRepository } from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
 import { FileService } from '@/server/services/file';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type MessageBatchOperation, MessageService } from '@/server/services/message';
@@ -132,6 +133,26 @@ const messageBatchOperationSchema = z.discriminatedUnion('type', [
 ]);
 
 export const messageRouter = router({
+  assertToolDispatch: messageProcedure
+    .use(withScopedPermission('message:read'))
+    .input(
+      z.object({
+        agentId: z.string(),
+        topicId: z.string().optional(),
+        identifier: z.string(),
+        apiName: z.string(),
+        expectedDeviceId: z.string().optional(),
+        assistantMessageId: z.string().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertCurrentToolDispatch({
+        ...input,
+        ...guardCtx(ctx),
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return true;
+    }),
   addFilesToMessage: messageProcedure
     .use(withScopedPermission('message:update'))
     .input(
@@ -233,7 +254,6 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
-        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -313,12 +333,13 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageIds: z.array(z.string()),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { topicId, messageIds, agentId, groupId, threadId } = input;
+      const { topicId, messageIds, agentId, groupId, sourceGroupIds, threadId } = input;
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `addFilesToMessage` above, plus the message ids
       // themselves — compression reads and rewrites their content.
@@ -328,6 +349,7 @@ export const messageRouter = router({
       return ctx.messageService.createCompressionGroup(topicId, messageIds, {
         agentId,
         groupId,
+        sourceGroupIds,
         threadId,
         topicId,
       });
@@ -375,6 +397,7 @@ export const messageRouter = router({
         content: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -421,6 +444,19 @@ export const messageRouter = router({
       await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
 
       return ctx.messageService.getToolResultPayloads(input.messageIds);
+    }),
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Fetched on demand when the user
+   * expands a collapsed thinking block, or in bulk when exporting a topic.
+   */
+  getReasonings: messageProcedure
+    .input(z.object({ messageIds: z.array(z.string()).min(1).max(500) }))
+    .query(async ({ input, ctx }) => {
+      await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
+
+      return ctx.messageModel.findReasoningByIds(input.messageIds);
     }),
 
   /**
@@ -508,6 +544,11 @@ export const messageRouter = router({
         // set, so already-deployed clients (no `file` descriptor) never receive
         // a `file` summary that would crash their works UI. New clients set it.
         includeFileWorks: z.boolean().optional(),
+        /**
+         * Opt-in: omit `reasoning.content` (and replay signatures) in SQL for
+         * settled messages; client lazy-loads via `message.getReasonings`.
+         */
+        omitReasoningContent: z.boolean().optional(),
         pageSize: getMessagesPageSizeSchema,
         /**
          * Hand back render-facing tool view models instead of the stored
@@ -525,7 +566,7 @@ export const messageRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const { topicShareId, ...queryParams } = input;
+      const { omitReasoningContent, projectToolPayloads, topicShareId, ...queryParams } = input;
 
       // Public access via topicShareId
       if (topicShareId) {
@@ -591,7 +632,12 @@ export const messageRouter = router({
       );
       await assertCanUseConversationTargets(guardCtx({ ...ctx, userId: ctx.userId }), [resolved]);
       const messages = await messageModel.query(
-        { ...queryParams, ...resolved },
+        {
+          ...queryParams,
+          ...resolved,
+          omitReasoningContent,
+          viewModelPluginState: projectToolPayloads,
+        },
         {
           postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
         },
@@ -603,7 +649,7 @@ export const messageRouter = router({
       // silently disappear from it. Absent ⇒ whole payloads, which is never the
       // answer that loses data.
       const visibleMessages = messages.map(omitToolWorkRegistration);
-      return input.projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
+      return projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
     }),
 
   /**

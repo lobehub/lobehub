@@ -36,9 +36,9 @@ import {
   buildHeteroSpawnArgs,
   HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
   normalizeHeterogeneousProviderConfig,
+  stampServerDefaultHeterogeneousReport,
   ThreadStatus,
   ThreadType,
-  unwrapServerDefaultHeterogeneousModel,
 } from '@lobechat/types';
 import { createNanoId } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
@@ -91,7 +91,7 @@ import { preserveSkippedIntervention } from './interventionAck';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
 import { type LocalSteer, startLocalSteer } from './localSteer';
-import { buildLocalHeterogeneousSystemContext } from './localSystemContext';
+import { buildLocalHeterogeneousSystemContext, readUncommitted } from './localSystemContext';
 import { createMessageWriteBatcher, type ToolMessageUpdateOperation } from './messageWriteBatcher';
 import { createPendingCreateLedger } from './pendingCreateLedger';
 import { waitForPersistQueue } from './persistQueue';
@@ -1648,16 +1648,11 @@ export const executeHeterogeneousAgent = async (
    */
   const reduceAndApplyMain = async (event: AgentStreamEvent) => {
     // Server-default CLIs report `lobehub/${catalogId}` (older Claude Code
-    // sessions used `lobehub-default`). Stamp the catalog id onto the message
-    // so the usage footer and model-card lookup resolve the real model.
+    // sessions used `lobehub-default`). Stamp the catalog id and serving provider
+    // onto the message so the usage footer and model-card lookup resolve the real model.
     if (serverDefaultConfiguredModel) {
-      const reported = event.data?.model;
-      if (typeof reported === 'string') {
-        const model = unwrapServerDefaultHeterogeneousModel(reported, serverDefaultConfiguredModel);
-        if (model && model !== reported) {
-          event = { ...event, data: { ...event.data, model } };
-        }
-      }
+      const data = stampServerDefaultHeterogeneousReport(event.data, serverDefaultConfiguredModel);
+      if (data) event = { ...event, data };
     }
 
     // Capture the CC-native session id off the stream_start stream so every
@@ -2314,15 +2309,15 @@ export const executeHeterogeneousAgent = async (
       agentSystemContext: withHeteroContext(heterogeneousProvider.systemContext, message, context),
       contextSelections,
       pageSelections,
-      // Only a topic created by Codex edit-and-resend starts with copied
-      // history but no native session. Every other fresh session (a new
-      // topic, a cwd-change reset) keeps starting without replay.
+      // Only a Codex edit-and-resend topic starts with copied history but no native
+      // session; every other fresh session (new topic, cwd-change reset) starts without replay.
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
         getTopicMetadataById(get(), context.topicId ?? undefined)?.editedFrom
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
+      uncommittedChanges: await readUncommitted(get(), params),
     });
 
     // When resuming, hand main the prior turns so it can rebuild a Claude Code

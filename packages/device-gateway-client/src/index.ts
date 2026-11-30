@@ -7,6 +7,8 @@ export {
   watchToolCallCompletion,
   withCompletionWatch,
 } from './completionWatch';
+export type { ConnectionStatusSource } from './connectionLoss';
+export { watchConnectionLoss } from './connectionLoss';
 export type {
   DeviceTransportFailure,
   DeviceTransportOperation,

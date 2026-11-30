@@ -2,19 +2,21 @@
 
 import { isDesktop } from '@lobechat/const';
 import {
+  CLAUDE_CODE_ENTRYPOINT,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
   HETEROGENEOUS_TYPE_LABELS,
   isHeterogeneousProviderBindingSupported,
   isRemoteHeterogeneousType,
   isServerDefaultHeterogeneousAgentType,
+  resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
 import type { HeterogeneousApiConfig, HeterogeneousAuthMode } from '@lobechat/types';
-import { Alert, Flexbox, Text } from '@lobehub/ui';
+import { Alert, Flexbox, Switch, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { Fingerprint, MonitorSmartphone } from 'lucide-react';
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ClaudeCodeEntrypointSetting } from '@/features/HeterogeneousAgent/ClaudeCodeEntrypointSetting';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { HeteroExecutionTargetSelect } from '@/features/HeterogeneousAgent/ExecutionEnvironment/HeteroExecutionTargetSelect';
@@ -39,6 +41,7 @@ const EnvironmentEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
+  const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   // Where this caller's new topics run. The environment picker and the panel
   // below both follow it, so the panel never describes this client by default.
   const executionTarget = useProfileExecutionTarget(agentId);
@@ -61,6 +64,20 @@ const EnvironmentEditor = memo(() => {
         heterogeneousProvider: { ...heterogeneousProvider, env },
       },
     });
+  };
+
+  const updateLaunchSource = async (enabled: boolean) => {
+    if (!canEdit || savingLaunchSource || heterogeneousProvider?.type !== 'claude-code') return;
+
+    try {
+      setSavingLaunchSource(true);
+      await updateHeterogeneousEnv({
+        ...heterogeneousProvider.env,
+        [CLAUDE_CODE_ENTRYPOINT_ENV]: enabled ? CLAUDE_CODE_ENTRYPOINT : '',
+      });
+    } finally {
+      setSavingLaunchSource(false);
+    }
   };
 
   const updateHeterogeneousAuthMode = async (
@@ -258,21 +275,33 @@ const EnvironmentEditor = memo(() => {
               />
             </WorkspaceAgentPolicyCard>
             {renderHeterogeneousPanel()}
-            {/* Follows the engine and its sign-in, not where the run lands. */}
-            {heterogeneousProvider.type === 'claude-code' &&
-              (heterogeneousProvider.authMode ?? 'subscription') === 'subscription' && (
-                <WorkspaceAgentPolicyCard
-                  fullWidth
-                  icon={Fingerprint}
-                  title={t('heterogeneousStatus.entrypoint.label')}
-                >
-                  <ClaudeCodeEntrypointSetting
+            {heterogeneousProvider.type === 'claude-code' && (
+              <WorkspaceAgentPolicyCard
+                fullWidth
+                icon={Fingerprint}
+                title={t('heterogeneousStatus.entrypoint.label')}
+                action={
+                  <Switch
+                    aria-label={t('heterogeneousStatus.entrypoint.label')}
                     disabled={!canEdit}
-                    env={heterogeneousProvider.env}
-                    onEnvChange={updateHeterogeneousEnv}
+                    loading={savingLaunchSource}
+                    size="small"
+                    checked={Boolean(
+                      resolveClaudeCodeEntrypoint(
+                        heterogeneousProvider.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+                      ),
+                    )}
+                    onChange={(enabled) => void updateLaunchSource(enabled)}
                   />
-                </WorkspaceAgentPolicyCard>
-              )}
+                }
+              >
+                <Text type={'secondary'}>
+                  {t('heterogeneousStatus.entrypoint.description', {
+                    name: CLAUDE_CODE_ENTRYPOINT,
+                  })}
+                </Text>
+              </WorkspaceAgentPolicyCard>
+            )}
           </>
         ) : (
           // A LobeHub agent: the model runs here, its tools reach the device picked here.

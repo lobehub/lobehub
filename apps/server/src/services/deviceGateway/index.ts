@@ -305,10 +305,6 @@ export class DeviceGateway {
     return agents.claudeCodeQuota(this.clientGetter, ...args);
   }
 
-  antigravityQuota(...args: DeviceRpcArgs<typeof agents.antigravityQuota>) {
-    return agents.antigravityQuota(this.clientGetter, ...args);
-  }
-
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }
@@ -479,6 +475,10 @@ export class DeviceGateway {
 
   listMcpTools(...args: DeviceRpcArgs<typeof agents.listMcpTools>) {
     return agents.listMcpTools(this.clientGetter, ...args);
+  }
+
+  readMcpUiResource(...args: DeviceRpcArgs<typeof agents.readMcpUiResource>) {
+    return agents.readMcpUiResource(this.clientGetter, ...args);
   }
 
   executeMessageApi(...args: DeviceRpcArgs<typeof agents.executeMessageApi>) {

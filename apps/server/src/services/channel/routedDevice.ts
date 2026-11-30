@@ -8,7 +8,7 @@ import type {
   ChannelRoutedDeviceInput,
 } from '@/database/repositories/channel';
 import { agents } from '@/database/schemas';
-import { defaultsToAuto, resolveExecutionPlan } from '@/helpers/executionTarget';
+import { resolveExecutionPlan } from '@/helpers/executionTarget';
 import { supportsCloudHeterogeneousSandbox } from '@/server/services/aiAgent/helpers/heteroErrors';
 import {
   loadWorkspaceMemberOverrides,
@@ -119,7 +119,7 @@ export const resolveChannelRoutedDevice = async (
       ? continuation?.metadata?.boundDeviceId
       : undefined;
   const fixedSelection = !!workspaceId && agencyConfig?.executionTargetSelectionPolicy === 'fixed';
-  const autoTarget = agencyConfig?.executionTarget === 'auto' || defaultsToAuto(agencyConfig, true);
+  const autoTarget = agencyConfig?.executionTarget === 'auto';
   const pinnedDeviceId =
     topicPinnedDeviceId &&
     !fixedSelection &&

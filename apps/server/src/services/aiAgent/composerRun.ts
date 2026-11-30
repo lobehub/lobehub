@@ -18,6 +18,7 @@ export type ComposerRunRequest = Pick<
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'acceptsMemberRuntimeEnd'
+  | 'additionalContexts'
   | 'agentId'
   | 'agentSender'
   | 'appContext'
@@ -55,6 +56,7 @@ export type ComposerRunRequest = Pick<
 
 export interface ComposerRunContext {
   aiAgentService: Pick<AiAgentService, 'execAgent' | 'interruptTask' | 'isOperationInterrupted'>;
+  apiKeyId?: string;
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
@@ -110,9 +112,11 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
 
   const result = await ctx.aiAgentService.execAgent({
     acceptsArtboardWorks: input.acceptsArtboardWorks,
+    additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
+    apiKeyId: ctx.apiKeyId,
     appContext,
     autoStart: input.autoStart,
     clientIds: input.clientIds,

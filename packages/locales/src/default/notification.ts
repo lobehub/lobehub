@@ -8,8 +8,17 @@ export default {
   'agent_cron_job_failed_insufficient_budget':
     'Your scheduled task "{{jobName}}" couldn\'t run because your account is out of usage. Top up or upgrade your plan to resume future runs.',
   'agent_cron_job_failed_insufficient_budget_title': 'Scheduled task paused: insufficient usage',
+  'agent_cron_job_failed_paid_model':
+    'Your scheduled task "{{jobName}}" couldn\'t run because its model is available on paid plans only. Upgrade your plan or switch the task to an available model.',
+  'agent_cron_job_failed_paid_model_title': 'Scheduled task failed: model needs a paid plan',
   'agent_cron_job_failed_paused':
     'Your scheduled task "{{jobName}}" was paused after {{count}} consecutive failures. Review the error and resume it when ready.',
+  'agent_cron_job_failed_paused_insufficient_budget':
+    'Your scheduled task "{{jobName}}" was paused because your account is out of usage. Upgrade your plan or top up, or wait for your usage to reset, then run it again.',
+  'agent_cron_job_failed_paused_insufficient_budget_title': 'Scheduled task paused: out of usage',
+  'agent_cron_job_failed_paused_paid_model':
+    'Your scheduled task "{{jobName}}" was paused because its model is available on paid plans only. Upgrade your plan or switch the task to an available model, then run it again.',
+  'agent_cron_job_failed_paused_paid_model_title': 'Scheduled task paused: model needs a paid plan',
   'agent_cron_job_failed_paused_title': 'Scheduled task paused',
   'agent_cron_job_failed_title': 'Scheduled task failed',
   'agent_intervention_required': '{{agent}} needs your input: {{summary}}',
@@ -26,6 +35,31 @@ export default {
   'agent_task_run_failed_title': 'Task failed',
   'agent_transfer_reassigned':
     'A workspace owner transferred your agent "{{agentTitle}}" to {{recipientLabel}}.',
+  'bot_idle_warning':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 12 days. Free plan bots go to sleep after two weeks without use and stop receiving messages.\n\nTo keep it running, use it before then, or upgrade to a paid plan, where bots sleep only after a month without use.',
+  'bot_idle_warning_webhook':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 12 days. Free plan bots go to sleep after two weeks without use and stop receiving messages.\n\nTo keep it running, use it before then, upgrade to a paid plan (bots sleep only after a month without use), or switch it to Webhook mode, which never sleeps.',
+  'bot_idle_warning_title': 'Your {{platform}} bot will go to sleep in 2 days',
+  'bot_idle_warning_action': 'Upgrade plan',
+  'bot_sleeping':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after two weeks without use and no longer receives messages.\n\nOpen the bot to wake it up. On a paid plan, bots sleep only after a month without use.',
+  'bot_sleeping_webhook':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after two weeks without use and no longer receives messages.\n\nOpen the bot to wake it up. On a paid plan, bots sleep only after a month without use; in Webhook mode they never sleep.',
+  'bot_idle_warning_paid':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 28 days. Bots go to sleep after a month without use and stop receiving messages.\n\nTo keep it running, use it before then.',
+  'bot_idle_warning_paid_webhook':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 28 days. Bots go to sleep after a month without use and stop receiving messages.\n\nTo keep it running, use it before then or switch it to Webhook mode, which never sleeps.',
+  'bot_idle_warning_paid_title': 'Your {{platform}} bot will go to sleep in 2 days',
+  'bot_idle_warning_paid_action': 'Open bot',
+  'bot_sleeping_paid':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after a month without use and no longer receives messages.\n\nOpen the bot to wake it up.',
+  'bot_sleeping_paid_webhook':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after a month without use and no longer receives messages.\n\nOpen the bot to wake it up. To keep it from sleeping again, switch it to Webhook mode, which never sleeps.',
+  'bot_sleeping_paid_title': 'Your {{platform}} bot is asleep',
+  'bot_sleeping_paid_action': 'Wake up bot',
+  'bot_sleeping_title': 'Your {{platform}} bot is asleep',
+  'bot_sleeping_action': 'Wake up bot',
+  'bot_sleeping_secondaryAction': 'Upgrade plan',
   'agent_transfer_reassigned_title': 'Agent reassigned',
   'agent_transfer_requested':
     '{{actorLabel}} wants to transfer the agent "{{agentTitle}}" to you. Accept or decline it from Notifications.',

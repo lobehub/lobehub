@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 
 import {
+  resolveMyTaskScope,
+  resolveTaskCollection,
+  taskCollectionParam,
+} from '../shared/taskCollection';
+import {
   clampCollectionPage,
   collectionGroupsByProject,
   getMyTaskViewOptions,
@@ -11,10 +16,7 @@ import {
   getTaskPageHeaderVisibility,
   PAGINATED_COLLECTION_PINNED_OPTIONS,
   resolveHeaderEmptyHero,
-  resolveMyTaskScope,
-  resolveTaskCollection,
   resolveTaskCollectionView,
-  taskCollectionParam,
 } from './AgentTasksPage';
 import {
   collapseSubTasks,
@@ -200,9 +202,24 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('tasks', 'list')).toBe('list');
     });
 
-    it('keeps the scheduled roll-up a list — it is offered no switch', () => {
-      expect(resolveTaskCollectionView('scheduled', 'kanban')).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
+    it('keeps the scheduled tab off the board, which it does not offer', () => {
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'list')).toBe('list');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('opens the scheduled tab on its calendar unless the table was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {
+      expect(resolveTaskCollectionView('tasks', 'list', 'calendar')).toBe('list');
+      expect(resolveTaskCollectionView('mine', 'kanban', 'calendar')).toBe('board');
+    });
+
+    it('falls back to the table on a narrow screen', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list', 'calendar', false)).toBe('list');
     });
   });
 

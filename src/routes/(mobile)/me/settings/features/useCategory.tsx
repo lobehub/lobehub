@@ -8,7 +8,6 @@ import {
   CodeXmlIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
   Gift,
   Info,
   KeyIcon,
@@ -39,6 +38,7 @@ export enum SettingsGroupKey {
   Agent = 'agent',
   Connection = 'connection',
   General = 'general',
+  Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
 }
@@ -59,8 +59,6 @@ export const useCategory = (): CategoryGroup[] => {
   const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const codingPlansTab = useCodingPlansTab();
-  // Advanced only holds gateway mode on mobile; without it the page is empty.
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
   const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
 
   return useMemo(() => {
@@ -90,12 +88,6 @@ export const useCategory = (): CategoryGroup[] => {
             key: SettingsTabs.Usage,
             label: t('subscription:tab.usage'),
           }),
-          codingPlansTab &&
-            makeItem({
-              icon: CodeXmlIcon,
-              key: SettingsTabs.CodingPlans,
-              label: codingPlansTab.label,
-            }),
           makeItem({
             icon: CreditCard,
             key: SettingsTabs.Billing,
@@ -125,18 +117,25 @@ export const useCategory = (): CategoryGroup[] => {
         makeItem({ icon: Wrench, key: SettingsTabs.Tools, label: t('setting:tab.tools') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
+    // Runtime, as on desktop: the optional business tab, listed only where its
+    // slot supplies a label (the other Runtime pages have no mobile version).
+    const resource: CategoryItem[] =
+      enableBusinessFeatures && codingPlansTab
+        ? [
+            makeItem({
+              icon: CodeXmlIcon,
+              key: SettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            }),
+          ]
+        : [];
+
     const connection: CategoryItem[] = [
       makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
     ];
 
     const system: CategoryItem[] = [
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
-      enableGatewayMode &&
-        makeItem({
-          icon: EllipsisIcon,
-          key: SettingsTabs.Advanced,
-          label: t('setting:tab.advanced'),
-        }),
       showApiKeyManage &&
         makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
       enableOAuthApps &&
@@ -156,6 +155,7 @@ export const useCategory = (): CategoryGroup[] => {
         title: t('setting:group.subscription'),
       },
       { items: agent, key: SettingsGroupKey.Agent, title: t('setting:group.aiConfig') },
+      { items: resource, key: SettingsGroupKey.Resource, title: t('setting:group.resource') },
       { items: connection, key: SettingsGroupKey.Connection, title: t('setting:group.connection') },
       { items: system, key: SettingsGroupKey.System, title: t('setting:group.systemDeveloper') },
     ].filter((group) => group.items.length > 0);
@@ -167,7 +167,6 @@ export const useCategory = (): CategoryGroup[] => {
     showApiKeyManage,
     showProvider,
     enableOAuthApps,
-    enableGatewayMode,
     navigate,
   ]);
 };

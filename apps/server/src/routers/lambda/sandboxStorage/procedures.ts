@@ -1,6 +1,11 @@
-import { DEFAULT_SANDBOX_DRIVE, type SandboxDrive } from '@lobechat/builtin-tool-cloud-sandbox';
+import {
+  DEFAULT_SANDBOX_DRIVE,
+  deriveSandboxStorageKey,
+  type SandboxDrive,
+} from '@lobechat/builtin-tool-cloud-sandbox';
 import { TRPCError } from '@trpc/server';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { EnvironmentModel } from '@/database/models/environment';
 import { EnvironmentInstanceModel } from '@/database/models/environmentInstance';
@@ -63,6 +68,13 @@ export const mapStorageError = (error: unknown): never => {
  * their own storage, not an agent run executing under someone else's identity
  * — so there is no share-visitor case to suppress.
  */
+const exportProcedures = new Set([
+  'sandboxStorage.listFiles',
+  'sandboxStorage.readFile',
+  'sandboxStorage.prepareDownload',
+  'sandboxStorage.preparePreview',
+]);
+
 export const storageClaimProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const workspaceId = ctx.workspaceId ?? undefined;
@@ -86,10 +98,24 @@ export const storageClaimProcedure = wsCompatProcedure.use(serverDatabase).use(a
   }
 
   const drives = createDriveAccess({
-    resolveClaim: resolveSandboxStorageClaim,
+    resolveClaim: exportProcedures.has(opts.path)
+      ? (params) => resolveSandboxStorageClaim({ ...params, forExport: true })
+      : resolveSandboxStorageClaim,
     userId: ctx.userId,
     workspaceId,
   });
+  const scope = { userId: ctx.userId, workspaceId };
+  const policyFor = (candidate: SandboxDrive) =>
+    getSandboxStorageAccess(
+      deriveSandboxStorageKey({ ...scope, drive: candidate }) ?? '',
+      ctx.userId,
+    );
+  const access = policyFor(drive);
+  const migration = access && {
+    drives: drives.available.filter((candidate) => !!policyFor(candidate)?.quotaBytes),
+    readOnly: access.readOnly,
+    readOnlyAt: access.readOnlyAt,
+  };
   const claim = await drives.claim(drive);
 
   return opts.next({
@@ -97,6 +123,7 @@ export const storageClaimProcedure = wsCompatProcedure.use(serverDatabase).use(a
       claim,
       drive,
       drives,
+      migration,
       marketService: new MarketService({
         userInfo: { sandboxStorage: claim, userId: ctx.userId, workspaceId },
       }),

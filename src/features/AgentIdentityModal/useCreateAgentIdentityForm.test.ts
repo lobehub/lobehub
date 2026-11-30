@@ -1,22 +1,49 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useUserStore } from '@/store/user';
+
 import { MAX_AVATAR_SIZE, useCreateAgentIdentityForm } from './useCreateAgentIdentityForm';
 
 const mocks = vi.hoisted(() => ({
   confirmAgentSlug: vi.fn(),
   createAgent: vi.fn(),
+  gatewayDeviceId: undefined as string | undefined,
+  getDeviceInfo: vi.fn(),
+  isDesktop: false,
   refreshAgentConfig: vi.fn(),
   refreshAgentList: vi.fn(),
   setAgentVisibility: vi.fn(),
+  updateAgentConfigById: vi.fn(),
   updateAgentMeta: vi.fn(),
   updateAgentSlug: vi.fn(),
+  updateWorkspaceUserPreference: vi.fn(),
   uploadWithProgress: vi.fn(),
+  workspaceId: null as string | null,
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  get isDesktop() {
+    return mocks.isDesktop;
+  },
   randomAgentName: () => '小朵',
+}));
+
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  getActiveWorkspaceId: () => mocks.workspaceId,
+}));
+
+vi.mock('@/store/electron', () => ({
+  useElectronStore: {
+    getState: () => ({
+      gatewayDeviceInfo: mocks.gatewayDeviceId ? { deviceId: mocks.gatewayDeviceId } : undefined,
+    }),
+  },
+}));
+
+vi.mock('@/services/electron/gatewayConnection', () => ({
+  gatewayConnectionService: { getDeviceInfo: (...args: unknown[]) => mocks.getDeviceInfo(...args) },
 }));
 
 vi.mock('@/store/home', () => {
@@ -56,6 +83,7 @@ vi.mock('@/store/agent', () => ({
       createAgent: mocks.createAgent,
       internal_confirmAgentSlug: mocks.confirmAgentSlug,
       internal_refreshAgentConfig: mocks.refreshAgentConfig,
+      updateAgentConfigById: mocks.updateAgentConfigById,
     }),
 }));
 
@@ -67,8 +95,20 @@ const setup = (options: { groupId?: string; visibility?: 'private' | 'public' } 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.isDesktop = false;
+  mocks.gatewayDeviceId = undefined;
+  mocks.workspaceId = null;
   mocks.createAgent.mockResolvedValue({ agentId: 'agent-new' });
   mocks.updateAgentSlug.mockResolvedValue({ success: true });
+  mocks.getDeviceInfo.mockResolvedValue(undefined);
+  // The real store stays, as the cache scope the slug step reads goes through
+  // it; only the member-override writer and its current bucket are replaced.
+  useUserStore.setState({
+    updateWorkspaceUserPreference: mocks.updateWorkspaceUserPreference,
+    workspaceUserPreference: {
+      agentDeviceOverrides: { 'agent-other': { executionTarget: 'sandbox' } },
+    },
+  });
 });
 
 describe('useCreateAgentIdentityForm', () => {
@@ -77,6 +117,12 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(result.current.name).toBe('小朵');
     expect(result.current.slug).toBe('');
+  });
+
+  it('starts chat-only, so an untouched form puts no agent in a sandbox', () => {
+    const { result } = setup();
+
+    expect(result.current.device).toBe('none');
   });
 
   it('creates the agent with the whole identity and hands back its id', async () => {
@@ -93,6 +139,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledExactlyOnceWith({
       config: {
+        agencyConfig: { executionTarget: 'none' },
         avatar: '🦊',
         description: 'Tracks sleep',
         name: '小朵',
@@ -104,7 +151,95 @@ describe('useCreateAgentIdentityForm', () => {
     // An empty slug is left to the server to generate.
     expect(mocks.updateAgentSlug).not.toHaveBeenCalled();
     expect(mocks.refreshAgentList).toHaveBeenCalled();
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new');
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+  });
+
+  it('creates a sandbox agent with that execution target and says so to the caller', async () => {
+    const { result, onCreated } = setup();
+
+    act(() => result.current.setDevice('sandbox'));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ agencyConfig: { executionTarget: 'sandbox' } }),
+      }),
+    );
+    expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'sandbox' });
+  });
+
+  it('pins this computer to the desktop gateway device for a personal agent', async () => {
+    mocks.isDesktop = true;
+    mocks.gatewayDeviceId = 'desk-1';
+    const { result } = setup();
+
+    act(() => result.current.setDevice('local'));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          agencyConfig: { boundDeviceId: 'desk-1', executionTarget: 'local' },
+        }),
+      }),
+    );
+    expect(mocks.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+  });
+
+  it('keeps this computer out of a workspace agent and writes it to the member override', async () => {
+    mocks.isDesktop = true;
+    mocks.workspaceId = 'ws-1';
+    mocks.getDeviceInfo.mockResolvedValue({ deviceId: 'desk-2' });
+    const { result, onCreated } = setup({ visibility: 'public' });
+
+    act(() => result.current.setDevice('local'));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    const created = mocks.createAgent.mock.calls[0][0];
+    expect(created.config).not.toHaveProperty('agencyConfig');
+    expect(mocks.updateWorkspaceUserPreference).toHaveBeenCalledExactlyOnceWith({
+      agentDeviceOverrides: {
+        'agent-new': { boundDeviceId: 'desk-2', executionTarget: 'local' },
+        'agent-other': { executionTarget: 'sandbox' },
+      },
+    });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'local' });
+  });
+
+  it('applies a device changed while the form stayed open for a rejected slug', async () => {
+    mocks.updateAgentSlug
+      .mockResolvedValueOnce({ reason: 'taken', success: false })
+      .mockResolvedValueOnce({ success: true });
+    const { result, onCreated } = setup();
+
+    act(() => result.current.setSlug('taken'));
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onCreated).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.setSlug('free');
+      result.current.setDevice('sandbox');
+    });
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledOnce();
+    expect(mocks.updateAgentConfigById).toHaveBeenCalledExactlyOnceWith(
+      'agent-new',
+      { agencyConfig: { executionTarget: 'sandbox' } },
+      { rethrow: true },
+    );
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'sandbox' });
   });
 
   it('applies a custom slug to the created agent, normalized to lowercase', async () => {
@@ -120,7 +255,7 @@ describe('useCreateAgentIdentityForm', () => {
       scope: expect.any(String),
     });
     expect(mocks.refreshAgentConfig).toHaveBeenCalledWith('agent-new');
-    expect(onCreated).toHaveBeenCalledWith('agent-new');
+    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'none' });
   });
 
   it('keeps the form open on a rejected slug and does not create a second agent on retry', async () => {
@@ -152,7 +287,7 @@ describe('useCreateAgentIdentityForm', () => {
       title: '',
     });
     expect(mocks.updateAgentSlug).toHaveBeenLastCalledWith('agent-new', 'free');
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new');
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
   });
 
   it('applies a visibility changed while the form stayed open for a rejected slug', async () => {
@@ -182,7 +317,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledTimes(1);
     expect(mocks.setAgentVisibility).toHaveBeenCalledWith('agent-new', 'private');
-    expect(onCreated).toHaveBeenCalledWith('agent-new');
+    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'none' });
   });
 
   it('shows a reason instead of closing when the create fails', async () => {

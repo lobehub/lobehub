@@ -1,3 +1,4 @@
+import { HOME_CUSTOMIZE_DEFAULTS } from '@/features/Home/CustomizeModal/config';
 import { type TopicGroupMode } from '@/types/topic';
 
 import type {
@@ -169,7 +170,20 @@ const taskListFilters = (s: GlobalState) => s.status.taskListFilters ?? EMPTY_TA
 const taskListFilter = (scope: string) => (s: GlobalState) =>
   taskListFilters(s).find((entry) => entry.scope === scope)?.filter;
 
+const EMPTY_TASK_LIST_COLLAPSED_GROUPS: NonNullable<
+  GlobalState['status']['taskListCollapsedGroups']
+> = [];
+
+const taskListCollapsedGroups = (s: GlobalState) =>
+  s.status.taskListCollapsedGroups ?? EMPTY_TASK_LIST_COLLAPSED_GROUPS;
+
+const taskListCollapsedGroupKeys = (scope: string) => (s: GlobalState) =>
+  taskListCollapsedGroups(s).find((entry) => entry.scope === scope)?.keys;
+
 const taskListViewMode = (s: GlobalState) => s.status.taskListViewMode ?? 'list';
+
+/** The Scheduled tab opens on its calendar unless the table was picked. */
+const scheduledTaskViewMode = (s: GlobalState) => s.status.scheduledTaskViewMode ?? 'calendar';
 
 // Default the inline composer to collapsed so a populated task list keeps the
 // records at the top of the fold; the empty-state hero still shows the full
@@ -251,7 +265,6 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'tasks',
   'goals',
   'project',
-  'dashboard',
   'resource',
   'image',
   'community',
@@ -540,13 +553,15 @@ const mobileShowTopic = (s: GlobalState) => s.status.mobileShowTopic;
 const mobileShowPortal = (s: GlobalState) => s.status.mobileShowPortal;
 const showAgentBuilderPanel = (s: GlobalState) => s.status.showAgentBuilderPanel;
 const showHomeRail = (s: GlobalState) => s.status.showHomeRail ?? false;
-const showHomePortrait = (s: GlobalState) => s.status.showHomePortrait ?? true;
-const hiddenHomeWidgets = (s: GlobalState): string[] => s.status.hiddenHomeWidgets ?? [];
+const showHomePortrait = (s: GlobalState) =>
+  s.status.showHomePortrait ?? HOME_CUSTOMIZE_DEFAULTS.showHomePortrait;
+const hiddenHomeWidgets = (s: GlobalState): string[] =>
+  s.status.hiddenHomeWidgets ?? HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets;
 const homeGoalsCollapsed = (s: GlobalState): boolean => s.status.homeGoalsCollapsed ?? false;
 const teamBoardAttentionCollapsed = (s: GlobalState): boolean =>
   s.status.teamBoardAttentionCollapsed ?? false;
-const homeRecentsCount = (s: GlobalState): number => s.status.homeRecentsCount ?? 8;
-const homeTaskCount = (s: GlobalState): number => s.status.homeTaskCount ?? 8;
+const homeRecentsCount = (s: GlobalState): number =>
+  s.status.homeRecentsCount ?? HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount;
 const showRightPanel = (s: GlobalState) => s.status.showRightPanel;
 const showWorkingOverview = (s: GlobalState) =>
   s.status.showWorkingOverview ?? !s.status.showRightPanel;
@@ -645,6 +660,12 @@ const isBannerDismissed =
 const tokenDisplayFormatShort = (s: GlobalState) =>
   s.status.tokenDisplayFormatShort !== undefined ? s.status.tokenDisplayFormatShort : true;
 
+/** Whether the home rail last settled empty in `scope` (a cache scope). */
+const homeRailEmpty =
+  (scope: string) =>
+  (s: GlobalState): boolean =>
+    s.status.homeRailEmptyByScope?.[scope] ?? false;
+
 /** The home AgentSelect choice made in `scope` (a cache scope), if any. */
 const homeSelectedAgentId =
   (scope: string) =>
@@ -675,9 +696,9 @@ export const systemStatusSelectors = {
   hiddenSidebarSections,
   hidePWAInstaller,
   homeGoalsCollapsed,
+  homeRailEmpty,
   homeRecentsCount,
   homeSelectedAgentId,
-  homeTaskCount,
   imagePanelWidth,
   imageTopicViewMode,
   imageTopicPanelWidth,
@@ -701,6 +722,9 @@ export const systemStatusSelectors = {
   taskCreateInlineCollapsed,
   taskKanbanHiddenColumns,
   taskKanbanHiddenPanelCollapsed,
+  taskListCollapsedGroupKeys,
+  taskListCollapsedGroups,
+  scheduledTaskViewMode,
   taskListViewMode,
   taskListFilter,
   taskListFilters,

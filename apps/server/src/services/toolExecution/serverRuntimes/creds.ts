@@ -335,7 +335,7 @@ export const credsRuntime: ServerRuntimeRegistration = {
     });
 
     return new CredsExecutionRuntime(credsService, {
-      sandboxReachable: isCredsSandboxReachable(context),
+      sandboxReachable: !sandbox.executionBlocked && isCredsSandboxReachable(context),
       topicId: context.topicId,
       userId: context.userId,
     });

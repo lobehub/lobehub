@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next';
 
 import { densityVars } from '@/styles/densityVars';
 
-import type { HomeMode } from '../types';
 import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
-import ModeSelect from './ModeSelect';
+import DeviceSelectSkeleton from './DeviceSelectSkeleton';
 
 const { compact, loose } = HOME_INPUT_METRICS;
 
@@ -84,10 +83,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 interface InputFallbackProps {
   isAgentConfigLoading: boolean;
   loading: boolean;
-  mode: HomeMode;
   onCompositionEnd: CompositionEventHandler<HTMLTextAreaElement>;
   onCompositionStart: CompositionEventHandler<HTMLTextAreaElement>;
-  onModeChange: (mode: HomeMode) => void;
   onValueChange: (value: string) => void;
   placeholder?: string;
   value: string;
@@ -97,10 +94,8 @@ const InputFallback = memo<InputFallbackProps>(
   ({
     isAgentConfigLoading,
     loading,
-    mode,
     onCompositionEnd,
     onCompositionStart,
-    onModeChange,
     onValueChange,
     placeholder,
     value,
@@ -130,8 +125,8 @@ const InputFallback = memo<InputFallbackProps>(
             className={styles.actionBar}
             justify="space-between"
           >
-            <Flexbox horizontal align="center" gap={6}>
-              <ModeSelect value={mode} onChange={onModeChange} />
+            <Flexbox horizontal align="center" gap={4}>
+              <DeviceSelectSkeleton />
               <ActionIcon disabled icon={PlusIcon} size={'small'} title={t('loading')} />
             </Flexbox>
             <ActionIcon

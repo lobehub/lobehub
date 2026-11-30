@@ -68,6 +68,7 @@ const mocks = vi.hoisted(() => {
     permissions: {
       create_content: true,
       edit_own_content: true,
+      manage_settings: true,
     },
     toolState,
     useToolStore: useToolStoreWithState,
@@ -77,6 +78,12 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@lobechat/const', () => ({
   COMPOSIO_APP_TYPES: [],
+  hasCallableMcpEndpoint: (connector: { mcpConnectionType?: string; mcpServerUrl?: string }) =>
+    Boolean(
+      connector.mcpServerUrl ||
+      connector.mcpConnectionType === 'stdio' ||
+      connector.mcpConnectionType === 'cloud',
+    ),
   isDesktop: false,
   getLobehubSkillProviderById: (identifier: string) =>
     identifier === 'notion'
@@ -145,7 +152,7 @@ vi.mock('@/features/Connectors', () => ({
 }));
 
 vi.mock('@/hooks/usePermission', () => ({
-  usePermission: (action: 'create_content' | 'edit_own_content') => ({
+  usePermission: (action: 'create_content' | 'edit_own_content' | 'manage_settings') => ({
     allowed: mocks.permissions[action],
     reason: '',
   }),
@@ -194,17 +201,15 @@ vi.mock('@/store/tool/slices/connector', () => ({
 
 // Mock the real selector to avoid pulling its `toolAvailability` → `skillFilters`
 // → `@lobechat/const` (isDesktop) transitive imports into the unit env; mirror
-// the real `getCustomPluginById` behaviour against the mocked tool state.
+// the real installed-plugin lookup behaviour against the mocked tool state.
 vi.mock('@/store/tool/slices/plugin/selectors', () => ({
   pluginSelectors: {
-    getCustomPluginById:
+    getInstalledPluginById:
       (identifier: string) =>
       (
         state: typeof mocks.toolState,
       ): (typeof mocks.toolState.installedPlugins)[number] | undefined =>
-        state.installedPlugins.find(
-          (plugin) => plugin.identifier === identifier && plugin.type === 'customPlugin',
-        ),
+        state.installedPlugins.find((plugin) => plugin.identifier === identifier),
   },
 }));
 
@@ -232,6 +237,7 @@ describe('SkillDetail', () => {
     vi.clearAllMocks();
     mocks.permissions.create_content = true;
     mocks.permissions.edit_own_content = true;
+    mocks.permissions.manage_settings = true;
     mocks.toolState.composioServers = [];
     mocks.toolState.connectors = [];
     mocks.toolState.installedBuiltinIds = [];
@@ -286,6 +292,31 @@ describe('SkillDetail', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('offers the migration action instead of projection refresh for a legacy marketplace MCP', async () => {
+    mocks.toolState.connectors = [
+      {
+        id: 'projection',
+        identifier: 'market-mcp',
+      },
+    ];
+    mocks.toolState.installedPlugins = [
+      {
+        customParams: { mcp: { type: 'http', url: 'https://mcp.example.com' } },
+        identifier: 'market-mcp',
+        type: 'plugin',
+      },
+    ];
+
+    render(<SkillDetail identifier="market-mcp" type="plugin" />);
+
+    expect(await screen.findByRole('button', { name: 'Configure' })).toBeEnabled();
+    expect(
+      screen.getByText(
+        'This connector still uses the legacy plugin format. Configure it to finish upgrading, then manage its tool permissions here.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows a disconnect action for a connected LobeHub connector without configurable tools', async () => {
     mocks.toolState.lobehubSkillServers = [connectedNotionServer()];
 
@@ -297,6 +328,30 @@ describe('SkillDetail', () => {
     expect(screen.getByText('Notion')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
     expect(mocks.toolState.syncToolsFromClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps a workspace member read-only on a LobeHub connector the workspace shares', async () => {
+    mocks.permissions.manage_settings = false;
+    mocks.toolState.lobehubSkillServers = [connectedNotionServer()];
+
+    render(<SkillDetail identifier="notion" type="lobehub-connector" />);
+
+    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeDisabled();
+  });
+
+  it('names the member a workspace borrows the authorization from and offers to replace it', async () => {
+    mocks.toolState.lobehubSkillServers = [
+      { ...connectedNotionServer(), reference: { sourceDisplayName: 'Ada', sourceUserId: 'u1' } },
+    ];
+
+    render(<SkillDetail identifier="notion" type="lobehub-connector" />);
+
+    expect(
+      await screen.findByText('tools.lobehubSkill.reference.note', { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /tools\.lobehubSkill\.reference\.replace/ }),
+    ).toBeEnabled();
   });
 
   it('syncs LobeHub tools and passes the disconnect action into connector permissions detail', async () => {

@@ -159,41 +159,60 @@ describe('S3SnapshotStore.loadPartial', () => {
     expect(result).toEqual(partial);
   });
 
-  it('falls back to legacy uncompressed .json when .json.zst is missing', async () => {
-    const partial = { operationId: 'op_legacy_1' };
+  it('answers a run with no partial yet after a single read', async () => {
+    // Regression: a miss was retried against the pre-zstd `.json` key, a
+    // second S3 round trip on the first step of every run.
     getFileByteArray.mockRejectedValueOnce(new Error('NoSuchKey'));
-    getFileContent.mockResolvedValueOnce(JSON.stringify(partial));
-
-    const store = new S3SnapshotStore();
-    const result = await store.loadPartial('op_legacy_1');
-
-    expect(getFileByteArray).toHaveBeenCalledWith('agent-traces/_partial/op_legacy_1.json.zst');
-    expect(getFileContent).toHaveBeenCalledWith('agent-traces/_partial/op_legacy_1.json');
-    expect(result).toEqual(partial);
-  });
-
-  it('returns null when neither key exists', async () => {
-    getFileByteArray.mockRejectedValueOnce(new Error('NoSuchKey'));
-    getFileContent.mockRejectedValueOnce(new Error('NoSuchKey'));
 
     const store = new S3SnapshotStore();
     expect(await store.loadPartial('op_missing')).toBeNull();
+    expect(getFileByteArray).toHaveBeenCalledTimes(1);
+    expect(getFileContent).not.toHaveBeenCalled();
+  });
+});
+
+describe('S3SnapshotStore.loadPartialStrict', () => {
+  it('decodes a present partial', async () => {
+    const partial = { operationId: 'op_strict_1', steps: [{ stepIndex: 3 }] };
+    getFileByteArray.mockResolvedValueOnce(
+      new Uint8Array(await compressZstd(Buffer.from(JSON.stringify(partial)))),
+    );
+
+    expect(await new S3SnapshotStore().loadPartialStrict('op_strict_1')).toEqual(partial);
+  });
+
+  it('answers null only when the object does not exist', async () => {
+    getFileByteArray.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    getFileByteArray.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { $metadata: { httpStatusCode: 404 } }),
+    );
+    const store = new S3SnapshotStore();
+
+    expect(await store.loadPartialStrict('op_missing')).toBeNull();
+    expect(await store.loadPartialStrict('op_missing')).toBeNull();
+  });
+
+  it('rejects on a transient read error, which loadPartial still reads as no partial', async () => {
+    // Regression: both answered null, so a caller holding events only the
+    // partial has published without them, or overwrote the good partial.
+    getFileByteArray.mockRejectedValue(new Error('socket hang up'));
+    const store = new S3SnapshotStore();
+
+    await expect(store.loadPartialStrict('op_flaky')).rejects.toThrow('socket hang up');
+    expect(await store.loadPartial('op_flaky')).toBeNull();
   });
 });
 
 describe('S3SnapshotStore.removePartial', () => {
-  it('deletes both the .json.zst and legacy .json keys', async () => {
+  it('deletes the .json.zst key', async () => {
     const store = new S3SnapshotStore();
     await store.removePartial('op_remove_1');
 
-    const keys = deleteFile.mock.calls.map(([k]) => k);
-    expect(keys).toContain('agent-traces/_partial/op_remove_1.json.zst');
-    expect(keys).toContain('agent-traces/_partial/op_remove_1.json');
-    expect(deleteFile).toHaveBeenCalledTimes(2);
+    expect(deleteFile.mock.calls).toEqual([['agent-traces/_partial/op_remove_1.json.zst']]);
   });
 
-  it('does not throw when one delete fails (allSettled)', async () => {
-    deleteFile.mockRejectedValueOnce(new Error('NoSuchKey')).mockResolvedValueOnce(undefined);
+  it('does not throw when the delete fails', async () => {
+    deleteFile.mockRejectedValueOnce(new Error('NoSuchKey'));
 
     const store = new S3SnapshotStore();
     await expect(store.removePartial('op_partial_err')).resolves.toBeUndefined();

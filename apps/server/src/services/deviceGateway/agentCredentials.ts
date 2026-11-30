@@ -79,18 +79,27 @@ const invokeAgentCredentialRpc = async <T>(
 };
 
 /** Install (or replace) the provider credential on the device. */
-export function installAgentCredential(
+export async function installAgentCredential(
   getClient: DeviceClientGetter,
   address: AgentCredentialRpcAddress,
   params: InstallAgentCredentialParams,
 ) {
-  return invokeAgentCredentialRpc<InstallAgentCredentialResult>(
+  const result = await invokeAgentCredentialRpc<InstallAgentCredentialResult>(
     getClient,
     'installAgentCredential',
     address,
     { provider: params.provider, secret: params.secret },
     15_000,
   );
+  if (result.status === 'ok' && result.data.stoppedRuns) {
+    log(
+      'installAgentCredential: deviceId=%s stopped %d %s run(s) on the replaced login',
+      address.deviceId,
+      result.data.stoppedRuns,
+      params.provider,
+    );
+  }
+  return result;
 }
 
 /** Remove the provider credential from the device; removing twice is fine. */
@@ -108,7 +117,10 @@ export function removeAgentCredential(
   );
 }
 
-/** Ask the device to prove its installed credential works, spending no model quota. */
+/**
+ * Ask the device to prove a credential works, spending no model quota: its
+ * installed one, or `params.secret` without installing it.
+ */
 export function checkAgentCredential(
   getClient: DeviceClientGetter,
   address: AgentCredentialRpcAddress,
@@ -118,7 +130,7 @@ export function checkAgentCredential(
     getClient,
     'checkAgentCredential',
     address,
-    { provider: params.provider },
+    { provider: params.provider, ...(params.secret && { secret: params.secret }) },
     // The device makes one provider call with its own 15s budget.
     30_000,
   );

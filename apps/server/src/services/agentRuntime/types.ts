@@ -21,6 +21,7 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -248,6 +249,13 @@ export interface AgentExecutionParams {
    * re-enters the same lock.
    */
   stepLockOwner?: string;
+  /**
+   * Watchdog payload that enforces a `callSubAgent` child's `timeout`: when the
+   * child has not reached a terminal state by its deadline, interrupt it and
+   * bridge a `timeout` result to the parent. Scheduled by
+   * `scheduleSubAgentTimeout` once the child op is started.
+   */
+  subAgentTimeout?: SubAgentTimeoutParams;
   /** ID of the pending tool message targeted by the intervention. */
   toolMessageId?: string;
   /**
@@ -396,6 +404,23 @@ export interface GroupMemberTimeoutParams {
 }
 
 /**
+ * Watchdog payload that enforces a `callSubAgent` child's deadline. Carries the
+ * same ids as the child's `sub-agent-bridge` hook, so a fired watchdog can
+ * report the timeout through `completeSubAgentBridge` exactly as the child's
+ * own completion would.
+ */
+export interface SubAgentTimeoutParams {
+  /** The child (sub-agent) operation whose deadline this enforces. */
+  operationId: string;
+  parentOperationId: string;
+  threadId: string;
+  /** The timeout the child ran under, in ms — named in the parent's result. */
+  timeoutMs: number;
+  /** The parent's placeholder tool message the bridge backfills. */
+  toolMessageId: string;
+}
+
+/**
  * Params handed to the {@link AgentRuntimeDelegate.execGroupMember} callback —
  * fork one group member (in-group or isolated) under a group-management tool
  * call, installing the group-action member completion bridge.
@@ -476,6 +501,8 @@ export interface OperationCreationParams {
    * personal `(userId, deviceId)` pool instead of the `workspace:<id>` pool.
    */
   activeDeviceScope?: 'personal' | 'workspace';
+  /** Caller-attached context rendered into every step; see `AgentState.additionalContexts`. */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   agentConfig?: any;
   /**
    * Multi-agent group (or bot-conversation fallback) context, resolved once at
@@ -500,6 +527,7 @@ export interface OperationCreationParams {
      * read on the completion path to project receipts.
      */
     agentSignal?: AgentSignalOperationMarker;
+    apiKeyId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**
@@ -677,6 +705,8 @@ export interface OperationCreationParams {
    * Defaults to true. Set to false for non-streaming scenarios (e.g., bot integrations).
    */
   stream?: boolean;
+  /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
+  timeLimitMs?: number;
   toolSet: OperationToolSet;
   userId?: string;
   /**

@@ -75,11 +75,12 @@ describe('settings useCategory', () => {
 
     expect(result.current.map((group) => [group.key, group.scope])).toEqual([
       [SettingsGroupKey.Account, 'account'],
-      [SettingsGroupKey.System, 'account'],
       [SettingsGroupKey.Subscription, 'space'],
       [SettingsGroupKey.Agent, 'space'],
       [SettingsGroupKey.Resource, 'space'],
       [SettingsGroupKey.Data, 'space'],
+      // Low-frequency, so it closes the personal sidebar's one list.
+      [SettingsGroupKey.System, 'account'],
     ]);
 
     // Account settings follow the user across spaces.
@@ -92,7 +93,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
-    // Advanced needs gateway mode or the desktop app.
+    // Diagnostics is desktop-only.
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 
     // The personal subscription is the personal space's, like a workspace's.
@@ -131,21 +132,21 @@ describe('settings useCategory', () => {
     expect(keys).not.toContain('drive');
   });
 
-  it('lists the business tab after Usage, labelled by its slot, only where the slot supplies it', () => {
-    const subscriptionItems = () =>
+  it('lists the business tab under Runtime, labelled by its slot, only where the slot supplies it', () => {
+    const resourceItems = () =>
       renderHook(() => useCategory(), { wrapper: createWrapper(true, true) }).result.current.find(
-        (group) => group.key === SettingsGroupKey.Subscription,
+        (group) => group.key === SettingsGroupKey.Resource,
       )?.items;
 
-    expect(subscriptionItems()?.map((item) => item.key)).not.toContain(SettingsTabs.CodingPlans);
+    expect(resourceItems()?.map((item) => item.key)).not.toContain(SettingsTabs.CodingPlans);
 
     mocks.codingPlans = true;
-    const items = subscriptionItems();
+    const items = resourceItems();
     expect(items?.map((item) => item.key)).toEqual([
-      SettingsTabs.Plans,
-      SettingsTabs.Usage,
+      SettingsTabs.Devices,
+      SettingsTabs.SubscriptionAccounts,
       SettingsTabs.CodingPlans,
-      SettingsTabs.Billing,
+      SettingsTabs.Environments,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',
@@ -200,8 +201,9 @@ describe('settings useCategory', () => {
     expect(renderWithApiKeyFlag(false)).not.toContain(SettingsTabs.APIKey);
   });
 
-  // With Advanced Tools gone, gateway mode is all Advanced holds on the web.
-  it('lists Advanced on the web only when gateway mode is available', () => {
+  // Diagnostics (route key `advanced`) holds only desktop rows; the global
+  // Gateway Mode switch moved to each agent, so the web never lists it.
+  it('does not list Diagnostics on the web, even when gateway mode is available', () => {
     const keysWithGateway = (enableGatewayMode: boolean) =>
       renderHook(() => useCategory(), {
         wrapper: ({ children }: { children: ReactNode }) => (
@@ -219,7 +221,7 @@ describe('settings useCategory', () => {
       }).result.current.flatMap((group) => group.items.map((item) => item.key));
 
     expect(keysWithGateway(false)).not.toContain(SettingsTabs.Advanced);
-    expect(keysWithGateway(true)).toContain(SettingsTabs.Advanced);
+    expect(keysWithGateway(true)).not.toContain(SettingsTabs.Advanced);
   });
 
   it('shows OAuth Apps when the Labs preference is enabled', () => {
@@ -259,6 +261,28 @@ describe('settings useCategory automations', () => {
       .find((group) => group.key === SettingsGroupKey.Connection)
       ?.items.map((item) => item.key);
   };
+
+  it('puts Runtime right under Agent, before Connection', () => {
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider
+        createStore={() =>
+          initServerConfigStore({
+            featureFlags: { ...mapFeatureFlagsEnvToState({}), enableWebhook: true },
+            serverConfig: { aiProvider: {}, telemetry: {} },
+          })
+        }
+      >
+        {children}
+      </Provider>
+    );
+    const keys = renderHook(() => useCategory(), { wrapper: Wrapper }).result.current.map(
+      (group) => group.key,
+    );
+    expect(keys.indexOf(SettingsGroupKey.Resource)).toBe(keys.indexOf(SettingsGroupKey.Agent) + 1);
+    expect(keys.indexOf(SettingsGroupKey.Connection)).toBe(
+      keys.indexOf(SettingsGroupKey.Resource) + 1,
+    );
+  });
 
   // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
   it('hides Automations while MCP Events is off', () => {

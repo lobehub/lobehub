@@ -25,6 +25,7 @@ import type {
   RuntimeMentionedAgent,
 } from '@lobechat/types';
 
+import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import {
@@ -37,8 +38,6 @@ import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/ll
 import { messageService } from '@/services/message';
 import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
-import { getAgentStoreState } from '@/store/agent';
-import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { consumePendingSandboxSelection } from '@/store/chat/pendingSandboxSelection';
 import { consumePendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -54,10 +53,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getFileStoreState } from '@/store/file/store';
-import { getServerConfigStoreState } from '@/store/serverConfig';
 import type { StoreSetter } from '@/store/types';
-import { useUserStore } from '@/store/user';
-import { settingsSelectors } from '@/store/user/selectors';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { buildRunLifecycle } from '../../lifecycle/buildRunLifecycle';
@@ -85,12 +81,8 @@ import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMe
 import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMetadata';
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import * as serverSteerQueue from './serverSteerQueue';
+import { isRunOverByMarker } from './silentEndMarker';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
-
-const getGatewayServerConfig = () =>
-  (typeof window !== 'undefined'
-    ? window.global_serverConfigStore?.getState()?.serverConfig
-    : undefined) ?? getServerConfigStoreState()?.serverConfig;
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -853,11 +845,6 @@ export class GatewayActionImpl {
   };
 
   /**
-   * Check if Gateway mode is available and enabled.
-   * Returns true when the server supports Gateway mode and the agent config
-   * has not disabled it. `disableGatewayMode: undefined` means enabled.
-   */
-  /**
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
    * `connectToGateway` then only sends a `subscribe` frame on the already-open
@@ -882,23 +869,7 @@ export class GatewayActionImpl {
     });
   };
 
-  isGatewayModeEnabled = (agentId?: string): boolean => {
-    const serverConfig = getGatewayServerConfig();
-    const agentState = getAgentStoreState();
-    const resolvedAgentId = agentId ?? agentState.activeAgentId;
-    const agentDisableGatewayMode = resolvedAgentId
-      ? chatConfigByIdSelectors.getChatConfigById(resolvedAgentId)(agentState).disableGatewayMode
-      : undefined;
-    const defaultDisableGatewayMode = settingsSelectors.defaultAgentConfig(useUserStore.getState())
-      .chatConfig?.disableGatewayMode;
-    const disableGatewayMode = agentDisableGatewayMode ?? defaultDisableGatewayMode;
-
-    return (
-      !!serverConfig?.agentGatewayUrl &&
-      !!serverConfig.enableGatewayMode &&
-      disableGatewayMode !== true
-    );
-  };
+  isGatewayModeEnabled = (_agentId?: string): boolean => resolveGatewayModeEnabled();
 
   /**
    * Execute agent task via Gateway WebSocket.
@@ -2097,8 +2068,8 @@ export class GatewayActionImpl {
    * `metadata.runningOperation` is that state: the server's own `finish` clears it
    * before it publishes the terminal event, and a newer run replaces it. A
    * refreshed row that no longer names THIS operation therefore proves the run is
-   * over; a row that still names it proves the run is alive (a drop that will
-   * reconnect, or a run parked on a tool/approval) and must be left alone.
+   * over; a row that still names it means the run is alive (a drop that will
+   * reconnect) unless the server parked it on a human answer (`isRunOverByMarker`).
    *
    * Deliberately false when the row cannot be read: an unreadable row is not
    * evidence that the run ended, and "never guess completion from silence" is the
@@ -2160,16 +2131,7 @@ export class GatewayActionImpl {
     }
     if (!detail) return false;
 
-    const runningOperation = detail.metadata?.runningOperation;
-    if (!runningOperation) return true;
-    if (runningOperation.operationId === serverOperationId) return false;
-
-    // A member continuation rides the supervisor's root marker instead of owning
-    // one: while the run still lists this operation as its child, the run is alive.
-    // Same ownership test the server's own settle uses.
-    return !runningOperation.childOperations?.some(
-      (child) => child.operationId === serverOperationId,
-    );
+    return isRunOverByMarker(detail.metadata?.runningOperation, serverOperationId);
   };
 
   /**

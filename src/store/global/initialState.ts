@@ -1,6 +1,12 @@
 import { type TaskListFilter } from '@lobechat/types';
 import { type NavigateFunction } from 'react-router';
 
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_DEFAULTS_VERSION,
+  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
+  migrateHomeCustomization,
+} from '@/features/Home/CustomizeModal/config';
 import { type LocaleMode } from '@/types/locale';
 import { SessionDefaultGroup } from '@/types/session';
 import { type TopicGroupMode } from '@/types/topic';
@@ -160,6 +166,9 @@ export const MODEL_DETAIL_PANEL_EXPANDABLE_KEYS = [
 ] as const satisfies readonly ModelDetailPanelExpandedKey[];
 
 export type TaskViewMode = 'kanban' | 'list';
+
+/** Display mode of the Scheduled tasks tab: its month calendar or its table. */
+export type ScheduledTaskViewMode = 'calendar' | 'list';
 
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
@@ -331,11 +340,29 @@ export interface SystemStatus {
   hideThreadLimitAlert?: boolean;
   hideTopicSharePrivacyWarning?: boolean;
   /**
+   * Set once the user changes Home in the customize panel. Such a page keeps
+   * its choice through every later change of the Home defaults; Reset clears it.
+   */
+  homeCustomized?: boolean;
+  /**
+   * The `HOME_DEFAULTS_VERSION` this status was last migrated to, so a defaults
+   * migration runs once per browser (see `migrateHomeCustomization`).
+   */
+  homeDefaultsVersion?: number;
+  /**
    * Home rail: the goals card folded to its title. Persisted, because a card
    * you deliberately put away must stay away across reloads — otherwise the
    * affordance is only a scroll trick.
    */
   homeGoalsCollapsed?: boolean;
+  /**
+   * Whether the home rail last settled with no card, keyed by cache scope
+   * (`${userId}:${workspaceId}`). Restored before the first render so a rail
+   * that is usually empty starts in one column, instead of showing loading
+   * skeletons beside a narrowed page and sliding back once its feeds answer
+   * empty on every reload.
+   */
+  homeRailEmptyByScope?: Record<string, boolean>;
   homeRecentsCount?: number;
   /**
    * Agent picked from the home AgentSelect dropdown, keyed by cache scope
@@ -351,7 +378,6 @@ export interface SystemStatus {
    * agent list loaded.
    */
   homeSelectedAgentIdByScope?: Record<string, string>;
-  homeTaskCount?: number;
   imagePanelWidth: number;
   imageTopicPanelWidth?: number;
   imageTopicViewMode?: 'grid' | 'list';
@@ -451,6 +477,11 @@ export interface SystemStatus {
     uploader: number;
   };
   /**
+   * Display mode of the Scheduled tasks tab, kept apart from the ordinary
+   * list's: only recurring tasks have a time to place on a calendar.
+   */
+  scheduledTaskViewMode?: ScheduledTaskViewMode;
+  /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
    */
@@ -517,6 +548,13 @@ export interface SystemStatus {
    * Whether the right-side "Hidden columns" panel on the Kanban board is collapsed.
    */
   taskKanbanHiddenPanelCollapsed?: boolean;
+  /**
+   * Folded group / sub-group headers of the task list view, one entry per view
+   * (`taskListCollapseScopeKey`), so a folded group stays folded across
+   * navigation and reloads, as Linear keeps them per view. An array for the
+   * same reason as `taskListFilters`; see `useTaskListGroupCollapse`.
+   */
+  taskListCollapsedGroups?: { keys: string[]; scope: string }[];
   /**
    * Tasks page filters, one entry per list scope (workspace + global / agent /
    * project page). An array, not a map: status is deep-merged on write, which
@@ -696,6 +734,7 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
+  scheduledTaskViewMode: 'calendar' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',
@@ -706,13 +745,13 @@ export const INITIAL_STATUS = {
   fileManagerViewMode: 'list' as const,
   filePanelWidth: 320,
   groupAgentBuilderPanelWidth: 360,
-  hiddenHomeWidgets: [],
+  hiddenHomeWidgets: HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets,
   hidePWAInstaller: false,
   hideThreadLimitAlert: false,
   hideTopicSharePrivacyWarning: false,
+  homeDefaultsVersion: HOME_DEFAULTS_VERSION,
   homeGoalsCollapsed: false,
-  homeRecentsCount: 8,
-  homeTaskCount: 8,
+  homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
   imagePanelWidth: 320,
   imageTopicViewMode: 'grid' as const,
   imageTopicPanelWidth: 80,
@@ -730,7 +769,7 @@ export const INITIAL_STATUS = {
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
   showFilePanel: true,
-  showHomePortrait: true,
+  showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,
   /**
    * One column by default: most people prefer the single-column Home. Only
@@ -766,8 +805,8 @@ export const INITIAL_STATUS = {
 
 const statusStorage = new AsyncLocalStorage<SystemStatus>('LOBE_SYSTEM_STATUS');
 
-/** Keeps only `ownerId → boolean` entries of a persisted value of unknown shape. */
-const restoreTopicOnlyMineByAgent = (value: unknown): Record<string, boolean> | undefined => {
+/** Keeps only `key → boolean` entries of a persisted value of unknown shape. */
+const restoreBooleanRecord = (value: unknown): Record<string, boolean> | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return Object.fromEntries(
     Object.entries(value).filter(
@@ -789,13 +828,30 @@ const restoreTopicOnlyMineByAgent = (value: unknown): Record<string, boolean> | 
  * async initialization runs — an unrestored filter seeds the unfiltered page.
  */
 export const createInitialSystemStatus = (): SystemStatus => {
-  const persistedStatus = statusStorage.getFromLocalStorageSync();
+  // The async init runs the same migration on the same stored status, so both
+  // paths agree and the first paint does not flash the old Full page.
+  const persistedStatus = migrateHomeCustomization(statusStorage.getFromLocalStorageSync());
+  // A browser with nothing stored opens on the Minimal default. A stored status
+  // the migration left alone was customized; any Home field it lacks has been
+  // rendering as Full, so it keeps Full for that field.
+  const homeDefaults =
+    Object.keys(persistedStatus).length > 0
+      ? HOME_LEGACY_CUSTOMIZE_DEFAULTS
+      : HOME_CUSTOMIZE_DEFAULTS;
 
   return {
     ...INITIAL_STATUS,
+    homeRailEmptyByScope: restoreBooleanRecord(persistedStatus.homeRailEmptyByScope),
     hiddenHomeWidgets: Array.isArray(persistedStatus.hiddenHomeWidgets)
       ? persistedStatus.hiddenHomeWidgets
-      : INITIAL_STATUS.hiddenHomeWidgets,
+      : homeDefaults.hiddenHomeWidgets,
+    // Restored with the visibility switches: the replica-cached recents paint
+    // before async init, and the default count (5) differs from what Full
+    // users stored (8), so an unrestored count would cut the list and regrow it.
+    homeRecentsCount:
+      typeof persistedStatus.homeRecentsCount === 'number'
+        ? persistedStatus.homeRecentsCount
+        : homeDefaults.homeRecentsCount,
     leftPanelWidth:
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
@@ -803,7 +859,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait
-        : INITIAL_STATUS.showHomePortrait,
+        : homeDefaults.showHomePortrait,
     showHomeRail:
       typeof persistedStatus.showHomeRail === 'boolean'
         ? persistedStatus.showHomeRail
@@ -816,7 +872,7 @@ export const createInitialSystemStatus = (): SystemStatus => {
       typeof persistedStatus.showRightPanel === 'boolean'
         ? persistedStatus.showRightPanel
         : INITIAL_STATUS.showRightPanel,
-    topicOnlyMineByAgent: restoreTopicOnlyMineByAgent(persistedStatus.topicOnlyMineByAgent),
+    topicOnlyMineByAgent: restoreBooleanRecord(persistedStatus.topicOnlyMineByAgent),
     showWorkingOverview:
       typeof persistedStatus.showWorkingOverview === 'boolean'
         ? persistedStatus.showWorkingOverview

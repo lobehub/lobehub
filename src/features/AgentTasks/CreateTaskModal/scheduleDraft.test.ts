@@ -10,6 +10,10 @@ describe('createDefaultScheduleDraft', () => {
     expect(draft.maxExecutions).toBeNull();
     expect(draft.timezone).toBeTruthy();
   });
+
+  it("starts from a prefilled pattern, e.g. a calendar day's weekday", () => {
+    expect(createDefaultScheduleDraft('0 9 * * 3').pattern).toBe('0 9 * * 3');
+  });
 });
 
 describe('toScheduledCreateParams', () => {

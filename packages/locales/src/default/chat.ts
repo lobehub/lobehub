@@ -5,25 +5,6 @@ export default {
   'directMention.progress.usingTool': 'Using {{name}}…',
   'directMention.progress.viewFullRecord': 'View full record',
   'sharePage.app.linkCopied': 'Link copied',
-  'heteroAgent.antigravityQuota.title': 'Antigravity quota',
-  'heteroAgent.antigravityQuota.tooltip': 'View Antigravity model quotas',
-  'heteroAgent.antigravityQuota.fiveHour': '5 hours',
-  'heteroAgent.antigravityQuota.remainingAmount': '{{amount}} remaining',
-  'heteroAgent.antigravityQuota.unknown': 'Unknown',
-  'heteroAgent.antigravityQuota.disabled': 'Unavailable',
-  'heteroAgent.antigravityQuota.resetUnconfirmed':
-    'Reset time reached. Refresh to check the latest quota.',
-  'heteroAgent.antigravityQuota.stale': 'Showing the last query. Refresh to confirm current quota.',
-  'heteroAgent.antigravityQuota.authRequired':
-    'Sign in with agy on the execution device, then try again.',
-  'heteroAgent.antigravityQuota.cliNotFound':
-    'Antigravity CLI was not found on this device. Install agy, then refresh.',
-  'heteroAgent.antigravityQuota.unsupported':
-    'Update agy to a version that supports structured quota queries, then refresh.',
-  'heteroAgent.antigravityQuota.timeout':
-    'The quota query timed out. Check the device connection and try again.',
-  'heteroAgent.antigravityQuota.error':
-    'Could not query Antigravity quota. Check the device and try again.',
 
   'sharePage.app.open': 'Open app',
   'sharePage.app.help': 'Trouble opening the app?',
@@ -283,15 +264,15 @@ export default {
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':
     'Click "Approve" to connect and authorize this Integration',
-  'agentBuilder.installPlugin.clickApproveToInstall': 'Click "Approve" to install this Skill',
+  'agentBuilder.installPlugin.clickApproveToInstall': 'Click "Approve" to install this connector',
   'agentBuilder.installPlugin.connectedAndEnabled': 'Connected and enabled',
   'agentBuilder.installPlugin.connectionFailed':
     'Connection failed. Retry, or check authorization and network settings.',
   'agentBuilder.installPlugin.installFailed':
     'Installation failed. Retry, or view details and try again.',
-  'agentBuilder.installPlugin.installPlugin': 'Install Skill',
+  'agentBuilder.installPlugin.installPlugin': 'Install Connector',
   'agentBuilder.installPlugin.installToEnable':
-    'Install to enable this Skill for the Agent (you can do it later)',
+    'Install to enable this connector for the Agent (you can do it later)',
   'agentBuilder.installPlugin.installedAndEnabled': 'Installed and enabled',
   'agentBuilder.installPlugin.requiresAuth': 'Requires authorization. Click "Approve" to connect',
   'agentBuilder.installPlugin.retry': 'Retry',
@@ -612,9 +593,6 @@ export default {
   'extendParams.disableContextCaching.desc':
     'Reduce by up to 90% of the cost of generating a single conversation and bring a max of 4x speed. <1>Learn more</1>',
   'extendParams.disableContextCaching.title': 'Enable Context Caching',
-  'extendParams.effort.desc':
-    'Control how many tokens Claude uses when responding with the effort parameter.',
-  'extendParams.effort.title': 'Effort',
   'extendParams.enableAdaptiveThinking.desc':
     'Let Claude dynamically decide when and how much to think with adaptive thinking mode.',
   'extendParams.enableAdaptiveThinking.title': 'Enable Adaptive Thinking',
@@ -634,7 +612,6 @@ export default {
   'extendParams.textVerbosity.title': 'Output Text Detail Level',
   'extendParams.thinking.title': 'Deep Thinking Switch',
   'extendParams.thinkingBudget.title': 'Thinking Budget',
-  'extendParams.thinkingLevel.title': 'Level of Thinking',
   'extendParams.title': 'Model Extension Features',
   'extendParams.urlContext.desc':
     'When enabled, web links will be automatically parsed to retrieve the actual webpage context content',
@@ -917,6 +894,8 @@ export default {
   'heteroAgent.modelSelector.speed.unavailable':
     'Unavailable for this model on the execution device',
   'heteroAgent.modelSelector.speed': 'Speed',
+  'heteroAgent.cliModel.antigravityAuthRequired':
+    'Sign in with agy on the execution device, then try again.',
   'heteroAgent.cliModel.ariaLabel': '{{name}} model: {{model}}',
   'heteroAgent.cliModel.cliNotFound': 'The CLI is not installed on the target device.',
   'heteroAgent.cliModel.defaultDesc': 'Use the default model configured in {{name}}',
@@ -986,6 +965,10 @@ export default {
   'heteroAgent.cloudRepo.notSet': 'No repo selected',
   'heteroAgent.cloudRepo.noRepos': 'No repositories configured. Add them in agent settings.',
   'heteroAgent.cloudRepo.multiSelected': '{{count}} repos selected',
+  'heteroAgent.executionTarget.selectRequired.desc':
+    'Choose where this Agent runs in the environment menu below, then send.',
+  'heteroAgent.executionTarget.selectRequired.title': 'No execution environment selected',
+  'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
   'heteroAgent.executionTarget.auto': 'Auto',
@@ -1032,6 +1015,7 @@ export default {
   'heteroAgent.executionTarget.personalGroup': 'Private Devices',
   'heteroAgent.executionTarget.sandbox': 'Cloud Sandbox',
   'heteroAgent.executionTarget.sandboxDesc': 'Runs in the cloud, no machine needed',
+  'heteroAgent.executionTarget.sandboxFreeTag': 'Free for now',
   'heteroAgent.executionTarget.workspaceGroup': 'Workspace Devices',
   'heteroAgent.executionTarget.myDevicesGroup': 'My devices',
   'heteroAgent.executionTarget.downloadDesktop': 'Get Desktop App',
@@ -1074,6 +1058,8 @@ export default {
   'input.agentRunFeeUnfunded.free.title': 'You’ve used your trial credits',
   'input.agentRunFeeUnfunded.free.upgrade': 'Upgrade plan',
   'input.agentRunFeeUnfunded.title': 'Not enough credits to pay the agent run fee',
+  'input.agentRunFeeUnfunded.titleSwitchToAuto':
+    'Usage is used up. Switch to Auto Model to continue',
   'input.agentSlugMoved':
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
@@ -1093,6 +1079,12 @@ export default {
     'Estimated from current context, tools, and model pricing. Actual cost may vary.',
   'input.disclaimer': 'Agents can make mistakes. Use your judgment for critical info.',
   'input.errorMsg': 'Send failed: {{errorMsg}}. Retry, or send again later.',
+  'input.idleCache.draftNotMoved':
+    "Couldn't carry your message to a new conversation. It's still here; try again.",
+  'input.idleCache.info':
+    'Right after a reply, the model can reuse what it just read, so continuing costs about {{usual}}. After a longer pause it has to read the whole conversation again. For a new question, a new conversation costs less, and what you typed comes along. Amounts are estimates.',
+  'input.idleCache.newTopic': 'New conversation to save',
+  'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
   'input.inputCompletionError.title': 'Input suggestions paused',
@@ -1141,6 +1133,10 @@ export default {
     'Couldn’t confirm the agent got this. Send it again or delete it',
   'inputQueue.steerHint': 'Joins the current run',
   'inputQueue.steerMergeHint': 'Joins the current run as one message',
+  'inputQueue.steerRestartHint':
+    'This agent can’t take messages mid-run. Stopping it to start again with this message',
+  'inputQueue.steerRestartMergeHint':
+    'This agent can’t take messages mid-run. Stopping it to start again with these as one message',
   'inputQueue.steerUnsupportedHint':
     'This agent can’t take messages mid-run. Queued until the run finishes',
   'inputQueue.steerUnsupportedMergeHint':
@@ -1351,6 +1347,7 @@ export default {
     'Time To First Token (TTFT). This refers to the time interval from when you send a message to when the client receives the first Token.',
   'messages.tokenDetails.title': 'Generation Details',
   'messages.tokenDetails.total': 'Total Consumption',
+  'messages.tokenDetails.unit': 'tokens',
   'minimap.emptyPreview': '(No text content)',
   'minimap.jumpToMessage': 'Jump to message {{index}}',
   'minimap.nextMessage': 'Next message',
@@ -1834,9 +1831,6 @@ export default {
   'memory.on.desc': 'Allow AI to actively search and manage your memories during conversation.',
   'memory.on.title': 'Enable Memory Tool',
   'memory.title': 'Memory',
-  'gatewayMode.cardTitle': 'Agent Gateway Mode',
-  'gatewayMode.desc':
-    "Run agents in the cloud through LobeHub's Agent Gateway. Tasks keep running even after you close the page.",
   'sandboxStorage.persistentUpsell': 'Persistent working directory',
   'sandboxStorage.setUpEnvironmentDesc': 'A persistent directory lives in an environment',
   'sandboxStorage.setUpEnvironment': 'Set up an environment',
@@ -1916,6 +1910,8 @@ export default {
   'chatMode.chat': 'Chat',
   'chatMode.chatDesc': 'No runtime environment or autonomy; uses fewer tokens',
   'chatMode.select': 'Switch Mode',
+  'chatMode.locked':
+    'The mode is fixed after the first message. Start a new topic to choose another mode.',
   'runtimeEnv.mode.cloud': 'Cloud Sandbox',
   'runtimeEnv.mode.cloudDesc': 'Run in a secure cloud sandbox',
   'runtimeEnv.mode.local': 'Local',
@@ -2034,7 +2030,7 @@ export default {
   'shareModal.generation.title': 'Share this creation',
   'shareModal.generation.updateError': "Couldn't update the link. Try again.",
   'shareModal.imageType': 'Image Format',
-  'shareModal.includeTool': 'Include Skill messages',
+  'shareModal.includeTool': 'Include tool messages',
   'shareModal.includeUser': 'Include User Messages',
   'shareModal.link': 'Link',
   'shareModal.link.linkHint': 'Anyone with the link can view this topic',
@@ -2053,7 +2049,7 @@ export default {
   'shareModal.options.footer': 'Footer',
   'shareModal.options.messageRoles': 'Message roles',
   'shareModal.options.schema': 'Schema',
-  'shareModal.options.skillMessages': 'Skill messages',
+  'shareModal.options.skillMessages': 'Tool messages',
   'shareModal.options.userMessages': 'User messages',
   'shareModal.options.width': 'Width',
   'shareModal.pdf': 'PDF',
@@ -2118,7 +2114,7 @@ export default {
   'shareModal.widthMode.wide': 'Wide',
   'shareModal.withBackground': 'Include Background Image',
   'shareModal.withFooter': 'Include Footer',
-  'shareModal.withPluginInfo': 'Include Skill Information',
+  'shareModal.withPluginInfo': 'Include tool information',
   'shareModal.withRole': 'Include Message Role',
   'shareModal.withSystemRole': 'Include Agent Profile',
   'sharePage.explain.action': 'Copy for AI',
@@ -2157,8 +2153,14 @@ export default {
   'signalCallbacks.empty': 'No callback messages',
   'signalCallbacks.expand': 'Show details',
   'signalCallbacks.title': '{{tool}} · {{count}} callback updates',
-  'taskCompletion.title': '{{tool}} "{{description}}" finished',
-  'taskCompletion.titleWithoutDescription': '{{tool}} finished',
+  'taskCompletion.notice': '{{subject}} "{{title}}" {{status}}',
+  'taskCompletion.noticeWithoutTitle': '{{subject}} {{status}}',
+  'taskCompletion.status.completed': 'finished',
+  'taskCompletion.status.ended': 'ended',
+  'taskCompletion.status.failed': 'failed',
+  'taskCompletion.status.stopped': 'was stopped',
+  'taskCompletion.subject.command': 'Background command',
+  'taskCompletion.subject.subagent': 'Subagent',
   'skillViewer.files': 'Files',
   'skillViewer.foldFiles': 'Hide files',
   'skillViewer.unfoldFiles': 'Show files',
@@ -2194,7 +2196,7 @@ export default {
   'tab.goalsAndTasks': 'Tasks and goals',
   'tab.scheduled': 'Scheduled',
   'tab.tasks': 'Tasks',
-  'task.activity.calling': 'Calling Skill...',
+  'task.activity.calling': 'Calling tool...',
   'task.activity.clientExecuting': 'Executing locally...',
   'task.activity.generating': 'Generating response...',
   'task.activity.gotResult': 'Tool result received',
@@ -2209,7 +2211,7 @@ export default {
   'task.metrics.duration': '(took {{duration}})',
   'task.metrics.stepsShort': 'steps',
   'task.metrics.llmCallsShort': 'LLM calls',
-  'task.metrics.toolCallsShort': 'skill uses',
+  'task.metrics.toolCallsShort': 'tool calls',
   'task.status.cancelled': 'Task Cancelled',
   'task.status.failed': 'Task Failed',
   'task.status.fetchingDetails': 'Fetching details...',
@@ -2311,6 +2313,7 @@ export default {
   'taskDetail.acceptance.retry': 'Retry',
   'taskDetail.acceptance.requiredEvidence': 'Required evidence',
   'taskDetail.acceptance.reviewError': 'Could not save this review.',
+  'taskDetail.acceptance.showEarlierRounds': 'Show {{count}} earlier rounds',
   'taskDetail.acceptance.title': 'Acceptance',
   'taskDetail.acceptance.verifier': 'Verification method',
   'taskDetail.acceptanceState.accepted': 'Accepted',
@@ -2325,6 +2328,16 @@ export default {
   'taskDetail.acceptanceState.verifying': 'Verifying',
   'taskDetail.acceptanceWait.title': 'Waiting on acceptance',
   'taskDetail.assignee': 'Assignee',
+  'taskDetail.fusePause.desc':
+    'The schedule won’t run again until a run succeeds. Check the latest run’s error, then run the task now.',
+  'taskDetail.fusePause.insufficientBudget.desc':
+    'Your account is out of usage for these runs. Upgrade your plan or top up, or wait for your usage to reset, then run the task now.',
+  'taskDetail.fusePause.insufficientBudget.title': 'Paused: out of usage',
+  'taskDetail.fusePause.paidModelRequired.desc':
+    'This task’s model is available on paid plans only. Upgrade your plan, or switch the task to an available model, then run it now.',
+  'taskDetail.fusePause.paidModelRequired.title': 'Paused: model needs a paid plan',
+  'taskDetail.fusePause.title_one': 'Paused after {{count}} failed run',
+  'taskDetail.fusePause.title_other': 'Paused after {{count}} failed runs in a row',
   'taskDetail.goalTimeline.hover.cost': 'Cost',
   'taskDetail.goalTimeline.hover.duration': 'Duration',
   'taskDetail.goalTimeline.hover.status': 'Status',
@@ -2390,6 +2403,7 @@ export default {
   'taskDetail.reportedByAgent': 'the agent',
   'taskDetail.runFollowUp': 'Ask a follow-up',
   'taskDetail.runFollowUpPlaceholder': 'Ask a follow-up about this run...',
+  'taskDetail.executionGroup': 'Execution',
   'taskDetail.find.close': 'Close find',
   'taskDetail.find.empty': 'No results',
   'taskDetail.find.next': 'Next match',
@@ -2429,6 +2443,7 @@ export default {
   'taskDetail.rerunTask': 'Re-run task',
   'taskDetail.runNow': 'Run now',
   'taskDetail.runTask': 'Run',
+  'taskDetail.statusStrip.openAcceptance': 'Open acceptance',
   'taskDetail.stopTask': 'Stop task',
   'taskDetail.navigation': 'Navigation',
   'taskDetail.closeDetail': 'Close detail',
@@ -3497,6 +3512,26 @@ export default {
   'taskList.bulk.unarchive': 'Unarchive',
   'taskList.bulk.unassignAgent': 'No agent',
   'taskList.bulk.unassignMember': 'Unassign member',
+  'taskList.calendar.cardLabel': '{{time}} {{name}} · {{status}}',
+  'taskList.calendar.createOnDay': 'Schedule a task on this day',
+  'taskList.calendar.dayFormat': 'ddd, MMM D',
+  'taskList.calendar.empty.create': 'Create automated task',
+  'taskList.calendar.empty.description':
+    'Automated tasks run on a schedule. Each run shows up here with its result and a short note.',
+  'taskList.calendar.empty.title': 'No automated tasks yet',
+  'taskList.calendar.monthFormat': 'MMMM YYYY',
+  'taskList.calendar.more': '+{{count}} more',
+  'taskList.calendar.nextMonth': 'Next month',
+  'taskList.calendar.prevMonth': 'Previous month',
+  'taskList.calendar.status.failed': 'Failed',
+  'taskList.calendar.status.planned': 'Planned',
+  'taskList.calendar.status.running': 'Running',
+  'taskList.calendar.status.skipped': 'Skipped',
+  'taskList.calendar.status.succeeded': 'Succeeded',
+  'taskList.calendar.timezone': 'Times are shown in {{timezone}}',
+  'taskList.calendar.today': 'Today',
+  'taskList.calendar.truncated':
+    'This month has more than the calendar can show. Narrow it with a filter to see the rest.',
   'taskList.breadcrumb.task': 'Task',
   'taskList.empty': 'No tasks yet',
   'taskList.emptyHero.greeting': 'What should we tackle today?',
@@ -3600,6 +3635,10 @@ export default {
   'taskList.scheduled.state.stopped_other': 'Stopped after {{count}} failed runs',
   'taskList.scheduled.state.stopped.hint':
     'It won’t run again until a run succeeds. Open the task to see the error, then run it now',
+  'taskList.scheduled.state.stopped.insufficientBudget.hint':
+    'Out of usage. Upgrade or top up, or wait for your usage to reset, then run it now',
+  'taskList.scheduled.state.stopped.paidModelRequired.hint':
+    'Its model is available on paid plans only. Upgrade, or switch to an available model, then run it now',
   'taskList.scheduled.title': 'Scheduled tasks',
   'taskList.subtaskProgress.loadFailed':
     "Couldn't load sub-tasks. Click the progress badge to retry.",
@@ -3665,6 +3704,7 @@ export default {
   'taskList.kanban.runFailed': "Couldn't start the task",
   'taskList.kanban.showColumn': 'Show column',
   'taskList.view.board': 'Board',
+  'taskList.view.calendar': 'Calendar',
   'taskList.view.list': 'List',
   'taskList.viewAll': 'View all',
   'thread.closeSubagentThread': 'Hide Detail',
@@ -3720,7 +3760,7 @@ export default {
   'tokenDetails.systemRole': 'Role Settings',
   'tokenDetails.title': 'Context Details',
   'tokenDetails.toolCalls': 'Tool Calls',
-  'tokenDetails.tools': 'Skill Settings',
+  'tokenDetails.tools': 'Tool Definitions',
   'tokenDetails.total': 'Total Available',
   'tokenDetails.used': 'Total Used',
   'tokenTag.overload': 'Exceeded Limit',
@@ -3771,24 +3811,24 @@ export default {
   'tool.intervention.reject': 'Reject',
   'tool.intervention.rejectOnly': 'Reject',
   'tool.intervention.rejectReasonPlaceholder': "Tell the agent what you'd like instead",
-  'tool.intervention.rejectedWithReason': 'This Skill call was rejected: {{reason}}',
+  'tool.intervention.rejectedWithReason': 'This tool call was rejected: {{reason}}',
   'tool.intervention.pending': 'Pending',
   'tool.intervention.scrollToIntervention': 'View',
   'tool.intervention.viewParameters': 'View parameters ({{count}})',
-  'tool.intervention.toolAbort': 'You canceled this Skill call',
+  'tool.intervention.toolAbort': 'You canceled this tool call',
   'tool.intervention.toolEnded': 'This tool call has ended',
-  'tool.intervention.toolRejected': 'This Skill call was rejected',
+  'tool.intervention.toolRejected': 'This tool call was rejected',
   'tool.intervention.questionSkipped': 'You skipped this question',
   'tool.intervention.questionTimedOut': 'This question timed out before it was answered',
   'tool.intervention.toolSkipped': 'You skipped this step',
   'toolAuth.authorize': 'Authorize',
   'toolAuth.authorizing': 'Authorizing...',
   'toolAuth.hint':
-    "When Skills aren't authorized or configured, the related Skills won't work and the Agent's capabilities may be limited or run into errors.",
+    "When tools aren't authorized or configured, they won't work, and the Agent's capabilities may be limited or run into errors.",
   'task.title': 'Tasks',
   'toolAuth.remove': 'Remove',
   'toolAuth.signIn': 'Sign In',
-  'toolAuth.title': 'Authorize Skills for this Agent',
+  'toolAuth.title': 'Authorize tools for this Agent',
   'topic.checkOpenNewTopic': 'Start a new topic?',
   'topic.checkSaveCurrentMessages': 'Do you want to save the current conversation as a topic?',
   'topic.openNewTopic': 'Open New Topic',
@@ -4484,6 +4524,17 @@ export default {
   'workingPanel.files.validation.whitespace': "Names can't start or end with a space",
   'workingPanel.files.collapseAll': 'Collapse Folders in Explorer',
   'workingPanel.files.empty': 'No files in this workspace',
+  'workingPanel.files.indexTruncatedNotice':
+    'Too many files to list them all — only the first entries are shown',
+  'workingPanel.files.download.action': 'Download',
+  'workingPanel.files.download.failed': "Couldn't download {{name}} from the sandbox",
+  'workingPanel.files.download.preparing': 'Preparing {{name}}\u2026',
+  'workingPanel.files.sandbox.expired': 'Sandbox recycled',
+  'workingPanel.files.sandbox.expiredDesc':
+    "This conversation's temporary sandbox was recycled, and the files in it are no longer available. To keep files, pick a folder on your cloud drive in the sandbox menu below the input.",
+  'workingPanel.files.sandbox.notStarted': 'Sandbox not started yet',
+  'workingPanel.files.sandbox.notStartedDesc':
+    'Files the agent writes in its temporary sandbox show up here while it runs.',
   'workingPanel.files.unreadable':
     "Couldn't read this workspace — it may not exist yet, or the listing failed",
   'workingPanel.files.filters.changedOnly': 'Show Git Changes Only',
@@ -4693,6 +4744,7 @@ export default {
   'verifyConfig.empty.title': 'Acceptance',
   'verifyConfig.empty.subtitle':
     'Describe how you want to accept the result in one sentence, and AI will turn it into an editable checklist.',
+  'verifyConfig.emptyState': 'No acceptance criteria yet.',
   'verifyConfig.enable': 'Enable acceptance check',
   'verifyConfig.fromTemplate': 'Pick from template',
   'verifyConfig.generate': 'Generate acceptance plan',

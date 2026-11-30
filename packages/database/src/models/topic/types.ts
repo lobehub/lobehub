@@ -25,6 +25,22 @@ export interface SettleRunningOperationOptions {
    * triggered by an early or mirrored terminal event.
    */
   rejectInFlightOperation?: boolean;
+  /**
+   * Also settle a root topic left `waitingForHuman`. Only for the producer's
+   * own end of the run: a client settles a run parked for approval and must
+   * keep that status, while a run that ended has nothing left to answer.
+   */
+  settleWaitingForHuman?: boolean;
+}
+
+export interface TopicUpdateOptions {
+  /**
+   * The run this write belongs to. The write is dropped once that run has
+   * settled the topic (`metadata.lastSettledOperationId`), so a run-status
+   * write that lands after the settle cannot put a finished run back to
+   * `running` / `waitingForHuman`.
+   */
+  runOperationId?: string;
 }
 
 export interface TopicListItem extends TopicItem {

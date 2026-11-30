@@ -112,7 +112,18 @@ export class AgentRuntime {
           // Tools will be allowed to complete, but the next LLM call will produce
           // a final text response (tools stripped, summary prompt injected)
           newState.forceFinish = true;
+          newState.forceFinishReason = 'step_limit';
         }
+      }
+      // Same wrap-up once the wall-clock budget is spent. Checked only at step
+      // start: a step already running finishes its tools first, like maxSteps.
+      if (
+        !newState.forceFinish &&
+        newState.timeLimit &&
+        Date.now() >= Date.parse(newState.timeLimit.deadline)
+      ) {
+        newState.forceFinish = true;
+        newState.forceFinishReason = 'time_limit';
       }
 
       // Use provided context or create initial context

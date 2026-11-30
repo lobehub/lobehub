@@ -44,11 +44,14 @@ export const buildPreInitState = (
     artboardWorksAccepted,
     fileWorksAccepted,
     llmExecutor,
+    rootAgentId,
   }: {
     /** The client's `file` Works declaration, inherited by a group member. */
     fileWorksAccepted?: boolean;
     artboardWorksAccepted?: boolean;
     llmExecutor?: NonNullable<AgentState['host']>['llmExecutor'];
+    /** See `AgentRunLineage.rootAgentId`; resolved from the parent by `createOperation`. */
+    rootAgentId?: string;
   },
 ): Partial<AgentState> => {
   const {
@@ -62,6 +65,7 @@ export const buildPreInitState = (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
     initialLlmCalls = 0,
@@ -74,6 +78,7 @@ export const buildPreInitState = (
     queueRetries,
     queueRetryDelay,
     stream,
+    timeLimitMs,
     userId,
     userInterventionConfig,
     userTimezone,
@@ -112,6 +117,7 @@ export const buildPreInitState = (
         orchestrationRole: appContext?.orchestrationRole,
         parentOperationId,
         progressAnchor: appContext?.subAgentProgress,
+        rootAgentId,
       },
       projectId: appContext?.projectId,
       scope: appContext?.scope ?? undefined,
@@ -131,6 +137,13 @@ export const buildPreInitState = (
     operationId,
     status: 'idle',
     stepCount: initialStepCount,
+    ...(timeLimitMs &&
+      timeLimitMs > 0 && {
+        timeLimit: {
+          deadline: new Date(Date.now() + timeLimitMs).toISOString(),
+          timeoutMs: timeLimitMs,
+        },
+      }),
     llmCalls: initialLlmCalls,
     // Compat mirror for a rolling deploy: a worker still running the
     // pre-`llmCalls` build reports only `usage.llm.apiCalls`, so a resumed
@@ -166,6 +179,9 @@ export const buildPreInitState = (
     // can pick up a step. The `expertise` mirror is the init's.
     enableExpertise,
     userInterventionConfig,
+    // The caller's own context for this run (Runs API), kept even when empty:
+    // its presence is what makes each step look for a mid-run replacement.
+    ...(additionalContexts && { additionalContexts }),
     // What the model is told about the run's world — frozen from here on;
     // the context engine reads it on every step.
     world: {
