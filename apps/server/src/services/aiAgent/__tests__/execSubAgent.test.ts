@@ -1030,9 +1030,14 @@ describe('AiAgentService.execSubAgent', () => {
     };
 
     it('arms the deadline of a started child with its timeout', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
 
       await service.execVirtualSubAgent({ ...virtualParams, timeout: 60_000 });
+
+      // The child itself wraps up with a summary at the deadline.
+      expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ timeLimitMs: 60_000 }));
 
       expect(mockScheduleSubAgentTimeout).toHaveBeenCalledWith({
         operationId: 'op-123',

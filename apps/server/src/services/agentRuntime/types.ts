@@ -704,6 +704,8 @@ export interface OperationCreationParams {
    * Defaults to true. Set to false for non-streaming scenarios (e.g., bot integrations).
    */
   stream?: boolean;
+  /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
+  timeLimitMs?: number;
   toolSet: OperationToolSet;
   userId?: string;
   /**

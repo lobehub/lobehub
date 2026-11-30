@@ -255,7 +255,11 @@ export interface CallSubAgentState extends SubAgentRunStats {
    */
   steered?: boolean;
   threadId: string;
-  /** The run hit its `timeout` and was stopped; the result says so instead of an answer. */
+  /**
+   * The run hit its `timeout`. With `status: 'completed'` it wrapped up and the
+   * result is its summary, marked as cut short; with `status: 'error'` it was
+   * stopped before it could, and the result says so.
+   */
   timedOut?: boolean;
 }
 

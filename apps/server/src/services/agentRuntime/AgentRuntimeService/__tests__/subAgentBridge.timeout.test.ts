@@ -102,8 +102,9 @@ vi.mock('model-bank', (...args) =>
 
 /**
  * A `callSubAgent` child used to ignore its `timeout` and run until its step
- * cap — hours — while the user waited. These cover the watchdog that now ends
- * it at the deadline and the result the parent gets.
+ * cap — hours — while the user waited. At its deadline it now wraps up with a
+ * summary, as at its step limit; these cover the result the parent gets for
+ * that summary and the watchdog that stops a child that never wrote one.
  */
 describe('AgentRuntimeService sub-agent timeout', () => {
   let service: AgentRuntimeService;
@@ -140,14 +141,15 @@ describe('AgentRuntimeService sub-agent timeout', () => {
   });
 
   describe('watchdog', () => {
-    it('schedules a delayed /run delivery keyed on the child', async () => {
+    it('schedules a delayed /run delivery keyed on the child, after the wrap-up grace', async () => {
       const schedule = vi.spyOn(mockQueueService, 'scheduleMessage').mockResolvedValue('m1');
 
       await service.scheduleSubAgentTimeout(timeoutParams);
 
       expect(schedule).toHaveBeenCalledWith(
         expect.objectContaining({
-          delay: timeoutParams.timeoutMs,
+          // 30-minute deadline + 3 minutes to write the summary.
+          delay: 33 * 60 * 1000,
           operationId: 'child-op-1',
           payload: { subAgentTimeout: timeoutParams },
           stepIndex: 0,
@@ -199,7 +201,70 @@ describe('AgentRuntimeService sub-agent timeout', () => {
     });
   });
 
-  describe('timeout result', () => {
+  describe('summary written at the deadline', () => {
+    const summaryState = {
+      forceFinish: true,
+      forceFinishReason: 'time_limit',
+      maxSteps: 100,
+      messages: [
+        { content: 'Research the topic', role: 'user' },
+        { content: 'Done: A and B. Remaining: C. Next: check C.', role: 'assistant' },
+      ],
+      status: 'done',
+      timeLimit: { deadline: '2026-11-30T10:30:00.000Z', timeoutMs: 30 * 60 * 1000 },
+    };
+    const bridgeSummary = () =>
+      service.completeSubAgentBridge({
+        finalState: summaryState as any,
+        operationId: 'child-op-1',
+        parentOperationId: 'parent-op-1',
+        reason: 'done',
+        threadId: 'thread-1',
+        toolMessageId: 'tool-msg-1',
+      });
+
+    it('hands a waiting parent the summary, marked as cut short by the time limit', async () => {
+      await bridgeSummary();
+
+      expect(updateToolMessage).toHaveBeenCalledWith(
+        'tool-msg-1',
+        expect.objectContaining({
+          content:
+            'Done: A and B. Remaining: C. Next: check C.' +
+            '\n\nNote: the sub-agent stopped at its time limit (30 minutes) before finishing, so the answer above may be incomplete. To finish the remaining work, call callSubAgent again with this subAgentId.' +
+            '\n\n<sub_agent id="thread-1" />',
+          pluginError: null,
+          pluginState: expect.objectContaining({ status: 'completed', timedOut: true }),
+        }),
+      );
+      expect(service.tryResumeParentFromAsyncTool).toHaveBeenCalled();
+    });
+
+    it('delivers the marked summary to a background parent', async () => {
+      (service as any).messageModel.findMessagePlugin = vi.fn(async () => ({
+        apiName: 'callSubAgent',
+        identifier: 'lobe-agent',
+        state: { background: true, status: 'pending' },
+      }));
+      (service as any).messageModel.findById = vi
+        .fn()
+        .mockResolvedValue({ id: 'tool-msg-1', topicId: 'topic-1' });
+      (service as any).messageModel.releaseCancelSuppressedDelivery = vi.fn().mockResolvedValue([]);
+      (service as any).delegate.deliverBackgroundSubAgentResults = vi
+        .fn()
+        .mockResolvedValue(undefined);
+
+      await bridgeSummary();
+
+      const [, update] = updateToolMessage.mock.calls[0];
+      expect(update.pluginState).toMatchObject({ status: 'completed', timedOut: true });
+      expect(update.pluginState.result).toBe(
+        'Done: A and B. Remaining: C. Next: check C.\n\nNote: the sub-agent stopped at its time limit (30 minutes) before finishing, so the answer above may be incomplete.',
+      );
+    });
+  });
+
+  describe('timeout result when no summary came', () => {
     const bridgeTimeout = () =>
       service.completeSubAgentBridge({
         errorMessage: 'Sub-agent timed out after 30 minutes',

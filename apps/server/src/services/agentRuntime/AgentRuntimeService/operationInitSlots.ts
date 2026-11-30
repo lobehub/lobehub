@@ -75,6 +75,7 @@ export const buildPreInitState = (
     queueRetries,
     queueRetryDelay,
     stream,
+    timeLimitMs,
     userId,
     userInterventionConfig,
     userTimezone,
@@ -132,6 +133,13 @@ export const buildPreInitState = (
     operationId,
     status: 'idle',
     stepCount: initialStepCount,
+    ...(timeLimitMs &&
+      timeLimitMs > 0 && {
+        timeLimit: {
+          deadline: new Date(Date.now() + timeLimitMs).toISOString(),
+          timeoutMs: timeLimitMs,
+        },
+      }),
     llmCalls: initialLlmCalls,
     // Compat mirror for a rolling deploy: a worker still running the
     // pre-`llmCalls` build reports only `usage.llm.apiCalls`, so a resumed

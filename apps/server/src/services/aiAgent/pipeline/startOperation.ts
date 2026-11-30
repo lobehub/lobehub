@@ -88,6 +88,7 @@ export interface StartOperationInput {
   reservedOperation?: boolean;
   signal?: AbortSignal;
   stream?: boolean;
+  timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
@@ -149,6 +150,7 @@ export const startOperation = async (
     initialStepCount,
     maxSteps,
     operationId,
+    timeLimitMs,
     operationTaskId,
     parentOperationId,
     providedApprovalResolutionRequestId,
@@ -385,6 +387,7 @@ export const startOperation = async (
           }
         : {}),
       maxSteps,
+      timeLimitMs,
       modelRuntimeConfig: { ...modelCapabilities, model, provider },
       hooks,
       operationId,

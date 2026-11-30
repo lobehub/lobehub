@@ -863,6 +863,7 @@ export class AiAgentService {
       model: params.model,
       provider: params.provider,
       resumeParentOnComplete: true,
+      timeLimitMs: params.timeout,
     });
     await armSubAgentTimeout(this.subAgentRunDeps, params, result);
     return result;

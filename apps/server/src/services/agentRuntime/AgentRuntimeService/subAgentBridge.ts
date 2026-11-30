@@ -180,11 +180,15 @@ export async function completeSubAgentBridge(
   const errorReason = failed
     ? formatSubAgentErrorReason(finalState?.error ?? params.errorMessage)
     : undefined;
-  // A child that hit its step budget still ends `done`: the runtime strips its
-  // tools and takes the reply it writes then. Without a note the parent cannot
-  // tell that reply from a finished task (lobehub#17284).
-  const stoppedAtStepLimit = !failed && finalState?.forceFinish === true;
-  // A timed-out child is stopped mid-task, so what it said last is the only
+  // A child that hit its step or time limit still ends `done`: the runtime
+  // strips its tools and takes the summary it writes then. Without a note the
+  // parent cannot tell that summary from a finished task (lobehub#17284).
+  const limitNote = failed ? undefined : formatLimitNote(finalState);
+  // Either way the sub-agent ran out of time: the summary at its deadline, or
+  // the watchdog's stop when no summary came within the grace period.
+  const reachedTimeLimit =
+    timedOut || (!!limitNote && finalState?.forceFinishReason === 'time_limit');
+  // The watchdog stops a child mid-task, so what it said last is the only
   // progress the parent can read without a follow-up. Best-effort: the thread
   // read is the same fallback the success path uses for a state without messages.
   let partialAnswer: string | undefined;
@@ -202,8 +206,8 @@ export async function completeSubAgentBridge(
     : lastAssistantContent || 'Sub-agent completed without a textual answer.';
   const resultContent = timedOut
     ? formatSubAgentTimeoutResult(params.errorMessage, partialAnswer)
-    : stoppedAtStepLimit
-      ? `${answer}\n\n${formatStepLimitNote(finalState?.maxSteps)}`
+    : limitNote
+      ? `${answer}\n\n${limitNote}`
       : answer;
 
   // A background sub-agent's parent never parked on it: the placeholder holds
@@ -253,7 +257,7 @@ export async function completeSubAgentBridge(
       result: controlled.result.content,
       status: failed || controlled.blocked || controlled.cancelled ? 'error' : 'completed',
       threadId,
-      timedOut,
+      timedOut: reachedTimeLimit,
       toolMessageId,
     });
     return false;
@@ -264,7 +268,7 @@ export async function completeSubAgentBridge(
   // to hand over what it gathered before failing — instead of redoing it.
   const content = (await deps.isCallSubAgentToolMessage(toolMessageId, threadId))
     ? appendSubAgentReference(
-        stoppedAtStepLimit ? `${resultContent} ${STEP_LIMIT_CONTINUE_HINT}` : resultContent,
+        limitNote ? `${resultContent} ${LIMIT_CONTINUE_HINT}` : resultContent,
         threadId,
       )
     : resultContent;
@@ -281,7 +285,7 @@ export async function completeSubAgentBridge(
         model: finalState?.modelRuntimeConfig?.model,
         status: failed ? 'error' : 'completed',
         threadId,
-        ...(timedOut && { timedOut: true }),
+        ...(reachedTimeLimit && { timedOut: true }),
         // The child's spend rides on this anchor row so the parent's usage tray can
         // account for it. The tray sums per-MESSAGE usage, and the child's own
         // assistant messages live in an isolation thread the parent never loads —
@@ -317,12 +321,19 @@ export async function completeSubAgentBridge(
   );
 }
 
-/** Added to a step-capped `callSubAgent` result, the only kind that can be continued. */
-const STEP_LIMIT_CONTINUE_HINT =
+/** Added to a step- or time-capped `callSubAgent` result, the only kind that can be continued. */
+const LIMIT_CONTINUE_HINT =
   'To finish the remaining work, call callSubAgent again with this subAgentId.';
 
-const formatStepLimitNote = (maxSteps: number | undefined): string =>
-  `Note: the sub-agent stopped at its step limit${maxSteps ? ` (${maxSteps} steps)` : ''} before finishing, so the answer above may be incomplete.`;
+/** Names the limit a force-finished child stopped at; undefined when it finished on its own. */
+const formatLimitNote = (state: AgentState | undefined): string | undefined => {
+  if (state?.forceFinish !== true) return;
+  const limit =
+    state.forceFinishReason === 'time_limit' && state.timeLimit
+      ? `time limit (${formatTimeoutDuration(state.timeLimit.timeoutMs)})`
+      : `step limit${state.maxSteps ? ` (${state.maxSteps} steps)` : ''}`;
+  return `Note: the sub-agent stopped at its ${limit} before finishing, so the answer above may be incomplete.`;
+};
 
 /**
  * The bridged placeholder's plugin state. `background` is set when the call
@@ -438,29 +449,41 @@ const formatSubAgentTimeoutResult = (
 };
 
 /**
- * Schedule the deadline of a `callSubAgent` child — the sub-agent counterpart
- * of `scheduleGroupMemberTimeout`, on the same delayed `/run` watchdog.
+ * How long past its deadline a `callSubAgent` child may take to write its
+ * wrap-up summary (`state.timeLimit`): finishing the step in flight plus one
+ * tool-less LLM call. Past it the watchdog stops the child instead.
+ */
+export const SUB_AGENT_TIMEOUT_GRACE_MS = 3 * 60_000;
+
+/**
+ * Schedule the fallback stop of a `callSubAgent` child — the sub-agent
+ * counterpart of `scheduleGroupMemberTimeout`, on the same delayed `/run`
+ * watchdog. It fires {@link SUB_AGENT_TIMEOUT_GRACE_MS} after the deadline:
+ * by then a child that could wrap up on its own has already reported back.
  */
 export async function scheduleSubAgentTimeout(
   deps: SubAgentBridgeDeps,
   params: SubAgentTimeoutParams,
 ): Promise<void> {
   await scheduleRunWatchdog(deps, {
-    delayMs: params.timeoutMs,
+    delayMs: params.timeoutMs + SUB_AGENT_TIMEOUT_GRACE_MS,
     operationId: params.operationId,
     payload: { subAgentTimeout: params },
   });
 }
 
 /**
- * Enforce a `callSubAgent` child's timeout. No-op once the child reached a
- * terminal state (its own completion bridge reports it). Otherwise interrupt
- * it — the run stops at its next step boundary — and report the timeout right
- * away instead of waiting for that boundary, so a waiting parent resumes now
- * and a background result is delivered now. The child's own `interrupted`
- * completion that follows changes nothing: the foreground backfill only fills
- * an empty placeholder and the resume is CAS-guarded; a background result
- * recorded as timed out is skipped.
+ * Enforce a `callSubAgent` child's timeout once its wrap-up grace period is
+ * over. No-op once the child reached a terminal state — normally it did, with
+ * the summary it wrote at its deadline, and its own completion bridge reported
+ * it. A child still going (stuck in a long tool call, or parked waiting for
+ * approval or a client tool, where no step starts to notice the deadline) is
+ * interrupted — the run stops at its next step boundary — and the timeout is
+ * reported right away instead of waiting for that boundary, so a waiting
+ * parent resumes now and a background result is delivered now. The child's
+ * own `interrupted` completion that follows changes nothing: the foreground
+ * backfill only fills an empty placeholder and the resume is CAS-guarded; a
+ * background result recorded as timed out is skipped.
  */
 export async function handleSubAgentTimeout(
   deps: SubAgentBridgeDeps,
@@ -480,9 +503,9 @@ export async function handleSubAgentTimeout(
   }
 
   log(
-    '[%s] sub-agent timeout fired after %dms, interrupting + bridging timeout to parent %s',
+    '[%s] sub-agent still running %dms past its deadline, interrupting + bridging timeout to parent %s',
     params.operationId,
-    params.timeoutMs,
+    SUB_AGENT_TIMEOUT_GRACE_MS,
     params.parentOperationId,
   );
   await deps.interruptOperation(params.operationId);

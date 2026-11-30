@@ -78,6 +78,15 @@ const PLUGIN_SCHEMA_SEPARATOR = '____';
 // initial 50% threshold still supplies the lower side of the hysteresis band.
 const DEFAULT_RECOMPRESSION_THRESHOLD_RATIO = 0.65;
 
+/** Finish reason of a force-finished run, by the limit that started the wrap-up. */
+const forceFinishReason = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit'
+    ? ('timeout' as const)
+    : ('max_steps_completed' as const);
+
+const forceFinishLimit = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit' ? 'its time limit' : 'max steps';
+
 /**
  * ChatAgent - The "Brain" of the chat agent
  *
@@ -836,8 +845,8 @@ export class GeneralChatAgent implements Agent {
           // keep the names for the dashboards.
           if (state.forceFinish) {
             return {
-              reason: 'max_steps_completed',
-              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after max steps: ${unresolvedNames || 'unnamed'}`,
+              reason: forceFinishReason(state),
+              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after ${forceFinishLimit(state)}: ${unresolvedNames || 'unnamed'}`,
               type: 'finish',
             };
           }
@@ -951,9 +960,9 @@ export class GeneralChatAgent implements Agent {
 
         // No tool calls, conversation is complete
         return {
-          reason: state.forceFinish ? 'max_steps_completed' : 'completed',
+          reason: state.forceFinish ? forceFinishReason(state) : 'completed',
           reasonDetail: state.forceFinish
-            ? 'Force finish: LLM produced final text response after max steps'
+            ? `Force finish: LLM produced final text response after ${forceFinishLimit(state)}`
             : 'LLM response completed without tool calls',
           type: 'finish',
         };
