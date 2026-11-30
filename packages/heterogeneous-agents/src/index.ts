@@ -88,6 +88,11 @@ export {
 } from './errors';
 export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
+export {
+  buildHeterogeneousSystemPrompt,
+  lobeHubIdentityPrompt,
+  shareVisitorWorkPrompt,
+} from './lobeHubSystemPrompt';
 export type {
   CreateAssistantIntent,
   MainAgentIntent,
@@ -107,11 +112,6 @@ export type {
   SetErrorIntent,
 } from './mainAgentCoordinator';
 export { createMainAgentRunState, reduceMainAgent } from './mainAgentCoordinator';
-export {
-  buildHeterogeneousSystemPrompt,
-  lobeHubIdentityPrompt,
-  shareVisitorWorkPrompt,
-} from './protocol/lobeHubSystemPrompt';
 export type {
   EnabledProviderBindingModelRef,
   HeterogeneousProviderBindingCapability,

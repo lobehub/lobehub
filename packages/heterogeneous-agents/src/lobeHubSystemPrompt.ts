@@ -1,4 +1,4 @@
-import { usesHeterogeneousAgentSystemRole } from '../config';
+import { usesHeterogeneousAgentSystemRole } from './config';
 
 /**
  * The one line every run tells an external agent about where it runs. Nothing
