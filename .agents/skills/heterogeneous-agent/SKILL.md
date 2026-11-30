@@ -27,13 +27,17 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 5. `createGatewayEventHandler` hydrates the UI
 6. Only after this path looks correct should you move on to `agent-tracing` or context-engine debugging
 
+## Package Layout
+
+Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`.
+
 ## Read These Files First
 
 - `apps/desktop/src/main/controllers/HeterogeneousAgentCtr.ts`
 - `apps/desktop/src/main/modules/heterogeneousAgent/drivers/claudeCode.ts`
 - `apps/desktop/src/main/modules/heterogeneousAgent/drivers/codex.ts`
-- `packages/heterogeneous-agents/src/adapters/claudeCode.ts`
-- `packages/heterogeneous-agents/src/adapters/codex/index.ts`
+- `packages/heterogeneous-agents/src/adapters/claudeCode/adapter.ts`
+- `packages/heterogeneous-agents/src/adapters/codex/adapter.ts`
 - `src/store/chat/slices/agentRun/actions/transports/hetero/heterogeneousAgentExecutor.ts`
 - `src/store/chat/slices/agentRun/actions/__tests__/heterogeneousAgentExecutor.test.ts`
 

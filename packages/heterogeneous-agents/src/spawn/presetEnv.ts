@@ -1,5 +1,8 @@
-import { buildClaudeCodeEntrypointEnv, CLAUDE_CODE_ENTRYPOINT_ENV } from '../claudeCodeEntrypoint';
-import { getAntigravitySpawnEnv } from './antigravity';
+import { getAntigravitySpawnEnv } from '../adapters/antigravity/launch';
+import {
+  buildClaudeCodeEntrypointEnv,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
+} from '../adapters/claudeCode/entrypoint';
 
 /**
  * Environment variables a host always sets for a heterogeneous agent, shared by

@@ -1,7 +1,6 @@
 [
   ".",
   "./claudeCodePermission/shared",
-  "./client",
   "./codexAppServerArgs",
   "./codexPlanMode",
   "./connectAgent",

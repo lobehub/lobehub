@@ -19,7 +19,7 @@ ignores = [
   "**/.next/**",
   "**/*.d.ts",
   "packages/sdk/src/generated/**",
-  "packages/heterogeneous-agents/src/codex/protocol/generated.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/generated.ts",
 ]
 
 [config.group.ignore]
@@ -162,21 +162,35 @@ lobehub = "./packages/alint/rules"
 # next to the code it describes in packages/heterogeneous-agents/alint/rules.
 # Scoped to the browser-reachable layer plus the spawn pipeline: Node-only
 # files are free to use Node, and sending them only buys "no violation" noise.
+# A harness folder (adapters/<harness>/) holds both layers, so only its
+# adapter and the pure modules the browser entries reach are listed.
 # The import graph itself is guarded deterministically by runtimeBoundary.test.ts and the eslint runtime-boundary pattern.
 [[config.group]]
 files = [
   "packages/heterogeneous-agents/src/*.ts",
-  "packages/heterogeneous-agents/src/adapters/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.tsx",
+  "packages/heterogeneous-agents/src/adapters/*.ts",
+  "packages/heterogeneous-agents/src/adapters/*/adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/*/*Adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/backgroundTasks.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/entrypoint.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/quotaRouting.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/taskSignals.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/**/*.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/commandOutput.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/errors.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/items.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/usage.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/usage.ts",
+  "packages/heterogeneous-agents/src/core/acp/adapter.ts",
+  "packages/heterogeneous-agents/src/core/acp/common.ts",
   "packages/heterogeneous-agents/src/errors/**/*.ts",
   "packages/heterogeneous-agents/src/quota/**/*.ts",
-  "packages/heterogeneous-agents/src/utils/**/*.ts",
   "packages/heterogeneous-agents/src/mainAgentCoordinator/**/*.ts",
   "packages/heterogeneous-agents/src/subagentCoordinator/**/*.ts",
   "packages/heterogeneous-agents/src/providerBinding/**/*.ts",
-  "packages/heterogeneous-agents/src/codex/protocol/**/*.ts",
-  "packages/heterogeneous-agents/src/kimiCode/usage.ts",
   "packages/heterogeneous-agents/src/spawn/agentStreamPipeline.ts",
   "packages/heterogeneous-agents/src/spawn/spawnAgent.ts",
 ]
@@ -196,11 +210,16 @@ hetero = "./packages/heterogeneous-agents/alint/rules"
 [[config.group]]
 files = [
   "packages/heterogeneous-agents/src/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.tsx",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/entrypoint.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/quotaRouting.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/commandOutput.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/errors.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/usage.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/registry.ts",
   "packages/heterogeneous-agents/src/errors/**/*.ts",
   "packages/heterogeneous-agents/src/quota/**/*.ts",
-  "packages/heterogeneous-agents/src/utils/**/*.ts",
 ]
 # Barrels are left out: a re-export's browser consumers are not visible from the barrel.
 ignores = [ "**/*.test.ts", "**/__tests__/**", "**/generated.ts", "**/index.ts" ]
