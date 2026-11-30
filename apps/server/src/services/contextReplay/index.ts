@@ -216,12 +216,12 @@ export const redactRevokedSnapshots = (
 };
 
 export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
-  const snapshots = await redisService.contextReplay.getMany(ctx.userId, ids);
-  if (!Object.keys(snapshots).length) return snapshots;
+  const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
+  if (!Object.keys(snapshots).length) return { snapshots, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(snapshots));
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),
   );
-  return redactRevokedSnapshots(snapshots, revoked);
+  return { snapshots: redactRevokedSnapshots(snapshots, revoked), storeFailed };
 };

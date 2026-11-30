@@ -75,7 +75,10 @@ describe('redisService.contextReplay', () => {
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'mine'));
     await redisService.contextReplay.commit('user-2', snapshot('msg-2', 'theirs'));
 
-    const read = await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
+    const { snapshots: read } = await redisService.contextReplay.getMany('user-1', [
+      'msg-1',
+      'msg-2',
+    ]);
 
     expect(Object.keys(read)).toEqual(['msg-1']);
     expect(read['msg-1'].changes[0].messages[0].content).toBe('mine');
@@ -95,17 +98,50 @@ describe('redisService.contextReplay', () => {
     getRedisServiceClient.mockResolvedValue(null);
 
     await redisService.contextReplay.commit('user-1', snapshot('msg-local', 'local'));
-    expect(Object.keys(await redisService.contextReplay.getMany('user-1', ['msg-local']))).toEqual([
-      'msg-local',
-    ]);
+    expect(
+      Object.keys((await redisService.contextReplay.getMany('user-1', ['msg-local'])).snapshots),
+    ).toEqual(['msg-local']);
 
     vi.advanceTimersByTime(CONTEXT_REPLAY_TTL_SECONDS * 1000 + 1);
-    expect(await redisService.contextReplay.getMany('user-1', ['msg-local'])).toEqual({});
+    expect((await redisService.contextReplay.getMany('user-1', ['msg-local'])).snapshots).toEqual(
+      {},
+    );
   });
 
   it('rejects a snapshot written for another invocation id', async () => {
     await expect(
       redisService.contextReplay.commit('user-1', snapshot('msg-1', 'x'), 'msg-2'),
     ).rejects.toThrow('another invocation');
+  });
+  it('retries a failed read once before falling back to process memory', async () => {
+    await redisService.contextReplay.commit('user-1', snapshot('msg-retry', 'committed'));
+    redis.mget.mockRejectedValueOnce(new Error('connection reset'));
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-retry']);
+
+    expect(read.storeFailed).toBe(false);
+    expect(read.snapshots['msg-retry']).toEqual({
+      ...snapshot('msg-retry', 'committed'),
+      createdBy: 'user-1',
+    });
+  });
+
+  it('reports a read that fell back to process memory', async () => {
+    redis.mget.mockRejectedValue(new Error('down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-down']);
+
+    expect(read).toEqual({ snapshots: {}, storeFailed: true });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('retries a failed commit once so other instances can read it', async () => {
+    redis.set.mockRejectedValueOnce(new Error('connection reset'));
+
+    await redisService.contextReplay.commit('user-1', snapshot('msg-commit', 'committed'));
+
+    expect([...redis.values.keys()].some((key) => key.endsWith('msg-commit'))).toBe(true);
   });
 });
