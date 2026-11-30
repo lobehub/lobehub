@@ -3,6 +3,7 @@ import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type {
   AgentRunRequestMessage,
+  ExecSessionOpenMessage,
   GatewayClient,
   RpcRequestMessage,
   SystemInfoRequestMessage,
@@ -17,6 +18,7 @@ import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
+import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
@@ -256,5 +258,13 @@ export function bindGatewayClientHandlers(
     } finally {
       endActivity?.();
     }
+  });
+
+  // Handle incoming per-session exec relay requests (from `lh device exec` or
+  // a remote orchestrator). Opens a dedicated binary WebSocket to the relay
+  // and serves one RBEP session on it.
+  client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
+    recordRequest();
+    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
   });
 }

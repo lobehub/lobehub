@@ -943,6 +943,9 @@ importers:
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.2
+      boxide-js:
+        specifier: ^0.1.1
+        version: 0.1.1
       commander:
         specifier: ^13.1.0
         version: 13.1.0
@@ -1310,6 +1313,18 @@ packages:
 
   '@borewit/text-codec@0.2.2':
     resolution: {integrity: sha512-DDaRehssg1aNrH4+2hnj1B7vnUGEjU6OIlyRdkMd0aUdIUvKXrJfXsy8LVtXAy7DRvYVluWbMspsRhz2lcW0mQ==}
+
+  '@boxide/protocol-rbep@0.1.1':
+    resolution: {integrity: sha512-WUy8a4HXLkpZxJ0fRa3VVCAFCZafyobkQfEVVC4MqZSL7bYSUQXnIzGKcb6vlu6GP4njyqeXVGQFPpeNBKgqwg==}
+    engines: {node: '>= 18'}
+
+  '@boxide/remote-exec@0.1.1':
+    resolution: {integrity: sha512-+ppMKZ5izQG91Mko1riuQRMU8hwXauo7s6P1qKsvZJlRJxUKY5gnDnbBo8UDpDp6C9Vrc0cLqA5rxtGcHbNLDQ==}
+    engines: {node: '>= 18'}
+
+  '@boxide/remote-fs@0.1.1':
+    resolution: {integrity: sha512-3yGNpVkVieYwDq4PleKdYZAaLlCY01+/nJUDN4naZrIoUcFFE95ztudUMDB/lbXZDrq8ke7GsjGRyavulmhUVA==}
+    engines: {node: '>= 18'}
 
   '@bufbuild/protobuf@2.13.0':
     resolution: {integrity: sha512-acq7c49vxfm1ggJ95P70TX7ABDM0vxr1SYD3BB0o0jnBLB4OAqeHyKuN+cD3w80gXEDQ2zxHpR6CUeA+O/aU9g==}
@@ -4149,6 +4164,10 @@ packages:
   boxen@8.0.1:
     resolution: {integrity: sha512-F3PH5k5juxom4xktynS7MoFY+NUWH5LC4CnH11YB8NPew+HLpmBLCybSAEyb2F+4pRXhuhWqFesoQd6DAyc2hw==}
     engines: {node: '>=18'}
+
+  boxide-js@0.1.1:
+    resolution: {integrity: sha512-EfP/cH3RroBrpm9TYwz0njcfNuwNnWyXDG7STV/uOXwPRTvmuJNXWlWssDBZ4jCAMVa1XyteUgHQSBbW3gqtIw==}
+    engines: {node: '>= 18'}
 
   brace-expansion@1.1.21:
     resolution: {integrity: sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==}
@@ -9089,6 +9108,20 @@ snapshots:
 
   '@borewit/text-codec@0.2.2': {}
 
+  '@boxide/protocol-rbep@0.1.1':
+    dependencies:
+      '@bufbuild/protobuf': 2.13.0
+
+  '@boxide/remote-exec@0.1.1':
+    dependencies:
+      '@boxide/protocol-rbep': 0.1.1
+      '@bufbuild/protobuf': 2.13.0
+
+  '@boxide/remote-fs@0.1.1':
+    dependencies:
+      '@boxide/protocol-rbep': 0.1.1
+      '@bufbuild/protobuf': 2.13.0
+
   '@bufbuild/protobuf@2.13.0': {}
 
   '@cacheable/memory@2.2.0':
@@ -11755,6 +11788,12 @@ snapshots:
       type-fest: 4.41.0
       widest-line: 5.0.0
       wrap-ansi: 9.0.2
+
+  boxide-js@0.1.1:
+    dependencies:
+      '@boxide/protocol-rbep': 0.1.1
+      '@boxide/remote-exec': 0.1.1
+      '@boxide/remote-fs': 0.1.1
 
   brace-expansion@1.1.21:
     dependencies:

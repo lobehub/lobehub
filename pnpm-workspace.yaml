@@ -37,6 +37,10 @@ minimumReleaseAgeExclude:
   - '@auv-js/cli@0.0.25'
   - '@auv-js/sdk@0.0.25'
   - '@lobehub/*'
+  - '@boxide/protocol-rbep@0.1.1'
+  - '@boxide/remote-exec@0.1.1'
+  - '@boxide/remote-fs@0.1.1'
+  - 'boxide-js@0.1.1'
   - virtua@0.53.5
   - local-replica
   - '@better-auth/core@1.7.16'
