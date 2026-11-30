@@ -202,7 +202,7 @@ const OptionRow = memo<OptionRowProps>(
       </div>
       <div {...stylex.props(styles.optionMeta, disabled && styles.dimmed)}>
         <Flexbox horizontal align={'center'} gap={6}>
-          <span {...stylex.props(styles.optionTitle, badge && styles.optionTitleKeep)}>
+          <span {...stylex.props(styles.optionTitle, Boolean(badge) && styles.optionTitleKeep)}>
             {label}
           </span>
           {hint ? <span {...stylex.props(styles.hint)}>{hint}</span> : null}
