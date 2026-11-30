@@ -132,7 +132,7 @@ export const update = async (
         eq(topics.id, id),
         ctx.ownership(),
         options.runOperationId
-          ? sql`${topics.metadata}->>'lastSettledOperationId' is distinct from ${options.runOperationId}`
+          ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
           : undefined,
       ),
     )
