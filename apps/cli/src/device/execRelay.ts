@@ -249,23 +249,21 @@ export function handleExecSessionOpen(
   );
 }
 
-export interface RemoteDeviceExecOptions {
-  argv: string[];
-  cwd?: string;
+export interface OpenExecRelayOptions {
   deviceId: string;
-  env?: Record<string, string>;
   gatewayUrl: string;
   token: string;
-  tty?: boolean;
   workspaceId?: string;
 }
 
 /**
- * Opens a relayed exec session to a connected device via `POST /api/exec/open`
- * and streams stdin/stdout/stderr (plus PTY resize & signals when `tty` is set)
- * until the remote command exits. Returns the remote exit code.
+ * Calls `POST /api/exec/open` and opens the client-side binary WebSocket to
+ * the per-session `ExecRelayDO`, bounded by `RELAY_CONNECT_TIMEOUT_MS` on both
+ * phases.
  */
-export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Promise<number> {
+export async function openExecRelayConnection(
+  options: OpenExecRelayOptions,
+): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
   const openRes = await fetch(openUrl, {
     body: JSON.stringify({
@@ -295,6 +293,23 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
 
   const wsUrl = toWebSocketRelayUrl(options.gatewayUrl, relayPath, 'client');
   const ws = await openWebSocket(wsUrl, clientToken, RELAY_CONNECT_TIMEOUT_MS);
+  return { sessionToken, ws };
+}
+
+export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
+  argv: string[];
+  cwd?: string;
+  env?: Record<string, string>;
+  tty?: boolean;
+}
+
+/**
+ * Opens a relayed exec session to a connected device via `POST /api/exec/open`
+ * and streams stdin/stdout/stderr (plus PTY resize & signals when `tty` is set)
+ * until the remote command exits. Returns the remote exit code.
+ */
+export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Promise<number> {
+  const { sessionToken, ws } = await openExecRelayConnection(options);
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const client = new ClientSession({

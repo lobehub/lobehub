@@ -4,6 +4,9 @@ import pc from 'picocolors';
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
+import { resolveToken } from '../auth/resolveToken';
+import { createExecSocketBridge } from '../device/execBridge';
+import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import {
@@ -209,4 +212,58 @@ export function registerDeviceCommand(program: Command) {
       workspaceId,
     });
   });
+
+  // ── bridge (hidden sidecar plumbing for Unix-socket RBEP clients) ──
+
+  device
+    .command('bridge <deviceId>', { hidden: true })
+    .description('Expose a connected device over a local Unix domain socket')
+    .requiredOption(
+      '--socket <path>',
+      'Unix domain socket path to listen on (e.g. /run/lh/lh.sock)',
+    )
+    .option('--gateway <url>', 'Device gateway URL override')
+    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+    .action(
+      async (
+        deviceId: string,
+        options: { gateway?: string; socket: string; workspace?: string },
+      ) => {
+        const auth = await resolveToken({});
+        const gw = await resolveCliDeviceGateway({
+          override: options.gateway,
+          serverUrl: auth.serverUrl,
+        });
+        if (!gw.ok) {
+          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
+          log.error(failure.detail);
+          if (failure.fix) log.error(failure.fix);
+          process.exit(1);
+          return;
+        }
+
+        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+        const bridge = await createExecSocketBridge({
+          deviceId,
+          gatewayUrl: gw.endpoint.url,
+          logger: {
+            error: (msg) => log.error(msg),
+            info: (msg) => log.info(msg),
+          },
+          socketPath: options.socket,
+          token: auth.token,
+          workspaceId,
+        });
+
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            process.off('SIGINT', shutdown);
+            process.off('SIGTERM', shutdown);
+            void bridge.close().finally(resolve);
+          };
+          process.on('SIGINT', shutdown);
+          process.on('SIGTERM', shutdown);
+        });
+      },
+    );
 }
