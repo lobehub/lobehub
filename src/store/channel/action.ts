@@ -23,6 +23,7 @@ import {
   type ChannelWakeConfig,
 } from '@/services/channel';
 
+import { abortChannelDetailRequests, isChannelDetailAborted } from './detailRequests';
 import {
   addOutgoing,
   type ChannelOutbox,
@@ -104,8 +105,13 @@ class ChannelActionImpl {
     useRealtimeTopic(params ? { channelId: params.channelId, kind: 'channel' } : null, () => {
       if (params) queueChannelRefresh(params);
     });
-    return this.#private.detail.useSync(params, pollDedupe(pending, realtime));
+    const sync = this.#private.detail.useSync(params, pollDedupe(pending, realtime));
+    // A request dropped when its Channel was left is no failure to show; SWR asks again when the
+    // view is shown again, since a failed request leaves nothing to dedupe against.
+    return isChannelDetailAborted(sync.error) ? { ...sync, error: undefined } : sync;
   };
+  /** Drop the view requests of a Channel the user left, so its responses stop competing. */
+  abortDetailRequests = abortChannelDetailRequests;
   refreshList = () => this.#private.list.fetch({}, { fresh: true });
   refreshDetail = (params: ChannelViewParams) =>
     this.#private.detail.fetch(params, { fresh: true });
@@ -117,7 +123,9 @@ class ChannelActionImpl {
     try {
       await refresh();
     } catch (error) {
-      console.error('Failed to refresh Channels after a write', error);
+      // Leaving the Channel dropped the refresh; its view revalidates when opened again.
+      if (!isChannelDetailAborted(error))
+        console.error('Failed to refresh Channels after a write', error);
     }
   };
   create = async (input: Parameters<typeof channelService.create>[0]) => {

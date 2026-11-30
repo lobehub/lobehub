@@ -1,8 +1,8 @@
 import { cssVar, Flexbox, Tag, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { useSize } from 'ahooks';
+import { useMemoizedFn, useSize } from 'ahooks';
 import { Hash } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useParams } from 'react-router';
 
@@ -11,6 +11,7 @@ import NotFound from '@/components/404';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { EntityLinkHostProvider } from '@/features/EntityLink/host';
 import NavHeader from '@/features/NavHeader';
+import { cacheScope } from '@/libs/replica';
 import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
 import { useChatStore } from '@/store/chat';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -18,14 +19,17 @@ import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfi
 import { AgentProfilePanel } from './AgentProfilePanel';
 import { visibleChannelDetail } from './channelAccess';
 import { ChannelConversation } from './ChannelConversation';
+import { KeptConversation } from './KeptConversation';
 import { MEMBER_FLOAT_BREAKPOINT, MemberPanel } from './MemberPanel';
 import { MemberStatus } from './MemberStatus';
 import { openTopic } from './openTopic';
 import { PortalPanel } from './PortalPanel';
 import { type ReplyTopic, ReplyTopicPanel } from './ReplyTopicPanel';
 import { styles } from './styles';
+import type { ChannelThreadDraft } from './threadDraft';
 import { ThreadPageTitle } from './ThreadPageTitle';
 import { THREAD_FLOAT_BREAKPOINT, ThreadFollowers, ThreadPanel } from './ThreadPanel';
+import { useKeptConversations } from './useKeptConversations';
 import {
   CHANNEL_ENTITY_PORTAL_SCOPE,
   channelBrowserSessionId,
@@ -77,18 +81,44 @@ function EnabledChannelPage() {
     // column, so the topic its replies link opens beside it.
     thread: !!(threadId || threadDraft),
   });
-  if (!channelId) return null;
-  if (panel.legacyPageUrl) return <Navigate replace to={panel.legacyPageUrl} />;
+  const keptChannelIds = useKeptConversations(channelId, cacheScope.use());
+  // Leaving a Channel drops its requests still in flight: its kept conversation shows the cached
+  // view and revalidates when opened again.
+  useEffect(() => {
+    if (!channelId) return;
+    return () => channelActions.abortDetailRequests(channelId);
+  }, [channelId]);
 
   // The run topic behind a reply, wherever that reply is read: the feed, a thread beside it,
   // or the thread page. A side thread gives up its slot to the topic — the Channel is what you
   // come back to — while the thread page keeps both.
-  const openReplyTopic = (next: ReplyTopic) => {
+  const openReplyTopic = useMemoizedFn((next: ReplyTopic) => {
+    if (!channelId) return;
     setMembersChannelId(null);
     clearPortalStack();
     if (!pageThreadId) panel.close();
     setTopic({ ...next, channelId });
-  };
+  });
+  const openThread = useMemoizedFn((nextThreadId: string, toggle?: boolean) => {
+    setTopic(null);
+    // A send that finishes behind an open report (toggle: false) must not close it.
+    if (toggle !== false) clearPortalStack();
+    // Under a report the thread only looks closed, so bring it back, don't toggle it off.
+    panel.openThread(nextThreadId, portalOpen ? false : toggle);
+  });
+  const startThread = useMemoizedFn((draft: ChannelThreadDraft) => {
+    setTopic(null);
+    clearPortalStack();
+    panel.openDraft(draft);
+  });
+  if (!channelId) return null;
+  if (panel.legacyPageUrl) return <Navigate replace to={panel.legacyPageUrl} />;
+
+  const mainInert =
+    (!!(threadId || threadDraft || portalOpen) &&
+      (conversationWidth ?? 1000) < THREAD_FLOAT_BREAKPOINT) ||
+    (membersOpen && (conversationWidth ?? 1000) < MEMBER_FLOAT_BREAKPOINT) ||
+    (!!visibleTopic && (conversationWidth ?? 1000) < THREAD_FLOAT_BREAKPOINT);
 
   return (
     <Flexbox {...stylex.props(styles.layout)}>
@@ -143,7 +173,7 @@ function EnabledChannelPage() {
         onOpenSideBrowser={(url) => openBrowser(channelBrowserSessionId(channelId), url)}
       >
         <Flexbox horizontal ref={conversationRef} {...stylex.props(styles.conversations)}>
-          {pageThreadId ? (
+          {pageThreadId && (
             <ChannelConversation
               channelId={channelId}
               key={`${channelId}:${pageThreadId}`}
@@ -155,31 +185,23 @@ function EnabledChannelPage() {
               }
               onOpenTopic={openReplyTopic}
             />
-          ) : (
-            <ChannelConversation
-              channelId={channelId}
-              key={channelId}
-              inert={
-                (!!(threadId || threadDraft || portalOpen) &&
-                  (conversationWidth ?? 1000) < THREAD_FLOAT_BREAKPOINT) ||
-                (membersOpen && (conversationWidth ?? 1000) < MEMBER_FLOAT_BREAKPOINT) ||
-                (!!visibleTopic && (conversationWidth ?? 1000) < THREAD_FLOAT_BREAKPOINT)
-              }
-              onOpenThread={(nextThreadId, toggle) => {
-                setTopic(null);
-                // A send that finishes behind an open report (toggle: false) must not close it.
-                if (toggle !== false) clearPortalStack();
-                // Under a report the thread only looks closed, so bring it back, don't toggle it off.
-                panel.openThread(nextThreadId, portalOpen ? false : toggle);
-              }}
-              onOpenTopic={openReplyTopic}
-              onStartThread={(draft) => {
-                setTopic(null);
-                clearPortalStack();
-                panel.openDraft(draft);
-              }}
-            />
           )}
+          {/* Visited Channels stay mounted but hidden: switching back reveals the conversation
+              as it was, and a hidden one runs no effects (no polling, events or read receipts). */}
+          {keptChannelIds.map((id) => {
+            const visible = id === channelId && !pageThreadId;
+            return (
+              <KeptConversation
+                channelId={id}
+                inert={visible && mainInert}
+                key={id}
+                visible={visible}
+                onOpenThread={openThread}
+                onOpenTopic={openReplyTopic}
+                onStartThread={startThread}
+              />
+            );
+          })}
           {detail &&
             membersOpen &&
             (directAgent?.agentId ? (

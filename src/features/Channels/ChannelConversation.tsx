@@ -1,6 +1,7 @@
 import type { ChannelPublicMessage } from '@lobechat/types';
 import { Button, Empty, Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import { useMemoizedFn } from 'ahooks';
 import { MessageSquare } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -108,12 +109,13 @@ const Timeline = ({
   const feedFollowRef = useFeedFollow(feedRef, () => followLatest.current && before === undefined);
   const feedTail = timelineTail(detail?.messages, outgoing);
   const sequence = detail?.channel.sequence;
-  const jumpToMessage = (target: ChannelReplyTarget) => {
+  // Stable, like every callback handed to the memoized message rows.
+  const jumpToMessage = useMemoizedFn((target: ChannelReplyTarget) => {
     followLatest.current = false;
     setJumpTarget(target);
     if (!feedRef.current?.querySelector(`[data-message-id="${target.id}"]`))
       setBefore(target.sequence + 1);
-  };
+  });
   useEffect(() => {
     if (!jumpTarget) return;
     const node = feedRef.current?.querySelector(`[data-message-id="${jumpTarget.id}"]`);
@@ -139,7 +141,7 @@ const Timeline = ({
 
   const activeMembers = detail?.members.filter((member) => member.status === 'active') ?? [];
   const thread = threadId ? detail?.threads.find((entry) => entry.id === threadId) : undefined;
-  const selectReply = (message: ChannelPublicMessage) => reply.select(message);
+  const selectReply = useMemoizedFn((message: ChannelPublicMessage) => reply.select(message));
   const channelArchived = detail?.channel.status === 'archived';
   // A shared Agent's owner reading a visitor's conversation: nothing to send, reply to or branch.
   const readOnly = !!detail?.readOnly;

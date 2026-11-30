@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { createElement, type ReactNode } from 'react';
+import { Activity, createElement, type ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,5 +77,37 @@ describe('useFollowSent', () => {
     await act(async () => gate.resolve({ threadId: 'thread' }));
 
     expect(onOpenThread).not.toHaveBeenCalled();
+  });
+
+  it('does not re-render a conversation kept hidden when the route changes', () => {
+    // The Channel page keeps visited conversations hidden in an <Activity>, where a component
+    // still re-renders for every context it reads that changes.
+    let navigate!: ReturnType<typeof useNavigate>;
+    const Navigator = () => {
+      navigate = useNavigate();
+      return null;
+    };
+    let renders = 0;
+    renderHook(
+      () => {
+        renders++;
+        return useFollowSent(null, vi.fn());
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            MemoryRouter,
+            { initialEntries: ['/channels/chn_1'] },
+            createElement(Navigator),
+            createElement(Activity, { mode: 'hidden' }, children),
+          ),
+      },
+    );
+    const before = renders;
+
+    act(() => navigate('/channels/chn_2'));
+    act(() => navigate('/channels/chn_2?thread=thread'));
+
+    expect(renders).toBe(before);
   });
 });

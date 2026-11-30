@@ -272,6 +272,9 @@ const latencyCriticalProcedures = new Set([
   // model and Agent-mode controls hold a placeholder until it answers on a
   // cold load. Batched, that wait grew to the slowest read beside it.
   'workspaceUserSettings.getPreference',
+  // The Channel view a switch opens. Batched, it waited for the reads sent beside it, and
+  // leaving the Channel could not cancel it: a batch is aborted only once all of its reads are.
+  'channel.detail',
 ]);
 const SKIP_BATCH_PROCEDURES = new Set([
   ...initialLoadProcedures,

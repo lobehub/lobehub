@@ -3,6 +3,8 @@ import type { ChannelDetail, ChannelJoinableItem, ChannelListItem } from '@lobec
 import { defineReplica, type ReplicaEntityAdapter } from '@/libs/replica';
 import { channelService, type ChannelViewParams } from '@/services/channel';
 
+import { fetchChannelDetail } from './detailRequests';
+
 export const channelThreadEntityId = (channelId: string, threadId: string) =>
   `${channelId}/thread/${threadId}`;
 
@@ -56,7 +58,7 @@ export const channelJoinableResource = defineReplica<ChannelJoinableParams, Chan
 });
 
 export const channelDetailResource = defineReplica<ChannelViewParams, ChannelDetail>({
-  fetcher: channelService.detail,
+  fetcher: fetchChannelDetail,
   key: channelViewKey,
   name: 'channelDetail',
   storage: 'indexedDB',

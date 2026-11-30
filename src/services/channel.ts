@@ -108,9 +108,10 @@ class ChannelService {
   /** A visitor's run topic with its transcript, read-only for the Agent's owner. */
   shareVisitorTopic = async (topicId: string) =>
     (await lambdaClient.channel.shareVisitorTopic.query({ topicId })).data;
-  detail = async (params: ChannelViewParams): Promise<ChannelDetail> =>
+  detail = async (params: ChannelViewParams, signal?: AbortSignal): Promise<ChannelDetail> =>
     // `ReplyWorks` renders the opt-in Work types (files, collections).
-    (await lambdaClient.channel.detail.query({ ...params, includeFileWorks: true })).data;
+    (await lambdaClient.channel.detail.query({ ...params, includeFileWorks: true }, { signal }))
+      .data;
   list = async (): Promise<ChannelListItem[]> => (await lambdaClient.channel.list.query()).data;
   markRead = (channelId: string, sequence: number) =>
     lambdaClient.channel.markRead.mutate({ channelId, sequence });

@@ -21,7 +21,7 @@ import {
   Reply,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -84,7 +84,7 @@ const MessageText = ({ content, names }: { content: string; names: string[] }) =
   );
 };
 
-export const ChannelMessage = ({
+const MessageRow = ({
   delivery,
   detail,
   continuation = false,
@@ -428,6 +428,13 @@ export const ChannelMessage = ({
     </div>
   );
 };
+
+/**
+ * Memoized because a conversation re-renders on every poll, send and reveal, and each row is a
+ * Markdown message with its own toolbar: 40 rows took 40-120ms per conversation render. The
+ * conversation passes stable callbacks, so a row renders again only when its own data changes.
+ */
+export const ChannelMessage = memo(MessageRow);
 
 export function ThreadRootMessage({
   detail,
