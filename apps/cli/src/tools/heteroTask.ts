@@ -564,7 +564,15 @@ async function cancelUntrackedHeteroTask(
     };
   }
 
-  if (pids.length === 0) return { exited: true, reason: 'not_found', success: true, taskId };
+  // Once the group is confirmed gone its id may be reused; never signal it again.
+  const forgetClosedGroup = () => {
+    if (closedPlatformGroups.get(taskId) === closedGroup) closedPlatformGroups.delete(taskId);
+  };
+
+  if (pids.length === 0) {
+    forgetClosedGroup();
+    return { exited: true, reason: 'not_found', success: true, taskId };
+  }
 
   log.warn(`Terminating orphaned hetero exec for ${taskId}: ${pids.join(', ')}`);
   // Each wrapper leads a detached group shared by its native agent child.
@@ -587,6 +595,7 @@ async function cancelUntrackedHeteroTask(
     }),
   );
   const exited = exits.every(Boolean);
+  if (exited) forgetClosedGroup();
 
   return {
     exited,

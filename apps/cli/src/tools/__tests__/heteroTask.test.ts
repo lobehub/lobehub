@@ -972,6 +972,14 @@ describe('cancelHeteroTask (process-group kill)', () => {
         reason: 'orphan_terminated',
         success: true,
       });
+
+      // The confirmed group is forgotten: a later stop never signals its id again.
+      killSpy.mockClear();
+      groupAlive = true;
+      await expect(
+        cancelHeteroTask({ signal: 'SIGINT', taskId: `op-${agentType}-leader-closed` }),
+      ).resolves.toMatchObject({ exited: true, reason: 'not_found' });
+      expect(killSpy).not.toHaveBeenCalled();
     },
   );
 
