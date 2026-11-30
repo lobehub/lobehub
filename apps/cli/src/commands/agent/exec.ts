@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
+import { resolveWorkspaceId } from '../../api/workspace';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import { log } from '../../utils/logger';
 import {
@@ -117,7 +118,7 @@ export function registerAgentExecCommand(agent: Command) {
     const argv = resolveDefaultArgv(config, command);
     const cwd = resolveDefaultCwd(config, deviceId, options.cwd);
     const execWorkspaceId =
-      workspaceId ??
+      resolveWorkspaceId(workspaceId) ??
       (typeof config?.workspaceId === 'string' && config.workspaceId.length > 0
         ? config.workspaceId
         : undefined);
