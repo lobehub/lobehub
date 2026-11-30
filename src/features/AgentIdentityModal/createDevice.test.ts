@@ -4,6 +4,7 @@ import {
   createAgentDeviceAgencyConfig,
   resolveCreateAgentDeviceOptions,
   resolveCreatedAgentPath,
+  stepCreateAgentDevice,
 } from './createDevice';
 
 describe('resolveCreateAgentDeviceOptions', () => {
@@ -18,6 +19,29 @@ describe('resolveCreateAgentDeviceOptions', () => {
       'sandbox',
       'cloudHost',
     ]);
+  });
+});
+
+describe('stepCreateAgentDevice', () => {
+  const web = resolveCreateAgentDeviceOptions(false);
+
+  it('moves down and up among the choosable rows', () => {
+    expect(stepCreateAgentDevice('none', 'ArrowDown', web)).toBe('sandbox');
+    expect(stepCreateAgentDevice('sandbox', 'ArrowUp', web)).toBe('none');
+    expect(stepCreateAgentDevice('none', 'ArrowRight', web)).toBe('sandbox');
+    expect(stepCreateAgentDevice('sandbox', 'ArrowLeft', web)).toBe('none');
+  });
+
+  it('skips the coming-soon cloud host and wraps around', () => {
+    expect(stepCreateAgentDevice('sandbox', 'ArrowDown', web)).toBe('none');
+    expect(stepCreateAgentDevice('none', 'ArrowUp', web)).toBe('sandbox');
+    expect(
+      stepCreateAgentDevice('sandbox', 'ArrowDown', resolveCreateAgentDeviceOptions(true)),
+    ).toBe('none');
+  });
+
+  it('ignores other keys', () => {
+    expect(stepCreateAgentDevice('none', 'Enter', web)).toBeUndefined();
   });
 });
 

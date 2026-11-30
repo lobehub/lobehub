@@ -27,6 +27,31 @@ export const resolveCreateAgentDeviceOptions = (desktop: boolean): CreateAgentDe
   desktop ? ['none', 'local', 'sandbox', 'cloudHost'] : ['none', 'sandbox', 'cloudHost'];
 
 /**
+ * The row an arrow key moves to, among the rows that can be chosen: the cloud
+ * host is skipped while it is coming soon, and the ends wrap around as in a
+ * native radio group. Undefined for any other key.
+ */
+export const stepCreateAgentDevice = (
+  value: CreateAgentDevice,
+  key: string,
+  options: CreateAgentDeviceOption[],
+): CreateAgentDevice | undefined => {
+  const step =
+    key === 'ArrowDown' || key === 'ArrowRight'
+      ? 1
+      : key === 'ArrowUp' || key === 'ArrowLeft'
+        ? -1
+        : 0;
+  if (!step) return undefined;
+
+  const selectable = options.filter(
+    (option): option is CreateAgentDevice => option !== 'cloudHost',
+  );
+  const index = selectable.indexOf(value);
+  return selectable[(index + step + selectable.length) % selectable.length];
+};
+
+/**
  * The `agencyConfig` a new agent is created with. `local` carries this
  * machine's gateway device id when it is known, so a run dispatched from the
  * web can still route to this desktop.

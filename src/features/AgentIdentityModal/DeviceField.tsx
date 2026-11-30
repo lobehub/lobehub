@@ -14,6 +14,7 @@ import {
   type CreateAgentDevice,
   type CreateAgentDeviceOption,
   resolveCreateAgentDeviceOptions,
+  stepCreateAgentDevice,
 } from './createDevice';
 
 const styles = stylex.create({
@@ -84,23 +85,13 @@ interface DeviceFieldProps {
 const DeviceField = ({ onChange, value }: DeviceFieldProps) => {
   const { t } = useTranslation('setting');
   const options = resolveCreateAgentDeviceOptions(isDesktop);
-  const selectable = options.filter(
-    (option): option is CreateAgentDevice => option !== 'cloudHost',
-  );
 
   // Arrow keys move among the rows that can be chosen, as a native radio group does.
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step =
-      event.key === 'ArrowDown' || event.key === 'ArrowRight'
-        ? 1
-        : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
-          ? -1
-          : 0;
-    if (!step) return;
+    const next = stepCreateAgentDevice(value, event.key, options);
+    if (!next) return;
 
     event.preventDefault();
-    const index = selectable.indexOf(value);
-    const next = selectable[(index + step + selectable.length) % selectable.length];
     onChange(next);
     event.currentTarget.parentElement
       ?.querySelector<HTMLElement>(`[role="radio"][data-device="${next}"]`)
