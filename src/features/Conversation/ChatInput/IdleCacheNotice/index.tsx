@@ -10,6 +10,7 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAnalytics } from '@/libs/analytics/client';
 
 import { useConversationStore } from '../../store';
+import { useEffectiveConversationModelConfig } from '../../store/utils/effectiveModel';
 import { continueInNewTopic } from './continueInNewTopic';
 import type { CacheBreakReason } from './promptCacheState';
 import { toIdleCacheNoticeKey, useIdleCacheNotice } from './useIdleCacheNotice';
@@ -36,21 +37,32 @@ const NOTICE_EVENTS = {
   shown: { name: 'idle_cache_notice_shown', spm: 'chat.idle_cache_notice.shown' },
 } as const;
 
-/** Tooltip explaining why the next reply re-reads the conversation, by what broke the cache. */
-const INFO_KEYS = {
-  expired: 'input.idleCache.info',
-  modelChanged: 'input.idleCache.modelChangedInfo',
-  toolsChanged: 'input.idleCache.toolsChangedInfo',
-} as const satisfies Record<CacheBreakReason, string>;
+/**
+ * Title and tooltip by what broke the cache. A switch of model or tools is the user's own recent
+ * action, so its title names it; an idle pause is invisible to them, so that title leads with the
+ * length they can see and leaves the cause to the tooltip.
+ */
+const REASON_KEYS = {
+  expired: { info: 'input.idleCache.info', title: 'input.idleCache.title' },
+  modelChanged: {
+    info: 'input.idleCache.modelChangedInfo',
+    title: 'input.idleCache.modelChangedTitle',
+  },
+  toolsChanged: {
+    info: 'input.idleCache.toolsChangedInfo',
+    title: 'input.idleCache.toolsChangedTitle',
+  },
+} as const satisfies Record<CacheBreakReason, { info: string; title: string }>;
 
 /**
  * Tells the user, in plain words, that the long conversation's next reply costs more, and offers a
  * fresh conversation for a new question. It never blocks the send: continuing here is a valid
  * choice.
  *
- * The line leads with what people can see, a long conversation and the price; why it costs more
- * right now (they paused long enough for the provider to drop the prompt cache, switched models,
- * or changed the agent's tools) lives in the tooltip. The button states the action and its effect but no amount: a fresh conversation's own
+ * The line leads with what people can see and the price: a switch of model or tools they just made,
+ * or else the conversation's length, with the idle pause that let the provider drop the prompt
+ * cache explained in the tooltip (see `REASON_KEYS`). The button states the action and its effect
+ * but no amount: a fresh conversation's own
  * cost (system prompt, tools, attachments) is not estimated, so a precise saving would overclaim.
  */
 const IdleCacheNotice = memo(() => {
@@ -61,6 +73,7 @@ const IdleCacheNotice = memo(() => {
     s.editor,
     s.dismissIdleCacheNotice,
   ]);
+  const model = useEffectiveConversationModelConfig(context);
   const [opening, setOpening] = useState(false);
   // A tooltip has no hover on a phone; the title and the button carry the decision alone.
   const isMobile = useIsMobile();
@@ -94,12 +107,12 @@ const IdleCacheNotice = memo(() => {
     track(NOTICE_EVENTS.newTopic);
     setOpening(true);
     try {
-      const moved = await continueInNewTopic({ context, editor });
+      const moved = await continueInNewTopic({ context, editor, model });
       if (!moved) toast.error(t('input.idleCache.draftNotMoved'));
     } finally {
       setOpening(false);
     }
-  }, [context, editor, t, track]);
+  }, [context, editor, model, t, track]);
 
   if (!notice) return null;
 
@@ -123,11 +136,13 @@ const IdleCacheNotice = memo(() => {
         title={
           <Flexbox horizontal align={'center'} gap={4}>
             <span>
-              {t('input.idleCache.title', { amount: formatAmount(notice.cost.coldCost) })}
+              {t(REASON_KEYS[notice.reason].title, {
+                amount: formatAmount(notice.cost.coldCost),
+              })}
             </span>
             {!isMobile && (
               <Tooltip
-                title={t(INFO_KEYS[notice.reason], {
+                title={t(REASON_KEYS[notice.reason].info, {
                   usual: formatAmount(notice.cost.warmCost),
                 })}
               >

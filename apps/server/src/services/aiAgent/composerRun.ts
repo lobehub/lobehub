@@ -32,9 +32,11 @@ export type ComposerRunRequest = Pick<
   | 'llmExecutor'
   | 'localDeviceId'
   | 'mentionedAgents'
+  | 'model'
   | 'openedByTopicId'
   | 'parentMessageId'
   | 'prompt'
+  | 'provider'
   | 'queuedSuccessor'
   | 'replacesOperationId'
   | 'requireDevice'
@@ -165,9 +167,11 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
+    model: input.model,
     openedByTopicId: input.openedByTopicId,
     parentMessageId,
     prompt: input.prompt,
+    provider: input.provider,
     queuedSuccessor: input.queuedSuccessor,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a

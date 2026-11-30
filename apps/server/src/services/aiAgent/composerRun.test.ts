@@ -29,6 +29,19 @@ const run = (supersedeLiveRun?: boolean, replacesOperationId?: string) => {
 };
 
 describe('startComposerRun', () => {
+  it('runs on the model the composer sends for a new topic', async () => {
+    const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
+    await startComposerRun(
+      { aiAgentService: { execAgent } as any, db: {} as any, userId: 'user-1' },
+      { agentId: 'agt-1', model: 'gemini-4-argon', prompt: 'hi', provider: 'lobehub' },
+    );
+
+    expect(execAgent.mock.calls[0][0]).toMatchObject({
+      model: 'gemini-4-argon',
+      provider: 'lobehub',
+    });
+  });
+
   it('starts like a person at the composer by default, taking the topic over', async () => {
     await expect(run()).resolves.toMatchObject({ interactiveStart: true });
   });

@@ -99,7 +99,7 @@ import {
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { snapshotAgentModel, snapshotAgentReasoning } from '@/store/chat/utils/snapshotAgentModel';
+import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
@@ -991,14 +991,13 @@ export class ConversationLifecycleActionImpl {
       agentId: topicListAgentId,
       groupId: operationContext.groupId ?? undefined,
     };
-    // A topic created by this send pins the model it was started with, same as
-    // the manual createTopic/saveToTopic and Gateway (AiAgentService) paths. The
-    // snapshot goes to the top-level `topics.model`/`provider` columns (config
-    // source of truth) — generation and ChatInput display resolve from it
-    // (topicSelectors.getTopicModelById).
-    const newTopicModelSnapshot = willCreateNewTopic
-      ? snapshotAgentModel(operationContext.agentId)
-      : undefined;
+    // A topic created by this send pins its model (the agent's, or one a blank conversation
+    // carried over) in `topics.model`/`provider`; generation and display resolve from it.
+    const {
+      carried: carriedNewTopicModel,
+      pending: carriedPending,
+      snapshot: newTopicModelSnapshot,
+    } = takeNewTopicModel(this.#get(), operationContext.agentId, willCreateNewTopic);
 
     // Adopt the minted topic id NOW, synchronously with the optimistic message
     // dispatch above: insert the sidebar row and point `activeTopicId` at it in
@@ -1180,9 +1179,9 @@ export class ConversationLifecycleActionImpl {
           if (sendError) showSendErrorInContext(this.#get(), blankContext, sendError);
         }
         void this.#get().switchTopic(null, { skipRefreshMessage: true });
-        // Adopting the minted topic consumed the staging; the topic never came
-        // to be, so the blank conversation still belongs to that directory.
+        // The topic never came to be: the blank conversation keeps the directory and model it staged.
         if (newTopicProject) this.#get().setPendingNewTopicDirectory(pendingDirectory);
+        if (carriedPending) this.#get().setPendingNewTopicModel(carriedPending);
       }
       this.#get().internal_dispatchTopic(
         { ...optimisticTopicScope, type: 'deleteTopic', id: optimisticTopic.id },
@@ -1634,6 +1633,7 @@ export class ConversationLifecycleActionImpl {
           // An isolated handoff topic has no optimistic row to carry its cwd.
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
+          newTopicModel: carriedNewTopicModel, // the server creates the topic here
           // Forward @-mentioned tool ids so the server runtime enables them for
           // this run — the gateway/server path otherwise never sees the mention
           // selection (only the client runtime did). Omit when empty.

@@ -283,11 +283,14 @@ export class ChatTopicActionImpl {
     this.#set({ pendingNewTopicDirectory: value }, false, n('setPendingNewTopicDirectory'));
   };
 
+  /** Stage (or clear) the model the next topic creation pins; see `pendingNewTopicModel`. */
+  setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
+    this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
+
   openNewTopicOrSaveTopic = async (): Promise<void> => {
     const { switchTopic, saveToTopic, refreshMessages, activeTopicId } = this.#get();
-    // An explicit new topic supersedes whatever a group "+" staged — the user
-    // asked for a plain conversation, not one inside that project directory.
-    this.#get().setPendingNewTopicDirectory();
+    // An explicit new topic drops what a group "+" or a carried model staged: a plain conversation.
+    this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
     const hasTopic = !!activeTopicId;
 
     if (hasTopic) switchTopic(null);
@@ -1499,12 +1502,9 @@ export class ChatTopicActionImpl {
       return;
 
     const epoch = ++this.#switchTopicEpoch;
-    // A staged project directory only describes the blank conversation it was
-    // opened from; moving to a real topic ends that window. Cleared here (after
-    // the guards) so a switch the guards dropped does not discard it.
-    if (id) {
-      this.#set({ pendingNewTopicDirectory: undefined }, false, n('clearPendingNewTopicDirectory'));
-    }
+    // Staged directory and model describe only the blank conversation they were opened from; a
+    // real topic ends that window (cleared after the guards, so a dropped switch keeps them).
+    if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
 
     this.#set(
       { activeTopicId: id || (null as any), activeThreadId: undefined },
