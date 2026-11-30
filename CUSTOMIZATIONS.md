@@ -208,7 +208,7 @@
 
 ### 功能与入口
 
-- **管理员** `/admin/labs`（控制台侧栏「实验室」）：控制方式（每位用户 / 管理员统一控制）、实验矩阵、内部开关、只读 / 不可用标注、显式保存与 `expectedUpdatedAt` 乐观锁。矩阵行来自上游 `ALL_LAB_FEATURES`，文案走既有 `labs` i18n 命名空间 → 上游新增 / 删除 / 改名 lab 与文案阶段全部自动跟随。
+- **管理员** `/admin/labs`（控制台侧栏「实验室」）：控制方式（每位用户 / 管理员统一控制）、实验矩阵、内部开关、只读标注、显式保存与 `expectedUpdatedAt` 乐观锁。当前运行面跑不起来的实验（`businessOnly` 且无企业功能、Web 上的 `desktopOnly`）整行不显示。矩阵行来自上游 `ALL_LAB_FEATURES`，文案走既有 `labs` i18n 命名空间 → 上游新增 / 删除 / 改名 lab 与文案阶段全部自动跟随。
 - **普通用户**：`admin` 模式下设置侧栏没有「实验室」、设置搜索搜不到实验室项、直连 `/settings/labs` 回落到外观页；`user` 模式（默认，且未配置时也是它）与上游行为完全一致，个人 Labs 页可见可切。
 - **管理员自己**：仍可打开个人 Labs 页（`isAdmin`），但其 `preference.lab` 同样被部署开关覆盖 —— 读时覆盖对所有人生效，差别只在页面是否可见。
 - **语义**：admin 模式下未显式开启的 lab = 关，**不回落个人偏好**；保留 `mode: 'user'` 作为回滚阀。
@@ -234,7 +234,7 @@
 - 写入只经 `adminConsole.updateLabsConfig`（`adminProcedure`，角色与「最后管理员」语义沿用 CUST-008），带乐观锁；非管理员调用返回 `ADMIN_REQUIRED`。
 - 读时覆盖点：① `user.getUserState` 返回前替换 `preference.lab`，并附带 `isAdmin` / `labsMode`；② 服务端 gate：agentSignal `featureGate`（自进化总闸）、`runSettings`（专家经验注入）、`codexDeviceRuntime` / `codexCollaboration`（hetero 能力）、`nightlyReview`（复盘用户筛选原始 SQL 在 admin 模式退化为 JS / 参数三态）；③ 客户端可见性：设置侧栏、工作区设置侧栏、设置搜索、Labs 路由、工作区 Labs 路由。
 - **不写任何用户的 `preference.lab`**（不做全表 UPDATE），不改 `settingsRouter.updatePreference` 与 `featureFlags`。
-- `enablePageCollab` 只读展示：另有部署级 `ENABLE_PAGE_COLLAB` 网关，单独开关不生效；`businessOnly` 项在自托管部署置灰；`enableTaskVerify` 这类「有 selector、无 Labs 页入口」的项单列在「内部开关」区。
+- `enablePageCollab` 只读展示：另有部署级 `ENABLE_PAGE_COLLAB` 网关，单独开关不生效；`businessOnly` 项在自托管部署、`desktopOnly` 项在 Web 控制台整行不显示（桌面壳内才出现），避免出现打开也无效果的开关；`enableTaskVerify` 这类「有 selector、无 Labs 页入口」的项单列在「内部开关」区。
 
 ### 共享文件接点（上游文件，逐文件行数）
 

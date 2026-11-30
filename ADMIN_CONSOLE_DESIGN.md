@@ -830,11 +830,11 @@ P1 只交付用户管理：`/admin` 用户列表、搜索、详情、禁用 / �
 
 ### 16.1 三道闸门
 
-| 闸门       | 落点                                                                                                                      | 断言                                                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 一、编译期 | `src/features/Settings/labs/features.ts` 的 `LabFeatureItem.flag: keyof typeof labPreferSelectors`                        | catalog 里的 flag 必须是真实 selector，写错编译不过。无需额外代码，本阶段仅确认。                                                      |
-| 二、测试期 | `src/features/Settings/labs/{catalog,i18n}.test.ts`、`packages/business-server/src/labs/{readPoints,orphanFlags}.test.ts` | ① selector ⊆ catalog（豁免 `enableTaskVerify`）；② 服务端读取点白名单；③ 孤儿键容忍；④ i18n 完整性。                                   |
-| 三、运行期 | `src/features/AdminConsole/Labs/matrix.ts` 的 `getLabRowAvailability` / `getLabRowBadges`                                 | `businessOnly` 未启用时置灰、`desktopOnly` / `workspaceOnly` 标注、selector-only 行标「无设置入口」。UI 无法断言的判定抽成纯函数单测。 |
+| 闸门       | 落点                                                                                                                             | 断言                                                                                                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 一、编译期 | `src/features/Settings/labs/features.ts` 的 `LabFeatureItem.flag: keyof typeof labPreferSelectors`                               | catalog 里的 flag 必须是真实 selector，写错编译不过。无需额外代码，本阶段仅确认。                                                                                                                                   |
+| 二、测试期 | `src/features/Settings/labs/{catalog,i18n}.test.ts`、`packages/business-server/src/labs/{readPoints,orphanFlags}.test.ts`        | ① selector ⊆ catalog（豁免 `enableTaskVerify`）；② 服务端读取点白名单；③ 孤儿键容忍；④ i18n 完整性。                                                                                                                |
+| 三、运行期 | `src/features/AdminConsole/Labs/matrix.ts` 的 `getVisibleLabRows` / `isLabRowAvailable` / `isLabRowReadOnly` / `getLabRowBadges` | 当前 surface 跑不起来的实验整行不渲染（`businessOnly` 且无企业功能、web 上的 `desktopOnly`），而不是置灰；`desktopOnly` / `workspaceOnly` 标注、selector-only 行标「无设置入口」。UI 无法断言的判定抽成纯函数单测。 |
 
 闸门二第 2 条是源文本扫描（`preference.lab?.`、`preference?.lab?.`、`->'lab'->>`），扫描根为 `apps/server/src` 与 `packages/database/src`，文件清单与理由写在测试里，不用 AST 也不用 glob 差异。`packages/business-server/src` 刻意排除：它就是 resolver 本身。白名单每个条目还钉死了必须经过的 resolver 名，换实现同样会失败。
 

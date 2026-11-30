@@ -430,9 +430,6 @@ export default {
     'The deployment-wide switches stop applying, every user goes back to their own Labs preferences, and the per-user Labs settings page becomes visible again after you save.',
   'labs.mode.confirmOk': 'Switch mode',
   'labs.mode.confirmCancel': 'Cancel',
-  'labs.badge.unavailable': 'Unavailable here',
-  'labs.note.businessUnavailable':
-    'Unavailable on this deployment: it needs the business feature service.',
   'labs.note.modePending': 'The mode changes only after you save.',
   'labs.note.unsetOff':
     'In administrator control an experiment that is not turned on here is off for every non-administrator; it never falls back to a personal preference.',

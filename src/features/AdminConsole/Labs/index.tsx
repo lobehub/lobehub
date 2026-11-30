@@ -1,6 +1,7 @@
 'use client';
 
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
+import { isDesktop } from '@lobechat/const';
 import type { AdminConsoleLabsMode } from '@lobechat/types';
 import { ADMIN_CONSOLE_ERROR } from '@lobechat/types';
 import {
@@ -33,13 +34,14 @@ import { errorCodeOf } from '../ModelService/utils';
 import { defaultFlagValue, flagsFingerprint, toSparseFlags } from './draft';
 import {
   getLabExtraSwitches,
-  getLabMatrixRows,
-  getLabRowAvailability,
   getLabRowBadges,
+  getVisibleLabRows,
+  isLabRowReadOnly,
   isSelectorOnlyRow,
   LAB_EXTRA_COPY_STEM,
   LAB_FLAG_READ_ONLY,
   type LabMatrixRow,
+  type LabRowSurface,
 } from './matrix';
 import { LAB_MATRIX_COLUMNS, styles } from './style';
 
@@ -49,86 +51,75 @@ interface LabRowProps {
   readOnly: boolean;
   row: LabMatrixRow;
   switchDisabled: boolean;
-  unavailable: boolean;
   value: boolean;
 }
 
-const LabRow = memo<LabRowProps>(
-  ({ last, onToggle, readOnly, row, switchDisabled, unavailable, value }) => {
-    const { flag } = row;
-    const feature = row.kind === 'feature' ? row.feature : undefined;
-    const { t } = useTranslation('adminConsole');
-    const { t: tLabs } = useTranslation('labs');
+const LabRow = memo<LabRowProps>(({ last, onToggle, readOnly, row, switchDisabled, value }) => {
+  const { flag } = row;
+  const feature = row.kind === 'feature' ? row.feature : undefined;
+  const { t } = useTranslation('adminConsole');
+  const { t: tLabs } = useTranslation('labs');
 
-    // Selector-only rows with upstream copy (`enableTaskVerify`); every other
-    // one falls back to its raw flag.
-    const copyStem = feature ? undefined : LAB_EXTRA_COPY_STEM[flag];
-    const title = feature
-      ? tLabs(`features.${feature.i18nKey}.title`)
-      : copyStem
-        ? tLabs(`features.${copyStem}.title`)
-        : flag;
-    const desc = feature
-      ? tLabs(`features.${feature.i18nKey}.desc`)
-      : copyStem
-        ? tLabs(`features.${copyStem}.desc`)
-        : '';
+  // Selector-only rows with upstream copy (`enableTaskVerify`); every other
+  // one falls back to its raw flag.
+  const copyStem = feature ? undefined : LAB_EXTRA_COPY_STEM[flag];
+  const title = feature
+    ? tLabs(`features.${feature.i18nKey}.title`)
+    : copyStem
+      ? tLabs(`features.${copyStem}.title`)
+      : flag;
+  const desc = feature
+    ? tLabs(`features.${feature.i18nKey}.desc`)
+    : copyStem
+      ? tLabs(`features.${copyStem}.desc`)
+      : '';
 
-    return (
-      <div {...sx(styles.row, { gridTemplateColumns: LAB_MATRIX_COLUMNS }, last && styles.rowLast)}>
-        <div {...sx(styles.flagCell)}>
-          <div {...sx(styles.flagTitle)}>
-            <Text weight={500}>{title}</Text>
-            {feature ? (
-              <Tag color={feature.stage === 'alpha' ? 'warning' : 'info'} size={'small'}>
-                {tLabs(`stage.${feature.stage}.label`)}
-              </Tag>
-            ) : null}
-            {readOnly ? (
-              <Tag color={'warning'} size={'small'}>
-                {t('labs.badge.readOnly')}
-              </Tag>
-            ) : null}
-            {unavailable ? (
-              <Tag color={'error'} size={'small'}>
-                {t('labs.badge.unavailable')}
-              </Tag>
-            ) : null}
-          </div>
-          {desc ? <span {...sx(styles.flagDesc)}>{desc}</span> : null}
-          {isSelectorOnlyRow(row) ? (
-            <span {...sx(styles.flagDesc)}>{t('labs.note.noSettingsEntry')}</span>
-          ) : null}
-          {feature?.noteI18nKey ? (
-            <span {...sx(styles.flagDesc)}>{tLabs(`features.${feature.noteI18nKey}.note`)}</span>
-          ) : null}
-          {readOnly && LAB_FLAG_READ_ONLY[flag] === 'pageCollabDeployment' ? (
-            <span {...sx(styles.flagDesc)}>{t('labs.note.pageCollabDeployment')}</span>
-          ) : null}
-          {unavailable ? (
-            <span {...sx(styles.flagDesc)}>{t('labs.note.businessUnavailable')}</span>
-          ) : null}
-          <span {...sx(styles.flagCode)}>{flag}</span>
-        </div>
-
-        <div {...sx(styles.badges)}>
-          {getLabRowBadges(row).map((badge) => (
-            <Tag key={badge} size={'small'}>
-              {t(`labs.badge.${badge}`)}
+  return (
+    <div {...sx(styles.row, { gridTemplateColumns: LAB_MATRIX_COLUMNS }, last && styles.rowLast)}>
+      <div {...sx(styles.flagCell)}>
+        <div {...sx(styles.flagTitle)}>
+          <Text weight={500}>{title}</Text>
+          {feature ? (
+            <Tag color={feature.stage === 'alpha' ? 'warning' : 'info'} size={'small'}>
+              {tLabs(`stage.${feature.stage}.label`)}
             </Tag>
-          ))}
+          ) : null}
+          {readOnly ? (
+            <Tag color={'warning'} size={'small'}>
+              {t('labs.badge.readOnly')}
+            </Tag>
+          ) : null}
         </div>
-
-        <Switch
-          checked={value}
-          disabled={switchDisabled || readOnly || unavailable}
-          size={'small'}
-          onChange={(next) => onToggle(flag, next)}
-        />
+        {desc ? <span {...sx(styles.flagDesc)}>{desc}</span> : null}
+        {isSelectorOnlyRow(row) ? (
+          <span {...sx(styles.flagDesc)}>{t('labs.note.noSettingsEntry')}</span>
+        ) : null}
+        {feature?.noteI18nKey ? (
+          <span {...sx(styles.flagDesc)}>{tLabs(`features.${feature.noteI18nKey}.note`)}</span>
+        ) : null}
+        {readOnly && LAB_FLAG_READ_ONLY[flag] === 'pageCollabDeployment' ? (
+          <span {...sx(styles.flagDesc)}>{t('labs.note.pageCollabDeployment')}</span>
+        ) : null}
+        <span {...sx(styles.flagCode)}>{flag}</span>
       </div>
-    );
-  },
-);
+
+      <div {...sx(styles.badges)}>
+        {getLabRowBadges(row).map((badge) => (
+          <Tag key={badge} size={'small'}>
+            {t(`labs.badge.${badge}`)}
+          </Tag>
+        ))}
+      </div>
+
+      <Switch
+        checked={value}
+        disabled={switchDisabled || readOnly}
+        size={'small'}
+        onChange={(next) => onToggle(flag, next)}
+      />
+    </div>
+  );
+});
 
 LabRow.displayName = 'AdminLabRow';
 
@@ -141,7 +132,15 @@ const Labs = memo(() => {
   const { t } = useTranslation('adminConsole');
   const tokens = useDensityTokens();
   const { data, error, isLoading, mutate } = useAdminLabs();
-  const rows = useMemo(() => getLabMatrixRows(), []);
+  // Experiments this surface cannot run are not listed at all (CUST-009):
+  // `businessOnly` labs need the business feature service, `desktopOnly` labs
+  // are Electron main-process features. The gate is a build-time constant, so
+  // the matrix does not change while the page is open.
+  const surface = useMemo<LabRowSurface>(
+    () => ({ businessFeaturesEnabled: ENABLE_BUSINESS_FEATURES, isDesktop }),
+    [],
+  );
+  const rows = useMemo(() => getVisibleLabRows(surface), [surface]);
   const extras = useMemo(() => getLabExtraSwitches(), []);
 
   const [mode, setMode] = useState<AdminConsoleLabsMode>('user');
@@ -337,22 +336,17 @@ const Labs = memo(() => {
                   <span>{t('labs.column.switch')}</span>
                 </div>
 
-                {rows.map((row: LabMatrixRow, index) => {
-                  const availability = getLabRowAvailability(row, ENABLE_BUSINESS_FEATURES);
-
-                  return (
-                    <LabRow
-                      key={row.flag}
-                      last={index === rows.length - 1}
-                      readOnly={availability.readOnly}
-                      row={row}
-                      switchDisabled={switchDisabled}
-                      unavailable={availability.unavailable}
-                      value={flags[row.flag] ?? defaultFlagValue(row.flag)}
-                      onToggle={toggle}
-                    />
-                  );
-                })}
+                {rows.map((row: LabMatrixRow, index) => (
+                  <LabRow
+                    key={row.flag}
+                    last={index === rows.length - 1}
+                    readOnly={isLabRowReadOnly(row)}
+                    row={row}
+                    switchDisabled={switchDisabled}
+                    value={flags[row.flag] ?? defaultFlagValue(row.flag)}
+                    onToggle={toggle}
+                  />
+                ))}
               </div>
 
               {extras.length > 0 ? (
@@ -368,22 +362,17 @@ const Labs = memo(() => {
                     <span>{t('labs.column.switch')}</span>
                   </div>
 
-                  {extras.map((row: LabMatrixRow, index) => {
-                    const availability = getLabRowAvailability(row, ENABLE_BUSINESS_FEATURES);
-
-                    return (
-                      <LabRow
-                        key={row.flag}
-                        last={index === extras.length - 1}
-                        readOnly={availability.readOnly}
-                        row={row}
-                        switchDisabled={switchDisabled}
-                        unavailable={availability.unavailable}
-                        value={flags[row.flag] ?? defaultFlagValue(row.flag)}
-                        onToggle={toggle}
-                      />
-                    );
-                  })}
+                  {extras.map((row: LabMatrixRow, index) => (
+                    <LabRow
+                      key={row.flag}
+                      last={index === extras.length - 1}
+                      readOnly={isLabRowReadOnly(row)}
+                      row={row}
+                      switchDisabled={switchDisabled}
+                      value={flags[row.flag] ?? defaultFlagValue(row.flag)}
+                      onToggle={toggle}
+                    />
+                  ))}
                 </div>
               ) : null}
             </>
