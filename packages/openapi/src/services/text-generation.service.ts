@@ -17,6 +17,11 @@ import type {
 
 type Input = Pick<TextGenerationRequest, 'messages' | 'model' | 'prompt' | 'provider' | 'system'>;
 
+export interface ModelTarget {
+  model: string;
+  provider: string;
+}
+
 /**
  * Runtime statuses that describe the caller's request (budget, quota, input),
  * kept as they are. Others — provider auth, outages and the runtime's own 4xx
@@ -73,8 +78,11 @@ export class TextGenerationRestService extends BaseService {
     return new AiGenerationService(this.db, this.userId, this.workspaceId);
   }
 
-  /** Model and provider, defaulting both together so a bare `model` keeps its own provider. */
-  private async resolveModel(input: Input) {
+  /**
+   * Model and provider, defaulting both together so a bare `model` keeps its own provider.
+   * Refuses a model the caller may not use, before anything is spent.
+   */
+  async resolveModel(input: Input): Promise<ModelTarget> {
     const model = input.model ?? DEFAULT_MODEL;
     const provider = input.provider ?? (input.model ? undefined : DEFAULT_PROVIDER);
     if (!provider) {
@@ -100,8 +108,8 @@ export class TextGenerationRestService extends BaseService {
     ];
   }
 
-  async generateText(input: TextGenerationRequest): Promise<TextGeneration> {
-    const { model, provider } = await this.resolveModel(input);
+  async generateText(input: TextGenerationRequest, target?: ModelTarget): Promise<TextGeneration> {
+    const { model, provider } = target ?? (await this.resolveModel(input));
     try {
       const result = await this.ai.generateText(
         {
@@ -134,8 +142,11 @@ export class TextGenerationRestService extends BaseService {
     }
   }
 
-  async generateObject(input: ObjectGenerationRequest): Promise<ObjectGeneration> {
-    const { model, provider } = await this.resolveModel(input);
+  async generateObject(
+    input: ObjectGenerationRequest,
+    target?: ModelTarget,
+  ): Promise<ObjectGeneration> {
+    const { model, provider } = target ?? (await this.resolveModel(input));
     let object: unknown;
     try {
       object = await this.ai.generateObject(
