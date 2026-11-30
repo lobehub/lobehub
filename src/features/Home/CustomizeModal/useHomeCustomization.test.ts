@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { useGlobalStore } from '@/store/global';
+import { initialState } from '@/store/global/initialState';
 
 import {
   HOME_PRESETS,
@@ -9,7 +13,7 @@ import {
   isWidgetSectionVisible,
   resolveHomePreset,
 } from './config';
-import { clampHomeCount, toggleHiddenWidget } from './useHomeCustomization';
+import { clampHomeCount, toggleHiddenWidget, useHomeCustomization } from './useHomeCustomization';
 
 describe('toggleHiddenWidget', () => {
   it('hides a visible widget', () => {
@@ -203,5 +207,49 @@ describe('isWidgetSectionVisible', () => {
 
   it('keeps an unmapped section visible', () => {
     expect(isWidgetSectionVisible('unknown-section', ['unread'])).toBe(true);
+  });
+});
+
+// The flag is what keeps a panel choice through later changes of the Home
+// defaults (`migrateHomeCustomization`), so every panel write must set it.
+describe('useHomeCustomization marks the page as customized', () => {
+  beforeEach(() => {
+    useGlobalStore.setState({ isStatusInit: true, status: { ...initialState.status } });
+  });
+
+  const homeCustomized = () => useGlobalStore.getState().status.homeCustomized;
+
+  it.each([
+    [
+      'picking the Full preset',
+      (h: ReturnType<typeof useHomeCustomization>) => h.applyPreset('full'),
+    ],
+    ['toggling a widget', (h: ReturnType<typeof useHomeCustomization>) => h.toggleWidget('news')],
+    ['toggling the portrait', (h: ReturnType<typeof useHomeCustomization>) => h.togglePortrait()],
+    [
+      'changing the list count',
+      (h: ReturnType<typeof useHomeCustomization>) => h.setRecentsCount(9),
+    ],
+  ])('on %s', (_, change) => {
+    const { result } = renderHook(() => useHomeCustomization());
+
+    act(() => change(result.current));
+
+    expect(homeCustomized()).toBe(true);
+  });
+
+  it('clears the mark on Reset, so the page follows the defaults again', () => {
+    const { result } = renderHook(() => useHomeCustomization());
+
+    act(() => result.current.applyPreset('full'));
+    act(() => result.current.reset());
+
+    expect(homeCustomized()).toBe(false);
+    expect(
+      resolveHomePreset({
+        hiddenWidgets: useGlobalStore.getState().status.hiddenHomeWidgets!,
+        showPortrait: useGlobalStore.getState().status.showHomePortrait!,
+      }),
+    ).toBe('minimal');
   });
 });

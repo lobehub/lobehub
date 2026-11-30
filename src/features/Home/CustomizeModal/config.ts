@@ -66,10 +66,8 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
 };
 
 // A page nobody customized starts as Minimal: the greeting and the composer,
-// nothing else. Derived from the preset so the two cannot drift apart. Only
-// browsers without a stored status get it — `updateSystemStatus` persists the
-// whole status, so earlier sessions already stored the old Full values (see
-// `HOME_LEGACY_CUSTOMIZE_DEFAULTS` for statuses that predate the Home fields).
+// nothing else. Derived from the preset so the two cannot drift apart. Stored
+// statuses reach it through `migrateHomeCustomization`.
 const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
 
 export const HOME_CUSTOMIZE_DEFAULTS = {
@@ -79,12 +77,83 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
 };
 
 // What a browser showed before Minimal became the default. A stored status
-// written before the Home fields existed has been rendering Full all along, so
-// it keeps Full for the fields it lacks rather than switching to Minimal.
+// written before the Home fields existed has been rendering these values.
 export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
   hiddenHomeWidgets: [...HOME_PRESETS.full.hiddenWidgets],
   homeRecentsCount: HOME_PRESETS.full.count,
   showHomePortrait: HOME_PRESETS.full.showPortrait,
+};
+
+/**
+ * Bumped each time the Home defaults change and stored statuses must be
+ * re-read against them. Version 1 moved untouched pages from Full to Minimal.
+ */
+export const HOME_DEFAULTS_VERSION = 1;
+
+interface StoredHomeCustomization {
+  hiddenHomeWidgets?: unknown;
+  homeCustomized?: unknown;
+  homeDefaultsVersion?: unknown;
+  homeRecentsCount?: unknown;
+  showHomePortrait?: unknown;
+}
+
+/**
+ * Whether a stored status still shows exactly what the old Full default
+ * showed. `updateSystemStatus` persists the whole status on any UI change, so
+ * most browsers stored these values without ever opening the customize panel;
+ * a missing or malformed field is read as the legacy default it rendered as.
+ */
+export const isLegacyHomeDefault = (stored: StoredHomeCustomization): boolean => {
+  const hidden = Array.isArray(stored.hiddenHomeWidgets)
+    ? stored.hiddenHomeWidgets
+    : HOME_LEGACY_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets;
+  const showPortrait =
+    typeof stored.showHomePortrait === 'boolean'
+      ? stored.showHomePortrait
+      : HOME_LEGACY_CUSTOMIZE_DEFAULTS.showHomePortrait;
+  const count =
+    typeof stored.homeRecentsCount === 'number'
+      ? stored.homeRecentsCount
+      : HOME_LEGACY_CUSTOMIZE_DEFAULTS.homeRecentsCount;
+
+  return (
+    hidden.length === HOME_LEGACY_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets.length &&
+    showPortrait === HOME_LEGACY_CUSTOMIZE_DEFAULTS.showHomePortrait &&
+    count === HOME_LEGACY_CUSTOMIZE_DEFAULTS.homeRecentsCount
+  );
+};
+
+/**
+ * One-time move of untouched Home pages onto the current default (Minimal).
+ *
+ * The stored data cannot tell "never configured, just persisted the old
+ * default" apart from "picked Full", so a status that still equals the old Full
+ * default is treated as unconfigured. Accepted cost: the few who picked Full
+ * before `homeCustomized` existed land on Minimal once. Statuses with
+ * `homeCustomized` are never touched, and `homeDefaultsVersion` keeps the move
+ * from running twice — a Full chosen afterwards stays Full.
+ */
+export const migrateHomeCustomization = <T extends StoredHomeCustomization>(stored: T): T => {
+  // Nothing stored: the page opens on the current defaults without any move.
+  if (!stored || typeof stored !== 'object' || Object.keys(stored).length === 0) return stored;
+  if (stored.homeCustomized === true) return stored;
+  if (
+    typeof stored.homeDefaultsVersion === 'number' &&
+    stored.homeDefaultsVersion >= HOME_DEFAULTS_VERSION
+  )
+    return stored;
+
+  if (!isLegacyHomeDefault(stored))
+    return { ...stored, homeDefaultsVersion: HOME_DEFAULTS_VERSION };
+
+  return {
+    ...stored,
+    hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets],
+    homeDefaultsVersion: HOME_DEFAULTS_VERSION,
+    homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
+    showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+  };
 };
 
 interface HomeVisibilityState {
