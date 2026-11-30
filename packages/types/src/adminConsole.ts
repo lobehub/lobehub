@@ -268,10 +268,24 @@ export interface AdminWorkspaceListResult {
 }
 
 export interface AdminWorkspaceMember {
+  avatar: string | null;
   email: string | null;
   fullName: string | null;
   joinedAt: Date | null;
   role: 'admin' | 'member' | 'owner';
+  userId: string;
+  username: string | null;
+}
+
+/**
+ * A platform account the admin console can add to a workspace. The member
+ * picker searches across these; it carries the avatar so a row reads as a
+ * person, not as an identity string.
+ */
+export interface AdminWorkspaceMemberCandidate {
+  avatar: string | null;
+  email: string | null;
+  fullName: string | null;
   userId: string;
   username: string | null;
 }
@@ -326,6 +340,17 @@ export const ADMIN_CONSOLE_ERROR = {
   invalidModel: 'INVALID_MODEL',
   invalidModelType: 'INVALID_MODEL_TYPE',
   lastAdmin: 'LAST_ADMIN',
+  /** The target account does not exist (member picker resolution). */
+  userNotFound: 'USER_NOT_FOUND',
+  /** The target is already an active member of the workspace. */
+  alreadyMember: 'ALREADY_A_MEMBER',
+  /** The target is not an active member of the workspace. */
+  memberNotFound: 'MEMBER_NOT_FOUND',
+  /** The workspace itself does not exist. */
+  workspaceNotFound: 'WORKSPACE_NOT_FOUND',
+  /** The workspace owner is billing-bound and read-only in the console. */
+  ownerImmutable: 'OWNER_ROLE_IMMUTABLE',
+  ownerCannotBeRemoved: 'OWNER_CANNOT_BE_REMOVED',
   providerAuthFailed: 'PROVIDER_AUTH_FAILED',
   providerHttpError: 'PROVIDER_HTTP_ERROR',
   providerInvalidResponse: 'PROVIDER_INVALID_RESPONSE',

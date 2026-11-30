@@ -1,9 +1,10 @@
 'use client';
 
-import type { AdminWorkspaceListItem } from '@lobechat/types';
+import type { AdminWorkspaceListItem, AdminWorkspaceMember } from '@lobechat/types';
 import {
   Button,
   Center,
+  confirmModal,
   createModal,
   Drawer,
   Empty,
@@ -12,15 +13,13 @@ import {
   Input,
   Pagination,
   SearchBar,
-  Select,
   Spin,
-  Tag,
   Text,
   toast,
 } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { PlusIcon, TrashIcon, UserPlusIcon } from 'lucide-react';
+import { useDebounce } from 'ahooks';
+import { PlusIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -30,22 +29,13 @@ import { adminConsoleService } from '@/services/adminConsole';
 import { useDensityTokens } from '@/styles/density';
 
 import { useAdminWorkspaceMembers, useAdminWorkspaces } from '../hooks/useAdminWorkspaces';
+import AddMemberModal from './AddMemberModal';
+import { getWorkspaceErrorText } from './errorText';
+import MemberRow from './MemberRow';
+import { styles } from './style';
 
-const styles = stylex.create({
-  row: {
-    alignItems: 'center',
-    borderColor: cssVar.colorBorderSecondary,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    borderRadius: 8,
-    cursor: 'pointer',
-    display: 'flex',
-    gap: 16,
-    justifyContent: 'space-between',
-    paddingBlock: 12,
-    paddingInline: 16,
-  },
-});
+/** How long typing settles before a keystroke becomes a workspace query. */
+const WORKSPACE_SEARCH_DEBOUNCE_MS = 300;
 
 const CreateWorkspaceForm = memo<{ onCreated: () => void }>(({ onCreated }) => {
   const { t } = useTranslation('adminConsole');
@@ -71,7 +61,7 @@ const CreateWorkspaceForm = memo<{ onCreated: () => void }>(({ onCreated }) => {
             toast.success(t('workspaces.created'));
             onCreated();
           } catch (error) {
-            toast.error((error as Error).message);
+            toast.error(getWorkspaceErrorText(error, t));
           } finally {
             setLoading(false);
           }
@@ -89,11 +79,59 @@ const MembersDrawer = memo<{ onClose: () => void; workspace: AdminWorkspaceListI
   ({ onClose, workspace }) => {
     const { t } = useTranslation('adminConsole');
     const { data, isLoading, mutate } = useAdminWorkspaceMembers(workspace?.id ?? null);
-    const [identity, setIdentity] = useState('');
-    const [role, setRole] = useState<'admin' | 'member'>('member');
-    const [busy, setBusy] = useState(false);
 
     const workspaceId = workspace?.id;
+
+    const openAddMember = () => {
+      if (!workspaceId) return;
+      createModal({
+        content: (
+          <AddMemberModal
+            workspaceId={workspaceId}
+            onAdded={async () => {
+              await mutate();
+            }}
+          />
+        ),
+        footer: null,
+        maskClosable: true,
+        styles: {
+          // The content owns its paddings: search header, edge-to-edge scroll
+          // list, and a divided sticky footer.
+          content: { overflow: 'hidden', padding: 0 },
+        },
+        title: t('workspaces.addModal.title'),
+        width: 'min(90vw, 520px)',
+      });
+    };
+
+    const handleRemove = (member: AdminWorkspaceMember) => {
+      if (!workspaceId) return;
+      const name = member.fullName || member.username || member.email || member.userId;
+
+      confirmModal({
+        cancelText: t('cancel', { ns: 'common' }),
+        content: t('workspaces.removeMemberContent', { name }),
+        okButtonProps: { danger: true },
+        okText: t('workspaces.remove'),
+        title: t('workspaces.removeMemberTitle', { name }),
+        onOk: async () => {
+          try {
+            await adminConsoleService.removeWorkspaceMember({
+              userId: member.userId,
+              workspaceId,
+            });
+            await mutate();
+          } catch (error) {
+            // A removed-out-of-band member or a refused owner is a sentence,
+            // never the raw procedure code that used to surface here.
+            toast.error(getWorkspaceErrorText(error, t));
+          }
+        },
+      });
+    };
+
+    const members = data ?? [];
 
     return (
       <Drawer
@@ -105,91 +143,25 @@ const MembersDrawer = memo<{ onClose: () => void; workspace: AdminWorkspaceListI
       >
         {workspace && (
           <Flexbox gap={16} padding={16}>
-            <Flexbox horizontal gap={8}>
-              <Input
-                placeholder={t('workspaces.memberPlaceholder')}
-                value={identity}
-                onChange={(event) => setIdentity(event.target.value)}
-              />
-              <Select
-                value={role}
-                options={[
-                  { label: t('workspaces.role.member'), value: 'member' },
-                  { label: t('workspaces.role.admin'), value: 'admin' },
-                ]}
-                onChange={(value) => setRole(value as 'admin' | 'member')}
-              />
-              <Button
-                icon={<Icon icon={UserPlusIcon} />}
-                loading={busy}
-                onClick={async () => {
-                  if (!identity.trim() || !workspaceId) return;
-                  setBusy(true);
-                  try {
-                    await adminConsoleService.addWorkspaceMember({
-                      identity: identity.trim(),
-                      role,
-                      workspaceId,
-                    });
-                    setIdentity('');
-                    await mutate();
-                  } catch (error) {
-                    toast.error((error as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {t('workspaces.add')}
+            <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+              <Text fontSize={12} type={'secondary'}>
+                {t('workspaces.membersHint')}
+              </Text>
+              <Button icon={<Icon icon={PlusIcon} />} type={'primary'} onClick={openAddMember}>
+                {t('workspaces.addMember')}
               </Button>
             </Flexbox>
 
-            {isLoading ? (
-              <Center style={{ padding: 24 }}>
+            {isLoading && members.length === 0 ? (
+              <Center height={160}>
                 <Spin />
               </Center>
-            ) : !data?.length ? (
+            ) : members.length === 0 ? (
               <Empty description={t('workspaces.noMembers')} />
             ) : (
-              <Flexbox gap={8}>
-                {data.map((member) => (
-                  <Flexbox
-                    horizontal
-                    align={'center'}
-                    gap={8}
-                    justify={'space-between'}
-                    key={member.userId}
-                  >
-                    <Flexbox>
-                      <Text weight={500}>
-                        {member.fullName || member.username || member.userId}
-                      </Text>
-                      <Text type={'secondary'}>{member.email}</Text>
-                    </Flexbox>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <Tag color={member.role === 'owner' ? 'gold' : 'default'}>
-                        {t(`workspaces.role.${member.role}`)}
-                      </Tag>
-                      {member.role !== 'owner' && (
-                        <Button
-                          icon={<Icon icon={TrashIcon} />}
-                          size={'small'}
-                          type={'text'}
-                          onClick={async () => {
-                            try {
-                              await adminConsoleService.removeWorkspaceMember({
-                                userId: member.userId,
-                                workspaceId: workspace.id,
-                              });
-                              await mutate();
-                            } catch (error) {
-                              toast.error((error as Error).message);
-                            }
-                          }}
-                        />
-                      )}
-                    </Flexbox>
-                  </Flexbox>
+              <Flexbox>
+                {members.map((member) => (
+                  <MemberRow key={member.userId} member={member} onRemove={handleRemove} />
                 ))}
               </Flexbox>
             )}
@@ -206,17 +178,24 @@ const Workspaces = memo(() => {
   const { t } = useTranslation('adminConsole');
   const tokens = useDensityTokens();
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
+  const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<AdminWorkspaceListItem | null>(null);
-  const { data, isLoading, mutate } = useAdminWorkspaces({ page, q });
+
+  // The input must answer every keystroke; the request waits for typing to
+  // settle. Without this, every character became a list request.
+  const debouncedKeyword = useDebounce(keyword, { wait: WORKSPACE_SEARCH_DEBOUNCE_MS });
+
+  const { data, isLoading, mutate } = useAdminWorkspaces({ page, q: debouncedKeyword });
 
   const openCreate = () => {
     createModal({
-      content: <CreateWorkspaceForm onCreated={() => mutate()} />,
+      content: <CreateWorkspaceForm onCreated={() => void mutate()} />,
       footer: null,
       title: t('workspaces.createTitle'),
     });
   };
+
+  const items = data?.items ?? [];
 
   return (
     <>
@@ -234,10 +213,12 @@ const Workspaces = memo(() => {
               allowClear
               placeholder={t('workspaces.searchPlaceholder')}
               style={{ flex: '1 1 220px', maxWidth: 320, minWidth: 220 }}
-              value={q}
+              value={keyword}
               variant={'filled'}
               onInputChange={(value) => {
-                setQ(value);
+                setKeyword(value);
+                // Page 3 of a keyword that now matches two rows reads as an
+                // empty list, so any query change returns to the first page.
                 setPage(1);
               }}
             />
@@ -254,7 +235,7 @@ const Workspaces = memo(() => {
             <Center height={240}>
               <Spin />
             </Center>
-          ) : !data?.items?.length ? (
+          ) : items.length === 0 ? (
             <Empty
               description={t('workspaces.empty')}
               title={t('workspaces.emptyTitle')}
@@ -265,30 +246,40 @@ const Workspaces = memo(() => {
               }
             />
           ) : (
-            data.items.map((workspace) => (
+            items.map((workspace) => (
               <div
                 key={workspace.id}
-                {...stylex.props(styles.row)}
+                {...stylex.props(styles.listRow)}
                 role={'button'}
                 tabIndex={0}
                 onClick={() => setSelected(workspace)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') setSelected(workspace);
+                  // Enter and Space are what a button answers to; Space would
+                  // otherwise scroll the page.
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  setSelected(workspace);
                 }}
               >
-                <Flexbox>
-                  <Text weight={500}>{workspace.name}</Text>
-                  <Text type={'secondary'}>{workspace.slug}</Text>
-                </Flexbox>
-                <Flexbox horizontal align={'center'} gap={16}>
+                <div {...stylex.props(styles.listRowMain)}>
+                  <Text ellipsis weight={500}>
+                    {workspace.name}
+                  </Text>
+                  <Text ellipsis type={'secondary'}>
+                    {workspace.slug}
+                  </Text>
+                </div>
+                <div {...stylex.props(styles.listRowStats)}>
                   <Text type={'secondary'}>
                     {t('workspaces.members', { count: workspace.memberCount })}
                   </Text>
                   <Text type={'secondary'}>
                     {t('workspaces.devices', { count: workspace.deviceCount })}
                   </Text>
-                  <Text type={'secondary'}>{workspace.ownerUsername ?? workspace.ownerEmail}</Text>
-                </Flexbox>
+                  <Text ellipsis style={{ maxWidth: 200 }} type={'secondary'}>
+                    {workspace.ownerUsername ?? workspace.ownerEmail}
+                  </Text>
+                </div>
               </div>
             ))
           )}

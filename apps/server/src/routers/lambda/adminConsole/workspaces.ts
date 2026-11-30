@@ -1,3 +1,4 @@
+import { MAX_RESOURCE_COLLABORATORS_PER_ADD } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -9,6 +10,18 @@ import type { LobeChatDatabase } from '@/database/type';
 const roleSchema = z.enum(['admin', 'member']);
 
 const workspaceIdSchema = z.string().trim().min(1).max(64);
+
+/** One screenful of picker candidates; the picker asks again on each search. */
+const CANDIDATE_LIMIT = 50;
+
+/**
+ * A batch add is capped so one confirm cannot enqueue an unbounded transaction.
+ * The limit is the one the org UI already enforces for collaborators, so the
+ * picker can stop the selection at the same number the procedure would refuse.
+ */
+const MAX_MEMBERS_PER_ADD = MAX_RESOURCE_COLLABORATORS_PER_ADD;
+
+const candidateQuerySchema = z.string().trim().max(200).optional();
 
 const slugify = (name: string) =>
   name
@@ -72,6 +85,11 @@ export const adminWorkspaceProcedures = {
       return { id: workspace.id, name: workspace.name, slug: workspace.slug };
     }),
 
+  /**
+   * Add one member by email or username. Kept for API compatibility; the
+   * admin console picker uses `addWorkspaceMembers` so several people land in
+   * one confirm.
+   */
   addWorkspaceMember: adminProcedure
     .input(
       z.object({
@@ -98,6 +116,66 @@ export const adminWorkspaceProcedures = {
         workspaceId: input.workspaceId,
       });
       return { role: member.role, userId: member.userId };
+    }),
+
+  /**
+   * Accounts the picker can offer for one workspace: everyone who is not
+   * already an active member. An empty `q` returns the first page so the picker
+   * is browsable before anything is typed.
+   */
+  searchWorkspaceMemberCandidates: adminProcedure
+    .input(z.object({ q: candidateQuerySchema, workspaceId: workspaceIdSchema }))
+    .query(async ({ ctx, input }) => {
+      await assertWorkspace(ctx.serverDB, ctx.adminUserId, input.workspaceId);
+      return ctx.adminModel.listUserCandidates({
+        excludeWorkspaceId: input.workspaceId,
+        limit: CANDIDATE_LIMIT,
+        q: input.q,
+      });
+    }),
+
+  addWorkspaceMembers: adminProcedure
+    .input(
+      z.object({
+        role: roleSchema.default('member'),
+        userIds: z.array(z.string().trim().min(1)).min(1).max(MAX_MEMBERS_PER_ADD),
+        workspaceId: workspaceIdSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspace(ctx.serverDB, ctx.adminUserId, input.workspaceId);
+
+      // The picker already hides current members and the owner, but two admins
+      // can race on the same workspace. Re-check against the active roster in
+      // one statement so a duplicate is a clear refusal, not a silent upsert
+      // that quietly rewrites someone's role.
+      const roster = await ctx.adminModel.listWorkspaceMembers(input.workspaceId);
+      const ownerId = roster.find((member) => member.role === 'owner')?.userId;
+      const activeIds = new Set(
+        roster.filter((member) => member.role !== 'owner').map((member) => member.userId),
+      );
+
+      const targetIds = [...new Set(input.userIds.map((id) => id.trim()).filter(Boolean))].filter(
+        (id) => id !== ownerId,
+      );
+
+      if (targetIds.length === 0) return { added: 0, skipped: 0 };
+
+      if (targetIds.some((id) => activeIds.has(id))) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'ALREADY_A_MEMBER' });
+      }
+
+      const accounts = await ctx.adminModel.findUsersByIds(targetIds);
+      if (accounts.length !== targetIds.length) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'USER_NOT_FOUND' });
+      }
+
+      const model = new WorkspaceMemberModel(ctx.serverDB, ctx.adminUserId);
+      for (const userId of targetIds) {
+        await model.addMember({ role: input.role, userId, workspaceId: input.workspaceId });
+      }
+
+      return { added: targetIds.length, skipped: input.userIds.length - targetIds.length };
     }),
 
   updateWorkspaceMemberRole: adminProcedure
