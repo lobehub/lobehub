@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isHeteroExecCommandFor, parseHeteroExecProcesses } from '../heteroExecProcess';
+import { isHeteroExecCommandFor, parseHeteroExecProcesses } from './heteroExecProcess';
 
 const OP = 'op_1789469228314_agt_wTVg1V72zhow_tpc_hLx07QnXKl3Y_Ft2WdCfP';
 

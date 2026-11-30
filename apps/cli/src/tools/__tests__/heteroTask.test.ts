@@ -12,6 +12,7 @@ const fsState = vi.hoisted(() => ({ content: undefined as string | undefined }))
 const notifyMutateMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const prepareSpawnMock = vi.hoisted(() => vi.fn());
 const resolveRemotePlatformRuntimeMock = vi.hoisted(() => vi.fn());
+const findHeteroExecProcessesMock = vi.hoisted(() => vi.fn());
 
 vi.mock('node:child_process', () => ({
   execFileSync: execFileSyncMock,
@@ -20,6 +21,10 @@ vi.mock('node:child_process', () => ({
 
 vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
   resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
+}));
+
+vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
+  findHeteroExecProcesses: findHeteroExecProcessesMock,
 }));
 
 vi.mock('node:fs', () => ({
@@ -892,9 +897,98 @@ describe('cancelHeteroTask (process-group kill)', () => {
     }
   });
 
-  it('returns No task found when the task is not registered', async () => {
+  it('confirms the exit when no process for the operation is left on the device', async () => {
+    findHeteroExecProcessesMock.mockResolvedValue([]);
+
     const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-missing' });
 
+    expect(findHeteroExecProcessesMock).toHaveBeenCalledWith('op-missing');
+    expect(result).toEqual({
+      exited: true,
+      reason: 'not_found',
+      success: true,
+      taskId: 'op-missing',
+    });
+  });
+
+  it('terminates an orphaned wrapper the registries no longer track', async () => {
+    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6161 }]);
+    let groupAlive = true;
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 'SIGINT') groupAlive = false;
+      if (signal === 0 && !groupAlive) {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      }
+      return true;
+    });
+
+    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan' });
+
+    expect(killSpy).toHaveBeenCalledWith(-6161, 'SIGINT');
+    expect(result).toEqual({
+      exited: true,
+      pids: [6161],
+      reason: 'orphan_terminated',
+      signal: 'SIGINT',
+      success: true,
+      taskId: 'op-orphan',
+    });
+  });
+
+  it('does not confirm an orphan it is not permitted to signal', async () => {
+    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6363 }]);
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+    });
+
+    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan-eperm' });
+
+    expect(result).toMatchObject({ exited: false, reason: 'orphan_alive', success: false });
+  });
+
+  it('reports an unconfirmed cancellation when an orphan survives SIGKILL', async () => {
+    vi.useFakeTimers();
+    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6262 }]);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+    try {
+      const cancellation = cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan-stuck' });
+      await vi.advanceTimersByTimeAsync(5_100);
+
+      await expect(cancellation).resolves.toEqual({
+        exited: false,
+        pids: [6262],
+        reason: 'orphan_alive',
+        signal: 'SIGINT',
+        success: false,
+        taskId: 'op-orphan-stuck',
+      });
+      expect(killSpy).toHaveBeenCalledWith(-6262, 'SIGKILL');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not confirm the exit when the process table cannot be read', async () => {
+    findHeteroExecProcessesMock.mockRejectedValue(new Error('ps failed'));
+
+    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-unknown' });
+
+    expect(result).toEqual({
+      exited: false,
+      message: 'Could not inspect running processes for taskId: op-unknown',
+      reason: 'lookup_failed',
+      success: false,
+      taskId: 'op-unknown',
+    });
+  });
+
+  it('keeps the unconfirmed answer on Windows, which has no process lookup', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+
+    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-missing' });
+
+    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
     expect(result).toEqual({
       message: 'No task found with taskId: op-missing',
       success: false,
