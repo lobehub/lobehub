@@ -9,8 +9,8 @@ import { usePersonalSettingsScope } from '../hooks/usePersonalSettingsScope';
 const PERSONAL_SPACE = { kind: 'personal' } as const;
 
 /**
- * Switches `/settings/*` between account settings and personal space settings.
- * Only a workspace member gets it: without a workspace the sidebar is not split.
+ * Bottom of the `/settings/*` sidebar. The personal sidebar is not split, so
+ * `switchUrl` is undefined and no switch card renders.
  */
 const Footer = memo(() => {
   const { switchScope, switchUrl } = usePersonalSettingsScope();

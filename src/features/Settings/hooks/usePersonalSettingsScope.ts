@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from 'react';
 
-import { useHasWorkspace } from '@/business/client/hooks/useHasWorkspace';
 import { getTabUrl } from '@/features/SettingsSearch';
 import { useSettingsScopeSwitch } from '@/features/SettingsSwitch/useSettingsScopeSwitch';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
@@ -15,14 +14,13 @@ export const PERSONAL_SETTINGS_SPACE_KEY = 'personal';
  * Active tab of `/settings/*` and which settings set it belongs to: the
  * account set or the personal space set.
  *
- * The two sets only split for a workspace member, who moves between the
- * personal space and workspaces. A user with no workspace has one space, so
- * the sidebar lists every group under "Settings" with no switch card.
+ * The personal account never splits its sidebar: every user, workspace member
+ * or not, gets one list under "Settings" with no switch card. Only a
+ * workspace's `/:slug/settings` splits into its account and workspace sets.
  */
 export const usePersonalSettingsScope = () => {
   const categoryGroups = useCategory();
   const location = useActiveLocation();
-  const hasWorkspace = useHasWorkspace();
 
   // pathname is like /settings/profile or /settings/provider/xxx
   const activeTab = useMemo(() => {
@@ -42,7 +40,7 @@ export const usePersonalSettingsScope = () => {
     activeTab,
     groups: categoryGroups,
     spaceKey: PERSONAL_SETTINGS_SPACE_KEY,
-    split: hasWorkspace,
+    split: false,
     tabUrl,
   });
 

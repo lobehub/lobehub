@@ -79,7 +79,7 @@ describe('settings useCategory', () => {
       [SettingsGroupKey.Agent, 'space'],
       [SettingsGroupKey.Resource, 'space'],
       [SettingsGroupKey.Data, 'space'],
-      // Low-frequency, so it closes the flat sidebar of a user with no workspace.
+      // Low-frequency, so it closes the personal sidebar's one list.
       [SettingsGroupKey.System, 'account'],
     ]);
 

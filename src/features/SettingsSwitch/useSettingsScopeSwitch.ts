@@ -16,10 +16,9 @@ interface UseSettingsScopeSwitchOptions<Group extends ScopedSettingsGroup> {
   /** `personal` for `/settings/*`, the workspace slug for `/:slug/settings/*`. */
   spaceKey: string;
   /**
-   * Whether the sidebar splits into the two sets. Off for a user who belongs
-   * to no workspace: with a single space there is nothing to tell the account
-   * apart from, so the sidebar lists every group and shows no switch card.
-   * Defaults to on.
+   * Whether the sidebar splits into the two sets. Off for the personal
+   * `/settings/*`, which lists every group and shows no switch card; on (the
+   * default) for a workspace's `/:slug/settings/*`.
    */
   split?: boolean;
   tabUrl: (tab: Group['items'][number]['key']) => string;

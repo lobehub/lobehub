@@ -27,8 +27,8 @@ const Header = memo(() => {
     tabUrl,
   });
 
-  // Without a workspace there is only one space, so naming it or the account
-  // set apart would only raise the question the split answers for members.
+  // The personal sidebar is one list, so it is titled plainly "Settings"
+  // instead of naming the personal space or the account set apart.
   return (
     <SideBarHeaderLayout
       breadcrumb={split ? breadcrumb : [{ href: '/settings', title: t('tab.setting') }]}
