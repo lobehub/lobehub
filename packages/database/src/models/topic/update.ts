@@ -44,17 +44,20 @@ export const resolveConversationMode = async (
  * `ownedWorktrees`: that record is server-owned (which worktrees the app made
  * for the topic, and their cleanup state), so a snapshot built from an older
  * read must not erase it. The persisted list wins; a snapshot only seeds one
- * where none exists yet.
+ * where none exists yet. `lastSettledOperationId` is carried over the same way:
+ * it is the marker the run-status write guard in {@link update} compares, so a
+ * client snapshot taken before the run settled must not erase it and let a later
+ * stale `running` write through.
  */
 const replaceMetadataKeepingOwnedWorktrees = (
   next: ChatTopicMetadata | null | undefined,
   existing: ChatTopicMetadata | null | undefined,
 ) => {
-  if (!next && !existing?.conversationMode) return next;
+  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId) return next;
   const { conversationMode: _ignoredMode, ...writable } = next ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
   const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
-  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end`;
+  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end`;
 };
 
 const readMetadata = async (ctx: TopicModelContext, id: string) => {

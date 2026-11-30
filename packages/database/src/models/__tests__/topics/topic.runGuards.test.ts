@@ -501,6 +501,31 @@ describe('TopicModel run status after a rejected approval', () => {
     expect(await readStatus()).toBe('unread');
   });
 
+  it('keeps the settled marker when a client replaces metadata from a pre-settle snapshot', async () => {
+    // Regression: the replacement dropped `lastSettledOperationId`, so the next
+    // stale `running` write of the settled run was no longer blocked.
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-root' },
+      status: 'unread',
+      userId,
+    });
+
+    await topicModel.update(topicId, { metadata: { botCreator: null } });
+    expect(await readMetadata()).toMatchObject({
+      lastSettledOperationId: 'op-root',
+      botCreator: null,
+    });
+
+    const updated = await topicModel.update(
+      topicId,
+      { status: 'running' },
+      { runOperationId: 'op-root' },
+    );
+    expect(updated).toEqual([]);
+    expect(await readStatus()).toBe('unread');
+  });
+
   it('applies a run-status write while its run still owns the topic', async () => {
     await seedParked();
 
