@@ -90,7 +90,7 @@ packages/local-file-shell/src/git/pullRequest.ts
 packages/local-file-shell/src/file/grep.ts
 packages/heterogeneous-agents/src/adapters/devin/session.ts
 apps/desktop/src/main/utils/heteroCliProcess.ts
-apps/desktop/src/main/utils/heteroExecProcess.ts
+packages/heterogeneous-agents/src/spawn/heteroExecProcess.ts
 apps/server/src/services/sandbox/providers/onlyboxes.ts
 apps/server/src/services/sandbox/index.ts
 packages/utils/src/client/sanitize.ts
