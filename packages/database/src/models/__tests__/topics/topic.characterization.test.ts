@@ -110,6 +110,7 @@ const PUBLIC_METHODS = [
   'update',
   'updateMetadata',
   'updateModelPin',
+  'updateOperationTopicStatus',
   'updateOwnedWorktree',
   'updateRunningOperationAssistantMessage',
 ];
