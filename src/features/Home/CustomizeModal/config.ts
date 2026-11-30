@@ -76,25 +76,42 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
   showHomePortrait: HOME_DEFAULT_PRESET.showPortrait,
 };
 
-// What a browser showed before Minimal became the default. A stored status
-// written before the Home fields existed has been rendering these values.
-export const HOME_LEGACY_CUSTOMIZE_DEFAULTS: typeof HOME_CUSTOMIZE_DEFAULTS = {
-  hiddenHomeWidgets: [...HOME_PRESETS.full.hiddenWidgets],
-  homeRecentsCount: HOME_PRESETS.full.count,
-  showHomePortrait: HOME_PRESETS.full.showPortrait,
-};
-
 /**
  * The Home defaults each version shipped with, indexed by `homeDefaultsVersion`
- * (a status without one was written under version 0). Changing the defaults
- * means appending an entry: an untouched page is recognized by still equaling
- * the defaults of the version it was stored under, so a page put back on the
- * defaults with Reset follows every later change too.
+ * (a status without one was written under version 0). An untouched page is
+ * recognized by still equaling the defaults of the version it was stored under,
+ * so a page put back on the defaults with Reset follows every later change too.
+ *
+ * Entries are literal snapshots, never derived from the presets or the current
+ * defaults: a later edit to either must not rewrite what an old version stored.
+ * To change the defaults, append the new values here.
  */
 const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
-  HOME_LEGACY_CUSTOMIZE_DEFAULTS,
-  HOME_CUSTOMIZE_DEFAULTS,
+  // 0: Full, before Minimal became the default.
+  { hiddenHomeWidgets: [], homeRecentsCount: 8, showHomePortrait: true },
+  // 1: Minimal.
+  {
+    hiddenHomeWidgets: [
+      'goals',
+      'needsYou',
+      'unread',
+      'running',
+      'news',
+      'usage',
+      'suggestions',
+      'recents',
+    ],
+    homeRecentsCount: 5,
+    showHomePortrait: false,
+  },
 ];
+
+/** The newest snapshot; a test keeps it equal to `HOME_CUSTOMIZE_DEFAULTS`. */
+export const HOME_DEFAULTS_SNAPSHOT = HOME_DEFAULTS_HISTORY.at(-1)!;
+
+// What a browser showed before Minimal became the default. A stored status
+// written before the Home fields existed has been rendering these values.
+export const HOME_LEGACY_CUSTOMIZE_DEFAULTS = HOME_DEFAULTS_HISTORY[0];
 
 export const HOME_DEFAULTS_VERSION = HOME_DEFAULTS_HISTORY.length - 1;
 
