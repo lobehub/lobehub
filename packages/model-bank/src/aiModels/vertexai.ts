@@ -23,19 +23,19 @@ const vertexaiChatModels: AIChatModelCard[] = [
     generation: 'gemini-4',
     id: 'gemini-4-carbon',
     maxOutput: 65_536,
-    /** The Agent Platform pricing page does not list Carbon yet. The global endpoint bills the
-     * Gemini API introductory rates (OpenRouter's `google-vertex/global` endpoint lists $2 / $10 /
-     * $0.10 cached), and the Cloud SKU catalog already carries the $4 / $20 standard rates.
+    /** The Agent Platform pricing page does not list Carbon yet. The Gemini API introductory
+     * $2 / $10 / $0.10 rates ended 2026-11-30, so this uses the $4 / $20 / $0.20 standard rates
+     * that the Cloud SKU catalog already carries.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-11-10',
