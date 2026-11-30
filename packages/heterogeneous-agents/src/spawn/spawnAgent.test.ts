@@ -68,12 +68,9 @@ const createFakeProc = ({
   proc.stderr = stderr;
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
-    write: vi.fn((chunk: string, cb?: () => void) => {
-      stdinWrites.push(chunk);
-      cb?.();
-      return true;
-    }),
+    write: vi.fn((chunk: string, cb?: () => void) => (stdinWrites.push(chunk), cb?.(), true)),
   };
   proc.kill = vi.fn();
   proc.killed = false;

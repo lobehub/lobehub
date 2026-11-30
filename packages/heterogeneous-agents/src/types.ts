@@ -199,7 +199,13 @@ export interface StreamChunkData {
   content?: string;
   pluginState?: Record<string, unknown>;
   reasoning?: string;
-  snapshotMode?: 'replace';
+  /**
+   * `replace`: `content`/`reasoning` is the whole message so far. `splice`:
+   * it replaces the text from `snapshotOffset` on (see `textSnapshot.ts`).
+   */
+  snapshotMode?: 'replace' | 'splice';
+  /** Start of the replaced region for `splice`; absent for `replace`. */
+  snapshotOffset?: number;
   snapshotSeq?: number;
   /**
    * Subagent context for the entire chunk — peer to `toolsCalling`,

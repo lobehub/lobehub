@@ -926,30 +926,26 @@ export class ChatTopicActionImpl {
    * sidebar reflects it at once; persistence is fire-and-forget so a network
    * blip never tears down the agent run that owns the write.
    *
-   * Pass `agentId`/`groupId` when the call originates from an agent run rather
-   * than the active UI — without them, the lookup falls back to the currently
-   * active agent, and a write arriving after the user switched agents lands in
-   * the wrong bucket. The DB write is unconditional so even if no bucket is
-   * loaded for this topic, the next refetch picks up the persisted status.
+   * Pass `agentId`/`groupId` when the call comes from an agent run, not the
+   * active UI: otherwise a write after the user switched agents lands in the
+   * wrong bucket. The DB write does not need a loaded bucket.
    */
   updateTopicStatus = async (params: {
     agentId?: string;
     /** Write even when the local row already reads `status`; the server's may differ. */
     force?: boolean;
     groupId?: string;
+    /** Server id of the run writing this status; the server drops it once that run settled. */
+    runOperationId?: string;
     scope?: TopicMapScope;
     status: ChatTopicStatus;
     topicId: string;
   }): Promise<void> => {
-    const { agentId, force, groupId, scope, status, topicId } = params;
+    const { agentId, force, groupId, runOperationId, scope, status, topicId } = params;
     const state = this.#get();
     const scopedAgentId = scope ? agentId : (agentId ?? state.activeAgentId);
     const scopedGroupId = scope ? groupId : (groupId ?? state.activeGroupId);
-    const key = topicMapKey({
-      agentId: scopedAgentId,
-      groupId: scopedGroupId,
-      scope,
-    });
+    const key = topicMapKey({ agentId: scopedAgentId, groupId: scopedGroupId, scope });
     const topic = state.topicDataMap[key]?.items?.find((t) => t.id === topicId);
 
     // Already at the target status — both the in-memory and DB writes are no-ops.
@@ -964,7 +960,10 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    await topicService.updateTopic(topicId, patch).catch((err) => {
+    const persisted = runOperationId
+      ? topicService.updateTopic(topicId, patch, { runOperationId })
+      : topicService.updateTopic(topicId, patch);
+    await persisted.catch((err) => {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);

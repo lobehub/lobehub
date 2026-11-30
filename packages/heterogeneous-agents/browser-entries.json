@@ -6,5 +6,6 @@
   "./codexPlanMode",
   "./connectAgent",
   "./errors",
-  "./quota"
+  "./quota",
+  "./textSnapshot"
 ]

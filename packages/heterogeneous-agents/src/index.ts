@@ -168,6 +168,13 @@ export {
   restoreFinalizedSubagentRun,
   restoreSubagentRun,
 } from './subagentCoordinator';
+export {
+  applyTextSnapshot,
+  HETERO_TEXT_SPLICE_CAPABILITY,
+  type HeteroTextSnapshotMode,
+  isSequencedSnapshot,
+  spliceHasGap,
+} from './textSnapshot';
 export type {
   AgentEventAdapter,
   AgentProcessConfig,

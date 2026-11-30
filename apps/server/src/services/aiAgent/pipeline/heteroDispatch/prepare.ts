@@ -51,8 +51,9 @@ const log = debug('lobe-server:ai-agent-service');
 /**
  * Everything a dispatch target needs that does not depend on where the run
  * goes: the resume session, the operation JWT, the topic and its repos, the
- * GitHub token, the recovery history, the cloud-sandbox placement, the system
- * contexts, and the CLI request itself.
+ * recovery history, the cloud-sandbox placement, the system contexts, and the
+ * CLI request itself. The GitHub token is the exception: only a run that lands
+ * in the sandbox reads it (see `target`).
  */
 export const prepareHeteroRun = async (
   deps: HeteroDispatchDeps,
@@ -79,6 +80,8 @@ export const prepareHeteroRun = async (
     | 'reservedOperationId'
   >,
   operationId: string,
+  /** Where the run lands, known once the routing that runs alongside this resolves. */
+  target: { runsInSandbox: Promise<boolean> },
 ) => {
   const { agentConfig, appContext, assistantMessageId, prompt, topicId, userMessageMetadata } = ctx;
   const {
@@ -142,6 +145,11 @@ export const prepareHeteroRun = async (
     // The creator's (or workspace's) GitHub credential is never handed to a
     // run a share visitor drives.
     if (shareGate) return;
+    // Only the cloud sandbox receives it: a device run strips it before the
+    // dispatch (`device.ts`). Reading it takes two market requests, ~0.5 s and
+    // the slowest read here, so every device send waited for a credential it
+    // threw away; the routing it waits for instead answers in ~10 ms.
+    if (!(await target.runsInSandbox)) return;
     try {
       const marketService = await deps.getMarketService();
       // Inside a workspace, the GitHub cred must come from the workspace's shared

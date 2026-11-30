@@ -2,6 +2,7 @@ import { type AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import type {
   MainAgentIntent,
   MainAgentReduceCtx,
+  MainAgentRunState,
   SubagentIntent,
 } from '@lobechat/heterogeneous-agents';
 import { getEventScope, reduceMainAgent } from '@lobechat/heterogeneous-agents';
@@ -15,6 +16,7 @@ import {
 } from '@lobechat/heterogeneous-agents/codexPlanMode';
 import { isEchoedErrorText } from '@lobechat/heterogeneous-agents/errors';
 import { isHeteroStatusGuideErrorData } from '@lobechat/heterogeneous-agents/processFailure';
+import type { HeteroResyncChannel } from '@lobechat/heterogeneous-agents/textSnapshot';
 import { ThreadType } from '@lobechat/types';
 import { createNanoId } from '@lobechat/utils';
 import debug from 'debug';
@@ -40,6 +42,12 @@ export type { HeterogeneousPersistenceHandlerDeps } from './types';
 
 const log = debug('lobe-server:hetero-agent:persistence');
 
+/** What a batch asks of its producer. */
+export interface HeterogeneousIngestOutcome {
+  /** Channels the producer must resend whole: their `splice` started beyond the persisted text. */
+  resyncSnapshots: HeteroResyncChannel[];
+}
+
 const generateThreadId = () => `thd_${createNanoId(16)()}`;
 
 /** A `newStep` carrying `externalSignal` opens a signal turn (a background task's wake-up). */
@@ -54,6 +62,17 @@ const isSteerReplay = (
   event.data?.phase === 'user_message' &&
   typeof event.data?.uuid === 'string' &&
   getEventScope(event).kind === 'main';
+
+/**
+ * Whether `handleEvent` hands the event to the main-agent reducer; steer replays
+ * and mode reports are consumed before it.
+ */
+const reachesMainReducer = (event: AgentStreamEvent): boolean =>
+  !isSteerReplay(event) &&
+  !(
+    event.type === 'step_complete' &&
+    (isPermissionModeReport(event.data) || isCollaborationModeReport(event.data))
+  );
 
 /** Subagent turns live in their thread; only main-agent step boundaries name a main assistant. */
 const isMainStreamStart = (event: AgentStreamEvent): boolean =>
@@ -131,10 +150,16 @@ export class HeterogeneousPersistenceHandler {
    */
   async ingest(params: {
     assistantMessageId?: string;
+    /**
+     * Called once the batch is known to apply (no splice gap), before its first
+     * side effect, so the caller can start its own side effects (the trace log
+     * append) in parallel with the persistence below. Not called on a resync.
+     */
+    beforeApply?: () => void;
     events: AgentStreamEvent[];
     operationId: string;
     topicId: string;
-  }): Promise<void> {
+  }): Promise<HeterogeneousIngestOutcome> {
     const state = await loadOrCreateState(
       this.deps,
       params.operationId,
@@ -163,6 +188,24 @@ export class HeterogeneousPersistenceHandler {
     if (params.events.some(opensSignalTurn)) {
       await recoverLastToolMessageFromDb(this.deps, state);
     }
+
+    // All-or-nothing: a splice that would leave a gap against the restored text
+    // means the producer's view is ahead of ours. Applying the rest of the batch
+    // would lose the tail when the gapped splice is a message's last snapshot (or
+    // the batch crosses a message boundary), so apply nothing and let the
+    // producer resend the whole batch with those channels sent as `replace`.
+    const gapped = this.findSnapshotGaps(state, params.events);
+    if (gapped.length > 0) {
+      // Structured and content-free: only the operation and which channels.
+      console.warn(
+        '[hetero-ingest] splice snapshot gap, requesting resync op=%s channels=%s',
+        state.operationId,
+        gapped.join(','),
+      );
+      return { resyncSnapshots: gapped };
+    }
+    params.beforeApply?.();
+    state.main.resyncSnapshots = [];
 
     for (const event of params.events) {
       const key = eventKey(event);
@@ -193,6 +236,47 @@ export class HeterogeneousPersistenceHandler {
     // even if it never processes a step boundary or terminal event.
     await this.flushBatchContent(state);
     await this.flushSubagentContent(state, subagentParents);
+
+    // The pre-check makes a gap here unreachable; the reducer still skips such a
+    // splice (never appends it). Acking a resync now would be wrong: the batch's
+    // events are already latched as processed, so a resend would be skipped whole.
+    if ((state.main.resyncSnapshots ?? []).length > 0) {
+      console.warn(
+        '[hetero-ingest] splice snapshot gap after pre-check, skipped op=%s channels=%s',
+        state.operationId,
+        (state.main.resyncSnapshots ?? []).join(','),
+      );
+    }
+    return { resyncSnapshots: [] };
+  }
+
+  /**
+   * Dry-run the batch through the main-agent reducer on the restored state and
+   * return the snapshot channels where a `splice` would start beyond the text
+   * held at that point. Walking with the reducer itself (a replace sets the
+   * length, a splice applies at its offset, a new message resets, a stale seq or
+   * an already processed event is skipped) keeps one source for the rule. Free
+   * for batches without a splice. A throwing reducer is left to the real pass.
+   */
+  private findSnapshotGaps(
+    state: OperationState,
+    events: AgentStreamEvent[],
+  ): HeteroResyncChannel[] {
+    if (!events.some((event) => (event.data as any)?.snapshotMode === 'splice')) return [];
+
+    const gapped = new Set<HeteroResyncChannel>();
+    let main: MainAgentRunState = { ...state.main, resyncSnapshots: [] };
+    const ctx = this.mainReduceCtx(state);
+    try {
+      for (const event of events) {
+        if (state.processedKeys.has(eventKey(event)) || !reachesMainReducer(event)) continue;
+        main = { ...reduceMainAgent(main, event, ctx).state };
+        for (const channel of main.resyncSnapshots ?? []) gapped.add(channel);
+      }
+    } catch {
+      return [];
+    }
+    return [...gapped];
   }
 
   /**
@@ -526,16 +610,32 @@ export class HeterogeneousPersistenceHandler {
    */
   private async flushBatchContent(state: OperationState): Promise<void> {
     if (!state.main.accContent && !state.main.accReasoning) return;
-    const update: Record<string, any> = {};
-    if (state.main.accContent) update.content = state.main.accContent;
-    if (state.main.accReasoning) update.reasoning = { content: state.main.accReasoning };
+    // Content never moves backwards. A request that timed out on one replica can
+    // still run to its flush after the producer's retry (served by another
+    // replica) already stored a newer snapshot; writing then would roll the
+    // message back. The model compares the row's stored snapshot seqs with this
+    // write's inside one UPDATE (no read first), per channel; the equal-seq case
+    // (raw deltas, or a redelivery) is a plain idempotent write.
     // The first assistant is seeded before the heterogeneous operation exists.
     // Stamp every durable main reply so ordinary completion lookups stay scoped to this run.
-    update.metadata = {
-      ...state.main.turnMetadata,
-      operationId: state.operationId,
-    };
-    await this.deps.messageModel.update(state.main.currentAssistantId, update);
+    // The seq stamps travel as `textSeq` / `reasoningSeq`; left in the metadata
+    // they would overwrite a newer stored stamp.
+    const {
+      heteroReasoningSnapshotSeq: _reasoningSeq,
+      heteroTextSnapshotSeq: _textSeq,
+      ...turnMetadata
+    } = state.main.turnMetadata;
+    const result = await this.deps.messageModel.updateStreamedContent(
+      state.main.currentAssistantId,
+      {
+        ...(state.main.accContent ? { content: state.main.accContent } : {}),
+        metadata: { ...turnMetadata, operationId: state.operationId },
+        ...(state.main.accReasoning ? { reasoning: { content: state.main.accReasoning } } : {}),
+        reasoningSeq: state.main.lastReasoningSnapshotSeq || undefined,
+        textSeq: state.main.lastTextSnapshotSeq || undefined,
+      },
+    );
+    if (!result.applied) log('skip stale flush op=%s', state.operationId);
   }
 
   /**
