@@ -59,7 +59,7 @@ import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import GroupSubmenu from './GroupSubmenu';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { reconnectDevice } from './reconnectDevice';
+import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
@@ -277,11 +277,16 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
+        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
         toast.error(
           t(
-            managed
-              ? 'heteroAgent.executionTarget.wakeFailed'
-              : 'heteroAgent.executionTarget.reconnectFailed',
+            refusal === 'funds'
+              ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+              : refusal === 'quota'
+                ? 'heteroAgent.executionTarget.wakeRunningLimit'
+                : managed
+                  ? 'heteroAgent.executionTarget.wakeFailed'
+                  : 'heteroAgent.executionTarget.reconnectFailed',
           ),
         );
       } finally {

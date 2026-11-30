@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ManagedDeviceWakeRefusedError } from '@/business/server/managedDevice';
+
 import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({
@@ -69,7 +71,20 @@ describe('device.wakeManagedDevice', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('answers BAD_GATEWAY when the provider refuses the wake', async () => {
+  it.each([
+    ['funds', 'MANAGED_DEVICE_FUNDS_EXHAUSTED'],
+    ['quota', 'MANAGED_DEVICE_QUOTA_EXCEEDED'],
+  ] as const)('answers a %s refusal with its own code', async (reason, message) => {
+    mocks.requestManagedDeviceWake.mockRejectedValue(
+      new ManagedDeviceWakeRefusedError(reason, 'refused'),
+    );
+
+    await expect(
+      personalCaller().wakeManagedDevice({ deviceId: 'managed-a' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', message });
+  });
+
+  it('answers BAD_GATEWAY when the provider fails to wake the device', async () => {
     mocks.requestManagedDeviceWake.mockRejectedValue(new Error('limit reached'));
 
     await expect(

@@ -732,6 +732,7 @@
   "devices.managed.create.desc": "LobeHub 在云端为你运行这台设备。空闲时自动休眠，智能体需要时自动唤醒。",
   "devices.managed.create.failed": "无法创建云端设备，请重试。",
   "devices.managed.create.forbidden": "只有可以添加设备的工作区成员才能创建云端设备。",
+  "devices.managed.create.fundsExhausted": "本月云端设备时长已用完。升级套餐或开启「额度用完后使用余额」后，即可创建云端设备。",
   "devices.managed.create.loadFailed": "无法加载云端设备选项，请重试。",
   "devices.managed.create.name.label": "名称",
   "devices.managed.create.name.placeholder": "我的云端设备",

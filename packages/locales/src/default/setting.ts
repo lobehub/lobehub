@@ -18,6 +18,8 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'devices.managed.create.fundsExhausted':
+    'No cloud device time left this month. Upgrade your plan or turn on "Use balance after limits" to create a cloud device.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
