@@ -1638,6 +1638,13 @@
       "when": 1795900453676,
       "tag": "0233_agent_interventions_resolution_id_index",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1796039260419,
+      "tag": "0234_agent_account_pools",
+      "breakpoints": true
     }
   ],
   "version": "6"
