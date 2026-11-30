@@ -3,6 +3,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentShareModel } from '@/database/models/agentShare';
 import { ChannelExecutionRepository, ChannelRepository } from '@/database/repositories/channel';
 import {
   createChannelFixture,
@@ -299,6 +300,133 @@ describe('a friend mentions the owner’s personal Agent in a group', () => {
     await expect(
       new AgentAccessService(db, visitorId).request({ agentId, channelId: channel.id }),
     ).resolves.toMatchObject({ state: 'grant_pending' });
+  });
+
+  it('lets the friend use it in every group once approved for every Channel, until revoked', async () => {
+    const { agent, agentId, asOwner, asVisitor, channel, mention } = await personalGroup();
+    // The same Agent in a second group with the friend, where they asked as well.
+    const inGroup = async (title: string) => {
+      const { channel: group } = await asOwner.create({ title });
+      await fixture.addPerson(group.id, visitorId, 'member');
+      const member = await asOwner.addAgent(group.id, {
+        agentId,
+        config: claudeCode,
+        name: 'Xiao C',
+      });
+      const ask = async (key: string) => {
+        const message = await asVisitor.send(group.id, {
+          content: `@Xiao C ${key}`,
+          mentions: [member.id],
+          requestKey: key,
+          routing: 'fallback',
+        });
+        const [job] = await jobsOf(db, message.id);
+        return job;
+      };
+      return { ask, group, member };
+    };
+    const job = await mention(asVisitor, 'first group');
+    await execution.claim(channel.id, job.id, lease);
+    const second = await inGroup('Work');
+    const secondJob = await second.ask('second group');
+    expect(await execution.claim(second.group.id, secondJob.id, lease)).toBeNull();
+    const [request] = await grantsOf(agent.id);
+    const [secondRequest] = await grantsOf(second.member.id);
+    expect(secondRequest).toMatchObject({ status: 'pending' });
+    await announceAgentAccessRequests(db, channel.id);
+    await announceAgentAccessRequests(db, second.group.id);
+    vi.mocked(wakeChannel).mockClear();
+
+    const owner = new AgentAccessService(db, ownerId);
+    await owner.decide(request.id, 'approve', { allChannels: true });
+
+    const [share] = await db.select().from(agentShares).where(eq(agentShares.agentId, agentId));
+    const [shareGrant] = await db
+      .select()
+      .from(agentShareGrants)
+      .where(eq(agentShareGrants.shareId, share.id));
+    expect(shareGrant.source).toEqual({
+      allChannels: true,
+      channelId: channel.id,
+      grantId: request.id,
+      type: 'request',
+    });
+    // The request still waiting in the other group is answered along with it, and its reply runs.
+    expect((await grantsOf(second.member.id))[0]).toMatchObject({ status: 'approved' });
+    expect(wakeChannel).toHaveBeenCalledWith(second.group.id);
+    expect(await execution.claim(second.group.id, secondJob.id, lease)).not.toBeNull();
+    expect(await execution.claim(channel.id, job.id, lease)).not.toBeNull();
+    // Both cards read as allowed; the one approved for every Channel says so.
+    const { directId } = await ownerCards(agentId);
+    const cards = (await asOwner.detail(directId!)).messages.flatMap((message) =>
+      message.agentAccess ? [message.agentAccess] : [],
+    );
+    expect(cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ allChannels: true, grantId: request.id, status: 'approved' }),
+        expect.objectContaining({ grantId: secondRequest.id, status: 'approved' }),
+      ]),
+    );
+    expect(cards.find((card) => card.grantId === secondRequest.id)?.allChannels).toBeUndefined();
+    // An approval for one Channel does not narrow it.
+    await AgentShareModel.grantByRequest(
+      db,
+      {
+        channelId: second.group.id,
+        grantId: secondRequest.id,
+        shareId: share.id,
+        userId: visitorId,
+      },
+      { actorUserId: ownerId },
+    );
+    expect(
+      (await db.select().from(agentShareGrants).where(eq(agentShareGrants.shareId, share.id)))[0]
+        .source,
+    ).toMatchObject({ allChannels: true, grantId: request.id });
+
+    // A group the owner adds the Agent to later admits the friend without asking.
+    const third = await inGroup('Later');
+    const thirdJob = await third.ask('third group');
+    expect(await execution.claim(third.group.id, thirdJob.id, lease)).not.toBeNull();
+    expect(await grantsOf(third.member.id)).toEqual([]);
+    expect(
+      await resolveAgentAccess(db, {
+        agentId,
+        channelId: third.group.id,
+        requesterUserId: visitorId,
+      }),
+    ).toMatchObject({ missing: [], state: 'ok', via: 'share' });
+
+    // Revoking the approval for every Channel takes it back everywhere.
+    await owner.decide(request.id, 'revoke');
+    expect(
+      await resolveAgentAccess(db, {
+        agentId,
+        channelId: third.group.id,
+        requesterUserId: visitorId,
+      }),
+    ).toMatchObject({ state: 'needs_grant' });
+    const fourthJob = await third.ask('after revoke');
+    expect(await execution.claim(third.group.id, fourthJob.id, lease)).toBeNull();
+    expect(await grantsOf(third.member.id)).toEqual([
+      expect.objectContaining({ status: 'pending' }),
+    ]);
+  });
+
+  it('widens an approval for one Channel to every Channel in place', async () => {
+    const { agent, agentId, asVisitor, channel, mention } = await personalGroup();
+    const job = await mention(asVisitor, 'widen me');
+    await execution.claim(channel.id, job.id, lease);
+    const [request] = await grantsOf(agent.id);
+    const owner = new AgentAccessService(db, ownerId);
+    await owner.decide(request.id, 'approve');
+    await owner.decide(request.id, 'approve', { allChannels: true });
+    const [share] = await db.select().from(agentShares).where(eq(agentShares.agentId, agentId));
+    const [shareGrant] = await db
+      .select()
+      .from(agentShareGrants)
+      .where(eq(agentShareGrants.shareId, share.id));
+    expect(shareGrant.source).toMatchObject({ allChannels: true, grantId: request.id });
   });
 
   it('lets no approval racing a revoke grant the share again', async () => {

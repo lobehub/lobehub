@@ -788,16 +788,27 @@ export class AgentShareModel {
    * what lets {@link resolveShareVisitorDeviceAccess} admit the person to the device without being
    * in the owner's address book. Idempotent.
    *
+   * `allChannels` records an approval for every Channel (`AgentShareGrantSource`). An approval for
+   * one Channel never narrows a live one for every Channel: the person is already admitted
+   * everywhere, and revoking that broader request is what takes it back.
+   *
    * Admitting someone not already admitted, or turning their card grant into a request grant, is
    * an `agent_share.person_grant` change by `options.actorUserId`, reported to
    * `options.onAuthorizationChange` in the same transaction.
    */
   static grantByRequest = async (
     db: LobeChatDatabase,
-    params: { channelId: string; grantId: string; shareId: string; userId: string },
+    params: {
+      allChannels?: boolean;
+      channelId: string;
+      grantId: string;
+      shareId: string;
+      userId: string;
+    },
     options: { actorUserId: string; onAuthorizationChange?: AgentShareAuthorizationObserver },
   ): Promise<void> => {
     const source: AgentShareGrantSource = {
+      ...(params.allChannels ? { allChannels: true as const } : {}),
       channelId: params.channelId,
       grantId: params.grantId,
       type: 'request',
@@ -842,6 +853,7 @@ export class AgentShareModel {
         .from(agentShareGrants)
         .where(and(person, isNull(agentShareGrants.revokedAt)))
         .limit(1);
+      if (!source.allChannels && live?.source.type === 'request' && live.source.allChannels) return;
       await tx
         .update(agentShareGrants)
         .set({ source })

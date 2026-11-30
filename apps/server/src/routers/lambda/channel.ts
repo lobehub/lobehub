@@ -163,12 +163,21 @@ export const channelRouter = router({
     })),
   /**
    * Only the Agent's owner named on the request decides it: approve or deny a pending one, or
-   * revoke an approval. Each is idempotent.
+   * revoke an approval. Each is idempotent. `allChannels` approves the requester for every
+   * Channel they share with the Agent, not only the one they asked in.
    */
   decideAgentAccess: channelProcedure
-    .input(z.object({ decision: z.enum(['approve', 'deny', 'revoke']), grantId: z.uuid() }))
+    .input(
+      z.object({
+        allChannels: z.boolean().optional(),
+        decision: z.enum(['approve', 'deny', 'revoke']),
+        grantId: z.uuid(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => ({
-      data: await agentAccessService(ctx).decide(input.grantId, input.decision),
+      data: await agentAccessService(ctx).decide(input.grantId, input.decision, {
+        allChannels: input.allChannels,
+      }),
       success: true,
     })),
   /** Requests to run Channel Agents on the caller's private devices, for them to decide. */

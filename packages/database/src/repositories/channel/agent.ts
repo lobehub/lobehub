@@ -9,11 +9,18 @@ import type {
 } from '@lobechat/types';
 import { agentDisplayName, isChannelRuntime } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { PartialDeep } from 'type-fest';
 
 import type { ChannelItem, ChannelMemberItem } from '../../schemas';
-import { agents, agentShares, channelMembers, users, userSettings } from '../../schemas';
+import {
+  agents,
+  agentShareGrants,
+  agentShares,
+  channelMembers,
+  users,
+  userSettings,
+} from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { agentUsableByWhere } from '../../utils/agent-access';
 import { mergeAgentDefaultConfig } from '../../utils/agentConfig';
@@ -123,17 +130,24 @@ export interface ChannelAddAgentInput {
  * Another person's Agent that `userId` may talk to through its live share: a link share, open to
  * anyone signed in, or a card share its owner granted them. No contact entry is needed; only a direct conversation (personal
  * or in a workspace) can hold one, because the share admits one person at a time and counts its
- * limits per person.
+ * limits per person. `allChannels` is whether their live share grant is an approval for every
+ * Channel (`AgentShareGrantSource`), which lets them use it in any group without asking again.
  */
 export const findSharedChannelAgent = async (
   tx: LobeChatDatabase | Transaction,
   userId: string,
   agentId: string,
 ): Promise<
-  (ChannelSharedAgentAccess & { name: string | null; title: string | null }) | undefined
+  | (ChannelSharedAgentAccess & {
+      allChannels: boolean;
+      name: string | null;
+      title: string | null;
+    })
+  | undefined
 > => {
   const [row] = await tx
     .select({
+      allChannels: sql<boolean>`exists (SELECT 1 FROM ${agentShareGrants} WHERE ${agentShareGrants.shareId} = ${agentShares.id} AND ${agentShareGrants.userId} = ${userId} AND ${agentShareGrants.revokedAt} IS NULL AND ${agentShareGrants.source} ->> 'allChannels' = 'true')`,
       name: agents.name,
       ownerId: agents.userId,
       shareId: agentShares.id,
@@ -154,6 +168,7 @@ export const findSharedChannelAgent = async (
     .for('share', { of: agents });
   if (!row?.ownerId) return undefined;
   return {
+    allChannels: row.allChannels,
     name: row.name,
     ownerId: row.ownerId,
     shareId: row.shareId,

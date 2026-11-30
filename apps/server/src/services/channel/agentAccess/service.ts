@@ -1,6 +1,10 @@
 import { AGENT_SHARE_DEVICE_ALLOW_USERS_LIMIT } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { AgentAccessDecision, AgentShareAuthorizationObserver } from '@lobechat/types';
+import type {
+  AgentAccessDecision,
+  AgentAccessDecisionOptions,
+  AgentShareAuthorizationObserver,
+} from '@lobechat/types';
 import { isLiveAgentShareVisibility } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
@@ -11,6 +15,7 @@ import {
   decideAgentAccessGrant,
   fileAgentAccessRequest,
   findAgentAccessRequest,
+  otherPendingAgentAccessRequests,
 } from '@/database/repositories/channel/agentAccess';
 import { retryJob } from '@/database/repositories/channel/retry';
 import { stopScope } from '@/database/repositories/channel/stop';
@@ -117,12 +122,23 @@ export class AgentAccessService {
    * Everything runs under the request's Channel lock, reading the request again inside it, so
    * decisions on one request are serialized: an approval that read `approved` just before a
    * revoke cannot grant the share again after the revoke took it back.
+   *
+   * `allChannels` approves the requester for every Channel they share with the Agent: it is
+   * recorded on their share grant ({@link grantAgentAccess}), so later groups admit them without
+   * a request, and their other requests for it that still wait are approved along with this one
+   * ({@link approveCoveredRequests}). Approving an approved request this way widens it in place.
+   * Revoking this request takes it all back, as it withdraws the share grant it issued.
    */
-  decide = async (grantId: string, decision: AgentAccessDecision) => {
+  decide = async (
+    grantId: string,
+    decision: AgentAccessDecision,
+    options: AgentAccessDecisionOptions = {},
+  ) => {
+    const allChannels = decision === 'approve' && !!options.allChannels;
     const found = await findAgentAccessRequest(this.db, grantId);
     if (!found) throw new ChannelError('NOT_FOUND', 'Access request not found');
 
-    const { agentId, changed, grant, writers } = await withChannelLock(
+    const { agentId, changed, grant, requesterUserId, writers } = await withChannelLock(
       this.db,
       found.grant.channelId,
       async (tx, channel) => {
@@ -140,6 +156,7 @@ export class AgentAccessService {
             throw new ChannelError('CONFLICT', 'The requester is no longer in this Channel');
           await grantAgentAccess(db, {
             agentId: row.agentId,
+            allChannels,
             channelId: row.grant.channelId,
             grantId,
             onAuthorizationChange: this.onAuthorizationChange,
@@ -174,11 +191,18 @@ export class AgentAccessService {
             );
         }
 
-        const decided = await decideAgentAccessGrant(db, this.userId, grantId, decision);
+        const decided = await decideAgentAccessGrant(db, this.userId, grantId, decision, {
+          allChannels,
+        });
         if (decided.changed && decision !== 'revoke')
           for (const jobId of accessRequestMetadata(decided.grant).jobIds)
             await retryJob(tx, channel.id, jobId).catch(() => undefined);
-        return { ...decided, agentId: row.agentId, writers };
+        return {
+          ...decided,
+          agentId: row.agentId,
+          requesterUserId: row.requesterUserId,
+          writers,
+        };
       },
     );
 
@@ -193,7 +217,61 @@ export class AgentAccessService {
       id: grant.id,
       ownerId: this.userId,
     });
+    if (allChannels && grant.status === 'approved' && requesterUserId)
+      await this.approveCoveredRequests({ agentId, grantId, requesterUserId });
     return { grant: { id: grant.id, status: grant.status } };
+  };
+
+  /**
+   * After an approval for every Channel, approves the requester's other requests for the Agent
+   * that still wait, so their cards settle and the replies they hold run. Their share half is
+   * already granted, and re-granting it per request would move the share grant's source off the
+   * approval for every Channel; so each only records the decision and requeues its replies.
+   * Best-effort per request: a request that cannot settle stays pending, and the requester's
+   * replies there still run, since the approval for every Channel admits them.
+   */
+  private approveCoveredRequests = async (params: {
+    agentId: string;
+    grantId: string;
+    requesterUserId: string;
+  }) => {
+    const others = await otherPendingAgentAccessRequests(this.db, {
+      ...params,
+      ownerId: this.userId,
+    });
+    for (const other of others) {
+      try {
+        const { changed } = await withChannelLock(this.db, other.channelId, async (tx) => {
+          const decided = await decideAgentAccessGrant(
+            tx as unknown as LobeChatDatabase,
+            this.userId,
+            other.id,
+            'approve',
+          );
+          if (decided.changed)
+            for (const jobId of accessRequestMetadata(decided.grant).jobIds)
+              await retryJob(tx, other.channelId, jobId).catch(() => undefined);
+          return decided;
+        });
+        if (changed) {
+          await wakeChannel(other.channelId);
+          await notifyChannel(this.db, other.channelId);
+        }
+        await refreshAgentAccessCard(this.db, {
+          agentId: params.agentId,
+          id: other.id,
+          ownerId: this.userId,
+        });
+      } catch (error) {
+        console.error(
+          '[channel] Failed to approve a request an approval for every Channel covers',
+          {
+            error,
+            grantId: other.id,
+          },
+        );
+      }
+    }
   };
 }
 
@@ -234,7 +312,7 @@ const stopRequesterReplies = async (
  * (`AgentShareModel.grantByRequest`). A local CLI Agent also lists them for its device
  * (`deviceAllowUserIds`, with `deviceAccess` at least `allowlist`), which their request grant
  * admits without being in the owner's address book (`resolveShareVisitorDeviceAccess`).
- * Idempotent.
+ * `allChannels` records the approval as one for every Channel on that grant. Idempotent.
  *
  * Neither the share-creation feature gate (`assertAgentShareCreationEnabled`) nor the share
  * model restriction (`AgentService.prepareShareModel`, `AGENT_SHARE_ALLOWED_PROVIDERS`) applies:
@@ -247,6 +325,7 @@ export const grantAgentAccess = async (
   db: LobeChatDatabase,
   params: {
     agentId: string;
+    allChannels?: boolean;
     channelId: string;
     grantId: string;
     /** Receives every share access the approval grants. */
@@ -288,6 +367,7 @@ export const grantAgentAccess = async (
   await AgentShareModel.grantByRequest(
     db,
     {
+      allChannels: params.allChannels,
       channelId: params.channelId,
       grantId: params.grantId,
       shareId,

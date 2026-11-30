@@ -1,16 +1,24 @@
 import type {
   AgentAccessDecision,
+  AgentAccessDecisionOptions,
   AgentAccessMissing,
   ChannelAgentAccessCard,
   ChannelAgentGrantStatus,
   ChannelSharedAgentAccess,
 } from '@lobechat/types';
 import { channelMessageAgentAccess } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { ChannelAgentGrantItem, ChannelItem, ChannelMessageItem } from '../../schemas';
-import { agents, channelAgentGrants, channelMembers, channels, users } from '../../schemas';
+import {
+  agents,
+  agentShareGrants,
+  channelAgentGrants,
+  channelMembers,
+  channels,
+  users,
+} from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { agentUsableByWhere } from '../../utils/agent-access';
 import { findSharedChannelAgent } from './agent';
@@ -36,7 +44,9 @@ type AccessGrant = Pick<ChannelAgentGrantItem, 'createdAt' | 'decidedAt' | 'id' 
  *
  * - `own`: they can use it as their own, or as their workspace's.
  * - `share`: another person's Agent whose live share admits them (`agentShareAdmits`), in their
- *   direct conversation with it, or in a group whose owner allowed them (an approved grant).
+ *   direct conversation with it, or in a group whose owner allowed them (an approved grant), or in
+ *   any group once the owner allowed them in every Channel (`findSharedChannelAgent`'s
+ *   `allChannels`), which stands in for whatever this Channel's own request says.
  * - `request`: its owner can let them: `grant` is their latest request (pending, declined, or an
  *   approval the share no longer honours), and `missing` what approving grants.
  * - `unavailable`: nobody can (gone, trashed, or theirs in another scope).
@@ -120,11 +130,12 @@ export const resolveChannelAgentAccess = async (
   if (!agent?.ownerId || agent.isDeleted === true || agent.ownerId === requester.userId)
     return { kind: 'unavailable' };
 
+  const share = await findSharedChannelAgent(db, requester.userId, agentId);
+  if (share?.allChannels) return { kind: 'share', share };
   const grant = requester.memberId
     ? await coveringGrant(db, agentMember.id, requester.memberId, threadId)
     : undefined;
   const direct = channel.agentId === agentId;
-  const share = await findSharedChannelAgent(db, requester.userId, agentId);
   const missing: AgentAccessMissing[] = [];
   if (!share) missing.push('share');
   if (!direct && grant?.status !== 'approved') missing.push('channel');
@@ -247,12 +258,15 @@ const FROM_STATUS: Record<AgentAccessDecision, ChannelAgentGrantStatus> = {
  * again returns the grant unchanged (`changed: false`); a different one on a decided request is a
  * conflict. A revoke takes back only an approval. The share half of an approval is the caller's
  * (`grantAgentAccess`), done first, and so is undoing it on a revoke (`revokeAgentAccess`).
+ * `allChannels` is recorded on the approval's audit entry; the approval for every Channel itself
+ * lives on the share grant.
  */
 export const decideAgentAccessGrant = async (
   db: LobeChatDatabase,
   userId: string,
   grantId: string,
   decision: AgentAccessDecision,
+  options: AgentAccessDecisionOptions = {},
 ): Promise<{ changed: boolean; grant: ChannelAgentGrantItem }> => {
   const [found] = await db
     .select({ channelId: channelAgentGrants.channelId })
@@ -284,9 +298,41 @@ export const decideAgentAccessGrant = async (
       )
       .where(eq(channelAgentGrants.id, grantId))
       .returning();
-    await audit(tx, grant.channelId, `agent_access_${to}`, grant.id);
+    await audit(
+      tx,
+      grant.channelId,
+      `agent_access_${to}`,
+      grant.id,
+      decision === 'approve' && options.allChannels ? { allChannels: true } : {},
+    );
     return { changed: true, grant: updated };
   });
+};
+
+/**
+ * The requester's other requests to use an Agent that still wait for its owner, in any Channel:
+ * what an approval for every Channel answers along with the request it was given on.
+ */
+export const otherPendingAgentAccessRequests = (
+  db: LobeChatDatabase | Transaction,
+  params: { agentId: string; grantId: string; ownerId: string; requesterUserId: string },
+) => {
+  const agentMembers = alias(channelMembers, 'pending_access_agent_members');
+  const grantees = alias(channelMembers, 'pending_access_grantees');
+  return db
+    .select({ channelId: channelAgentGrants.channelId, id: channelAgentGrants.id })
+    .from(channelAgentGrants)
+    .innerJoin(agentMembers, eq(agentMembers.id, channelAgentGrants.memberId))
+    .innerJoin(grantees, eq(grantees.id, channelAgentGrants.granteeMemberId))
+    .where(
+      and(
+        eq(agentMembers.agentId, params.agentId),
+        eq(grantees.userId, params.requesterUserId),
+        eq(channelAgentGrants.ownerId, params.ownerId),
+        eq(channelAgentGrants.status, 'pending'),
+        ne(channelAgentGrants.id, params.grantId),
+      ),
+    );
 };
 
 /** A request with what its decision and card need: the Agent, its owner and the requester. */
@@ -409,10 +455,34 @@ export const agentAccessCards = async (
       ),
     );
   const grants = new Map(found.map((grant) => [grant.id, grant]));
+  // Approvals the owner gave for every Channel, as long as the share grant they issued stands.
+  const approved = found
+    .filter((grant) => grant.ownerId === viewerUserId && grant.status === 'approved')
+    .map((grant) => grant.id);
+  const everywhere = new Set(
+    approved.length
+      ? (
+          await tx
+            .select({ grantId: sql<string>`${agentShareGrants.source} ->> 'grantId'` })
+            .from(agentShareGrants)
+            .where(
+              and(
+                isNull(agentShareGrants.revokedAt),
+                sql`${agentShareGrants.source} ->> 'allChannels' = 'true'`,
+                inArray(sql`${agentShareGrants.source} ->> 'grantId'`, approved),
+              ),
+            )
+        ).map((row) => row.grantId)
+      : [],
+  );
   for (const [messageId, request] of requests) {
     const grant = grants.get(request.grantId);
     if (grant && grant.ownerId !== viewerUserId) continue;
-    cards.set(messageId, { ...request, status: grant?.status ?? 'expired' });
+    cards.set(messageId, {
+      ...request,
+      ...(everywhere.has(request.grantId) ? { allChannels: true } : {}),
+      status: grant?.status ?? 'expired',
+    });
   }
   return cards;
 };
