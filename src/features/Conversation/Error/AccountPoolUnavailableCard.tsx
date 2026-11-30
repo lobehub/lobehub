@@ -53,16 +53,11 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(({ data
       title={t(`heteroAgent.accountPool.error.title.${reason}`)}
       action={
         <Flexbox horizontal gap={8} style={{ flex: 'none' }}>
-          <Button size={'small'} onClick={() => navigate(POOLS_TAB_PATH)}>
+          <Button onClick={() => navigate(POOLS_TAB_PATH)}>
             {t('heteroAgent.accountPool.error.viewPool')}
           </Button>
           {onRetry && (
-            <Button
-              icon={<Icon icon={RotateCw} />}
-              size={'small'}
-              type={'primary'}
-              onClick={onRetry}
-            >
+            <Button icon={<Icon icon={RotateCw} />} type={'primary'} onClick={onRetry}>
               {t('heteroAgent.accountPool.error.retry')}
             </Button>
           )}
