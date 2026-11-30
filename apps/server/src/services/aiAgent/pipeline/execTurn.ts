@@ -139,6 +139,7 @@ export const execAgentTurn = async (
     webhookThread,
     openedByTopicId,
     taskId,
+    additionalContexts,
     evalContext,
     evalRuntime,
     maxSteps,
@@ -336,6 +337,13 @@ export const execAgentTurn = async (
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
+    agentShare: requestedShareGate
+      ? {
+          agentId: requestedShareGate.agentId,
+          shareId: requestedShareGate.shareId,
+          visitorUserId: requestedShareGate.visitorUserId,
+        }
+      : undefined,
     hold: shouldHoldRunFee(params, { workspaceId: deps.workspaceId }),
     model: startingModel.model,
     provider: startingModel.provider,
@@ -902,6 +910,7 @@ export const execAgentTurn = async (
         disabledPluginIds,
         discordContext,
         enableExpertise,
+        additionalContexts,
         evalContext,
         evalRuntime,
         hooks,

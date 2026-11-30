@@ -3,9 +3,14 @@ import type { ExecAgentResult } from '@lobechat/types';
 import { getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
+import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import type { ExecutionPlan } from '@/helpers/executionTarget';
+import {
+  readUncommittedChanges,
+  shouldCheckUncommittedChanges,
+} from '@/helpers/uncommittedChanges';
 import { AgentQuotaService } from '@/server/services/agentQuota';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
@@ -324,8 +329,29 @@ export const dispatchToCliDevice = async (
   // Build only device-relevant context instead of reusing the cloud-sandbox one
   // (which describes an ephemeral /workspace + pre-cloned repos and would mislead
   // the agent). The spawned CLI already receives deviceCwd as its actual cwd.
+  // A project conversation in the agent's own working directory may be on top
+  // of someone's uncommitted work: a fresh CLI session is told to take a
+  // worktree first (a resumed one already was, and now finds its own changes).
+  const probe = { deviceId: dispatchDeviceId, path: deviceCwd ?? '', userId: deps.userId };
+  const uncommittedChanges =
+    deviceCwd &&
+    !resumeSessionId &&
+    shouldCheckUncommittedChanges({ cwdConfig: deviceCwdConfig, topic })
+      ? await traceHeteroStage('device uncommitted_changes', () =>
+          readUncommittedChanges(
+            {
+              branch: () => deviceGateway.gitBranch({ ...probe, workspaceId: dispatchWorkspaceId }),
+              status: () =>
+                deviceGateway.gitWorkingTreeStatus({ ...probe, workspaceId: dispatchWorkspaceId }),
+            },
+            deviceCwd,
+          ),
+        )
+      : undefined;
+  const uncommittedContext = uncommittedChanges ? { uncommittedChanges } : {};
   const deviceSystemContext = buildRemoteDeviceHeteroContext({
     ...worktreeContext,
+    ...uncommittedContext,
     agentSystemContext: initializedSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
     unansweredUserTurns,
@@ -334,6 +360,7 @@ export const dispatchToCliDevice = async (
     resumeSessionId && conversationHistory
       ? buildRemoteDeviceHeteroContext({
           ...worktreeContext,
+          ...uncommittedContext,
           agentSystemContext: initializedSystemContext,
           conversationHistory,
         })
@@ -346,6 +373,22 @@ export const dispatchToCliDevice = async (
     log('execAgent: op=%s stopped while its dispatch prepared, not dispatching', operationId);
     return undefined;
   }
+
+  // A credential the deployment supplies for this run travels with the
+  // request, so the device never has to store it. Resolved last, right before
+  // the dispatch, so it is never fetched for a run that does not go out.
+  const runCredential = authorizationError
+    ? undefined
+    : await traceHeteroStage('device run_credential', () =>
+        resolveDeviceAgentRunCredential({
+          agentId: resolvedAgentId,
+          agentType: deviceHeteroParams.agentType,
+          deviceId: dispatchDeviceId,
+          operationId,
+          userId: deps.userId,
+          ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
+        }),
+      );
 
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
@@ -364,6 +407,7 @@ export const dispatchToCliDevice = async (
           deviceId: dispatchDeviceId,
           tfsGitConfig,
           resumeFallbackSystemContext: deviceResumeFallbackSystemContext,
+          ...(runCredential && { runCredential }),
           systemContext: deviceSystemContext,
           // Route to the workspace pool when this is a workspace device; the
           // operation JWT stays member-scoped (the run belongs to the member).

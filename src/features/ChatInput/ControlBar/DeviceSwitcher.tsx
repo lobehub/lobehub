@@ -9,6 +9,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { useProjectDirectories, useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import { useTopicId } from '../hooks/useTopicId';
+import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import HeteroDeviceSwitcher from './HeteroDeviceSwitcher';
 import ProjectDeviceSwitcher from './ProjectDeviceSwitcher';
 import { type ProjectDeviceTarget } from './projectDeviceTargets';
@@ -22,10 +23,16 @@ import {
 
 interface DeviceSwitcherProps {
   agentId: string;
+  /** Where the menu opens; above the chip by default, as under a chat input. */
+  placement?: DeviceSwitcherPlacement;
 }
 
 /** A project-directory topic moves to another device's directory once confirmed. */
-const ProjectTopicDeviceSwitcher = ({ agentId, topicId }: { agentId: string; topicId: string }) => {
+const ProjectTopicDeviceSwitcher = ({
+  agentId,
+  placement,
+  topicId,
+}: DeviceSwitcherProps & { topicId: string }) => {
   const { t } = useTranslation('chat');
   const { directories, directoryId } = useProjectTopicDirectory(topicId);
   const moveTopic = useProjectDirectoryStore((s) => s.moveTopic);
@@ -57,6 +64,7 @@ const ProjectTopicDeviceSwitcher = ({ agentId, topicId }: { agentId: string; top
       agentId={agentId}
       directories={directories}
       directoryId={directoryId}
+      placement={placement}
       // A conversation bound to a folder keeps a folder: moving it to the
       // sandbox is not something a started conversation can do.
       sandbox={{ active: false }}
@@ -65,13 +73,19 @@ const ProjectTopicDeviceSwitcher = ({ agentId, topicId }: { agentId: string; top
   );
 };
 
-/** The project a conversation without a folder belongs to: its topic's, or its blank draft's. */
+/**
+ * The project a conversation without a folder belongs to: its topic's, or its
+ * blank draft's. A started one that already ran on a machine — an agent on
+ * its own device, in its own working directory — is not a sandbox
+ * conversation: it keeps the general picker, which shows that machine.
+ */
 const useProjectWithoutFolder = (agentId: string) => {
   const topicId = useTopicId();
   const topicProjectId = useChatStore((s) => {
     if (!topicId) return undefined;
     const topic = topicSelectors.getTopicById(topicId)(s);
-    return topic?.projectId && !topic.projectWorkingDirectoryId ? topic.projectId : undefined;
+    if (!topic?.projectId || topic.projectWorkingDirectoryId) return undefined;
+    return topic.metadata?.boundDeviceId ? undefined : topic.projectId;
   });
   const draftProjectId = useChatStore((s) => {
     const pending = s.pendingNewTopicDirectory;
@@ -91,10 +105,10 @@ const useProjectWithoutFolder = (agentId: string) => {
  */
 const ProjectSandboxSwitcher = ({
   agentId,
+  placement,
   projectId,
   started,
-}: {
-  agentId: string;
+}: DeviceSwitcherProps & {
   projectId: string;
   started: boolean;
 }) => {
@@ -109,6 +123,7 @@ const ProjectSandboxSwitcher = ({
       agentId={agentId}
       auto={auto}
       directories={directories}
+      placement={placement}
       projectId={projectId}
       sandbox={{
         active: true,
@@ -138,7 +153,7 @@ const ProjectSandboxSwitcher = ({
  * A blank conversation staged in a project directory has nothing persisted
  * yet, so switching devices just restages it in that device's directory.
  */
-const StagedProjectDeviceSwitcher = ({ agentId }: { agentId: string }) => {
+const StagedProjectDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
   const { directories, directoryId } = useStagedProjectDirectory(agentId);
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
   const projectId = directories.find((d) => d.id === directoryId)?.projectId;
@@ -150,6 +165,7 @@ const StagedProjectDeviceSwitcher = ({ agentId }: { agentId: string }) => {
       auto={auto}
       directories={directories}
       directoryId={directoryId}
+      placement={placement}
       projectId={projectId}
       sandbox={{
         active: false,
@@ -178,23 +194,31 @@ const StagedProjectDeviceSwitcher = ({ agentId }: { agentId: string }) => {
  * everything else gets the general execution-target picker. Every bar that shows a device control mounts this,
  * so no surface can fall back to the general picker for a project topic.
  */
-const DeviceSwitcher = ({ agentId }: DeviceSwitcherProps) => {
+const DeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
   const projectTopicId = useActiveProjectDirectoryTopicId();
   const stagedDirectoryId = useStagedProjectDirectoryId(agentId);
   const sandboxProject = useProjectWithoutFolder(agentId);
 
   if (projectTopicId)
-    return <ProjectTopicDeviceSwitcher agentId={agentId} topicId={projectTopicId} />;
-  if (stagedDirectoryId) return <StagedProjectDeviceSwitcher agentId={agentId} />;
+    return (
+      <ProjectTopicDeviceSwitcher
+        agentId={agentId}
+        placement={placement}
+        topicId={projectTopicId}
+      />
+    );
+  if (stagedDirectoryId)
+    return <StagedProjectDeviceSwitcher agentId={agentId} placement={placement} />;
   if (sandboxProject)
     return (
       <ProjectSandboxSwitcher
         agentId={agentId}
+        placement={placement}
         projectId={sandboxProject.projectId}
         started={sandboxProject.started}
       />
     );
-  return <HeteroDeviceSwitcher agentId={agentId} />;
+  return <HeteroDeviceSwitcher agentId={agentId} placement={placement} />;
 };
 
 export default DeviceSwitcher;

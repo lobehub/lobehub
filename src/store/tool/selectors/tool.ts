@@ -15,6 +15,8 @@ import {
   isToolAvailableInCurrentEnv,
 } from '@/helpers/toolAvailability';
 import { buildClientConnectorManifests } from '@/helpers/toolEngineering/buildClientConnectorManifests';
+import { unwrapMcpToolState } from '@/libs/mcp/mcpApp';
+import { imagesOf } from '@/libs/toolResultImages';
 import {
   getAllRunConnectors,
   getRunConnectors,
@@ -149,7 +151,14 @@ const getRenderDisplayControl =
 
     // Fallback for packages that don't ship a LobeChat manifest (e.g. Claude Code —
     // its tools come from Anthropic tool_use blocks at runtime).
-    return getBuiltinRenderDisplayControl(identifier, apiName, pluginState) ?? 'collapsed';
+    const fallbackControl = getBuiltinRenderDisplayControl(identifier, apiName, pluginState);
+    if (fallbackControl) return fallbackControl;
+
+    // MCP connectors have no builtin manifest, but an image result is visual
+    // output: open its fallback card like the builtin image-read renders.
+    if (imagesOf(unwrapMcpToolState(pluginState)).length > 0) return 'expand';
+
+    return 'collapsed';
   };
 
 export interface AvailableToolForDiscovery {

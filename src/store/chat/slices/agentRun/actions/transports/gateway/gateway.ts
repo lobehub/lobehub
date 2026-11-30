@@ -25,6 +25,7 @@ import type {
   RuntimeMentionedAgent,
 } from '@lobechat/types';
 
+import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import {
@@ -37,8 +38,6 @@ import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/ll
 import { messageService } from '@/services/message';
 import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
-import { getAgentStoreState } from '@/store/agent';
-import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { consumePendingSandboxSelection } from '@/store/chat/pendingSandboxSelection';
 import { consumePendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -54,10 +53,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getFileStoreState } from '@/store/file/store';
-import { getServerConfigStoreState } from '@/store/serverConfig';
 import type { StoreSetter } from '@/store/types';
-import { useUserStore } from '@/store/user';
-import { settingsSelectors } from '@/store/user/selectors';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { buildRunLifecycle } from '../../lifecycle/buildRunLifecycle';
@@ -86,11 +82,6 @@ import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMe
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import * as serverSteerQueue from './serverSteerQueue';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
-
-const getGatewayServerConfig = () =>
-  (typeof window !== 'undefined'
-    ? window.global_serverConfigStore?.getState()?.serverConfig
-    : undefined) ?? getServerConfigStoreState()?.serverConfig;
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -853,11 +844,6 @@ export class GatewayActionImpl {
   };
 
   /**
-   * Check if Gateway mode is available and enabled.
-   * Returns true when the server supports Gateway mode and the agent config
-   * has not disabled it. `disableGatewayMode: undefined` means enabled.
-   */
-  /**
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
    * `connectToGateway` then only sends a `subscribe` frame on the already-open
@@ -882,23 +868,7 @@ export class GatewayActionImpl {
     });
   };
 
-  isGatewayModeEnabled = (agentId?: string): boolean => {
-    const serverConfig = getGatewayServerConfig();
-    const agentState = getAgentStoreState();
-    const resolvedAgentId = agentId ?? agentState.activeAgentId;
-    const agentDisableGatewayMode = resolvedAgentId
-      ? chatConfigByIdSelectors.getChatConfigById(resolvedAgentId)(agentState).disableGatewayMode
-      : undefined;
-    const defaultDisableGatewayMode = settingsSelectors.defaultAgentConfig(useUserStore.getState())
-      .chatConfig?.disableGatewayMode;
-    const disableGatewayMode = agentDisableGatewayMode ?? defaultDisableGatewayMode;
-
-    return (
-      !!serverConfig?.agentGatewayUrl &&
-      !!serverConfig.enableGatewayMode &&
-      disableGatewayMode !== true
-    );
-  };
+  isGatewayModeEnabled = (_agentId?: string): boolean => resolveGatewayModeEnabled();
 
   /**
    * Execute agent task via Gateway WebSocket.

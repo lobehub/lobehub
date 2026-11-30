@@ -3,6 +3,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mcpAppActions } from '@/store/mcpApp/action';
+
 import { connectAppView, getAppViewPhase, MAX_APP_VIEW_HEIGHT } from './appHost';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { APP_IFRAME_ALLOW, buildAppCsp } from './utils';
@@ -14,6 +16,7 @@ const {
   getAppToolCallPolicy,
   invokeMcpToolCall,
   sendMessage,
+  activeWorkspaceId,
 } = vi.hoisted(() => ({
   confirmAppMessage: vi.fn(),
   confirmAppOpenLink: vi.fn(),
@@ -21,9 +24,13 @@ const {
   getAppToolCallPolicy: vi.fn(),
   invokeMcpToolCall: vi.fn(),
   sendMessage: vi.fn(),
+  activeWorkspaceId: vi.fn(() => null),
 }));
 
 vi.mock('@/services/mcp', () => ({ mcpService: { invokeMcpToolCall } }));
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  getActiveWorkspaceId: activeWorkspaceId,
+}));
 
 const toolState = vi.hoisted(() => ({ value: {} as any }));
 vi.mock('@/store/tool', () => ({ getToolStoreState: () => toolState.value }));
@@ -42,9 +49,20 @@ const disposers: (() => void)[] = [];
 const setup = ({
   canSendMessage = true,
   args = '{"city":"Paris"}',
+  conversationScope,
   linkId,
-}: { canSendMessage?: boolean; args?: string; linkId?: string } = {}) => {
+  relay,
+  sourceInvocation,
+}: {
+  canSendMessage?: boolean;
+  args?: string;
+  conversationScope?: string;
+  linkId?: string;
+  relay?: { relayDeviceId: string; relayWorkspaceId?: string };
+  sourceInvocation?: { assistantMessageId: string; operationId: string; toolCallId: string };
+} = {}) => {
   const iframe = document.createElement('iframe');
+  iframe.srcdoc = '';
   document.body.append(iframe);
   const target = iframe.contentWindow!;
   const posted = vi.spyOn(target, 'postMessage');
@@ -59,12 +77,15 @@ const setup = ({
       args,
       linkId,
       canSendMessage,
+      conversationScope,
       identifier: 'weather-demo',
       isDark: false,
-      onThisDevice: true,
+      onThisDevice: !relay,
+      ...relay,
       result: { content: 'sunny' },
       sendMessage,
       server: 'weather-server',
+      sourceInvocation,
       t: (key: string) => key,
       topicId: 'tpc_1',
     }),
@@ -426,6 +447,57 @@ describe('connectAppView', () => {
     );
   });
 
+  it('anchors a view tool call interaction to the invocation that rendered the view', async () => {
+    confirmAppToolCall.mockResolvedValue(true);
+    invokeMcpToolCall.mockResolvedValue({ content: 'rainy', success: true });
+    activeWorkspaceId.mockReturnValue('ws-active');
+    const watchElicitation = vi.spyOn(mcpAppActions, 'watchElicitation');
+    const { call } = setup({
+      conversationScope: 'conversation-1',
+      sourceInvocation: {
+        assistantMessageId: 'assistant-1',
+        operationId: 'operation-1',
+        toolCallId: 'call_1',
+      },
+    });
+
+    await call(1, 'Rome');
+
+    const [payload, options] = invokeMcpToolCall.mock.calls[0];
+    expect(payload.id).toMatch(/^call_1:get_forecast:/);
+    expect(options.elicitation).toEqual({
+      deadline: expect.any(Number),
+      identity: {
+        apiName: 'get_forecast',
+        assistantMessageId: 'assistant-1',
+        identifier: 'weather-demo',
+        operationId: 'operation-1',
+        sourceToolCallId: 'call_1',
+        toolCallId: payload.id,
+      },
+      workspaceId: 'ws-active',
+    });
+    expect(watchElicitation).toHaveBeenCalledWith('conversation-1', options.elicitation.deadline);
+  });
+
+  it("runs a relayed view's call through the server, on the device it came from", async () => {
+    confirmAppToolCall.mockResolvedValue(true);
+    invokeMcpToolCall.mockResolvedValue({ content: 'rainy', success: true });
+    const { call } = setup({ relay: { relayDeviceId: 'home-linux', relayWorkspaceId: 'ws-1' } });
+
+    await call(1, 'Rome');
+
+    expect(invokeMcpToolCall).toHaveBeenCalledWith(
+      expect.objectContaining({ apiName: 'get_forecast' }),
+      expect.objectContaining({
+        fromMcpApp: true,
+        onThisDevice: false,
+        relayDeviceId: 'home-linux',
+        relayWorkspaceId: 'ws-1',
+      }),
+    );
+  });
+
   it('cancels an approved message the view gives up on before it is accepted', async () => {
     confirmAppMessage.mockResolvedValue(true);
     sendMessage.mockImplementation(() => new Promise(() => {}));
@@ -615,6 +687,7 @@ describe('connectAppView', () => {
 describe('a view that is leaving', () => {
   it('drops model context updates once it retires, though its frame still runs', async () => {
     const iframe = document.createElement('iframe');
+    iframe.srcdoc = '';
     document.body.append(iframe);
     const target = iframe.contentWindow!;
     const onUpdateModelContext = vi.fn();

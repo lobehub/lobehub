@@ -29,7 +29,6 @@ export interface SandboxRunParams {
    * the CLI can pass it through the heteroIngest payload, removing the need for the server
    * to re-read topic.metadata.runningOperation on every cold Lambda start. */
   assistantMessageId: string;
-  /** Entrypoint name the agent asked Claude Code to report instead of its headless default. */
   claudeCodeEntrypoint?: string;
   cwd?: string;
   /** GitHub OAuth token for cloning private repos. */

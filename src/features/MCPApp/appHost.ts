@@ -5,7 +5,9 @@ import { isRecord } from '@lobechat/utils/object';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import type { TFunction } from 'i18next';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { mcpService } from '@/services/mcp';
+import { mcpAppActions } from '@/store/mcpApp/action';
 import { getToolStoreState } from '@/store/tool';
 
 import { anySignal } from './abortSignal';
@@ -17,6 +19,7 @@ import { connectorForTool } from './connectorForTool';
 import { isAppFrameNavigatedNotice } from './frameDocument';
 import { sendAppMessage } from './sendAppMessage';
 import { getAppToolCallPolicy } from './toolCallPolicy';
+import type { McpAppInvocationSource } from './useMcpAppIdentity';
 import { toCallToolResult } from './utils';
 import { withoutStoredMedia } from './viewToolResult';
 
@@ -34,6 +37,7 @@ export interface AppViewContext {
    * read-only one (a thread a tool started) keeps the view from posting too.
    */
   canSendMessage: boolean;
+  conversationScope?: string;
   display?: AppDisplayContext;
   identifier: string;
   isDark: boolean;
@@ -42,11 +46,19 @@ export interface AppViewContext {
   linkId?: string;
   /** This desktop's own MCP process produced the result; the view's calls run there. */
   onThisDevice: boolean;
+  /**
+   * The device the server relayed the result from (`mcpApp.relayDeviceId`):
+   * the view's calls go through the server, back to it.
+   */
+  relayDeviceId?: string;
+  relayWorkspaceId?: string;
   /** Tool call result envelope (`{ content, state, success }`). */
   result: { content: string; state?: any };
   sendMessage: (params: SendMessageParams) => Promise<void>;
   /** The MCP server the view came from; its tool calls reach no other. */
   server?: string;
+  /** The model invocation whose result rendered this view, when its rows are still available. */
+  sourceInvocation?: McpAppInvocationSource;
   t: TFunction<'plugin'> | ((key: string, options?: Record<string, unknown>) => string);
   /**
    * The conversation the result belongs to: its calls resolve connectors with
@@ -164,15 +176,20 @@ export const connectAppView = ({
     callTool: async (name, toolArgs, request) => {
       const {
         agentId,
+        conversationScope,
         identifier,
         onThisDevice,
+        relayDeviceId,
+        relayWorkspaceId,
         server,
+        sourceInvocation,
         t,
         topicId,
         args: initiatingArgs,
         linkId: viewLinkId,
       } = getContext();
       const linkId = viewLinkId ?? getMcpAppLinkId(identifier, agentId, initiatingArgs);
+      const invocationId = `${toolCallId}:${name}:${crypto.randomUUID()}`;
       const policy = await getAppToolCallPolicy(identifier, name, { agentId, toolArgs, topicId });
       let allowed = policy === 'allow';
       if (policy === 'confirm') {
@@ -211,17 +228,46 @@ export const connectAppView = ({
       try {
         if (signal.aborted) throw new DOMException('The view stopped waiting', 'AbortError');
 
+        const elicitation = sourceInvocation
+          ? {
+              deadline: Date.now() + 120_000,
+              identity: {
+                apiName: name,
+                assistantMessageId: sourceInvocation.assistantMessageId,
+                identifier,
+                operationId: sourceInvocation.operationId,
+                sourceToolCallId: sourceInvocation.toolCallId,
+                toolCallId: invocationId,
+              },
+              workspaceId: relayWorkspaceId ?? (getActiveWorkspaceId() || undefined),
+            }
+          : undefined;
+        if (elicitation && conversationScope)
+          mcpAppActions.watchElicitation(conversationScope, elicitation.deadline);
+
         return toCallToolResult(
           await mcpService.invokeMcpToolCall(
             {
               apiName: name,
               arguments: JSON.stringify(toolArgs),
-              id: `${toolCallId}:${name}`,
+              id: invocationId,
               identifier,
               type: 'mcp',
             },
-            // The view's HTML came from this machine for a local server, so its calls do too
-            { agentId, fromMcpApp: true, onThisDevice, server, signal, linkId, topicId },
+            // The view's HTML came from this machine for a local server, so its
+            // calls do too; a relayed view's calls go back to its device
+            {
+              agentId,
+              ...(elicitation && { elicitation }),
+              fromMcpApp: true,
+              onThisDevice,
+              server,
+              signal,
+              linkId,
+              topicId,
+              ...(relayDeviceId && { relayDeviceId }),
+              ...(relayWorkspaceId && { relayWorkspaceId }),
+            },
           ),
         );
       } finally {

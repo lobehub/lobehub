@@ -1,4 +1,4 @@
-import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
+import { isDesktop } from '@lobechat/const';
 import type { DeviceGitUpstreamRef, WorkingDirConfig } from '@lobechat/types';
 import { dropStaleAutoCreated } from '@lobechat/types';
 
@@ -35,11 +35,6 @@ export const resolveTopicGitTransport = (
         { agencyConfig: agentAgencyConfig, workspaceScoped: false },
         topicDeviceId,
         currentDeviceId,
-        {
-          isHetero: isHeterogeneousAgentModelId(
-            agentByIdSelectors.getAgentModelById(agentId)(agentState),
-          ),
-        },
       ).agencyConfig
     : agentAgencyConfig;
   const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId);

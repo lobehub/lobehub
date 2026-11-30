@@ -582,6 +582,15 @@ T-100 修复（2026-11-26，分支 `feat/cust011-f-session-default-model`，提�
 
 - 上游同步（2026-11-27，第二次）：合并 `upstream/canary 414a96048f`（5 个提交 / 63 个文件：Lobot 内嵌登录页、agent 文件中途发现、任务分组样式、首页与订阅文案）。备份分支 `backup/canary-pre-upstream-20261127b`（合并前 `10e4eacaa3`）。Git 冲突 1 处：`apps/server/src/services/toolExecution/serverRuntimes/localSystem.ts` —— 上游在设备调用结果后追加 `collectAgentFileScan()`（agent 文件扫描回填 `state`），Fork 在同一位置把 TFS 项目初始化的 checkout 报告前置进 `content`。两者互不覆盖（前者只改 `state`、后者只改 `content`），合并为「先扫描后前置报告」；无迁移变化（仍 0–230 + fork 9000/9001，`db:fork:reconcile --check` 通过）。质量门：`tsrs` 0 错误；改动范围 oxlint 0 error（3 warning 均为上游新增文件）；`localSystem` 四组测试 66 项、agent 默认层 / TFS /deployResume 152 项全部通过。未执行：真实页面验收、镜像构建与服务器升级。
 
+- 上游同步（2026-11-30）：合并 `upstream/canary f9d808ccda`（80 个提交，merge-base `c8e0e1a782`；本地起点 `e3ca78597f`），备份分支 `backup/canary-pre-upstream-20261130`。Git 冲突 5 处，均按「二开语义优先、同时接受上游重构」逐块合并：
+  1. `apps/server/src/services/aiAgent/pipeline/heteroDispatch/device.ts`：上游给设备异构上下文新增 `...uncommittedContext`（未提交改动提示），Fork 的 TFS 初始化上下文使用 `initializedSystemContext`（含工作目录提示与 checkout 报告）。两处 `buildRemoteDeviceHeteroContext` 调用同时保留二者。
+  2. `src/features/AgentTasks/features/TaskExecutionControls.tsx`：上游新增 `chipClassName`，Fork 新增 `projectId`（任务跟随 Agent 时解析项目目录）。props 取并集，`TaskExecutionConfig` 的 `projectId` 传入不变。
+  3. `src/features/Settings/hooks/useCategory.tsx`：上游删除 `showAdvanced`，Fork 的 CUST-009 `showLabs` 可见性依赖必须保留；依赖数组只保留 `showLabs`，不恢复已不存在的 `showAdvanced`。
+  4. `src/instrumentation.ts`：上游把 MCP recovery 移入 Agent runtime（删除启动块），Fork 的 CUST-002 部署中断恢复块保留；合并后为「部署恢复块 + 上游说明注释」。
+  5. `packages/database/migrations/meta/_journal.json`：上游新增 `0232_bot_provider_last_active_at`，Fork `9000–9002` 保持在队尾；合并后跑 `tsx scripts/fork/reconcileMigrations.ts`，把 9000–9002 的 `when` 调到 0232 之后（+1/+2/+3ms）并重建 `9002_snapshot.json`。
+     语义核对：62 个双方都改过的文件逐一检查，二开关键接点仍在（Labs resolver / `readDeviceList` / `sharedByAdmin` / company provider / `getDeploymentDefaultAgentConfig` / TFS checkout / deployResume）。上游大改动集中在 Gateway Mode 部署级开关、Agent-only Home、OpenAPI agent runs、设备 MCP elicitation / hetero 设备优先、聊天会话模式重构；未发现与 CUST-008/009/010/011/012 的直接语义重叠。上游 `happy-dom` 升到 21 后类型字段改名，本地 `node_modules` 仍是 20.11.15，已用 bun 1.4.5 按 `bun.lock`（gitignore）重装依赖；该类型错误随依赖同步消失。
+     质量门：`tsrs --noEmit -p tsconfig.type-check.json` 退出码 0；改动/冲突文件 oxlint 0 warning / 0 error；相关测试 155（前端 Labs/Admin/默认模型）+ 354（服务端 TFS/网关/模型/Labs 读取点，7 个 PGlite `beforeEach` 超时项以 `--maxWorkers=2` 重跑后 146 项全过）+ 293（记忆/验收/agent 默认层）+ 46（business-server）+ 28（database）+ 7（types）+ 21（CLI agentRun）+ 58（device-gateway-client）通过；`bash -n scripts/deploy-custom-image.sh` 与 Python 部署测试 26 项通过。未执行：真实页面验收、Docker 镜像构建、目标服务器升级。
+
 ## CUST-012：自部署工作区（成员侧只读）
 
 - **差异**：云版工作区包含计费 / 套餐与前台工作区切换器；自部署只保留「管理台建工作区 + 加人 / 移人」与「设备共享、工作区筛选、工作区感知导航」，不含计费与套餐。本次不碰前台切换器（`ShellTopBar` 保持现状），`useActiveWorkspace*` 仍为桩。

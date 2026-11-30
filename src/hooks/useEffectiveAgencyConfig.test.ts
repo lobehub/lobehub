@@ -2,9 +2,22 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentStore } from '@/store/agent';
+import { useDeviceStore } from '@/store/device';
+import { DEVICE_LIST_KEY } from '@/store/device/projection';
 import { useUserStore } from '@/store/user';
 
 import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
+
+const constState = vi.hoisted(() => ({ gatewayMode: true, isDesktop: false }));
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return constState.isDesktop;
+  },
+}));
+vi.mock('@/helpers/gatewayMode', () => ({
+  useIsGatewayModeEnabled: () => constState.gatewayMode,
+}));
 
 const managementAccess = vi.hoisted(() => ({
   canManageAgent: false,
@@ -20,7 +33,12 @@ const topicState = vi.hoisted(() => ({
   topic: undefined as
     | {
         agentId?: string;
-        metadata?: { boundDeviceId?: string; workingDirectory?: string };
+        metadata?: {
+          boundDeviceId?: string;
+          projectSandboxFallback?: boolean;
+          workingDirectory?: string;
+        };
+        projectId?: string;
         projectWorkingDirectoryId?: string;
       }
     | undefined,
@@ -102,6 +120,9 @@ describe('useEffectiveAgencyConfig', () => {
     topicState.topic = undefined;
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
+    constState.gatewayMode = true;
+    constState.isDesktop = false;
+    useDeviceStore.setState({ deviceListMap: {} });
   });
 
   it('returns the shared config as-is for personal agents, ignoring any override', () => {
@@ -349,6 +370,58 @@ describe('useEffectiveAgencyConfig', () => {
     expect(sharedConfig.boundDeviceId).toBe('creator-device');
   });
 
+  // Regression (T-14984): a project conversation that fell back to the sandbox
+  // from the agent's offline device still showed that device as its target.
+  it("runs a fallen-back project conversation in the sandbox, not on the agent's device", () => {
+    const claudeCode = { ...sharedConfig, heterogeneousProvider: { type: 'claude-code' } };
+    setupStores({ agencyConfig: claudeCode });
+    topicState.topic = { agentId: 'agent-1', projectId: 'project-1' };
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
+    const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+    expect(result.current.agencyConfig?.executionTarget).toBe('sandbox');
+
+    // Lin (11-27): with its device online it runs there, in its own working directory.
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: true }] as any },
+    });
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+    // …unless its run already fell back to the sandbox.
+    topicState.topic = {
+      agentId: 'agent-1',
+      metadata: { projectSandboxFallback: true },
+      projectId: 'project-1',
+    };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('sandbox');
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
+
+    // One that already ran on a machine, and a regular agent, keep their target.
+    topicState.topic = {
+      agentId: 'agent-1',
+      metadata: { boundDeviceId: 'creator-device' },
+      projectId: 'project-1',
+    };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+    setupStores();
+    topicState.topic = { agentId: 'agent-1', projectId: 'project-1' };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+  });
+
   // Regression: a cwd with no recorded machine fell back to the agent default
   // device, and the picker presented that device as the topic's own.
   it('reports a conversation cwd whose machine was never recorded', () => {
@@ -379,6 +452,96 @@ describe('useEffectiveAgencyConfig', () => {
         selector({ ...topicState, activeTopicId: 'topic-b' }),
       );
     }
+  });
+
+  describe('web default device', () => {
+    const device = (deviceId: string, over: Record<string, unknown> = {}) => ({
+      deviceId,
+      identitySource: 'machine-id',
+      online: true,
+      scope: 'personal',
+      ...over,
+    });
+    const setDevices = (devices: ReturnType<typeof device>[]) =>
+      useDeviceStore.setState({ deviceListMap: { [DEVICE_LIST_KEY]: devices as any } });
+
+    it("binds a personal agent with no stored target to the user's only online own device", () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('old-pc', { online: false })]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+    });
+
+    it('leaves the target unset when no own device is online', () => {
+      setupStores({ agencyConfig: {} });
+      // offline, and a persisted row whose presence the server has not confirmed
+      setDevices([
+        device('laptop', { online: false }),
+        device('desktop', { online: false, onlineUnknown: true }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset when Gateway Mode is off', () => {
+      // Sends then run in the browser, which no device can serve.
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset with several own devices online, so the user picks', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('desktop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('does not count managed cloud devices or workspace devices as own', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([
+        device('laptop'),
+        device('cloud', { identitySource: 'managed-cloud-device' }),
+        device('shared', { scope: 'workspace' }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toMatchObject({ boundDeviceId: 'laptop' });
+    });
+
+    it('keeps an explicit pick, a workspace agent and the desktop default', () => {
+      setDevices([device('laptop')]);
+
+      setupStores({ agencyConfig: { executionTarget: 'none' } });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'none' });
+
+      setupStores({ agencyConfig: {}, workspaceId: 'ws-1' });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.isDesktop = true;
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+    });
   });
 
   it('returns undefined config when agentId is missing', () => {

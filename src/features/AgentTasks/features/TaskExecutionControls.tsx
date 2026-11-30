@@ -21,6 +21,8 @@ interface TaskExecutionControlsProps {
    * private workspace devices (see `devicePoolForTask`).
    */
   canPinPrivateDevices: boolean;
+  /** Replaces the run-location chip's own compact look with the caller's row idiom. */
+  chipClassName?: string;
   disabled?: boolean;
   onChange: (execution?: TaskExecutionConfig) => void;
   /**
@@ -67,7 +69,15 @@ const TaskExecutionControls = memo<TaskExecutionControlsProps>((props) => {
 
 const TaskExecutionControlsInner = memo<
   Omit<TaskExecutionControlsProps, 'assigneeAgentId'> & { assigneeAgentId: string }
->(({ assigneeAgentId, canPinPrivateDevices, disabled, onChange, projectId, value }) => {
+>(({
+  assigneeAgentId,
+  canPinPrivateDevices,
+  chipClassName,
+  disabled,
+  onChange,
+  projectId,
+  value,
+}) => {
   const canExecuteSomewhere = useTaskExecutionAvailability(assigneeAgentId);
   const { changeDevice, changeDirectory, changeFollowing, changeRepos, following, target } =
     useTaskExecutionSelection({
@@ -94,6 +104,7 @@ const TaskExecutionControlsInner = memo<
       <TaskDeviceChip
         agentId={assigneeAgentId}
         canPinPrivateDevices={canPinPrivateDevices}
+        className={chipClassName}
         disabled={disabled}
         followDirectory={followDirectoryName}
         followDirectoryPath={followDirectory}

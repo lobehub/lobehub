@@ -21,6 +21,9 @@ vi.mock('@/server/services/mcp/deviceTunnel', async (importOriginal) => ({
 vi.mock('@/server/services/mcp/featureGate', () => ({
   isMcpAppsEnabled: vi.fn().mockResolvedValue(false),
 }));
+vi.mock('@/libs/trpc/utils/internalJwt', () => ({
+  signMcpDeviceGrant: vi.fn(async () => 'workspace-device-grant'),
+}));
 vi.mock('./tokens', () => ({
   ensureFreshConnectorToken: vi.fn(async (c) => c),
   ensureFreshLinkToken: vi.fn(async (_c, link) => link),
@@ -135,6 +138,37 @@ describe('callConnectorToolById — connector bound to a device', () => {
     expect(mcpService.callTool).not.toHaveBeenCalled();
   });
 
+  it('forwards the conversation interaction and workspace delegation to the device', async () => {
+    const elicitation = {
+      deadline: Date.now() + 30_000,
+      identity: {
+        apiName: 'do_thing',
+        assistantMessageId: 'assistant-1',
+        identifier: 'local-tool',
+        operationId: 'operation-1',
+        toolCallId: 'call-1',
+      },
+    };
+
+    await call(stdioConnector({ boundDeviceId: 'ws-nas' }, 'ws1'), { elicitation });
+
+    expect(deviceGateway.executeMcpCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({
+          elicitation: {
+            ...elicitation,
+            delegation: 'workspace-device-grant',
+            workspaceId: 'ws1',
+          },
+        }),
+      }),
+      expect.any(Number),
+    );
+    const timeout = vi.mocked(deviceGateway.executeMcpCall).mock.calls[0][1];
+    expect(timeout).toBeGreaterThan(34_000);
+    expect(timeout).toBeLessThanOrEqual(35_000);
+  });
+
   it("sends the selected account's token and the arguments without the selector", async () => {
     const links = [oauthAccount('lnk_a', 'alice-token'), oauthAccount('lnk_b', 'bob-token')];
     await callConnectorToolById(
@@ -212,10 +246,10 @@ describe('callConnectorToolById — connector bound to a device', () => {
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
-  it("refuses a view's call: a device result offers no view to call back into", async () => {
+  it("refuses a view's call while MCP Apps are off (see exec.deviceView.test.ts)", async () => {
     await expect(
       call(stdioConnector({ boundDeviceId: 'ws-nas' }), { fromEntrypoint: true }),
-    ).rejects.toHaveProperty('code', 'BAD_REQUEST');
+    ).rejects.toHaveProperty('code', 'FORBIDDEN');
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 });

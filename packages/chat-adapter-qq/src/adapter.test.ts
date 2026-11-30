@@ -1,6 +1,8 @@
+import * as safeFetch from '@lobechat/ssrf-safe-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createQQAdapter, QQAdapter } from './adapter';
+import { QQApiClient } from './api';
 import type { QQAttachment, QQRawMessage, QQWebhookPayload } from './types';
 import { QQ_EVENT_TYPES, QQ_OP_CODES } from './types';
 
@@ -35,7 +37,7 @@ function makeWebhookPayload(eventType: string, data: Record<string, any>): QQWeb
 function makeRequest(body: unknown): Request {
   return new Request('http://localhost/webhook', {
     body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json' },
+    headers: new QQApiClient('app', 'test_secret').webhookHeaders(JSON.stringify(body)),
     method: 'POST',
   });
 }
@@ -145,6 +147,34 @@ describe('QQAdapter', () => {
   // ---------- handleWebhook ----------
 
   describe('handleWebhook', () => {
+    it('rejects unsigned dispatches before processing the message', async () => {
+      const req = makeRequest(makeWebhookPayload(QQ_EVENT_TYPES.GROUP_AT_MESSAGE_CREATE, {}));
+      req.headers.delete('X-Signature-Ed25519');
+      expect((await adapter.handleWebhook(req)).status).toBe(401);
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+
+    it('rejects an event with a modified body', async () => {
+      const signed = makeRequest(makeWebhookPayload(QQ_EVENT_TYPES.GROUP_AT_MESSAGE_CREATE, {}));
+      const req = new Request(signed.url, {
+        body: JSON.stringify(
+          makeWebhookPayload(QQ_EVENT_TYPES.GROUP_AT_MESSAGE_CREATE, { content: 'changed' }),
+        ),
+        headers: signed.headers,
+        method: 'POST',
+      });
+      expect((await adapter.handleWebhook(req)).status).toBe(401);
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+
+    it('rejects structured challenge tokens', async () => {
+      const req = makeRequest({
+        op: QQ_OP_CODES.VERIFY,
+        d: { event_ts: '12345', plain_token: '{}' },
+      });
+      expect((await adapter.handleWebhook(req)).status).toBe(400);
+    });
+
     it('should return 400 for invalid JSON', async () => {
       const req = new Request('http://localhost/webhook', {
         body: 'not json',
@@ -479,10 +509,7 @@ describe('QQAdapter', () => {
   describe('fetchAttachmentData', () => {
     it('should fetch attachment data via fetchData callback', async () => {
       const imageBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValueOnce(new Response(imageBytes, { status: 200 })),
-      );
+      vi.spyOn(safeFetch, 'ssrfSafeFetch').mockResolvedValue(new Response(imageBytes));
 
       const raw = makeQQRawMessage({
         attachments: [makeAttachment({ url: 'https://example.com/test.png' })],

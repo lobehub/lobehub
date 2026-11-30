@@ -1,6 +1,7 @@
 import { agentAvailability } from './agentAvailability';
 import { agentDocumentIndex } from './agentDocumentIndex';
 import { agentIdentity } from './agentIdentity';
+import { agentRunContext } from './agentRunContext';
 import { agentRunSlots } from './agentRunSlots';
 import { agentSignal } from './agentSignal';
 import { agentToolResults } from './agentToolResults';
@@ -9,11 +10,13 @@ import { botReply } from './botReply';
 import { botWake } from './botWake';
 import { channelWatch } from './channelWatch';
 import { connectorOAuth } from './connectorOAuth';
+import { contextReplay } from './contextReplay';
 import { deviceSystemInfo } from './deviceSystemInfo';
 import { gitHubRefs } from './gitHubRefs';
 import { heteroControl } from './heteroControl';
 import { inboundWebhook } from './inboundWebhook';
 import { linear } from './linear';
+import { mcpDeviceRelay } from './mcpDeviceRelay';
 import { openapi } from './openapi';
 import { pageCollab } from './pageCollab';
 import { qqPassive } from './qqPassive';
@@ -29,6 +32,7 @@ export const redisService = {
   agentAvailability,
   agentDocumentIndex,
   agentIdentity,
+  agentRunContext,
   agentRunSlots,
   agentToolResults,
   agentSignal,
@@ -37,11 +41,13 @@ export const redisService = {
   botWake,
   channelWatch,
   connectorOAuth,
+  contextReplay,
   deviceSystemInfo,
   gitHubRefs,
   heteroControl,
   inboundWebhook,
   linear,
+  mcpDeviceRelay,
   openapi,
   pageCollab,
   qqPassive,

@@ -1626,23 +1626,30 @@
       "breakpoints": true
     },
     {
+      "idx": 232,
+      "version": "7",
+      "when": 1795768777251,
+      "tag": "0232_bot_provider_last_active_at",
+      "breakpoints": true
+    },
+    {
       "idx": 9000,
       "version": "7",
-      "when": 1795708868266,
+      "when": 1795768777252,
       "tag": "9000_nosy_tag",
       "breakpoints": true
     },
     {
       "idx": 9001,
       "version": "7",
-      "when": 1795708868267,
+      "when": 1795768777253,
       "tag": "9001_admin_console_settings",
       "breakpoints": true
     },
     {
       "idx": 9002,
       "version": "7",
-      "when": 1795765955380,
+      "when": 1795768777254,
       "tag": "9002_device_admin_share",
       "breakpoints": true
     }
