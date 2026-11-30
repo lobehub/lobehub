@@ -399,6 +399,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
         heterogeneousProvider: { env, type: 'claude-code' },
       },
       'op-1',
+      inSandbox,
     );
 
     expect(prepared.heteroParams.claudeCodeEntrypoint).toBe(entrypoint);
@@ -421,6 +422,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
         heterogeneousProvider: { type: 'codex' },
       },
       'op-1',
+      inSandbox,
     );
 
     expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();
