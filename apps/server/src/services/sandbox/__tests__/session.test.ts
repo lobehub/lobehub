@@ -141,6 +141,26 @@ describe('resolveSandboxSessionConfig', () => {
     expect(mocks.driveFolderExists).not.toHaveBeenCalled();
   });
 
+  it.each(['.', 'files'])(
+    'keeps the same drive and folder across grace-period executions (%s)',
+    async (folder) => {
+      mocks.getSandboxStorageAccess.mockReturnValue({
+        quotaBytes: CLAIM.quotaBytes,
+        readOnly: false,
+        startsAt: '2026-01-10T00:00:00Z',
+      });
+      findById.mockResolvedValue({
+        createdAt: new Date('2026-01-01'),
+        metadata: { sandboxWorkingDirectory: folder },
+      });
+      for (let run = 0; run < 2; run++) {
+        const placement = await resolve({ forExecution: true });
+        expect(placement).toMatchObject({ claim: CLAIM, drive: 'personal', mode: 'drive' });
+        expect(placement.cwd).toBe(folder === '.' ? undefined : folder);
+      }
+    },
+  );
+
   it('drops a stale drive binding on a newly created topic during the grace period', async () => {
     mocks.getSandboxStorageAccess.mockReturnValue({
       quotaBytes: 5,

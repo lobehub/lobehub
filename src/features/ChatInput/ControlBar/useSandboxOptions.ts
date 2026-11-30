@@ -2,7 +2,7 @@ import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import { useCallback } from 'react';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { sandboxActions, sandboxSelectors, useSandboxStore } from '@/store/sandbox';
+import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -12,6 +12,7 @@ import { isOnPublicDrive, selectionWithFolder } from './sandboxEnvironmentOption
 import { setPrefersTemporarySandbox } from './temporarySandboxPreference';
 import { useIsSharedAgent, useProjectSandboxEnvironments } from './useSandboxEnvironmentList';
 import {
+  hasLegacyDriveBinding,
   isPersistentSelection,
   type SandboxSelection,
   useSandboxPlacement,
@@ -27,17 +28,6 @@ import {
  * - `ready` — entitled.
  */
 export type SandboxDriveStatus = 'hidden' | 'legacy' | 'loading' | 'ready' | 'upgrade';
-
-const useSandboxDriveStatus = (enabled: boolean): SandboxDriveStatus => {
-  const shouldAsk = ENABLE_BUSINESS_FEATURES && enabled;
-  sandboxActions.useFetchEntitlement(shouldAsk, { revalidateOnFocus: false });
-  const data = useSandboxStore(sandboxSelectors.entitlement);
-
-  if (!shouldAsk) return 'hidden';
-  if (!data) return 'loading';
-  if (data.migration) return data.migration.drives.length ? 'legacy' : 'hidden';
-  return data.entitled ? 'ready' : 'upgrade';
-};
 
 /**
  * The cloud sandbox's one option — whether it keeps its files on the drive,
@@ -58,7 +48,14 @@ export const useSandboxOptions = (
   agentId: string,
   { enabled, topicId: scopeTopicId }: { enabled: boolean; topicId: string | null },
 ) => {
-  const driveStatus = useSandboxDriveStatus(enabled);
+  const shouldAsk = ENABLE_BUSINESS_FEATURES && enabled;
+  const { entitled: hasDrive, migration } = useSandboxDriveEntitlement(shouldAsk);
+  let driveStatus: SandboxDriveStatus = 'hidden';
+  if (shouldAsk) {
+    if (migration) driveStatus = migration.drives.length ? 'legacy' : 'hidden';
+    else if (hasDrive === undefined) driveStatus = 'loading';
+    else driveStatus = hasDrive ? 'ready' : 'upgrade';
+  }
   const { projectId, selection, setSelection, topicId } = useSandboxPlacement(
     agentId,
     scopeTopicId,
@@ -110,13 +107,8 @@ export const useSandboxOptions = (
     [agentId, pick, projectId, selection, userId, workspaceId],
   );
 
-  const migration = useSandboxStore(sandboxSelectors.entitlement)?.migration;
   const legacyPlacement =
-    !!topicId &&
-    driveStatus === 'legacy' &&
-    isPersistentSelection(selection) &&
-    (selection.instanceId ||
-      migration?.drives.includes(selection.drive ?? (workspaceId ? 'public' : 'personal')));
+    !!topicId && hasLegacyDriveBinding(selection, migration?.drives, workspaceId);
   const entitled = driveStatus === 'ready';
   // While the entitlement loads, the placement the conversation already has
   // is still what it runs on — said as such rather than as temporary.

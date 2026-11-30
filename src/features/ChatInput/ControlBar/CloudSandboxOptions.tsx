@@ -10,7 +10,7 @@ import useSWR from 'swr';
 
 import { openSandboxStorageUpsell } from '@/business/client/features/SandboxStorageUpsell';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { SANDBOX_STORAGE_PATH } from '@/features/ResourceHome/paths';
+import { sandboxDrivePath } from '@/features/ResourceHome/paths';
 import { openSandboxDirectoryModal } from '@/features/WorkingDirectory';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { refreshProjectFiles } from '@/services/projectFile';
@@ -141,7 +141,10 @@ const CloudSandboxOptions = memo<CloudSandboxOptionsProps>(
             <Text className={stylex.props(styles.notice).className}>
               {t(onDrive ? 'drive.migration.current' : 'drive.migration.switch', { ns: 'file' })}
             </Text>
-            <Link to={buildWorkspaceAwarePath(SANDBOX_STORAGE_PATH, slug)} onClick={onClose}>
+            <Link
+              to={buildWorkspaceAwarePath(sandboxDrivePath(selection.drive), slug)}
+              onClick={onClose}
+            >
               {t('docs.section.sandboxMigration', { ns: 'file' })}
             </Link>
           </Flexbox>
