@@ -12,6 +12,12 @@ export interface ReceivedEvent {
   at: number;
   /** `chunkType` for `stream_chunk`, `phase` for `step_complete`. */
   detail?: string;
+  /**
+   * Whether a `message_patch` upserts any text, reasoning or tool call, i.e.
+   * something a reader sees. A patch that only moves a row (status, metadata)
+   * carries none.
+   */
+  patchedContent?: boolean;
   /** Ids of the messages a `message_patch` upserts. */
   patchedMessageIds?: string[];
   /** Server-side emit time (epoch ms), when the frame carries one. */
@@ -48,19 +54,33 @@ export type ClientMark = 'ack' | 'approvalCard' | 'resolveAck' | 'resolveSent';
  *   run as busy and accepts the next message.
  * - `end`: `agent_runtime_end`; the server has settled the run (works,
  *   lifecycle hooks, queued follow-ups start here).
- * - `approvalEvent` / `approvalCard`: the approval request frame, and the
- *   moment the client has the tool row it renders the card from.
- * - `nextOutputAfterResolve`: from the approve/reject click to the next output.
+ * - `approvalEvent`: the approval request frame.
+ * - `approvalRowReadable`: the moment the bench client could read the tool row
+ *   the approval card renders from, through the API. It is not the time the
+ *   card paints in a browser.
+ *
+ * After the approve/reject click (`resolveSent`), three separate metrics,
+ * because the first one that moves is the tool card, not Claude Code's words:
+ *
+ * - `toolResultAfterResolve`: the tool result frame (`tool_result` /
+ *   `tool_end`), i.e. the tool card flips to approved/denied.
+ * - `nextTextAfterResolve`: the next assistant text or reasoning, i.e. what
+ *   Claude Code says after the answer. Left out when the turn has none (a
+ *   reject usually ends without any), never filled with the tool echo.
+ * - `turnEndAfterResolve`: `agent_runtime_end`; what matters when there is
+ *   no assistant text, as on reject.
  */
 export interface TurnMetrics {
   ack?: number;
-  approvalCard?: number;
   approvalEvent?: number;
+  approvalRowReadable?: number;
   deviceFirstEvent?: number;
   end?: number;
   firstOutput?: number;
   init?: number;
-  nextOutputAfterResolve?: number;
+  nextTextAfterResolve?: number;
+  toolResultAfterResolve?: number;
+  turnEndAfterResolve?: number;
   visibleEnd?: number;
 }
 
@@ -76,9 +96,14 @@ export const isOutputEvent = (event: ReceivedEvent): boolean => {
     return (
       event.detail === 'text' || event.detail === 'reasoning' || event.detail === 'tools_calling'
     );
-  // Protocol v2 delivers message content as revisions instead of chunks.
-  return event.type === 'message_patch';
+  // Protocol v2 delivers message content as revisions instead of chunks. A
+  // patch counts only when it names the messages it touches and carries
+  // something to read: an empty or unidentified one is bookkeeping.
+  return event.type === 'message_patch' && isContentPatch(event);
 };
+
+const isContentPatch = (event: ReceivedEvent): boolean =>
+  !!event.patchedMessageIds?.length && event.patchedContent === true;
 
 const firstAt = (events: ReceivedEvent[], match: (event: ReceivedEvent) => boolean) =>
   events.find(match)?.at;
@@ -87,8 +112,8 @@ export const deriveTurnMetrics = (turn: TurnRecord): TurnMetrics => {
   const { events, marks } = turn;
   const metrics: TurnMetrics = {
     ack: marks.ack,
-    approvalCard: marks.approvalCard,
     approvalEvent: firstAt(events, (e) => e.type === 'agent_intervention_request'),
+    approvalRowReadable: marks.approvalCard,
     deviceFirstEvent: firstAt(events, (e) => !SERVER_ONLY_TYPES.has(e.type)),
     end: firstAt(events, (e) => e.type === 'agent_runtime_end'),
     firstOutput: firstAt(events, isOutputEvent),
@@ -98,19 +123,26 @@ export const deriveTurnMetrics = (turn: TurnRecord): TurnMetrics => {
 
   if (marks.resolveSent !== undefined) {
     const resolvedAt = marks.resolveSent;
+    const afterResolve = (match: (event: ReceivedEvent) => boolean) => {
+      const at = firstAt(events, (e) => e.at >= resolvedAt && match(e));
+      return at === undefined ? undefined : at - resolvedAt;
+    };
     const toolRowId = turn.approvalToolMessageId;
     // A protocol v2 patch that only updates the resolved tool row echoes the
-    // click; any other patch is the agent's next content.
-    const isApprovalEcho = (e: ReceivedEvent) =>
-      e.type === 'message_patch' &&
-      !!toolRowId &&
-      !!e.patchedMessageIds?.length &&
-      e.patchedMessageIds.every((id) => id === toolRowId);
-    const next = firstAt(
-      events,
-      (e) => e.at >= resolvedAt && isOutputEvent(e) && !isApprovalEcho(e),
+    // click; any other patch carries the agent's own content. Tool frames
+    // (`tool_start` / `tool_end`) and `tools_calling` chunks are the tool's
+    // doing, not Claude Code's words, so only text and reasoning count.
+    const isAssistantContent = (e: ReceivedEvent) => {
+      if (e.type === 'stream_chunk') return e.detail === 'text' || e.detail === 'reasoning';
+      if (e.type !== 'message_patch' || !isContentPatch(e)) return false;
+      return !(toolRowId && e.patchedMessageIds!.every((id) => id === toolRowId));
+    };
+
+    metrics.toolResultAfterResolve = afterResolve(
+      (e) => e.type === 'tool_result' || e.type === 'tool_end',
     );
-    if (next !== undefined) metrics.nextOutputAfterResolve = next - resolvedAt;
+    metrics.nextTextAfterResolve = afterResolve(isAssistantContent);
+    metrics.turnEndAfterResolve = afterResolve((e) => e.type === 'agent_runtime_end');
   }
 
   return metrics;

@@ -11,6 +11,26 @@ import type { ClientMark, ReceivedEvent, ScenarioName, TurnRecord } from './metr
 const CLIENT_PROTOCOL_VERSION = 2;
 const STREAM_FEATURES = ['file_works', 'member_runtime_end'];
 
+/** What a `message_patch` touches and whether any of it is something to read. */
+export const patchEvidence = (
+  upserts: unknown,
+): Pick<ReceivedEvent, 'patchedContent' | 'patchedMessageIds'> => {
+  const messages = (Array.isArray(upserts) ? upserts : [])
+    .map((upsert) => upsert?.message)
+    .filter((message): message is Record<string, any> => !!message && typeof message === 'object');
+  return {
+    patchedContent: messages.some(
+      (message) =>
+        (typeof message.content === 'string' && message.content.length > 0) ||
+        (typeof message.reasoning?.content === 'string' && message.reasoning.content.length > 0) ||
+        (Array.isArray(message.tools) && message.tools.length > 0),
+    ),
+    patchedMessageIds: messages
+      .map((message) => message.id)
+      .filter((id): id is string => typeof id === 'string'),
+  };
+};
+
 export interface TurnInput {
   agentId: string;
   /** What to do when Claude Code asks for permission. */
@@ -32,6 +52,9 @@ export interface TurnInput {
  * durable source path the approval card uses.
  */
 export class BenchSession {
+  /** Tool calls whose approval is being resolved (set before the first await). */
+  private readonly resolving = new Set<string>();
+
   private constructor(
     private readonly client: TrpcClient,
     private readonly mux: GatewayMuxClient,
@@ -80,11 +103,7 @@ export class BenchSession {
           data?.phase === 'permission_mode'
             ? `permission_mode:${data.permissionMode}${data.fallback ? `(fallback ${data.fallback})` : ''}`
             : (data?.chunkType ?? data?.phase),
-        ...(event.type === 'message_patch' && {
-          patchedMessageIds: ((data?.upserts ?? []) as { message?: { id?: string } }[])
-            .map((upsert) => upsert.message?.id)
-            .filter((id): id is string => typeof id === 'string'),
-        }),
+        ...(event.type === 'message_patch' && patchEvidence(data?.upserts)),
         serverTimestamp: event.timestamp,
         type: event.type,
       });
@@ -158,6 +177,10 @@ export class BenchSession {
     since: () => number,
   ) {
     if (!toolCallId || record.marks.resolveSent !== undefined) return;
+    // `resolveSent` is only stamped after the row lookup below, so a repeated
+    // request frame arriving meanwhile would resolve the same card twice.
+    if (this.resolving.has(toolCallId)) return;
+    this.resolving.add(toolCallId);
     const tool = await this.findPendingToolRow(input.agentId, record.topicId!, toolCallId);
     record.marks.approvalCard = since();
     if (!tool) throw new Error(`approval card row for ${toolCallId} was not found`);

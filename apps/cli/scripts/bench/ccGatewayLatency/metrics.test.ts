@@ -26,6 +26,17 @@ describe('isOutputEvent', () => {
     expect(isOutputEvent({ at: 0, type: 'tool_end' })).toBe(true);
   });
 
+  it('counts a message patch only when it names messages and carries something to read', () => {
+    const patch = { at: 0, type: 'message_patch' };
+    expect(isOutputEvent({ ...patch, patchedContent: true, patchedMessageIds: ['m'] })).toBe(true);
+    expect(isOutputEvent({ ...patch, patchedContent: true, patchedMessageIds: [] })).toBe(false);
+    expect(isOutputEvent({ ...patch, patchedContent: true })).toBe(false);
+    expect(isOutputEvent({ ...patch, patchedMessageIds: ['m'] })).toBe(false);
+    expect(isOutputEvent({ ...patch, patchedContent: false, patchedMessageIds: ['m'] })).toBe(
+      false,
+    );
+  });
+
   it('ignores bookkeeping frames', () => {
     expect(isOutputEvent({ at: 0, type: 'stream_start' })).toBe(false);
     expect(isOutputEvent({ at: 0, detail: 'permission_mode', type: 'step_complete' })).toBe(false);
@@ -51,8 +62,8 @@ describe('deriveTurnMetrics', () => {
 
     expect(metrics).toEqual({
       ack: 1300,
-      approvalCard: undefined,
       approvalEvent: undefined,
+      approvalRowReadable: undefined,
       deviceFirstEvent: 5400,
       end: 12_700,
       firstOutput: 9300,
@@ -61,14 +72,17 @@ describe('deriveTurnMetrics', () => {
     });
   });
 
-  it('measures the next output after the approval click', () => {
+  it('separates the tool result, the next text and the turn end after the click', () => {
     const metrics = deriveTurnMetrics(
       turn({
         events: [
           { at: 10_300, detail: 'tools_calling', type: 'stream_chunk' },
           { at: 10_340, type: 'agent_intervention_request' },
           { at: 11_400, type: 'agent_intervention_response' },
-          { at: 13_900, type: 'tool_end' },
+          { at: 11_000, type: 'tool_result' },
+          { at: 11_000, type: 'tool_end' },
+          { at: 12_300, detail: 'text', type: 'stream_chunk' },
+          { at: 13_000, type: 'agent_runtime_end' },
         ],
         marks: { approvalCard: 10_760, resolveSent: 10_760 },
         scenario: 'approve',
@@ -76,8 +90,30 @@ describe('deriveTurnMetrics', () => {
     );
 
     expect(metrics.approvalEvent).toBe(10_340);
-    expect(metrics.approvalCard).toBe(10_760);
-    expect(metrics.nextOutputAfterResolve).toBe(13_900 - 10_760);
+    expect(metrics.approvalRowReadable).toBe(10_760);
+    expect(metrics.toolResultAfterResolve).toBe(240);
+    expect(metrics.nextTextAfterResolve).toBe(12_300 - 10_760);
+    expect(metrics.turnEndAfterResolve).toBe(13_000 - 10_760);
+  });
+
+  // A reject ends without assistant text; the tool echo must not stand in for it.
+  it('leaves the text metric out when a reject only echoes the tool', () => {
+    const metrics = deriveTurnMetrics(
+      turn({
+        events: [
+          { at: 11_000, type: 'tool_result' },
+          { at: 11_000, type: 'tool_end' },
+          { at: 11_100, detail: 'result_usage', type: 'step_complete' },
+          { at: 11_150, type: 'agent_runtime_end' },
+        ],
+        marks: { resolveSent: 10_760 },
+        scenario: 'reject',
+      }),
+    );
+
+    expect(metrics.toolResultAfterResolve).toBe(240);
+    expect(metrics.nextTextAfterResolve).toBeUndefined();
+    expect(metrics.turnEndAfterResolve).toBe(390);
   });
 
   // Protocol v2 delivers both the resolved tool row and the agent's next
@@ -89,7 +125,12 @@ describe('deriveTurnMetrics', () => {
         events: [
           { at: 10_340, type: 'agent_intervention_request' },
           { at: 11_450, patchedMessageIds: ['msg_tool'], type: 'message_patch' },
-          { at: 12_100, patchedMessageIds: ['msg_assistant'], type: 'message_patch' },
+          {
+            at: 12_100,
+            patchedContent: true,
+            patchedMessageIds: ['msg_assistant'],
+            type: 'message_patch',
+          },
           { at: 13_900, type: 'tool_end' },
         ],
         marks: { resolveSent: 10_760 },
@@ -97,7 +138,7 @@ describe('deriveTurnMetrics', () => {
       }),
     );
 
-    expect(metrics.nextOutputAfterResolve).toBe(12_100 - 10_760);
+    expect(metrics.nextTextAfterResolve).toBe(12_100 - 10_760);
   });
 
   it('counts a continuation that arrives only as patches', () => {
@@ -106,18 +147,43 @@ describe('deriveTurnMetrics', () => {
         approvalToolMessageId: 'msg_tool',
         events: [
           { at: 11_450, patchedMessageIds: ['msg_tool'], type: 'message_patch' },
-          { at: 12_100, patchedMessageIds: ['msg_tool', 'msg_assistant'], type: 'message_patch' },
+          {
+            at: 12_100,
+            patchedContent: true,
+            patchedMessageIds: ['msg_tool', 'msg_assistant'],
+            type: 'message_patch',
+          },
         ],
         marks: { resolveSent: 10_760 },
         scenario: 'approve',
       }),
     );
 
-    expect(metrics.nextOutputAfterResolve).toBe(12_100 - 10_760);
+    expect(metrics.nextTextAfterResolve).toBe(12_100 - 10_760);
   });
 
-  it('leaves the resolve metric out when the turn never asked', () => {
-    expect(deriveTurnMetrics(turn({})).nextOutputAfterResolve).toBeUndefined();
+  it('does not take a contentless or unidentified patch for the agent continuing', () => {
+    const metrics = deriveTurnMetrics(
+      turn({
+        approvalToolMessageId: 'msg_tool',
+        events: [
+          { at: 11_000, patchedMessageIds: [], type: 'message_patch' },
+          { at: 11_100, patchedContent: true, type: 'message_patch' },
+          { at: 11_450, patchedMessageIds: ['msg_status'], type: 'message_patch' },
+        ],
+        marks: { resolveSent: 10_760 },
+        scenario: 'approve',
+      }),
+    );
+
+    expect(metrics.nextTextAfterResolve).toBeUndefined();
+  });
+
+  it('leaves the resolve metrics out when the turn never asked', () => {
+    const metrics = deriveTurnMetrics(turn({}));
+    expect(metrics.nextTextAfterResolve).toBeUndefined();
+    expect(metrics.toolResultAfterResolve).toBeUndefined();
+    expect(metrics.turnEndAfterResolve).toBeUndefined();
   });
 });
 
