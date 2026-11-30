@@ -196,6 +196,57 @@ export const settleRunningOperation = async (
   });
 };
 
+/**
+ * Write a live run's in-flight topic status (`running` after an approval ACK,
+ * `waitingForHuman` when it parks) unless the server already settled that run.
+ *
+ * A client decides "the run has not ended" before its write reaches the
+ * database, so the settle (`heteroFinish`, the runtime's `clearRunningMark`)
+ * can commit in between; an unguarded write would then pin the finished topic
+ * to `running` until the stale sweep. Root settles stamp
+ * `lastSettledOperationId` under the same row lock, which makes it the fence;
+ * a terminal `agent_operations` row is the backstop for older runs.
+ */
+export const updateOperationTopicStatus = async (
+  ctx: TopicModelContext,
+  id: string,
+  operationId: string,
+  status: Extract<NonNullable<TopicItem['status']>, 'running' | 'waitingForHuman'>,
+): Promise<{ status: 'missing' | 'settled' | 'updated' }> =>
+  ctx.db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(and(eq(topics.id, id), ctx.ownership()))
+      .for('update');
+    if (!existing) return { status: 'missing' };
+
+    const metadata = existing.metadata;
+    if (
+      metadata?.lastSettledOperationId === operationId &&
+      metadata.runningOperation?.operationId !== operationId
+    ) {
+      return { status: 'settled' };
+    }
+    // `lastSettledOperationId` only remembers the latest root run, so a write
+    // delayed past a whole later run would slip through; the operation row
+    // still knows this run ended.
+    const [operationRow] = await tx
+      .select({ status: agentOperations.status })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, operationId))
+      .limit(1);
+    if (operationRow && !LIVE_OPERATION_STATUSES.has(operationRow.status)) {
+      return { status: 'settled' };
+    }
+
+    await tx
+      .update(topics)
+      .set({ status, updatedAt: new Date() })
+      .where(and(eq(topics.id, id), ctx.ownership()));
+    return { status: 'updated' };
+  });
+
 export const appendRunningOperationChild = async (
   ctx: TopicModelContext,
   id: string,

@@ -74,6 +74,69 @@ describe('TopicModel running-operation guards', () => {
     expect(await readStatus(otherTopicId)).toBe('waitingForHuman');
   });
 
+  it('drops a running write that lands after the server settled its run', async () => {
+    const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { runningOperation },
+      status: 'waitingForHuman',
+      userId,
+    });
+
+    // The client decided the run was live, then heteroFinish settled it first.
+    await topicModel.settleRunningOperation(topicId, 'op-root', undefined, {
+      settleWaitingForHuman: true,
+    });
+    const late = await topicModel.updateOperationTopicStatus(topicId, 'op-root', 'running');
+
+    expect(late).toEqual({ status: 'settled' });
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('drops a running write that lands after a later run also settled', async () => {
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-next' },
+      status: 'unread',
+      userId,
+    });
+    await serverDB
+      .insert(agentOperations)
+      .values({ id: operationId, status: 'interrupted', topicId, userId });
+
+    const late = await topicModel.updateOperationTopicStatus(topicId, operationId, 'running');
+
+    expect(late).toEqual({ status: 'settled' });
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('writes a live run status, including a run that does not own the marker', async () => {
+    const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
+    await serverDB.insert(topics).values([
+      { id: topicId, metadata: { runningOperation }, status: 'waitingForHuman', userId },
+      {
+        id: otherTopicId,
+        metadata: { runningOperation },
+        status: 'running',
+        userId,
+      },
+    ]);
+
+    expect(await topicModel.updateOperationTopicStatus(topicId, 'op-root', 'running')).toEqual({
+      status: 'updated',
+    });
+    // A thread run's approval updates the parent topic without owning its marker.
+    expect(
+      await topicModel.updateOperationTopicStatus(otherTopicId, 'op-thread', 'waitingForHuman'),
+    ).toEqual({ status: 'updated' });
+    expect(
+      await topicModel.updateOperationTopicStatus('missing-topic', 'op-root', 'running'),
+    ).toEqual({ status: 'missing' });
+
+    expect(await readStatus()).toBe('running');
+    expect(await readStatus(otherTopicId)).toBe('waitingForHuman');
+  });
+
   it('refuses to append a child under a parent that does not own the topic', async () => {
     const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
     await serverDB.insert(topics).values({ id: topicId, metadata: { runningOperation }, userId });

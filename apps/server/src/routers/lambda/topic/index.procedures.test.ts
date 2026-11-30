@@ -65,6 +65,7 @@ function expected(): Array<
     ['restoreOwnedWorktree', 'mutation', 14],
     ['searchTopics', 'query', 13],
     ['settleRunningOperation', 'mutation', 13],
+    ['updateOperationTopicStatus', 'mutation', 13],
     ['updateShareVisibility', 'mutation', 13],
     ['updateTopic', 'mutation', 13],
     ['updateTopicMetadata', 'mutation', 13],

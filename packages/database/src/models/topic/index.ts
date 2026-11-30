@@ -195,6 +195,7 @@ export class TopicModel {
   // **************** Running operation marker *************** //
 
   settleRunningOperation = this.withContext(runningOperation.settleRunningOperation);
+  updateOperationTopicStatus = this.withContext(runningOperation.updateOperationTopicStatus);
   appendRunningOperationChild = this.withContext(runningOperation.appendRunningOperationChild);
   patchRunningOperation = this.withContext(runningOperation.patchRunningOperation);
   removeRunningOperationChild = this.withContext(runningOperation.removeRunningOperationChild);

@@ -48,6 +48,7 @@ import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStart
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createTopicRefreshGate } from './topicRefreshGate';
+import { createOperationTopicStatusWriter } from './topicStatusWrite';
 
 // Lazy-loaded to break the import cycle:
 //   gateway.ts → gatewayEventHandler/index.ts → executors/index.ts (which pulls in
@@ -432,21 +433,12 @@ export const createGatewayEventHandler = (
     get().replaceMessages(messages, { context, ...params });
   };
 
-  const writeTopicStatus = (status: 'running' | 'waitingForHuman') => {
-    if (!context.topicId) return;
-    const statusWrite = get().updateTopicStatus?.({
-      agentId: context.agentId,
-      groupId: context.groupId,
-      ...(context.scope === 'group' || context.scope === 'group_agent'
-        ? { scope: context.scope }
-        : {}),
-      status,
-      topicId: context.topicId,
-    });
-    void statusWrite?.catch((error) => {
-      console.error('[gatewayEventHandler] updateTopicStatus failed:', error);
-    });
-  };
+  const writeTopicStatus = createOperationTopicStatusWriter({
+    context,
+    get,
+    isTerminal: () => terminalState !== undefined,
+    operationId: gatewayOperationId,
+  });
 
   const getToolMessageByCallId = (toolCallId: string): UIChatMessage | undefined => {
     const messages = get().dbMessagesMap[messageMapKey(context)] ?? [];

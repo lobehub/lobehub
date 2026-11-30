@@ -3,6 +3,7 @@ import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { messageService } from '@/services/message';
+import { topicService } from '@/services/topic';
 import * as agentSignalBridge from '@/store/chat/slices/agentRun/actions/lifecycle/agentSignalBridge';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -1201,7 +1202,9 @@ describe('createGatewayEventHandler', () => {
         } as UIChatMessage,
       ],
     });
-    store.updateTopicStatus = vi.fn().mockResolvedValue(undefined);
+    const updateStatus = vi
+      .spyOn(topicService, 'updateOperationTopicStatus')
+      .mockResolvedValue({ status: 'updated' });
     const handler = createGatewayEventHandler(() => store, {
       assistantMessageId: 'answer-msg',
       context,
@@ -1222,11 +1225,9 @@ describe('createGatewayEventHandler', () => {
       }),
     );
     await flush();
-    expect(store.updateTopicStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 'waitingForHuman', topicId: 'topic-1' }),
-    );
+    expect(updateStatus).toHaveBeenLastCalledWith('topic-1', 'op-1', 'waitingForHuman');
 
-    vi.mocked(store.updateTopicStatus!).mockClear();
+    updateStatus.mockClear();
     getMessages.mockClear();
     handler(
       makeEvent('agent_intervention_response', {
@@ -1268,9 +1269,7 @@ describe('createGatewayEventHandler', () => {
       },
       { context },
     );
-    expect(store.updateTopicStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 'waitingForHuman', topicId: 'topic-1' }),
-    );
+    expect(updateStatus).toHaveBeenLastCalledWith('topic-1', 'op-1', 'waitingForHuman');
     expect(updateMessagePlugin).not.toHaveBeenCalled();
     expect(getMessages).not.toHaveBeenCalled();
 
@@ -1289,8 +1288,6 @@ describe('createGatewayEventHandler', () => {
       projectToolPayloads: false,
       skipWorks: true,
     });
-    expect(store.updateTopicStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 'running', topicId: 'topic-1' }),
-    );
+    expect(updateStatus).toHaveBeenLastCalledWith('topic-1', 'op-1', 'running');
   });
 });

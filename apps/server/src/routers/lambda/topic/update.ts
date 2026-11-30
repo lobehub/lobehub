@@ -194,6 +194,22 @@ export const updateRouter = router({
       if (result.status === 'unchanged') return null;
       return { metadata: result.metadata };
     }),
+  updateOperationTopicStatus: topicProcedure
+    .use(withScopedPermission('topic:update'))
+    .input(
+      z.object({
+        id: z.string(),
+        operationId: z.string(),
+        status: z.enum(['running', 'waitingForHuman']),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      // Same access as the plain `updateTopic` status write this replaces for
+      // live runs; only the settled-run fence is added.
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
+      await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
+      return ctx.topicModel.updateOperationTopicStatus(input.id, input.operationId, input.status);
+    }),
   settleRunningOperation: topicProcedure
     .use(withScopedPermission('topic:update'))
     .input(

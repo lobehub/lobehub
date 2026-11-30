@@ -225,6 +225,15 @@ export class TopicService {
     return lambdaClient.topic.settleRunningOperation.mutate({ id, operationId, status });
   };
 
+  /** Live-run status write the server drops once it has settled `operationId`. */
+  updateOperationTopicStatus = (
+    id: string,
+    operationId: string,
+    status: 'running' | 'waitingForHuman',
+  ) => {
+    return lambdaClient.topic.updateOperationTopicStatus.mutate({ id, operationId, status });
+  };
+
   getShareInfo = (topicId: string) => {
     return lambdaClient.topic.getShareInfo.query({ topicId });
   };

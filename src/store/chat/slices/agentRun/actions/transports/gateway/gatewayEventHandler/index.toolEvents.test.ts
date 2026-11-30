@@ -2,6 +2,7 @@ import { createAdapter } from '@lobechat/heterogeneous-agents';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { messageService } from '@/services/message';
+import { topicService } from '@/services/topic';
 import type * as WorkServiceModule from '@/services/work';
 import { notifyDesktopHumanApprovalRequired } from '@/store/chat/utils/desktopNotification';
 
@@ -55,7 +56,7 @@ describe('createGatewayEventHandler — tool and step events', () => {
   });
 
   describe('step_start', () => {
-    it('should notify desktop when human approval is required', () => {
+    it('should notify desktop when human approval is required', async () => {
       const store = createMockStore();
       const handler = createHandler(store);
 
@@ -74,7 +75,14 @@ describe('createGatewayEventHandler — tool and step events', () => {
           topicId: 'topic-1',
         }),
       );
-      expect(store.updateTopicStatus).toHaveBeenCalledWith(
+      await flush();
+      expect(topicService.updateOperationTopicStatus).toHaveBeenCalledWith(
+        'topic-1',
+        'op-1',
+        'waitingForHuman',
+      );
+      // The server accepted the write, so the sidebar mirrors it.
+      expect(store.internal_pinTopicStatus).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-1',
           status: 'waitingForHuman',
@@ -103,7 +111,101 @@ describe('createGatewayEventHandler — tool and step events', () => {
       handler(makeEvent('agent_runtime_end', { reason: 'interrupted' }));
       await flush();
 
-      expect(store.updateTopicStatus).not.toHaveBeenCalledWith(
+      expect(topicService.updateOperationTopicStatus).not.toHaveBeenCalledWith(
+        'topic-1',
+        'op-1',
+        'running',
+      );
+    });
+
+    // T-15108: the run can end after the handler decided to write `running`.
+    it('leaves the topic alone when the server settled the run before the running write', async () => {
+      const store = createMockStore();
+      vi.mocked(topicService.updateOperationTopicStatus).mockResolvedValue({ status: 'settled' });
+      const handler = createHandler(store);
+
+      handler(makeEvent('agent_intervention_request', { toolCallId: 'permission-1' }));
+      handler(
+        makeEvent('agent_intervention_response', {
+          producerAck: true,
+          resolutionRequestId: 'request-1',
+          result: { approved: false },
+          toolCallId: 'permission-1',
+        }),
+      );
+      await flush();
+
+      expect(topicService.updateOperationTopicStatus).toHaveBeenCalledWith(
+        'topic-1',
+        'op-1',
+        'running',
+      );
+      expect(store.internal_pinTopicStatus).not.toHaveBeenCalled();
+    });
+
+    it('sends status writes in order so a slow earlier one cannot win', async () => {
+      const store = createMockStore();
+      const resolvers: Array<(value: { status: 'updated' }) => void> = [];
+      vi.mocked(topicService.updateOperationTopicStatus).mockImplementation(
+        () => new Promise((resolve) => resolvers.push(resolve)),
+      );
+      const handler = createHandler(store);
+
+      handler(makeEvent('agent_intervention_request', { toolCallId: 'permission-1' }));
+      handler(
+        makeEvent('agent_intervention_response', {
+          producerAck: true,
+          resolutionRequestId: 'request-1',
+          result: { approved: true },
+          toolCallId: 'permission-1',
+        }),
+      );
+      await flush();
+      // `running` waits until the earlier `waitingForHuman` write answers.
+      expect(topicService.updateOperationTopicStatus).toHaveBeenCalledTimes(1);
+      resolvers[0]({ status: 'updated' });
+      await flush();
+      resolvers[1]({ status: 'updated' });
+      await flush();
+
+      expect(
+        vi.mocked(topicService.updateOperationTopicStatus).mock.calls.map((c) => c[2]),
+      ).toEqual(['waitingForHuman', 'running']);
+      expect(store.internal_pinTopicStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'running' }),
+      );
+    });
+
+    it('does not pin running locally when the run ends while the write is in flight', async () => {
+      const store = createMockStore();
+      let resolveWrite!: (value: { status: 'updated' }) => void;
+      const handler = createHandler(store);
+
+      handler(makeEvent('agent_intervention_request', { toolCallId: 'permission-1' }));
+      await flush();
+      vi.mocked(topicService.updateOperationTopicStatus).mockImplementation(
+        () => new Promise((resolve) => (resolveWrite = resolve)),
+      );
+      handler(
+        makeEvent('agent_intervention_response', {
+          producerAck: true,
+          resolutionRequestId: 'request-1',
+          result: { approved: true },
+          toolCallId: 'permission-1',
+        }),
+      );
+      await flush();
+      expect(topicService.updateOperationTopicStatus).toHaveBeenLastCalledWith(
+        'topic-1',
+        'op-1',
+        'running',
+      );
+      handler(makeEvent('agent_runtime_end', { reason: 'interrupted' }));
+      await flush();
+      resolveWrite({ status: 'updated' });
+      await flush();
+
+      expect(store.internal_pinTopicStatus).not.toHaveBeenCalledWith(
         expect.objectContaining({ status: 'running' }),
       );
     });

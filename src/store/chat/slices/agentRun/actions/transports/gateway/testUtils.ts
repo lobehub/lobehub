@@ -1,11 +1,15 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { vi } from 'vitest';
 
+import { topicService } from '@/services/topic';
+
 import { buildRunLifecycle } from '../../lifecycle/buildRunLifecycle';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 
 export function createMockStore() {
   let reasoningCounter = 0;
+  // Live-run topic status goes through the server-fenced write, not `updateTopicStatus`.
+  vi.spyOn(topicService, 'updateOperationTopicStatus').mockResolvedValue({ status: 'updated' });
   return {
     associateMessageWithOperation: vi.fn(),
     completeOperation: vi.fn(),
@@ -15,6 +19,7 @@ export function createMockStore() {
     drainQueuedMessages: vi.fn(() => [] as any[]),
     failOperation: vi.fn(),
     internal_dispatchMessage: vi.fn(),
+    internal_pinTopicStatus: vi.fn(),
     internal_executeClientTool: vi.fn().mockResolvedValue(undefined),
     internal_toggleToolCallingStreaming: vi.fn(),
     markTopicUnread: vi.fn(),
