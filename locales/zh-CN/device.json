@@ -25,7 +25,7 @@
   "workingDirectory.checkoutFailed": "切换分支失败",
   "workingDirectory.chooseDifferentFolder": "选择其他文件夹",
   "workingDirectory.clean": "clean",
-  "workingDirectory.clear": "恢复默认",
+  "workingDirectory.clear": "清除选择",
   "workingDirectory.clearDefault": "取消默认",
   "workingDirectory.createBranchAction": "检出新分支…",
   "workingDirectory.createBranchTitle": "创建新分支",
