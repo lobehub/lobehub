@@ -823,192 +823,203 @@ export class HeterogeneousAgentService {
     // cost and usage.
     const preparedTrace = await tracePrepared;
     const traceWritten = preparedTrace?.upload();
-    const totals = preparedTrace?.totals;
-    if (totals?.truncated) {
-      log('heteroFinish: trace of op=%s is truncated, totals may be low', operationId);
-    }
-
-    // Still read the assistant message for its content so the bot-callback
-    // handler has lastAssistantContent to render.
-    let lastAssistantContent: string | undefined;
-    // The row carries the model/provider the persistence handler backfilled from
-    // the stream, so the verify gate still has them when the trace has none.
-    let assistantModel: string | undefined;
-    let assistantProvider: string | undefined;
-    if (assistantMessageId) {
-      try {
-        const msg = await this.messageModel.findById(assistantMessageId);
-        lastAssistantContent = msg?.content as string | undefined;
-        assistantModel = msg?.model ?? undefined;
-        assistantProvider = msg?.provider ?? undefined;
-      } catch (err) {
-        log('heteroFinish: failed to read final assistant message (non-fatal): %O', err);
+    // Everything below can throw before the inner `finally` that settles the
+    // upload (reads, lifecycle construction), so the upload is settled here too.
+    try {
+      const totals = preparedTrace?.totals;
+      if (totals?.truncated) {
+        log('heteroFinish: trace of op=%s is truncated, totals may be low', operationId);
       }
-    }
 
-    // Heterogeneous device callbacks can finish on a different server instance
-    // from the one that registered the in-memory thread hooks. Finalize the
-    // isolation thread durably here as well, and project its terminal answer
-    // back onto the source assistant in the main conversation.
-    if (isolationThreadId) {
-      try {
-        const threadModel = new ThreadModel(this.db, this.userId, this.workspaceId);
-        const thread = await threadModel.findById(isolationThreadId);
-        if (thread) {
-          if (lastAssistantContent && thread.sourceMessageId) {
-            await this.messageModel.update(thread.sourceMessageId, {
-              content: lastAssistantContent,
+      // Still read the assistant message for its content so the bot-callback
+      // handler has lastAssistantContent to render.
+      let lastAssistantContent: string | undefined;
+      // The row carries the model/provider the persistence handler backfilled from
+      // the stream, so the verify gate still has them when the trace has none.
+      let assistantModel: string | undefined;
+      let assistantProvider: string | undefined;
+      if (assistantMessageId) {
+        try {
+          const msg = await this.messageModel.findById(assistantMessageId);
+          lastAssistantContent = msg?.content as string | undefined;
+          assistantModel = msg?.model ?? undefined;
+          assistantProvider = msg?.provider ?? undefined;
+        } catch (err) {
+          log('heteroFinish: failed to read final assistant message (non-fatal): %O', err);
+        }
+      }
+
+      // Heterogeneous device callbacks can finish on a different server instance
+      // from the one that registered the in-memory thread hooks. Finalize the
+      // isolation thread durably here as well, and project its terminal answer
+      // back onto the source assistant in the main conversation.
+      if (isolationThreadId) {
+        try {
+          const threadModel = new ThreadModel(this.db, this.userId, this.workspaceId);
+          const thread = await threadModel.findById(isolationThreadId);
+          if (thread) {
+            if (lastAssistantContent && thread.sourceMessageId) {
+              await this.messageModel.update(thread.sourceMessageId, {
+                content: lastAssistantContent,
+              });
+            }
+
+            const completedAt = new Date().toISOString();
+            const startedAt =
+              typeof thread.metadata?.startedAt === 'string'
+                ? thread.metadata.startedAt
+                : undefined;
+            await threadModel.update(isolationThreadId, {
+              metadata: {
+                ...thread.metadata,
+                completedAt,
+                ...(error ? { error } : {}),
+                ...(startedAt
+                  ? { duration: Date.now() - new Date(startedAt).getTime() }
+                  : undefined),
+                operationId,
+              },
+              status:
+                result === 'success'
+                  ? ThreadStatus.Completed
+                  : result === 'interrupted'
+                    ? ThreadStatus.Cancel
+                    : ThreadStatus.Failed,
             });
           }
-
-          const completedAt = new Date().toISOString();
-          const startedAt =
-            typeof thread.metadata?.startedAt === 'string' ? thread.metadata.startedAt : undefined;
-          await threadModel.update(isolationThreadId, {
-            metadata: {
-              ...thread.metadata,
-              completedAt,
-              ...(error ? { error } : {}),
-              ...(startedAt ? { duration: Date.now() - new Date(startedAt).getTime() } : undefined),
-              operationId,
-            },
-            status:
-              result === 'success'
-                ? ThreadStatus.Completed
-                : result === 'interrupted'
-                  ? ThreadStatus.Cancel
-                  : ThreadStatus.Failed,
-          });
+        } catch (err) {
+          log('heteroFinish: failed to finalize isolation thread (non-fatal): %O', err);
         }
-      } catch (err) {
-        log('heteroFinish: failed to finalize isolation thread (non-fatal): %O', err);
       }
-    }
 
-    let goalContent: unknown = '';
-    if (completionReason === 'done') {
-      // Guarantee the task's verify plan is DURABLY persisted before the gate
-      // (dispatchHooks → runVerifyOnCompletion) reads it. The start-side
-      // instantiation in execAgent is fire-and-forget on a SEPARATE
-      // CompletionLifecycle instance, so its in-memory await (the homogeneous
-      // race guard) can't bridge to this finish — a different request/process.
-      // A fast hetero run could otherwise reach the gate before the plan lands
-      // and silently skip verify. instantiateVerifyPlanOnStart is idempotent
-      // (skips when a plan exists; verify_runs is unique on operationId), so
-      // awaiting it here creates the plan only when the start side hasn't yet,
-      // and is a no-op once it has. This is the durable handle the gate waits on.
-      try {
-        const op = await new AgentOperationModel(this.db, this.userId, this.workspaceId).findById(
-          operationId,
-        );
-        if (op?.taskId && !op.parentOperationId) {
-          await instantiateVerifyPlanOnStart(
-            this.db,
-            this.userId,
-            { operationId, taskId: op.taskId },
-            this.workspaceId,
+      let goalContent: unknown = '';
+      if (completionReason === 'done') {
+        // Guarantee the task's verify plan is DURABLY persisted before the gate
+        // (dispatchHooks → runVerifyOnCompletion) reads it. The start-side
+        // instantiation in execAgent is fire-and-forget on a SEPARATE
+        // CompletionLifecycle instance, so its in-memory await (the homogeneous
+        // race guard) can't bridge to this finish — a different request/process.
+        // A fast hetero run could otherwise reach the gate before the plan lands
+        // and silently skip verify. instantiateVerifyPlanOnStart is idempotent
+        // (skips when a plan exists; verify_runs is unique on operationId), so
+        // awaiting it here creates the plan only when the start side hasn't yet,
+        // and is a no-op once it has. This is the durable handle the gate waits on.
+        try {
+          const op = await new AgentOperationModel(this.db, this.userId, this.workspaceId).findById(
+            operationId,
           );
+          if (op?.taskId && !op.parentOperationId) {
+            await instantiateVerifyPlanOnStart(
+              this.db,
+              this.userId,
+              { operationId, taskId: op.taskId },
+              this.workspaceId,
+            );
+          }
+        } catch (err) {
+          log('heteroFinish: ensure verify plan failed (non-fatal): %O', err);
         }
-      } catch (err) {
-        log('heteroFinish: ensure verify plan failed (non-fatal): %O', err);
+
+        // Resolve the run goal (the task the run had to satisfy) for the delivery
+        // checker. `messages.find(role==='user')` mirrors the in-process runtime's
+        // goal extraction; pass the raw content through and let dispatchHooks
+        // extract text.
+        try {
+          const history = await this.messageModel.query({ pageSize: 50, topicId });
+          goalContent = history.find((m) => m.role === 'user')?.content ?? '';
+        } catch (err) {
+          log('heteroFinish: failed to resolve verify goal (non-fatal): %O', err);
+        }
       }
 
-      // Resolve the run goal (the task the run had to satisfy) for the delivery
-      // checker. `messages.find(role==='user')` mirrors the in-process runtime's
-      // goal extraction; pass the raw content through and let dispatchHooks
-      // extract text.
-      try {
-        const history = await this.messageModel.query({ pageSize: 50, topicId });
-        goalContent = history.find((m) => m.role === 'user')?.content ?? '';
-      } catch (err) {
-        log('heteroFinish: failed to resolve verify goal (non-fatal): %O', err);
-      }
-    }
-
-    // Route the terminal transition through CompletionLifecycle's single entry —
-    // the SAME owner the in-process runtime uses — instead of the stripped-down
-    // dispatchTerminalHooks. This is what makes the hetero run a true lifecycle
-    // peer: persistCompletion writes the terminal op row (model/provider backfilled
-    // from the CLI stream), onComplete/onError hooks fire through hookDispatcher,
-    // and on success the delivery-checker card + verify gate run against the task's
-    // plan. `completeOperation` owns the (formerly hand-rolled) synthetic-state
-    // build, so the goal+reply turns and trace aggregates are mapped in ONE place.
-    const lifecycle = new CompletionLifecycle(this.db, this.userId, this.workspaceId, {
-      includeShareVisitor: !!this.shareVisitor,
-    });
-    const completionInput = {
-      agentId,
-      assistantMessageId,
-      cost: { total: totals?.totalCost ?? null },
-      deliverable: lastAssistantContent ?? '',
-      error: error ?? undefined,
-      goal: goalContent,
-      // Backfilled executed model/provider — the verify gate bails when absent.
-      model: totals?.model ?? assistantModel,
-      operationId,
-      orchestrationRole,
-      provider: totals?.provider ?? assistantProvider,
-      serializedHooks,
-      shareVisitor: this.shareVisitor,
-      stepCount: totals?.stepCount ?? null,
-      topicId,
-      usage: {
-        llm: {
-          apiCalls: totals?.llmCalls ?? null,
-          tokens: {
-            input: totals?.totalInputTokens ?? null,
-            output: totals?.totalOutputTokens ?? null,
-            total: totals?.totalTokens ?? null,
-          },
-        },
-        tools: { totalCalls: totals?.toolCalls ?? null },
-      },
-      userId: this.userId,
-    };
-    // The client refetches messages on `agent_runtime_end`; Works registered after it
-    // (the lifecycle backstop) leave the Work card missing until a manual reload.
-    let worksRegistered = false;
-    let traceUploaded = false;
-    try {
-      if (result === 'success') {
-        worksRegistered = await lifecycle.registerOperationWorks(completionInput);
-        await publishRuntimeEnd();
-      }
-    } finally {
-      // Settle the upload before the request can end, even when the above throws.
-      traceUploaded = (await traceWritten) === true;
-    }
-    await lifecycle.completeOperation({ ...completionInput, worksRegistered }, completionReason);
-    // The run is settled, so what the roll-up was built from can go. Off the
-    // request: it is storage round trips (~1 s on R2) nobody waits for, and a
-    // failure only leaves data that expires (the log within a day).
-    if (preparedTrace && traceUploaded) {
-      const { cleanup } = preparedTrace;
-      afterUnscoped(() => cleanup());
-    } else if (preparedTrace) {
-      // The upload failed: the partial and the Redis log are the only copies of
-      // the trace left, so keep both.
-      log('heteroFinish: trace upload failed, keeping partial and log op=%s', operationId);
-    }
-    log('heteroFinish: dispatched completion lifecycle for op=%s result=%s', operationId, result);
-
-    // The completion's thread hooks rewrite the thread's metadata from what the
-    // run claimed it with, which predates this run's session. Bind it again.
-    if (bindsThreadSession && resumeBindingUpdate && isolationThreadId) {
-      await this.bindIsolationThreadSession(isolationThreadId, resumeBindingUpdate);
-    }
-
-    // Follow-ups the user queued behind this run start as the next turn here,
-    // as they do when a native run ends. The completion above released the
-    // topic, which the next turn has to claim. A failed run leaves its queue
-    // to the user. Messages typed into the session that it never picked up go
-    // back to the queue first, so they are among them.
-    if (steerScope) {
-      await releaseHeteroSteers(operationId).catch((err) => {
-        log('heteroFinish: returning undelivered steer messages failed: %O', err);
+      // Route the terminal transition through CompletionLifecycle's single entry —
+      // the SAME owner the in-process runtime uses — instead of the stripped-down
+      // dispatchTerminalHooks. This is what makes the hetero run a true lifecycle
+      // peer: persistCompletion writes the terminal op row (model/provider backfilled
+      // from the CLI stream), onComplete/onError hooks fire through hookDispatcher,
+      // and on success the delivery-checker card + verify gate run against the task's
+      // plan. `completeOperation` owns the (formerly hand-rolled) synthetic-state
+      // build, so the goal+reply turns and trace aggregates are mapped in ONE place.
+      const lifecycle = new CompletionLifecycle(this.db, this.userId, this.workspaceId, {
+        includeShareVisitor: !!this.shareVisitor,
       });
+      const completionInput = {
+        agentId,
+        assistantMessageId,
+        cost: { total: totals?.totalCost ?? null },
+        deliverable: lastAssistantContent ?? '',
+        error: error ?? undefined,
+        goal: goalContent,
+        // Backfilled executed model/provider — the verify gate bails when absent.
+        model: totals?.model ?? assistantModel,
+        operationId,
+        orchestrationRole,
+        provider: totals?.provider ?? assistantProvider,
+        serializedHooks,
+        shareVisitor: this.shareVisitor,
+        stepCount: totals?.stepCount ?? null,
+        topicId,
+        usage: {
+          llm: {
+            apiCalls: totals?.llmCalls ?? null,
+            tokens: {
+              input: totals?.totalInputTokens ?? null,
+              output: totals?.totalOutputTokens ?? null,
+              total: totals?.totalTokens ?? null,
+            },
+          },
+          tools: { totalCalls: totals?.toolCalls ?? null },
+        },
+        userId: this.userId,
+      };
+      // The client refetches messages on `agent_runtime_end`; Works registered after it
+      // (the lifecycle backstop) leave the Work card missing until a manual reload.
+      let worksRegistered = false;
+      let traceUploaded = false;
+      try {
+        if (result === 'success') {
+          worksRegistered = await lifecycle.registerOperationWorks(completionInput);
+          await publishRuntimeEnd();
+        }
+      } finally {
+        // Settle the upload before the request can end, even when the above throws.
+        traceUploaded = (await traceWritten) === true;
+      }
+      await lifecycle.completeOperation({ ...completionInput, worksRegistered }, completionReason);
+      // The run is settled, so what the roll-up was built from can go. Off the
+      // request: it is storage round trips (~1 s on R2) nobody waits for, and a
+      // failure only leaves data that expires (the log within a day).
+      if (preparedTrace && traceUploaded) {
+        const { cleanup } = preparedTrace;
+        afterUnscoped(() => cleanup());
+      } else if (preparedTrace) {
+        // The upload failed: the partial and the Redis log are the only copies of
+        // the trace left, so keep both.
+        log('heteroFinish: trace upload failed, keeping partial and log op=%s', operationId);
+      }
+      log('heteroFinish: dispatched completion lifecycle for op=%s result=%s', operationId, result);
+
+      // The completion's thread hooks rewrite the thread's metadata from what the
+      // run claimed it with, which predates this run's session. Bind it again.
+      if (bindsThreadSession && resumeBindingUpdate && isolationThreadId) {
+        await this.bindIsolationThreadSession(isolationThreadId, resumeBindingUpdate);
+      }
+
+      // Follow-ups the user queued behind this run start as the next turn here,
+      // as they do when a native run ends. The completion above released the
+      // topic, which the next turn has to claim. A failed run leaves its queue
+      // to the user. Messages typed into the session that it never picked up go
+      // back to the queue first, so they are among them.
+      if (steerScope) {
+        await releaseHeteroSteers(operationId).catch((err) => {
+          log('heteroFinish: returning undelivered steer messages failed: %O', err);
+        });
+      }
+      if (result === 'success' && steerScope)
+        await this.startQueuedFollowUp(operationId, steerScope);
+    } finally {
+      await traceWritten;
     }
-    if (result === 'success' && steerScope) await this.startQueuedFollowUp(operationId, steerScope);
   }
 
   /**
