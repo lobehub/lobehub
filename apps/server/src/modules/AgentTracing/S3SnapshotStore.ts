@@ -24,6 +24,13 @@ const isPreconditionFailed = (error: unknown): boolean => {
   return status === 412 || (error as { name?: string })?.name === 'PreconditionFailed';
 };
 
+/** The object does not exist, as opposed to a read that failed. */
+const isNotFound = (error: unknown): boolean => {
+  const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+  const name = (error as { name?: string })?.name;
+  return status === 404 || name === 'NoSuchKey' || name === 'NotFound';
+};
+
 const TRACE_PREFIX = 'agent-traces';
 const SNAPSHOT_SUFFIX = '.json.zst';
 const ZSTD_CONTENT_TYPE = 'application/zstd';
@@ -125,6 +132,24 @@ export class S3SnapshotStore implements ISnapshotStore {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * {@link loadPartial} for callers that must tell "no partial yet" from "could
+   * not read it" (the heterogeneous trace recorder keeps events only the partial
+   * holds). Only a missing object is `null`; a transient read error or an
+   * undecodable body rejects. `loadPartial` keeps its lenient behaviour for the
+   * agent-runtime tracing, which treats both as an empty partial.
+   */
+  async loadPartialStrict(operationId: string): Promise<Partial<ExecutionSnapshot> | null> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.s3.getFileByteArray(this.partialKey(operationId));
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+    return this.decodeSnapshot<Partial<ExecutionSnapshot>>(bytes);
   }
 
   async savePartial(

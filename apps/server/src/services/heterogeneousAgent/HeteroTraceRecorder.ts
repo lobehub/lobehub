@@ -277,6 +277,13 @@ export class HeteroTraceRecorder {
    * finalize. Events recorded before (see {@link HeteroPartial}) are skipped.
    * Never rejects.
    */
+  /** The partial, or `null` when there is none; rejects when it could not be read. */
+  private readPartial(store: ISnapshotStore, operationId: string) {
+    return store.loadPartialStrict
+      ? store.loadPartialStrict(operationId)
+      : store.loadPartial(operationId);
+  }
+
   private async appendToPartial(
     store: ISnapshotStore,
     operationId: string,
@@ -326,7 +333,10 @@ export class HeteroTraceRecorder {
         return partial;
       };
 
-      const partial = fold(cached?.partial ?? (await store.loadPartial(operationId)) ?? {});
+      // A failed read rejects (see `loadPartialStrict`) and lands in the catch
+      // below: writing over a partial that could not be read would erase the
+      // events the log refused, which only it holds.
+      const partial = fold(cached?.partial ?? (await this.readPartial(store, operationId)) ?? {});
       if (!partial) return;
       const result = await store.savePartial(operationId, partial, {
         expected: cached?.token,
@@ -336,7 +346,7 @@ export class HeteroTraceRecorder {
         // Another instance wrote this partial while we held a copy. Drop ours,
         // read theirs, and fold this batch's events into it instead.
         partialCache.delete(operationId);
-        const fresh = fold((await store.loadPartial(operationId)) ?? {});
+        const fresh = fold((await this.readPartial(store, operationId)) ?? {});
         if (!fresh) return;
         const retry = await store.savePartial(operationId, fresh);
         rememberPartial(operationId, fresh, retry?.token);
@@ -407,15 +417,27 @@ export class HeteroTraceRecorder {
         }
         return undefined;
       };
+      // A partial that cannot be read is not an absent one: it may hold events
+      // the log refused. Finalize without it, flagged truncated, and keep both
+      // sources for recovery.
+      let partialUnreadable = false;
       const [stored, loggedOrUnreadable] = await Promise.all([
-        store.loadPartial(operationId),
+        this.readPartial(store, operationId).catch((e: unknown) => {
+          partialUnreadable = true;
+          console.warn(
+            '[hetero-trace] partial unreadable at finalize, publishing the log as truncated op=%s: %s',
+            operationId,
+            errorMessage(e),
+          );
+          return null;
+        }),
         readLog(),
       ]);
       // An unreadable log is not an empty one. Finalizing from the partial alone
       // still gives the operation its model and provider (the verify gate needs
       // them) and whatever totals the partial held, flagged as truncated. The
-      // unreadable log is removed with the partial once the operation is
-      // completed (see cleanup), so it is not kept for a retry.
+      // unreadable log is kept (see cleanup): it is the only full copy, and its
+      // TTL lets a retry or a manual recovery still reach it.
       const logUnreadable = loggedOrUnreadable === undefined;
       const logged = loggedOrUnreadable ?? [];
       if (logUnreadable) {
@@ -489,7 +511,8 @@ export class HeteroTraceRecorder {
         userId: params.userId ?? undefined,
       };
 
-      const truncated = logUnreadable || partial.heteroTruncated === true;
+      const degraded = logUnreadable || partialUnreadable;
+      const truncated = degraded || partial.heteroTruncated === true;
       if (truncated)
         (snapshot as ExecutionSnapshot & { heteroTruncated?: boolean }).heteroTruncated = true;
 
@@ -508,10 +531,10 @@ export class HeteroTraceRecorder {
         // log expires within a day).
         const outcomes = await Promise.allSettled([
           stored ? store.removePartial(operationId) : undefined,
-          // An unreadable log is removed too: it was not read, but it is not needed.
-          traceLog && (logged.length > 0 || logUnreadable)
-            ? traceLog.remove(operationId)
-            : undefined,
+          // Only a log that was fully read and fully used goes. An unreadable log
+          // is the only full copy of the run, and with an unreadable partial the
+          // log is what a retry would merge it with; both expire by TTL.
+          traceLog && logged.length > 0 && !degraded ? traceLog.remove(operationId) : undefined,
         ]);
         for (const outcome of outcomes) {
           if (outcome.status === 'rejected')
@@ -529,7 +552,7 @@ export class HeteroTraceRecorder {
       };
       // With the log unreadable the partial's roll-up is a fragment (often no
       // steps at all), so it is reported as unknown rather than as zero.
-      const known = <T>(value: T): T | null => (logUnreadable ? null : value);
+      const known = <T>(value: T): T | null => (degraded ? null : value);
       const totals: HeteroTraceTotals = {
         llmCalls: known(steps.filter(isModelTurn).length),
         model: partial.model ?? null,

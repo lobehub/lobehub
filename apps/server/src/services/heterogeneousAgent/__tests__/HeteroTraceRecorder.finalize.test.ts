@@ -123,11 +123,12 @@ describe('HeteroTraceRecorder finalize', () => {
       expect(storage.saved.get('op-1')).toMatchObject({ heteroTruncated: true });
       expect(traceLog.traceLog.read).toHaveBeenCalledTimes(2);
 
-      // The run is settled once completeOperation succeeded: both sources go,
-      // although the log was never read.
+      // Regression: the unreadable log is the only full copy of the run, so
+      // cleanup must leave it to its TTL instead of deleting it.
       await prepared?.cleanup();
       expect(storage.store.removePartial).toHaveBeenCalledWith('op-1');
-      expect(traceLog.traceLog.remove).toHaveBeenCalledWith('op-1');
+      expect(traceLog.traceLog.remove).not.toHaveBeenCalled();
+      expect(traceLog.entries.has('op-1')).toBe(true);
     });
 
     it('reports a null roll-up, not zeros, for an unreadable log and a partial without steps', async () => {
@@ -146,6 +147,50 @@ describe('HeteroTraceRecorder finalize', () => {
         totalTokens: null,
         truncated: true,
       });
+    });
+  });
+
+  describe('an unreadable partial', () => {
+    /** A store that, like S3, tells a failed read (rejects) from a missing partial (null). */
+    const strict = () => {
+      const loadPartialStrict = vi.fn(async (operationId: string) =>
+        structuredClone(storage.partials.get(operationId) ?? null),
+      );
+      return Object.assign(storage.store, { loadPartialStrict });
+    };
+
+    it('publishes the log as truncated and keeps the log for recovery', async () => {
+      // Regression: a transient read error was an empty partial, so the events
+      // the log refused were silently missing from a snapshot not flagged truncated.
+      const store = strict();
+      recorder = new HeteroTraceRecorder(store, traceLog.traceLog);
+      await recorder.appendBatch('op-1', [start(100), text(110, 'a'), usage(120)]);
+      store.loadPartialStrict.mockRejectedValue(new Error('R2 read timed out'));
+
+      const prepared = await recorder.prepareFinalize('op-1', { completionReason: 'done' });
+
+      expect(prepared?.totals).toMatchObject({ totalTokens: null, truncated: true });
+      expect(await prepared?.commit()).toBe(true);
+      expect(storage.saved.get('op-1')).toMatchObject({ heteroTruncated: true });
+      expect(traceLog.traceLog.remove).not.toHaveBeenCalled();
+    });
+
+    it('does not overwrite the partial when appending after a failed read', async () => {
+      const store = strict();
+      recorder = new HeteroTraceRecorder(store, traceLog.traceLog);
+      traceLog.traceLog.append.mockRejectedValue(new Error('Redis is unavailable'));
+      await recorder.appendBatch('op-1', [text(100, 'a')]);
+      const held = structuredClone(storage.partials.get('op-1'));
+      expect(held).toBeDefined();
+      store.savePartial.mockClear();
+
+      // Another instance appends; its cache is cold and the read fails.
+      const other = new HeteroTraceRecorder(store, traceLog.traceLog);
+      store.loadPartialStrict.mockRejectedValue(new Error('R2 read timed out'));
+      await other.appendBatch('op-1', [text(110, 'b')]);
+
+      expect(store.savePartial).not.toHaveBeenCalled();
+      expect(storage.partials.get('op-1')).toEqual(held);
     });
   });
 

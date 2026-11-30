@@ -171,6 +171,38 @@ describe('S3SnapshotStore.loadPartial', () => {
   });
 });
 
+describe('S3SnapshotStore.loadPartialStrict', () => {
+  it('decodes a present partial', async () => {
+    const partial = { operationId: 'op_strict_1', steps: [{ stepIndex: 3 }] };
+    getFileByteArray.mockResolvedValueOnce(
+      new Uint8Array(await compressZstd(Buffer.from(JSON.stringify(partial)))),
+    );
+
+    expect(await new S3SnapshotStore().loadPartialStrict('op_strict_1')).toEqual(partial);
+  });
+
+  it('answers null only when the object does not exist', async () => {
+    getFileByteArray.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    getFileByteArray.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { $metadata: { httpStatusCode: 404 } }),
+    );
+    const store = new S3SnapshotStore();
+
+    expect(await store.loadPartialStrict('op_missing')).toBeNull();
+    expect(await store.loadPartialStrict('op_missing')).toBeNull();
+  });
+
+  it('rejects on a transient read error, which loadPartial still reads as no partial', async () => {
+    // Regression: both answered null, so a caller holding events only the
+    // partial has published without them, or overwrote the good partial.
+    getFileByteArray.mockRejectedValue(new Error('socket hang up'));
+    const store = new S3SnapshotStore();
+
+    await expect(store.loadPartialStrict('op_flaky')).rejects.toThrow('socket hang up');
+    expect(await store.loadPartial('op_flaky')).toBeNull();
+  });
+});
+
 describe('S3SnapshotStore.removePartial', () => {
   it('deletes the .json.zst key', async () => {
     const store = new S3SnapshotStore();
