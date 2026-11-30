@@ -510,6 +510,7 @@ export class ToolExecutionService {
         toolMessageId = ensuredMessageId;
         await elicitationService.messages.updatePluginState(ensuredMessageId, {
           mcpInvocationDeadline: deadline,
+          mcpInvocationOperationId: identity.operationId,
         });
       }
 
