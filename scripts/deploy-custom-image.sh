@@ -48,6 +48,11 @@ COMPOSE_NAMES = ('compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-co
 OVERRIDE_NAMES = ('compose.override.yaml', 'compose.override.yml',
                   'docker-compose.override.yaml', 'docker-compose.override.yml')
 DEFAULT_IMAGE = 'ghcr.io/lichao0223/lobehub'
+# The maintained device/agent gateway the compose template pins. A deployment
+# still running an older pin is upgraded together with the app, so workspace
+# device sharing never depends on a gateway version the app has outgrown.
+GATEWAY_SERVICE = 'gateway'
+GATEWAY_IMAGE = 'ghcr.io/lichao0223/lobehub-gateway:0.6.0'
 TFS_DEFAULTS = {'TFS_COLLECTION_URL': 'http://dev.tellhowsoft.com/DefaultCollection',
                 'TFS_API_VERSION': '6.0'}
 SANDBOX_KEYS = ('SANDBOX_PROVIDER', 'ONLYBOXES_BASE_URL', 'ONLYBOXES_JIT_SIGNING_KEY',
@@ -541,6 +546,21 @@ class Manager:
             print('警告：结算运行中的任务失败：' + str(error), file=sys.stderr)
             print('新镜像已部署；残留的 running 记录不影响运行，可稍后重跑脚本结算。', file=sys.stderr)
 
+    def stage_gateway(self, managed):
+        # Returns True when the gateway pin must move with this deploy. The
+        # image goes into the same override the app image uses, so the existing
+        # backup/restore rollback covers it.
+        current = (self.current.get('services') or {}).get(GATEWAY_SERVICE) or {}
+        if not current:
+            return False
+        overridden = ((managed.get('services') or {}).get(GATEWAY_SERVICE) or {}).get('image')
+        desired = overridden or current.get('image')
+        if desired == GATEWAY_IMAGE:
+            return False
+        managed.setdefault('services', {}).setdefault(GATEWAY_SERVICE, {})['image'] = GATEWAY_IMAGE
+        print('网关镜像：' + str(current.get('image')) + ' → ' + GATEWAY_IMAGE)
+        return True
+
     def deploy(self, managed, fresh=False):
         # Explicit values, including an empty URL to disable TFS, win over presets.
         environment = managed['services'][self.service].setdefault('environment', {})
@@ -548,6 +568,7 @@ class Manager:
         for key, value in TFS_DEFAULTS.items():
             if key not in current:
                 environment.setdefault(key, value)
+        gateway_update = self.stage_gateway(managed)
         with self.staged(managed) as staged:
             candidate = self.config(staged)
             service = candidate['services'][self.service]
@@ -556,7 +577,8 @@ class Manager:
             if not confirm('确认拉取镜像并启动' + ('完整部署' if fresh else '应用服务')):
                 print('已取消，配置未改变。')
                 return
-            result = run(self.command(staged) + ['pull', self.service], check=False)
+            pull_targets = [self.service] + ([GATEWAY_SERVICE] if gateway_update else [])
+            result = run(self.command(staged) + ['pull'] + pull_targets, check=False)
             if result.returncode:
                 fail('镜像拉取失败，配置未改变。请确认分支镜像构建成功；私有包请 docker login ghcr.io。')
             if service.get('environment', {}).get('SANDBOX_PROVIDER') == 'onlyboxes':
@@ -572,7 +594,10 @@ class Manager:
             write_private(self.override, MARKER + '\n' + json.dumps(managed, indent=2).replace('$', '$$') + '\n')
             command = self.command(self.override) + ['up', '-d', '--wait', '--wait-timeout', '300']
             if not fresh:
-                command += ['--no-deps', self.service]
+                if gateway_update:
+                    command += [GATEWAY_SERVICE, self.service]
+                else:
+                    command += ['--no-deps', self.service]
             result = run(command, check=False)
             if result.returncode:
                 if old_override is None:
@@ -580,6 +605,11 @@ class Manager:
                 else:
                     write_private(self.override, old_override)
                 print(f'启动失败，已恢复原覆盖配置，备份位于 {backup}。', file=sys.stderr)
+                if gateway_update:
+                    # Put the gateway back on the compose pin too; best effort so
+                    # a failed rollback never hides the original startup error.
+                    run(self.command(self.override) + ['up', '-d', '--wait', '--wait-timeout', '120',
+                                                       '--no-deps', GATEWAY_SERVICE], check=False)
                 print('容器可能已部分更新；请检查 docker compose logs --tail=80，修复后重试。数据库迁移不会自动回滚。', file=sys.stderr)
                 fail('部署未完成。')
             # The previous container is gone, so nothing can finish its in-flight runs.

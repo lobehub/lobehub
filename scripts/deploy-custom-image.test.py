@@ -178,6 +178,30 @@ class DeploymentTests(unittest.TestCase):
         self.assertFalse(manager.override.exists())
         self.assertFalse(any('up' in args for args, _ in self.calls))
 
+    def test_gateway_pin_upgrade_moves_with_app(self):
+        self.base['services']['gateway'] = {'image': 'ghcr.io/lobehub/lobehub-gateway:0.5.3'}
+        manager = self.manager()
+        manager.menu()
+        pulls = [args for args, _ in self.calls if 'pull' in args]
+        self.assertTrue(pulls)
+        self.assertIn('lobe', pulls[-1])
+        self.assertEqual(pulls[-1][-1], 'gateway')
+        ups = [args for args, _ in self.calls if 'up' in args]
+        self.assertIn('gateway', ups[-1])
+        self.assertNotIn('--no-deps', ups[-1])
+        self.assertIn(MODULE.GATEWAY_IMAGE, manager.override.read_text())
+
+    def test_gateway_pin_current_is_not_pulled_again(self):
+        self.base['services']['gateway'] = {'image': MODULE.GATEWAY_IMAGE}
+        manager = self.manager()
+        manager.menu()
+        pulls = [args for args, _ in self.calls if 'pull' in args]
+        self.assertEqual(pulls[-1][-1], 'lobe')
+        self.assertNotIn('gateway', pulls[-1])
+        ups = [args for args, _ in self.calls if 'up' in args]
+        self.assertIn('--no-deps', ups[-1])
+        self.assertNotIn('gateway', ups[-1])
+
     def test_update_presets_tfs_without_replacing_existing_secrets(self):
         self.base['services']['lobe']['environment']['KEY_VAULTS_SECRET'] = 'existing-key'
         env_file = self.directory / '.env'
