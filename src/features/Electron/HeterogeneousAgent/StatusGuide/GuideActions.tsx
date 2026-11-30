@@ -52,7 +52,7 @@ const GuideActions = ({
         <Button
           icon={<ExternalLink size={14} />}
           size="small"
-          variant="primary"
+          variant={retryPrimary ? 'outline' : 'primary'}
           onClick={() => {
             const openLink = isDesktop
               ? electronSystemService.openExternalLink(docsUrl)
