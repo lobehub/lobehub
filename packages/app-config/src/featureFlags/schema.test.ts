@@ -112,6 +112,18 @@ describe('FeatureFlagsSchema', () => {
     });
   });
 
+  it('should keep the workspace-scoped business rollout of a published snapshot', () => {
+    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        webhook: true,
+        workspace_unified_plans: value,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans: value });
+    }
+  });
+
   it('should reject a boolean business tab workspace scope', () => {
     // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
     expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(
