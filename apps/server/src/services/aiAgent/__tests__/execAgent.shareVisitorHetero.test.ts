@@ -10,10 +10,12 @@ const {
   mockGetUserSettings,
   mockMessageCreate,
   mockDispatchHeteroAgent,
+  mockFindWakeableManagedDevices,
   mockReserveShareVisitorTopic,
 } = vi.hoisted(() => ({
   mockCreateOperation: vi.fn(),
   mockDispatchHeteroAgent: vi.fn(),
+  mockFindWakeableManagedDevices: vi.fn(),
   mockReserveShareVisitorTopic: vi.fn(),
   mockGetAgentConfig: vi.fn(),
   mockGetScopedOnlineDevices: vi.fn(),
@@ -26,6 +28,10 @@ vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent: mockDispatch
 
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
   getScopedOnlineDevices: mockGetScopedOnlineDevices,
+}));
+
+vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
+  findWakeableManagedDevices: mockFindWakeableManagedDevices,
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -213,6 +219,7 @@ describe('AiAgentService.execAgent - share visitors and heterogeneous agents', (
     mockReserveShareVisitorTopic.mockResolvedValue({ id: 'topic-1' });
     mockGetUserSettings.mockResolvedValue({});
     mockGetScopedOnlineDevices.mockResolvedValue([]);
+    mockFindWakeableManagedDevices.mockResolvedValue([]);
     mockGetAgentConfig.mockResolvedValue(
       agentConfig({
         boundDeviceId: 'device-1',
@@ -257,6 +264,29 @@ describe('AiAgentService.execAgent - share visitors and heterogeneous agents', (
     expect(mockGetScopedOnlineDevices).toHaveBeenCalledWith({}, 'creator-1', undefined);
     expect(mockMessageCreate).not.toHaveBeenCalled();
     expect(mockCreateOperation).not.toHaveBeenCalled();
+  });
+
+  // The creator's sleeping managed cloud device is woken by the dispatch, as it
+  // is for the creator's own runs; refusing it here failed every visitor run.
+  it('lets a granted visitor through to a sleeping managed cloud device', async () => {
+    mockFindWakeableManagedDevices.mockResolvedValue([{ deviceId: 'device-1', scope: 'personal' }]);
+
+    const error = await run(true).then(
+      () => undefined,
+      (e: unknown) => e as { message?: string },
+    );
+    expect(error?.message).not.toBe('ShareHeteroDeviceUnavailable');
+    // Looked up as the creator, whose device it is.
+    expect(mockFindWakeableManagedDevices).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'creator-1', workspaceId: undefined }),
+      expect.arrayContaining(['device-1']),
+      [],
+    );
+    expect(mockDispatchHeteroAgent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ requestedDeviceId: 'device-1' }),
+    );
   });
 
   it('lets a granted visitor through when the bound device is online', async () => {
