@@ -1156,6 +1156,7 @@ export default {
   'usage.window.rule.auto7d': 'Auto Model weekly limit',
   'usage.window.rule.autoMonth': 'Auto Model monthly limit',
   'usage.window.pool.auto': 'Auto Model',
+  'usage.window.pool.device': 'Cloud devices',
   'usage.window.pool.other': 'Other models',
   'usage.window.rule.plan5h': '5-hour limit',
   'usage.window.rule.plan7d': 'Weekly limit',
