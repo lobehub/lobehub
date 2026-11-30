@@ -245,6 +245,19 @@ describe('handleDefaultAnthropicError', () => {
       errorType: AgentRuntimeErrorType.LocationNotSupportError,
     });
   });
+
+  it.each([
+    [401, AgentRuntimeErrorType.InvalidProviderAPIKey],
+    [403, AgentRuntimeErrorType.LocationNotSupportError],
+    [413, AgentRuntimeErrorType.RequestBodyTooLarge],
+  ])('classifies a %i with a primitive error body by its status', (status, errorType) => {
+    expect(
+      handleDefaultAnthropicError(
+        { error: 'Request failed', status },
+        { apiKey: 'test-key', baseURL: 'https://api.example.com/anthropic' },
+      ),
+    ).toMatchObject({ errorType });
+  });
 });
 
 describe('createAnthropicCompatibleRuntime', () => {
