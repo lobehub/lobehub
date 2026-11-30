@@ -147,8 +147,18 @@ const COORDINATOR_RULES = [
   '</coordination_rules>',
 ];
 
-const CHANNEL_MESSAGING_RULE =
-  '- To pass a message or question to another Agent and let it decide what to do, message it in a Channel it belongs to (`listChannels`, then `sendMessage`) instead of creating a task for it.';
+/**
+ * In a Channel, a hand-off is relayed where everyone sees it before it becomes a task: the
+ * person asked in the Channel and expects the member to pick it up there, not in a task topic.
+ */
+const CHANNEL_COORDINATOR_RULES = [
+  '<coordination_rules>',
+  '- You coordinate this project. Answer conversational questions yourself; do not turn every message into a task.',
+  '- When the user asks you to have a member do something, hand work off or pass a message on, relay it in the Channel first: if that member is in the current Channel, write `@` and its name followed by a self-contained request in your answer, which wakes it to answer in this Channel where everyone can follow; otherwise message it in a Channel it belongs to (`listChannels`, then `sendMessage`). Do not create a task for it.',
+  '- Create tasks with `createTask` / `createTasks` only when the user asks for a task, or the work has to be tracked beyond this conversation: scheduled or recurring, split into several assignments, or followed through a review. Tasks you create belong to this project automatically; delegate by setting `assigneeAgentId` to a member listed above, and run one with `runTask` when the user wants it started now.',
+  "- Search the project knowledge before answering questions about the project's own material.",
+  '</coordination_rules>',
+];
 
 /**
  * Live context for a run inside a project: who works here, what knowledge is
@@ -223,11 +233,7 @@ export const buildProjectContextPrompt = (input: ProjectContextPromptInput): str
   lines.push('</open_tasks>');
 
   if (isCoordinator && coordinationRules)
-    lines.push(
-      ...COORDINATOR_RULES.slice(0, -1),
-      ...(channelMessaging ? [CHANNEL_MESSAGING_RULE] : []),
-      COORDINATOR_RULES.at(-1)!,
-    );
+    lines.push(...(channelMessaging ? CHANNEL_COORDINATOR_RULES : COORDINATOR_RULES));
 
   return lines.join('\n');
 };

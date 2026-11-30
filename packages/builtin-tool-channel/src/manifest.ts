@@ -225,7 +225,7 @@ export const ChannelManifest: BuiltinToolManifest = {
     {
       name: ChannelApiName.sendMessage,
       description:
-        "Ask or tell another Agent something, in the conversation between you two, never in the person's conversation or a group: its answer wakes you there, and what you then write is posted back where you asked. Address one Agent per call; to ask several, call once for each. Find agentIds with listChannels. The person sees a notice of the message where you are answering, so do not paste a link or open a Thread for it: say briefly what you asked and that the answer will follow.",
+        "Ask or tell another Agent something, in the conversation between you two, never in the person's conversation or a group: its answer wakes you there, and what you then write is posted back where you asked. Address one Agent per call; to ask several, call once for each. Find agentIds with listChannels. For an Agent that is a member of the current Channel, @mention it in your answer instead, so the exchange stays in the Channel where everyone sees it. The person sees a notice of the message where you are answering, so do not paste a link or open a Thread for it: say briefly what you asked and that the answer will follow.",
       parameters: {
         type: 'object',
         additionalProperties: false,

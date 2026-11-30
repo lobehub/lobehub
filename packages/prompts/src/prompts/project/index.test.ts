@@ -56,6 +56,28 @@ describe('buildProjectContextPrompt', () => {
     expect(prompt.indexOf(rule)).toBeLessThan(prompt.indexOf('</coordination_rules>'));
   });
 
+  // "Have Cook do X" asked in a Channel was turned into a task run in its own topic, out of the
+  // Channel's sight; in a Channel the coordinator relays it there and keeps tasks for tracked work.
+  it('relays a hand-off in the Channel before creating a task for it', () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      channelMessaging: true,
+      currentAgentId: 'agt_coord',
+    });
+    const relay = prompt.indexOf('relay it in the Channel first');
+    const task = prompt.indexOf('Create tasks with `createTask` / `createTasks` only when');
+
+    expect(relay).toBeGreaterThan(-1);
+    expect(prompt).toContain('write `@` and its name followed by a self-contained request');
+    expect(task).toBeGreaterThan(relay);
+    expect(prompt).not.toContain('When the user asks for work that should be planned');
+    expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
+
+    const outsideChannel = buildProjectContextPrompt({ ...input, currentAgentId: 'agt_coord' });
+    expect(outsideChannel).toContain('When the user asks for work that should be planned');
+    expect(outsideChannel).not.toContain('relay it in the Channel first');
+  });
+
   it('marks a member agent and leaves the coordination rules out', () => {
     const prompt = buildProjectContextPrompt({ ...input, currentAgentId: 'agt_writer' });
 
