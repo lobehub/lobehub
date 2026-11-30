@@ -23,15 +23,20 @@ export interface PromptCacheSnapshot {
    * reply it produced, which becomes part of the history.
    */
   contextTokens: number;
-  /** Epoch milliseconds at which the provider is expected to drop the cache. */
-  expiresAt: number;
+  /**
+   * Epoch milliseconds at which the provider is expected to drop the cache. Absent when the server
+   * recorded no cache lifetime for the reply (no caching requested, no cache hit yet, or an
+   * implicit cache of a family without a known lifetime).
+   */
+  expiresAt?: number;
   /** The latest request's input, which a warm cache serves at the cache-read price. */
   inputTokens: number;
   /** Id of the reply the snapshot describes; a dismissal holds until a newer reply. */
   messageId: string;
   model?: string;
   provider?: string;
-  ttlSeconds: number;
+  /** Recorded cache lifetime in seconds; absent together with `expiresAt`. */
+  ttlSeconds?: number;
 }
 
 const getUsage = (message: UIChatMessage) => message.usage ?? message.metadata?.usage;
@@ -55,7 +60,7 @@ export const collectDisplayedMessageIds = (displayMessages: UIChatMessage[]): Se
  * Reads the prompt cache the conversation's latest reply left.
  *
  * Use when:
- * - Deciding whether the next reply re-reads the whole conversation at the cache-write price.
+ * - Deciding whether the next reply re-reads the whole conversation at the full input price.
  *
  * Expects:
  * - `messages` are the conversation's flat DB messages in send order. They include replies on
@@ -65,8 +70,8 @@ export const collectDisplayedMessageIds = (displayMessages: UIChatMessage[]): Se
  * Returns:
  * - The snapshot of the latest assistant message with recorded usage. User or tool messages and
  *   usage-less replies after it (a failed or aborted run) are skipped, since that run never
- *   reached the cache. `undefined` when the server recorded no cache lifetime for that reply (no
- *   caching requested, or an implicit cache of a family without a known lifetime).
+ *   reached the cache. Its lifetime fields are absent when the server recorded none: a model
+ *   switch still re-reads the whole conversation, so its size alone matters there.
  */
 export const getPromptCacheSnapshot = (
   messages: UIChatMessage[],
@@ -81,24 +86,105 @@ export const getPromptCacheSnapshot = (
     if (!usage || !inputTokens) continue;
 
     const promptCache: MessagePromptCache | undefined = message.metadata?.promptCache;
-    if (!promptCache) return;
 
     return {
       contextTokens: inputTokens + (usage.totalOutputTokens ?? 0),
-      expiresAt: promptCache.requestStartedAt + promptCache.ttlSeconds * 1000,
       inputTokens,
       messageId: message.id,
       model: message.model ?? undefined,
       provider: message.provider ?? undefined,
-      ttlSeconds: promptCache.ttlSeconds,
+      ...(promptCache && {
+        expiresAt: promptCache.requestStartedAt + promptCache.ttlSeconds * 1000,
+        ttlSeconds: promptCache.ttlSeconds,
+      }),
     };
   }
 
   return;
 };
 
-/** Pricing lookup value for the cache-write price of a lifetime (Anthropic prices `5m` and `1h`). */
-export const toTTLLookup = (ttlSeconds: number) => (ttlSeconds >= 3600 ? '1h' : '5m');
+/**
+ * Pricing lookup value for the cache-write price of a lifetime (Anthropic prices `5m` and `1h`).
+ * An unknown lifetime prices as the default `5m` write.
+ */
+export const toTTLLookup = (ttlSeconds?: number) =>
+  ttlSeconds !== undefined && ttlSeconds >= 3600 ? '1h' : '5m';
+
+/**
+ * Why the next reply cannot read the prompt cache the latest reply left:
+ * - `expired`: the conversation sat idle past the cache lifetime.
+ * - `modelChanged`: the user switched models; a model never reads another model's cache.
+ * - `toolsChanged`: the agent's tools changed; providers cache the tool list ahead of the
+ *   conversation, so the whole cached prefix no longer matches.
+ */
+export type CacheBreakReason = 'expired' | 'modelChanged' | 'toolsChanged';
+
+export interface CacheBreakInput {
+  /** Model the next reply uses. */
+  model?: string;
+  /** Epoch milliseconds. */
+  now: number;
+  /** Provider the next reply uses. */
+  provider?: string;
+  snapshot: PromptCacheSnapshot;
+  /** The agent's tools differ from the ones the latest reply was sent with. */
+  toolsChanged: boolean;
+}
+
+/** Whether the next reply runs on another model than the latest reply; `false` when unknown. */
+export const isModelChanged = ({
+  model,
+  provider,
+  snapshot,
+}: Pick<CacheBreakInput, 'model' | 'provider' | 'snapshot'>): boolean =>
+  !!snapshot.model &&
+  !!model &&
+  (snapshot.model !== model ||
+    (!!snapshot.provider && !!provider && snapshot.provider !== provider));
+
+/**
+ * Resolves why the next reply re-reads the whole conversation at the full input price.
+ *
+ * Returns:
+ * - `modelChanged` whenever the model changed, with or without a recorded lifetime: the new model
+ *   starts without a cache either way.
+ * - `expired` or `toolsChanged` only for a reply with a recorded lifetime. Without one nothing
+ *   shows the conversation was cached, so neither can be said to make the next reply cost more.
+ * - `undefined` while the cache is still usable.
+ */
+export const getCacheBreakReason = (input: CacheBreakInput): CacheBreakReason | undefined => {
+  const { now, snapshot, toolsChanged } = input;
+  if (isModelChanged(input)) return 'modelChanged';
+  if (snapshot.expiresAt === undefined) return;
+  if (now >= snapshot.expiresAt) return 'expired';
+  if (toolsChanged) return 'toolsChanged';
+  return;
+};
+
+/** Order-independent key of an agent's tool ids, compared between replies. */
+export const toToolsKey = (toolIds: readonly string[]) => [...toolIds].sort().join('\n');
+
+/** Replies whose tools are remembered; older ones belong to conversations long left behind. */
+export const MAX_TOOLS_BASELINES = 20;
+
+/**
+ * Records the tools a reply was sent with: the first tools seen after it. A reply already recorded
+ * keeps its tools, so leaving the conversation, editing the agent's tools elsewhere and coming back
+ * still compares against what the reply used. The Conversation store is shared across topics, which
+ * is why each reply keeps its own entry.
+ *
+ * Returns the same object when nothing changed, so callers can skip the store write.
+ */
+export const recordToolsBaseline = (
+  baselines: Readonly<Record<string, string>>,
+  messageId: string,
+  toolsKey: string,
+): Readonly<Record<string, string>> => {
+  if (messageId in baselines) return baselines;
+
+  const entries = [...Object.entries(baselines), [messageId, toolsKey] as const];
+  return Object.fromEntries(entries.slice(-MAX_TOOLS_BASELINES));
+};
 
 export interface NextReplyCostEstimate {
   /** The next reply after the cache expired: the whole history is written to the cache again. */
@@ -138,7 +224,7 @@ export const estimateNextReplyCost = (
 };
 
 /**
- * Whether an expired cache is worth a notice: re-reading costs at least
+ * Whether a lost cache is worth a notice: re-reading costs at least
  * {@link IDLE_CACHE_NOTICE_MIN_EXTRA_USD} more than a warm reply, and the conversation fills at least
  * {@link IDLE_CACHE_NOTICE_MIN_CONTEXT_SHARE} of the model's window. A model whose card states no
  * window stays quiet: without it a fresh conversation cannot be shown to be meaningfully cheaper.

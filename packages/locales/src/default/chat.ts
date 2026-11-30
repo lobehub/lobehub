@@ -1115,7 +1115,11 @@ export default {
     "Couldn't carry your message to a new conversation. It's still here; try again.",
   'input.idleCache.info':
     'Right after a reply, the model can reuse what it just read, so continuing costs about {{usual}}. After a longer pause it has to read the whole conversation again. For a new question, a new conversation costs less, and what you typed comes along. Amounts are estimates.',
+  'input.idleCache.modelChangedInfo':
+    "A different model can't reuse what the previous one already read, so the next reply reads the whole conversation again. For a new question, a new conversation costs less, and what you typed comes along. Amounts are estimates.",
   'input.idleCache.newTopic': 'New conversation to save',
+  'input.idleCache.toolsChangedInfo':
+    "After the tools change, the model can't reuse what it already read, so the next reply reads the whole conversation again. For a new question, a new conversation costs less, and what you typed comes along. Amounts are estimates.",
   'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
