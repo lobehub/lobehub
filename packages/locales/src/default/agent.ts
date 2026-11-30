@@ -1272,10 +1272,11 @@ export default {
     'The creator has turned on topic access and may read the messages in your topics.',
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
   'share.visitor.tip.action': 'Tip',
+  'share.visitor.tip.amountRange': 'Enter a whole amount from {{min}} to {{max}}.',
   'share.visitor.tip.checkoutFailed': 'Couldn’t open the payment page. Please try again.',
   'share.visitor.tip.confirmFailed':
     'We couldn’t confirm your tip yet. If it doesn’t show up soon, contact support.',
-  'share.visitor.tip.continue': 'Leave a tip',
+  'share.visitor.tip.customAmount': 'Other amount',
   'share.visitor.tip.desc':
     'Your tip pays for the conversations visitors have with this Agent, yours included. Tips can’t be withdrawn and expire 6 months after payment.',
   'share.visitor.tip.processing': 'Your payment is processing. The tip is added once it clears.',

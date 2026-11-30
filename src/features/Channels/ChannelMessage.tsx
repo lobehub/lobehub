@@ -51,7 +51,7 @@ import { showsReplyQuote } from './replyQuote';
 import type { ReplyTopic } from './ReplyTopicPanel';
 import { ReplyWorks } from './ReplyWorks';
 import { shareRefusalOf } from './shareRefusal';
-import { ShareRefusalNotice } from './ShareRefusalNotice';
+import { ShareRefusalActions } from './ShareRefusalActions';
 import { styles } from './styles';
 import type { ChannelThreadDraft } from './threadDraft';
 import { ThreadPreviewCard } from './ThreadPreviewCard';
@@ -151,7 +151,10 @@ export const ChannelMessage = ({
       attachments: detail.attachments.filter((file) => message.fileIds.includes(file.id)),
     });
   const isRequest = message.author.type === 'user' && !isRoot;
-  const shareRefusal = isRequest && !delivery ? shareRefusalOf(detail, message.id) : undefined;
+  // A shared Agent's reply refused by a share limit: its text says why, the actions follow it.
+  const shareRefusal = message.replyError
+    ? shareRefusalOf(detail, message.replyError.jobId)
+    : undefined;
   const agentAuthorId = message.author.type === 'agent' ? message.author.id : null;
   const agentMember = agentAuthorId
     ? detail.members.find((member) => member.agentId === agentAuthorId)
@@ -258,12 +261,7 @@ export const ChannelMessage = ({
           title: message.author.name || t('deletedMember'),
         }}
         belowMessage={
-          delivery ??
-          (shareRefusal ? (
-            <ShareRefusalNotice {...shareRefusal} />
-          ) : isRequest ? (
-            <MessageRoutingStatus message={message} />
-          ) : undefined)
+          delivery ?? (isRequest ? <MessageRoutingStatus message={message} /> : undefined)
         }
         customAvatarRender={(_, avatar) => (
           <Flexbox {...stylex.props(styles.messageAvatar)}>
@@ -370,6 +368,7 @@ export const ChannelMessage = ({
             )}
             {message.ask && <AskCard ask={message.ask} detail={detail} message={message} />}
             {!!message.works?.length && <ReplyWorks works={message.works} />}
+            {shareRefusal && <ShareRefusalActions {...shareRefusal} />}
             {failures?.map((job) => (
               <ReplyFailureCard job={job} key={job.id} />
             ))}

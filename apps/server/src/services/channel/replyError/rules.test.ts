@@ -341,6 +341,26 @@ describe('rule-based reply error cards', () => {
     );
   });
 
+  // These read "Coder's reply could not start.", without saying what the visitor should change.
+  it.each([
+    ['SharePromptTooLong', 'share_prompt_too_long', '这条消息超出了 Coder 允许的长度'],
+    ['ShareAttachmentTooLarge', 'share_attachment_too_large', '最多带 10 个文件，每个不超过 32 MB'],
+    ['ShareFileStorageExceeded', 'share_file_storage', 'Coder 的附件空间已满'],
+  ])('tells the visitor what to change when a share refuses %s', (type, kind, text) => {
+    const card = ruleBasedReplyError(
+      facts(
+        { error: { message: 'refused', type } },
+        { share: { showErrorDetails: false } },
+        { acceptedAt: null },
+      ),
+      'zh-CN',
+      NOW,
+    );
+    expect(card.kind).toBe(kind);
+    expect(card.actions).toEqual([]);
+    expect(card.summary).toContain(text);
+  });
+
   it("never persists a shared Agent's owner detail, even with the share's details enabled", () => {
     const card = ruleBasedReplyError(
       facts(
