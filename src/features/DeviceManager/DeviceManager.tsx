@@ -10,6 +10,7 @@ import {
   Empty,
   Flexbox,
   Icon,
+  SearchBar,
   Text,
 } from '@lobehub/ui';
 import {
@@ -19,19 +20,17 @@ import {
   MonitorDownIcon,
   MonitorUpIcon,
   RefreshCwIcon,
+  SearchXIcon,
   ServerIcon,
   TerminalIcon,
   ZapIcon,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import AsyncBoundary from '@/components/AsyncBoundary';
-import VisibilityFilter, {
-  matchesVisibilityFilter,
-  type VisibilityFilterValue,
-} from '@/components/VisibilityFilter';
+import VisibilityFilter from '@/components/VisibilityFilter';
 import SettingsPageActions from '@/features/Settings/features/SettingsPageActions';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
@@ -42,6 +41,7 @@ import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
 import { DeviceGridSkeleton } from './Skeleton';
+import { useDeviceListFilter } from './useDeviceListFilter';
 
 const styles = createStaticStyles(({ css }) => ({
   // ─── Onboarding empty state ───
@@ -262,13 +262,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // surface to its own. In a workspace the server already strips other
   // members' private devices, so both visibility pools list here together.
   const devices = (data ?? []).filter((d) => d.scope === scope);
-  // Workspace only: narrow the one list to private or shared devices.
-  const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
-  const isPrivateDevice = (d: (typeof devices)[number]) => d.visibility === 'private';
+  // Workspace only: narrow the one list to private or shared devices; the
+  // search (name / hostname / OS / enroller) stacks on top in both pools.
   const showVisibilityFilter = isWorkspace && devices.length > 0;
-  const visibleDevices = showVisibilityFilter
-    ? devices.filter((d) => matchesVisibilityFilter(isPrivateDevice(d), visibilityFilter))
-    : devices;
+  const { emptyKind, keyword, setKeyword, setVisibilityFilter, visibilityFilter, visibleDevices } =
+    useDeviceListFilter(devices, { visibility: showVisibilityFilter });
   // A device connected from here starts private; its card menu publishes it.
   const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
@@ -350,7 +348,28 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
-    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
+    // Wraps (capped to the row) so the search + scope filter fit a narrow mobile
+    // page instead of clipping the actions offscreen.
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      justify={'flex-end'}
+      style={{ flex: 'none', maxWidth: '100%' }}
+      wrap={'wrap'}
+    >
+      {devices.length > 0 && (
+        <SearchBar
+          allowClear
+          aria-label={t('devices.search.placeholder')}
+          placeholder={t('devices.search.placeholder')}
+          size={size}
+          style={{ maxWidth: '100%', width: 220 }}
+          value={keyword}
+          variant={'filled'}
+          onInputChange={setKeyword}
+        />
+      )}
       {showVisibilityFilter && (
         <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
       )}
@@ -424,10 +443,20 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       onRetry={() => mutate()}
     >
       {visibleDevices.length === 0 ? (
-        <Empty
-          description={t('visibilityFilter.empty', { ns: 'common' })}
-          style={{ paddingBlock: 48 }}
-        />
+        emptyKind === 'search' ? (
+          // A search miss offers the way back, not the onboarding "no devices".
+          <Empty
+            action={<Button onClick={() => setKeyword('')}>{t('devices.search.clear')}</Button>}
+            description={t('devices.search.empty', { keyword: keyword.trim() })}
+            icon={SearchXIcon}
+            style={{ paddingBlock: 48 }}
+          />
+        ) : (
+          <Empty
+            description={t('visibilityFilter.empty', { ns: 'common' })}
+            style={{ paddingBlock: 48 }}
+          />
+        )
       ) : (
         <DeviceGrid>
           {visibleDevices.map((device) => (
