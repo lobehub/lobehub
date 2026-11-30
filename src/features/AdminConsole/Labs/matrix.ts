@@ -30,28 +30,38 @@ export const LAB_FLAG_READ_ONLY: Partial<Record<string, 'pageCollabDeployment'>>
   enablePageCollab: 'pageCollabDeployment',
 };
 
-export interface LabRowAvailability {
-  /** The switch is shown but cannot be flipped here. */
-  readOnly: boolean;
-  /** The deployment cannot run this experiment at all (e.g. business-only). */
-  unavailable: boolean;
+/** Deployment facts that decide which experiments this console can offer. */
+export interface LabRowSurface {
+  /** The deployment ships the business feature service (`企业功能`). */
+  businessFeaturesEnabled: boolean;
+  /** The console runs inside the Electron shell. */
+  isDesktop: boolean;
 }
 
 /**
- * Whether a row can be edited on this deployment.
+ * Whether an experiment can run on this deployment at all.
  *
- * `businessOnly` experiments need a service a self-hosted deployment does not
- * have, so switching them on here would do nothing; they are dimmed instead of
- * silently stored. `LAB_FLAG_READ_ONLY` rows are also gated elsewhere.
+ * Rows that cannot are hidden instead of dimmed: `businessOnly` labs need the
+ * business feature service a self-hosted deployment does not have, and
+ * `desktopOnly` labs are Electron main-process features that do not exist on
+ * web. A switch there would store a flag nothing reads, and disabling it still
+ * asks the admin to reason about an experiment this surface cannot run.
+ * Selector-only rows carry no such gate.
  */
-export const getLabRowAvailability = (
-  row: LabMatrixRow,
-  businessFeaturesEnabled: boolean,
-): LabRowAvailability => ({
-  readOnly: Boolean(LAB_FLAG_READ_ONLY[row.flag]),
-  unavailable:
-    row.kind === 'feature' && row.feature.businessOnly === true && !businessFeaturesEnabled,
-});
+export const isLabRowAvailable = (row: LabMatrixRow, surface: LabRowSurface): boolean => {
+  if (row.kind === 'extra') return true;
+
+  const { businessOnly, desktopOnly } = row.feature;
+
+  if (businessOnly && !surface.businessFeaturesEnabled) return false;
+  if (desktopOnly && !surface.isDesktop) return false;
+
+  return true;
+};
+
+/** A visible row whose switch is also gated by another deployment setting. */
+export const isLabRowReadOnly = (row: LabMatrixRow): boolean =>
+  Boolean(LAB_FLAG_READ_ONLY[row.flag]);
 
 /**
  * Selector-only rows that already have upstream copy, mapped to their `labs`
@@ -102,6 +112,10 @@ export const getLabMatrixRows = (): LabMatrixRow[] =>
     flag: feature.flag,
     kind: 'feature',
   }));
+
+/** The matrix as rendered on `surface`: unavailable experiments do not appear. */
+export const getVisibleLabRows = (surface: LabRowSurface): LabMatrixRow[] =>
+  getLabMatrixRows().filter((row) => isLabRowAvailable(row, surface));
 
 /**
  * Switches that exist in `labPreferSelectors` but have no Labs settings entry.

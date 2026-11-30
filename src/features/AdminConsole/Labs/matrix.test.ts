@@ -6,11 +6,14 @@ import { labPreferSelectors } from '@/store/user/slices/preference/selectors/lab
 import {
   getLabExtraSwitches,
   getLabMatrixRows,
-  getLabRowAvailability,
   getLabRowBadges,
+  getVisibleLabRows,
+  isLabRowAvailable,
+  isLabRowReadOnly,
   LAB_EXTRA_COPY_STEM,
   LAB_FLAG_READ_ONLY,
   type LabMatrixRow,
+  type LabRowSurface,
 } from './matrix';
 
 const extraRows = (rows: LabMatrixRow[]) =>
@@ -66,7 +69,13 @@ describe('admin Labs matrix', () => {
   });
 });
 
-describe('admin Labs row availability', () => {
+describe('admin Labs row visibility', () => {
+  // The console runs in a browser on a self-hosted deployment: neither the
+  // business feature service nor the Electron main process exists here.
+  const webSurface: LabRowSurface = { businessFeaturesEnabled: false, isDesktop: false };
+  const desktopSurface: LabRowSurface = { businessFeaturesEnabled: false, isDesktop: true };
+  const businessSurface: LabRowSurface = { businessFeaturesEnabled: true, isDesktop: false };
+
   const businessRow: LabMatrixRow = {
     feature: {
       businessOnly: true,
@@ -79,34 +88,57 @@ describe('admin Labs row availability', () => {
     kind: 'feature',
   };
 
-  it('marks business-only labs unavailable until the deployment enables business features', () => {
-    expect(getLabRowAvailability(businessRow, false)).toEqual({
-      readOnly: false,
-      unavailable: true,
-    });
-    expect(getLabRowAvailability(businessRow, true)).toEqual({
-      readOnly: false,
-      unavailable: false,
-    });
+  it('hides business-only labs when the deployment has no business features', () => {
+    expect(isLabRowAvailable(businessRow, webSurface)).toBe(false);
+    expect(isLabRowAvailable(businessRow, businessSurface)).toBe(true);
+
+    // The row is absent, not dimmed: a switch that cannot take effect is noise.
+    expect(getVisibleLabRows(webSurface).map(({ flag }) => flag)).not.toContain(
+      'enableTopicBugReport',
+    );
+    expect(getVisibleLabRows(businessSurface).map(({ flag }) => flag)).toContain(
+      'enableTopicBugReport',
+    );
   });
 
-  it('marks page collaboration read-only because a deployment gate also applies', () => {
+  it('hides desktop-only labs on web and keeps them in the desktop shell', () => {
+    for (const surface of [webSurface, businessSurface]) {
+      const flags = getVisibleLabRows(surface).map((row) => row.flag);
+      expect(flags).not.toContain('enableImessage');
+      expect(flags).not.toContain('enableDesktopSplitView');
+    }
+
+    const desktopFlags = getVisibleLabRows(desktopSurface).map((row) => row.flag);
+    expect(desktopFlags).toContain('enableImessage');
+    expect(desktopFlags).toContain('enableDesktopSplitView');
+  });
+
+  it('only renders rows the surface can actually run', () => {
+    for (const surface of [webSurface, desktopSurface, businessSurface]) {
+      const rows = getVisibleLabRows(surface);
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(isLabRowAvailable(row, surface)).toBe(true);
+    }
+  });
+
+  it('keeps page collaboration read-only because a deployment gate also applies', () => {
     const row = getLabMatrixRows().find(({ flag }) => flag === 'enablePageCollab')!;
 
     expect(LAB_FLAG_READ_ONLY.enablePageCollab).toBe('pageCollabDeployment');
-    expect(getLabRowAvailability(row, true)).toEqual({ readOnly: true, unavailable: false });
+    expect(isLabRowReadOnly(row)).toBe(true);
   });
 
   it('leaves plain labs editable', () => {
     const row = getLabMatrixRows().find(({ flag }) => flag === 'enableProjects')!;
 
-    expect(getLabRowAvailability(row, false)).toEqual({ readOnly: false, unavailable: false });
+    expect(isLabRowReadOnly(row)).toBe(false);
   });
 
-  it('never marks selector-only rows unavailable', () => {
+  it('never hides selector-only switches', () => {
     const row = getLabExtraSwitches().find(({ flag }) => flag === 'enableTaskVerify')!;
 
-    expect(getLabRowAvailability(row, false)).toEqual({ readOnly: false, unavailable: false });
+    expect(isLabRowAvailable(row, webSurface)).toBe(true);
+    expect(isLabRowReadOnly(row)).toBe(false);
   });
 });
 
