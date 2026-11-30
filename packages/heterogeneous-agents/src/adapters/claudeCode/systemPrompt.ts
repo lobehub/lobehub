@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { hasCliFlag, isClaudeCodeVersionAtLeast } from './claudeCodeCli';
+import { hasCliFlag, isClaudeCodeVersionAtLeast } from './cli';
 
 /**
  * First Claude Code that reads `--append-system-prompt-file`: the flag is in the

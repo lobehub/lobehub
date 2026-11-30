@@ -5,10 +5,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  claudeCodeAppendsSystemPromptFile,
-  prepareClaudeCodeSystemPrompt,
-} from './claudeCodeSystemPrompt';
+import { claudeCodeAppendsSystemPromptFile, prepareClaudeCodeSystemPrompt } from './systemPrompt';
 
 const fileArg = (args: string[]) => args[args.indexOf('--append-system-prompt-file') + 1];
 

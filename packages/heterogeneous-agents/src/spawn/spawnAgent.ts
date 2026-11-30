@@ -23,6 +23,7 @@ import {
   resolveClaudeCodePermissionMode,
 } from '../adapters/claudeCode/permission';
 import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
+import { prepareClaudeCodeSystemPrompt } from '../adapters/claudeCode/systemPrompt';
 import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
 import {
   buildCodexLobeHubContextArgs,
@@ -42,7 +43,6 @@ import {
   spawnTraeAcpAgent,
 } from '../core/acp/spawnAgent';
 import { AgentStreamPipeline, type UploadHeterogeneousImage } from './agentStreamPipeline';
-import { prepareClaudeCodeSystemPrompt } from "./claudeCodeSystemPrompt";
 import { resolveCliSpawnPlan } from './cliSpawn';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';

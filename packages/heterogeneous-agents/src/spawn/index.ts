@@ -227,7 +227,7 @@ export {
   claudeCodeAppendsSystemPromptFile,
   type ClaudeCodeSystemPrompt,
   prepareClaudeCodeSystemPrompt,
-} from './claudeCodeSystemPrompt';
+} from '../adapters/claudeCode/systemPrompt';
 export {
   ensureClaudeCodeResumeTranscript,
   type EnsureResumeTranscriptReason,

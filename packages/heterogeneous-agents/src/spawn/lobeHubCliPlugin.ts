@@ -3,6 +3,7 @@ import { lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { hasCliFlag, isClaudeCodeVersionAtLeast } from '../adapters/claudeCode/cli';
 import type { AgentContentBlock, AgentPromptInput } from '../protocol';
 import {
   LOBEHUB_CLI_GUIDE_CONTEXT,
@@ -11,7 +12,6 @@ import {
   lobeHubCliSkillBody,
   lobeHubCliSkillDescription,
 } from '../protocol/lobeHubCliGuide';
-import { hasCliFlag, isClaudeCodeVersionAtLeast } from './claudeCodeCli';
 
 /**
  * Delivers the `lh` guide to Claude Code as a native skill instead of text in
