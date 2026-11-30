@@ -8,7 +8,6 @@ import {
   COMPUTER_USE_IDENTIFIER as AuvIdentifier,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
-import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
 import type {
   GatewayConnectionState,
@@ -209,8 +208,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeToolCall(identifier, apiName, args),
     );
 
-    // Wire up MCP call handler (tunneled stdio MCP calls from the cloud server)
-    srv.setMcpCallHandler((mcpCall) => this.executeMcpCall(mcpCall));
+    // Wire up MCP call handler: tunneled calls from the cloud server run on the
+    // local MCP client, for stdio binaries and localhost / LAN HTTP endpoints
+    srv.setMcpCallHandler((call, context) => executeMcpGatewayCall(this.mcpCtr, call, context));
 
     // Wire up message API handler
     srv.setMessageApiHandler((platform, apiName, payload) =>
@@ -544,19 +544,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
 
     return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
-  }
-
-  /**
-   * Run a tunneled MCP call through the local MCP client, for servers only this
-   * machine can reach: stdio binaries and localhost / LAN HTTP endpoints.
-   */
-  private async executeMcpCall(mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<BuiltinServerRuntimeOutput> {
-    return executeMcpGatewayCall(this.mcpCtr, mcpCall);
   }
 
   private async executeMessageApi(

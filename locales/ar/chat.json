@@ -504,8 +504,6 @@
   "floatingChatPanel.expand": "توسيع الدردشة",
   "followUpPlaceholder": "متابعة. @ لإسناد مهام لوكلاء آخرين.",
   "followUpPlaceholderHeterogeneous": "تابع.",
-  "gatewayMode.cardTitle": "وضع بوابة الوكيل",
-  "gatewayMode.desc": "قم بتشغيل الوكلاء في السحابة من خلال بوابة الوكلاء الخاصة بـ LobeHub. تستمر المهام في العمل حتى بعد إغلاق الصفحة.",
   "globalApproval.collapse": "طي",
   "globalApproval.dismiss": "رفض",
   "globalApproval.dismissFailed": "تعذر التجاهل. يرجى المحاولة مرة أخرى.",

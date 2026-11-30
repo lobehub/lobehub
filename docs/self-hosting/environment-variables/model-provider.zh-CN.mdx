@@ -291,6 +291,13 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 
 ## DeepSeek AI
 
+### `ENABLED_DEEPSEEK`
+
+- 类型：可选
+- 描述：默认启用 DeepSeek 作为模型供应商，当设为 0 时关闭 DeepSeek 服务。DeepSeek 是新助理的默认供应商，关闭时请同时将 [`DEFAULT_AGENT_CONFIG`](/zh/docs/self-hosting/environment-variables/basic) 设为仍启用的供应商下的模型，例如 `provider=openai;model=gpt-5.4-mini`
+- 默认值：`1`
+- 示例：`0`
+
 ### `DEEPSEEK_PROXY_URL`
 
 - 类型：可选

@@ -30,16 +30,10 @@ export interface AgentSelfIterationChatConfig {
 }
 
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
-
   /**
    * Disable context caching
    */
   disableContextCaching?: boolean;
-  /**
-   * Disable Gateway mode for this agent. Undefined means Gateway mode follows
-   * the app-level default and stays enabled when the server supports it.
-   */
-  disableGatewayMode?: boolean;
 
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
@@ -213,7 +207,6 @@ export const SelfIterationChatConfigSchema = z.object({
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
-    disableGatewayMode: z.boolean().optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),

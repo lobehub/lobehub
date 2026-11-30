@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./connectionLoss": "./src/connectionLoss.ts",
     "./endpoint": "./src/endpoint.ts"
   },
   "main": "./src/index.ts",

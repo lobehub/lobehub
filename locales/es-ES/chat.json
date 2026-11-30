@@ -504,8 +504,6 @@
   "floatingChatPanel.expand": "Expandir chat",
   "followUpPlaceholder": "Seguimiento. Usa @ para asignar tareas a otros agentes.",
   "followUpPlaceholderHeterogeneous": "Continuar.",
-  "gatewayMode.cardTitle": "Modo de Puerta de Enlace del Agente",
-  "gatewayMode.desc": "Ejecuta agentes en la nube a través de la Puerta de Enlace de Agentes de LobeHub. Las tareas continúan ejecutándose incluso después de cerrar la página.",
   "globalApproval.collapse": "Colapsar",
   "globalApproval.dismiss": "Descartar",
   "globalApproval.dismissFailed": "No se pudo descartar. Inténtalo de nuevo.",
