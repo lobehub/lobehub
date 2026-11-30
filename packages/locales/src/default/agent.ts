@@ -1283,6 +1283,8 @@ export default {
   'share.visitor.tip.processing': 'Your payment is processing. The tip is added once it clears.',
   'share.visitor.tip.refunded':
     'This Agent was deleted before your payment went through, so it has been refunded.',
+  'share.visitor.tip.retryFailed':
+    'Your tip arrived, but your last message didn’t run again. Please send it again.',
   'share.visitor.tip.thanks': 'Thanks for your tip! The Agent can keep replying to visitors.',
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this Agent',

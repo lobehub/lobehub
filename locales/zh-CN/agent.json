@@ -1031,6 +1031,7 @@
   "share.visitor.tip.desc": "你的打赏用于支付访客与这个助手的对话费用，也包括你自己的对话。自支付起 6 个月内有效。",
   "share.visitor.tip.processing": "付款处理中，到账后打赏即生效。",
   "share.visitor.tip.refunded": "付款完成前这个助手已被删除，款项已原路退回。",
+  "share.visitor.tip.retryFailed": "打赏已到账，但上一条消息没能自动重新运行，请再发送一次。",
   "share.visitor.tip.thanks": "感谢打赏！助手可以继续回复访客了。",
   "share.visitor.tip.tipped": "你已打赏 {{amount}}",
   "share.visitor.tip.title": "打赏这个助手",
