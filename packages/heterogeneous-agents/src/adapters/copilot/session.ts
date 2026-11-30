@@ -8,15 +8,15 @@ import { isRecord } from '@lobechat/utils/object';
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
-import type { AcpRpcMessage } from '../../core/acp/stdioClient';
-import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
-import type { AgentPromptInput, BuildAgentInputOptions } from '../../spawn/input';
 import type {
   TraeAcpImagePromptBlock,
   TraeAcpPromptBlock,
   TraeAcpTextPromptBlock,
-} from '../trae/session';
-import { buildTraeAcpPrompt } from '../trae/session';
+} from '../../core/acp/prompt';
+import { buildTraeAcpPrompt } from '../../core/acp/prompt';
+import type { AcpRpcMessage } from '../../core/acp/stdioClient';
+import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
+import type { AgentPromptInput, BuildAgentInputOptions } from '../../spawn/input';
 
 const NOTIFICATION_DRAIN_QUIET_MS = 250;
 const NOTIFICATION_DRAIN_TIMEOUT_MS = 2000;

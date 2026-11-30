@@ -5,12 +5,11 @@ import { PassThrough } from 'node:stream';
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { buildTraeAcpPrompt, type TraeAcpPromptBlock } from '../../core/acp/prompt';
 import {
   buildTraeAcpArgs,
-  buildTraeAcpPrompt,
   listTraeAcpModels,
   parseTraeAcpModelCatalog,
-  type TraeAcpPromptBlock,
   TraeAcpSession,
   type TraeAcpSessionOptions,
 } from './session';

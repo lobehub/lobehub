@@ -1,9 +1,9 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { isRecord } from '@lobechat/utils/object';
 
-import type { HeterogeneousAgentRuntimeStatus } from '../../adapters/claudeCode/sdkSession';
 import type { AgentStreamPipelineOptions } from '../../spawn/agentStreamPipeline';
 import { AgentStreamPipeline } from '../../spawn/agentStreamPipeline';
+import type { HeterogeneousAgentRuntimeStatus } from '../../spawn/runtimeStatus';
 import type { AcpRpcMessage } from './stdioClient';
 import { AcpStdioClient } from './stdioClient';
 

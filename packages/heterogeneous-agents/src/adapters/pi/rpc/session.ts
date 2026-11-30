@@ -4,7 +4,7 @@ import {
   AgentStreamPipeline,
   type UploadHeterogeneousImage,
 } from '../../../spawn/agentStreamPipeline';
-import type { HeterogeneousAgentRuntimeStatus } from '../../claudeCode/sdkSession';
+import type { HeterogeneousAgentRuntimeStatus } from '../../../spawn/runtimeStatus';
 import { PiRpcClient, PiRpcConnectionError, PiRpcResponseError } from './client';
 import { PiOperationContextUnavailableError } from './operationContext';
 import {

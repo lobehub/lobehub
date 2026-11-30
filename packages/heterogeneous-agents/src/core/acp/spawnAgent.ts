@@ -12,12 +12,13 @@ import { buildCursorAcpPrompt, CursorAcpSession } from '../../adapters/cursor/ac
 import { buildDevinAcpPrompt, DevinAcpSession } from '../../adapters/devin/session';
 import { buildDroidAcpPrompt, DroidAcpSession } from '../../adapters/droid/session';
 import { buildGrokAcpPrompt, GrokAcpSession } from '../../adapters/grokBuild/session';
-import { buildTraeAcpPrompt, TraeAcpSession } from '../../adapters/trae/session';
+import { TraeAcpSession } from '../../adapters/trae/session';
 import { resolveHeterogeneousAgentCommand } from '../../config';
 import { isPathLikeCommand } from '../../spawn/cliSpawn';
 import { getHeterogeneousAgentSpawnEnv } from '../../spawn/presetEnv';
 import type { SpawnAgentHandle, SpawnAgentOptions } from '../../spawn/spawnAgent';
 import { assertSpawnableWorkingDirectory } from '../../spawn/workingDirectory';
+import { buildTraeAcpPrompt } from './prompt';
 
 /**
  * ACP runtimes (Antigravity, Cursor, Devin, Droid, Grok, TRAE) behind the ordinary

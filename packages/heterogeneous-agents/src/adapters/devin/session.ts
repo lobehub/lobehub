@@ -3,16 +3,17 @@ import { isRecord } from '@lobechat/utils/object';
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
-import type { AcpRpcMessage } from '../../core/acp/stdioClient';
-import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
-import type { AgentPromptInput } from '../../protocol';
-import type { BuildAgentInputOptions } from '../../spawn/input';
 import type {
   TraeAcpImagePromptBlock,
   TraeAcpPromptBlock,
   TraeAcpTextPromptBlock,
-} from '../trae/session';
-import { buildTraeAcpPrompt, parseTraeAcpModelCatalog } from '../trae/session';
+} from '../../core/acp/prompt';
+import { buildTraeAcpPrompt } from '../../core/acp/prompt';
+import type { AcpRpcMessage } from '../../core/acp/stdioClient';
+import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
+import type { AgentPromptInput } from '../../protocol';
+import type { BuildAgentInputOptions } from '../../spawn/input';
+import { parseTraeAcpModelCatalog } from '../trae/session';
 
 const TRANSPORT = 'devin-acp' as const;
 

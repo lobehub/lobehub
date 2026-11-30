@@ -4,9 +4,9 @@ import { isCodexCollaborationMode } from '@lobechat/types';
 import { isRecord, pickString } from '@lobechat/utils/object';
 
 import type { AskUserBridge, InterventionAnswer } from '../../../askUser';
+import type { HeterogeneousAgentRuntimeStatus } from '../../../spawn/runtimeStatus';
 import { toStreamEvent } from '../../../spawn/streamEvent';
 import type { UsageData } from '../../../types';
-import type { HeterogeneousAgentRuntimeStatus } from '../../claudeCode/sdkSession';
 import { COLLABORATION_MODE_PHASE, type CollaborationModeReportData } from '../planMode';
 import { CodexAppServerAdapter } from './adapter';
 import {

@@ -28,9 +28,6 @@ export {
   buildClaudeSdkUserMessageFromStreamJson,
   ClaudeAgentSdkSession,
   type ClaudeAgentSdkSessionOptions,
-  type HeterogeneousAgentRuntimeState,
-  type HeterogeneousAgentRuntimeStatus,
-  type HeterogeneousAgentRuntimeTask,
 } from '../adapters/claudeCode/sdkSession';
 export {
   buildCodexAppServerArgs,
@@ -232,14 +229,21 @@ export {
 } from '../adapters/claudeCode/transcript/ensureResume';
 export {
   buildTraeAcpArgs,
+  TraeAcpSession,
+  type TraeAcpSessionOptions,
+} from '../adapters/trae/session';
+export {
   buildTraeAcpPrompt,
   type TraeAcpImagePromptBlock,
   type TraeAcpPromptBlock,
-  TraeAcpSession,
-  type TraeAcpSessionOptions,
   type TraeAcpTextPromptBlock,
-} from '../adapters/trae/session';
+} from '../core/acp/prompt';
 export { getHeterogeneousAgentSpawnEnv } from './presetEnv';
+export {
+  type HeterogeneousAgentRuntimeState,
+  type HeterogeneousAgentRuntimeStatus,
+  type HeterogeneousAgentRuntimeTask,
+} from './runtimeStatus';
 export {
   AMP_BASE_ARGS,
   buildQoderArgs,

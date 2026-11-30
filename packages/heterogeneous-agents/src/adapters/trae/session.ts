@@ -6,29 +6,17 @@ import {
   AcpAgentSession,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
+import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
+import { buildTraeAcpPrompt } from '../../core/acp/prompt';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
 import { AcpServerRequestError } from '../../core/acp/stdioClient';
 import type { AgentPromptInput, BuildAgentInputOptions } from '../../spawn/input';
-import { normalizeImage } from '../../spawn/input';
 
 const NOTIFICATION_DRAIN_QUIET_MS = 250;
 const NOTIFICATION_DRAIN_TIMEOUT_MS = 2000;
 const TRANSPORT = 'trae-acp' as const;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-export interface TraeAcpTextPromptBlock {
-  text: string;
-  type: 'text';
-}
-
-export interface TraeAcpImagePromptBlock {
-  data: string;
-  mimeType: string;
-  type: 'image';
-}
-
-export type TraeAcpPromptBlock = TraeAcpImagePromptBlock | TraeAcpTextPromptBlock;
 
 const TRAE_GLOBAL_VALUE_FLAGS = new Set(['--config', '--permission-mode', '--profile', '-c', '-p']);
 
@@ -68,27 +56,6 @@ export const buildTraeAcpArgs = (args: string[] = []): string[] => {
   }
 
   return [...globalArgs, 'acp', 'serve', '--yolo', ...serverArgs];
-};
-
-export const buildTraeAcpPrompt = async (
-  prompt: AgentPromptInput,
-  options: BuildAgentInputOptions = {},
-): Promise<TraeAcpPromptBlock[]> => {
-  const blocks = typeof prompt === 'string' ? [{ text: prompt, type: 'text' as const }] : prompt;
-  const result: TraeAcpPromptBlock[] = [];
-  for (const block of blocks) {
-    if (block.type === 'text') {
-      result.push({ text: block.text, type: 'text' });
-    } else {
-      const image = await normalizeImage(block.source, options);
-      result.push({
-        data: image.buffer.toString('base64'),
-        mimeType: image.mediaType,
-        type: 'image',
-      });
-    }
-  }
-  return result;
 };
 
 interface TraeAcpInitializeResult {

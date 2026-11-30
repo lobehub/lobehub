@@ -7,12 +7,12 @@ import {
   AcpAgentSession,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
+import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
+import { buildTraeAcpPrompt } from '../../core/acp/prompt';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
 import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
 import type { AgentPromptInput } from '../../protocol';
 import type { BuildAgentInputOptions } from '../../spawn/input';
-import type { TraeAcpPromptBlock } from '../trae/session';
-import { buildTraeAcpPrompt } from '../trae/session';
 import { buildAntigravityElicitationResponse, parseAntigravityQuestions } from './elicitation';
 import { buildAntigravityAcpLaunch } from './launch';
 
