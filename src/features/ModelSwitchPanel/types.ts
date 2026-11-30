@@ -4,8 +4,6 @@ import { type ComponentType } from 'react';
 
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
-export type GroupMode = 'byModel' | 'byProvider';
-
 export type PricingMode = 'image' | 'video';
 
 /**
@@ -45,27 +43,24 @@ export type ListItem =
       type: 'model-item-multiple';
     }
   | {
-      provider: EnabledProviderWithModels;
-      type: 'group-header';
-    }
-  | {
-      model: AiModelForSelect;
-      provider: EnabledProviderWithModels;
-      type: 'provider-model-item';
-    }
-  | {
       badge?: string;
       model: AiModelForSelect;
       provider: EnabledProviderWithModels;
       type: 'featured-model-item';
     }
   | {
-      provider: EnabledProviderWithModels;
-      type: 'empty-model';
-    }
-  | {
       type: 'no-provider';
     };
+
+/** One entry of the panel's left rail; picking it lists only that category's models. */
+export interface ModelCategory {
+  /** A model of the category; the rail shows that model's icon, the same one its rows show. */
+  iconModelId?: string;
+  /** `FEATURED_CATEGORY_ID`, `OTHER_CATEGORY_ID`, or a vendor series key. */
+  id: string;
+  /** Vendor name of a series category; the featured and other categories use localized labels. */
+  name?: string;
+}
 
 export type DropdownPlacement = DropdownMenuPlacement;
 

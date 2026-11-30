@@ -1,6 +1,6 @@
 import { Flexbox } from '@lobehub/ui';
 import { type ComponentType, type FC, type ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Rnd } from 'react-rnd';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
@@ -11,12 +11,10 @@ import { filterHiddenModels } from '@/utils/filterHiddenModels';
 
 import { ENABLE_RESIZING, MAX_WIDTH } from '../const';
 import { usePanelSize } from '../hooks/usePanelSize';
-import { usePanelState } from '../hooks/usePanelState';
 import { usePanelWidthConstraints } from '../hooks/usePanelWidthConstraints';
 import { resolvePanelHiddenPredicate } from '../utils';
 import { List } from './List';
 import type { PricingMode } from './ModelDetailPanel';
-import { Toolbar } from './Toolbar';
 
 interface PanelContentProps {
   /** Muted text shown after the active model's name, e.g. its reasoning effort */
@@ -60,8 +58,6 @@ export const PanelContent: FC<PanelContentProps> = ({
       ).length,
     [ModelItemComponent, enabledList, getModelDisabledReason, isModelHidden],
   );
-  const [searchKeyword, setSearchKeyword] = useState('');
-  const { groupMode, handleGroupModeChange } = usePanelState();
   const { panelHeight, panelWidth, handlePanelWidthChange } = usePanelSize(listedProviderCount);
   const {
     constrainedWidth,
@@ -79,22 +75,13 @@ export const PanelContent: FC<PanelContentProps> = ({
           {notice}
         </Flexbox>
       )}
-      <Toolbar
-        showGroupModeSwitch
-        groupMode={groupMode}
-        searchKeyword={searchKeyword}
-        onGroupModeChange={handleGroupModeChange}
-        onSearchKeywordChange={setSearchKeyword}
-      />
       <List
         ModelItemComponent={ModelItemComponent}
         activeSecondaryText={activeSecondaryText}
         enabledList={enabledList}
-        groupMode={groupMode}
         model={modelProp}
         pricingMode={pricingMode}
         provider={providerProp}
-        searchKeyword={searchKeyword}
         onModelChange={onModelChangeProp}
         onOpenChange={onOpenChange}
       />

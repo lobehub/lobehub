@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Block,
   cssVar,
   cx,
@@ -12,16 +11,11 @@ import {
   Icon,
   menuSharedStyles,
 } from '@lobehub/ui';
-import { LucideArrowRight, LucideBolt } from 'lucide-react';
+import { LucideArrowRight } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
-import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { ProviderItemRender } from '@/components/ModelSelect';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
-import { useInterfaceDensity } from '@/styles/density';
 
 import { styles } from '../../styles';
 import { type ListItem } from '../../types';
@@ -66,8 +60,6 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
   }) => {
     const { t } = useTranslation('components');
     const navigate = useWorkspaceAwareNavigate();
-    const activeSlug = useActiveWorkspaceSlug();
-    const compact = useInterfaceDensity() === 'compact';
     const [detailOpen, setDetailOpen] = useState(false);
 
     const selectModel = async (modelId: string, providerId: string) => {
@@ -103,64 +95,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
         );
       }
 
-      case 'group-header': {
-        return (
-          <Flexbox
-            horizontal
-            className={styles.groupHeader}
-            justify="space-between"
-            key={`header-${item.provider.id}`}
-            paddingBlock={compact ? '8px 2px' : '12px 4px'}
-            paddingInline={compact ? '10px 8px' : '12px 8px'}
-          >
-            <ProviderItemRender
-              logo={item.provider.logo}
-              name={item.provider.name}
-              provider={item.provider.id}
-              source={item.provider.source}
-            />
-            <ActionIcon
-              className="settings-icon"
-              icon={LucideBolt}
-              size="small"
-              title={t('ModelSwitchPanel.goToSettings')}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const url = urlJoin('/settings/provider', item.provider.id || 'all');
-                if (e.ctrlKey || e.metaKey) {
-                  window.open(buildWorkspaceAwarePath(url, activeSlug), '_blank');
-                } else {
-                  navigate(url);
-                }
-                onClose();
-              }}
-            />
-          </Flexbox>
-        );
-      }
-
-      case 'empty-model': {
-        return (
-          <Flexbox
-            horizontal
-            className={styles.menuItem}
-            gap={8}
-            key={`empty-${item.provider.id}`}
-            style={{ color: cssVar.colorTextTertiary }}
-            onClick={() => {
-              onClose();
-              navigate(`/settings/provider/${item.provider.id}`);
-            }}
-          >
-            {t('ModelSwitchPanel.emptyModel')}
-            <Icon icon={LucideArrowRight} />
-          </Flexbox>
-        );
-      }
-
-      case 'featured-model-item':
-      case 'provider-model-item': {
+      case 'featured-model-item': {
         const key = menuKey(item.provider.id, item.model.id);
         const isActive = key === activeKey;
         const restricted = isModelRestricted?.(item.model.id, item.provider.id);
