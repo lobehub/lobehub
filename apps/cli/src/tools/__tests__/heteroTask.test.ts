@@ -900,7 +900,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
   it('confirms the exit when no process for the operation is left on the device', async () => {
     findHeteroExecProcessesMock.mockResolvedValue([]);
 
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-missing' });
+    const result = await cancelHeteroTask({
+      heteroType: 'claude-code',
+      signal: 'SIGINT',
+      taskId: 'op-missing',
+    });
 
     expect(findHeteroExecProcessesMock).toHaveBeenCalledWith('op-missing');
     expect(result).toEqual({
@@ -922,7 +926,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
       return true;
     });
 
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan' });
+    const result = await cancelHeteroTask({
+      heteroType: 'claude-code',
+      signal: 'SIGINT',
+      taskId: 'op-orphan',
+    });
 
     expect(killSpy).toHaveBeenCalledWith(-6161, 'SIGINT');
     expect(result).toEqual({
@@ -961,6 +969,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
       });
 
       const result = await cancelHeteroTask({
+        heteroType: agentType,
         signal: 'SIGINT',
         taskId: `op-${agentType}-leader-closed`,
       });
@@ -973,12 +982,17 @@ describe('cancelHeteroTask (process-group kill)', () => {
         success: true,
       });
 
-      // The confirmed group is forgotten: a later stop never signals its id again.
+      // The confirmed group is forgotten: a later stop never signals its id
+      // again, and with nothing left to prove the run gone it stays unconfirmed.
       killSpy.mockClear();
       groupAlive = true;
       await expect(
-        cancelHeteroTask({ signal: 'SIGINT', taskId: `op-${agentType}-leader-closed` }),
-      ).resolves.toMatchObject({ exited: true, reason: 'not_found' });
+        cancelHeteroTask({
+          heteroType: agentType,
+          signal: 'SIGINT',
+          taskId: `op-${agentType}-leader-closed`,
+        }),
+      ).resolves.toMatchObject({ success: false });
       expect(killSpy).not.toHaveBeenCalled();
     },
   );
@@ -989,7 +1003,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
       throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
     });
 
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan-eperm' });
+    const result = await cancelHeteroTask({
+      heteroType: 'claude-code',
+      signal: 'SIGINT',
+      taskId: 'op-orphan-eperm',
+    });
 
     expect(result).toMatchObject({ exited: false, reason: 'orphan_alive', success: false });
   });
@@ -1000,7 +1018,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     try {
-      const cancellation = cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-orphan-stuck' });
+      const cancellation = cancelHeteroTask({
+        heteroType: 'claude-code',
+        signal: 'SIGINT',
+        taskId: 'op-orphan-stuck',
+      });
       await vi.advanceTimersByTimeAsync(5_100);
 
       await expect(cancellation).resolves.toEqual({
@@ -1020,7 +1042,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
   it('does not confirm the exit when the process table cannot be read', async () => {
     findHeteroExecProcessesMock.mockRejectedValue(new Error('ps failed'));
 
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-unknown' });
+    const result = await cancelHeteroTask({
+      heteroType: 'claude-code',
+      signal: 'SIGINT',
+      taskId: 'op-unknown',
+    });
 
     expect(result).toEqual({
       exited: false,
@@ -1029,6 +1055,18 @@ describe('cancelHeteroTask (process-group kill)', () => {
       success: false,
       taskId: 'op-unknown',
     });
+  });
+
+  it.each([
+    { heteroType: 'openclaw', label: 'a platform agent the daemon no longer remembers' },
+    { heteroType: undefined, label: 'a run of unknown type (older server)' },
+  ])('keeps the unconfirmed answer for $label', async ({ heteroType }) => {
+    findHeteroExecProcessesMock.mockResolvedValue([]);
+
+    const result = await cancelHeteroTask({ heteroType, signal: 'SIGINT', taskId: 'op-direct' });
+
+    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
+    expect(result).toEqual({ message: 'No task found with taskId: op-direct', success: false });
   });
 
   it('keeps the unconfirmed answer on Windows, which has no process lookup', async () => {

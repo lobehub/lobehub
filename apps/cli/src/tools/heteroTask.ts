@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { RemoteHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import {
+  isLocalHeterogeneousType,
+  type RemoteHeterogeneousAgentType,
+} from '@lobechat/heterogeneous-agents';
 import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type {
   HeterogeneousAgentCancellationResult,
@@ -87,6 +90,12 @@ export interface RunHeteroTaskParams {
 }
 
 export interface CancelHeteroTaskParams {
+  /**
+   * The run's agent type, sent by servers that know it. It decides whether the
+   * process table can prove an untracked run gone; absent (an older server),
+   * the answer stays unconfirmed.
+   */
+  heteroType?: string;
   signal?: HeterogeneousAgentCancellationSignal;
   taskId: string;
 }
@@ -529,19 +538,25 @@ async function killWindowsProcessTree(pid: number): Promise<boolean> {
  *   after every orphaned wrapper group has exited.
  * - `exited: false` when an orphan survives SIGKILL or the process table
  *   cannot be read, so the server never settles a run with a live writer.
- * - The legacy unconfirmed answer on Windows, which has no process-group lookup.
+ * - The legacy unconfirmed answer when nothing can prove the run gone: on
+ *   Windows (no process-group lookup), and for a run that is not a local
+ *   `lh hetero exec` wrapper (or of unknown type) whose group this daemon no
+ *   longer remembers. Platform agents are spawned directly, so the process
+ *   table cannot tie a survivor to the operation (e.g. after a restart).
  */
 async function cancelUntrackedHeteroTask(
   taskId: string,
   signal: HeterogeneousAgentCancellationSignal,
+  heteroType: string | undefined,
 ): Promise<CancelHeteroTaskNotFoundResult | CancelUntrackedHeteroTaskResult> {
-  if (process.platform === 'win32') {
-    return { message: `No task found with taskId: ${taskId}`, success: false };
-  }
+  const notFound = { message: `No task found with taskId: ${taskId}`, success: false } as const;
+  if (process.platform === 'win32') return notFound;
 
   // A platform agent's group that outlived its leader; its exit is not over
   // until the whole group is gone.
   const closedGroup = closedPlatformGroups.get(taskId);
+  const provableByProcessTable = !!heteroType && isLocalHeterogeneousType(heteroType);
+  if (closedGroup === undefined && !provableByProcessTable) return notFound;
   const survivingGroups =
     closedGroup !== undefined && isUnixProcessGroupAlive(closedGroup) ? [closedGroup] : [];
 
@@ -612,13 +627,13 @@ export async function cancelHeteroTask(
 ): Promise<
   CancelHeteroTaskNotFoundResult | CancelHeteroTaskResult | CancelUntrackedHeteroTaskResult
 > {
-  const { signal = 'SIGINT', taskId } = params;
+  const { heteroType, signal = 'SIGINT', taskId } = params;
   const entry = getTask(taskId);
 
   if (!entry) {
     const local = await cancelAgentRun(taskId, signal);
     if (local) return { ...local, signal, taskId };
-    return cancelUntrackedHeteroTask(taskId, signal);
+    return cancelUntrackedHeteroTask(taskId, signal, heteroType);
   }
 
   // Kill the whole process group so the CLI wrapper, its inherited-group agent,

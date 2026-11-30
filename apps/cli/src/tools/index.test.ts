@@ -197,7 +197,7 @@ describe('executeToolCall', () => {
   it('should confirm the stop of an operation no process on the device belongs to', async () => {
     const result = await executeToolCall(
       'cancelHeteroTask',
-      JSON.stringify({ taskId: 'missing-operation' }),
+      JSON.stringify({ heteroType: 'claude-code', taskId: 'missing-operation' }),
     );
 
     const state = { exited: true, reason: 'not_found', success: true, taskId: 'missing-operation' };

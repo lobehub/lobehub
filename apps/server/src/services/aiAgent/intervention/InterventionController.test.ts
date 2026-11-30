@@ -126,7 +126,11 @@ describe('InterventionController.interruptTask', () => {
       expect.objectContaining({ deviceId: 'device_1', userId: 'user_1' }),
       expect.objectContaining({
         apiName: 'cancelHeteroTask',
-        arguments: JSON.stringify({ signal: 'SIGINT', taskId: OPERATION_ID }),
+        arguments: JSON.stringify({
+          heteroType: 'claude-code',
+          signal: 'SIGINT',
+          taskId: OPERATION_ID,
+        }),
       }),
       10_000,
     );

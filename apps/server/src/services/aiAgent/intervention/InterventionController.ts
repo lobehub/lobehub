@@ -230,7 +230,12 @@ export class InterventionController {
           },
           {
             apiName: 'cancelHeteroTask',
-            arguments: JSON.stringify({ signal: 'SIGINT', taskId }),
+            // The type lets the device prove a run it no longer tracks gone.
+            arguments: JSON.stringify({
+              heteroType: targetOperation.heteroType,
+              signal: 'SIGINT',
+              taskId,
+            }),
             identifier: 'cancelHeteroTask',
           },
           // The device first gives the wrapper/native CLI 2s to stop
