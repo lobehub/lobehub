@@ -2145,14 +2145,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'author-desktop',
-          userId: 'author-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'author-desktop', userId: 'author-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-codex' }),
+          arguments: JSON.stringify({
+            heteroType: 'codex',
+            signal: 'SIGINT',
+            taskId: 'operation-codex',
+          }),
         }),
         10_000,
       );
@@ -2249,14 +2249,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       await service.interruptTask({ operationId: 'operation-child', topicId: 'topic-1' });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'member-desktop',
-          userId: 'member-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'member-desktop', userId: 'member-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-child' }),
+          arguments: JSON.stringify({
+            heteroType: 'hermes',
+            signal: 'SIGINT',
+            taskId: 'operation-child',
+          }),
         }),
         10_000,
       );
