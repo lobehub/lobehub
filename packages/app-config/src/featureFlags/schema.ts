@@ -140,6 +140,11 @@ export const FeatureFlagsSchema = z.object({
    * on the server. Empty or unset: no workspace lists it.
    */
   cloud_device_bundle_workspaces: z.array(z.string()).optional(),
+  /**
+   * Optional business rollout scoped to workspaces, read by the server. `true`: every workspace;
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  workspace_unified_plans: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
