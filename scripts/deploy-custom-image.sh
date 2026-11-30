@@ -244,7 +244,9 @@ class Manager:
             text = self.override.read_text().split('\n', 1)[1]
             if text.lstrip().startswith('{'):
                 self.managed = json.loads(text.replace('$$', '$'))
-                if set(self.managed.get('services', {})) != {self.service}:
+                # The gateway pin lives in the same managed override, so a
+                # deployment we already moved forward must stay readable.
+                if set(self.managed.get('services', {})) - {GATEWAY_SERVICE} != {self.service}:
                     fail('已保存的应用服务名与 SERVICE 不一致。')
             else:
                 # Migrate the previous image-only YAML override.

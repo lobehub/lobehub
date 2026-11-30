@@ -202,6 +202,16 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('--no-deps', ups[-1])
         self.assertNotIn('gateway', ups[-1])
 
+    def test_gateway_override_can_be_reused_on_the_next_run(self):
+        self.base['services']['gateway'] = {'image': 'ghcr.io/lobehub/lobehub-gateway:0.5.3'}
+        self.manager().menu()
+        again = self.manager()
+        self.assertEqual(again.current['services']['gateway']['image'], MODULE.GATEWAY_IMAGE)
+        again.menu()
+        pulls = [args for args, _ in self.calls if 'pull' in args]
+        self.assertEqual(pulls[-1][-1], 'lobe')
+        self.assertNotIn('gateway', pulls[-1])
+
     def test_update_presets_tfs_without_replacing_existing_secrets(self):
         self.base['services']['lobe']['environment']['KEY_VAULTS_SECRET'] = 'existing-key'
         env_file = self.directory / '.env'
