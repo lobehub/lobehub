@@ -218,6 +218,59 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ): Promise<string> {
     const result = await this.inner.publishStreamEvent(operationId, event);
+    await this.pushPublished(operationId, event);
+    return result;
+  }
+
+  /**
+   * Batch counterpart of {@link publishStreamEvent}: the inner manager stores
+   * the batch in one round trip (when it can), then each stored event is pushed
+   * to the gateway in order with exactly the per-event ordering rules. Pushes
+   * only start once storage is done; when the batch partly failed, the stored
+   * events are still pushed before the failure is rethrown, because the caller
+   * latches them as published and a retry will not send them again.
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    const inner = this.inner;
+    if (!inner.publishStreamEvents) {
+      // The sequential path already pushed each event as it was stored.
+      const ids: string[] = [];
+      for (const [index, event] of events.entries()) {
+        ids.push(await this.publishStreamEvent(operationId, event));
+        onStored?.(index);
+      }
+      return ids;
+    }
+
+    const stored = new Set<number>();
+    let ids: string[] = [];
+    let failure: unknown;
+    try {
+      ids = await inner.publishStreamEvents(operationId, events, (index) => {
+        stored.add(index);
+        onStored?.(index);
+      });
+    } catch (error) {
+      failure = error;
+    }
+    for (const [index, event] of events.entries()) {
+      if (failure === undefined || stored.has(index)) {
+        await this.pushPublished(operationId, event);
+      }
+    }
+    if (failure !== undefined) throw failure;
+    return ids;
+  }
+
+  /** Push one stored event to the gateway, keeping its ordering guarantees. */
+  private async pushPublished(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): Promise<void> {
     const gatewayEvent = { ...event, operationId, timestamp: Date.now() };
     // `visible_output_end` may be published immediately after `stream_end`.
     // These two are ordering barriers so the client applies
@@ -235,7 +288,6 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     const ordered = barrier || event.type === 'stream_start';
     const push = this.issuePush(operationId, gatewayEvent, { barrier: ordered });
     if (barrier && !this.options.deferPushes) await push;
-    return result;
   }
 
   /** Storage-only: clients already received the removed entries live. */

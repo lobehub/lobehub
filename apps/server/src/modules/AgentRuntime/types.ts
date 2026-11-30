@@ -307,6 +307,20 @@ export interface IStreamEventManager {
   ) => Promise<string>;
 
   /**
+   * Publish several events of one operation in order, in one storage round
+   * trip. Optional: a manager without it is driven one event at a time.
+   * `onStored` is called with the index of each event in the stored prefix,
+   * up to the first one that failed, so a caller latches only those as
+   * published and a retry republishes the rest in order. Resolves once every
+   * event is stored; returns the stream ids in event order.
+   */
+  publishStreamEvents?: (
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ) => Promise<string[]>;
+
+  /**
    * Single bounded read of a stream — the long-poll primitive. Returns every
    * event after `lastEventId`, blocking up to `blockMs` for the first one; on
    * timeout returns an empty list. The returned `lastEventId` is always a
