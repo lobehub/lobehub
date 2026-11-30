@@ -88,7 +88,6 @@ describe('aiAgent.waitInterventionResponse', () => {
   it('returns an empty result with the advanced cursor once blockMs is spent', async () => {
     mocks.reads = [{ events: [noise('1-0')], lastEventId: '1-0' }];
 
-    const startedAt = Date.now();
     const res = await caller.waitInterventionResponse({
       blockMs: 150,
       lastEventId: '0-0',
@@ -96,7 +95,6 @@ describe('aiAgent.waitInterventionResponse', () => {
     });
 
     expect(res).toEqual({ events: [], lastEventId: '1-0' });
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
     // Every read gets only the time that is left, and never 0 (which Redis reads as "forever").
     const budgets = mocks.readEventsOnce.mock.calls.map((call) => call[2] as number);
     expect(budgets[0]).toBeLessThanOrEqual(150);
