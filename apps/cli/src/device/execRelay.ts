@@ -1,19 +1,22 @@
 import { timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 
+import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
 import {
   ClientSession,
   createRootResolver,
   type ExecStreamHandle,
   ExecutorServer,
   SessionClosed,
+  signalToExitCode,
   StatusCode,
-} from '@lobechat/device-executor';
-import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
+} from 'boxide-js';
 import WebSocket from 'ws';
 
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
+
+const RELAY_CONNECT_TIMEOUT_MS = 15_000;
 
 const toWebSocketRelayUrl = (gatewayUrl: string, relayPath: string, role: 'client' | 'device') => {
   const base = new URL(gatewayUrl);
@@ -65,6 +68,80 @@ const attachWebSocketSession = (
   });
 };
 
+const openWebSocket = (url: string, bearerToken: string, timeoutMs: number): Promise<WebSocket> =>
+  new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, {
+      handshakeTimeout: timeoutMs,
+      headers: { Authorization: `Bearer ${bearerToken}` },
+    });
+    ws.binaryType = 'nodebuffer';
+
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.off('open', onOpen);
+      ws.off('error', onError);
+      ws.off('close', onClose);
+      if (err) {
+        ws.terminate();
+        reject(err);
+      } else {
+        resolve(ws);
+      }
+    };
+
+    const onOpen = () => finish();
+    const onError = (err: Error) => finish(err);
+    const onClose = (code: number, reason: Buffer) =>
+      finish(
+        new Error(
+          `Exec relay closed before opening (${code}${reason.length > 0 ? `: ${reason.toString()}` : ''})`,
+        ),
+      );
+
+    const timer = setTimeout(() => {
+      finish(new Error(`Timed out connecting to exec relay after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timer.unref?.();
+
+    ws.once('open', onOpen);
+    ws.once('error', onError);
+    ws.once('close', onClose);
+  });
+
+const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    timer.unref?.();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+
+const writeWithBackpressure = (stream: NodeJS.WriteStream, chunk: Uint8Array): Promise<void> => {
+  if (stream.write(chunk)) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      stream.off('drain', done);
+      stream.off('close', done);
+      stream.off('error', done);
+      resolve();
+    };
+    stream.once('drain', done);
+    stream.once('close', done);
+    stream.once('error', done);
+  });
+};
+
 const ignoreClosed = (promise: Promise<void>) => {
   promise.catch((err) => {
     if (!(err instanceof SessionClosed)) {
@@ -75,8 +152,16 @@ const ignoreClosed = (promise: Promise<void>) => {
 
 const attachLocalTerminal = (handle: ExecStreamHandle, useTty: boolean): (() => void) => {
   const wasRaw = Boolean(process.stdin.isTTY && (process.stdin as NodeJS.ReadStream).isRaw);
+  let cleanedUp = false;
 
-  const onStdinData = (chunk: Buffer) => ignoreClosed(handle.sendStdin(chunk));
+  const onStdinData = (chunk: Buffer) => {
+    process.stdin.pause();
+    ignoreClosed(
+      handle.sendStdin(chunk).finally(() => {
+        if (!cleanedUp) process.stdin.resume();
+      }),
+    );
+  };
   const onStdinEnd = () => ignoreClosed(handle.sendStdinEof());
   const onResize = () =>
     ignoreClosed(handle.resize(process.stdout.rows || 24, process.stdout.columns || 80));
@@ -95,6 +180,7 @@ const attachLocalTerminal = (handle: ExecStreamHandle, useTty: boolean): (() => 
   process.stdin.on('end', onStdinEnd);
 
   return () => {
+    cleanedUp = true;
     process.stdin.off('data', onStdinData);
     process.stdin.off('end', onStdinEnd);
     process.stdout.off('resize', onResize);
@@ -144,6 +230,7 @@ export function handleExecSessionOpen(
   });
 
   const ws = new WebSocket(url, {
+    handshakeTimeout: RELAY_CONNECT_TIMEOUT_MS,
     headers: { Authorization: `Bearer ${msg.deviceToken}` },
   });
   ws.binaryType = 'nodebuffer';
@@ -190,6 +277,7 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
       'Content-Type': 'application/json',
     },
     method: 'POST',
+    signal: AbortSignal.timeout(RELAY_CONNECT_TIMEOUT_MS),
   });
 
   if (!openRes.ok) {
@@ -202,20 +290,11 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const { clientToken, relayPath, sessionToken } = (await openRes.json()) as {
     clientToken: string;
     relayPath: string;
-    sessionId: string;
     sessionToken: string;
   };
 
   const wsUrl = toWebSocketRelayUrl(options.gatewayUrl, relayPath, 'client');
-  const ws = new WebSocket(wsUrl, {
-    headers: { Authorization: `Bearer ${clientToken}` },
-  });
-  ws.binaryType = 'nodebuffer';
-
-  await new Promise<void>((resolve, reject) => {
-    ws.once('open', () => resolve());
-    ws.once('error', (err) => reject(err));
-  });
+  const ws = await openWebSocket(wsUrl, clientToken, RELAY_CONNECT_TIMEOUT_MS);
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const client = new ClientSession({
@@ -231,7 +310,16 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     (err) => process.stderr.write(`remote exec relay error: ${err.message}\n`),
   );
 
-  await client.connect();
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote exec handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+  } catch (err) {
+    client.close(StatusCode.UNAVAILABLE, (err as Error).message);
+    throw err;
+  }
 
   let exitCode = 1;
 
@@ -270,18 +358,16 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
         onOutput: (out) => {
           switch (out.body.case) {
             case 'stdout': {
-              process.stdout.write(out.body.value);
-              break;
+              return writeWithBackpressure(process.stdout, out.body.value);
             }
             case 'stderr': {
-              process.stderr.write(out.body.value);
-              break;
+              return writeWithBackpressure(process.stderr, out.body.value);
             }
             case 'exited': {
               if (out.body.value.status.case === 'code') {
                 exitCode = out.body.value.status.value;
               } else if (out.body.value.status.case === 'signal') {
-                exitCode = 128;
+                exitCode = signalToExitCode(out.body.value.status.value);
               }
               break;
             }

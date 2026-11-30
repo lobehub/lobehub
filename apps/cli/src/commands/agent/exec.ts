@@ -44,7 +44,7 @@ function resolveDefaultArgv(config: any, command: string[]): string[] {
     return [PROVIDER_DEFAULT_CLI[providerType]];
   }
 
-  return ['/bin/sh'];
+  return [];
 }
 
 function resolveDefaultCwd(config: any, deviceId: string, override?: string): string | undefined {

@@ -1,8 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
-import path from 'node:path';
 
-import { createRootResolver, ExecutorServer } from '@lobechat/device-executor';
+import { createRootResolver, ExecutorServer } from 'boxide-js';
 import type { Command } from 'commander';
 
 import { cliVersion } from '../pkg';
@@ -56,9 +55,7 @@ const serveStdio = async (options: WorkerOptions) => {
   console.log = (...args: unknown[]) => console.error(...args);
   console.info = console.log;
 
-  const roots = (options.root.length > 0 ? options.root : [os.homedir()]).map((r) =>
-    path.resolve(r),
-  );
+  const roots = options.root.length > 0 ? options.root : [os.homedir()];
   const expected = Buffer.from(process.env[options.tokenEnv] ?? '', 'hex');
   delete process.env[options.tokenEnv];
 

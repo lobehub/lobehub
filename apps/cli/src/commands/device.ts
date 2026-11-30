@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
@@ -196,12 +197,10 @@ export function registerDeviceCommand(program: Command) {
     const env = parseEnvEntries(options.env);
     if (!env) return;
 
-    const workspaceId = options.workspace
-      ? await resolveWorkspaceRef(options.workspace)
-      : undefined;
+    const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
 
     await executeRemoteDeviceCommand({
-      argv: command.length > 0 ? command : ['/bin/sh'],
+      argv: command,
       cwd: options.cwd,
       deviceId,
       env,

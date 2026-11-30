@@ -2,7 +2,6 @@ packages:
   - '../../packages/agent-gateway-client'
   - '../../packages/agent-tracing'
   - '../../packages/device-control'
-  - '../../packages/device-executor'
   - '../../packages/device-sandbox'
   - '../../packages/device-gateway-client'
   - '../../packages/mcp-elicitation'
@@ -50,3 +49,8 @@ overrides:
   react: 19.2.7
   react-dom: 19.2.7
   'zod@^4': 4.6.5
+minimumReleaseAgeExclude:
+  - '@boxide/protocol-rbep@0.1.0'
+  - '@boxide/remote-exec@0.1.0'
+  - '@boxide/remote-fs@0.1.0'
+  - boxide-js@0.1.0

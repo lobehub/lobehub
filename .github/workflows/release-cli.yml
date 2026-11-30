@@ -22,7 +22,6 @@ on:
       - 'packages/business/const/**'
       - 'packages/const/**'
       - 'packages/device-control/**'
-      - 'packages/device-executor/**'
       - 'packages/device-gateway-client/**'
       - 'packages/device-identity/**'
       - 'packages/device-mcp/**'

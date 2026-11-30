@@ -1,8 +1,0 @@
-version: v2
-plugins:
-  - local: ./node_modules/.bin/protoc-gen-es
-    out: src/generated
-    opt:
-      - target=ts
-      - import_extension=none
-clean: true

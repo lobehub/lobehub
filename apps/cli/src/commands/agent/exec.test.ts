@@ -136,7 +136,7 @@ describe('agent exec', () => {
     );
   });
 
-  it('falls back to /bin/sh when the agent has no heterogeneous provider', async () => {
+  it('delegates default shell selection to the remote executor when the agent has no heterogeneous provider', async () => {
     mockTrpcClient.agent.getAgentConfigById.query.mockResolvedValue({
       agencyConfig: { boundDeviceId: 'dev-plain' },
       id: 'agt_plain',
@@ -146,7 +146,7 @@ describe('agent exec', () => {
 
     expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
       expect.objectContaining({
-        argv: ['/bin/sh'],
+        argv: [],
         deviceId: 'dev-plain',
       }),
     );
