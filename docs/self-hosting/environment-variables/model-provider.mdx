@@ -1016,4 +1016,20 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## OpenRelay
+
+### `OPENRELAY_API_KEY`
+
+- Type: Optional
+- Description: An OpenRelay API key (keys start with `or_`), created in the [OpenRelay console](https://app.openrelay.inc). Setting it enables the provider in the server configuration and gives every user of the deployment this key. Without it, users enter their own key in the provider settings.
+- Default: Unset; no shared server key.
+- Example: `or_xxxxxx...xxxxxx`
+
+### `OPENRELAY_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the OpenRelay model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate entries with commas.
+- Default: `-`
+- Example: `-all,+openrelay/glm-5.3-flash,+openrelay/gemma-4-31b=Gemma`
+
 [model-list]: /docs/self-hosting/advanced/model-list

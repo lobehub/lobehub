@@ -58,6 +58,7 @@ import OllamaCloudProvider from './ollamacloud';
 import OpenAIProvider from './openai';
 import OpenCodeCodingPlanProvider from './opencodeCodingPlan';
 import OpenCodeZenProvider from './opencodeZen';
+import OpenRelayProvider from './openrelay';
 import OpenRouterProvider from './openrouter';
 import PerplexityProvider from './perplexity';
 import PPIOProvider from './ppio';
@@ -241,6 +242,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
+  OpenRelayProvider,
 ];
 
 export const filterEnabledModels = (provider: ModelProviderCard) => {
@@ -368,6 +370,7 @@ export { default as OllamaCloudProviderCard } from './ollamacloud';
 export { default as OpenAIProviderCard } from './openai';
 export { default as OpenCodeCodingPlanProviderCard } from './opencodeCodingPlan';
 export { default as OpenCodeZenProviderCard } from './opencodeZen';
+export { default as OpenRelayProviderCard } from './openrelay';
 export { default as OpenRouterProviderCard } from './openrouter';
 export { default as PerplexityProviderCard } from './perplexity';
 export { default as PPIOProviderCard } from './ppio';

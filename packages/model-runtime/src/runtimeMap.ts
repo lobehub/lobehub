@@ -55,6 +55,7 @@ import { LobeOllamaCloudAI } from './providers/ollamacloud';
 import { LobeOpenAI } from './providers/openai';
 import { LobeOpenCodeCodingPlanAI } from './providers/opencodeCodingPlan';
 import { LobeOpenCodeZenAI } from './providers/opencodeZen';
+import { LobeOpenRelayAI } from './providers/openrelay';
 import { LobeOpenRouterAI } from './providers/openrouter';
 import { LobePerplexityAI } from './providers/perplexity';
 import { LobePPIOAI } from './providers/ppio';
@@ -147,6 +148,7 @@ export const providerRuntimeMap = {
   opencodecodingplan: LobeOpenCodeCodingPlanAI,
   opencodezen: LobeOpenCodeZenAI,
   openai: LobeOpenAI,
+  openrelay: LobeOpenRelayAI,
   openrouter: LobeOpenRouterAI,
   perplexity: LobePerplexityAI,
   ppio: LobePPIOAI,

@@ -57,6 +57,7 @@ import { default as ollamacloud } from './ollamacloud';
 import { default as openai } from './openai';
 import { default as opencodecodingplan } from './opencodeCodingPlan';
 import { default as opencodezen } from './opencodeZen';
+import { default as openrelay } from './openrelay';
 import { default as openrouter } from './openrouter';
 import { default as perplexity } from './perplexity';
 import { default as ppio } from './ppio';
@@ -174,6 +175,7 @@ const staticModelMap: ModelsMap = {
   openai,
   opencodecodingplan,
   opencodezen,
+  openrelay,
   openrouter,
   perplexity,
   ppio,
@@ -317,6 +319,7 @@ export { default as ollamacloud } from './ollamacloud';
 export { default as openai, openaiChatModels } from './openai';
 export { default as opencodecodingplan } from './opencodeCodingPlan';
 export { default as opencodezen } from './opencodeZen';
+export { default as openrelay } from './openrelay';
 export { default as openrouter } from './openrouter';
 export { default as perplexity } from './perplexity';
 export { default as ppio } from './ppio';
