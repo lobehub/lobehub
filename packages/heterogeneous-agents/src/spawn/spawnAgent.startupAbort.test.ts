@@ -129,3 +129,65 @@ describe('spawnAgent start-up cancellation', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('spawnAgent start-up cancellation of a detached group', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('SIGKILLs the group when the leader exits on SIGTERM but a child ignores it', async () => {
+    // Group member that ignores SIGTERM: alive until it receives SIGKILL.
+    let childAlive = true;
+    const processKill = vi.spyOn(process, 'kill').mockImplementation(((
+      pid: number,
+      signal?: string | number,
+    ) => {
+      if (pid !== -4321) throw new Error(`unexpected pid ${pid}`);
+      if (signal === 'SIGKILL') childAlive = false;
+      if (signal === 0 && !childAlive) {
+        throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      }
+      return true;
+    }) as typeof process.kill);
+    const proc = createProc({ end: vi.fn(), on: vi.fn(), once: vi.fn(), write: vi.fn() });
+    proc.exitCode = null;
+    proc.signalCode = null;
+    // The leader dies on SIGTERM; `process.kill(-pid, SIGTERM)` is what reaches it.
+    processKill.mockImplementationOnce(() => {
+      setImmediate(() => {
+        proc.exitCode = null;
+        proc.signalCode = 'SIGTERM';
+        proc.stdout.end();
+        proc.stderr.end();
+        proc.emit('exit', null, 'SIGTERM');
+      });
+      return true;
+    });
+    nextFakeProc = proc;
+    const abort = new AbortController();
+
+    const outcome = spawnAgent({
+      agentType: 'claude-code',
+      detached: true,
+      inputOptions: { fetcher: stuckFetcher },
+      operationId: 'op-group',
+      prompt: imagePrompt,
+      signal: abort.signal,
+    }).then(
+      () => 'resolved',
+      (error: unknown) => error,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    abort.abort(new Error('cancelled'));
+    // Let the leader die on SIGTERM before the grace period elapses.
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(await outcome).toMatchObject({ message: 'cancelled' });
+    expect(processKill).toHaveBeenCalledWith(-4321, 'SIGKILL');
+    expect(childAlive).toBe(false);
+  });
+});

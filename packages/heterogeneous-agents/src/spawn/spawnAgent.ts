@@ -503,12 +503,26 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
 /** How long a process started for an input that then failed gets to honor SIGTERM. */
 const STARTUP_ABORT_GRACE_MS = 5000;
 
+/** Poll interval while waiting for a process group to drain after its leader exited. */
+const GROUP_POLL_MS = 100;
+
+/** True while any member of the detached group `pid` is alive (`kill(-pid, 0)` throws ESRCH once gone). */
+const isGroupAlive = (pid: number): boolean => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** SIGTERM a process whose input never arrived; SIGKILL it if it outlives the grace. */
 const stopStartedProcess = async (
   proc: ChildProcess,
   exit: Promise<unknown>,
   detached: boolean,
 ): Promise<void> => {
+  const deadline = Date.now() + STARTUP_ABORT_GRACE_MS;
   killProcessTree(proc, 'SIGTERM', detached);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const exited = await Promise.race([
@@ -521,7 +535,19 @@ const stopStartedProcess = async (
     }),
   ]);
   clearTimeout(timer);
-  if (!exited) killProcessTree(proc, 'SIGKILL', detached);
+  if (!exited) {
+    killProcessTree(proc, 'SIGKILL', detached);
+    return;
+  }
+  // The leader exiting does not mean cleanup is complete: its MCP servers or
+  // hook children share the detached group and may ignore SIGTERM. The startup
+  // path rejects without returning a handle, so nothing can stop them later.
+  // Give the group the rest of the grace period to drain, then SIGKILL it.
+  if (!detached || !proc.pid || platform() === 'win32') return;
+  while (isGroupAlive(proc.pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS));
+  }
+  if (isGroupAlive(proc.pid)) killProcessTree(proc, 'SIGKILL', detached);
 };
 
 /**
