@@ -99,6 +99,14 @@ export const channels = pgTable(
      * of both Agents; it watches the exchange without being part of it.
      */
     agentPairKey: text('agent_pair_key'),
+    /**
+     * The group Channel a conversation between Agents was asked from, which is part of its
+     * `agentPairKey`: each group gets its own, and that group's active members read it without
+     * joining. NULL for one asked from a person's own conversation, which only its owner reads.
+     */
+    agentPairOriginId: text('agent_pair_origin_id').references((): AnyPgColumn => channels.id, {
+      onDelete: 'set null',
+    }),
 
     title: text('title').notNull(),
     /** Last allocated message sequence; incremented under the row lock when a message lands. */

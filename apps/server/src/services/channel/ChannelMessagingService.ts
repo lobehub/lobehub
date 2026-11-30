@@ -214,6 +214,11 @@ export class ChannelMessagingService {
         .limit(1);
       return memberEnvironment(member?.config);
     };
+    // Where the asking began, kept across the exchange's later asks.
+    const origin = run.exchange?.origin ?? {
+      channelId: run.channelId,
+      threadId: run.manifest.threadId,
+    };
     const pair = await this.channels.openAgentPair({
       agents: [
         {
@@ -227,6 +232,8 @@ export class ChannelMessagingService {
           name: other.name,
         },
       ],
+      // Asked from a group, the conversation is that group's to read; otherwise only the person's.
+      originChannelId: origin.channelId,
       title: `${self.name} · ${other.name}`.slice(0, CHANNEL_LIMITS.titleLength),
     });
     const author = pair.agents.find((agent) => agent.agentId === self.agentId);
@@ -245,10 +252,7 @@ export class ChannelMessagingService {
           exchange: {
             hops,
             // Where what the asking Agent concludes from the answer is posted.
-            origin: run.exchange?.origin ?? {
-              channelId: run.channelId,
-              threadId: run.manifest.threadId,
-            },
+            origin,
           } satisfies ChannelAgentExchange,
         },
         requestKey: `agent-ask:${this.operationId}:${requestId}`,

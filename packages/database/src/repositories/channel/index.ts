@@ -35,7 +35,7 @@ import {
   sharedAgentFields,
   sharedAgentView,
 } from './agent';
-import { openAgentPair } from './agentPair';
+import { findUnjoinedReadable, openAgentPair, readUnjoinedChannel } from './agentPair';
 import { channelAvatarMembers } from './avatars';
 import type { ChannelContacts } from './contacts';
 import { noChannelContacts } from './contacts';
@@ -53,12 +53,7 @@ import { openPeerConversation, peerOf } from './peer';
 import { addChannelUser, channelUserCandidates, newChannelUserCandidates } from './people';
 import type { ChannelAgentPostInput } from './post';
 import { postAgentMessage } from './post';
-import {
-  findOpenChannel,
-  joinOpenChannel,
-  listUnjoinedOpenChannels,
-  readOpenChannel,
-} from './projectAccess';
+import { findOpenChannel, joinOpenChannel, listUnjoinedOpenChannels } from './projectAccess';
 import { joinPublicChannel, listJoinableChannels } from './publicAccess';
 import { type ChannelRetryMode, retryJob } from './retry';
 import { retryRouting } from './routing';
@@ -459,7 +454,7 @@ export class ChannelRepository {
     return this.db.transaction(async (tx) => {
       const readable = access
         ? !access.channel.isDeleted
-        : !!(await findOpenChannel(tx, this.userId, this.workspaceId, channelId));
+        : !!(await findUnjoinedReadable(tx, this.userId, this.workspaceId, channelId));
       if (!readable) throw new ChannelError('NOT_FOUND', 'Channel not found');
       return searchChannelMessages(tx, channelId, options);
     });
@@ -484,7 +479,7 @@ export class ChannelRepository {
         jobs: viewerJobs(view.jobs, this.userId, (id) => admin || id === access.member.id),
       };
     });
-    return view ?? readOpenChannel(this.db, this.userId, this.workspaceId, channelId, options);
+    return view ?? readUnjoinedChannel(this.db, this.userId, this.workspaceId, channelId, options);
   };
 
   createThread = async (channelId: string, input: Parameters<typeof createChannelThread>[2]) =>

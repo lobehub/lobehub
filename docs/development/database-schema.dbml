@@ -1883,6 +1883,7 @@ table channels {
   agent_id text
   peer_user_id text
   agent_pair_key text
+  agent_pair_origin_id text
   title text [not null]
   sequence integer [not null, default: 0]
   status text [not null, default: 'active']

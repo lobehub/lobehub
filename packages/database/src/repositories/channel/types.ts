@@ -23,8 +23,16 @@ export interface ChannelAgentPairAccess extends ChannelAccess {
   agents: ChannelMemberItem[];
 }
 
-/** `channels.agentPairKey`: the same for either Agent asking. */
-export const channelAgentPairKey = (agentId: string, otherAgentId: string) => {
+/**
+ * `channels.agentPairKey`: the same for either Agent asking. One asked from a group Channel is
+ * that group's own (`agentA:agentB@<groupId>`), so its members read only what was asked there.
+ */
+export const channelAgentPairKey = (
+  agentId: string,
+  otherAgentId: string,
+  originChannelId?: string | null,
+) => {
   if (agentId === otherAgentId) throw new Error('A conversation between Agents needs two Agents');
-  return [agentId, otherAgentId].sort().join(':');
+  const pair = [agentId, otherAgentId].sort().join(':');
+  return originChannelId ? `${pair}@${originChannelId}` : pair;
 };

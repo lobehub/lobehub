@@ -97,7 +97,7 @@ const setup = async () => {
 
 describe('An Agent asking an Agent in its own conversation', () => {
   it('asks one Agent between the two Agents even when it was named in a group', async () => {
-    const { answerer, asker, messaging } = await setup();
+    const { answerer, asker, messaging, origin } = await setup();
     const [home] = await db
       .select({ channelId: channelMembers.channelId })
       .from(channelMembers)
@@ -111,7 +111,11 @@ describe('An Agent asking an Agent in its own conversation', () => {
     // The group carries nothing; the question is the Asker's own, between the two Agents.
     expect(await messagesIn(home.channelId)).toEqual([]);
     const [pair] = await db.select().from(channels).where(eq(channels.id, sent.channelId));
-    expect(pair.agentPairKey).toBe([asker.agentId, answerer.agentId].sort().join(':'));
+    // Asked from the "Origin" group, so it is that group's conversation, which its members read.
+    expect(pair.agentPairKey).toBe(
+      `${[asker.agentId, answerer.agentId].sort().join(':')}@${origin.id}`,
+    );
+    expect(pair.agentPairOriginId).toBe(origin.id);
     expect(await messagesIn(pair.id)).toEqual([
       expect.objectContaining({ agentId: asker.agentId, userId: null }),
     ]);
@@ -128,7 +132,11 @@ describe('An Agent asking an Agent in its own conversation', () => {
     // Nothing lands in either conversation the person has with an Agent.
     expect(await messagesIn(direct.channel.id)).toEqual([]);
     const [pair] = await db.select().from(channels).where(eq(channels.id, sent.channelId));
-    expect(pair.agentPairKey).toBe([asker.agentId, answerer.agentId].sort().join(':'));
+    // Asked from the "Origin" group, so it is that group's conversation, which its members read.
+    expect(pair.agentPairKey).toBe(
+      `${[asker.agentId, answerer.agentId].sort().join(':')}@${origin.id}`,
+    );
+    expect(pair.agentPairOriginId).toBe(origin.id);
     const [ask] = await messagesIn(pair.id);
     expect(ask).toMatchObject({
       agentId: asker.agentId,

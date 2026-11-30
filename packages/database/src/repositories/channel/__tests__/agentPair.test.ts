@@ -239,7 +239,7 @@ describe('A conversation between Agents', () => {
     expect(reply.routingStatus).toBe('reply');
   });
 
-  it("opens an Agent's report onto the conversation only for the person it was asked for", async () => {
+  it("keeps a report from the person's own conversation closed to the rest of the group", async () => {
     const { pair } = await setup();
     await db
       .insert(workspaceMembers)
@@ -267,11 +267,131 @@ describe('A conversation between Agents', () => {
       canOpen: true,
       requesterUserId: fixture.ownerId,
     });
-    // Another member of the Channel sees whose it is, without a way in.
+    // Asked from elsewhere, so another member of this group sees whose it is, without a way in.
     expect(await read(team.asMember)).toEqual({
       ...receipt,
       canOpen: false,
       requesterUserId: fixture.ownerId,
+    });
+  });
+
+  describe('asked from a group', () => {
+    const groupPair = async () => {
+      const { asker, answerer, pair: own, repository } = await setup();
+      await db
+        .insert(workspaceMembers)
+        .values({ workspaceId: fixture.workspaceId, userId: fixture.memberId });
+      const team = await fixture.createTeamChannel();
+      const pair = await repository.openAgentPair({
+        agents: [
+          { agentId: asker.id, config: {}, name: 'Asker' },
+          { agentId: answerer.id, config: {}, name: 'Answerer' },
+        ],
+        originChannelId: team.channel.id,
+        title: 'Asker · Answerer',
+      });
+      await repository.send(pair.channel.id, {
+        authorAgentMemberId: pair.agents.find((agent) => agent.agentId === asker.id)!.id,
+        content: '@Answerer Is the tokenizer fixed?',
+        mentions: [pair.agents.find((agent) => agent.agentId === answerer.id)!.id],
+        metadata: { exchange: { hops: 1, origin: { channelId: team.channel.id, threadId: null } } },
+        requestKey: 'ask:group',
+        routing: 'fallback',
+      });
+      return { asker, answerer, own, pair, repository, team };
+    };
+
+    it("gets the group its own conversation, apart from the person's own", async () => {
+      const { asker, answerer, own, pair, repository, team } = await groupPair();
+      expect(pair.channel.id).not.toBe(own.channel.id);
+      expect(pair.channel.agentPairOriginId).toBe(team.channel.id);
+      // Asked from the same group again, by either Agent, it is the same conversation.
+      const again = await repository.openAgentPair({
+        agents: [
+          { agentId: answerer.id, config: {}, name: 'Answerer' },
+          { agentId: asker.id, config: {}, name: 'Asker' },
+        ],
+        originChannelId: team.channel.id,
+        title: 'Answerer · Asker',
+      });
+      expect(again.channel.id).toBe(pair.channel.id);
+    });
+
+    it('lets every member of the group read it without joining it', async () => {
+      const { pair, team } = await groupPair();
+      const view = await team.asMember.detail(pair.channel.id);
+      expect(view.joined).toBe(false);
+      expect(view.channel.canDelete).toBe(false);
+      expect(view.messages.map((message) => message.content)).toEqual([
+        '@Answerer Is the tokenizer fixed?',
+      ]);
+      const found = await team.asMember.searchMessages(pair.channel.id, { query: 'tokenizer' });
+      expect(found.messages).toHaveLength(1);
+      // Reading is all: it never shows in their list, and they cannot write there.
+      expect((await team.asMember.list()).some((channel) => channel.id === pair.channel.id)).toBe(
+        false,
+      );
+      await expect(team.asMember.markRead(pair.channel.id, 1)).rejects.toThrow(ChannelError);
+    });
+
+    it('closes it to people outside the group and to those who left it', async () => {
+      const { pair, team } = await groupPair();
+      const outsider = new ChannelRepository(
+        db,
+        'channel-agent-pair-outsider',
+        fixture.workspaceId,
+      );
+      await expect(outsider.detail(pair.channel.id)).rejects.toThrow(ChannelError);
+
+      await db
+        .update(channelMembers)
+        .set({ status: 'left' })
+        .where(
+          and(
+            eq(channelMembers.channelId, team.channel.id),
+            eq(channelMembers.userId, fixture.memberId),
+          ),
+        );
+      await expect(team.asMember.detail(pair.channel.id)).rejects.toThrow(ChannelError);
+    });
+
+    it("opens the group's report onto it for every member", async () => {
+      const { pair, team } = await groupPair();
+      const reporter = await fixture.addAgent(team.channel.id, 'Reporter');
+      const receipt = {
+        channelId: pair.channel.id,
+        channelTitle: pair.channel.title,
+        messageId: 'reply-group',
+      };
+      const report = await team.asOwner.postAgentMessage(team.channel.id, {
+        agentId: reporter.agentId!,
+        content: 'Fixed, says the Answerer',
+        metadata: { receipt },
+        requestKey: 'agent-exchange:reply-group',
+      });
+      const message = (await team.asMember.detail(team.channel.id)).messages.find(
+        (entry) => entry.id === report.id,
+      );
+      expect(message?.receipt).toEqual({
+        ...receipt,
+        canOpen: true,
+        requesterUserId: fixture.ownerId,
+      });
+    });
+
+    it('keeps asking from anywhere but a group private', async () => {
+      const { asker, answerer, pair: own, repository } = await setup();
+      // Another conversation between Agents is no group: the person's own conversation opens.
+      const pair = await repository.openAgentPair({
+        agents: [
+          { agentId: asker.id, config: {}, name: 'Asker' },
+          { agentId: answerer.id, config: {}, name: 'Answerer' },
+        ],
+        originChannelId: own.channel.id,
+        title: 'Asker · Answerer',
+      });
+      expect(pair.channel.id).toBe(own.channel.id);
+      expect(pair.channel.agentPairOriginId).toBeNull();
     });
   });
 });

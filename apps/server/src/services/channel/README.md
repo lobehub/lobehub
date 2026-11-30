@@ -236,7 +236,8 @@ posted as the requester: Agents never write in a person's conversation or a grou
   the asking Agent itself; asking several means one call each.
 - **Where it is asked.** The Agent is located through the requester's Channels, its own
   conversation first (`findAgent`); a named `channelId` is only a hint. `askAgent` opens the
-  conversation between the two Agents (`channels.agentPairKey`, one per pair, person and scope),
+  conversation between the two Agents (`channels.agentPairKey`, one per pair, person and scope,
+  and one more per group the asking began in, which that group's members read),
   giving each Agent the environment it has where the person already talks to it. The asking Agent
   writes the request itself (`channel_messages.agent_id` on a request); the person is the owner
   member, the requester and the execution identity, and only watches. `metadata.exchange` keeps

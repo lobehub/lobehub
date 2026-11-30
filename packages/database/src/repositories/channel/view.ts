@@ -239,11 +239,12 @@ interface ReceiptAccess {
 }
 
 /**
- * For each Channel a receipt on this page links to: whether the viewer can open it, by the same
- * active membership every read requires, and for a conversation between Agents the person it
- * belongs to (its owner, the requester the asking Agent worked for). That conversation stays
- * private to its requester, so another reader of the report gets a line that does not open
- * onto an empty page. Without a viewer, receipts stay as stored.
+ * For each Channel a receipt on this page links to: whether the viewer can open it, and for a
+ * conversation between Agents the person it belongs to (its owner, the requester the asking Agent
+ * worked for). The viewer opens it as an active member, as every read requires, or as an active
+ * member of the group it was asked from (`readAgentPairFromOrigin`). One asked from a person's own
+ * conversation stays theirs, so another reader of the report gets a line that does not open onto
+ * an empty page. Without a viewer, receipts stay as stored.
  */
 const receiptAccess = async (
   tx: Transaction,
@@ -264,7 +265,9 @@ const receiptAccess = async (
     .select({
       agentId: channels.agentId,
       agentPairKey: channels.agentPairKey,
+      agentPairOriginId: channels.agentPairOriginId,
       id: channels.id,
+      isDeleted: channels.isDeleted,
       memberId: channelMembers.id,
       ownerId: channels.userId,
     })
@@ -279,12 +282,36 @@ const receiptAccess = async (
       ),
     )
     .where(inArray(channels.id, ids));
+  const originIds = [
+    ...new Set(found.flatMap((row) => (row.agentPairOriginId ? [row.agentPairOriginId] : []))),
+  ];
+  const readableOrigins = new Set(
+    originIds.length
+      ? (
+          await tx
+            .select({ channelId: channelMembers.channelId })
+            .from(channelMembers)
+            .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+            .where(
+              and(
+                inArray(channelMembers.channelId, originIds),
+                eq(channelMembers.actorType, 'user'),
+                eq(channelMembers.userId, viewerUserId),
+                eq(channelMembers.status, 'active'),
+                notTrashed(channels.isDeleted),
+              ),
+            )
+        ).map((row) => row.channelId)
+      : [],
+  );
   const byId = new Map(found.map((row) => [row.id, row]));
   for (const id of ids) {
     const row = byId.get(id);
+    const fromOrigin =
+      !!row?.agentPairOriginId && !row.isDeleted && readableOrigins.has(row.agentPairOriginId);
     access.set(id, {
       // A direct conversation with an Agent opens only for its owner, as `membershipWhere` reads.
-      canOpen: !!row?.memberId && (!row.agentId || row.ownerId === viewerUserId),
+      canOpen: (!!row?.memberId && (!row.agentId || row.ownerId === viewerUserId)) || fromOrigin,
       requesterUserId: row?.agentPairKey ? row.ownerId : null,
     });
   }

@@ -161,7 +161,12 @@ members, or a member and an external contact of the workspace paired with them i
 
 `channels.agentPairKey` (`agentA:agentB`, sorted) marks the conversation in which one of a
 person's Agents asks another (`openAgentPair`). A unique index keeps one per pair, person and
-scope, whichever Agent opens it. It is group-shaped (`agentId` NULL): the person is its owner
+scope, whichever Agent opens it, plus one per group Channel the asking began in
+(`agentA:agentB@<groupId>`, with `agentPairOriginId` naming the group). That group's active
+members read its conversation without joining it (`readAgentPairFromOrigin`, `joined: false`):
+it stays out of their list, and only its person writes, stops or deletes there. Asked from the
+person's own conversation with an Agent, from one with another person, or from another
+conversation between Agents, it stays the person's alone. It is group-shaped (`agentId` NULL): the person is its owner
 member, and its two Agents are members with the environments the caller passes. It is the only
 Channel that takes a request written by an Agent (`authorAgentMemberId` on send): such a row has
 `agentId` and no `userId` while its job's requester stays the person, so execution identity,
