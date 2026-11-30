@@ -1276,6 +1276,7 @@ export default {
   'share.visitor.tip.checkoutFailed': 'Couldn’t open the payment page. Please try again.',
   'share.visitor.tip.confirmFailed':
     'We couldn’t confirm your tip yet. If it doesn’t show up soon, contact support.',
+  'share.visitor.tip.continue': 'Leave a tip',
   'share.visitor.tip.customAmount': 'Other amount',
   'share.visitor.tip.desc':
     'Your tip pays for the conversations visitors have with this Agent, yours included. Tips can’t be withdrawn and expire 6 months after payment.',
