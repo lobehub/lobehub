@@ -50,7 +50,7 @@ const SandboxStorageSectionInner = memo<SandboxStorageSectionProps>(({ agentId }
   const prefersTemporary = usePrefersTemporarySandbox({ userId, workspaceId }, agentId);
   // A project conversation starts off the drive, in its project's environment;
   // the agent's drive preference is about its conversations elsewhere.
-  const temporary = prefersTemporary || !!projectId;
+  const temporary = prefersTemporary || !!projectId || status === 'retired';
   useFollowSandboxModePreference(agentId, {
     enabled: !projectId,
     hasTopic: !!topicId,

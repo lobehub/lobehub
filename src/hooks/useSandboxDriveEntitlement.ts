@@ -18,13 +18,17 @@ export const useSandboxDriveEntitlement = (enabled = true) => {
   // The replica entry the composer chip and the environments page read, so a
   // reload paints the storage page from the last answer and every surface
   // agrees on it.
-  const { error, isHydrated, isValidating, revalidate } = sandboxActions.useFetchEntitlement(enabled, {
-    revalidateOnFocus: false,
-  });
+  const { error, isHydrated, isValidating, revalidate } = sandboxActions.useFetchEntitlement(
+    enabled,
+    {
+      revalidateOnFocus: false,
+    },
+  );
   const data = useSandboxStore(sandboxSelectors.entitlement);
 
   return {
     entitled: data?.entitled,
+    migration: data?.migration,
     error: error as Error | undefined,
     // Loading only until there is something to show: a cached answer paints
     // at once and the revalidation behind it never blanks the page.

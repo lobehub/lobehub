@@ -121,10 +121,12 @@ export const setSandboxTemporaryDefaultSelection = (
  */
 const isDriveEntitled = async (): Promise<boolean> => {
   const cached = sandboxSelectors.entitlement(useSandboxStore.getState());
+  if (cached?.migration) return false;
   if (cached?.entitled) return true;
 
   try {
-    return (await sandboxStorageService.getEntitlement()).entitled;
+    const result = await sandboxStorageService.getEntitlement();
+    return !result.migration && result.entitled;
   } catch (error) {
     log('Failed to resolve the drive entitlement for a first send: %O', error);
     return false;
@@ -141,6 +143,15 @@ export const resolvePendingSandboxSelection = async (
   agentId: string,
 ): Promise<SandboxSelection | undefined> => {
   const picked = map.get(agentId);
+  if (
+    picked &&
+    (picked.instanceId || picked.workingDirectory !== undefined) &&
+    sandboxSelectors.entitlement(useSandboxStore.getState())?.migration
+  ) {
+    const temporary = temporaryDefaults.get(agentId) ?? { environmentId: picked.environmentId };
+    setPendingSandboxSelection(agentId, temporary);
+    return temporary;
+  }
   if (picked) return picked;
 
   const drive = defaults.get(agentId);

@@ -26,7 +26,7 @@ import {
  * - `upgrade` — no drive on this plan; the drive option leads to one;
  * - `ready` — entitled.
  */
-export type SandboxDriveStatus = 'hidden' | 'loading' | 'ready' | 'upgrade';
+export type SandboxDriveStatus = 'hidden' | 'legacy' | 'loading' | 'ready' | 'upgrade';
 
 const useSandboxDriveStatus = (enabled: boolean): SandboxDriveStatus => {
   const shouldAsk = ENABLE_BUSINESS_FEATURES && enabled;
@@ -35,6 +35,7 @@ const useSandboxDriveStatus = (enabled: boolean): SandboxDriveStatus => {
 
   if (!shouldAsk) return 'hidden';
   if (!data) return 'loading';
+  if (data.migration) return data.migration.drives.length ? 'legacy' : 'hidden';
   return data.entitled ? 'ready' : 'upgrade';
 };
 
@@ -109,14 +110,23 @@ export const useSandboxOptions = (
     [agentId, pick, projectId, selection, userId, workspaceId],
   );
 
+  const migration = useSandboxStore(sandboxSelectors.entitlement)?.migration;
+  const legacyPlacement =
+    !!topicId &&
+    driveStatus === 'legacy' &&
+    isPersistentSelection(selection) &&
+    (selection.instanceId ||
+      migration?.drives.includes(selection.drive ?? (workspaceId ? 'public' : 'personal')));
   const entitled = driveStatus === 'ready';
   // While the entitlement loads, the placement the conversation already has
   // is still what it runs on — said as such rather than as temporary.
   const onDrive =
-    (driveStatus === 'ready' || driveStatus === 'loading') && isPersistentSelection(selection);
+    (!!legacyPlacement && !migration?.readOnly) ||
+    ((driveStatus === 'ready' || driveStatus === 'loading') && isPersistentSelection(selection));
 
   return {
     driveStatus,
+    legacyPlacement: !!legacyPlacement,
     entitled,
     onDrive,
     pick,

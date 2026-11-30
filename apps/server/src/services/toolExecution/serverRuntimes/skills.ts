@@ -913,6 +913,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
     // Same resolution, same inputs as the cloud-sandbox runtime — see the
     // `sandboxMode` note on the service options for what a disagreement costs.
     const sandbox = await resolveSandboxSessionConfig({
+      forExecution: !context.activeDeviceId,
       isShareVisitorRun: Boolean(context.agentShareVisitor),
       serverDB: context.serverDB,
       topicId: context.topicId,

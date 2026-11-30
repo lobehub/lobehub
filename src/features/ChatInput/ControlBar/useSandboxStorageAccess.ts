@@ -18,7 +18,7 @@ import { useTopicId } from '../hooks/useTopicId';
  * - `upgrade` — this account has no persistent workspace.
  * - `ready`   — entitled.
  */
-export type SandboxStorageAccess = 'hidden' | 'ready' | 'upgrade';
+export type SandboxStorageAccess = 'hidden' | 'ready' | 'retired' | 'upgrade';
 
 export interface SandboxStorageAccessResult {
   /**
@@ -72,6 +72,7 @@ export const useSandboxStorageAccess = (agentId: string): SandboxStorageAccessRe
   sandboxActions.useFetchEntitlement(shouldAsk, { revalidateOnFocus: false });
   const data = useSandboxStore(sandboxSelectors.entitlement);
 
+  if (data?.migration && shouldAsk) return { eligible: true, quotaBytes: null, status: 'retired' };
   if (!shouldAsk) return { eligible: false, quotaBytes: null, status: 'hidden' };
   // Until the answer arrives, show nothing rather than flashing an upgrade
   // prompt at a user who turns out to be entitled.
