@@ -56,4 +56,15 @@ describe('harness definitions', () => {
     );
     expect(literals).toEqual([]);
   });
+
+  /**
+   * `resolveCliCommand.ts` still names harnesses in its well-known install paths, so it
+   * cannot join `DERIVED_FILES`; it must still read CLI detection only from definitions.
+   */
+  it('keeps CLI detection out of spawn/resolveCliCommand.ts', () => {
+    const source = readFileSync(path.join(SRC, 'spawn/resolveCliCommand.ts'), 'utf8');
+    expect(source).not.toMatch(
+      /\b(validateFlag|validateHelpArgs|validateHelpKeywords|validateKeywords|validatePattern|versionFlag)\??\s*:/,
+    );
+  });
 });
