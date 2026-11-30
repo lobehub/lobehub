@@ -223,7 +223,7 @@ const OAuthDeviceFlowAuth = memo<OAuthDeviceFlowAuthProps>(
           disabled={!canManageProvider}
           loading={isAuthenticating}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleStartAuth}
         >
           {t('providerModels.config.oauth.connect')}
@@ -257,10 +257,15 @@ const OAuthDeviceFlowAuth = memo<OAuthDeviceFlowAuthProps>(
               </Text>
             </Flexbox>
             <Flexbox gap={12} style={{ width: '100%' }}>
-              <Button block disabled={!canManageProvider} type="primary" onClick={handleStartAuth}>
+              <Button
+                block
+                disabled={!canManageProvider}
+                variant="primary"
+                onClick={handleStartAuth}
+              >
                 {t('providerModels.config.oauth.retry')}
               </Button>
-              <Button block type="text" onClick={handleCancelAuth}>
+              <Button block variant="ghost" onClick={handleCancelAuth}>
                 {t('providerModels.config.oauth.cancel')}
               </Button>
             </Flexbox>

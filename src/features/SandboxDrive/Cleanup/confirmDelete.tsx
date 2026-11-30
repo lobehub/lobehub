@@ -72,10 +72,9 @@ export const ConfirmDeleteContent = memo<ConfirmDeleteContentProps>(
             {translate('cancel', { ns: 'common' })}
           </Button>
           <Button
-            danger
             disabled={!acknowledged}
             loading={deleting}
-            type={'primary'}
+            variant={'destructive'}
             onClick={confirm}
           >
             {translate('drive.cleanup.confirm.ok', { count })}

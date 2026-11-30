@@ -170,7 +170,7 @@ const TaskStatusCascadeModalContent = ({
           <Button
             disabled={!!loadingAction}
             loading={loadingAction === 'all'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleApply(true)}
           >
             {t('taskDetail.statusCascade.updateAll')}

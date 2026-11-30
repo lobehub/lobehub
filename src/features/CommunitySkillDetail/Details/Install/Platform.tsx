@@ -270,7 +270,7 @@ const Platform = memo<PlatformProps>(
                 block
                 icon={<Avatar avatar={DEFAULT_INBOX_AVATAR} size={18} />}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleUseOnLobeAI}
               >
                 {t('skills.details.sidebar.agent.useOnLobeAI')}
@@ -348,7 +348,7 @@ const Platform = memo<PlatformProps>(
                     href={downloadUrl}
                     size={'large'}
                     target={'_blank'}
-                    type={'primary'}
+                    variant={'primary'}
                   >
                     {t('skills.details.sidebar.downloadSkill')}
                   </Button>

@@ -327,7 +327,7 @@ export const ChannelMessage = ({
                   icon={Reply}
                   size="small"
                   style={{ alignSelf: 'flex-start', maxWidth: '100%', minWidth: 0 }}
-                  type="text"
+                  variant="ghost"
                   onClick={() => onJumpToMessage?.(message.replyTo!)}
                 >
                   <Text ellipsis as="span" fontSize={12} type="secondary">

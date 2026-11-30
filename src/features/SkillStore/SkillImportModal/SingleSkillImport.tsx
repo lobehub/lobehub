@@ -177,7 +177,12 @@ export const SingleSkillImport = ({
         />
       )}
       <Flexbox horizontal justify="flex-end">
-        <Button disabled={!canCreate || !ready} loading={loading} type="primary" onClick={submit}>
+        <Button
+          disabled={!canCreate || !ready}
+          loading={loading}
+          variant="primary"
+          onClick={submit}
+        >
           {t(loading ? 'agentSkillModal.importing' : 'agentSkillModal.title')}
         </Button>
       </Flexbox>

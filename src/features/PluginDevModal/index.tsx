@@ -195,7 +195,7 @@ const DevModal = memo<DevModalProps>(
             >
               {t('cancel', { ns: 'common' })}
             </Button>
-            <Button loading={submitting} type={'primary'} onClick={handlePrimaryClick}>
+            <Button loading={submitting} variant={'primary'} onClick={handlePrimaryClick}>
               {t(isEditMode ? 'dev.update' : 'dev.addConnector')}
             </Button>
           </Flexbox>

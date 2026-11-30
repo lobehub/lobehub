@@ -83,7 +83,7 @@ const Timeline = memo<TimelineProps>(({ entries }) => {
             {past.length > shown.length && (
               <Button
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 {...stylex.props(styles.more)}
                 onClick={() => setExpanded(true)}
               >

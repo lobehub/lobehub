@@ -88,7 +88,7 @@ const DossierBlock = memo<{ dossier: MemoryContextStoryDossier }>(({ dossier }) 
           {(hidden > 0 || expanded) && evidence.length > PREVIEW && (
             <Button
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               {...stylex.props(styles.more)}
               onClick={() => setExpanded(!expanded)}
             >

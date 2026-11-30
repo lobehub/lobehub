@@ -139,7 +139,7 @@ const PermissionRequestIntervention = memo<
             disabled={inert}
             key={option}
             size={'small'}
-            type={PRIMARY[option] ? 'primary' : 'default'}
+            variant={PRIMARY[option] ? 'primary' : 'outline'}
             onClick={() => void answer(option)}
           >
             {t(`claudeCode.permission.option.${option}`)}

@@ -96,7 +96,7 @@ const WarmupCard = memo<WarmupCardProps>(({ candidateCount, domainTitles, warmup
             <Button
               icon={HistoryIcon}
               loading={warmup.starting}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => void warmup.start()}
             >
               {t('warmup.start', { count: candidateCount })}

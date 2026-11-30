@@ -128,7 +128,7 @@ const TaskStatusStrip = memo(() => {
         {lead.kind === 'acceptance' && acceptance && (
           <Button
             icon={needsDecision ? Stamp : ExternalLink}
-            type={needsDecision ? 'primary' : 'default'}
+            variant={needsDecision ? 'primary' : 'outline'}
             onClick={() => openAcceptanceInPanel(acceptance.acceptanceId)}
           >
             {needsDecision

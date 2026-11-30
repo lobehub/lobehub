@@ -43,7 +43,13 @@ const CreateAppButton = ({ size }: { size?: 'small' }) => {
   };
 
   return (
-    <Button disabled={!canEdit} size={size} title={reason} type={'primary'} onClick={handleCreate}>
+    <Button
+      disabled={!canEdit}
+      size={size}
+      title={reason}
+      variant={'primary'}
+      onClick={handleCreate}
+    >
       {t('oauthApp.list.actions.create')}
     </Button>
   );

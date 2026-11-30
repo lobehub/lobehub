@@ -303,7 +303,7 @@ const WorkspaceLabelsContent = memo(() => {
     <Button
       disabled={!canManage}
       icon={PlusIcon}
-      type={'primary'}
+      variant={'primary'}
       onClick={() => openLabelFormModal()}
     >
       {t('workspaceSetting.labels.actions.create')}

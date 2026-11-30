@@ -103,10 +103,9 @@ const ConfirmLayout = ({ content, onConfirm }: ConfirmLayoutProps) => {
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button
-          danger
           disabled={!onConfirm}
           loading={deleting}
-          type={'primary'}
+          variant={'destructive'}
           onClick={handleConfirm}
         >
           {t('delete', { ns: 'common' })}

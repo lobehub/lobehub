@@ -190,7 +190,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           // A held batch release is decided in its report, opened right here.
           goal?.reviewAcceptanceId && (
             <Button
-              type={'primary'}
+              variant={'primary'}
               onClick={() => openGateReportModal({ acceptanceId: goal.reviewAcceptanceId! })}
             >
               {t('goalProcess.gate.openReview', { ns: 'chat' })}

@@ -215,7 +215,7 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
           <Button
             disabled={!hasTask}
             icon={StampIcon}
-            type={'primary'}
+            variant={'primary'}
             {...stylex.props(styles.finalize)}
             onClick={() => createFinalizeModal(board.artboard.id)}
           >

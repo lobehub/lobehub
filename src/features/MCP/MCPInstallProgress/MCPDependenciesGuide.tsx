@@ -213,7 +213,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
               <Button size="small" onClick={handleSkipCheck}>
                 {t('mcpInstall.skipDependencies')}
               </Button>
-              <Button size="small" type="primary" onClick={handleRetryCheck}>
+              <Button size="small" variant="primary" onClick={handleRetryCheck}>
                 {t('mcpInstall.recheckDependencies')}
               </Button>
             </Flexbox>

@@ -133,7 +133,7 @@ const AcceptanceFocusReview = ({
             aria-label={t('acceptance.focus.back')}
             icon={<Icon icon={ArrowLeft} size={md ? undefined : 16} />}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             style={{
               alignSelf: md ? 'flex-start' : undefined,
               minHeight: md ? undefined : 44,
@@ -148,7 +148,7 @@ const AcceptanceFocusReview = ({
               aria-expanded={outlineOpen}
               icon={<Icon icon={outlineOpen ? ChevronUp : ChevronDown} size={16} />}
               iconPosition={'end'}
-              type={'text'}
+              variant={'ghost'}
               style={{
                 flex: 1,
                 fontSize: 14,
@@ -168,7 +168,7 @@ const AcceptanceFocusReview = ({
               className={stylex.props(styles.phoneStep).className}
               disabled={currentIndex <= 0}
               icon={<Icon icon={ChevronLeft} size={20} />}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => onSelectCheck(orderedChecks[currentIndex - 1].id)}
             />
           )}
@@ -178,7 +178,7 @@ const AcceptanceFocusReview = ({
               className={stylex.props(styles.phoneStep).className}
               disabled={currentIndex >= orderedChecks.length - 1}
               icon={<Icon icon={ChevronRight} size={20} />}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => onSelectCheck(orderedChecks[currentIndex + 1].id)}
             />
           )}
@@ -208,7 +208,7 @@ const AcceptanceFocusReview = ({
                 <Button
                   icon={<Icon icon={Plus} />}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={onAddChecks}
                 >
                   {t('acceptance.checkCreate.title')}

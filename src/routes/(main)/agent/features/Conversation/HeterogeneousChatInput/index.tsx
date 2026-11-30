@@ -255,10 +255,10 @@ const HeterogeneousChatInput = memo(() => {
         title={title}
         action={
           <Flexbox horizontal gap={4}>
-            <Button size={'small'} type={'fill'} onClick={refresh}>
+            <Button size={'small'} variant={'secondary'} onClick={refresh}>
               {t('platformAgent.deviceGuard.refresh')}
             </Button>
-            <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+            <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
               {t('platformAgent.deviceGuard.configure')}
             </Button>
           </Flexbox>
@@ -285,7 +285,7 @@ const HeterogeneousChatInput = memo(() => {
         hint={t('heteroAgent.cloudNotConfigured.desc')}
         title={t('heteroAgent.cloudNotConfigured.title')}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToConfig}>
+          <Button size={'small'} variant={'primary'} onClick={goToConfig}>
             {t('heteroAgent.cloudNotConfigured.action')}
           </Button>
         }
@@ -301,7 +301,7 @@ const HeterogeneousChatInput = memo(() => {
         hint={t('heteroAgent.apiMode.localOnly.desc')}
         title={t('heteroAgent.apiMode.localOnly.title')}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+          <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
             {t('platformAgent.deviceGuard.configure')}
           </Button>
         }
@@ -323,7 +323,7 @@ const HeterogeneousChatInput = memo(() => {
       <GuardBanner
         title={title}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+          <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
             {t('platformAgent.deviceGuard.configure')}
           </Button>
         }

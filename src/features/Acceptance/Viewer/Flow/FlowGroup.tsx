@@ -133,7 +133,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                   aria-label={t('flow.expandGroup', { title: data.title })}
                   className="nodrag nopan"
                   size="small"
-                  type="text"
+                  variant="ghost"
                   onClick={toggle}
                 >
                   <Icon icon={ChevronRight} size={16} />
@@ -144,7 +144,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                   aria-label={t('flow.enterGroup', { title: data.title })}
                   className="nodrag nopan"
                   size="small"
-                  type="text"
+                  variant="ghost"
                   onClick={(e) => {
                     e.stopPropagation();
                     data.onEnter?.();
@@ -167,7 +167,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                 aria-label={t('flow.collapseGroup', { title: data.title })}
                 className="nodrag nopan"
                 size="small"
-                type="text"
+                variant="ghost"
                 onClick={toggle}
               >
                 <Icon icon={ChevronDown} size={16} />
@@ -190,7 +190,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                 aria-label={t('flow.enterGroup', { title: data.title })}
                 className="nodrag nopan"
                 size="small"
-                type="text"
+                variant="ghost"
                 onClick={(e) => {
                   e.stopPropagation();
                   data.onEnter?.();

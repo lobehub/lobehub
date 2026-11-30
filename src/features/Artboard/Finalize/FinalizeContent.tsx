@@ -168,7 +168,12 @@ const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
         </Flexbox>
         <Flexbox horizontal gap={8} justify="flex-end">
           <Button onClick={close}>{t('artboard.finalize.cancel')}</Button>
-          <Button disabled={issues.length > 0} loading={saving} type={'primary'} onClick={confirm}>
+          <Button
+            disabled={issues.length > 0}
+            loading={saving}
+            variant={'primary'}
+            onClick={confirm}
+          >
             {issues.length
               ? t('artboard.finalize.blocked', { count: issues.length })
               : t('artboard.finalize.confirm')}

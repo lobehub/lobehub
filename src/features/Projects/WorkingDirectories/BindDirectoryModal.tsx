@@ -180,7 +180,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
         <Button
           disabled={!projectId || !environmentId || !name.trim()}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('directories.bind')}

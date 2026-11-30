@@ -113,7 +113,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
           <Button
             disabled={form.saving || form.uploading}
             loading={form.saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               void form.submit();
             }}

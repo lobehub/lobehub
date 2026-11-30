@@ -64,7 +64,7 @@ const AcceptanceInteractionCost = memo<AcceptanceInteractionCostProps>(({ data }
       <Button
         size={'small'}
         style={{ alignSelf: 'flex-start' }}
-        type={'text'}
+        variant={'ghost'}
         icon={
           <Icon
             data-open={open}

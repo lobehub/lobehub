@@ -444,7 +444,7 @@ const AccountWindowsRow = ({
             <Button
               loading={isValidating}
               size={'small'}
-              type={'link'}
+              variant={'link'}
               onClick={(e) => {
                 // The row itself opens the account; retrying must not.
                 e.stopPropagation();

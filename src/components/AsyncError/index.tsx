@@ -128,7 +128,7 @@ const AsyncError = memo<AsyncErrorProps>(
               disabled={retrying}
               loading={retrying}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={onRetry}
             >
               {t('error.retry')}
@@ -177,7 +177,7 @@ const AsyncError = memo<AsyncErrorProps>(
                   disabled={retrying}
                   loading={retrying}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={onRetry}
                 >
                   {t('error.retry')}
@@ -187,7 +187,7 @@ const AsyncError = memo<AsyncErrorProps>(
               <Button
                 aria-expanded={detailsOpen}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => setDetailsOpen((value) => !value)}
               >
                 {detailsOpen ? t('asyncState.hideDetails') : t('asyncState.showDetails')}
@@ -242,7 +242,7 @@ const AsyncError = memo<AsyncErrorProps>(
             <Button
               aria-expanded={detailsOpen}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setDetailsOpen((value) => !value)}
             >
               {detailsOpen ? t('asyncState.hideDetails') : t('asyncState.showDetails')}

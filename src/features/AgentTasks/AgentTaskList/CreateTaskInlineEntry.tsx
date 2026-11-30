@@ -532,7 +532,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 <Button
                   size={'small'}
                   style={{ paddingInline: 0 }}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() =>
                     navigate(
                       taskDetailPath(
@@ -1037,7 +1037,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 // it only reads on a light surface. Dropping the filled style while
                 // reading also matches what is happening: the button has handed the
                 // draft off and is no longer the thing to press.
-                type={isAnalyzing ? 'default' : 'primary'}
+                variant={isAnalyzing ? 'outline' : 'primary'}
                 disabled={
                   !canCreateTask ||
                   isCreating ||

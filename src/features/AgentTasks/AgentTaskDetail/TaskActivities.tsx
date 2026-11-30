@@ -551,7 +551,7 @@ const TaskActivities = memo<TaskActivitiesProps>(({ variant = 'activity' }) => {
             style={{ height: 1 }}
           />
         )}
-        <Button size={'small'} style={{ alignSelf: 'center' }} type={'text'} onClick={loadMore}>
+        <Button size={'small'} style={{ alignSelf: 'center' }} variant={'ghost'} onClick={loadMore}>
           {t('taskDetail.activitiesLoadMore', { count: remaining })}
         </Button>
       </>

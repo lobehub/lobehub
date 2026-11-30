@@ -394,7 +394,7 @@ const MemoryRules = () => {
                   </Button>
                   <Button
                     icon={<Icon icon={PlusIcon} />}
-                    type={'primary'}
+                    variant={'primary'}
                     onClick={() => compose()}
                   >
                     {t('rules.actions.write')}

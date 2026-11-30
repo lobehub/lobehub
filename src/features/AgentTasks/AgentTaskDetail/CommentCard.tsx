@@ -216,7 +216,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
                 disabled={uploadingAttachments}
                 loading={submitting}
                 size={'small'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleSave}
               >
                 {t('taskDetail.comment.save')}

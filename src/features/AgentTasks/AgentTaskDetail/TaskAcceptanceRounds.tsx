@@ -157,7 +157,7 @@ const TaskAcceptanceRounds = memo<TaskAcceptanceRoundsProps>(
         ))}
         {hidden > 0 && (
           <li>
-            <Button size={'small'} type={'text'} onClick={() => setShowAll(true)}>
+            <Button size={'small'} variant={'ghost'} onClick={() => setShowAll(true)}>
               {t('taskDetail.acceptance.showEarlierRounds', { count: hidden })}
             </Button>
           </li>

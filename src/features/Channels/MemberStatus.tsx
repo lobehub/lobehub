@@ -179,7 +179,7 @@ export function MemberStatus({
           <Button
             aria-label={title}
             size="small"
-            type="text"
+            variant="ghost"
             {...stylex.props(statusStyles.memberButton)}
           >
             <span {...stylex.props(statusStyles.memberStack)}>

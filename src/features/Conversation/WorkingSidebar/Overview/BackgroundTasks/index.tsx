@@ -95,7 +95,7 @@ export const BackgroundTasksSection = ({
         <Button
           size={'small'}
           style={{ alignSelf: 'flex-start' }}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setShowAllFinished((value) => !value)}
         >
           {showAllFinished

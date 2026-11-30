@@ -273,7 +273,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
             <div {...stylex.props(styles.empty)}>
               {t(getCatalogErrorKey(error.name))}
               <br />
-              <Button size="small" type="text" onClick={() => void mutate()}>
+              <Button variant="ghost" onClick={() => void mutate()}>
                 {t('heteroAgent.cliModel.retry')}
               </Button>
             </div>
