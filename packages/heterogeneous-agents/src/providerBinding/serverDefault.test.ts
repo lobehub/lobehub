@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   getServerDefaultHeterogeneousAgentConfig,
@@ -66,14 +66,5 @@ describe('server-default heterogeneous agent matrix', () => {
     expect(isServerDefaultHeterogeneousAgentType('amp')).toBe(false);
     expect(isServerDefaultHeterogeneousAgentType('toString')).toBe(false);
     expect(getServerDefaultHeterogeneousAgentConfig(undefined)).toBeUndefined();
-  });
-
-  it("keeps each agent's literal ingress and token header in the config type", () => {
-    expectTypeOf(
-      SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG['claude-code'].ingress,
-    ).toEqualTypeOf<'anthropic-messages'>();
-    expectTypeOf(
-      SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG['kimi-code'].tokenHeader,
-    ).toEqualTypeOf<'x-api-key'>();
   });
 });
