@@ -11,6 +11,7 @@ import { adminConsoleService } from '@/services/adminConsole';
 import { useAdminDeviceShares } from '../../hooks/useAdminDevices';
 import { useAdminWorkspaces } from '../../hooks/useAdminWorkspaces';
 import { DetailCard } from './cards';
+import { buildWorkspaceShareOptions } from './shareOptions';
 
 /** Share a personal device from the console — the one write the detail page offers. */
 export const ShareCard = ({
@@ -26,10 +27,9 @@ export const ShareCard = ({
   const [workspaceId, setWorkspaceId] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  const options =
-    workspaces?.items
-      .filter((workspace) => !shares?.some((share) => share.workspaceId === workspace.id))
-      .map((workspace) => ({ label: workspace.name, value: workspace.id })) ?? [];
+  const options = buildWorkspaceShareOptions(workspaces?.items, shares, workspaceId);
+  const alreadyShared =
+    !!workspaceId && !!shares?.some((share) => share.workspaceId === workspaceId);
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -58,7 +58,7 @@ export const ShareCard = ({
               onChange={(value) => setWorkspaceId(value as string)}
             />
             <Button
-              disabled={!workspaceId}
+              disabled={!workspaceId || alreadyShared}
               loading={busy}
               onClick={() =>
                 run(async () => {
@@ -67,7 +67,8 @@ export const ShareCard = ({
                     ownerId: target.ownerId!,
                     workspaceId: workspaceId!,
                   });
-                  setWorkspaceId(undefined);
+                  // Keep the selection: the shared workspace stays in the option
+                  // list and echoes its name (not its id) until another is picked.
                 })
               }
             >
