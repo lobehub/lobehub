@@ -791,7 +791,8 @@ export interface ChannelListItem {
   createdAt: Date;
   /**
    * What clients show as the Channel's name, computed by the server on every read: the project's
-   * name for a project's default Channel (`metadata.projectDefault`) while that project is live
+   * name for a project's default Channel (`metadata.projectDefault`, or an unmarked `General`
+   * Channel from before the mark in a project without a marked one) while that project is live
    * and named, otherwise `title`. Clients only read it; renaming still edits `title`.
    */
   displayTitle: string;
