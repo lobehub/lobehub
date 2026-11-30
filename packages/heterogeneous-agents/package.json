@@ -47,5 +47,8 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "~2.4.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
   }
 }
