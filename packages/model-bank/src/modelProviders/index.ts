@@ -66,6 +66,7 @@ import QwenProvider from './qwen';
 import ReplicateProvider from './replicate';
 import SambaNovaProvider from './sambanova';
 import Search1APIProvider from './search1api';
+import SebAIProvider from './sebai';
 import SenseNovaProvider from './sensenova';
 import SiliconCloudProvider from './siliconcloud';
 import SparkProvider from './spark';
@@ -123,6 +124,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   SambaNovaProvider.chatModels,
   CohereProvider.chatModels,
   V0Provider.chatModels,
+  SebAIProvider.chatModels,
   ZeroOneProvider.chatModels,
   StepfunProvider.chatModels,
   NovitaProvider.chatModels,
@@ -206,6 +208,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   SambaNovaProvider,
   CohereProvider,
   V0Provider,
+  SebAIProvider,
   WenxinProvider,
   TencentcloudProvider,
   HunyuanProvider,
