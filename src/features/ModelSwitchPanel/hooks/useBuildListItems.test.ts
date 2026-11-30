@@ -108,6 +108,25 @@ describe('buildListItems categories', () => {
     expect(listedIds(view)).toEqual(['claude-sonnet-5', 'gpt-6-sol', 'deepseek-v4.1-flash']);
   });
 
+  it('keeps only the matching providers in a row found by provider name', () => {
+    const view = buildListItems(
+      [
+        provider('openai', [model('gpt-6-sol', 'GPT-6 Sol')]),
+        provider('githubcopilot', [model('gpt-6-sol', 'GPT-6 Sol')]),
+      ],
+      { searchKeyword: 'copilot' },
+    );
+
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          providers: [expect.objectContaining({ id: 'githubcopilot' })],
+        }),
+        type: 'model-item-single',
+      }),
+    ]);
+  });
+
   it('merges a model several providers serve into one row', () => {
     const view = buildListItems(
       [

@@ -213,13 +213,14 @@ export const buildListItems = (
           ({ model, provider }) =>
             matchesSearch(model.displayName || model.id) || matchesSearch(provider.name),
         ),
-        ...sorted
-          .filter(
-            (item) =>
-              matchesSearch(item.displayName) ||
-              item.providers.some((provider) => matchesSearch(provider.name)),
-          )
-          .map(toListItem),
+        // A provider-name match keeps only the matching providers in the row: a row selects its
+        // first provider on click, so searching "Copilot" must not leave OpenAI as that default.
+        ...sorted.flatMap((item) => {
+          if (matchesSearch(item.displayName)) return [toListItem(item)];
+
+          const providers = item.providers.filter((provider) => matchesSearch(provider.name));
+          return providers.length > 0 ? [toListItem({ ...item, providers })] : [];
+        }),
       ],
     };
   }
