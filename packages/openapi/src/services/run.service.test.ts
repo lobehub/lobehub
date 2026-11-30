@@ -539,3 +539,15 @@ describe('RunRestService.queueMessage', () => {
     ).rejects.toMatchObject({ name: 'ConflictError' });
   });
 });
+
+describe('RunRestService.createRun', () => {
+  it('starts the run under the API key that asked for it', async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    const service = new RunRestService(fakeDb([]), 'user-1', undefined, { apiKeyId: 'key_1' });
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    await service.createRun({ agentId: 'agt-1', input: 'hi' } as any);
+
+    expect(mocks.execAgent).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
+  });
+});
