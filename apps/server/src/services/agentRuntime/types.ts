@@ -671,6 +671,7 @@ export interface OperationCreationParams {
    * must initialize that reservation or fail; it never inserts a fresh row.
    */
   reservedOperation?: boolean;
+  runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
   /** Abort startup before the first step is scheduled */

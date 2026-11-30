@@ -136,6 +136,10 @@ export class UsageCounter {
 
     // Accumulate token counts to usage.llm
     newUsage.llm.tokens.input += modelUsage.totalInputTokens ?? 0;
+    if (modelUsage.inputCachedTokens !== undefined) {
+      newUsage.llm.tokens.cachedInput =
+        (newUsage.llm.tokens.cachedInput ?? 0) + modelUsage.inputCachedTokens;
+    }
     newUsage.llm.tokens.output += modelUsage.totalOutputTokens ?? 0;
     newUsage.llm.tokens.total += modelUsage.totalTokens ?? 0;
     newUsage.llm.apiCalls += apiCallsDelta;

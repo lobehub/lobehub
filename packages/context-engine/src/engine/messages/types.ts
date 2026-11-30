@@ -245,6 +245,9 @@ export interface MessagesEngineParams {
   /** Provider ID */
   provider: string;
 
+  /** Whether to inject the current model's name, cutoff and media capabilities (default: true) */
+  enableModelInfo?: boolean;
+
   // ========== System date ==========
   /** Whether to inject current date into system message (default: true) */
   enableSystemDate?: boolean;

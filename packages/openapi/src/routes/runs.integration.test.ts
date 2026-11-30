@@ -559,3 +559,104 @@ describe('runs: ids from other endpoints', () => {
     TIMEOUT,
   );
 });
+
+describe('runs: runtimePrompt none', () => {
+  it(
+    'sends every model call only the agent system role, the conversation and the caller tools',
+    async () => {
+      let turn = 0;
+      modelCall.mockImplementation(
+        () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+      );
+
+      const started = await request('/', {
+        body: {
+          agentId,
+          contexts: [{ content: 'bodies: 0', name: 'cad_state' }],
+          input: 'Look at the model.',
+          runtimePrompt: 'none',
+          tools: [{ name: 'take_screenshot', type: 'function' }],
+        },
+        method: 'POST',
+      });
+      expect(started.status).toBe(202);
+      const { id } = await json(started);
+
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+      const submitted = await request(`/${id}/tool-results`, {
+        body: { results: [{ callId: 'call_shot_1', output: 'captured' }] },
+        method: 'POST',
+      });
+      expect(submitted.status).toBe(200);
+
+      const finished = await waitUntil(id, (run) => run.status !== 'waiting_for_tool_results');
+      expect(finished.status).toBe('completed');
+      expect(modelCall).toHaveBeenCalledTimes(2);
+      for (const [body] of modelCall.mock.calls as any[]) {
+        expect(body.tools.map((tool: any) => tool.name)).toEqual([
+          'lobe-client-fn____take_screenshot',
+        ]);
+        expect(body.input[0]).toMatchObject({
+          content: 'You answer weather questions.',
+          role: 'developer',
+        });
+        expect(JSON.stringify(body.input)).not.toContain('runtime_context');
+      }
+      expect(JSON.stringify((modelCall.mock.calls[1][0] as any).input)).toContain('bodies: 0');
+    },
+    TIMEOUT * 2,
+  );
+});
+
+describe('runs: usage', () => {
+  it(
+    'reports the input tokens the provider read from its prompt cache',
+    async () => {
+      const cachedAnswer = () =>
+        responsesStream([
+          created('resp_cached'),
+          {
+            content_index: 0,
+            delta: FINAL_ANSWER,
+            item_id: 'msg_cached',
+            output_index: 0,
+            type: 'response.output_text.delta',
+          },
+          {
+            response: {
+              created_at: 0,
+              id: 'resp_cached',
+              model: 'gpt-5-pro',
+              object: 'response',
+              output: [
+                {
+                  content: [{ text: FINAL_ANSWER, type: 'output_text' }],
+                  id: 'msg_cached',
+                  role: 'assistant',
+                  status: 'completed',
+                  type: 'message',
+                },
+              ],
+              status: 'completed',
+              usage: {
+                input_tokens: 90,
+                input_tokens_details: { cached_tokens: 64 },
+                output_tokens: 15,
+                total_tokens: 105,
+              },
+            },
+            type: 'response.completed',
+          },
+        ]);
+      modelCall.mockImplementation(() => Promise.resolve(cachedAnswer() as any) as any);
+
+      const started = await request('/', { body: { agentId, input: 'hi' }, method: 'POST' });
+      const { id } = await json(started);
+      const run = await waitForStop(id);
+
+      expect(run.status).toBe('completed');
+      expect(run.usage).toMatchObject({ cachedInputTokens: 64, inputTokens: 90 });
+    },
+    TIMEOUT,
+  );
+});

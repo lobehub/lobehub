@@ -7389,6 +7389,12 @@ components:
     RunUsage:
       type: object
       properties:
+        cachedInputTokens:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
         inputTokens:
           type: integer
           minimum: -9007199254740991
@@ -7410,6 +7416,7 @@ components:
           minimum: -9007199254740991
           maximum: 9007199254740991
       required:
+        - cachedInputTokens
         - inputTokens
         - llmCalls
         - outputTokens
@@ -38559,6 +38566,11 @@ paths:
                 provider:
                   type: string
                   minLength: 1
+                runtimePrompt:
+                  type: string
+                  enum:
+                    - default
+                    - none
                 scheduledAt:
                   type: string
                   format: date-time

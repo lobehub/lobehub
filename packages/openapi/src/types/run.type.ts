@@ -64,6 +64,11 @@ export type RunToolCall = z.infer<typeof RunToolCallSchema>;
 
 export const RunUsageSchema = z
   .object({
+    /**
+     * Part of `inputTokens` the provider read from its prompt cache; `null`
+     * when the provider did not report it or the run's state is no longer kept.
+     */
+    cachedInputTokens: z.number().int().nullable(),
     inputTokens: z.number().int(),
     llmCalls: z.number().int(),
     outputTokens: z.number().int(),
@@ -232,6 +237,14 @@ export const CreateRunRequestSchema = z
     /** The provider of `model`, e.g. `lobehub` or `openai`. */
     provider: z.string().min(1).optional(),
     /**
+     * `none` sends the model only the agent's system role, the conversation,
+     * `contexts` and `tools`: no built-in LobeHub tools, and none of the
+     * runtime context LobeHub adds (agent identity, model info, date,
+     * workspace links, memory, skills, agent management). The prompt prefix
+     * then changes only when your own input does. Default `default`.
+     */
+    runtimePrompt: z.enum(['default', 'none']).optional(),
+    /**
      * Start later instead of now (UTC ISO-8601, in the future). Nothing runs
      * until then: the response has status `scheduled` and no run id yet.
      */
@@ -276,6 +289,10 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.model, {
     message: 'A model override is not supported on group runs',
     path: ['model'],
+  })
+  .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
+    message: 'runtimePrompt is not supported on group or scheduled runs',
+    path: ['runtimePrompt'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',

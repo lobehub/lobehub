@@ -2191,6 +2191,7 @@ export type RunToolCall = {
 export type RunStatus = 'scheduled' | 'queued' | 'running' | 'waiting_for_human' | 'waiting_for_tool_results' | 'waiting_for_async_tool' | 'completed' | 'failed' | 'cancelled' | 'abandoned';
 
 export type RunUsage = {
+    cachedInputTokens: number | null;
     inputTokens: number;
     llmCalls: number;
     outputTokens: number;
@@ -13852,6 +13853,7 @@ export type PostApiV1RunsData = {
         input: string;
         model?: string;
         provider?: string;
+        runtimePrompt?: 'default' | 'none';
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
         topicId?: string;
