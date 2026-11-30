@@ -1105,7 +1105,7 @@ export default {
   'share.settings.tabs.profile': 'Public profile',
   'share.settings.tabs.stats': 'Stats',
   'share.settings.tips.desc':
-    'Visitors can tip this Agent $5, $10 or $20. Tips pay for visitor runs before your own credits. They can’t be withdrawn, expire 6 months after they’re given, and are lost if you permanently delete the Agent.',
+    'Visitors can tip this Agent any whole amount from $5 to $500. Tips pay for visitor runs before your own credits. They can’t be withdrawn, expire 6 months after they’re given, and are lost if you permanently delete the Agent.',
   'share.settings.tips.emptyForfeit':
     'The Agents being deleted still hold {{amount}} in visitor tips. Emptying the trash forfeits them, and they can’t be refunded.',
   'share.settings.tips.enabled': 'Show the tip button',
@@ -1279,7 +1279,7 @@ export default {
   'share.visitor.tip.continue': 'Leave a tip',
   'share.visitor.tip.customAmount': 'Other amount',
   'share.visitor.tip.desc':
-    'Your tip pays for the conversations visitors have with this Agent, yours included. Tips can’t be withdrawn and expire 6 months after payment.',
+    'Your tip pays for the conversations visitors have with this Agent, yours included. Tips expire 6 months after payment.',
   'share.visitor.tip.processing': 'Your payment is processing. The tip is added once it clears.',
   'share.visitor.tip.refunded':
     'This Agent was deleted before your payment went through, so it has been refunded.',
