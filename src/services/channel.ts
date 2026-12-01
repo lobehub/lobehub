@@ -111,6 +111,12 @@ class ChannelService {
   detail = async (params: ChannelViewParams): Promise<ChannelDetail> =>
     // `ReplyWorks` renders the opt-in Work types (files, collections).
     (await lambdaClient.channel.detail.query({ ...params, includeFileWorks: true })).data;
+  /** Fresh signed URLs for a Channel's attachments, by file id, after stored ones expired. */
+  refreshAttachmentUrls = async (
+    channelId: string,
+    fileIds: string[],
+  ): Promise<{ id: string; url: string }[]> =>
+    (await lambdaClient.channel.refreshAttachmentUrls.query({ channelId, fileIds })).data;
   list = async (): Promise<ChannelListItem[]> => (await lambdaClient.channel.list.query()).data;
   markRead = (channelId: string, sequence: number) =>
     lambdaClient.channel.markRead.mutate({ channelId, sequence });
