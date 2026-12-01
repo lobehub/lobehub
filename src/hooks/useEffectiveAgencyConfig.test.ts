@@ -370,6 +370,33 @@ describe('useEffectiveAgencyConfig', () => {
     expect(sharedConfig.boundDeviceId).toBe('creator-device');
   });
 
+  // Regression (T-15150): after binding a pool, the right panel's device card and
+  // the quota menu kept reading the agent's old device.
+  it("names a pool-bound conversation's own device, never the agent's stale binding", () => {
+    const pooled = {
+      ...sharedConfig,
+      devicePoolId: 'pool-1',
+      heterogeneousProvider: { type: 'codex' },
+    };
+    setupStores({ agencyConfig: pooled });
+
+    // Before its first run the conversation has no device yet.
+    const fresh = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+    expect(fresh.result.current.agencyConfig?.boundDeviceId).toBeUndefined();
+
+    topicState.topic = { agentId: 'agent-1', metadata: { boundDeviceId: 'pool-box' } };
+    const ran = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+    expect(ran.result.current.agencyConfig).toMatchObject({
+      boundDeviceId: 'pool-box',
+      devicePoolId: 'pool-1',
+      executionTarget: 'device',
+    });
+
+    // The agent-level read keeps the binding share links and bot channels use.
+    const defaults = renderHook(() => useEffectiveAgencyConfig('agent-1', { topicId: null }));
+    expect(defaults.result.current.agencyConfig?.boundDeviceId).toBe('creator-device');
+  });
+
   // Regression (T-14984): a project conversation that fell back to the sandbox
   // from the agent's offline device still showed that device as its target.
   it("runs a fallen-back project conversation in the sandbox, not on the agent's device", () => {
