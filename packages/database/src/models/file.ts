@@ -23,18 +23,17 @@ import {
   sum,
 } from 'drizzle-orm';
 
-import type { FileItem, NewFile, NewGlobalFile } from '../../schemas';
+import {
+  deleteFileChunks,
+  FileDeletionRepository,
+  findEmojiReferences,
+} from '../repositories/fileDeletion';
+import type { FileItem, NewFile, NewGlobalFile } from '../schemas';
 import {
   agentsFiles,
-  agentShares,
   asyncTasks,
   channelMessageFiles,
-  chunks,
-  customEmojis,
-  documentChunks,
   documents,
-  embeddings,
-  fileChunks,
   files,
   filesToSessions,
   generations,
@@ -48,21 +47,16 @@ import {
   topics,
   users,
   verifyEvidence,
-} from '../../schemas';
-import type { LobeChatDatabase, Transaction } from '../../type';
-import { buildFileCategoryFilter } from '../../utils/fileTypeCategory';
+} from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
+import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
-} from '../../utils/fileVisibility';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import {
-  findToolResultImageFileIds,
-  toolResultFileUnreferenced,
-  type ToolResultImageScope,
-} from './toolResultImages';
+} from '../utils/fileVisibility';
+import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
  * Minimal file descriptor used to bootstrap user-uploaded files into a sandbox.
@@ -216,7 +210,7 @@ export class FileModel {
     const fileHash = file.fileHash;
 
     // 1. Delete related chunks
-    await this.deleteFileChunks(tx, [id]);
+    await deleteFileChunks(tx, [id]);
 
     // 2. Delete mirror documents whose source is this file. Without this,
     // documents.fileId would be set null by FK and leave orphan rows behind
@@ -387,21 +381,8 @@ export class FileModel {
     });
   };
 
-  /**
-   * Hashes a custom emoji still draws its image from. Emojis reference the blob directly, so it
-   * must outlive every `files` row, including the uploader's.
-   */
-  private findEmojiReferences = async (db: Transaction, hashList: string[]) => {
-    if (hashList.length === 0) return [];
-    const rows = await db
-      .selectDistinct({ fileHash: customEmojis.fileHash })
-      .from(customEmojis)
-      .where(inArray(customEmojis.fileHash, hashList));
-    return rows.map((row) => row.fileHash);
-  };
-
   private hasEmojiReference = async (db: Transaction, hashList: string[]) =>
-    (await this.findEmojiReferences(db, hashList)).length > 0;
+    (await findEmojiReferences(db, hashList)).length > 0;
 
   deleteGlobalFile = async (hashId: string) => {
     return this.db.delete(globalFiles).where(eq(globalFiles.hashId, hashId));
@@ -437,176 +418,14 @@ export class FileModel {
     return Number(row?.totalSize ?? 0);
   };
 
-  deleteMany = async (
-    ids: string[],
-    removeGlobalFile: boolean = true,
-    options?: { restrictToCreator?: boolean },
-  ) => {
-    if (ids.length === 0) return [];
-
-    return await this.db.transaction(async (trx) => {
-      // 1. First get the file list to return the deleted files
-      const fileList = await trx.query.files.findMany({
-        where: and(
-          inArray(files.id, ids),
-          this.ownership(),
-          notAgentShareFile(files.metadata),
-          // Workspace bulk deletes from non-owner members only touch their own rows.
-          options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
-        ),
-      });
-
-      return this.deleteFileRows(trx, fileList, removeGlobalFile);
-    });
-  };
-
   /**
-   * Delete the uploads visitors made through the shares of these agents. They
-   * sit under the agent owner for storage accounting but never surface in the
-   * owner's library, so only the agent's own permanent delete can release them.
-   *
-   * Returns:
-   * - Rows whose storage object should be removed after commit.
+   * Delete the caller's library files with their chunks, mirror documents and
+   * tasks, releasing `global_files` no remaining row uses. The unit of work
+   * spans those aggregates, so it lives in {@link FileDeletionRepository}; this
+   * forwards to it.
    */
-  deleteAgentShareFilesByAgents = async (agentIds: string[], removeGlobalFile: boolean = true) => {
-    if (agentIds.length === 0) return [];
-
-    return this.db.transaction(async (trx) => {
-      const fileList = await trx
-        .select()
-        .from(files)
-        .where(
-          and(
-            this.ownership(),
-            inArray(
-              sql`${files.metadata} -> 'agentShare' ->> 'shareId'`,
-              trx
-                .select({ id: sql`${agentShares.id}::text` })
-                .from(agentShares)
-                .where(inArray(agentShares.agentId, agentIds)),
-            ),
-          ),
-        );
-
-      const removed = await this.deleteFileRows(trx, fileList, removeGlobalFile);
-      // A share upload without a hash owns a key under its share's prefix alone.
-      const unhashed = removeGlobalFile ? fileList.filter((file) => !file.fileHash) : [];
-      return [...removed, ...unhashed];
-    });
-  };
-
-  /**
-   * Ids of the tool-result images the matching messages show. Read before those
-   * messages are deleted; pass the ids to {@link deleteUnreferencedToolResultFiles}
-   * once they are gone.
-   */
-  findToolResultImageFileIds = (scope: ToolResultImageScope): Promise<string[]> =>
-    findToolResultImageFileIds(
-      this.db,
-      { userId: this.userId, workspaceId: this.workspaceId },
-      scope,
-    );
-
-  /**
-   * Delete tool-result uploads nothing shows anymore (see {@link toolResultFileUnreferenced}).
-   *
-   * Returns:
-   * - Rows whose storage object should be removed after commit.
-   */
-  deleteUnreferencedToolResultFiles = async (ids: string[], removeGlobalFile: boolean = true) => {
-    if (ids.length === 0) return [];
-
-    return this.db.transaction(async (trx) => {
-      const fileList = await trx
-        .select()
-        .from(files)
-        .where(
-          and(
-            inArray(files.id, ids),
-            this.ownership(),
-            eq(files.source, FileSource.ToolResult),
-            toolResultFileUnreferenced(trx),
-          ),
-        );
-
-      return this.deleteFileRows(trx, fileList, removeGlobalFile);
-    });
-  };
-
-  /**
-   * Delete already-authorized file rows with their chunks, mirror documents
-   * and async tasks, then drop the global objects no remaining row or emoji
-   * still uses.
-   *
-   * Returns:
-   * - Rows whose backing global object became unreferenced.
-   */
-  private deleteFileRows = async (
-    trx: Transaction,
-    fileList: FileItem[],
-    removeGlobalFile: boolean,
-  ): Promise<FileItem[]> => {
-    if (fileList.length === 0) return [];
-
-    const targetIds = fileList.map((file) => file.id);
-
-    // Extract file hashes that need to be checked
-    const hashList = fileList.map((file) => file.fileHash!).filter(Boolean);
-
-    // 1. Delete related chunks
-    await this.deleteFileChunks(trx, targetIds);
-
-    // 2. Delete mirror documents (sourceType='file') so they don't linger as
-    // orphans with fileId set to null after the file row is removed.
-    await trx
-      .delete(documents)
-      .where(
-        and(
-          inArray(documents.fileId, targetIds),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          eq(documents.sourceType, 'file'),
-        ),
-      );
-
-    // 3. Delete chunk/embedding asyncTasks attached to these files.
-    const taskIds = fileList
-      .flatMap((file) => [file.chunkTaskId, file.embeddingTaskId])
-      .filter((taskId): taskId is string => Boolean(taskId));
-    if (taskIds.length > 0) {
-      await trx.delete(asyncTasks).where(inArray(asyncTasks.id, taskIds));
-    }
-
-    // 4. Delete file records
-    await trx.delete(files).where(and(inArray(files.id, targetIds), this.ownership()));
-
-    // If global files don't need to be deleted, no storage object should be removed.
-    if (!removeGlobalFile || hashList.length === 0) return [];
-
-    // 5. Find hashes that are no longer referenced
-    const remainingFiles = await trx
-      .select({
-        fileHash: files.fileHash,
-      })
-      .from(files)
-      .where(inArray(files.fileHash, hashList));
-
-    // Put still-in-use hashes into a Set for quick lookup
-    const usedHashes = new Set(remainingFiles.map((file) => file.fileHash));
-    for (const hash of await this.findEmojiReferences(trx, hashList)) usedHashes.add(hash);
-
-    // Find hashes to delete (those no longer used by any file)
-    const hashesToDelete = hashList.filter((hash) => !usedHashes.has(hash));
-
-    if (hashesToDelete.length === 0) return [];
-
-    // 6. Delete global files that are no longer referenced
-    await trx.delete(globalFiles).where(inArray(globalFiles.hashId, hashesToDelete));
-
-    const hashesToDeleteSet = new Set(hashesToDelete);
-
-    // Return only files whose backing global object became unreferenced.
-    return fileList.filter((file) => file.fileHash && hashesToDeleteSet.has(file.fileHash));
-  };
+  deleteMany = (...args: Parameters<FileDeletionRepository['deleteMany']>) =>
+    new FileDeletionRepository(this.db, this.userId, this.workspaceId).deleteMany(...args);
 
   clear = async () => {
     return this.db.delete(files).where(this.ownership());
@@ -1003,53 +822,6 @@ export class FileModel {
     this.db.query.files.findMany({
       where: and(or(...fileNames.map((name) => like(files.name, `${name}%`))), this.ownership()),
     });
-
-  // Abstract common method for deleting chunks
-  private deleteFileChunks = async (trx: Transaction, fileIds: string[]) => {
-    // Get all chunk IDs related to the files to be deleted (knowledge base protection logic removed)
-    const relatedChunks = await trx
-      .select({ chunkId: fileChunks.chunkId })
-      .from(fileChunks)
-      .where(inArray(fileChunks.fileId, fileIds));
-
-    const chunkIds = relatedChunks.map((c) => c.chunkId).filter(Boolean) as string[];
-
-    if (chunkIds.length === 0) return;
-
-    // Batch processing configuration
-    const BATCH_SIZE = 1000;
-    const MAX_CONCURRENT_BATCHES = 3;
-
-    // Process in batches concurrently
-    for (let i = 0; i < chunkIds.length; i += BATCH_SIZE * MAX_CONCURRENT_BATCHES) {
-      const batchPromises = [];
-
-      // Create multiple parallel batches
-      for (let j = 0; j < MAX_CONCURRENT_BATCHES; j++) {
-        const startIdx = i + j * BATCH_SIZE;
-        if (startIdx >= chunkIds.length) break;
-
-        const batchChunkIds = chunkIds.slice(startIdx, startIdx + BATCH_SIZE);
-
-        // Process each batch in the correct deletion order.
-        const batchPromise = (async () => {
-          await trx.delete(embeddings).where(inArray(embeddings.chunkId, batchChunkIds));
-          await trx.delete(documentChunks).where(inArray(documentChunks.chunkId, batchChunkIds));
-          await trx.delete(chunks).where(inArray(chunks.id, batchChunkIds));
-        })();
-
-        batchPromises.push(batchPromise);
-      }
-
-      // Wait for all tasks in the current batch to complete
-      await Promise.all(batchPromises);
-    }
-
-    // 4. Finally delete fileChunks association table records
-    await trx.delete(fileChunks).where(inArray(fileChunks.fileId, fileIds));
-
-    return chunkIds;
-  };
 
   // ========== Transfer / Copy ==========
 
