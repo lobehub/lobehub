@@ -898,6 +898,19 @@ P1 只交付用户管理：`/admin` 用户列表、搜索、详情、禁用 / �
 
 第 3、4 步放在设备处理**之前**是刻意的：否则一个被 transfer 或 environment 拦下的删除会留下「设备已解绑、工作区还在」的半成品。
 
+### 17.1.2 行操作入口的落点与交互
+
+两个写操作挂在**列表行尾的 ⋯ 菜单**里，而不是抽屉里：抽屉是「成员」的容器，重命名 / 删除是工作区本身的事。
+
+| 关注点   | 决定                                                                                                                                                           |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 结构     | 行卡片（边框 /hover）与可点区域分开：可点的是内部 `role=button`，⋯ 触发器是它的**兄弟**——button 嵌在 `role=button` 里是无效 ARIA，且一次点击会同时开菜单和抽屉 |
+| 命名     | 触发器无文本，`aria-label` 为「`{{name}} 的操作`」，不是裸的「更多」                                                                                           |
+| 重命名   | 复用 `openRenameModal`（Enter 保存、保存中禁按钮、失败留在弹层）；只改名称，提示里写明「地址不变，已有链接不受影响」                                           |
+| 删除     | `confirmModal` + danger 主按钮，文案必须同时说清：成员失去该工作区及其共享设备的访问、工作区设备被解绑、不可恢复                                               |
+| 删除之后 | 关掉正打开的那个工作区的抽屉 → `mutate()`；当前页只剩一行且不是第 1 页时回上一页（offset 分页下非末页必然满页，所以「只剩一行」即末页）                        |
+| 失败     | `getWorkspaceErrorText` 把稳定码映射成整句（`NOT_WORKSPACE_OWNER` / `WORKSPACE_HAS_ENVIRONMENTS` / `AGENT_TRANSFER_PENDING_OWNER_DELETE`），弹窗保持打开       |
+
 ### 17.2 行身份必须用真实唯一键
 
 `devices` 的两个唯一键是 `(user_id, device_id)`（`devices_user_id_device_id_unique`）与 `(workspace_id, device_id)`。不能用 `(workspaceId, deviceId)` 一把梭：`lh connect --device-id` 可让两个 owner 用同一个 deviceId（`apps/cli/src/device/register.ts` 的 `resolveDeviceIdentity()` 在显式 id 时绕过哈希）。
