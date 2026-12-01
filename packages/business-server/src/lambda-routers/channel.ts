@@ -1,1 +1,3 @@
-export { channelRouter } from '@/server/routers/lambda/channel';
+import { router } from '@/libs/trpc/lambda';
+
+export const channelRouter = router({});

@@ -1,14 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 
-import {
-  createAgentDirectChannel as openAgentDirectChannel,
-  createDefaultChannel as openDefaultChannel,
-} from '@/server/services/channel/defaultChannel';
-import {
-  deleteProjectKeepingChannels as deleteProjectWithChannels,
-  leaveProjectChannels as leaveChannelsOfProject,
-} from '@/server/services/channel/projectMembership';
-
 export interface DefaultChannelParams {
   /** The main Agent of the new workspace or project. */
   agentId: string;
@@ -28,31 +19,34 @@ export interface AgentDirectChannelParams {
 
 /**
  * Opens the conversation a person has with an Agent they just created. Best-effort: a failure is
- * reported and never fails the creation.
+ * reported and never fails the creation. The default does nothing.
  */
-export const createAgentDirectChannel = (params: AgentDirectChannelParams): Promise<void> =>
-  openAgentDirectChannel(params);
+export const createAgentDirectChannel = async (
+  _params: AgentDirectChannelParams,
+): Promise<void> => {};
 
 /**
  * Opens the conversation a new workspace or project starts with. Best-effort: a failure is
- * reported and never fails the creation.
+ * reported and never fails the creation. The default does nothing.
  */
-export const createDefaultChannel = (params: DefaultChannelParams): Promise<void> =>
-  openDefaultChannel(params);
+export const createDefaultChannel = async (_params: DefaultChannelParams): Promise<void> => {};
 
-/** Removes an Agent that leaves a project from the conversations of that project. */
-export const leaveProjectChannels = (
-  db: LobeChatDatabase,
-  projectId: string,
-  agentId: string,
-): Promise<void> => leaveChannelsOfProject(db, projectId, agentId);
+/**
+ * Removes an Agent that leaves a project from the conversations of that project. The default does
+ * nothing.
+ */
+export const leaveProjectChannels = async (
+  _db: LobeChatDatabase,
+  _projectId: string,
+  _agentId: string,
+): Promise<void> => {};
 
 /**
  * Deletes a project through `remove` while keeping the conversations that belonged to it. Returns
- * what `remove` returned.
+ * what `remove` returned. The default only calls `remove`.
  */
 export const deleteProjectKeepingChannels = <T>(
-  db: LobeChatDatabase,
-  projectId: string,
+  _db: LobeChatDatabase,
+  _projectId: string,
   remove: () => Promise<T | null>,
-): Promise<T | null> => deleteProjectWithChannels(db, projectId, remove);
+): Promise<T | null> => remove();

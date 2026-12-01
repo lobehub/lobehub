@@ -7,14 +7,7 @@ import type {
 } from '@lobechat/types';
 
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
-import {
-  assertChannelDelivery as assertDelivery,
-  CHANNEL_DELIVERY_INSTRUCTION as DELIVERY_INSTRUCTION,
-  channelOriginOfRun as originOfRun,
-  createWebhookChannelReportHook as createReportHook,
-  postRunAnswerToChannel as postAnswer,
-  reportWebhookRunToChannel as reportWebhookRun,
-} from '@/server/services/inboundWebhook/channelDelivery';
+import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
 export { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
@@ -27,30 +20,34 @@ export interface ChannelDeliveryScope {
  * Told to a run whose final answer is posted to a conversation from outside it. Empty when no such
  * delivery exists.
  */
-export const CHANNEL_DELIVERY_INSTRUCTION: string = DELIVERY_INSTRUCTION;
+export const CHANNEL_DELIVERY_INSTRUCTION: string = '';
 
 /**
  * Checks a delivery target as its configurer and returns it normalized. Throws
- * `ChannelDeliveryError` for a target that cannot be used.
+ * `ChannelDeliveryError` for a target that cannot be used; the default has no usable target.
  */
-export const assertChannelDelivery = (
-  db: LobeChatDatabase,
-  scope: ChannelDeliveryScope,
-  agentId: string,
-  delivery: InboundWebhookChannelDelivery,
-): Promise<InboundWebhookChannelDelivery> => assertDelivery(db, scope, agentId, delivery);
+export const assertChannelDelivery = async (
+  _db: LobeChatDatabase,
+  _scope: ChannelDeliveryScope,
+  _agentId: string,
+  _delivery: InboundWebhookChannelDelivery,
+): Promise<InboundWebhookChannelDelivery> => {
+  throw new ChannelDeliveryError('Channels are not available on this server');
+};
 
-/** Where a run is answering, when it runs for a conversation. */
-export const channelOriginOfRun = (
-  db: LobeChatDatabase,
-  operationId: string,
-): Promise<{ channelId: string; threadId: string | null } | undefined> =>
-  originOfRun(db, operationId);
+/** Where a run is answering, when it runs for a conversation. The default knows none. */
+export const channelOriginOfRun = async (
+  _db: LobeChatDatabase,
+  _operationId: string,
+): Promise<{ channelId: string; threadId: string | null } | undefined> => undefined;
 
-/** Posts what a finished run concluded to the conversation it delivers to. */
-export const postRunAnswerToChannel = (
-  db: LobeChatDatabase,
-  params: {
+/**
+ * Posts what a finished run concluded to the conversation it delivers to. The default has nowhere
+ * to post.
+ */
+export const postRunAnswerToChannel = async (
+  _db: LobeChatDatabase,
+  _params: {
     agentId?: string;
     delivery: InboundWebhookChannelDelivery;
     metadata: ChannelMessageMetadata;
@@ -59,17 +56,21 @@ export const postRunAnswerToChannel = (
     scope: ChannelDeliveryScope;
     trigger?: string;
   },
-): Promise<{ error?: Error; result: RunChannelPostResult; topicId?: string }> =>
-  postAnswer(db, params);
+): Promise<{ error?: Error; result: RunChannelPostResult; topicId?: string }> => ({
+  result: 'unavailable',
+});
 
-/** Posts what a webhook-woken run concluded to the conversation the webhook delivers to. */
-export const reportWebhookRunToChannel = (
-  db: LobeChatDatabase,
-  params: { operationId: string; webhookId: string },
-): Promise<WebhookChannelReportResult> => reportWebhookRun(db, params);
+/**
+ * Posts what a webhook-woken run concluded to the conversation the webhook delivers to. The
+ * default has nowhere to post.
+ */
+export const reportWebhookRunToChannel = async (
+  _db: LobeChatDatabase,
+  _params: { operationId: string; webhookId: string },
+): Promise<WebhookChannelReportResult> => 'unavailable';
 
 /** The completion hook a webhook-woken run with a delivery carries; none when nothing is posted. */
 export const createWebhookChannelReportHook = (
-  db: LobeChatDatabase,
-  webhookId: string,
-): AgentHook | undefined => createReportHook(db, webhookId);
+  _db: LobeChatDatabase,
+  _webhookId: string,
+): AgentHook | undefined => undefined;
