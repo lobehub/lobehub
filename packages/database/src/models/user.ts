@@ -29,6 +29,7 @@ import { today } from '@/utils/time';
 import type { NewUser, UserItem, UserSettingsItem } from '../schemas';
 import {
   agentAccountPools,
+  agentDevicePools,
   agents,
   channels,
   chatGroups,
@@ -744,6 +745,11 @@ export class UserModel {
       await tx
         .delete(agentAccountPools)
         .where(and(eq(agentAccountPools.userId, id), isNull(agentAccountPools.workspaceId)));
+      await applyRemainingTimeout();
+      // Same for device pools: a personal pool goes with its owner.
+      await tx
+        .delete(agentDevicePools)
+        .where(and(eq(agentDevicePools.userId, id), isNull(agentDevicePools.workspaceId)));
       await applyRemainingTimeout();
       // Personal task labels go with their owner; workspace labels stay and the
       // user cascade only clears their `user_id`.
