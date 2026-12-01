@@ -1,15 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { NAVIGATION_ROUTES } from '@/config/routes';
 
-const LOCALES_DIR = resolve(__dirname, '../../../locales');
+const LOCALES_DIR = path.resolve(__dirname, '../../../locales');
 const locales = readdirSync(LOCALES_DIR);
 
 const readNs = (locale: string, ns: string): Record<string, string> =>
-  JSON.parse(readFileSync(resolve(LOCALES_DIR, locale, `${ns}.json`), 'utf8'));
+  JSON.parse(readFileSync(path.resolve(LOCALES_DIR, locale, `${ns}.json`), 'utf8'));
 
 /** Keys that name the Marketplace page or entry (formerly "Community"). */
 const PAGE_NAME_KEYS: Record<string, string[]> = {
@@ -63,25 +63,32 @@ describe('Marketplace page copy', () => {
   it('names the Marketplace as the place an agent is published before social sharing', () => {
     const hint = (locale: string) => readNs(locale, 'chat')['shareModal.social.agent.disabledHint'];
 
-    expect(hint('en-US')).toContain(readNs('en-US', 'common')['tab.marketplace']);
-    expect(hint('zh-CN')).toContain(readNs('zh-CN', 'common')['tab.marketplace']);
+    // The entry carries the same name as Lobot's Market.
+    expect(readNs('en-US', 'common')['tab.marketplace']).toBe('Marketplace');
+    expect(readNs('zh-CN', 'common')['tab.marketplace']).toBe('市场');
+    expect(hint('en-US')).toContain('Marketplace');
+    expect(hint('zh-CN')).toContain('市场');
     for (const locale of locales) {
       const value = hint(locale);
-      if (value) expect(value, locale).not.toMatch(/Community|社区|社群/);
+      // 社群 alone is the old "Community" name; 社群媒體 is social media, which the hint names.
+      if (value) expect(value, locale).not.toMatch(/Community|社区|社群(?!媒體)/);
     }
+  });
+
+  it('uses plural collection names for the English Marketplace tabs', () => {
+    expect(readNs('en-US', 'discover')).toMatchObject({
+      'tab.apps': 'Apps',
+      'tab.assistant': 'Agents',
+      'tab.mcp': 'MCP Servers',
+      'tab.skill': 'Skills',
+    });
   });
 
   it('translates every Marketplace sidebar entry in zh-CN', () => {
     const zh = readNs('zh-CN', 'discover');
-    const navKeys = [
-      'tab.home',
-      'tab.assistant',
-      'tab.skill',
-      'tab.connector',
-      'tab.model',
-      'tab.provider',
-    ];
+    const navKeys = ['tab.assistant', 'tab.skill', 'tab.apps', 'tab.model', 'tab.provider'];
     for (const key of navKeys) expect(zh[key], `zh-CN/discover:${key}`).toMatch(/\p{Script=Han}/u);
+    expect(zh['tab.mcp']).toBe('MCP 服务器');
     expect(zh['tab.skill']).toBe(readNs('zh-CN', 'setting')['tab.skill']);
   });
 

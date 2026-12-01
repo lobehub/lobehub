@@ -1,4 +1,4 @@
-import type { HeteroPermissionMode } from '@lobechat/types';
+import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/types';
 
 import { buildHeterogeneousPrompt } from './promptEngine';
 
@@ -35,30 +35,47 @@ export interface HeteroExecImageRef {
  * resume failed and the CLI is starting the agent from scratch — so it carries
  * session-scoped context regardless of what the primary attempt got.
  *
- * `permissionMode` (Claude Code, Better Coding Experience lab) rides the same
+ * `permissionMode` (Claude Code) rides the same
  * envelope for the same reason: an `lh` that predates it unwraps `content` and
- * keeps allowing everything, rather than failing on an unknown flag.
+ * keeps allowing everything, rather than failing on an unknown flag. The
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  collaborationMode?: CodexCollaborationMode;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
   permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
   const {
+    collaborationMode,
     imageList = [],
     isNewSession,
     permissionMode,
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt,
   } = params;
   const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
 
-  if (resumeFallbackSystemContext !== undefined || permissionMode) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt
+  ) {
     return JSON.stringify({
+      ...(collaborationMode && { collaborationMode }),
       content: blocks,
       ...(permissionMode && { permissionMode }),
       resumeFallback:
@@ -70,6 +87,7 @@ export const buildHeteroExecStdinPayload = (params: {
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

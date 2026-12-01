@@ -229,7 +229,7 @@ const EditedFileRow = memo<{ entry: EditedFileEntry; onOpen?: () => void }>(({ e
               aria-expanded={expanded}
               className={stylex.props(styles.viewChangesButton).className}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               // Enter/Space on the button must not bubble into the row's own
               // key handler, which would also open the file preview.
               onKeyDown={(event) => event.stopPropagation()}
@@ -342,7 +342,7 @@ const SingleEditedFileCard = memo<{ entry: EditedFileEntry; onOpen?: () => void 
                 icon={<ArrowUpRightIcon size={14} />}
                 iconPosition={'end'}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onKeyDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   // The header itself may open the file preview — keep the diff

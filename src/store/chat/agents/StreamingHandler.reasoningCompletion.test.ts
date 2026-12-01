@@ -117,9 +117,10 @@ describe('reasoning completion after client buffers are flushed', () => {
     handler.handleChunk({ type: 'text', text: 'Answer' });
     expect(handler.getThinkingDuration()).toBe(0);
     vi.advanceTimersByTime(1000);
-    await handler.handleFinish({ type: 'done' });
+    const result = await handler.handleFinish({ type: 'done' });
     vi.advanceTimersByTime(1000);
     await handler.handleFinish({ type: 'done' });
+    expect(result.metadata.reasoning?.duration).toBe(0);
     expect(handler.getThinkingDuration()).toBe(0);
     expect(callbacks.onReasoningStart).toHaveBeenCalledTimes(1);
     expect(callbacks.onReasoningComplete).toHaveBeenCalledExactlyOnceWith('reasoning-operation');

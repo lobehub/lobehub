@@ -38,7 +38,7 @@ vi.mock('@/server/featureFlags', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getServerFeatureFlagsStateFromRuntimeConfig: vi
     .fn()
-    .mockResolvedValue({ enableDashboard: true, enableWebhook: true }),
+    .mockResolvedValue({ enableArtboard: true, enableDashboard: true, enableWebhook: true }),
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -60,7 +60,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestNonToolMessageId: vi.fn().mockResolvedValue(undefined),
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue([]),
-      update: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({ success: true }),
     };
   }),
 }));
@@ -109,6 +109,7 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),

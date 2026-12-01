@@ -69,10 +69,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 interface DeviceGatewayProps {
+  /** Keeps the status subscriptions running while a page claims the corner for its own actions. */
+  hidden?: boolean;
   workspaceScoped: boolean;
 }
 
-const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
+const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, workspaceScoped }) => {
   const { t } = useTranslation('electron');
   const navigate = useWorkspaceAwareNavigate();
   const [
@@ -178,7 +180,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
           </span>
           <Flexbox horizontal gap={4}>
             {failure.code !== 'not_signed_in' && failure.code !== 'invalid_gateway_url' && (
-              <Button outdent size="small" type="text" onClick={() => void connectGateway()}>
+              <Button size="small" variant="text" onClick={() => void connectGateway()}>
                 {t('gateway.retry')}
               </Button>
             )}
@@ -187,6 +189,8 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
       )}
     </Flexbox>
   );
+
+  if (hidden) return null;
 
   return (
     <Popover
@@ -216,13 +220,13 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
   );
 });
 
-const DeviceGatewayWithAuth = memo(() => {
+const DeviceGatewayWithAuth = memo<{ hidden?: boolean }>(({ hidden }) => {
   const isSyncActive = useElectronStore(electronSyncSelectors.isSyncActive);
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
 
   if (!isSyncActive) return null;
 
-  return <DeviceGateway workspaceScoped={!!activeWorkspaceSlug} />;
+  return <DeviceGateway hidden={hidden} workspaceScoped={!!activeWorkspaceSlug} />;
 });
 
 export default DeviceGatewayWithAuth;

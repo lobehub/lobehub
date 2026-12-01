@@ -178,7 +178,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
         <Button
           disabled={!selected.length}
           loading={adding}
-          type="primary"
+          variant="primary"
           onClick={() => void submit()}
         >
           {selected.length

@@ -1,0 +1,420 @@
+// @vitest-environment node
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+
+import type { LobeChatDatabase } from '@lobechat/database';
+import {
+  agentOperations,
+  devices,
+  topics,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@lobechat/database/schemas';
+import { getTestDB } from '@lobechat/database/test-utils';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { signManagedDeviceToken, signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { IoRedisRedisProvider } from '@/server/modules/Redis/redis';
+import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
+import { issueManagedCredentialCommand } from '@/server/services/managedDeviceCredential/command';
+import {
+  authorizeDeviceCredential,
+  checkDeviceCredential,
+} from '@/server/services/managedDeviceCredential/tools';
+import { localSystemRuntime } from '@/server/services/toolExecution/serverRuntimes/localSystem';
+import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
+
+import app from '../../index';
+
+const mock = vi.hoisted(() => ({
+  authEnv: { JWKS_KEY: '' },
+  env: vi.fn(),
+  lookup: vi.fn(),
+  online: vi.fn(),
+  redis: vi.fn(),
+  run: vi.fn(),
+}));
+vi.mock('@/envs/auth', () => ({ authEnv: mock.authEnv }));
+vi.mock('@/business/server/managedDevice', () => ({
+  managedDeviceProvider: { isAvailable: async () => true },
+}));
+vi.mock('@/server/services/deviceGateway', () => ({
+  deviceGateway: { queryDeviceList: mock.online, runManagedCredentialCommand: mock.run },
+}));
+vi.mock('@/server/services/managedDeviceCredential/market', () => ({
+  lookupManagedCredential: mock.lookup,
+  resolveManagedCredentialEnv: mock.env,
+}));
+vi.mock('@/server/services/redis/client', () => ({ getRedisServiceClient: mock.redis }));
+vi.mock('@/database/core/web-server', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getServerDB: async () => db,
+}));
+
+const post = (token: string | null, body: unknown) =>
+  app.request('/api/device/managed/credential-command', {
+    body: JSON.stringify(body),
+    headers: token === null ? {} : { authorization: `Bearer ${token}` },
+    method: 'POST',
+  });
+
+let db: LobeChatDatabase;
+let realRedis: IoRedisRedisProvider | undefined;
+const deviceId = 'fixture-managed-device';
+const fixtureEnv = { FIXTURE_VALUE: 'synthetic-market-value' };
+const userId = randomUUID();
+// Collisions across the two principal kinds are intentional in this fixture.
+const workspaceId = userId;
+const enroller = randomUUID();
+const input = {
+  command: 'fixture-cli status',
+  credentialId: 12,
+  cwd: '/fixture',
+  deviceId,
+  key: 'fixture',
+  operationId: randomUUID(),
+  sandbox: true,
+  sandboxNetwork: false,
+  topicId: randomUUID(),
+  userId,
+  workspaceId,
+};
+const approved = { credentialId: input.credentialId, deviceId, key: input.key, workspaceId };
+const deviceToken = async (
+  sub: string = workspaceId,
+  ws: string | null = workspaceId,
+  id = deviceId,
+) =>
+  (
+    await signManagedDeviceToken({
+      deviceId: id,
+      expiresIn: 300,
+      sub,
+      workspaceId: ws ?? undefined,
+    })
+  ).token;
+
+describe('managed credential command exchange', () => {
+  beforeAll(async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    mock.authEnv.JWKS_KEY = JSON.stringify({
+      keys: [{ ...privateKey.export({ format: 'jwk' }), alg: 'RS256', kid: 'fixture' }],
+    });
+    db = await getTestDB();
+    const url = process.env.MANAGED_COMMAND_TEST_REDIS_URL; // opt in only with a disposable Redis ≥6.2
+    if (url) {
+      realRedis = new IoRedisRedisProvider({
+        enabled: true,
+        prefix: `managed-command-test:${randomUUID()}`,
+        tls: false,
+        url,
+      });
+      await realRedis.initialize();
+    }
+  });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const entries = new Map<string, string>();
+    mock.redis.mockResolvedValue(
+      realRedis ?? {
+        getdel: async (key: string) => {
+          const value = entries.get(key);
+          entries.delete(key);
+          return value ?? null;
+        },
+        set: async (key: string, value: string, options: { nx: boolean; px: number }) => {
+          expect(options).toEqual({ nx: true, px: 60_000 });
+          if (entries.has(key)) return null;
+          entries.set(key, value);
+          return 'OK';
+        },
+      },
+    );
+    mock.online.mockResolvedValue([{ deviceId, online: true }]);
+    mock.env.mockResolvedValue(fixtureEnv);
+    await db.insert(users).values([{ id: userId }, { id: enroller }]);
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Fixture', primaryOwnerId: enroller, slug: workspaceId });
+    await db.insert(workspaceMembers).values({ userId, workspaceId });
+    await db.insert(topics).values({ id: input.topicId, userId, workspaceId });
+    await db.insert(agentOperations).values({
+      id: input.operationId,
+      metadata: { managedCredentialApprovals: [approved] },
+      status: 'running',
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    });
+    await db.insert(devices).values([
+      { deviceId, identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE, userId },
+      {
+        deviceId,
+        identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+        userId: enroller,
+        visibility: 'public',
+        workspaceId,
+      },
+    ]);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await db.delete(agentOperations).where(eq(agentOperations.id, input.operationId));
+    await db.delete(users).where(inArray(users.id, [enroller, userId]));
+  });
+  afterAll(async () => {
+    await realRedis?.disconnect();
+  });
+
+  it('keeps lookup read-only and requires an exact human-approved reference before shell dispatch', async () => {
+    const ctx: ToolExecutionContext = {
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    };
+    const updateGrants = (refs: unknown[]) =>
+      db
+        .update(agentOperations)
+        .set({ metadata: { managedCredentialApprovals: refs } })
+        .where(eq(agentOperations.id, input.operationId));
+    await updateGrants([]);
+    mock.lookup.mockResolvedValue({
+      envNames: ['FIXTURE_TOKEN'],
+      id: 12,
+      key: 'fixture',
+      type: 'kv-env',
+    });
+    const lookup = await checkDeviceCredential(ctx, { key: 'fixture' });
+    expect(lookup).toMatchObject({
+      content: expect.stringContaining('FIXTURE_TOKEN'),
+      state: approved,
+      success: true,
+    });
+    expect(mock.online).not.toHaveBeenCalled();
+    expect(mock.env).not.toHaveBeenCalled();
+    expect((await authorizeDeviceCredential(ctx, approved)).success).toBe(false);
+    const shell = await localSystemRuntime.factory(ctx);
+    const args = { command: 'fixture-cli status', credentialKey: 'fixture' };
+    expect((await shell.runCommand(args)).success).toBe(false);
+    expect(mock.run).not.toHaveBeenCalled();
+
+    if (!('state' in lookup)) throw new Error('Missing approval reference');
+    const plugin = {
+      apiName: 'authorizeDeviceCredential',
+      arguments: JSON.stringify(lookup.state),
+      id: 'tool-fixture',
+      identifier: 'lobe-creds',
+      intervention: { operationId: 'parked', status: 'pending' as const },
+      type: 'builtin',
+      userId,
+    };
+    const refs = await approvedCredentialReferences(
+      [{ plugin }],
+      userId,
+      workspaceId,
+      'parked',
+      async () => undefined,
+    );
+    await updateGrants(refs);
+    expect((await authorizeDeviceCredential(ctx, approved)).success).toBe(true);
+    expect((await shell.runCommand({ ...args, run_in_background: true })).success).toBe(false);
+    const token = await deviceToken();
+    mock.run.mockImplementation(async (address, ticket) => {
+      expect(address).toEqual({ deviceId, userId, workspaceId });
+      const redeemed = await post(token, { ticket });
+      expect(redeemed.status).toBe(200);
+      expect(await redeemed.json()).toMatchObject({ command: args.command, env: fixtureEnv });
+      return { exitCode: 0, stdout: 'fixture status: ok', success: true };
+    });
+    expect(await shell.runCommand(args)).toMatchObject({
+      content: expect.stringContaining('fixture status: ok'),
+      success: true,
+    });
+    expect(mock.run).toHaveBeenCalledTimes(1);
+    expect(
+      (await checkDeviceCredential({ ...ctx, activeDeviceScope: 'personal' }, { key: 'fixture' }))
+        .success,
+    ).toBe(false);
+    expect(
+      (await checkDeviceCredential({ ...ctx, enabledToolIds: [] }, { key: 'fixture' })).success,
+    ).toBe(false);
+    expect(mock.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('redeems only once across concurrent requests with the bound device and pool', async () => {
+    const ticket = await issueManagedCredentialCommand(input);
+    expect(ticket).toMatch(/^[\w-]{43}$/);
+    expect(mock.env).not.toHaveBeenCalled();
+    for (const token of [
+      await deviceToken(userId, null),
+      await deviceToken('other', 'other'),
+      await deviceToken(workspaceId, workspaceId, 'other'),
+    ]) {
+      expect((await post(token, { ticket })).status).toBe(403);
+    }
+    const correct = await deviceToken();
+    const results = await Promise.all([post(correct, { ticket }), post(correct, { ticket })]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+    expect(results.every((r) => r.headers.get('cache-control') === 'no-store')).toBe(true);
+    expect(await results.find((r) => r.ok)!.json()).toEqual({
+      command: input.command,
+      cwd: input.cwd,
+      env: fixtureEnv,
+      sandbox: true,
+      sandboxNetwork: false,
+    });
+    expect(mock.env).toHaveBeenCalledExactlyOnceWith({
+      credentialId: 12,
+      key: 'fixture',
+      userId,
+      workspaceId,
+    });
+  });
+
+  it('accepts only a personal device token for a personal operation', async () => {
+    await db
+      .update(agentOperations)
+      .set({
+        metadata: { managedCredentialApprovals: [{ ...approved, workspaceId: null }] },
+        workspaceId: null,
+      })
+      .where(eq(agentOperations.id, input.operationId));
+    await db.update(topics).set({ workspaceId: null }).where(eq(topics.id, input.topicId));
+    const ticket = await issueManagedCredentialCommand({ ...input, workspaceId: undefined });
+    expect((await post(await deviceToken(), { ticket })).status).toBe(403);
+    expect((await post(await deviceToken(enroller, null), { ticket })).status).toBe(403);
+    expect((await post(await deviceToken(userId, null), { ticket })).status).toBe(200);
+    expect(mock.env).toHaveBeenCalledExactlyOnceWith({
+      credentialId: 12,
+      key: 'fixture',
+      userId,
+      workspaceId: undefined,
+    });
+  });
+
+  it('does not accept a login token, unauthenticated request or scope/command override', async () => {
+    const ticket = await issueManagedCredentialCommand(input);
+    for (const token of [null, await signUserJWT(userId), 'invalid']) {
+      const response = await post(token, { ticket });
+      expect(response.status).toBe(401);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(
+      (await post(await deviceToken(), { command: 'other', ticket, workspaceId })).status,
+    ).toBe(400);
+    expect(mock.env).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'completed',
+    'other user',
+    'other topic',
+    'other scope',
+    'withdrawn approval',
+    'replaced credential',
+    'visitor',
+    'left workspace',
+    'hidden device',
+    'unmanaged',
+    'offline',
+  ])('rechecks %s after issuance', async (revocation) => {
+    const ticket = await issueManagedCredentialCommand(input);
+    const op = eq(agentOperations.id, input.operationId);
+    const device = eq(devices.workspaceId, workspaceId);
+    switch (revocation) {
+      case 'completed': {
+        await db.update(agentOperations).set({ status: 'done' }).where(op);
+        break;
+      }
+      case 'other user': {
+        await db.update(agentOperations).set({ userId: enroller }).where(op);
+        break;
+      }
+      case 'other topic': {
+        await db.update(agentOperations).set({ topicId: null }).where(op);
+        break;
+      }
+      case 'other scope': {
+        await db.update(agentOperations).set({ workspaceId: null }).where(op);
+        break;
+      }
+      case 'withdrawn approval': {
+        await db.update(agentOperations).set({ metadata: {} }).where(op);
+        break;
+      }
+      case 'replaced credential': {
+        await db
+          .update(agentOperations)
+          .set({ metadata: { managedCredentialApprovals: [{ ...approved, credentialId: 99 }] } })
+          .where(op);
+        break;
+      }
+      case 'visitor': {
+        await db.update(topics).set({ senderId: 'visitor' }).where(eq(topics.id, input.topicId));
+        break;
+      }
+      case 'left workspace': {
+        await db
+          .update(workspaceMembers)
+          .set({ deletedAt: new Date() })
+          .where(eq(workspaceMembers.userId, userId));
+        break;
+      }
+      case 'hidden device': {
+        await db.update(devices).set({ visibility: 'private' }).where(device);
+        break;
+      }
+      case 'unmanaged': {
+        await db.update(devices).set({ identitySource: 'machine-id' }).where(device);
+        break;
+      }
+      case 'offline': {
+        mock.online.mockResolvedValue([]);
+        break;
+      }
+    }
+    expect((await post(await deviceToken(), { ticket })).status).toBe(403);
+    expect(mock.env).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired ticket even if the underlying Redis record remains', async () => {
+    const token = await deviceToken();
+    const ticket = await issueManagedCredentialCommand(input);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_001);
+    expect((await post(token, { ticket })).status).toBe(403);
+    expect(mock.env).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on Redis outage/collision and rejects an attempt to store an env value', async () => {
+    mock.redis.mockResolvedValueOnce(null).mockResolvedValueOnce({ set: async () => null });
+    await expect(issueManagedCredentialCommand(input)).rejects.toThrow('unavailable');
+    await expect(issueManagedCredentialCommand(input)).rejects.toThrow('unavailable');
+    const badInput = { ...input, env: fixtureEnv };
+    await expect(issueManagedCredentialCommand(badInput)).rejects.toThrow('unavailable');
+    const ticket = await issueManagedCredentialCommand(input);
+    mock.redis.mockResolvedValueOnce(null);
+    expect((await post(await deviceToken(), { ticket })).status).toBe(403);
+    expect(mock.env).not.toHaveBeenCalled();
+  });
+
+  it('burns the ticket without disclosing an upstream failure', async () => {
+    mock.env.mockRejectedValueOnce(new Error(fixtureEnv.FIXTURE_VALUE));
+    const ticket = await issueManagedCredentialCommand(input);
+    const token = await deviceToken();
+    const response = await post(token, { ticket });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Command unavailable' });
+    expect((await post(token, { ticket })).status).toBe(403);
+    expect(mock.env).toHaveBeenCalledTimes(1);
+  });
+});

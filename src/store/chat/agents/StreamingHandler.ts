@@ -521,7 +521,9 @@ export class StreamingHandler {
 
     // Determine final reasoning content
     const finalDuration =
-      this.thinkingDuration && !isNaN(this.thinkingDuration) ? this.thinkingDuration : undefined;
+      this.thinkingDuration !== undefined && !Number.isNaN(this.thinkingDuration)
+        ? this.thinkingDuration
+        : undefined;
 
     // Get signature from finishData.reasoning (provided by backend in onFinish)
     const reasoningSignature = finishData.reasoning?.signature;

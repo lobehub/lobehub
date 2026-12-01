@@ -20,6 +20,17 @@ beforeEach(() => {
 const view = { identifier: 'fixture', messageId: 'message', scope: 'topic-a', title: 'Fixture' };
 const modeOf = (id: string) => useMcpAppStore.getState().views[id]?.mode;
 
+describe('MCP App elicitation watch', () => {
+  it('extends a conversation watch without moving its deadline backwards', () => {
+    mcpAppActions.watchElicitation('topic-a', 10_000);
+    mcpAppActions.watchElicitation('topic-a', 5_000);
+    expect(useMcpAppStore.getState().elicitationWatchUntil['topic-a']).toBe(10_000);
+
+    mcpAppActions.watchElicitation('topic-a', 12_000);
+    expect(useMcpAppStore.getState().elicitationWatchUntil['topic-a']).toBe(12_000);
+  });
+});
+
 describe('MCP App placement', () => {
   it('places a view where its declaration says, once', () => {
     mcpAppActions.registerPanel('topic-a');

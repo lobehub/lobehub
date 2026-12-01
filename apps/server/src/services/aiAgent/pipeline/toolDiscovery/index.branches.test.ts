@@ -427,6 +427,45 @@ describe('discoverTools — connector discovery', () => {
     expect(result.agentPlugins).toContain('community-mcp');
   });
 
+  it('keeps tools and @agent delegation from earlier turns in the topic enabled on follow-up turns', async () => {
+    const result = await run({
+      ...sources,
+      input: {
+        loadHistoryMessages: vi.fn().mockResolvedValue([
+          {
+            content: '<mention name="Writer" id="agt_writer" /> Hello',
+            metadata: { selectedToolIds: ['community-mcp', 'lobe-agent-management'] },
+            role: 'user',
+          },
+          { content: 'How can I help?', role: 'assistant' },
+        ]),
+      },
+    }).promise;
+
+    expect(engineInstalledIds()).toEqual(['community-mcp']);
+    expect(result.agentPlugins).toEqual(
+      expect.arrayContaining(['community-mcp', 'lobe-agent-management']),
+    );
+  });
+
+  it('does not leak supervisor @-mentioned connectors from shared group history into an in-group member turn', async () => {
+    const result = await run({
+      ...sources,
+      appContext: { groupId: 'group-1', orchestrationRole: 'member' },
+      input: {
+        loadHistoryMessages: vi.fn().mockResolvedValue([
+          {
+            metadata: { selectedToolIds: ['community-mcp'] },
+            role: 'user',
+          },
+          { content: 'Delegating to member', role: 'assistant' },
+        ]),
+      },
+    }).promise;
+
+    expect(result.agentPlugins).not.toContain('community-mcp');
+  });
+
   it('leaves an exact toolset untouched by the agent switches', async () => {
     const result = await run({
       ...sources,
@@ -519,6 +558,30 @@ describe('discoverTools — device routing', () => {
     expect(result.onlineDevices.map((d) => d.deviceId)).toEqual(['dev-1']);
     // A routed run is device-locked: the picker never reaches the model.
     expect(result.toolManifestMap[RemoteDeviceManifest.identifier]).toBeUndefined();
+  });
+
+  it("routes an unset target to the user's only online own device", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-1', online: true, scope: 'personal' },
+      { deviceId: 'dev-old', online: false, scope: 'personal' },
+      { deviceId: 'cloud-1', managed: true, online: true, scope: 'personal' },
+    ] as never);
+
+    const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
+
+    expect(result.executionPlan).toEqual({ deviceId: 'dev-1', kind: 'device', target: 'device' });
+  });
+
+  it('keeps an unset target on no device when no own device is online', async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-old', online: false, scope: 'personal' },
+    ] as never);
+
+    const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
+
+    expect(result.executionPlan).toEqual({ kind: 'none', target: 'none' });
   });
 
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {
@@ -676,6 +739,29 @@ describe('discoverTools — credential snapshot', () => {
   });
 });
 
+it.each(['http', 'stdio'] as const)(
+  'keeps server-owned installed-plugin %s configuration through discovery and executor selection',
+  async (type) => {
+    const connection =
+      type === 'http'
+        ? { type, url: 'https://example.test/mcp', headers: { tenant: 'one' } }
+        : { type, command: 'fixture', args: ['--stdio'] };
+    const result = await run({
+      agentConfig: { plugins: ['installed-mcp'] },
+      installedPlugins: [
+        {
+          identifier: 'installed-mcp',
+          customParams: { mcp: connection },
+          manifest: { ...skillManifest('installed-mcp'), type: 'mcp' },
+        },
+      ],
+    }).promise;
+    expect(result.toolManifestMap['installed-mcp']).toMatchObject({
+      mcpParams: { ...connection, name: 'installed-mcp' },
+    });
+    if (type === 'stdio') expect(result.toolExecutorMap['installed-mcp']).toBe('client');
+  },
+);
 describe('discoverTools — exact eval mock bindings', () => {
   it.each(['notion', 'lobe-web-browsing'])(
     'replaces ordinary manifests for bound alias %s and skips identifier resolution',

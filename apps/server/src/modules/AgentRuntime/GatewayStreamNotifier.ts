@@ -18,6 +18,7 @@ import {
   resolveRedactionFromState,
   sanitizeGatewayEventData,
 } from './gatewayVisitorRedaction';
+import { InflightGate } from './InflightGate';
 import {
   getDefaultReasonDetail,
   type StreamChunkData,
@@ -33,6 +34,7 @@ const log = debug('lobe-server:agent-runtime:gateway-notifier');
 
 const POST_TIMEOUT = 5000; // 5s per request
 const MAX_INFLIGHT = 20; // bounded concurrency
+const MAX_WAITERS = 500; // bounded wait queue for stored-event pushes
 
 /**
  * Op-routing fields the Gateway persists from `init` (protocol v2 §3.2) so the
@@ -104,7 +106,7 @@ export interface GatewayStreamNotifierOptions {
 }
 
 export class GatewayStreamNotifier implements IStreamEventManager {
-  private inflight = 0;
+  private readonly gate = new InflightGate(MAX_INFLIGHT, MAX_WAITERS);
 
   /**
    * The gateway answered 404 for the LLM relay routes (self-hosted Go gateway,
@@ -218,6 +220,59 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ): Promise<string> {
     const result = await this.inner.publishStreamEvent(operationId, event);
+    await this.pushPublished(operationId, event);
+    return result;
+  }
+
+  /**
+   * Batch counterpart of {@link publishStreamEvent}: the inner manager stores
+   * the batch in one round trip (when it can), then each stored event is pushed
+   * to the gateway in order with exactly the per-event ordering rules. Pushes
+   * only start once storage is done; when the batch partly failed, the stored
+   * events are still pushed before the failure is rethrown, because the caller
+   * latches them as published and a retry will not send them again.
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    const inner = this.inner;
+    if (!inner.publishStreamEvents) {
+      // The sequential path already pushed each event as it was stored.
+      const ids: string[] = [];
+      for (const [index, event] of events.entries()) {
+        ids.push(await this.publishStreamEvent(operationId, event));
+        onStored?.(index);
+      }
+      return ids;
+    }
+
+    const stored = new Set<number>();
+    let ids: string[] = [];
+    let failure: unknown;
+    try {
+      ids = await inner.publishStreamEvents(operationId, events, (index) => {
+        stored.add(index);
+        onStored?.(index);
+      });
+    } catch (error) {
+      failure = error;
+    }
+    for (const [index, event] of events.entries()) {
+      if (failure === undefined || stored.has(index)) {
+        await this.pushPublished(operationId, event);
+      }
+    }
+    if (failure !== undefined) throw failure;
+    return ids;
+  }
+
+  /** Push one stored event to the gateway, keeping its ordering guarantees. */
+  private async pushPublished(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): Promise<void> {
     const gatewayEvent = { ...event, operationId, timestamp: Date.now() };
     // `visible_output_end` may be published immediately after `stream_end`.
     // These two are ordering barriers so the client applies
@@ -226,9 +281,15 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // revision check. Ordering comes from `issuePush`; waiting is only
     // skipped for a caller that drains before its invocation ends.
     const barrier = event.type === 'stream_end' || event.type === 'message_patch';
-    const push = this.issuePush(operationId, gatewayEvent, { barrier });
+    // `stream_start` names the assistant message the events after it render
+    // into, so none of them may reach the gateway first. A heterogeneous run
+    // publishes it in the same batch as the step's first output, and a chunk
+    // that overtook it was shown on the previous message (replaced only by a
+    // later refetch). Ordering is all it needs: the push stays unawaited, as
+    // it always was, so a step does not wait a gateway round trip for it.
+    const ordered = barrier || event.type === 'stream_start';
+    const push = this.issuePush(operationId, gatewayEvent, { barrier: ordered, lossless: true });
     if (barrier && !this.options.deferPushes) await push;
-    return result;
   }
 
   /** Storage-only: clients already received the removed entries live. */
@@ -609,7 +670,11 @@ export class GatewayStreamNotifier implements IStreamEventManager {
 
   // ─── Gateway HTTP helpers ───
 
-  private async pushEvent(operationId: string, event: Record<string, unknown>): Promise<void> {
+  private async pushEvent(
+    operationId: string,
+    event: Record<string, unknown>,
+    lossless = false,
+  ): Promise<void> {
     // Resolve share-visitor status BEFORE building the sanitized payload — the
     // synchronous fast path (the common case: `publishAgentRuntimeInit` /
     // `publishAgentRuntimeEnd` always mark this resolved before calling
@@ -641,10 +706,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
             ),
           };
     const pushes: Promise<void>[] = [
-      this.httpPost('/api/operations/push-event', {
-        event: sanitizedEvent,
-        operationId,
-      }),
+      this.httpPost('/api/operations/push-event', { event: sanitizedEvent, operationId }, lossless),
     ];
 
     // Single-connection multiplexing: also deliver to the mirror op's channel so
@@ -653,7 +715,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // back to the right member column. Only the delivery channel changes.
     const mirrorTo = this.mirrorTargets.get(operationId);
     if (mirrorTo) {
-      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent));
+      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent, lossless));
       await Promise.all(pushes);
       return;
     }
@@ -663,7 +725,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     if (!this.mirrorResolved.has(operationId)) {
       pushes.push(
         this.resolveMirror(operationId).then(async (target) => {
-          if (target) await this.mirrorPush(target, sanitizedEvent);
+          if (target) await this.mirrorPush(target, sanitizedEvent, lossless);
         }),
       );
     }
@@ -679,7 +741,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
   private issuePush(
     operationId: string,
     event: Record<string, unknown>,
-    options?: { barrier?: boolean },
+    options?: { barrier?: boolean; lossless?: boolean },
   ): Promise<void> {
     const barrier = this.pushBarriers.get(operationId);
     const pending = this.pendingPushes.get(operationId) ?? new Set<Promise<void>>();
@@ -688,7 +750,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       : (barrier ?? Promise.resolve());
 
     const settled = waitFor.then(() =>
-      this.pushEvent(operationId, event).catch((error) => {
+      this.pushEvent(operationId, event, options?.lossless).catch((error) => {
         log('Gateway push failed for %s (%s): %O', operationId, event.type, error);
       }),
     );
@@ -723,15 +785,20 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     }
   }
 
-  private async mirrorPush(mirrorTo: string, event: Record<string, unknown>): Promise<void> {
+  private async mirrorPush(
+    mirrorTo: string,
+    event: Record<string, unknown>,
+    lossless = false,
+  ): Promise<void> {
     const mirrored =
       event.type === 'agent_runtime_end' && (await this.acceptsMemberRuntimeEnd(mirrorTo))
         ? toMirroredEvent(event)
         : event;
-    return this.httpPost('/api/operations/push-event', {
-      event: mirrored,
-      operationId: mirrorTo,
-    });
+    return this.httpPost(
+      '/api/operations/push-event',
+      { event: mirrored, operationId: mirrorTo },
+      lossless,
+    );
   }
 
   private acceptsMemberRuntimeEnd(target: string): Promise<boolean> {
@@ -878,13 +945,25 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     }
   }
 
-  private async httpPost(path: string, body: Record<string, unknown>): Promise<void> {
-    if (this.inflight >= MAX_INFLIGHT) {
+  /**
+   * Stored events (`lossless`) wait in FIFO order for a free slot: the caller
+   * already latched them as published, so a drop is never retried and the Web
+   * live would miss that tool card or `stream_start` until a refetch. Lossy
+   * pushes (`stream_chunk`, superseded by the next chunk or a refetch) keep
+   * dropping at MAX_INFLIGHT so a slow gateway cannot pile up chunks. A wait
+   * ends after POST_TIMEOUT and the queue is bounded, so nothing hangs.
+   */
+  private async httpPost(
+    path: string,
+    body: Record<string, unknown>,
+    lossless = false,
+  ): Promise<void> {
+    const acquired = lossless ? await this.gate.acquire(POST_TIMEOUT) : this.gate.tryAcquire();
+    if (!acquired) {
       log('Gateway %s dropped: max inflight (%d) reached', path, MAX_INFLIGHT);
       return;
     }
 
-    this.inflight++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), POST_TIMEOUT);
 
@@ -906,7 +985,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       log('Gateway %s failed: %O', path, error);
     } finally {
       clearTimeout(timer);
-      this.inflight--;
+      this.gate.release();
     }
   }
 }

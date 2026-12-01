@@ -4,6 +4,7 @@ import { buildHostContext, connectMcpAppBridge, type McpAppBridgeHost } from './
 
 const setup = (overrides: Partial<McpAppBridgeHost> = {}) => {
   const iframe = document.createElement('iframe');
+  iframe.srcdoc = '';
   document.body.append(iframe);
   const target = iframe.contentWindow!;
   const posted = vi.spyOn(target, 'postMessage');

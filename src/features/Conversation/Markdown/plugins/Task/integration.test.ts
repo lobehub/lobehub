@@ -2,6 +2,9 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 
+import { MENTION_TAG } from '@/const/plugin';
+
+import { createRemarkSelfClosingTagPlugin } from '../remarkPlugins/createRemarkSelfClosingTagPlugin';
 import { remarkTaskBlock } from './remarkTaskBlock';
 
 const runRemark = (markdown: string) => {
@@ -59,6 +62,30 @@ Review: (not configured)
     expect(value).toContain('写一本《AI Agent 实战指南》');
     expect(value).toContain('Status:');
     expect(value).toContain('Instruction:');
+    expect(value).toContain('Review: (not configured)');
+  });
+  it('keeps @ mentions in the <task> body after the mention plugin has run', () => {
+    const markdown = `<task>
+T-15104 demo
+Status: ⭕ backlog     Priority: -
+
+Instruction: ask <mention id="agt_1" name="Reviewer" /> to review.
+
+Review: (not configured)
+</task>`;
+
+    // Same order as markdownElements: Mention runs before Task.
+    const processor = unified()
+      .use(remarkParse)
+      .use(createRemarkSelfClosingTagPlugin(MENTION_TAG))
+      .use(remarkTaskBlock);
+
+    const tree: any = processor.runSync(processor.parse(markdown));
+    const taskNodes = (tree.children as any[]).filter((c) => c.type === 'taskBlock');
+    expect(taskNodes).toHaveLength(1);
+
+    const value = taskNodes[0].data.hChildren[0].value as string;
+    expect(value).toContain('Instruction: ask <mention id="agt_1" name="Reviewer" /> to review.');
     expect(value).toContain('Review: (not configured)');
   });
 });

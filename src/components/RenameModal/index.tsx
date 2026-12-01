@@ -73,7 +73,7 @@ const RenameModalContent = memo<RenameModalContentProps>(
           <Button disabled={loading} onClick={close}>
             {tCommon('cancel')}
           </Button>
-          <Button loading={loading} type={'primary'} onClick={handleSave}>
+          <Button loading={loading} variant={'primary'} onClick={handleSave}>
             {tCommon('save')}
           </Button>
         </Flexbox>

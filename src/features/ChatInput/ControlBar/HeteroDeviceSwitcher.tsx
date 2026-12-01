@@ -8,10 +8,8 @@ import { Button, Flexbox, Icon, Popover, Tag, toast, Tooltip } from '@lobehub/ui
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
-  BoxesIcon,
   ChevronDownIcon,
   ExternalLinkIcon,
-  HardDriveIcon,
   InfoIcon,
   MonitorDownIcon,
   SettingsIcon,
@@ -20,7 +18,6 @@ import {
 import { memo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { openSandboxStorageUpsell } from '@/business/client/features/SandboxStorageUpsell';
 import InstantSwitch from '@/components/InstantSwitch';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
@@ -31,13 +28,13 @@ import {
   devicePoolForAgent,
   ExecutionTargetIcon,
   findOwnWorkspaceDevice,
-  getMachineDefaultTarget,
   groupExecutionTargetDevices,
 } from '@/features/ExecutionTargetPicker';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
+  isExecutionTargetUnselected,
   isHeterogeneousSandboxExecutionAvailable,
   isLocalSandboxEnabled,
   resolveExecutionTarget,
@@ -53,16 +50,25 @@ import { useElectronStore } from '@/store/electron';
 
 import { useTopicId } from '../hooks/useTopicId';
 import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
+import { autoDispatchPool, summarizeAutoTarget } from './autoTargetSummary';
 import DeviceGroupSubmenu from './DeviceGroupSubmenu';
 import DeviceOptionRow from './DeviceOptionRow';
 import { getDevicePoolStatus } from './devicePoolStatus';
-import GroupSubmenu from './GroupSubmenu';
+import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
+import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { reconnectDevice } from './reconnectDevice';
+import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
-import { useSandboxModeSelect } from './useSandboxModeSelect';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
+import { useSandboxOptions } from './useSandboxOptions';
+import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
+
+/** Toast for each wake refusal the user can act on. */
+const WAKE_REFUSAL_MESSAGE_KEYS = {
+  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
+  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
+} as const;
 
 const styles = stylex.create({
   button: {
@@ -77,13 +83,14 @@ const styles = stylex.create({
     fontSize: '12px',
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     whiteSpace: 'nowrap',
-    transition: 'all 0.2s',
+    transition: 'color 0.2s, background-color 0.2s',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
   buttonLabel: {
     overflow: 'hidden',
-    maxWidth: '120px',
+    // Room for "Auto · <device>" before a long machine name truncates.
+    maxWidth: '160px',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
@@ -160,7 +167,7 @@ const styles = stylex.create({
   },
   headerLink: {
     display: 'flex',
-    gap: '3px',
+    gap: '4px',
     alignItems: 'center',
     fontSize: '11px',
     color: { 'default': cssVar.colorTextQuaternary, ':hover': cssVar.colorPrimary },
@@ -171,7 +178,7 @@ const styles = stylex.create({
   manageButton: {
     cursor: 'pointer',
     display: 'flex',
-    gap: '3px',
+    gap: '4px',
     alignItems: 'center',
     padding: '0',
     borderStyle: 'none',
@@ -185,10 +192,12 @@ const styles = stylex.create({
 
 interface HeteroDeviceSwitcherProps {
   agentId: string;
+  /** Where the menu opens; above the chip by default, as under a chat input. */
+  placement?: DeviceSwitcherPlacement;
 }
 
-const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
-  const { t } = useTranslation(['chat', 'setting']);
+const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placement }) => {
+  const { t } = useTranslation(['chat', 'setting', 'device']);
   const [open, setOpen] = useState(false);
   const navigate = useWorkspaceAwareNavigate();
   const { canUseResource } = useChatInputResourceAccess();
@@ -273,11 +282,14 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
+        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
         toast.error(
           t(
-            managed
-              ? 'heteroAgent.executionTarget.wakeFailed'
-              : 'heteroAgent.executionTarget.reconnectFailed',
+            refusal
+              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
+              : managed
+                ? 'heteroAgent.executionTarget.wakeFailed'
+                : 'heteroAgent.executionTarget.reconnectFailed',
           ),
         );
       } finally {
@@ -312,20 +324,28 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     ? executionTarget
     : (agencyConfig?.executionTarget ?? executionTarget);
 
-  // Device-only CLIs cannot fall back to the cloud sandbox. When a web/legacy
-  // config has no usable device target, open the picker once so `none` is an
-  // explicit setup prompt rather than a disabled-but-active sandbox row.
+  // Nothing stored means nothing chosen for a hetero agent: the desktop's
+  // `local` fallback is not a pick, and the chat input blocks sending until
+  // there is one. Never write a default in on the user's behalf — a persisted
+  // guess outlives this window and routes channel and task runs to this
+  // machine. A plain agent's `local` is its real desktop default.
+  const targetUnselected = isHetero && isExecutionTargetUnselected(agencyConfig, executionTarget);
+
+  // Device-only CLIs cannot fall back to the cloud sandbox, and an unselected
+  // target has nothing to run on yet. Open the picker once so either case is
+  // an explicit setup prompt rather than a disabled-but-active row.
   useEffect(() => {
     if (!canShowExecutionTargetSelector) return;
-    if (supportsSandbox) return;
     if (isWorkspacePreferenceLoading) return;
-    if (executionTarget !== 'none') return;
+    const deviceOnlyMissing = !supportsSandbox && executionTarget === 'none';
+    if (!deviceOnlyMissing && !targetUnselected) return;
     setOpen(true);
   }, [
     canShowExecutionTargetSelector,
     executionTarget,
     isWorkspacePreferenceLoading,
     supportsSandbox,
+    targetUnselected,
   ]);
 
   // The sandbox is a modifier on `local`, not a target of its own, so the two
@@ -334,17 +354,20 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   // exactly when a command would actually be fenced.
   const localSandboxEnabled = isLocalSandboxEnabled(agencyConfig, executionTarget);
   const localSandboxNetwork = agencyConfig?.localSandboxNetwork === true;
+  // The entry can be switched off as a whole (T-14823). Hidden, it is not
+  // probed either: the capability only ever decides how that row looks.
+  const showLocalSandboxRow = isDesktop && LOCAL_SANDBOX_ENTRY_ENABLED;
   const { data: sandboxCapability, mutate: revalidateSandboxCapability } =
-    useLocalSandboxCapability();
+    useLocalSandboxCapability(showLocalSandboxRow);
   const canUseLocalSandbox = sandboxCapability?.available === true;
 
   // The desktop downgrades its own verdict when a fence fails to establish (the
   // cheap probe can't see that far), so re-ask each time the picker opens
   // instead of showing a stale "available" for the rest of the session.
   useEffect(() => {
-    if (!isDesktop || !open) return;
+    if (!showLocalSandboxRow || !open) return;
     void revalidateSandboxCapability();
-  }, [open, revalidateSandboxCapability]);
+  }, [open, revalidateSandboxCapability, showLocalSandboxRow]);
 
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
   const { selectTarget, topicDeviceId } = useTopicAwareTargetSelect({
@@ -368,30 +391,29 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     [selectTarget],
   );
 
-  // The cloud sandbox comes as two rows — temporary, and persistent on the
-  // drive — that share the `sandbox` target and differ in where this
-  // conversation keeps its files. The drive is asked about once the menu could
-  // show it, or the chip has to name it.
-  const sandboxMode = useSandboxModeSelect(agentId, {
+  // The drive is gone, so the cloud sandbox is always temporary — but a
+  // conversation can still carry a folder or an environment directory it was
+  // bound to on a retired drive, and the server refuses to run it there. The
+  // pick clears that placement, as the old "Temporary" option did, so the
+  // conversation continues in a temporary sandbox. Only read while the menu
+  // could act on it.
+  const { selection: sandboxSelection, toTemporary } = useSandboxOptions(agentId, {
     enabled: supportsSandbox && (open || executionTarget === 'sandbox'),
     topicId,
   });
-  const offersPersistentSandbox =
-    supportsSandbox &&
-    (sandboxMode.driveStatus === 'ready' || sandboxMode.driveStatus === 'upgrade');
-  const selectSandbox = useCallback(
-    (persistent: boolean) =>
-      handleSelect('sandbox', undefined, undefined, async () => {
-        try {
-          await (persistent ? sandboxMode.toPersistent() : sandboxMode.toTemporary());
-        } catch {
-          // The target moved but the conversation kept its folder; said rather
-          // than left looking switched.
-          toast.error(t('sandboxEnvironment.saveFailed'));
-        }
-      }),
-    [handleSelect, sandboxMode, t],
-  );
+  const handleSelectSandbox = async () => {
+    const clearPlacement = isPersistentSelection(sandboxSelection) ? toTemporary : undefined;
+    try {
+      if (executionTarget === 'sandbox') {
+        setOpen(false);
+        await clearPlacement?.();
+        return;
+      }
+      await handleSelect('sandbox', undefined, undefined, clearPlacement);
+    } catch {
+      toast.error(t('workingDirectory.drive.pickFailed', { ns: 'device' }));
+    }
+  };
 
   // Setting up the backend raises an elevation prompt and creates a dedicated
   // OS account, so it only ever happens on this explicit click. The popover
@@ -421,64 +443,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     isHetero,
     selectExecutionTarget,
   });
-
-  // Auto-default to THIS desktop's local execution on first open when the
-  // unset target does not resolve to `auto` (hetero agents, or gateway mode
-  // off), for both personal and workspace agents (workspace behaviour used to be a hostname
-  // lookup against the workspace device pool — see — but with
-  // per-user overrides that lookup is unnecessary: `useSelectExecutionTarget`
-  // resolves `'local'` to this desktop's personal gateway `deviceId` and, for
-  // a workspace agent, persists it into `users.preference.agentDeviceOverrides`,
-  // so it never touches other members' choices).
-  //
-  // Fires only when the effective (merged) target and bound device are both
-  // unset — an explicit prior selection, mine or (for personal) shared,
-  // is preserved. Waits for the workspace preference fetch to settle first:
-  // before it returns, an existing per-user override looks unset and the
-  // default would clobber it.
-  useEffect(() => {
-    if (!isDesktop) return;
-    if (!canShowExecutionTargetSelector) return;
-    if (isWorkspacePreferenceLoading) return;
-    // the unset target already defaults to `auto` wherever the gateway routes,
-    // and canary's `getMachineDefaultTarget` below owns the stored-target
-    // decisions — this only keeps the auto default from being overwritten.
-    if (executionTarget === 'auto') return;
-    if (!currentDeviceId) return;
-    // Whether this machine has a workspace row is only known once the server
-    // confirms the list; deciding earlier would write `local` and then move it.
-    // A failed list falls back to `local` rather than leaving no default.
-    if (isWorkspaceAgent && !isDeviceListConfirmed && !deviceListError) return;
-    // A workspace agent whose pool holds this machine runs on that row through
-    // the gateway. A plain `local` pick (not the sandboxed one, which only the
-    // in-app path can fence) moves over to it too.
-    const defaultTarget = getMachineDefaultTarget({
-      executionTarget: agencyConfig?.executionTarget,
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      // Without an override of the member's own, a stored `local` is the
-      // agent's legacy shared value, not their pick: leave it alone.
-      isOwnPick: !workspaceScoped,
-      localSandboxEnabled,
-      ownWorkspaceDeviceId: ownWorkspaceDevice?.deviceId,
-    });
-    if (!defaultTarget) return;
-    // `silent`: this is a mount-time default, so a rejected write must not
-    // surface a save-failure toast on an agent the user only opened.
-    void selectExecutionTarget(defaultTarget.target, defaultTarget.deviceId, { silent: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    agencyConfig?.executionTarget,
-    agencyConfig?.boundDeviceId,
-    currentDeviceId,
-    executionTarget,
-    canShowExecutionTargetSelector,
-    deviceListError,
-    isDeviceListConfirmed,
-    isWorkspacePreferenceLoading,
-    workspaceScoped,
-    localSandboxEnabled,
-    ownWorkspaceDevice?.deviceId,
-  ]);
 
   const boundDevice =
     canShowExecutionTargetSelector && executionTarget === 'device'
@@ -567,24 +531,35 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
 
   // Compute chip
   let chipIcon: ReactNode = <ExecutionTargetIcon target={'sandbox'} />;
-  // Next to the persistent sandbox the plain one is named for what sets it
-  // apart: it is discarded after use. Without a drive on offer there is only
-  // one sandbox, and it keeps its usual name.
-  const sandboxLabel = t(
-    offersPersistentSandbox
-      ? 'heteroAgent.executionTarget.temporarySandbox'
-      : 'heteroAgent.executionTarget.sandbox',
-  );
-  let chipLabel = sandboxLabel;
-  if (chipExecutionTarget === 'sandbox' && sandboxMode.persistent) {
-    chipIcon = <Icon icon={HardDriveIcon} size={14} />;
-    chipLabel = t('heteroAgent.executionTarget.persistentSandbox');
-  } else if (chipExecutionTarget === 'none') {
+  let chipLabel = t('heteroAgent.executionTarget.sandbox');
+  if (chipExecutionTarget === 'none') {
     chipIcon = <ExecutionTargetIcon target={'none'} />;
     chipLabel = t('heteroAgent.executionTarget.none');
   } else if (chipExecutionTarget === 'auto') {
     chipIcon = <ExecutionTargetIcon target={'auto'} />;
     chipLabel = t('heteroAgent.executionTarget.auto');
+    // A bare "Auto" hides three different runs: one online device is used
+    // directly, several leave the pick to the Agent, none runs without a
+    // device. Say which one, from the pool the server dispatches among.
+    if (canShowExecutionTargetSelector) {
+      const autoSummary = summarizeAutoTarget({
+        isConfirmed: isDeviceListConfirmed,
+        pool: autoDispatchPool({ boundDeviceId, devices, isWorkspaceAgent }),
+      });
+      if (autoSummary.kind === 'single') {
+        const name =
+          isDesktop && isThisComputerDevice(autoSummary.device, localMachineDeviceIds)
+            ? t('heteroAgent.executionTarget.local')
+            : autoSummary.device.friendlyName ||
+              autoSummary.device.hostname ||
+              t('heteroAgent.executionTarget.unknownDevice');
+        chipLabel = t('heteroAgent.executionTarget.autoOn', { name });
+      } else if (autoSummary.kind === 'multiple') {
+        chipLabel = t('heteroAgent.executionTarget.autoAgentPicks');
+      } else if (autoSummary.kind === 'none') {
+        chipLabel = t('heteroAgent.executionTarget.autoNoDevice');
+      }
+    }
   } else if (chipExecutionTarget === 'local') {
     // 本机始终使用通用的本地电脑图标，不区分具体平台
     chipIcon = <ExecutionTargetIcon target={canShowExecutionTargetSelector ? 'local' : 'device'} />;
@@ -620,6 +595,10 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     chipIcon = <ExecutionTargetIcon target={'device'} />;
     chipLabel = t('heteroAgent.executionTarget.unknownDevice');
   }
+  if (targetUnselected && canShowExecutionTargetSelector) {
+    chipIcon = <ExecutionTargetIcon target={'none'} />;
+    chipLabel = t('heteroAgent.executionTarget.unselected');
+  }
 
   // Tag the row that runs this topic, so it reads as the conversation's own
   // machine rather than the agent default. A `fixed` target may point
@@ -641,21 +620,12 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     if (target === 'device') return executionTarget === 'device' && boundDeviceId === deviceId;
     // The two local rows share one target and are told apart by the sandbox
     // flag, so neither may claim the checkmark on the other's behalf.
-    if (target === 'local') return executionTarget === 'local' && !localSandboxEnabled;
+    if (target === 'local')
+      return !targetUnselected && executionTarget === 'local' && !localSandboxEnabled;
     return executionTarget === target;
   };
 
-  // The sandboxes share one first-level row, which names the one in use.
   const isLocalSandboxActive = executionTarget === 'local' && localSandboxEnabled;
-  const isPersistentSandboxActive = isActive('sandbox') && sandboxMode.persistent;
-  const isTemporarySandboxActive = isActive('sandbox') && !sandboxMode.persistent;
-  const activeSandboxLabel = isLocalSandboxActive
-    ? t('heteroAgent.executionTarget.localSandbox')
-    : isPersistentSandboxActive
-      ? t('heteroAgent.executionTarget.persistentSandbox')
-      : isTemporarySandboxActive
-        ? sandboxLabel
-        : undefined;
 
   const showLocalRow = isDesktop && (!ownWorkspaceDevice || isActive('local'));
   const activeDeviceId = executionTarget === 'device' ? boundDeviceId : undefined;
@@ -740,9 +710,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
           never both read "This computer". */}
       {thisComputerDevices.map((d) => renderDeviceRow(d, { thisComputer: !showLocalRow }))}
       {/* The first level is one plain list with no section labels: the choices
-          that run nowhere in particular (no device, auto), then a row per group
-          — sandboxes, then devices — whose choices open beside it. The rows
-          are titles only; what each choice means is said one level down. A
+          that run nowhere in particular (no device, auto), the sandboxes, then
+          a row per device group whose choices open beside it. A
           heterogeneous agent has neither of the first two rows. */}
       {isHetero ? null : (
         <OptionRow
@@ -762,115 +731,90 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
           onClick={() => void handleSelect('auto')}
         />
       )}
-      <GroupSubmenu
-        active={!!activeSandboxLabel}
-        hint={activeSandboxLabel}
-        icon={<Icon icon={BoxesIcon} size={14} />}
-        label={t('heteroAgent.executionTarget.sandboxGroup')}
-        testId={'sandbox-group'}
-      >
-        {/* This machine, fenced: writes confined to the working
-            directory, network denied unless the switch opens the registry
-            allowlist. Shown even when the host can't provide a sandbox — disabled,
-            carrying the real reason, because "unavailable" here usually means
-            "not installed yet" and silently hiding the feature would strand the
-            user with no way to find out why. */}
-        {isDesktop ? (
-          <OptionRow
-            compact
-            active={isLocalSandboxActive}
-            disabled={!canUseLocalSandbox}
-            icon={<Icon icon={ShieldCheckIcon} size={14} />}
-            label={t('heteroAgent.executionTarget.localSandbox')}
-            tags={tagsFor(isLocalSandboxActive)}
-            desc={
-              canUseLocalSandbox
-                ? t(
-                    localSandboxNetwork
-                      ? 'heteroAgent.executionTarget.localSandboxDescNetwork'
-                      : 'heteroAgent.executionTarget.localSandboxDesc',
-                  )
-                : // Prefer the actionable instruction (Linux's "install this
-                  // package") over the backend's raw diagnostic when we have one.
-                  (sandboxCapability?.instructions ??
-                  t('heteroAgent.executionTarget.localSandboxUnavailable', {
-                    reason: sandboxCapability?.reason ?? '',
-                  }))
-            }
-            extra={
-              canUseLocalSandbox ? (
-                <>
-                  <InstantSwitch
-                    enabled={localSandboxNetwork}
-                    size={'small'}
-                    onChange={handleToggleSandboxNetwork}
-                  />
-                  <Tooltip title={t('heteroAgent.executionTarget.localSandboxNetworkTip')}>
-                    <span {...stylex.props(styles.extraInfo)}>
-                      <Icon icon={InfoIcon} size={12} />
-                    </span>
-                  </Tooltip>
-                </>
-              ) : sandboxCapability?.canInstall ? (
-                // The backend is missing but we can provision it — a dead-end row
-                // would leave the user to discover a CLI incantation on their own.
-                <Button loading={isInstallingSandbox} size={'small'} onClick={handleInstallSandbox}>
-                  {t('heteroAgent.executionTarget.localSandboxSetUp')}
-                </Button>
-              ) : undefined
-            }
-            onClick={() => void handleSelect('local', undefined, true)}
-          />
-        ) : null}
-        {/* Two sandboxes on one `sandbox` target, the persistent one first: it is
-            where everyday work belongs, keeping its results and the work behind
-            them on the drive. The temporary one is discarded after use, which
-            suits coding and one-off data processing — a repository's
-            dependencies and build output would only fill the drive. A plan
-            without a drive sees the persistent row in the same place, tagged,
-            as the way to one; with no drive at all only the temporary row is
-            left, described as it always was. */}
-        {offersPersistentSandbox ? (
-          <OptionRow
-            compact
-            active={isPersistentSandboxActive}
-            desc={t('heteroAgent.executionTarget.persistentSandboxDesc')}
-            icon={<Icon icon={HardDriveIcon} size={14} />}
-            label={t('heteroAgent.executionTarget.persistentSandbox')}
-            badge={
-              sandboxMode.driveStatus === 'upgrade' ? (
-                <Tag color={'gold'} size={'small'} style={{ borderRadius: 999, paddingInline: 8 }}>
-                  {t('pro', { ns: 'common' })}
-                </Tag>
-              ) : undefined
-            }
-            onClick={() => {
-              if (sandboxMode.driveStatus === 'upgrade') {
-                setOpen(false);
-                openSandboxStorageUpsell();
-                return;
-              }
-              void selectSandbox(true);
-            }}
-          />
-        ) : null}
+      {/* One cloud sandbox, picked directly: it always runs as a temporary
+          sandbox now that the drive is gone, and the pick drops any drive
+          placement the conversation still carries. A runtime that cannot use
+          it gets a disabled row saying why. */}
+      {supportsSandbox ? (
         <OptionRow
           compact
-          active={isTemporarySandboxActive}
-          disabled={!supportsSandbox}
+          active={isActive('sandbox')}
           icon={<ExecutionTargetIcon target={'sandbox'} />}
-          label={sandboxLabel}
-          desc={t(
-            !supportsSandbox
-              ? 'heteroAgent.executionTarget.sandboxUnsupported'
-              : offersPersistentSandbox
-                ? 'heteroAgent.executionTarget.temporarySandboxDesc'
-                : 'heteroAgent.executionTarget.sandboxDesc',
-            { name: heteroType ? HETEROGENEOUS_TYPE_LABELS[heteroType] : undefined },
-          )}
-          onClick={() => void selectSandbox(false)}
+          label={t('heteroAgent.executionTarget.sandbox')}
+          testId={'cloud-sandbox-row'}
+          badge={
+            <Tag color={'green'} size={'small'} style={{ flex: 'none' }}>
+              {t('heteroAgent.executionTarget.sandboxFreeTag')}
+            </Tag>
+          }
+          onClick={() => void handleSelectSandbox()}
         />
-      </GroupSubmenu>
+      ) : (
+        <OptionRow
+          compact
+          disabled
+          icon={<ExecutionTargetIcon target={'sandbox'} />}
+          label={t('heteroAgent.executionTarget.sandbox')}
+          desc={t('heteroAgent.executionTarget.sandboxUnsupported', {
+            name: heteroType ? HETEROGENEOUS_TYPE_LABELS[heteroType] : undefined,
+          })}
+          onClick={() => {}}
+        />
+      )}
+      {/* This machine, fenced: writes confined to the working
+          directory, network denied unless the switch opens the registry
+          allowlist. Shown even when the host can't provide a sandbox — disabled,
+          carrying the real reason, because "unavailable" here usually means
+          "not installed yet" and silently hiding the feature would strand the
+          user with no way to find out why. Hidden as a whole while the entry is
+          switched off; see `LOCAL_SANDBOX_ENTRY_ENABLED`. */}
+      {showLocalSandboxRow ? (
+        <OptionRow
+          compact
+          active={isLocalSandboxActive}
+          disabled={!canUseLocalSandbox}
+          icon={<Icon icon={ShieldCheckIcon} size={14} />}
+          label={t('heteroAgent.executionTarget.localSandbox')}
+          tags={tagsFor(isLocalSandboxActive)}
+          desc={
+            canUseLocalSandbox
+              ? t(
+                  localSandboxNetwork
+                    ? 'heteroAgent.executionTarget.localSandboxDescNetwork'
+                    : 'heteroAgent.executionTarget.localSandboxDesc',
+                )
+              : // Prefer the actionable instruction (Linux's "install this
+                // package") over the backend's raw diagnostic when we have one.
+                (sandboxCapability?.instructions ??
+                t('heteroAgent.executionTarget.localSandboxUnavailable', {
+                  reason: sandboxCapability?.reason ?? '',
+                }))
+          }
+          extra={
+            canUseLocalSandbox ? (
+              <>
+                <InstantSwitch
+                  enabled={localSandboxNetwork}
+                  size={'small'}
+                  onChange={handleToggleSandboxNetwork}
+                />
+                <Tooltip title={t('heteroAgent.executionTarget.localSandboxNetworkTip')}>
+                  <span {...stylex.props(styles.extraInfo)}>
+                    <Icon icon={InfoIcon} size={12} />
+                  </span>
+                </Tooltip>
+              </>
+            ) : sandboxCapability?.canInstall ? (
+              // The backend is missing but we can provision it — a dead-end row
+              // would leave the user to discover a CLI incantation on their own.
+              <Button loading={isInstallingSandbox} size={'small'} onClick={handleInstallSandbox}>
+                {t('heteroAgent.executionTarget.localSandboxSetUp')}
+              </Button>
+            ) : undefined
+          }
+          onClick={() => void handleSelect('local', undefined, true)}
+        />
+      ) : null}
       {/* Devices sit one level down too, a row per group: the list keeps
           growing, and the environments above should not scroll away with it. */}
       {showDeviceGroups && privateDevices.length > 0 ? (
@@ -989,7 +933,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     <Popover
       content={content}
       open={open}
-      placement="topLeft"
+      placement={placement ?? 'topLeft'}
       styles={{ content: { padding: 4 } }}
       trigger="click"
       onOpenChange={setOpen}

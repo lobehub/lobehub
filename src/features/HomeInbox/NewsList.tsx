@@ -1,9 +1,10 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Avatar, Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
@@ -138,7 +139,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
     <Flexbox className={bare ? undefined : styles.section}>
       <Button
         className={cx(styles.row, bare && styles.bareRow, compact && styles.rowCompact)}
-        type={'text'}
+        variant={'ghost'}
         onClick={toggle}
       >
         <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -242,7 +243,7 @@ const NewsList = memo<NewsListProps>(({ bare, news, showTime }) => {
       ))}
       {collapsed && (
         <Button
-          type={'text'}
+          variant={'ghost'}
           className={cx(
             styles.row,
             styles.bareRow,

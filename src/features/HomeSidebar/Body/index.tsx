@@ -19,7 +19,7 @@ import { useNavLayout } from '@/hooks/useNavLayout';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { SIDEBAR_SPACER_ID } from '@/store/global/selectors/systemStatus';
+import { setSidebarSectionHidden, SIDEBAR_SPACER_ID } from '@/store/global/selectors/systemStatus';
 import { useUserStore } from '@/store/user';
 import { isModifierClick } from '@/utils/navigation';
 
@@ -75,7 +75,7 @@ const mergeSidebarExpandedKeys = (
 
 const Body = memo(() => {
   const { t } = useTranslation('common');
-  const { panelPaddingInline, sectionGap } = useNavItemMetrics();
+  const { panelPaddingInline } = useNavItemMetrics();
   const tab = useActiveTabKey();
   const navigate = useWorkspaceAwareNavigate();
   const { topNavItems, bottomMenuItems } = useNavLayout();
@@ -97,7 +97,9 @@ const Body = memo(() => {
 
   const hideSection = useCallback(
     (key: string) => {
-      updateSystemStatus({ hiddenSidebarSections: [...hiddenSections, key] });
+      updateSystemStatus({
+        hiddenSidebarSections: setSidebarSectionHidden(hiddenSections, key, true),
+      });
     },
     [hiddenSections, updateSystemStatus],
   );
@@ -137,13 +139,15 @@ const Body = memo(() => {
   // Items that must always be visible regardless of hiddenSections
   const isVisible = useCallback(
     (k: string) => {
-      return k === GroupKey.Agent || k === SIDEBAR_SPACER_ID || !hiddenSections.includes(k);
+      return k === GroupKey.Agent || !hiddenSections.includes(k);
     },
     [hiddenSections],
   );
 
   const visibleKeys = useMemo(
-    () => sidebarItems.filter((k) => !HEADER_KEYS.has(k) && isVisible(k)),
+    // The saved order may still hold the retired bottom spacer; the list is continuous now.
+    () =>
+      sidebarItems.filter((k) => !HEADER_KEYS.has(k) && k !== SIDEBAR_SPACER_ID && isVisible(k)),
     [sidebarItems, isVisible],
   );
 
@@ -162,7 +166,6 @@ const Body = memo(() => {
           }}
         >
           <NavItem
-            active={tab === (navItem.activeTab ?? key)}
             contextMenuItems={getContextMenuItems(key)}
             icon={navItem.icon}
             title={navItem.title}
@@ -170,6 +173,9 @@ const Body = memo(() => {
               <DropdownMenu items={getContextMenuItems(key)}>
                 <ActionIcon icon={MoreHorizontalIcon} size={'small'} style={{ flex: 'none' }} />
               </DropdownMenu>
+            }
+            active={
+              tab === (navItem.activeTab ?? key) || navItem.additionalActiveTabs?.includes(tab)
             }
           />
         </WorkspaceLink>
@@ -191,8 +197,9 @@ const Body = memo(() => {
     [sidebarExpandedKeys, updateSystemStatus],
   );
 
-  // Consecutive sections share one spacing group, including Channels' independent
-  // accordion. Nav links and the spacer keep their positions and compact spacing.
+  // Consecutive sections share one group, including Channels' independent accordion.
+  // Collapsed headers stack like nav rows; each expanded section adds its own gap below
+  // (`sectionItemClassName`), so the group itself sets no gap.
   const content = useMemo(() => {
     const elements: ReactElement[] = [];
     let accGroup: { element: ReactElement; key: string }[] = [];
@@ -206,7 +213,6 @@ const Body = memo(() => {
           <AccordionRoot
             indicatorPlacement="inline"
             key={`acc-${sectionGroup.length}`}
-            style={{ gap: sectionGap }}
             value={sidebarExpandedKeys}
             onValueChange={(keys) => handleAccordionExpandedChange(accordionKeys, keys as string[])}
           >
@@ -220,27 +226,13 @@ const Body = memo(() => {
     const flushSections = () => {
       flushAccordion();
       if (sectionGroup.length > 0) {
-        elements.push(
-          <Flexbox gap={sectionGap} key={`sections-${elements.length}`}>
-            {sectionGroup}
-          </Flexbox>,
-        );
+        elements.push(<Flexbox key={`sections-${elements.length}`}>{sectionGroup}</Flexbox>);
         sectionGroup = [];
       }
     };
 
     for (const key of visibleKeys) {
-      if (key === SIDEBAR_SPACER_ID) {
-        flushSections();
-        elements.push(
-          <div
-            aria-hidden
-            data-sidebar-bottom-spacer
-            key={`spacer-${elements.length}`}
-            style={{ flex: '1 1 0', minHeight: 0 }}
-          />,
-        );
-      } else if (key === GroupKey.Channels) {
+      if (key === GroupKey.Channels) {
         // Channels keep their own accordion (and its unsaved expanded state)
         // but take their place in the section order like the others.
         flushAccordion();
@@ -259,10 +251,10 @@ const Body = memo(() => {
     flushSections();
 
     return elements;
-  }, [visibleKeys, renderNavLink, sidebarExpandedKeys, handleAccordionExpandedChange, sectionGap]);
+  }, [visibleKeys, renderNavLink, sidebarExpandedKeys, handleAccordionExpandedChange]);
 
   return (
-    <Flexbox flex={1} gap={1} paddingInline={panelPaddingInline} style={{ minHeight: '100%' }}>
+    <Flexbox gap={1} paddingInline={panelPaddingInline}>
       {content}
     </Flexbox>
   );

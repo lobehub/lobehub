@@ -589,6 +589,22 @@ describe('ImRestService.send', () => {
     });
   });
 
+  it('starts the run under the API key that sent the message', async () => {
+    execAgentMock.mockImplementation(async () => {
+      await insertMessage('msg_keyed0001', 'user', 'hello', '2026-10-04T10:00:01Z');
+      return { operationId: 'op_k', success: true, topicId: TOPIC, userMessageId: 'msg_keyed0001' };
+    });
+
+    await new ImRestService(db, USER, undefined, { apiKeyId: 'key_1' }).send({
+      agentId: AGENT,
+      clientMessageId: 'msg_keyed0001',
+      content: 'hello',
+      topicId: TOPIC,
+    });
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
+  });
+
   it('requires an agentId or a groupId', () => {
     expect(ImSendRequestSchema.safeParse({ content: 'hi' }).success).toBe(false);
     expect(ImSendRequestSchema.safeParse({ agentId: AGENT, content: 'hi' }).success).toBe(true);

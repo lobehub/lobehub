@@ -18,8 +18,6 @@ import { useTranslation } from 'react-i18next';
 
 import { autoUpdateService } from '@/services/electron/autoUpdate';
 import { rendererOtaService } from '@/services/electron/rendererOta';
-import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
 
 import { applyCoreUpdate } from './applyCoreUpdate';
@@ -123,7 +121,7 @@ const UpdateDetailContent = memo<UpdateDetailContentProps>(({ updateInfo }) => {
         </BaseButton>
         <BaseButton
           loading={isInstalling}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();
@@ -196,7 +194,6 @@ export const UpdateNotification: React.FC = () => {
     setIsInstalling(false);
     toast.info(tElectron('updater.rendererUpdateDeferred'));
   });
-  const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
 
   useWatchBroadcast('updateReady', (info) => {
     receivedUpdateEvent.current = true;
@@ -224,13 +221,13 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererReady', { version: formatCoreVersion(updateInfo.version) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.ignore')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(false)}
         >
           {tElectron('updater.upgradeNow')}
@@ -244,15 +241,15 @@ export const UpdateNotification: React.FC = () => {
       <div className={styles.installLaterToast}>
         <span>
           {tElectron('updater.updateReady')}
-          {isDevMode ? ` · ${formatCoreVersion(updateInfo.version)}` : ''}
+          {` · ${formatCoreVersion(updateInfo.version)}`}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(true)}
         >
           {tElectron('updater.upgradeNow')}
@@ -267,7 +264,7 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererUpdated', { version: formatCoreVersion(appliedVersion) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={dismissAppliedNotice}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={dismissAppliedNotice}>
           {tElectron('updater.ignore')}
         </BaseButton>
       </div>
@@ -294,15 +291,19 @@ export const UpdateNotification: React.FC = () => {
       <div className={styles.installLaterToast}>
         <span style={{ cursor: 'pointer' }} onClick={() => openUpdateDetailModal(updateInfo)}>
           {tElectron('updater.updateReady')}
-          {isDevMode && updateInfo?.version ? ` · ${updateInfo.version}` : ''}
+          {updateInfo?.version ? ` · ${updateInfo.version}` : ''}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => autoUpdateService.installLater()}>
+        <BaseButton
+          size={'small'}
+          variant={'ghost'}
+          onClick={() => autoUpdateService.installLater()}
+        >
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();

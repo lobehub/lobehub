@@ -7,18 +7,24 @@ import type * as ResumeModule from '../client-tool-resume.responses';
 import { ResponsesService } from '../responses.service';
 
 const {
+  assertAgentMock,
+  assertConversationMock,
   createStreamEventManagerMock,
   drainPushesMock,
   executeResponseRunMock,
   executeSyncMock,
   execAgentMock,
+  findTopicMock,
   resumeParkedClientToolsMock,
 } = vi.hoisted(() => ({
+  assertAgentMock: vi.fn(),
+  assertConversationMock: vi.fn(),
   createStreamEventManagerMock: vi.fn(),
   drainPushesMock: vi.fn(),
   executeResponseRunMock: vi.fn(),
   executeSyncMock: vi.fn(),
   execAgentMock: vi.fn(),
+  findTopicMock: vi.fn(),
   resumeParkedClientToolsMock: vi.fn(),
 }));
 
@@ -34,6 +40,17 @@ vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
     execAgent = execAgentMock;
   },
+}));
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = findTopicMock;
+  },
+}));
+vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
+  assertCanUseWorkspaceAgent: assertAgentMock,
+}));
+vi.mock('@/server/routers/lambda/aiAgent/guards', () => ({
+  assertCanUseAgentRunConversation: assertConversationMock,
 }));
 vi.mock('../client-tool-resume.responses', async (importOriginal) => {
   const actual = await importOriginal<typeof ResumeModule>();
@@ -51,8 +68,24 @@ vi.mock('../../common/base.service', () => ({
     workspaceId = 'ws_1';
     constructor() {}
     log() {}
+    resolveOperationPermission = vi.fn().mockResolvedValue({ isPermitted: true });
+    createAuthorizationError(message: string) {
+      return Object.assign(new Error(message), { name: 'AuthorizationError' });
+    }
+    createNotFoundError(message: string) {
+      return Object.assign(new Error(message), { name: 'NotFoundError' });
+    }
   },
 }));
+
+// Authorization happy path for every test here: these files exercise the run
+// and streaming machinery, with `responses.authorization.test.ts` owning the
+// denial matrix.
+beforeEach(() => {
+  assertAgentMock.mockResolvedValue(undefined);
+  assertConversationMock.mockResolvedValue(undefined);
+  findTopicMock.mockResolvedValue({ id: 'tpc_1' });
+});
 
 const buildService = () => new (ResponsesService as any)(null, 'user_1', { workspaceId: 'ws_1' });
 
@@ -74,6 +107,15 @@ describe('ResponsesService.createStreamingResponse', () => {
     drainPushesMock.mockResolvedValue(undefined);
     execAgentMock.mockResolvedValue({ operationId: 'op_1', success: true, topicId: 'tpc_1' });
     createStreamEventManagerMock.mockReturnValue({ drainPushes: drainPushesMock });
+  });
+
+  it('starts the run under the API key that asked for the response', async () => {
+    executeSyncMock.mockResolvedValue({ messages: [], status: 'done', stepCount: 1 });
+    const service = new (ResponsesService as any)(null, 'user_1', 'ws_1', { apiKeyId: 'key_1' });
+
+    for await (const _event of service.createStreamingResponse({ input: 'hello', model: 'agt_1' }));
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
   });
 
   it('mirrors the run to the gateway while streaming from a private in-memory manager', async () => {
@@ -331,5 +373,17 @@ describe('ResponsesService non-streaming response object', () => {
     ]);
     expect(response.usage).toMatchObject({ input_tokens: 5, output_tokens: 7, total_tokens: 12 });
     expect(() => ResponseObjectSchema.parse(response)).not.toThrow();
+  });
+
+  it('reports the input tokens the provider read from its prompt cache', async () => {
+    executeResponseRunMock.mockResolvedValue({
+      messages: [{ content: 'Done.', role: 'assistant' }],
+      status: 'done',
+      usage: { llm: { tokens: { cachedInput: 3, input: 5, output: 7, total: 12 } } },
+    });
+
+    const response = await buildService().createResponse({ input: 'hi', model: 'agt_1' });
+
+    expect(response.usage.input_tokens_details).toEqual({ cached_tokens: 3 });
   });
 });

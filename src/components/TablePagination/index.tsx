@@ -134,7 +134,7 @@ const TablePagination = memo<TablePaginationProps>(
             disabled={page <= 1}
             icon={ChevronLeft}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => goTo(page - 1)}
           />
           {getPageItems(page, totalPages).map((item) =>
@@ -142,7 +142,7 @@ const TablePagination = memo<TablePaginationProps>(
               <Button
                 key={item}
                 size={'small'}
-                type={item === page ? 'fill' : 'text'}
+                variant={item === page ? 'secondary' : 'ghost'}
                 onClick={() => goTo(item)}
               >
                 {item}
@@ -158,7 +158,7 @@ const TablePagination = memo<TablePaginationProps>(
             disabled={page >= totalPages}
             icon={ChevronRight}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => goTo(page + 1)}
           />
         </Flexbox>

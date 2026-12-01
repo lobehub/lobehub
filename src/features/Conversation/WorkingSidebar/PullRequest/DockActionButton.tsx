@@ -94,7 +94,7 @@ const DockActionButton = memo<DockActionButtonProps>(
         className={secondary ? undefined : TONE_CLASS[split.tone]}
         loading={split.busy}
         size={'small'}
-        type={secondary || split.tone === 'plain' ? 'default' : 'primary'}
+        variant={secondary || split.tone === 'plain' ? 'outline' : 'primary'}
       >
         <SplitButton.Main onClick={onClick}>
           {split.busy && split.busyLabelKey ? tr(split.busyLabelKey) : label}
@@ -158,7 +158,7 @@ const DockActionButton = memo<DockActionButtonProps>(
           <Button
             loading={action.busy}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void onAction({ type: 'ready' })}
           >
             {action.busy && action.busyLabelKey
@@ -191,7 +191,7 @@ const DockActionButton = memo<DockActionButtonProps>(
       }
       case 'disabled': {
         return (
-          <Button disabled size={'small'} type={'primary'}>
+          <Button disabled size={'small'} variant={'primary'}>
             {tr(action.labelKey)}
           </Button>
         );

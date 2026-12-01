@@ -18,7 +18,6 @@ import {
   type SubagentRunSnapshot,
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
-import { isPermissionModeReport } from '@lobechat/heterogeneous-agents/claudeCodePermission/shared';
 import type {
   ChatMessageError,
   ChatToolPayload,
@@ -37,9 +36,9 @@ import {
   buildHeteroSpawnArgs,
   HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
   normalizeHeterogeneousProviderConfig,
+  stampServerDefaultHeterogeneousReport,
   ThreadStatus,
   ThreadType,
-  unwrapServerDefaultHeterogeneousModel,
 } from '@lobechat/types';
 import { createNanoId } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
@@ -60,14 +59,10 @@ import {
   type MessageQueryContext,
   messageService,
 } from '@/services/message';
-import { hydrateProjectedToolMessages } from '@/services/message/hydrateProjectedTools';
 import { threadService } from '@/services/thread';
 import { workService } from '@/services/work';
-import {
-  applyPermissionModeReport,
-  registerLocalPermissionModeSwitcher,
-  resolveRunPermissionMode,
-} from '@/store/chat/heteroPermissionMode';
+import { resolveRunPermissionMode } from '@/store/chat/heteroPermissionMode';
+import { resolveRunCollaborationMode } from '@/store/chat/heteroPlanMode';
 import { topicSelectors } from '@/store/chat/selectors';
 import { type StreamRetryMetadata } from '@/store/chat/slices/operation/types';
 import { type ChatStore, useChatStore } from '@/store/chat/store';
@@ -84,7 +79,7 @@ import type { RunScope } from '../../lifecycle/types';
 import { createGatewayEventHandler } from '../gateway/gatewayEventHandler';
 import { isCompletedRuntimeEnd } from '../gateway/runtimeEndReason';
 import { withHeteroContext } from '../viewedTaskPrompt';
-import { registerLocalBackgroundTaskStopper, writeBackgroundTaskSnapshot } from './backgroundTasks';
+import { writeBackgroundTaskSnapshot } from './backgroundTasks';
 import { markUnfinishedToolsCancelled } from './cancelledTools';
 import {
   shouldSuppressTerminalErrorEcho,
@@ -92,19 +87,22 @@ import {
 } from './heteroMessageError';
 import { getNativeHeteroSessionBindingKey, isRecoverableResumeError } from './heteroResume';
 import { preserveSkippedIntervention } from './interventionAck';
+import { buildLocalResumeReplay } from './localResumeReplay';
+import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
 import { type LocalSteer, startLocalSteer } from './localSteer';
-import { buildLocalHeterogeneousSystemContext } from './localSystemContext';
+import {
+  buildLocalHeterogeneousSystemContext,
+  localSystemPrompt,
+  readUncommitted,
+} from './localSystemContext';
 import { createMessageWriteBatcher, type ToolMessageUpdateOperation } from './messageWriteBatcher';
 import { createPendingCreateLedger } from './pendingCreateLedger';
 import { waitForPersistQueue } from './persistQueue';
 import { resolveQuotaAccountSpawnPlan } from './resolveQuotaAccountEnv';
-import {
-  buildEditedTopicPreviousConversation,
-  buildResumeReplayMessages,
-  shouldHydrateResumeReplay,
-} from './resumeReplay';
+import { buildEditedTopicPreviousConversation } from './resumeReplay';
 import { buildLobeHubSessionEnv } from './sessionEnv';
+import { createShellWorkScan } from './shellWorkScan';
 import {
   createSubagentStoreDispatcher,
   type SubagentStoreDispatcher,
@@ -813,6 +811,12 @@ export const executeHeterogeneousAgent = async (
     createMessage: messageService.createMessage,
     flush: messageWriteBatcher.flush,
   });
+  const shellWorkScan = createShellWorkScan({
+    persist: pendingCreateLedger.ensureParentPersisted,
+    refresh: workService.refreshConversation,
+    register: workService.registerShellWorksForRun,
+    topicId: context.topicId,
+  });
 
   /**
    * Retry each failed row create, then each stashed main-assistant patch, once.
@@ -1500,6 +1504,7 @@ export const executeHeterogeneousAgent = async (
           });
           toolMsgIdByCallId.set(x.payload.id, x.toolMessageId);
           mainToolCallIds.add(x.payload.id);
+          shellWorkScan.track(x.payload.id, intent.assistantMessageId, x.payload.arguments);
           createClientRow(x.toolMessageId, toolMsg, { operationId });
         }
 
@@ -1532,6 +1537,7 @@ export const executeHeterogeneousAgent = async (
           intent.pluginState,
         );
         const toolMsgId = toolMsgIdByCallId.get(intent.toolCallId);
+        shellWorkScan.resolve(intent.toolCallId, toolMsgId, intent.isError);
         if (toolMsgId && mainToolCallIds.has(intent.toolCallId)) {
           const update: Partial<UIChatMessage> = { content: intent.content };
           if (intent.pluginState) (update as any).pluginState = intent.pluginState;
@@ -1642,16 +1648,11 @@ export const executeHeterogeneousAgent = async (
    */
   const reduceAndApplyMain = async (event: AgentStreamEvent) => {
     // Server-default CLIs report `lobehub/${catalogId}` (older Claude Code
-    // sessions used `lobehub-default`). Stamp the catalog id onto the message
-    // so the usage footer and model-card lookup resolve the real model.
+    // sessions used `lobehub-default`). Stamp the catalog id and serving provider
+    // onto the message so the usage footer and model-card lookup resolve the real model.
     if (serverDefaultConfiguredModel) {
-      const reported = event.data?.model;
-      if (typeof reported === 'string') {
-        const model = unwrapServerDefaultHeterogeneousModel(reported, serverDefaultConfiguredModel);
-        if (model && model !== reported) {
-          event = { ...event, data: { ...event.data, model } };
-        }
-      }
+      const data = stampServerDefaultHeterogeneousReport(event.data, serverDefaultConfiguredModel);
+      if (data) event = { ...event, data };
     }
 
     // Capture the CC-native session id off the stream_start stream so every
@@ -1943,10 +1944,9 @@ export const executeHeterogeneousAgent = async (
         persistQueue = persistQueue.then(() => reduceAndApplyMain(event));
         return;
       }
-      if (event.type === 'step_complete' && isPermissionModeReport(event.data)) {
-        void applyPermissionModeReport(get, context.topicId, event.data, { persist: true });
+      // Claude Code's permission mode, Codex's collaboration mode.
+      if (event.type === 'step_complete' && applyLocalModeReport(get, context.topicId, event.data))
         return;
-      }
 
       // ─── stream_start with newStep: new LLM turn ───
       // The reducer flushes the prior turn's content/reasoning/model and opens
@@ -2238,36 +2238,11 @@ export const executeHeterogeneousAgent = async (
               status: 'completed',
             });
 
-            // Shell Work scan for this LOCAL run: no server operation exists, so
-            // the completion-time scan (`registerWorksForOperation`) can never
-            // fire — report the run's persisted tool message ids to the server,
-            // which replays the same scan (gh CLI → github Work cards) under a
-            // synthetic anchor-derived rootOperationId. Best-effort and
-            // idempotent server-side; a failure only costs the card, never the
-            // run. Mirrors the gateway path's error-skip: only clean completions
-            // scan. Capped to the server's input limit — a >500-tool run keeps
-            // its most recent calls, which are the ones that own trailing
-            // create/edit output.
-            const toolMessageIds = [...new Set(toolMsgIdByCallId.values())].slice(-500);
-            // Topicless runs can't scan: the server validates the anchor against
-            // the claimed topic, and a card has no conversation to render in.
-            if (toolMessageIds.length > 0 && mainState.currentAssistantId && context.topicId) {
-              try {
-                const scan = await workService.registerShellWorksForRun({
-                  anchorMessageId: mainState.currentAssistantId,
-                  messageIds: toolMessageIds,
-                  topicId: context.topicId,
-                });
-                if (scan.registered > 0) {
-                  // Re-pull the message list so the anchor's fresh
-                  // `metadata.work.rootOperationId` (and its works payload)
-                  // renders without a manual refresh.
-                  await workService.refreshConversation(context.topicId);
-                }
-              } catch (err) {
-                console.error('[HeterogeneousAgent] Failed to register shell works:', err);
-              }
-            }
+            // Shell Work scan for this LOCAL run (no server operation exists to
+            // run it); see `createShellWorkScan`. Only clean completions scan.
+            await shellWorkScan.complete(mainState.currentAssistantId, [
+              ...new Set(toolMsgIdByCallId.values()),
+            ]);
           }
         });
       },
@@ -2334,45 +2309,20 @@ export const executeHeterogeneousAgent = async (
       agentSystemContext: withHeteroContext(heterogeneousProvider.systemContext, message, context),
       contextSelections,
       pageSelections,
-      // Only a topic created by Codex edit-and-resend starts with copied
-      // history but no native session. Every other fresh session (a new
-      // topic, a cwd-change reset) keeps starting without replay.
+      // Only a Codex edit-and-resend topic starts with copied history but no native
+      // session; every other fresh session (new topic, cwd-change reset) starts without replay.
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
         getTopicMetadataById(get(), context.topicId ?? undefined)?.editedFrom
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
+      uncommittedChanges: await readUncommitted(get(), params),
     });
 
-    // When resuming, hand main the prior turns so it can rebuild a Claude Code
-    // transcript the CLI already garbage-collected (default 30 days) — without
-    // it, `--resume <staleId>` dies with "No conversation found with session ID".
-
-    // Tool bodies the read path projected away are restored first: this
-    // transcript is written to disk and resumed from, so an emptied tool result
-    // would persist as "this tool returned nothing" for every later turn.
-    //
-    // Only for Claude Code. Main consumes `resumeReplayMessages` in exactly one
-    // place (`HeterogeneousAgentImpl`'s `ensureClaudeCodeResumeTranscript`),
-    // which is gated on `agentType === 'claude-code'` and no-ops when the
-    // transcript is still on disk. Restoring for the other adapters would spend
-    // one authenticated round trip per historical tool, every turn, on a
-    // payload nothing reads.
+    // When resuming, the prior turns rebuild a garbage-collected Claude Code transcript.
     const resumeReplayMessages = resumeSessionId
-      ? buildResumeReplayMessages(
-          shouldHydrateResumeReplay(heterogeneousProvider.type)
-            ? // A degraded transcript still resumes; a thrown error would lose
-              // the prompt, so `missing` is deliberately not acted on here.
-              (
-                await hydrateProjectedToolMessages(
-                  replaySource,
-                  messageService.getToolResultPayloads,
-                )
-              ).messages
-            : replaySource,
-          message,
-        )
+      ? await buildLocalResumeReplay(heterogeneousProvider.type, replaySource, message)
       : undefined;
 
     localSteer = startLocalSteer({
@@ -2392,32 +2342,24 @@ export const executeHeterogeneousAgent = async (
         set: (id) => void (mainState = { ...mainState, lastSpineMessageId: id }),
       },
     });
-    // Claude Code keeps its input (SDK stream or CLI stdin) open in every Follow-up mode.
-    if (adapterType === 'claude-code') {
-      const unregisterStopper = registerLocalBackgroundTaskStopper(operationId, (taskId) =>
-        heterogeneousAgentService.stopBackgroundTask(sidForCancel, taskId),
-      );
-      // The mode chip switches this run's permission mode mid-run.
-      const unregisterSwitcher = registerLocalPermissionModeSwitcher(context.topicId, (mode) =>
-        heterogeneousAgentService.setPermissionMode(sidForCancel, mode),
-      );
-      unregisterTaskStopper = () => {
-        unregisterStopper();
-        unregisterSwitcher();
-      };
-    }
+    unregisterTaskStopper = registerLocalRunControls({
+      adapterType,
+      operationId,
+      sessionId: sidForCancel,
+      topicId: context.topicId,
+    });
+    const runTopicMetadata = getTopicMetadataById(get(), context.topicId ?? undefined);
     // Send the prompt — blocks until process exits
     const sendResult = await heterogeneousAgentService.sendPrompt({
       agentId: context.agentId,
       assistantMessageId,
+      // The Codex Plan switch.
+      collaborationMode: resolveRunCollaborationMode(adapterType, runTopicMetadata),
       imageList,
       userId: userProfileSelectors.userId(getUserStoreState()),
       workspaceId: workspaceId ?? undefined,
       operationId,
-      permissionMode: resolveRunPermissionMode(
-        adapterType,
-        getTopicMetadataById(get(), context.topicId ?? undefined),
-      ),
+      permissionMode: resolveRunPermissionMode(adapterType, runTopicMetadata),
       // `/goal` travels as system-context instructions; the CLI gets only the
       // request so its own `/goal` command does not take the message over.
       prompt: appendAttachedFilesToPrompt(stripGoalCommand(message), attachedFiles),
@@ -2427,6 +2369,7 @@ export const executeHeterogeneousAgent = async (
       ...(resumeReplayMessages?.length ? { resumeReplayMessages } : {}),
       sessionId: ipcRunSessionId,
       systemContext: systemContext || undefined,
+      systemPrompt: localSystemPrompt(heterogeneousProvider.type, context.agentId),
       topicId: context.topicId ?? undefined,
     });
     const replayOutcome = (sendResult as HeterogeneousAgentExecutionOutcome | undefined)?.replay;

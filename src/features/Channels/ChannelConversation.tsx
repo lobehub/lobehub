@@ -2,7 +2,7 @@ import type { ChannelPublicMessage } from '@lobechat/types';
 import { Button, Empty, Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { MessageSquare } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
@@ -20,6 +20,7 @@ import { ArchivedNotice } from './ArchivedNotice';
 import { visibleChannelDetail } from './channelAccess';
 import { ChannelMessage, ThreadRootMessage } from './ChannelMessage';
 import { Composer } from './Composer';
+import { useFeedFollow } from './feedFollow';
 import { hasReplyActivity, replyFailurePlacement } from './jobStatus';
 import { JoinEventLine } from './JoinEventLine';
 import { channelJoinEvents, channelTimeline } from './joinEvents';
@@ -31,9 +32,9 @@ import { ReadOnlyNotice } from './ReadOnlyNotice';
 import { ReplyActivity } from './ReplyActivity';
 import { ReplyFailureRow } from './ReplyFailure';
 import type { ReplyTopic } from './ReplyTopicPanel';
+import { withoutShareRefusals } from './shareRefusal';
 import { styles } from './styles';
 import type { ChannelThreadDraft } from './threadDraft';
-import { useChannelEvents } from './useChannelEvents';
 import { channelDraftKey } from './useComposerDraft';
 import { useFollowSent } from './useFollowSent';
 import { type ChannelReplyTarget, useReplyTarget } from './useReplyTarget';
@@ -42,6 +43,11 @@ interface ChannelConversationProps {
   channelId: string;
   /** Mounted beside a thread panel that covers it, so keep it out of the tab order. */
   inert?: boolean;
+  /**
+   * Fills the main conversation's blank start in place of the empty state, and leaves with the
+   * first message (sent or received) so it never sits above the conversation itself.
+   */
+  intro?: ReactNode;
   /**
    * Caps the feed and composer column width, centered. A Channel spans the full width by default;
    * a standalone chat page (an Agent share) caps it like a regular Agent conversation.
@@ -58,6 +64,7 @@ interface ChannelConversationProps {
 const Timeline = ({
   channelId,
   inert,
+  intro,
   maxWidth,
   starter,
   threadId = null,
@@ -96,9 +103,11 @@ const Timeline = ({
   const outgoingById = new Map(outgoing.map((item) => [item.message.id, item.entry]));
   const feedRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  // Rows keep growing after they were appended (a card's chart settles its height after the first
+  // paint), so the feed follows its content's size, not just a new tail.
+  const feedFollowRef = useFeedFollow(feedRef, () => followLatest.current && before === undefined);
   const feedTail = timelineTail(detail?.messages, outgoing);
   const sequence = detail?.channel.sequence;
-  useChannelEvents(params);
   const jumpToMessage = (target: ChannelReplyTarget) => {
     followLatest.current = false;
     setJumpTarget(target);
@@ -147,7 +156,7 @@ const Timeline = ({
       )
     : [];
   const failures = replyFailurePlacement(
-    detail?.jobs ?? [],
+    detail ? withoutShareRefusals(detail, detail.jobs ?? []) : [],
     new Set([
       ...timeline.flatMap((item) => (item.kind === 'message' ? [item.message.id] : [])),
       ...(detail?.rootMessage ? [detail.rootMessage.id] : []),
@@ -173,7 +182,7 @@ const Timeline = ({
         isLoading={!detail && !sync.error}
         // Delayed so a fast fetch (switching Channels, opening a thread) paints no placeholder;
         // right after the route skeleton it hands over immediately.
-        loading={delayed(<ChannelConversationSkeleton />)}
+        loading={delayed(<ChannelConversationSkeleton maxWidth={maxWidth} />)}
         onRetry={() => void channelActions.refreshDetail(params)}
       >
         {detail && (
@@ -188,7 +197,7 @@ const Timeline = ({
             <Flexbox
               aria-label={t(threadId ? 'thread' : 'main')}
               justify={!threadId && !timeline.length ? 'center' : undefined}
-              ref={feedRef}
+              ref={feedFollowRef}
               onScroll={(event) => {
                 const feed = event.currentTarget;
                 followLatest.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 64;
@@ -208,7 +217,7 @@ const Timeline = ({
                     {before !== undefined && (
                       <Button
                         size="small"
-                        type="text"
+                        variant="ghost"
                         onClick={() => {
                           followLatest.current = true;
                           setBefore(undefined);
@@ -227,18 +236,21 @@ const Timeline = ({
                       highlighted={highlighted === detail.rootMessage.id}
                       root={detail.rootMessage}
                       onReply={
-                        channelArchived || readOnly || thread?.status === 'archived' ? undefined : selectReply
+                        channelArchived || readOnly || thread?.status === 'archived'
+                          ? undefined
+                          : selectReply
                       }
                     />
                     {failureRows(detail.rootMessage.id)}
                   </>
                 )}
-                {/* A new direct conversation starts blank, like an IM chat. */}
+                {/* A new direct conversation starts blank, like an IM chat, unless the host fills it. */}
                 {!timeline.length &&
                   (threadId ? (
                     <p {...stylex.props(styles.muted)}>{t('threadEmpty')}</p>
-                  ) : direct ? null : (
-                    <Empty icon={MessageSquare} title={t('conversationEmpty')} />
+                  ) : (
+                    (intro ??
+                    (direct ? null : <Empty icon={MessageSquare} title={t('conversationEmpty')} />))
                   ))}
                 {presentChannelTimeline(timeline, new Set(failures.afterMessage.keys())).map(
                   ({ item, date, startsDay, continuation }) => (

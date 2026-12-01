@@ -49,6 +49,7 @@ describe('AgentShareModel', () => {
           description: 'Shareable agent',
           id: agentId,
           name: 'Shareable Agent',
+          plugins: ['mcp-pinned', { identifier: 'lobe-calculator', mode: 'disabled' }],
           // Explicit (the column defaults to random words): `create` seeds the
           // share slug from it, so tests below can assert the exact value.
           slug: 'shareable-agent',
@@ -250,7 +251,9 @@ describe('AgentShareModel', () => {
         otherWorkspaceAgentShareModel.deleteByAgentId(workspaceAgentId),
       ).resolves.toBeNull();
       await expect(
-        AgentShareModel.forceDisableWorkspaceShare(serverDB, otherWorkspaceId, share.id),
+        AgentShareModel.forceDisableWorkspaceShare(serverDB, otherWorkspaceId, share.id, {
+          actorUserId: userId,
+        }),
       ).resolves.toBeNull();
       await expect(
         workspaceAgentShareModel.updateConfig(workspaceAgentId, { maxMessagesPerVisitor: 4 }),
@@ -274,7 +277,9 @@ describe('AgentShareModel', () => {
         }),
       ).resolves.toEqual([]);
       await expect(
-        AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, share.id),
+        AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, share.id, {
+          actorUserId: userId,
+        }),
       ).resolves.toMatchObject({
         shareId: share.id,
         visibility: 'private',
@@ -317,10 +322,14 @@ describe('AgentShareModel', () => {
       expect(auditRows[0]).not.toHaveProperty('agentTitle');
 
       await expect(
-        AgentShareModel.forceDisableWorkspaceShare(serverDB, otherWorkspaceId, workspaceShare.id),
+        AgentShareModel.forceDisableWorkspaceShare(serverDB, otherWorkspaceId, workspaceShare.id, {
+          actorUserId: userId,
+        }),
       ).resolves.toBeNull();
       await expect(
-        AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, workspaceShare.id),
+        AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, workspaceShare.id, {
+          actorUserId: userId,
+        }),
       ).resolves.toMatchObject({
         agentId: workspaceAgentId,
         shareId: workspaceShare.id,
@@ -337,6 +346,7 @@ describe('AgentShareModel', () => {
 
       await expect(
         AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, workspaceShare.id, {
+          actorUserId: userId,
           authorizeMutation,
         }),
       ).rejects.toThrow('stale-admin-authority');
@@ -422,9 +432,20 @@ describe('AgentShareModel', () => {
         maxMessagesPerVisitor: 100,
         monthlySpendLimit: 10,
         slug: undefined,
+        tipsEnabled: true,
         toolGrants: [],
       });
       expect(resolvedShare?.shareConfig).toEqual(ownerShare?.shareConfig);
+    });
+
+    it('keeps tipping off once the owner turns it off', async () => {
+      await agentShareModel.create(agentId);
+      await agentShareModel.updateConfig(agentId, { tipsEnabled: false });
+
+      expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.tipsEnabled).toBe(false);
+      await expect(
+        AgentShareModel.readCurrentVisitorCaps(serverDB, agentId),
+      ).resolves.toMatchObject({ tipsEnabled: false });
     });
 
     it('reads and updates the complete config', async () => {
@@ -432,6 +453,7 @@ describe('AgentShareModel', () => {
       const config: AgentShareConfig = {
         allowCreatorViewSessions: true,
         allowReadMemory: true,
+        autoGrantAgentTools: true,
         deviceAccess: 'allowlist',
         deviceAllowUserIds: ['user_alice'],
         maxFileStorage: 256 * 1024 * 1024,
@@ -450,6 +472,7 @@ describe('AgentShareModel', () => {
         demoCases: [],
         featuredWorkIds: [],
         seedDefaultGrants: true,
+        tipsEnabled: true,
         ...config,
         slug: 'shareable-agent',
       };
@@ -696,6 +719,7 @@ describe('AgentShareModel', () => {
         agentDescription: 'Shareable agent',
         agentId,
         agentName: 'Shareable Agent',
+        agentPlugins: ['mcp-pinned', { identifier: 'lobe-calculator', mode: 'disabled' }],
         agentTitle: 'Shareable Agent Title',
         ownerId: userId,
         shareConfig: expect.objectContaining({ maxMessagesPerVisitor: 100 }),
@@ -767,6 +791,24 @@ describe('AgentShareModel', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Share not found' });
     });
 
+    // A card share admits its grantees in their Channels, never through the link page.
+    it('hides a card share page from non-owners, grantees included', async () => {
+      const created = await agentShareModel.create(agentId, 'card');
+      await AgentShareModel.grant(serverDB, {
+        issuedAt: new Date(),
+        shareId: created!.id,
+        source: { channelId: 'channel', messageId: 'message', type: 'card' },
+        userId: otherUserId,
+      });
+
+      await expect(
+        AgentShareModel.findByShareIdWithAccessCheck(serverDB, created!.id, otherUserId),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(
+        (await AgentShareModel.findByShareIdWithAccessCheck(serverDB, created!.id, userId)).shareId,
+      ).toBe(created!.id);
+    });
+
     it('allows authenticated access to a link share', async () => {
       const created = await agentShareModel.create(agentId, 'link');
 
@@ -777,6 +819,19 @@ describe('AgentShareModel', () => {
       );
 
       expect(share.shareId).toBe(created!.id);
+    });
+
+    it('lets a signed-out viewer read a link share and nothing else', async () => {
+      const link = await agentShareModel.create(agentId, 'link');
+      const linkShare = await AgentShareModel.findByShareId(serverDB, link!.id);
+
+      expect(() => AgentShareModel.assertShareAccess(linkShare!, undefined)).not.toThrow();
+      // An empty viewer must never match the owner, even a row with no owner id.
+      for (const visibility of ['private', 'card'] as const) {
+        expect(() =>
+          AgentShareModel.assertShareAccess({ ownerId: '', visibility }, undefined),
+        ).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
+      }
     });
 
     it('throws NOT_FOUND for an unknown UUID', async () => {
@@ -840,6 +895,7 @@ describe('AgentShareModel', () => {
         maxMessagesPerVisitor: 3,
         monthlySpendLimit: 2.5,
         shareId: created!.id,
+        tipsEnabled: true,
         workspaceId: null,
       });
     });
@@ -864,6 +920,7 @@ describe('AgentShareModel', () => {
         maxMessagesPerVisitor: 100,
         monthlySpendLimit: 10,
         shareId: null,
+        tipsEnabled: true,
         workspaceId: null,
       });
     });

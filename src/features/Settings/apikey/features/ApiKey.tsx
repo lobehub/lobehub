@@ -304,13 +304,13 @@ const ApiKey: FC = () => {
           </Text>
         </Flexbox>
         <Flexbox horizontal gap={8}>
-          <Button href={docsHref} icon={BookOpen} target="_blank" type="text">
+          <Button href={docsHref} icon={BookOpen} target="_blank" variant="ghost">
             {t('apikey.list.actions.viewDocs')}
           </Button>
           <Button
             disabled={!canCreate}
             title={canCreate ? undefined : createTooltip}
-            type="primary"
+            variant="primary"
             onClick={handleCreate}
           >
             {t('apikey.list.actions.create')}

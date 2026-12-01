@@ -10,6 +10,7 @@ import {
   useDeviceList,
   useDeviceStore,
 } from '@/store/device';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 export type RemoteAgentDeviceStatus =
   'checking' | 'device-offline' | 'no-device' | 'ok' | 'platform-unavailable';
@@ -118,7 +119,7 @@ export const useRemoteAgentDeviceGuard = ({
   useEffect(() => {
     if (!enabled) return;
     const handler = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (isPageVisible()) refresh();
     };
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);

@@ -104,6 +104,7 @@ describe('AgentShareModel coverage edges', () => {
 
       await expect(
         AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, share.id, {
+          actorUserId: 'admin',
           authorizeMutation,
         }),
       ).resolves.toBeNull();
@@ -124,6 +125,7 @@ describe('AgentShareModel coverage edges', () => {
 
       await expect(
         AgentShareModel.forceDisableWorkspaceShare(serverDB, workspaceId, share.id, {
+          actorUserId: 'admin',
           authorizeMutation,
         }),
       ).resolves.toBeNull();
@@ -159,6 +161,20 @@ describe('AgentShareModel coverage edges', () => {
         allowCreatorViewSessions: true,
         maxMessagesPerVisitor: 7,
       });
+    });
+  });
+
+  describe('listedInMarket', () => {
+    it('reads back the owner’s market listing from the update and the share status', async () => {
+      const model = new AgentShareModel(serverDB, userId);
+      await model.create(agentId);
+
+      const listed = await model.updateConfig(agentId, { listedInMarket: true });
+      expect(listed?.shareConfig.listedInMarket).toBe(true);
+      expect((await model.getByAgentId(agentId))?.shareConfig.listedInMarket).toBe(true);
+
+      await model.updateConfig(agentId, { listedInMarket: false });
+      expect((await model.getByAgentId(agentId))?.shareConfig.listedInMarket).toBe(false);
     });
   });
 

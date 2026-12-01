@@ -21,6 +21,7 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -41,8 +42,12 @@ import { type AgentHook } from './hooks/types';
 export interface OperationToolSet {
   /** Tool IDs that may be restored from historical explicit activations for this run. */
   activatableToolIds?: string[];
+  /** Full manifests of tools this run starts narrowed; see the context-engine `OperationToolSet`. */
+  deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds?: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /** Tools the run granted itself; see the context-engine `OperationToolSet`. */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap?: Record<string, ToolSource>;
   tools?: any[];
@@ -246,6 +251,13 @@ export interface AgentExecutionParams {
    * re-enters the same lock.
    */
   stepLockOwner?: string;
+  /**
+   * Watchdog payload that enforces a `callSubAgent` child's `timeout`: when the
+   * child has not reached a terminal state by its deadline, interrupt it and
+   * bridge a `timeout` result to the parent. Scheduled by
+   * `scheduleSubAgentTimeout` once the child op is started.
+   */
+  subAgentTimeout?: SubAgentTimeoutParams;
   /** ID of the pending tool message targeted by the intervention. */
   toolMessageId?: string;
   /**
@@ -394,6 +406,23 @@ export interface GroupMemberTimeoutParams {
 }
 
 /**
+ * Watchdog payload that enforces a `callSubAgent` child's deadline. Carries the
+ * same ids as the child's `sub-agent-bridge` hook, so a fired watchdog can
+ * report the timeout through `completeSubAgentBridge` exactly as the child's
+ * own completion would.
+ */
+export interface SubAgentTimeoutParams {
+  /** The child (sub-agent) operation whose deadline this enforces. */
+  operationId: string;
+  parentOperationId: string;
+  threadId: string;
+  /** The timeout the child ran under, in ms — named in the parent's result. */
+  timeoutMs: number;
+  /** The parent's placeholder tool message the bridge backfills. */
+  toolMessageId: string;
+}
+
+/**
  * Params handed to the {@link AgentRuntimeDelegate.execGroupMember} callback —
  * fork one group member (in-group or isolated) under a group-management tool
  * call, installing the group-action member completion bridge.
@@ -451,6 +480,7 @@ export interface ExecGroupMemberResult {
 }
 
 export interface OperationCreationParams {
+  acceptsArtboardWorks?: boolean;
   /**
    * The client starting this run renders `file` Works (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Stored on
@@ -473,6 +503,8 @@ export interface OperationCreationParams {
    * personal `(userId, deviceId)` pool instead of the `workspace:<id>` pool.
    */
   activeDeviceScope?: 'personal' | 'workspace';
+  /** Caller-attached context rendered into every step; see `AgentState.additionalContexts`. */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   agentConfig?: any;
   /**
    * Multi-agent group (or bot-conversation fallback) context, resolved once at
@@ -497,6 +529,7 @@ export interface OperationCreationParams {
      * read on the completion path to project receipts.
      */
     agentSignal?: AgentSignalOperationMarker;
+    apiKeyId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**
@@ -665,6 +698,7 @@ export interface OperationCreationParams {
    * must initialize that reservation or fail; it never inserts a fresh row.
    */
   reservedOperation?: boolean;
+  runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
   /** Abort startup before the first step is scheduled */
@@ -674,6 +708,8 @@ export interface OperationCreationParams {
    * Defaults to true. Set to false for non-streaming scenarios (e.g., bot integrations).
    */
   stream?: boolean;
+  /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
+  timeLimitMs?: number;
   toolSet: OperationToolSet;
   userId?: string;
   /**

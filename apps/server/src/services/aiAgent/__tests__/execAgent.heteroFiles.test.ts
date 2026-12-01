@@ -120,6 +120,7 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
     return {
       getAgentConfig: vi.fn().mockResolvedValue(heteroAgentConfig),
+      getAgentToolPolicy: vi.fn().mockResolvedValue(undefined),
       queryAgents: vi.fn().mockResolvedValue([]),
     };
   }),
@@ -151,6 +152,7 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 const topicMock = {
+  resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
   appendRunningOperationChild: vi.fn().mockResolvedValue(true),
   create: vi.fn().mockResolvedValue({ id: 'topic-1', metadata: undefined }),
   findById: vi.fn().mockResolvedValue(undefined),
@@ -194,6 +196,7 @@ vi.mock('@/server/services/heterogeneousAgent', () => ({
   HeterogeneousAgentService: vi.fn().mockImplementation(function () {
     return {
       getHeterogeneousResumeSessionId: mockGetHeterogeneousResumeSessionId,
+      getThreadResumeSessionId: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));
@@ -314,7 +317,6 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     mockDispatchAgentRun.mockResolvedValue({ success: true });
     mockExecuteToolCall.mockResolvedValue({ success: true });
     mockGetHeterogeneousResumeSessionId.mockResolvedValue(undefined);
-    mockMessageQuery.mockResolvedValue([]);
     mockBuildRemoteDeviceHeteroContext.mockImplementation(function ({ conversationHistory }) {
       return conversationHistory ? 'device recovery context' : 'device context';
     });
@@ -328,7 +330,6 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     delete (heteroAgentConfig as any).userId;
     delete (heteroAgentConfig as any).visibility;
     delete (heteroAgentConfig as any).workspaceId;
-
     service = new AiAgentService(mockDb, userId);
   });
 
@@ -2144,14 +2145,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'author-desktop',
-          userId: 'author-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'author-desktop', userId: 'author-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-codex' }),
+          arguments: JSON.stringify({
+            heteroType: 'codex',
+            signal: 'SIGINT',
+            taskId: 'operation-codex',
+          }),
         }),
         10_000,
       );
@@ -2248,14 +2249,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       await service.interruptTask({ operationId: 'operation-child', topicId: 'topic-1' });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'member-desktop',
-          userId: 'member-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'member-desktop', userId: 'member-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-child' }),
+          arguments: JSON.stringify({
+            heteroType: 'hermes',
+            signal: 'SIGINT',
+            taskId: 'operation-child',
+          }),
         }),
         10_000,
       );
@@ -2364,8 +2365,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
       await service.execAgent(isolatedChildInput() as any);
 
-      // Otherwise this child would never be recognized by
-      // heteroIngest/heteroFinish at all.
+      // Otherwise this child would never be recognized by heteroIngest/heteroFinish at all.
       expect(findRunningOpSeed()).toBeDefined();
     });
   });

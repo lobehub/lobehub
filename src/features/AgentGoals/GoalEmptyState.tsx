@@ -155,7 +155,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
               {t('goalEmpty.lead')}
             </Text>
           </Flexbox>
-          <Button icon={PlusIcon} type={'primary'} onClick={() => onCreate()}>
+          <Button icon={PlusIcon} variant={'primary'} onClick={() => onCreate()}>
             {t('goalEmpty.create')}
           </Button>
         </Flexbox>
@@ -170,7 +170,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
             className={styles.howHint}
             icon={CircleHelpIcon}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => createGoalHowItWorksModal()}
           >
             {t('goalEmpty.howHint')}

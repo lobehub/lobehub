@@ -24,16 +24,10 @@ import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import PermissionModeSelector from './PermissionMode';
-import {
-  AntigravityQuotaMenu,
-  ClaudeCodeQuotaMenu,
-  CodexQuotaMenu,
-  KimiCodeQuotaMenu,
-} from './QuotaMenu';
+import PlanModeSwitch from './PlanMode';
+import { ClaudeCodeQuotaMenu, CodexQuotaMenu, KimiCodeQuotaMenu } from './QuotaMenu';
 
 const styles = stylex.create({
   // Pinned to the same 28px row as the plain ControlBar so the composer footer
@@ -172,11 +166,15 @@ const HeteroControlBar = memo(() => {
   const { agencyConfig, workspaceScoped } = useEffectiveAgencyConfig(agentId, { topicId });
 
   const heteroProvider = agencyConfig?.heterogeneousProvider;
-  const betterCoding = useUserStore(labPreferSelectors.enableBetterCodingExperience);
-  // Claude Code under the lab picks how it asks before acting, per topic.
+  // Claude Code picks how it asks before acting, per topic.
   const permissionModeChip =
-    betterCoding && heteroProvider?.type === 'claude-code' && agentId ? (
+    heteroProvider?.type === 'claude-code' && agentId ? (
       <PermissionModeSelector agentId={agentId} topicId={topicId} />
+    ) : null;
+  // Codex gets a Plan switch beside its unchanged full access.
+  const planModeSwitch =
+    heteroProvider?.type === 'codex' && agentId ? (
+      <PlanModeSwitch agentId={agentId} topicId={topicId} />
     ) : null;
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
@@ -209,11 +207,6 @@ const HeteroControlBar = memo(() => {
     heteroProvider?.type === 'kimi-code' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
 
-  const shouldShowAntigravityQuota =
-    isSubscriptionAuth &&
-    heteroProvider?.type === 'antigravity' &&
-    (isLocalHeteroExecution || !!quotaDeviceId);
-
   if (isAccessLoading) return <HeteroControlBarSkeleton />;
 
   // A can-use collaborator may choose only their execution device; working
@@ -230,6 +223,7 @@ const HeteroControlBar = memo(() => {
         <DeviceSwitcher agentId={agentId} />
         <Flexbox horizontal align={'center'} gap={4}>
           {permissionModeChip}
+          {planModeSwitch}
           {shouldShowApiCredits && <ChatInputCredits />}
         </Flexbox>
       </Flexbox>
@@ -259,11 +253,11 @@ const HeteroControlBar = memo(() => {
           <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
         </Flexbox>
         {(permissionModeChip ||
+          planModeSwitch ||
           shouldShowApiCredits ||
           (shouldShowClaudeQuota && quotaDeviceId) ||
           (shouldShowCodexQuota && quotaDeviceId) ||
-          (shouldShowKimiCodeQuota && quotaDeviceId) ||
-          (shouldShowAntigravityQuota && quotaDeviceId)) && (
+          (shouldShowKimiCodeQuota && quotaDeviceId)) && (
           <Flexbox
             horizontal
             align={'center'}
@@ -271,14 +265,8 @@ const HeteroControlBar = memo(() => {
             gap={4}
           >
             {permissionModeChip}
+            {planModeSwitch}
             {shouldShowApiCredits && <ChatInputCredits />}
-            {shouldShowAntigravityQuota && quotaDeviceId && (
-              <AntigravityQuotaMenu
-                command={heteroProvider?.command}
-                deviceId={quotaDeviceId}
-                env={heteroProvider?.env}
-              />
-            )}
             {shouldShowClaudeQuota && quotaDeviceId && (
               <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
             )}
@@ -367,13 +355,6 @@ const HeteroControlBar = memo(() => {
         gap={4}
       >
         {shouldShowApiCredits && <ChatInputCredits />}
-        {shouldShowAntigravityQuota && (
-          <AntigravityQuotaMenu
-            command={heteroProvider?.command}
-            deviceId={quotaDeviceId}
-            env={heteroProvider?.env}
-          />
-        )}
         {shouldShowCodexQuota && (
           <CodexQuotaMenu
             command={heteroProvider?.command}
@@ -388,6 +369,7 @@ const HeteroControlBar = memo(() => {
           <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
         )}
         {sdkRuntimeBadge}
+        {planModeSwitch}
         {permissionModeChip ?? (
           <Tooltip title={tChat('heteroAgent.fullAccess.tooltip')}>{fullAccessBadge}</Tooltip>
         )}

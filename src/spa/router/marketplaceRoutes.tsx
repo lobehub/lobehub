@@ -1,25 +1,38 @@
 'use client';
 
-import { Blocks, ShapesIcon } from 'lucide-react';
-import type { RouteObject } from 'react-router';
+import { Blocks, LayoutGridPlus } from 'lucide-react';
+import { lazy } from 'react';
+import { type RouteObject, useParams, useSearchParams } from 'react-router';
 
-import CommunityHomeSkeleton from '@/components/Skeleton/CommunityHome';
 import CommunityListSkeleton from '@/components/Skeleton/CommunityList';
+import {
+  MarketplaceCatalogSkeleton,
+  MarketplaceDetailSkeleton,
+} from '@/components/Skeleton/MarketplaceCatalog';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import {
+  getLegacyConnectorCatalogPath,
+  getMarketplaceEntryPath,
   LEGACY_COMMUNITY_SEGMENT,
-  MARKETPLACE_CONNECTOR_PATH,
+  MARKETPLACE_APPS_PATH,
   MARKETPLACE_INSTALLED_CONNECTORS_PATH,
   MARKETPLACE_INSTALLED_SKILLS_PATH,
   MARKETPLACE_SEGMENT,
+  marketplaceAppPath,
 } from '@/features/Marketplace/paths';
 import {
   marketplaceConnectorsRouteMeta,
   marketplaceInstalledSkillsRouteMeta,
 } from '@/features/Marketplace/routeMeta';
+import { SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messenger/platforms';
 import { communityDetailRouteMeta } from '@/features/RouteMeta/communityRouteMeta';
-import { LegacyCommunityRedirect, LegacyPathRedirect } from '@/spa/router/legacyPathRedirect';
+import {
+  LegacyCommunityRedirect,
+  LegacyIntegrationRedirect,
+  LegacyPathRedirect,
+} from '@/spa/router/legacyPathRedirect';
 import { routeMeta } from '@/spa/router/routeMeta';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { dynamicElement, ErrorBoundary } from '@/utils/router';
 
 /**
@@ -30,6 +43,20 @@ import { dynamicElement, ErrorBoundary } from '@/utils/router';
  * Mobile reuses these with a shell header (`mobileRouter.config.tsx`).
  */
 export const marketplaceManageRoutes: RouteObject[] = [
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/community/(manage)/mcp'),
+      'Marketplace > Installed MCP',
+    ),
+    handle: {
+      meta: routeMeta({
+        icon: Blocks,
+        Skeleton: MarketplaceCatalogSkeleton,
+        titleKey: 'navigation.marketplaceMcp',
+      }),
+    },
+    path: 'mcp/installed',
+  },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/community/(manage)/skill-installed'),
@@ -56,12 +83,76 @@ export const marketplaceManageRoutes: RouteObject[] = [
  */
 export const LEGACY_REDIRECT_HANDLE = { legacyRedirect: true } as const;
 
-/** `mcp` (the former MCP list) → the Connectors Discover page, query kept. */
-export const marketplaceMcpListRedirect: RouteObject = {
-  element: <LegacyPathRedirect to={MARKETPLACE_CONNECTOR_PATH} />,
-  handle: LEGACY_REDIRECT_HANDLE,
-  path: 'mcp',
+const MarketplaceEntryRedirect = () => {
+  const destination = useServerConfigStore((s) =>
+    s.serverConfigInit ? getMarketplaceEntryPath(s.featureFlags.showMarket) : undefined,
+  );
+
+  return destination ? <LegacyPathRedirect to={destination} /> : null;
 };
+
+export const marketplaceIndexRoute: RouteObject = {
+  element: <MarketplaceEntryRedirect />,
+  handle: LEGACY_REDIRECT_HANDLE,
+  index: true,
+};
+
+const LegacyConnectorCatalog = () => {
+  const [params] = useSearchParams();
+  return <LegacyPathRedirect to={getLegacyConnectorCatalogPath(params)} />;
+};
+
+export const legacyConnectorCatalogRoute: RouteObject = {
+  element: <LegacyConnectorCatalog />,
+  handle: LEGACY_REDIRECT_HANDLE,
+  path: 'connector',
+};
+
+export const marketplaceAppAndMcpRoutes: RouteObject[] = [
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/community/(list)/app'),
+      'Marketplace > Apps',
+    ),
+    handle: {
+      meta: routeMeta({
+        icon: Blocks,
+        Skeleton: MarketplaceCatalogSkeleton,
+        titleKey: 'navigation.marketplaceApps',
+      }),
+    },
+    path: 'app',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/community/(detail)/app'),
+      'Marketplace > App detail',
+    ),
+    handle: {
+      meta: routeMeta({
+        DynamicMeta: lazy(() => import('@/features/Marketplace/Apps/AppDynamicMeta')),
+        icon: Blocks,
+        Skeleton: MarketplaceDetailSkeleton,
+        titleKey: 'navigation.marketplaceApps',
+      }),
+    },
+    path: 'app/:appId',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/community/(list)/mcp'),
+      'Marketplace > MCP',
+    ),
+    handle: {
+      meta: routeMeta({
+        icon: Blocks,
+        Skeleton: MarketplaceCatalogSkeleton,
+        titleKey: 'navigation.marketplaceMcp',
+      }),
+    },
+    path: 'mcp',
+  },
+];
 
 /**
  * `/marketplace/*` (and `/:workspaceSlug/marketplace/*`), formerly `/community`.
@@ -78,33 +169,24 @@ export const marketplaceRoute: RouteObject = {
       handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('form') }) },
       path: 'workspace/settings',
     },
+    marketplaceIndexRoute,
     ...marketplaceManageRoutes,
-    // The MCP list merged into Connectors; its URL (with `?category=` / `?q=`)
-    // forwards there. MCP detail pages stay at `mcp/:slug`.
-    marketplaceMcpListRedirect,
+    legacyConnectorCatalogRoute,
     // List routes (with ListLayout)
     {
       children: [
         {
-          children: [
-            {
-              element: dynamicElement(
-                () => import('@/routes/(main)/community/(list)/agent'),
-                'Desktop > Discover > List > Agent',
-              ),
-              handle: {
-                meta: routeMeta({
-                  icon: ShapesIcon,
-                  titleKey: 'navigation.marketplaceAgents',
-                }),
-              },
-              index: true,
-            },
-          ],
           element: dynamicElement(
-            () => import('@/routes/(main)/community/(list)/agent/_layout'),
-            'Desktop > Discover > List > Agent > Layout',
+            () => import('@/routes/(main)/community/(list)/agent'),
+            'Desktop > Discover > List > Agent',
           ),
+          handle: {
+            meta: routeMeta({
+              icon: LayoutGridPlus,
+              Skeleton: MarketplaceCatalogSkeleton,
+              titleKey: 'navigation.marketplaceAgents',
+            }),
+          },
           path: 'agent',
         },
         {
@@ -115,7 +197,7 @@ export const marketplaceRoute: RouteObject = {
                 'Desktop > Discover > List > Model',
               ),
               handle: {
-                meta: routeMeta({ icon: ShapesIcon, titleKey: 'navigation.marketplaceModels' }),
+                meta: routeMeta({ icon: LayoutGridPlus, titleKey: 'navigation.marketplaceModels' }),
               },
               index: true,
             },
@@ -132,7 +214,7 @@ export const marketplaceRoute: RouteObject = {
             'Desktop > Discover > List > Provider',
           ),
           handle: {
-            meta: routeMeta({ icon: ShapesIcon, titleKey: 'navigation.marketplaceProviders' }),
+            meta: routeMeta({ icon: LayoutGridPlus, titleKey: 'navigation.marketplaceProviders' }),
           },
           path: 'provider',
         },
@@ -142,20 +224,15 @@ export const marketplaceRoute: RouteObject = {
             'Desktop > Discover > List > Skill',
           ),
           handle: {
-            meta: routeMeta({ icon: ShapesIcon, titleKey: 'navigation.marketplaceSkills' }),
+            meta: routeMeta({
+              icon: LayoutGridPlus,
+              Skeleton: MarketplaceCatalogSkeleton,
+              titleKey: 'navigation.marketplaceSkills',
+            }),
           },
           path: 'skill',
         },
-        {
-          element: dynamicElement(
-            () => import('@/routes/(main)/community/(list)/connector'),
-            'Desktop > Discover > List > Connector',
-          ),
-          handle: {
-            meta: routeMeta({ icon: Blocks, titleKey: 'navigation.marketplaceConnectors' }),
-          },
-          path: 'connector',
-        },
+        ...marketplaceAppAndMcpRoutes,
         {
           element: dynamicElement(
             () => import('@/routes/(main)/community/(detail)/workspace'),
@@ -163,21 +240,6 @@ export const marketplaceRoute: RouteObject = {
           ),
           handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
           path: 'workspace',
-        },
-        {
-          element: dynamicElement(
-            () => import('@/routes/(main)/community/(list)/(home)'),
-            'Desktop > Discover > List > Home',
-            { preloadId: 'community' },
-          ),
-          handle: {
-            meta: routeMeta({
-              icon: ShapesIcon,
-              Skeleton: CommunityHomeSkeleton,
-              titleKey: 'navigation.marketplace',
-            }),
-          },
-          index: true,
         },
       ],
       element: dynamicElement(
@@ -304,7 +366,11 @@ const legacyCommunityRedirect = (path: string): RouteObject => ({
 });
 
 export const legacyCommunityRoutes: RouteObject[] = [
-  legacyCommunityRedirect(LEGACY_COMMUNITY_SEGMENT),
+  {
+    element: marketplaceIndexRoute.element,
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: LEGACY_COMMUNITY_SEGMENT,
+  },
   ...LEGACY_COMMUNITY_SECTIONS.flatMap((section) => [
     legacyCommunityRedirect(`${LEGACY_COMMUNITY_SEGMENT}/${section}`),
     legacyCommunityRedirect(`${LEGACY_COMMUNITY_SEGMENT}/${section}/:slug`),
@@ -313,13 +379,22 @@ export const legacyCommunityRoutes: RouteObject[] = [
   legacyCommunityRedirect(`${LEGACY_COMMUNITY_SEGMENT}/*`),
 ];
 
+const LegacyMessengerRedirect = () => {
+  const { sub } = useParams();
+  const platform = SUPPORTED_MESSENGER_PLATFORMS.find(({ id }) => id === sub);
+  return (
+    <LegacyPathRedirect to={platform ? marketplaceAppPath(platform.id) : MARKETPLACE_APPS_PATH} />
+  );
+};
+
 /**
- * `settings/skill` and `settings/connector` (plus their `/:sub` forms) moved to
+ * `settings/skill`, `settings/connector` and `settings/integrations` (plus their
+ * `/:sub` forms) moved to
  * the Marketplace. Mounted under both the personal `/settings` and the
  * workspace `/:workspaceSlug/settings` routes (desktop and mobile); the redirect
  * re-applies the slug and keeps `?open=` / `?skill=` deep links.
  */
-export const legacySettingsMarketplaceRedirects: RouteObject[] = [
+const legacySettingsLibraryRedirects: RouteObject[] = [
   ['skill', MARKETPLACE_INSTALLED_SKILLS_PATH],
   ['skill/:sub', MARKETPLACE_INSTALLED_SKILLS_PATH],
   ['connector', MARKETPLACE_INSTALLED_CONNECTORS_PATH],
@@ -329,3 +404,13 @@ export const legacySettingsMarketplaceRedirects: RouteObject[] = [
   handle: LEGACY_REDIRECT_HANDLE,
   path,
 }));
+
+export const legacySettingsMarketplaceRedirects: RouteObject[] = [
+  ...legacySettingsLibraryRedirects,
+  { element: <LegacyMessengerRedirect />, handle: LEGACY_REDIRECT_HANDLE, path: 'messenger/:sub?' },
+  {
+    element: <LegacyIntegrationRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: 'integrations/:sub?',
+  },
+];

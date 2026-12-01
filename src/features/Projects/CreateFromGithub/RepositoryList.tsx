@@ -155,7 +155,7 @@ const RepositoryList = ({
           {guide.action && (
             <Button
               loading={guide.action === 'retry' && isValidating}
-              type={guide.action === 'connect' ? 'primary' : 'default'}
+              variant={guide.action === 'connect' ? 'primary' : 'outline'}
               onClick={guide.action === 'retry' ? () => void retry() : onConnect}
             >
               {guide.action === 'retry'

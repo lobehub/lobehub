@@ -74,7 +74,13 @@ export const GoalContent = memo<GoalContentProps>(({ initialGoal, onDelete, onSu
       />
       <Flexbox horizontal align={'center'} justify={'space-between'}>
         {onDelete ? (
-          <Button danger disabled={busy} loading={deleting} type={'text'} onClick={handleDelete}>
+          <Button
+            danger
+            disabled={busy}
+            loading={deleting}
+            variant={'ghost'}
+            onClick={handleDelete}
+          >
             {tv('acceptance.tray.goalModal.delete')}
           </Button>
         ) : (
@@ -87,7 +93,7 @@ export const GoalContent = memo<GoalContentProps>(({ initialGoal, onDelete, onSu
           <Button
             disabled={!goal.trim() || busy}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {tv('acceptance.tray.goalModal.save')}

@@ -92,3 +92,15 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   });
   return neonDrizzle(client, { schema });
 };
+
+// Keep the request-time accessor importable without constructing the legacy serverDB singleton.
+let cachedDB: LobeChatDatabase | null = null;
+
+export const getServerDB = async (): Promise<LobeChatDatabase> => {
+  try {
+    return (cachedDB ??= getDBInstance());
+  } catch (error) {
+    console.error('❌ Failed to initialize database:', error);
+    throw error;
+  }
+};

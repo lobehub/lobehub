@@ -240,7 +240,7 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
           <BaseButton
             disabled={!selectedDeviceId || checkingCapability || capabilityBad}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {t('platformAgentConfig.changeDevice')}

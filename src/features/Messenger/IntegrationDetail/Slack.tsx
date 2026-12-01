@@ -25,7 +25,7 @@ interface SlackDetailProps {
   appId?: string;
   botUsername?: string;
   name: string;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 const SlackDetail = memo<SlackDetailProps>(({ appId, botUsername, name, onBack }) => {
@@ -71,7 +71,7 @@ const SlackDetail = memo<SlackDetailProps>(({ appId, botUsername, name, onBack }
     <Button
       disabled={!canCreate || !canEdit}
       icon={<Icon icon={LinkIcon} />}
-      type={hasInstallations ? 'default' : 'primary'}
+      variant={hasInstallations ? 'outline' : 'primary'}
       onClick={handleOpenLink}
     >
       {hasInstallations ? t('messenger.detail.addWorkspace') : t('messenger.linkCta')}

@@ -165,6 +165,16 @@ const createHarness = () => {
       messages.set(msgId, msg);
       return msg;
     }),
+    // Stands in for `MessageModel.updateStreamedContent` (no snapshot seqs here).
+    updateStreamedContent: vi.fn(async (id: string, input: any) =>
+      messageModel
+        .update(id, {
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
+          metadata: input.metadata,
+        } as any)
+        .then((r: any) => ({ applied: r.success })),
+    ),
     update: vi.fn(async (id: string, patch: Partial<FakeMessage>) => {
       const existing = messages.get(id);
       if (!existing) return { success: false };

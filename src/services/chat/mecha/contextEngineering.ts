@@ -7,6 +7,7 @@ import type {
   LobeToolManifest,
   MemoryContext,
   OperationSkillSet,
+  PipelineContextMetadata,
   ToolDiscoveryConfig,
   UserMemoryData,
 } from '@lobechat/context-engine';
@@ -15,6 +16,7 @@ import { type ContextSnapshot, gatherContextFacts, runContextEngineering } from 
 import { historySummaryPrompt } from '@lobechat/prompts';
 import {
   agentIdentityLabel,
+  type ContextReplayInput,
   manifestBaseIdentifier,
   type OpenAIChatMessage,
   type RuntimeAdditionalContextFragment,
@@ -38,7 +40,10 @@ import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { getChatStoreState } from '@/store/chat';
 import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
 import { getToolStoreState } from '@/store/tool';
-import { installedImplicitBuiltinSkillIds } from '@/store/tool/slices/builtin/projection';
+import {
+  installedImplicitBuiltinSkillIds,
+  legacyDisabledBuiltinSkillsForRun,
+} from '@/store/tool/slices/builtin/projection';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
@@ -75,6 +80,7 @@ interface ContextEngineeringContext {
    * `plugins` (pinned) is left out of the client skill pool.
    */
   autoSkillIds?: string[];
+  contextReplay?: ContextReplayInput;
   /**
    * Identifiers the agent has explicitly disabled (`agents.plugins` tri-state).
    * Excluded from the client skill candidate pool entirely — not just left
@@ -82,6 +88,13 @@ interface ContextEngineeringContext {
    * `<available_skills>` nor resolvable by name via `activateSkill`.
    */
   disabledPluginIds?: string[];
+  /**
+   * Tool IDs excluded from `<available_tools>` discovery (typically the tools
+   * already enabled when the operation started). Keeping this anchored across
+   * mid-operation tool activations prevents mutating the before-first-user
+   * prefix message. Defaults to `tools`.
+   */
+  discoveryExcludedToolIds?: string[];
   discoveryManifests?: Record<string, LobeToolManifest>;
   /**
    * Runtime-resolved agent mode. Callers may force chat mode for models without
@@ -128,7 +141,8 @@ interface ContextEngineeringContext {
 }
 
 // REVIEW: Maybe we can constrain identity, preference, exp to reorder or trim the context instead of passing everything in
-export const contextEngineering = async ({
+export const contextEngineeringDetailed = async ({
+  contextReplay,
   additionalContexts,
   attachmentPreviewFileIds,
   messages = [],
@@ -145,6 +159,7 @@ export const contextEngineering = async ({
   agentId,
   autoSkillIds,
   disabledPluginIds,
+  discoveryExcludedToolIds,
   discoveryManifests,
   enableAgentMode,
   groupId,
@@ -154,7 +169,10 @@ export const contextEngineering = async ({
   stepContext,
   topicId,
   memoryContext,
-}: ContextEngineeringContext): Promise<OpenAIChatMessage[]> => {
+}: ContextEngineeringContext): Promise<{
+  messages: OpenAIChatMessage[];
+  metadata: PipelineContextMetadata;
+}> => {
   log('tools: %o', tools);
 
   // Build agent group configuration if groupId is provided
@@ -251,12 +269,13 @@ export const contextEngineering = async ({
     // engine dropped their manifests, so listing them would only invite an
     // activation that cannot succeed.
     const disabledIdSet = new Set(disabledPluginIds ?? []);
+    const discoveryExcludedSet = new Set(discoveryExcludedToolIds ?? tools ?? []);
     // The run's discovery pool is scoped to the conversation already; a
     // connector row's tool set is disabled with its connector
     const availableTools = Object.values(discoveryManifests ?? {})
       .filter(
         (manifest) =>
-          !enabledToolSet.has(manifest.identifier) &&
+          !discoveryExcludedSet.has(manifest.identifier) &&
           !disabledIdSet.has(manifest.identifier) &&
           !disabledIdSet.has(manifestBaseIdentifier(manifest)),
       )
@@ -325,7 +344,12 @@ export const contextEngineering = async ({
     enabledSkills = (
       await resolveClientSkills(
         plugins,
-        disabledPluginIds,
+        shareVisitor
+          ? disabledPluginIds
+          : [
+              ...(disabledPluginIds ?? []),
+              ...legacyDisabledBuiltinSkillsForRun(getToolStoreState(), agentConfig?.plugins),
+            ],
         respondingChatConfig.skillActivateMode,
         // Reading another topic (`<refer_topic>` or a raw `tpc_` id) goes through `lh topic view`,
         // which the lobehub skill teaches.
@@ -380,6 +404,13 @@ export const contextEngineering = async ({
       provider,
     },
     run: {
+      contextReplay: contextReplay && {
+        ...contextReplay,
+        runtimeContext: {
+          ...contextReplay.runtimeContext,
+          replyLanguage: userGeneralSettingsSelectors.responseLanguage(useUserStore.getState()),
+        },
+      },
       enableMcpAppContext:
         !!getServerConfigStoreState() &&
         serverConfigSelectors.enableMcpApps(getServerConfigStoreState()!),
@@ -425,7 +456,8 @@ export const contextEngineering = async ({
 
   log('Input messages count: %d', messages.length);
 
-  const { messages: processed } = await runContextEngineering(snapshot);
+  const result = await runContextEngineering(snapshot);
+  const processed = result.messages;
 
   log('Output messages count: %d', processed.length);
 
@@ -436,5 +468,9 @@ export const contextEngineering = async ({
     );
   }
 
-  return processed;
+  return result;
 };
+
+export const contextEngineering = async (
+  input: ContextEngineeringContext,
+): Promise<OpenAIChatMessage[]> => (await contextEngineeringDetailed(input)).messages;

@@ -1,12 +1,21 @@
 'use client';
 
-import { getLobehubSkillProviderById } from '@lobechat/const';
+import { getLobehubSkillProviderById, hasCallableMcpEndpoint } from '@lobechat/const';
 import { agentDisplayName, type ConnectorVisibility } from '@lobechat/types';
-import { Avatar, Button, confirmModal, Markdown, Skeleton, toast, Tooltip } from '@lobehub/ui';
+import {
+  Avatar,
+  Button,
+  confirmModal,
+  Flexbox,
+  Markdown,
+  Skeleton,
+  toast,
+  Tooltip,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
-import { Plus, SquareArrowOutUpRight, Trash2, Unplug, Wrench } from 'lucide-react';
+import { KeyRound, SquareArrowOutUpRight, Trash2, Unplug, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,26 +23,27 @@ import useSWR from 'swr';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { ConnectorDetail, CustomConnectorModal } from '@/features/Connectors';
+import { asLegacyMigrationPlugin } from '@/features/Connectors/legacyMigrationPlugin';
+import { type ConnectorPageId, hasConnectorPage } from '@/features/Integrations/connectorPage';
 import { useSkillConnect } from '@/features/SkillStore/SkillList/LobeHub/useSkillConnect';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useToolStore } from '@/store/tool';
-import {
-  agentSkillsSelectors,
-  builtinToolSelectors,
-  lobehubSkillStoreSelectors,
-} from '@/store/tool/selectors';
+import { agentSkillsSelectors, lobehubSkillStoreSelectors } from '@/store/tool/selectors';
 import { loadBuiltinSkill } from '@/store/tool/slices/builtin/loadBuiltinSkills';
 import { connectorSelectors } from '@/store/tool/slices/connector';
 import { pluginSelectors } from '@/store/tool/slices/plugin/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
+import { useLobehubSkillScope } from '../useLobehubSkillScope';
 import { getLocalizedBuiltinSkillDetail, getNoPermissionsTitle } from './localization';
 
 const AgentSkillDetail = lazy(() => import('@/features/AgentSkillDetail'));
 // Lazy so `SkillDetail`'s static import graph stays free of the agent-navigation
 // chain (`useNavigateToAgent` → chat store); only agent connectors need it.
 const AgentConnectorUsage = lazy(() => import('../AgentConnectorUsage'));
+const ConnectorGate = lazy(() => import('@/features/Integrations/ConnectorGate'));
+const ConnectorPageContent = lazy(() => import('@/features/Integrations/ConnectorPageContent'));
 
 export type ToolDetailType =
   | 'agent-connector'
@@ -119,18 +129,28 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
   ({ identifier, label, onDisconnected }) => {
     const { t } = useTranslation('setting');
     const { allowed: canCreate } = usePermission('create_content');
-    const { allowed: canEdit } = usePermission('edit_own_content');
+    const { allowed: canEditContent } = usePermission('edit_own_content');
     const { handleConnect, handleDisconnect, isConnected, isConnecting } = useSkillConnect({
       identifier,
       type: 'lobehub',
     });
+    // Only workspace admins change a workspace's LobeHub Skill connection;
+    // members still see and use it.
+    const server = useToolStore(lobehubSkillStoreSelectors.getServerByIdentifier(identifier));
+    const scope = useLobehubSkillScope(server, label);
+    const canEdit = canEditContent && scope.canManage;
 
     const handleConfirmDisconnect = useCallback(() => {
       if (!canEdit) return;
 
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        content: [
+          scope.disconnectNote,
+          t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        ]
+          .filter(Boolean)
+          .join(' '),
         okButtonProps: { danger: true },
         okText: t('tools.lobehubSkill.disconnect'),
         onOk: async () => {
@@ -139,36 +159,63 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
         },
         title: t('tools.lobehubSkill.disconnectConfirm.title', { name: label }),
       });
-    }, [canEdit, handleDisconnect, label, onDisconnected, t]);
+    }, [canEdit, handleDisconnect, label, onDisconnected, scope.disconnectNote, t]);
 
     if (isConnected) {
       return (
-        <Button
-          danger
-          disabled={!canEdit}
-          icon={<Unplug size={14} />}
-          loading={isConnecting}
-          size="small"
-          onClick={handleConfirmDisconnect}
-        >
-          {t('tools.lobehubSkill.disconnect')}
-        </Button>
+        <Flexbox horizontal align={'center'} gap={8}>
+          {scope.referenceNote && (
+            <span style={{ color: cssVar.colorTextDescription, fontSize: 12 }}>
+              {scope.referenceNote}
+            </span>
+          )}
+          {scope.referenceNote && (
+            <ManageTooltip title={canEdit ? undefined : scope.manageReason}>
+              <Button
+                disabled={!canCreate || !canEdit}
+                icon={<KeyRound size={14} />}
+                loading={isConnecting}
+                size="small"
+                onClick={() => {
+                  if (!canCreate || !canEdit) return;
+                  handleConnect();
+                }}
+              >
+                {t('tools.lobehubSkill.reference.replace')}
+              </Button>
+            </ManageTooltip>
+          )}
+          <ManageTooltip title={canEdit ? undefined : scope.manageReason}>
+            <Button
+              danger
+              disabled={!canEdit}
+              icon={<Unplug size={14} />}
+              loading={isConnecting}
+              size="small"
+              onClick={handleConfirmDisconnect}
+            >
+              {t('tools.lobehubSkill.disconnect')}
+            </Button>
+          </ManageTooltip>
+        </Flexbox>
       );
     }
 
     return (
-      <Button
-        disabled={!canCreate || !canEdit}
-        icon={<SquareArrowOutUpRight size={14} />}
-        loading={isConnecting}
-        size="small"
-        onClick={() => {
-          if (!canCreate || !canEdit) return;
-          handleConnect();
-        }}
-      >
-        {t('tools.lobehubSkill.connect')}
-      </Button>
+      <ManageTooltip title={canEdit ? undefined : scope.manageReason}>
+        <Button
+          disabled={!canCreate || !canEdit}
+          icon={<SquareArrowOutUpRight size={14} />}
+          loading={isConnecting}
+          size="small"
+          onClick={() => {
+            if (!canCreate || !canEdit) return;
+            handleConnect();
+          }}
+        >
+          {t('tools.lobehubSkill.connect')}
+        </Button>
+      </ManageTooltip>
     );
   },
 );
@@ -197,8 +244,6 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
   const syncPluginTools = useToolStore((s) => s.syncPluginTools);
   const syncToolsFromClient = useToolStore((s) => s.syncToolsFromClient);
   const fetchConnectors = useToolStore((s) => s.fetchConnectors);
-  const installBuiltinTool = useToolStore((s) => s.installBuiltinTool);
-  const uninstallBuiltinTool = useToolStore((s) => s.uninstallBuiltinTool);
   const deleteAgentSkill = useToolStore((s) => s.deleteAgentSkill);
   const connector = useToolStore(connectorSelectors.connectorByIdentifier(identifier, visibility));
   // For agent connectors the `identifier` slot carries the connector id; resolve
@@ -252,9 +297,14 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
   // connector. Such a row has no `user_connectors` entry, so the panel falls
   // into the "no configurable permissions" empty state. We offer to upgrade it
   // in place via the connector migration flow instead of leaving a dead end.
-  const legacyPlugin = useToolStore(pluginSelectors.getCustomPluginById(identifier), isEqual);
-  const canMigrateLegacy =
-    (type === 'mcp-connector' || type === 'plugin') && Boolean(legacyPlugin?.customParams?.mcp);
+  const legacyPluginRow = useToolStore(pluginSelectors.getInstalledPluginById(identifier), isEqual);
+  const legacyPlugin = asLegacyMigrationPlugin(legacyPluginRow);
+  const canMigrateLegacy = (type === 'mcp-connector' || type === 'plugin') && Boolean(legacyPlugin);
+  // `syncPluginTools` can leave an endpointless marketplace connector that only
+  // projects the legacy row's tools. It is not a migrated connector yet, so the
+  // detail must still offer the upgrade instead of Refresh/Uninstall.
+  const isLegacyEndpointlessProjection =
+    canMigrateLegacy && !!connector && !hasCallableMcpEndpoint(connector);
 
   // For lobehub-connector: get the server's tool list from the store
   const lobehubServer = useToolStore(lobehubSkillStoreSelectors.getServerByIdentifier(identifier));
@@ -270,12 +320,14 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
     (s) => s.builtinSkills?.find((sk) => sk.identifier === identifier),
     isEqual,
   );
-  const isBuiltinInstalled = useToolStore(builtinToolSelectors.isBuiltinToolInstalled(identifier));
   const { data: builtinSkillContent } = useSWR(
     builtinSkill ? ['builtin-skill-content', identifier] : null,
     async () => (await loadBuiltinSkill(identifier))?.content,
     { revalidateOnFocus: false },
   );
+
+  const connectorPageId: ConnectorPageId | undefined =
+    type === 'lobehub-connector' && hasConnectorPage(identifier) ? identifier : undefined;
 
   const isConnectorType =
     type === 'builtin' ||
@@ -349,22 +401,6 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
     syncToolsFromClient,
     type,
   ]);
-
-  const handleUninstallBuiltin = () => {
-    confirmModal({
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          await uninstallBuiltinTool(identifier);
-        } catch (error) {
-          notifyUninstallError(error);
-        }
-      },
-      content: t('store.actions.confirmUninstall'),
-      okText: t('store.actions.uninstall'),
-      title: t('store.actions.uninstall'),
-    });
-  };
 
   const handleDeleteAgentSkill = () => {
     confirmModal({
@@ -478,29 +514,6 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
               )}
             </div>
           </div>
-          <div style={{ display: 'flex', flexShrink: 0, gap: 8 }}>
-            {isBuiltinInstalled ? (
-              <ManageTooltip title={manageTooltip}>
-                <Button
-                  danger
-                  disabled={!canEdit || !canManage}
-                  size="small"
-                  onClick={handleUninstallBuiltin}
-                >
-                  {t('store.actions.uninstall')}
-                </Button>
-              </ManageTooltip>
-            ) : (
-              <Button
-                disabled={!canCreate}
-                icon={<Plus size={14} />}
-                size="small"
-                onClick={() => installBuiltinTool(identifier)}
-              >
-                {t('store.actions.install')}
-              </Button>
-            )}
-          </div>
         </div>
         {builtinSkillContent && (
           <div style={{ padding: '16px 24px' }}>
@@ -520,7 +533,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
     );
   }
 
-  if (noManifest || !connector) {
+  if (noManifest || !connector || isLegacyEndpointlessProjection) {
     return (
       <div {...stylex.props(styles.noPermissions)}>
         <div {...stylex.props(styles.noPermissionsHeader)}>
@@ -532,7 +545,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
               disabled={!canCreate || !canEdit}
               icon={<Wrench size={14} />}
               size="small"
-              type="primary"
+              variant="primary"
               onClick={() => {
                 if (!canCreate || !canEdit) return;
                 setMigrateOpen(true);
@@ -547,18 +560,21 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
         {canMigrateLegacy
           ? ts('tools.legacyConnector.upgradeDesc')
           : ts('tools.noConfigurablePermissions')}
+        {connectorPageId && (
+          <div style={{ marginBlockStart: 24 }}>
+            <Suspense fallback={null}>
+              <ConnectorPageContent identifier={connectorPageId} />
+            </Suspense>
+          </div>
+        )}
         {canMigrateLegacy && legacyPlugin && (
           <CustomConnectorModal
             legacyPlugin={legacyPlugin}
             open={migrateOpen}
             onClose={() => setMigrateOpen(false)}
-            onEditSuccess={async () => {
+            onEditSuccess={() => {
               setMigrateOpen(false);
               setNoManifest(false);
-              // The migration created a `user_connectors` row keyed by the same
-              // identifier; refresh so this panel resolves it and swaps to the
-              // permission editor.
-              await fetchConnectors();
             }}
           />
         )}
@@ -570,6 +586,13 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
     <ConnectorDetail
       connectorId={connector.id}
       lifecycleActions={renderLobehubConnectorAction(() => setNoManifest(true))}
+      middleSlot={
+        connectorPageId ? (
+          <Suspense fallback={null}>
+            <ConnectorPageContent identifier={connectorPageId} />
+          </Suspense>
+        ) : undefined
+      }
       onDelete={onDelete}
     />
   );
@@ -577,4 +600,25 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
 
 SkillDetail.displayName = 'SkillDetail';
 
-export default SkillDetail;
+/** These pages also manage an integration, so they have content before an account connects. */
+const SkillDetailEntry = memo<SkillDetailProps>((props) =>
+  props.type === 'lobehub-connector' && hasConnectorPage(props.identifier) ? (
+    <Suspense
+      fallback={
+        <div style={{ padding: 24 }}>
+          <Skeleton.Text rows={6} />
+        </div>
+      }
+    >
+      <ConnectorGate identifier={props.identifier}>
+        <SkillDetail {...props} />
+      </ConnectorGate>
+    </Suspense>
+  ) : (
+    <SkillDetail {...props} />
+  ),
+);
+
+SkillDetailEntry.displayName = 'SkillDetailEntry';
+
+export default SkillDetailEntry;

@@ -97,6 +97,44 @@ describe('FeatureFlagsSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('should keep both business tab keys of a published snapshot', () => {
+    const result = FeatureFlagsSchema.safeParse({
+      cloud_device_bundle: ['user-123', 'rollout:10'],
+      cloud_device_bundle_workspaces: ['workspace-123'],
+      webhook: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({
+      cloud_device_bundle: ['user-123', 'rollout:10'],
+      cloud_device_bundle_workspaces: ['workspace-123'],
+      webhook: true,
+    });
+  });
+
+  it('should keep the workspace-scoped business rollout of a published snapshot', () => {
+    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        webhook: true,
+        workspace_unified_plans: value,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans: value });
+    }
+  });
+
+  it('should reject a boolean business tab workspace scope', () => {
+    // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
+    expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('should keep the business tab off by default', () => {
+    expect(DEFAULT_FEATURE_FLAGS.cloud_device_bundle).toBe(false);
+  });
+
   it('should reject a boolean DevDock workspace scope', () => {
     const result = FeatureFlagsSchema.safeParse({
       dev_dock_workspaces: true,
@@ -326,6 +364,19 @@ describe('mapFeatureFlagsEnvToState', () => {
     ).toEqual(mapFeatureFlagsEnvToState({}, 'tester-123'));
   });
 
+  it('should keep the mobile purchase lock release off by default and out of the client state', () => {
+    expect(DEFAULT_FEATURE_FLAGS.mobile_purchase_lock_release).toBe(false);
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: ['tester-123'] })).toEqual({
+      mobile_purchase_lock_release: ['tester-123'],
+    });
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: true })).toEqual({
+      mobile_purchase_lock_release: true,
+    });
+    expect(mapFeatureFlagsEnvToState({ mobile_purchase_lock_release: true }, 'tester-123')).toEqual(
+      mapFeatureFlagsEnvToState({}, 'tester-123'),
+    );
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(
@@ -359,6 +410,17 @@ describe('mapFeatureFlagsEnvToState', () => {
     const config = { mcp_apps: ['user-123'] };
     expect(mapFeatureFlagsEnvToState(config, 'user-123').enableMcpApps).toBe(true);
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMcpApps).toBe(false);
+  });
+
+  it('should keep the artboard off outside development and enable it per user or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.artboard).toBe(false);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableArtboard).toBe(false);
+
+    expect(mapFeatureFlagsEnvToState({ artboard: true }).enableArtboard).toBe(true);
+
+    const config = { artboard: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableArtboard).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableArtboard).toBe(false);
   });
 
   it('should keep agent knowledge spaces off by default and enable them per user', () => {

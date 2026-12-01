@@ -180,7 +180,7 @@ const DatasetsTab = memo<DatasetsTabProps>(
               <Text color={cssVar.colorTextTertiary}>
                 {t('benchmark.detail.datasetCount', { count: datasets.length })}
               </Text>
-              <Button icon={Plus} size="small" type="primary" onClick={handleCreateDataset}>
+              <Button icon={Plus} size="small" variant="primary" onClick={handleCreateDataset}>
                 {t('dataset.actions.addDataset')}
               </Button>
             </Flexbox>

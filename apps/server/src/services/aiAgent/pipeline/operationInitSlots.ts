@@ -1,3 +1,5 @@
+import { manifestBaseIdentifier } from '@lobechat/types';
+
 import type { OperationInitSlots } from '@/server/services/agentRuntime/AgentRuntimeService/operationInitSlots';
 
 import type { OperationPrepResult } from './operationPrep';
@@ -11,6 +13,31 @@ import type { ToolDiscoveryResult } from './toolDiscovery';
  * Awaits the credential listing last, so the read overlaps with whatever ran
  * since discovery started it.
  */
+/**
+ * Enabled tools that did not come from the agent's own plugin choice: the
+ * run granted them itself (an internal injection such as the verifier's
+ * verdict tool, an @-mention, a server default). Recorded on the tool set so
+ * the dispatch check does not refuse them as "outside the custom tool set".
+ */
+export const grantedToolIdsOf = (
+  enabledToolIds: string[] | undefined,
+  configuredPluginIds: string[] | undefined,
+  manifestMap: Record<
+    string,
+    { connector?: { identifier: string } | null; identifier: string }
+  > = {},
+) => {
+  const configured = new Set(configuredPluginIds);
+  // A configured connector is enabled as per-account rows (`github-3f9a…`);
+  // compare by its base so a row stays the agent's own choice, not a grant
+  // that would outlive the user revoking the connector mid-run.
+  return (enabledToolIds ?? []).filter(
+    (id) =>
+      !configured.has(id) &&
+      !configured.has(manifestBaseIdentifier(manifestMap[id] ?? { identifier: id })),
+  );
+};
+
 export const resolveOperationInitSlots = async ({
   discovery,
   initialContext,
@@ -61,8 +88,14 @@ export const resolveOperationInitSlots = async ({
     searchDecision: discovery.searchDecision,
     toolSet: {
       activatableToolIds: prep.activatableToolIds,
+      deferredManifestMap: prep.deferredManifestMap,
       enabledToolIds: discovery.toolsResult.enabledToolIds,
       executorMap: discovery.toolExecutorMap,
+      grantedToolIds: grantedToolIdsOf(
+        discovery.toolsResult.enabledToolIds,
+        discovery.configuredPluginIds,
+        discovery.toolManifestMap,
+      ),
       manifestMap: discovery.toolManifestMap,
       sourceMap: discovery.toolSourceMap,
       tools: discovery.tools,

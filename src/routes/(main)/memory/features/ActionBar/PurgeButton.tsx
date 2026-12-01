@@ -76,12 +76,11 @@ const PurgeButton = memo<Props>(({ iconOnly }) => {
 
   return (
     <Button
-      danger
       icon={<Icon icon={Trash2Icon} size={headerActionSize} />}
       loading={loading}
       size={'small'}
       style={{ maxWidth: 300 }}
-      type={'primary'}
+      variant={'destructive'}
       onClick={handleClick}
     >
       {translate('purge.action', { ns: 'memory' })}

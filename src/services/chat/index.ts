@@ -15,7 +15,10 @@ import { AgentRuntimeError } from '@lobechat/model-runtime/utils/createError';
 import {
   ChatErrorType,
   type ChatMessageError,
+  type ContextReplayInput,
+  type ContextReplaySnapshot,
   getAutoPluginIds,
+  getBuiltinOverrides,
   getOptedInPluginIds,
   type RequestTrigger,
   type RuntimeAdditionalContextFragment,
@@ -52,7 +55,7 @@ import { API_ENDPOINTS } from '../_url';
 import { findDeploymentName, isEnableFetchOnClient, resolveRuntimeProvider } from './helper';
 import { type ResolvedAgentConfig } from './mecha';
 import {
-  contextEngineering,
+  contextEngineeringDetailed,
   getTargetAgentId,
   initializeWithClientStore,
   resolveBrowserModelParams,
@@ -76,6 +79,8 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
    * budget is spent (planned by `shouldCompress`).
    */
   attachmentPreviewFileIds?: string[];
+  contextReplay?: ContextReplayInput;
+  discoveryExcludedToolIds?: string[];
   discoveryManifests?: Record<string, LobeToolManifest>;
   groupId?: string;
   messages: UIChatMessage[];
@@ -88,6 +93,7 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
 }
 
 export interface PreparedAssistantMessageContext {
+  contextReplaySnapshot?: ContextReplaySnapshot;
   options: FetchOptions;
   params: Partial<ChatStreamPayload>;
   /** Forced or configured `preserveThinking` for the payload, when the model supports it. */
@@ -154,10 +160,12 @@ class ChatService {
   buildAssistantMessageContext = async (
     {
       messages,
+      contextReplay,
       agentId,
       groupId,
       additionalContexts,
       attachmentPreviewFileIds,
+      discoveryExcludedToolIds,
       discoveryManifests,
       topicId,
       resolvedAgentConfig,
@@ -233,7 +241,8 @@ class ChatService {
 
     // Apply context engineering with preprocessing configuration
     // Note: agentConfig.systemRole is already resolved by resolveAgentConfig for builtin agents
-    const modelMessages = await contextEngineering({
+    const contextResult = await contextEngineeringDetailed({
+      contextReplay,
       agentId: targetAgentId,
       // `agentConfig.plugins` is the raw (pre-filter) field — `plugins` below
       // is already pinned-only (resolved upstream in agentConfigResolver).
@@ -246,6 +255,7 @@ class ChatService {
           chatConfig,
           // A running conversation already has a scope-filtered manifest map.
           discoveryManifests ? [] : runtimeUninstalledBuiltinTools(getToolStoreState()),
+          getBuiltinOverrides(agentConfig.plugins),
         ),
         ...resolveAgentConnectorActivation(
           { id: targetAgentId, chatConfig, plugins: agentConfig.plugins },
@@ -266,6 +276,7 @@ class ChatService {
       // Page editor context from agent runtime
       initialContext: options?.initialContext,
       inputTemplate: chatConfig.inputTemplate,
+      discoveryExcludedToolIds,
       discoveryManifests,
       manifests: enabledManifests,
       messages: messagesForContext,
@@ -283,13 +294,14 @@ class ChatService {
     });
 
     return {
+      contextReplaySnapshot: contextResult.metadata.contextReplaySnapshot,
       options: { ...options, agentId: targetAgentId, topicId },
       params: {
         ...params,
         ...modelParams.resolvedExtendParams,
         // Always present on the browser payload, even when unset.
         enabledSearch: modelParams.resolvedExtendParams?.enabledSearch,
-        messages: modelMessages,
+        messages: contextResult.messages,
         stream: modelParams.stream,
         tools,
       },

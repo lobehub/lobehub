@@ -2,15 +2,15 @@
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
-import { confirmModal, cssVar, Flexbox, Icon, Text, toast } from '@lobehub/ui';
-import { SparklesIcon } from 'lucide-react';
+import { confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
+import { ProductLogo } from '@/components/Branding';
 import { CONNECTABLE_PROVIDERS, getConnectableProvider } from '@/features/ConnectAgent/providers';
-import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useUserStore } from '@/store/user';
@@ -19,6 +19,7 @@ import { settingsSelectors } from '@/store/user/selectors';
 import {
   type DriverTarget,
   planDriverSwitch,
+  planDriverSwitchPromptNote,
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
@@ -89,12 +90,17 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const defaults = useUserStore(settingsSelectors.defaultAgentConfig);
   const { isShared } = useAgentShareSupported(agentId);
-  const enabledChatModels = useEnabledChatModels();
+  const enabledChatModels = useSelectableChatModels();
 
   const harnessName = t('settingAgent.driver.harness');
   const current = heterogeneousProvider?.type ?? HARNESS;
 
   const switchTo = (target: DriverTarget, name: string) => {
+    const promptNote = planDriverSwitchPromptNote({
+      currentType: heterogeneousProvider?.type,
+      target,
+    });
+
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
       okText: t('settingAgent.driver.switchOk'),
@@ -102,10 +108,18 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
       content: (
         <Flexbox gap={8}>
           <Text>{t('settingAgent.driver.switchKeepTopics', { name })}</Text>
-          {!heterogeneousProvider && target.kind === 'hetero' && (
+          {promptNote === 'loses' && (
             <Text type={'warning'}>{t('settingAgent.driver.switchLosesPrompt', { name })}</Text>
           )}
-          {target.kind === 'harness' && <Text>{t('settingAgent.driver.switchBackHarness')}</Text>}
+          {promptNote === 'adds' && (
+            <Text>{t('settingAgent.driver.switchAddsPrompt', { name })}</Text>
+          )}
+          {promptNote === 'backHarness' && (
+            <Text>{t('settingAgent.driver.switchBackHarness')}</Text>
+          )}
+          {promptNote === 'backHarnessTools' && (
+            <Text>{t('settingAgent.driver.switchBackHarnessTools')}</Text>
+          )}
         </Flexbox>
       ),
       onOk: async () => {
@@ -193,7 +207,7 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
         grid(
           <DriverTile
             disabled={!canEdit}
-            icon={<Icon icon={SparklesIcon} size={20} />}
+            icon={<ProductLogo size={20} style={{ flex: 'none' }} />}
             label={harnessName}
             selected={current === HARNESS}
             onChoose={() => choose(HARNESS)}

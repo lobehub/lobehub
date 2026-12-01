@@ -77,7 +77,12 @@ tool does not ship):
   (personal contacts, or the workspace's members and external contacts),
   including people added later; `allowlist` admits only visitors named in
   `deviceAllowUserIds`, and only while they are still in that address book.
-  There is no "every visitor" value. The explicit creator choice is resolved once per gate by `resolveShareVisitorDeviceAccess` into
+  A listed visitor the owner admitted by approving their request to use the
+  Agent (a live `request` share grant) is admitted outside the book, under
+  either setting, until the grant is revoked.
+  `everyone` admits every signed-in visitor holding the link, set only
+  after the creator confirms that it reaches strangers; a legacy stored `all`
+  stays denied. The explicit creator choice is resolved once per gate by `resolveShareVisitorDeviceAccess` into
   `canUseDevice` and re-applied at dispatch. The same grant admits
   device-only MCP servers (which still need their own tool grant). The device
   is always the Agent's configured execution environment; a visitor never
@@ -207,3 +212,26 @@ absence of a known exploit.
   a creator who opens a skill opens that skill's instructions, and that is
   the premise of Agent Share, not a hole in it. The gate's job is to execute
   the grant exactly, not to second-guess which skills a creator should share.
+
+- `lobe-work`: the one builtin a visitor run gets WITHOUT a creator grant
+  (`AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS`): `resolveEffectiveShareToolGrants`
+  implies it, `getShareGrantActivatedPluginIds` enables it, and
+  `filterPluginsByShareGate` keeps it, so the owner's picker shows no toggle
+  for it. It only registers what the run produced as Work cards:
+
+  1. the run (operation, topic, tool call, assistant message) comes from the
+     execution context, never from model arguments;
+  2. writes go through `WorkModel` under the share scope pinned to the
+     visitor topic (`resolveRunWorkAccessScope`), so the Works never reach the
+     creator's ordinary lists; a visitor run without a topic is refused;
+  3. `updateWork` / `deleteWork` reach only Works this conversation created
+     through the tool or `lh work` (`agentEditable`), never ones collected
+     automatically or made in another conversation;
+  4. collection images must be images of the run's account
+     (`resolveAgentWorkCollectionItems`): a generated image or run output must
+     also appear in a tool result of the visitor topic, and any other image must
+     come from an `exportFile` call of that topic (its state's `fileId`), so a
+     guessed id of another creator image is refused as not found.
+
+  Its implied grant is added after the activator check, so it never implies
+  `lobe-activator` on its own.

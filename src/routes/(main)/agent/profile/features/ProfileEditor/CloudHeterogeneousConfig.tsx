@@ -275,7 +275,7 @@ const TokenSection = memo<TokenSectionProps>(
               onChange={(e) => setTokenInput(e.target.value)}
               onPressEnter={handleSave}
             />
-            <Button disabled={!canEdit} loading={saving} type="primary" onClick={handleSave}>
+            <Button disabled={!canEdit} loading={saving} variant="primary" onClick={handleSave}>
               {t('heterogeneousStatus.cloud.tokenSave')}
             </Button>
             {configured && (

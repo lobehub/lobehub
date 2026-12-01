@@ -32,7 +32,7 @@ function FailureRow({ channelId, entry }: { channelId: string; entry: ReplyEntry
         icon={LocateFixed}
         size="small"
         style={{ alignSelf: 'flex-start' }}
-        type="text"
+        variant="ghost"
         onClick={() => {
           close();
           findFailure(entry.job)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -74,7 +74,7 @@ export function FailureIndicator({ detail }: { detail: ChannelDetail }) {
         aria-label={label}
         size="small"
         title={label}
-        type="text"
+        variant="ghost"
         {...stylex.props(statusStyles.failureButton, toneStyles.error)}
       >
         <Icon icon={CircleAlert} size={16} />

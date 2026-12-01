@@ -53,7 +53,7 @@ const AcceptanceScopeSwitcher = memo(() => {
         aria-label={t('acceptance.workspace.scope.switch')}
         size={'small'}
         title={t('acceptance.workspace.scope.switch')}
-        type={'text'}
+        variant={'ghost'}
       >
         {active?.name ?? t('acceptance.workspace.scope.personal')}
         <Icon icon={ChevronsUpDown} size={12} />

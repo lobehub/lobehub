@@ -233,6 +233,13 @@ If you need to use Azure OpenAI to provide model services, you can refer to the 
 
 ## DeepSeek AI
 
+### `ENABLED_DEEPSEEK`
+
+- Type: Optional
+- Description: Enables DeepSeek as a model provider by default, turns off the DeepSeek service when set to `0`. DeepSeek is the default provider for new agents, so when you turn it off, also set [`DEFAULT_AGENT_CONFIG`](/docs/self-hosting/environment-variables/basic) to a model from a provider you keep enabled, for example `provider=openai;model=gpt-5.4-mini`
+- Default: `1`
+- Example: `0`
+
 ### `DEEPSEEK_PROXY_URL`
 
 - Type: Optional

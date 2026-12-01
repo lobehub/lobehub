@@ -1,15 +1,18 @@
 'use client';
 
-import { Button, Center, Flexbox, toast, useModalContext } from '@lobehub/ui';
-import { memo } from 'react';
+import { Button, Flexbox, Text, useModalContext } from '@lobehub/ui';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 
 import BlindBoxAvatar from './BlindBoxAvatar';
+import DeviceField from './DeviceField';
 import IdentityFields from './IdentityFields';
 import {
   useCreateAgentIdentityForm,
@@ -19,30 +22,37 @@ import {
 export type CreateAgentIdentityContentProps = UseCreateAgentIdentityFormOptions;
 
 /**
- * Creating an agent is filling in who it is: avatar on top, then the same
- * identity fields the edit form has. Everything else (prompt, model, skills) is
- * configured on the profile page the new agent opens on.
+ * Creating an agent is saying who it is and where it works: avatar, name and
+ * role, then the device it runs on. The description and slug stay on the
+ * profile page, as does everything else (prompt, model, skills); an empty slug
+ * is generated.
  */
 const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
   ({ groupId, onCreated, visibility }) => {
     const { t } = useTranslation(['setting', 'common']);
     const { close } = useModalContext();
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
+    // `visibility` is only the starting point; in a workspace the user sees and
+    // can change who the agent is for before it exists.
+    const visibilityState = useCreateVisibility({ groupId, visibility });
+    /** Shown under the avatar picker: the modal stays open, so the refusal belongs next to the control. */
+    const [avatarError, setAvatarError] = useState('');
     const form = useCreateAgentIdentityForm({
       groupId,
-      onCreated: (agentId) => {
+      onCreated: (agentId, created) => {
         close();
-        onCreated(agentId);
+        onCreated(agentId, created);
       },
-      visibility,
+      visibility: visibilityState.value,
     });
 
     return (
       <Flexbox gap={20} padding={20}>
-        <Center>
+        <Flexbox align={'center'} gap={8}>
           <EmojiPicker
             allowUpload
             allowDelete={!!form.avatar}
+            customTabs={[createAgentCharacterTab()]}
             loading={form.uploading}
             locale={locale}
             popupProps={{ placement: 'bottom' }}
@@ -65,26 +75,45 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                 <BlindBoxAvatar className={'lobe-emoji-picker-avatar'} name={form.name} size={72} />
               )
             }
-            onChange={(avatar) => form.setAvatar(avatar)}
             onDelete={() => form.setAvatar(undefined)}
+            onChange={(avatar) => {
+              setAvatarError('');
+              form.setAvatar(avatar);
+            }}
             onUpload={async (file) => {
-              if ((await form.uploadAvatar(file)) === 'tooLarge')
-                toast.error(t('settingAgent.avatar.sizeExceeded', { ns: 'setting' }));
+              setAvatarError('');
+              const outcome = await form.uploadAvatar(file);
+              if (outcome === 'tooLarge')
+                setAvatarError(t('settingAgent.avatar.sizeExceeded', { ns: 'setting' }));
+              if (outcome === 'failed')
+                setAvatarError(t('settingAgent.avatar.uploadFailed', { ns: 'setting' }));
             }}
           />
-        </Center>
-        <IdentityFields
-          form={form}
-          slugPlaceholder={t('settingAgent.slug.autoPlaceholder', { ns: 'setting' })}
-        />
-        <Flexbox horizontal gap={8} justify={'flex-end'}>
+          {avatarError && (
+            <Text fontSize={12} role={'alert'} type={'danger'}>
+              {avatarError}
+            </Text>
+          )}
+        </Flexbox>
+        <IdentityFields form={form} withDescription={false} withSlug={false} />
+        <DeviceField value={form.device} onChange={form.setDevice} />
+        <CreateVisibilityField state={visibilityState} />
+        {/* The slug field, which carries the form error on the edit form, is not
+          shown here, so a failed create reports itself beside the button that
+          caused it. */}
+        <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
+          {form.error && (
+            <Text fontSize={12} role={'alert'} style={{ flex: 1 }} type={'danger'}>
+              {form.error}
+            </Text>
+          )}
           <Button disabled={form.saving} onClick={() => close()}>
             {t('cancel', { ns: 'common' })}
           </Button>
           <Button
             disabled={form.saving || form.uploading}
             loading={form.saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               void form.submit();
             }}

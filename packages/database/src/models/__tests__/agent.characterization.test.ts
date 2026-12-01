@@ -58,6 +58,7 @@ const PUBLIC_METHODS = [
   'delete',
   'deleteAgentFile',
   'deleteAgentKnowledgeBase',
+  'detachFromSurvivingTopics',
   'duplicate',
   'existsById',
   'existsOwnedById',
@@ -75,6 +76,7 @@ const PUBLIC_METHODS = [
   'getAgentDisplayFields',
   'getAgentModelConfig',
   'getAgentSnapshotForTaskCreate',
+  'getAgentToolPolicy',
   'getAgentVisibility',
   'getAgentVisibilityMeta',
   'getAssignableSessionGroupVisibility',
@@ -84,6 +86,7 @@ const PUBLIC_METHODS = [
   'getTopicShareSubject',
   'hasTrashedOwner',
   'listMessengerBindableAgents',
+  'listPluginModes',
   'lockTrashedForPurge',
   'publishToWorkspace',
   'purge',
@@ -93,6 +96,7 @@ const PUBLIC_METHODS = [
   'rank',
   'resolveIdBySlug',
   'restore',
+  'setPluginMode',
   'setVisibility',
   'softDelete',
   'toggleFile',
@@ -182,10 +186,10 @@ describe('AgentModel - characterization', () => {
       { marketIdentifier: 'from-market' },
     ]);
 
-    // Media opt-ins keep the same representation as the picker so they also work in Chat mode.
+    // All four starter tools use the two-state on-demand representation; Chat mode accepts auto too.
     const expected = [
-      { identifier: 'lobe-image-generation', mode: 'pinned' },
-      { identifier: 'lobe-video-generation', mode: 'pinned' },
+      { identifier: 'lobe-image-generation', mode: 'auto' },
+      { identifier: 'lobe-video-generation', mode: 'auto' },
       { identifier: 'lobe-agent-documents', mode: 'auto' },
       { identifier: 'lobe-agent', mode: 'auto' },
     ];

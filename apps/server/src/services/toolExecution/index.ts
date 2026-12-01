@@ -1,4 +1,5 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
+import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
 import { DEFAULT_TOOL_RESULT_MAX_LENGTH, truncateToolResult } from '@lobechat/prompts/toolResult';
 import {
   type ChatToolPayload,
@@ -6,10 +7,12 @@ import {
   type DeviceClient,
 } from '@lobechat/types';
 import { isDeviceOnlyMcpEndpoint, shouldConnectViaDevice } from '@lobechat/utils/mcpEndpoint';
+import type { ElicitRequestParams } from '@modelcontextprotocol/client';
 import debug from 'debug';
 
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
+import { MessageModel } from '@/database/models/message';
 import { ConnectorToolPermission } from '@/database/schemas';
 import { type CloudMCPParams, type HttpMCPClientParams, type StdioMCPParams } from '@/libs/mcp';
 import {
@@ -18,12 +21,18 @@ import {
 } from '@/libs/mcp/connectorPermissionCheck';
 import { isMCPSSRFBlockedError } from '@/libs/mcp/ssrf';
 import { createMCPError } from '@/libs/mcp/types';
+import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveLinkedCall } from '@/server/services/connector/links';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { resolveMcpClientKinds } from '@/server/services/deviceGateway/deviceChannels';
+import {
+  resolveMcpClientKinds,
+  resolveMcpDeviceFeatures,
+} from '@/server/services/deviceGateway/deviceChannels';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
+import { relayDeviceViewState } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { type MCPService } from '../mcp';
@@ -38,9 +47,18 @@ import {
   resolveBoundMcpDevice,
   toGatewayMcpParams,
 } from '../mcp/deviceTunnel';
+import { mcpConnectionBinding } from '../mcp/elicitation/binding';
+import {
+  type McpCallIdentity,
+  type McpElicitationExpiry,
+  McpElicitationService,
+} from '../mcp/elicitation/McpElicitationService';
+import type { McpElicitationRuntime } from '../mcp/elicitation/resume';
 import { type BuiltinToolsExecutor } from './builtin';
 import { classifyToolError, getToolAccessDeniedError } from './errorClassification';
 import { buildMcpAuthorizationErrorContent, isMcpAuthorizationError } from './mcpAuthError';
+import { createRunMcpMediaProcessor } from './mcpMedia';
+import { toMcpModelContent } from './mcpModelContent';
 import { resolveRunWorkspaceId } from './serverRuntimes/resolveWorkspaceScope';
 import { withoutDeviceReplay } from './serverRuntimes/withoutDeviceReplay';
 import {
@@ -60,7 +78,9 @@ interface McpTunnelTarget {
 
 interface ToolExecutionServiceDeps {
   builtinToolsExecutor: BuiltinToolsExecutor;
+  mcpRuntime?: McpElicitationRuntime;
   mcpService: MCPService;
+  onMcpElicitationExpired?: McpElicitationExpiry;
 }
 
 /**
@@ -148,28 +168,29 @@ const getThrownErrorText = (error: unknown): string => {
 };
 
 /**
- * What the model reads of a server MCP call. A result with an MCP App view
- * gives its text only: MCP Apps keeps `structuredContent` and `_meta` for the
- * view, out of model context. Any other result (no view, an error, a failed
- * view lookup) keeps its serialized form, `structuredContent` included, but
- * never `_meta`: protocol metadata, where an Apps-aware server keeps what only
- * its views may see.
+ * The tool-message state of a server MCP call: the whole result, with its
+ * uploaded images (`state.images`) also at the top, where the context builder
+ * reads a tool result's images for vision models.
  */
-const toModelContent = (result: any): string => {
-  if (result?.state?.mcpApp) return result.content;
-  if (!result?.state || typeof result.state !== 'object') return JSON.stringify(result);
-
-  const { _meta, ...state } = result.state;
-  return JSON.stringify({ ...result, state });
-};
+const toRunToolState = (result: any) =>
+  Array.isArray(result?.state?.images) ? { ...result, images: result.state.images } : result;
 
 export class ToolExecutionService {
   private builtinToolsExecutor: BuiltinToolsExecutor;
   private mcpService: MCPService;
+  private onMcpElicitationExpired?: McpElicitationExpiry;
+  private mcpRuntime?: McpElicitationRuntime;
 
-  constructor({ mcpService, builtinToolsExecutor }: ToolExecutionServiceDeps) {
+  constructor({
+    mcpService,
+    builtinToolsExecutor,
+    onMcpElicitationExpired,
+    mcpRuntime,
+  }: ToolExecutionServiceDeps) {
     this.builtinToolsExecutor = builtinToolsExecutor;
     this.mcpService = mcpService;
+    this.onMcpElicitationExpired = onMcpElicitationExpired;
+    this.mcpRuntime = mcpRuntime;
   }
 
   async executeTool(
@@ -180,6 +201,30 @@ export class ToolExecutionService {
 
     log('Executing tool: %s:%s (type: %s)', identifier, apiName, type);
 
+    if (context.serverDB && context.userId && context.agentId) {
+      try {
+        await assertCurrentToolDispatch({
+          db: context.serverDB,
+          userId: context.userId,
+          workspaceId: context.workspaceId,
+          agentId: context.agentId,
+          topicId: context.topicId,
+          identifier,
+          apiName,
+          expectedDeviceId: context.activeDeviceId,
+          grantedToolIds: context.grantedToolIds,
+          includeShareVisitor: !!context.agentShareVisitor,
+        });
+      } catch (error) {
+        const message = getThrownErrorText(error);
+        return {
+          content: message,
+          error: { code: 'TOOL_DISPATCH_REFUSED', kind: 'stop', message },
+          executionTime: 0,
+          success: false,
+        };
+      }
+    }
     // ── Connector tool permission gate (covers ALL paths + qstash) ────────
     // Check before any execution so that disabled tools are blocked universally:
     // Lobehub market skills, Composio, MCP connectors, and execAgent/qstash alike.
@@ -213,7 +258,6 @@ export class ToolExecutionService {
           break;
         }
 
-        case 'builtin':
         default: {
           data = await this.builtinToolsExecutor.execute(payload, context);
           break;
@@ -306,6 +350,11 @@ export class ToolExecutionService {
     // Extract MCP params from manifest (stored in customParams.mcp in LobeTool)
     let mcpParams = (manifest as any).mcpParams;
     let linkName: string | undefined;
+    let mcpConnectorAccount: { connectorId: string; linkId?: string } | undefined;
+    // A connector's result may keep the MCP App view a device names: the
+    // connector routes read the view and run its calls back on that device.
+    // Set to the connector's pool once it resolves (`null`: the caller's own).
+    let relayConnector: { workspaceId: string | null } | undefined;
     if (!mcpParams) {
       log('MCP configuration not found in manifest for: %s ', identifier);
       return {
@@ -343,6 +392,28 @@ export class ToolExecutionService {
       };
     }
 
+    const elicitationService =
+      context.serverDB && context.userId && context.operationId && context.assistantMessageId
+        ? new McpElicitationService(
+            context.serverDB,
+            context.userId,
+            context.workspaceId,
+            this.onMcpElicitationExpired,
+            this.mcpRuntime,
+          )
+        : undefined;
+    const identity: McpCallIdentity | undefined = elicitationService
+      ? {
+          apiName,
+          assistantMessageId: context.assistantMessageId!,
+          identifier,
+          operationId: context.operationId!,
+          toolCallId: payload.id,
+          toolMessageId: context.toolMessageId,
+        }
+      : undefined;
+    const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
+    let toolMessageId = context.toolMessageId;
     try {
       if (
         (manifest as { connectorReauthorizationRequired?: boolean })
@@ -389,6 +460,7 @@ export class ToolExecutionService {
           throw new Error(
             'Connector is no longer available. Ask the user to connect an account in Settings > Connectors.',
           );
+        relayConnector = { workspaceId: connector.workspaceId ?? null };
         if (marker) {
           const tool = // A run model reads the tools of the owner's personal row too
             (
@@ -424,12 +496,23 @@ export class ToolExecutionService {
           args = resolved.argsStr;
           payload = { ...payload, arguments: args };
           linkName = resolved.linkName;
+          if (resolved.linkId)
+            mcpConnectorAccount = { connectorId: connector.id, linkId: resolved.linkId };
           mcpParams = buildConnectorMcpParams(resolved.connector);
         }
       }
       // Check if this is a cloud MCP endpoint
       if (mcpParams.type === 'cloud') {
         return await this.executeCloudMCPTool(payload, context, mcpParams);
+      }
+
+      if (elicitationService && identity) {
+        const ensuredMessageId = await elicitationService.ensureToolMessage(identity);
+        toolMessageId = ensuredMessageId;
+        await elicitationService.messages.updatePluginState(ensuredMessageId, {
+          mcpInvocationDeadline: deadline,
+          mcpInvocationOperationId: identity.operationId,
+        });
       }
 
       // Stdio must run on the user's own device. Without a configured gateway or a
@@ -444,6 +527,7 @@ export class ToolExecutionService {
           const message = `MCP server '${identifier}' uses stdio and must run on your own device, not in the cloud, but this server's device gateway is not configured. Configure a device gateway on the server, then open the ${BRANDING_NAME} desktop app or run \`lh connect\` on the machine that hosts this MCP server, and retry.`;
           return {
             content: message,
+            toolMessageId,
             error: { code: 'MCP_GATEWAY_NOT_CONFIGURED', message },
             success: false,
           };
@@ -458,11 +542,19 @@ export class ToolExecutionService {
             log('Bound MCP %s:%s cannot run on its device — %s', identifier, apiName, bound.error);
             return {
               content: bound.error,
+              toolMessageId,
               error: { code: MCP_BOUND_DEVICE_UNAVAILABLE, message: bound.error },
               success: false,
             };
           }
-          return await this.executeMcpViaDevice(payload, context, mcpParams, bound);
+          const result = await this.executeMcpViaDevice(
+            payload,
+            { ...context, toolMessageId },
+            mcpParams,
+            bound,
+            relayConnector,
+          );
+          return { ...result, toolMessageId: result.toolMessageId ?? toolMessageId };
         }
 
         const tunnelTarget = context.userId
@@ -473,11 +565,19 @@ export class ToolExecutionService {
           const message = mcpDeviceUnavailableMessage(identifier);
           return {
             content: message,
+            toolMessageId,
             error: { code: MCP_DEVICE_UNAVAILABLE, message },
             success: false,
           };
         }
-        const result = await this.executeMcpViaDevice(payload, context, mcpParams, tunnelTarget);
+        const result = await this.executeMcpViaDevice(
+          payload,
+          { ...context, toolMessageId },
+          mcpParams,
+          tunnelTarget,
+          relayConnector,
+        );
+        result.toolMessageId ??= toolMessageId;
         if (!result.success && linkName) {
           // Device transports may serialize a provider error to plain text.
           // Preserve its meaning while retaining the selected account boundary.
@@ -494,21 +594,78 @@ export class ToolExecutionService {
         argsStr: args,
         clientParams: mcpParams,
         mcpApps: await isMcpAppsEnabled(context.userId),
+        processContentBlocks: createRunMcpMediaProcessor(context),
         toolName: apiName,
+        elicitation: {
+          scope: JSON.stringify([context.userId, context.workspaceId]),
+          signal: context.abortSignal
+            ? AbortSignal.any([
+                context.abortSignal,
+                AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+              ])
+            : AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+          timeoutMs: Math.max(1, deadline - Date.now()),
+          continuation: context.mcpContinuation,
+          host:
+            elicitationService && identity
+              ? {
+                  request: async (request, requestContext) => {
+                    return elicitationService
+                      .createLegacyHost({ ...identity, toolMessageId }, deadline)
+                      .request(request, requestContext);
+                  },
+                }
+              : undefined,
+        },
       });
 
       log('MCP tool execution completed for: %s:%s', identifier, apiName);
 
       return {
-        content: typeof result === 'string' ? result : toModelContent(result),
+        content: typeof result === 'string' ? result : toMcpModelContent(result),
         ...(result?.success === false
-          ? { error: { code: 'MCP_TOOL_ERROR', message: result.error?.message ?? result.content } }
+          ? {
+              error: {
+                code: 'MCP_TOOL_ERROR',
+                kind: 'stop',
+                message: result.error?.message ?? result.content,
+              },
+            }
           : {}),
-        state: typeof result === 'object' ? result : undefined,
+        state: typeof result === 'object' ? toRunToolState(result) : undefined,
+        ...(toolMessageId && { toolMessageId }),
         success: result?.success !== false,
       };
     } catch (error) {
+      if (error instanceof McpInputRequiredError && elicitationService && identity) {
+        const entries = Object.entries(error.checkpoint.inputRequired.inputRequests ?? {});
+        const requests: Record<string, ElicitRequestParams> = Object.fromEntries(
+          entries.map(([key, request]) => [key, request.params as ElicitRequestParams]),
+        );
+        const pending = await elicitationService.open(identity, {
+          checkpoint: error.checkpoint,
+          connectionBinding: mcpConnectionBinding(mcpParams, mcpConnectorAccount),
+          deadline,
+          legacy: false,
+          requests,
+        });
+        return {
+          content: '',
+          deferred: true,
+          state: { status: 'pending', toolMessageId: pending.toolMessageId },
+          success: true,
+          toolMessageId: pending.toolMessageId,
+        };
+      }
       log('MCP tool execution failed for %s:%s: %O', identifier, apiName, error);
+      const existingMessageId =
+        toolMessageId ??
+        (elicitationService && identity
+          ? await elicitationService.messages.findToolMessageIdByToolCallId(
+              identity.toolCallId,
+              identity.assistantMessageId,
+            )
+          : undefined);
       if (isMcpAuthorizationError(error)) {
         const content = buildMcpAuthorizationErrorContent(identifier, {
           isShareVisitor: !!context.agentShareVisitor,
@@ -516,6 +673,7 @@ export class ToolExecutionService {
         });
         return {
           content,
+          toolMessageId: existingMessageId ?? undefined,
           error: { code: 'UNAUTHORIZED', message: (error as Error).message },
           success: false,
         };
@@ -526,14 +684,17 @@ export class ToolExecutionService {
         const message = (error as Error).message;
         return {
           content: message,
-          error: { code: 'MCP_SSRF_BLOCKED', message },
+          error: { code: 'MCP_SSRF_BLOCKED', kind: 'stop', message },
+          toolMessageId: existingMessageId ?? undefined,
           success: false,
         };
       }
       return {
         content: (error as Error).message,
+        ...(existingMessageId && { toolMessageId: existingMessageId }),
         error: {
           code: 'MCP_EXECUTION_ERROR',
+          kind: 'stop',
           message: (error as Error).message,
         },
         success: false,
@@ -631,12 +792,20 @@ export class ToolExecutionService {
    * (narrowed to the token fields — never the OAuth client secret / refresh
    * token). Callers must ensure `userId` is set and pass a resolved tunnel
    * target (device + workspace scope).
+   *
+   * `relayConnector`: the connector (its pool) a call ran, whose result may
+   * keep the MCP App view the device names (see `relayDeviceViewState`) while
+   * the user's `mcp_apps` flag is on and the device's client serves views —
+   * and only where the connector routes can relay it back: through the
+   * connector's binding, or for the caller's own unbound connector on their
+   * personal device (`resolveConnectorDevice`).
    */
   private async executeMcpViaDevice(
     payload: ChatToolPayload,
     context: ToolExecutionContext,
     mcpParams: StdioMCPParams | HttpMCPClientParams,
     target: McpTunnelTarget,
+    relayConnector?: { workspaceId: string | null },
   ): Promise<ToolExecutionResult> {
     const { identifier, apiName, arguments: args } = payload;
 
@@ -664,6 +833,39 @@ export class ToolExecutionService {
       target.workspaceId ?? 'personal',
     );
 
+    // MCP Apps on the device session too, so a view's later calls and reads
+    // reach the same pooled server; an older client would ignore it
+    const relaysView =
+      !!relayConnector &&
+      (!!mcpParams.boundDevice || (!relayConnector.workspaceId && !target.workspaceId));
+    const mcpApps =
+      relaysView &&
+      (await isMcpAppsEnabled(context.userId)) &&
+      (await resolveMcpDeviceFeatures(context.userId!, target)).includes('apps');
+    const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
+    const identity =
+      context.operationId && context.assistantMessageId
+        ? {
+            apiName,
+            assistantMessageId: context.assistantMessageId,
+            identifier,
+            operationId: context.operationId,
+            toolCallId: payload.id,
+            toolMessageId: context.toolMessageId,
+          }
+        : undefined;
+    const delegation =
+      identity && target.workspaceId
+        ? await signMcpDeviceGrant(
+            {
+              ...identity,
+              userId: context.userId!,
+              workspaceId: target.workspaceId,
+              deviceId: target.deviceId,
+            },
+            deadline,
+          )
+        : undefined;
     const result = await deviceGateway.executeMcpCall(
       {
         apiName,
@@ -671,7 +873,19 @@ export class ToolExecutionService {
         deviceId: target.deviceId,
         identifier,
         // Only the token fields of the auth travel to the device
-        params: toGatewayMcpParams(mcpParams),
+        params: {
+          ...toGatewayMcpParams(mcpParams),
+          ...(mcpApps && { mcpCall: { mcpApps: true } }),
+          ...(identity && {
+            elicitation: {
+              delegation,
+              identity,
+              deadline,
+              workspaceId: context.workspaceId ?? target.workspaceId,
+              continuation: context.mcpContinuation,
+            },
+          }),
+        },
         // Pin the client resolved for this device, so the call never lands on
         // one of its clients that cannot run it.
         clientKinds: target.clientKinds,
@@ -684,6 +898,14 @@ export class ToolExecutionService {
       context.executionTimeoutMs,
     );
 
+    const existingToolMessageId =
+      context.serverDB && context.userId && context.assistantMessageId
+        ? await new MessageModel(
+            context.serverDB,
+            context.userId,
+            context.workspaceId,
+          ).findToolMessageIdByToolCallId(payload.id, context.assistantMessageId)
+        : undefined;
     if (!result.success) {
       // The device may already be running the call, so never let the retry
       // classifier replay it (see withoutDeviceReplay).
@@ -694,18 +916,23 @@ export class ToolExecutionService {
           message: result.error || result.content,
         },
         errorData: result.errorData,
+        toolMessageId: existingToolMessageId ?? undefined,
         success: false,
       });
     }
 
-    // An MCP App view is read and driven from the client that opens the
-    // conversation, not from the device that ran the tool, so a result from a
-    // device offers none.
-    const { mcpApp: _deviceView, ...state } = (result.state as Record<string, any>) ?? {};
+    // A view the device names is read and driven through the server, from
+    // any client that opens the conversation, back on this device
+    const state = await relayDeviceViewState(result.state as Record<string, any> | undefined, {
+      device: target,
+      keep: mcpApps,
+      params: mcpParams,
+    });
 
     return {
       content: result.content,
       state: result.state ? state : undefined,
+      toolMessageId: existingToolMessageId ?? undefined,
       success: true,
     };
   }
@@ -725,7 +952,7 @@ export class ToolExecutionService {
     try {
       const { content, state, success } = await callCloudMcpTool(
         { args, identifier, toolName: apiName },
-        runtimeCloudMcpCaller(context.userId),
+        runtimeCloudMcpCaller(context.userId, createRunMcpMediaProcessor(context)),
       );
 
       log('Cloud MCP tool execution successful for: %s:%s', identifier, apiName);

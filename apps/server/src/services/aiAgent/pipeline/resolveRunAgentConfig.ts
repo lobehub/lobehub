@@ -2,21 +2,19 @@ import { getUserDisabledToolIds, isOnDemandBuiltinTool } from '@lobechat/builtin
 import { resolveSubAgentChatConfig } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { type AgentConfigSnapshot, resolveAgentConfig } from '@lobechat/mecha';
-import type {
-  AgentModelOverride,
-  LobeAgentAgencyConfig,
-  LobeAgentChatConfig,
-  MessageMapScope,
-} from '@lobechat/types';
+import type { AgentModelOverride, LobeAgentAgencyConfig, MessageMapScope } from '@lobechat/types';
 import {
   applyTopicModelToHeterogeneousProvider,
   getAutoPluginIds,
+  getBuiltinOverrides,
   getPinnedPluginIds,
   resolveAgentAgencyConfig,
   resolveHeterogeneousModelOverride,
+  withConversationMode,
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
 import type { AgentConfigWithId } from '@/server/services/agent';
@@ -24,6 +22,7 @@ import { isResourceAuthorOrAdmin } from '@/server/services/resourcePermission';
 import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 
 import type { InternalExecAgentParams } from '../types';
+import { preferredConversationMode } from './userTurnConversationMode';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -54,17 +53,6 @@ export interface ResolveRunAgentConfigInput {
   toolModeOverride?: InternalExecAgentParams['toolModeOverride'];
 }
 
-// The IM /mode switch controls both the toolset and agentic context injection.
-// Returning to Agent mode keeps an explicitly custom toolset instead of widening it.
-const withConversationMode = (
-  config: LobeAgentChatConfig,
-  mode: NonNullable<ResolveRunAgentConfigInput['toolModeOverride']>,
-): LobeAgentChatConfig => ({
-  ...config,
-  enableAgentMode: mode === 'agent',
-  toolMode: mode === 'agent' && config?.toolMode === 'custom' ? 'custom' : mode,
-});
-
 export interface ResolvedRunAgentConfig {
   /**
    * The MUTABLE effective config for this run. Later stages keep appending to
@@ -77,6 +65,7 @@ export interface ResolvedRunAgentConfig {
   assistantAgentId: string;
   /** Library skills the agent set to `auto`, captured before pinned-id collapse. */
   autoSkillIds: string[];
+  builtinOverrides: string[];
   canManageAgent: boolean;
   /** Agent id stamped on the user row (conversation-aware). */
   conversationAgentId: string;
@@ -164,7 +153,7 @@ const loadUserLocale = async (
 ): Promise<string | undefined> => {
   try {
     const userInfo = await UserModel.getInfoForAIGeneration(deps.db, userId);
-    return userInfo.responseLanguage;
+    return userInfo.preferredReplyLanguage;
   } catch (error) {
     log('execAgent: failed to load user locale for agent config resolution: %O', error);
     return undefined;
@@ -243,6 +232,20 @@ export const resolveRunAgentConfig = async (
     workspaceId: agentWorkspaceId,
   });
 
+  const preferredMode =
+    toolModeOverride ??
+    preferredConversationMode({
+      canManage: canManageAgent,
+      chatConfig: row.chatConfig,
+      memberMode: overrides.mode,
+    });
+  const conversationMode =
+    appContext?.topicId && !appContext.isSubAgent
+      ? await new TopicModel(deps.db, deps.userId, deps.workspaceId, undefined, {
+          includeShareVisitor: !!shareVisitorUserId,
+        }).resolveConversationMode(appContext.topicId, preferredMode)
+      : toolModeOverride;
+
   const snapshot: AgentConfigSnapshot = {
     agent: {
       name: row.name ?? null,
@@ -254,15 +257,11 @@ export const resolveRunAgentConfig = async (
       workspaceId: agentWorkspaceId ?? null,
     },
     agentConfig: row,
+    conversationMode,
     canManage: canManageAgent,
     // The shared resolver filters saved pins before composing runtime tools.
     // Give it the conversation's mode now; filtered pins cannot be recovered later.
-    chatConfig: toolModeOverride
-      ? withConversationMode(
-          resolveSubAgentChatConfig(row.chatConfig, chatConfigOverride) ?? row.chatConfig,
-          toolModeOverride,
-        )
-      : row.chatConfig,
+    chatConfig: resolveSubAgentChatConfig(row.chatConfig, chatConfigOverride) ?? row.chatConfig,
     memberModeOverride: overrides.mode,
     memberModelOverride: overrides.model,
     slug: row.slug ?? undefined,
@@ -288,6 +287,7 @@ export const resolveRunAgentConfig = async (
   // Capture disabled identifiers off the row before the resolved config
   // collapses plugins to pinned ids: they later filter the auto-discovery
   // candidate pool so a disabled plugin can't be rediscovered.
+  const builtinOverrides = getBuiltinOverrides(row.plugins);
   const disabledPluginIds = getUserDisabledToolIds(row.plugins, resolved.chatConfig);
   // Same for the explicit `auto` entries: a library skill is opt-in per agent,
   // so the skill pool needs the ones this agent opted into without pinning.
@@ -344,8 +344,8 @@ export const resolveRunAgentConfig = async (
 
   // Builtin and sub-agent patches can also declare a mode. The conversation
   // switch wins for the final context just as it does for saved pin selection.
-  if (toolModeOverride)
-    agentConfig.chatConfig = withConversationMode(agentConfig.chatConfig, toolModeOverride);
+  if (conversationMode)
+    agentConfig.chatConfig = withConversationMode(agentConfig.chatConfig, conversationMode);
 
   // Persistence-attribution agent id. Background Agent Signal runs (memory /
   // skill / self-reflection) execute under a builtin slug, so `resolvedAgentId`
@@ -381,6 +381,7 @@ export const resolveRunAgentConfig = async (
     agentSlug: row.slug,
     assistantAgentId,
     autoSkillIds,
+    builtinOverrides,
     canManageAgent,
     conversationAgentId,
     disabledPluginIds,

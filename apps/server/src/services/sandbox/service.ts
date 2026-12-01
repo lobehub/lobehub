@@ -11,6 +11,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 
 import { FileModel } from '@/database/models/file';
+import { redisService } from '@/server/services/redis';
 
 import {
   buildSandboxFilesInitCommand,
@@ -25,6 +26,7 @@ import {
   SANDBOX_ENVIRONMENT_INIT_TIMEOUT_MS,
   withEnvironmentVariables,
 } from './environmentInit';
+import { EPHEMERAL_SANDBOX_KEEP_ALIVE_MS, isHeteroExecLaunch } from './ephemeralFiles';
 import { isSandboxAccessDeniedError, isSandboxAuthError } from './errors';
 import type {
   SandboxCommandResult,
@@ -61,19 +63,42 @@ export class SandboxMiddlewareService implements SandboxService {
     toolName: string,
     params: Record<string, unknown>,
   ): Promise<SandboxCallToolResult> {
-    const report = await this.ensureEnvironmentInitialized();
-    if (report) this.pendingEnvironmentReport = report;
-    await this.ensureFilesInitialized();
+    // Before the work, not after: a first call can spend minutes cloning the
+    // environment or running a long command, and the Files panel must see a
+    // sandbox that is in use for all of it, not one that has "not started".
+    // Awaited so a serverless request ending here cannot freeze it, bounded so
+    // a slow Redis never holds up a step of the agent's run.
+    await withinActivityBudget(this.recordAgentActivity(toolName, params));
+
+    // A viewer only reads what the agent left. Preparing a sandbox for work —
+    // cloning the environment, syncing the topic's uploads — is the agent's
+    // call to make, and a viewer's read of a recycled sandbox would otherwise
+    // pay for both just to find the agent's files missing.
+    if (!this.isEphemeralViewer()) {
+      const report = await this.ensureEnvironmentInitialized();
+      if (report) this.pendingEnvironmentReport = report;
+      await this.ensureFilesInitialized();
+    }
 
     if (READ_FILE_TOOL_NAMES.has(toolName) && typeof params.path === 'string') {
       const mimeType = getLocalImageMimeType(params.path);
-      if (mimeType) return this.readSandboxImageFile(params.path, mimeType);
+      if (mimeType) {
+        const image = await this.readSandboxImageFile(params.path, mimeType);
+        await withinActivityBudget(this.recordAgentActivity(toolName, params));
+        return image;
+      }
     }
 
     const result = await this.provider.callTool(
       toolName,
       this.applyEnvironmentVariables(toolName, params),
     );
+    // Again after the work: the idle window starts when the agent stops, so a
+    // command that ran for minutes must not leave the sandbox looking idle
+    // since it started.
+    await withinActivityBudget(this.recordAgentActivity(toolName, params));
+    // A viewer's call says whether the agent's sandbox is still the one there.
+    await withinActivityBudget(this.recordViewerOutcome(result));
 
     // Held until a shell result can carry it: a first call that lists or
     // reads files has no output to put it in, and dropping it would hide a
@@ -83,6 +108,65 @@ export class SandboxMiddlewareService implements SandboxService {
     this.pendingEnvironmentReport = undefined;
 
     return withEnvironmentReport(toolName, result, pending);
+  }
+
+  /**
+   * What the Files panel needs to tell a temporary sandbox that still holds
+   * the agent's files from one the execution plane recycled: the execution
+   * plane recreates an expired session silently, and asking it whether one is
+   * alive starts one. The agent's calls are recorded as they start; a
+   * viewer's by what they found. A temporary sandbox is the only kind that
+   * can vanish with its files. Best-effort: never fails the call.
+   */
+  private async recordAgentActivity(
+    toolName: string,
+    params: Record<string, unknown>,
+  ): Promise<void> {
+    const { activity = 'agent', topicId, userId } = this.options;
+    if (activity !== 'agent' || !topicId || !userId || !this.isEphemeral()) return;
+
+    try {
+      // Whatever the call finds — even a recreated session — the agent is
+      // working in the sandbox that is there now.
+      await redisService.ephemeralSandbox.recordAgentActivity(userId, topicId, {
+        keepAliveUntil: isHeteroExecLaunch(toolName, params)
+          ? Date.now() + EPHEMERAL_SANDBOX_KEEP_ALIVE_MS
+          : undefined,
+      });
+    } catch (error) {
+      log('Failed to record sandbox activity for topic %s: %O', topicId, error);
+    }
+  }
+
+  private async recordViewerOutcome(result: SandboxCallToolResult): Promise<void> {
+    const { activity, topicId, userId } = this.options;
+    if (activity !== 'viewer' || !topicId || !userId || !this.isEphemeral()) return;
+
+    try {
+      if (result.sessionExpiredAndRecreated) {
+        // Checked before success: a read of the agent's file in the new,
+        // empty sandbox usually fails, and the recycle is what it found.
+        await redisService.ephemeralSandbox.recordRecycled(userId, topicId);
+      } else if (result.success) {
+        await redisService.ephemeralSandbox.recordAlive(userId, topicId);
+      }
+    } catch (error) {
+      log('Failed to record sandbox activity for topic %s: %O', topicId, error);
+    }
+  }
+
+  private isEphemeral() {
+    const { sandboxMode } = this.options;
+    return !sandboxMode || sandboxMode === 'ephemeral';
+  }
+
+  /**
+   * A read of a temporary sandbox's files. A folder on the drive is prepared
+   * on a viewer's first call as it always was: its files are already there,
+   * and the preparation only fills a folder that is still empty.
+   */
+  private isEphemeralViewer() {
+    return this.options.activity === 'viewer' && this.isEphemeral();
   }
 
   /**
@@ -228,9 +312,10 @@ export class SandboxMiddlewareService implements SandboxService {
    * first time this service instance is used. Best-effort: any failure is
    * swallowed so it never blocks the actual tool call.
    *
-   * The downloaded command is guarded by an in-sandbox marker file, which is the
-   * single source of truth for idempotency: it is a cheap no-op once synced, and
-   * if the sandbox session is recycled the marker disappears so the next call
+   * Each download is guarded by an in-sandbox marker per file id, which is the
+   * single source of truth for idempotency: it is a cheap no-op for files already
+   * synced, a file attached later in the topic is fetched by the next call, and
+   * if the sandbox session is recycled the markers disappear so the next call
    * re-syncs automatically. We intentionally do NOT cache the "done" state out of
    * band (e.g. in Redis), because that could skip the re-sync after a recycle and
    * leave the agent believing files exist when /mnt/data is empty.
@@ -255,7 +340,7 @@ export class SandboxMiddlewareService implements SandboxService {
             const url = await fileService
               .createCachedPreSignedUrlForPreview(file.url)
               .catch(() => '');
-            return url ? { name: file.name, url } : null;
+            return url ? { id: file.id, name: file.name, url } : null;
           }),
         )
       ).filter((item): item is SandboxInitDownload => item !== null);
@@ -298,12 +383,14 @@ export class SandboxMiddlewareService implements SandboxService {
       };
     }
 
-    // The object's storage key uses `storageName` when provided so callers can
-    // guarantee a collision-proof, immutable object per (operation, path); the
-    // file record's display `name` always stays the user-facing `filename`, so a
-    // download never surfaces the mangled key. Defaults to `filename` for the
-    // common case where display name and key are the same.
-    const storageName = options?.storageName ?? filename;
+    // The object's storage key uses `storageName` when provided; the file
+    // record's display `name` always stays the user-facing `filename`, so a
+    // download never surfaces the mangled key. The default key carries a random
+    // prefix: a key derived from `filename` alone made a later same-day export of
+    // the same name in this topic overwrite the earlier object, so an older
+    // download link (and any Work version reusing that file record) silently
+    // served the newer bytes. Every export therefore owns an immutable object.
+    const storageName = options?.storageName ?? `${randomUUID()}-${filename}`;
 
     log(
       'Exporting file: %s (key: %s) from path: %s, topicId: %s',
@@ -355,6 +442,11 @@ export class SandboxMiddlewareService implements SandboxService {
         size: fileSize,
         url: key,
       });
+
+      // The export read the file, so the sandbox it lives in is still there —
+      // a download or an image preview counts like any other call into it.
+      await withinActivityBudget(this.recordAgentActivity('exportFile', {}));
+      await withinActivityBudget(this.recordViewerOutcome({ result: null, success: true }));
 
       return {
         fileId,
@@ -409,6 +501,23 @@ export const normalizeSandboxCommandResult = (
 };
 
 const SHELL_TOOLS = new Set(['execScript', 'runCommand']);
+
+/** The most a tool call waits on the Files panel's activity record. */
+const ACTIVITY_RECORD_BUDGET_MS = 1000;
+
+const withinActivityBudget = async (work: Promise<void>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ACTIVITY_RECORD_BUDGET_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /**
  * What the conversation is told when the initializer could not be run at all

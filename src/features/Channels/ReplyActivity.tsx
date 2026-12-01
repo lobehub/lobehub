@@ -59,7 +59,7 @@ export function ReplyActivity({
     >
       <Button
         size="small"
-        type="text"
+        variant="ghost"
         {...stylex.props(activityStyles.line, activityStyles.button)}
       >
         <span aria-hidden {...stylex.props(activityStyles.avatars)}>

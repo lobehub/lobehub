@@ -155,6 +155,19 @@ const getTopicModelById =
   };
 
 /**
+ * The model a blank conversation of this agent was opened with instead of the
+ * agent's (see `pendingNewTopicModel`), or undefined.
+ */
+const getPendingNewTopicModel =
+  (agentId: string | undefined) =>
+  (s: ChatStoreState): { model: string; provider: string } | undefined => {
+    const pending = s.pendingNewTopicModel;
+    if (!agentId || pending?.agentId !== agentId) return undefined;
+
+    return { model: pending.model, provider: pending.provider };
+  };
+
+/**
  * The model/provider pinned to the active topic, or undefined when there is no
  * active topic or it has no model recorded.
  */
@@ -573,6 +586,7 @@ export const topicSelectors = {
   currentUnFavTopics,
   displayTopics,
   displayTopicsForSidebar,
+  getPendingNewTopicModel,
   getTopicById,
   getTopicContainerKeyById,
   getTopicHeteroPinById,

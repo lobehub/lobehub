@@ -28,7 +28,7 @@ export function DangerSection({ channel }: { channel: ChannelListItem }) {
         description={t('settings.danger.trashHint')}
         title={t('moveToTrash')}
         action={
-          <Button danger type="primary" onClick={() => remove(channel)}>
+          <Button variant="destructive" onClick={() => remove(channel)}>
             {t('moveToTrash')}
           </Button>
         }

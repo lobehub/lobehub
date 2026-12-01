@@ -741,7 +741,7 @@ const Composer = memo<ComposerProps>(
             <Button
               disabled={!canSend}
               loading={submitting}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => void submit()}
             >
               {parentCommentId
