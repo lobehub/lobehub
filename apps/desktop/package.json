@@ -129,7 +129,7 @@
     "semver": "^7.8.5",
     "set-cookie-parser": "^3.1.2",
     "strip-ansi": "7.2.0",
-    "stylelint": "^17.16.0",
+    "stylelint": "^18.1.0",
     "superjson": "^2.2.6",
     "tsrs": "7.1.0-beta.tsrs6",
     "tsx": "^4.23.15",
