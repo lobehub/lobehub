@@ -38,6 +38,9 @@ const VENDOR_ROUTES: { apiType: ApiType; path: string }[] = [
   { apiType: 'xai', path: '/v1' },
   { apiType: 'zhipu', path: '/v1' },
   { apiType: 'moonshot', path: '/v1' },
+  { apiType: 'qwen', path: '/v1' },
+  { apiType: 'xiaomimimo', path: '/v1' },
+  { apiType: 'minimax', path: '/v1' },
 ];
 
 export const params: CreateRouterRuntimeOptions = {

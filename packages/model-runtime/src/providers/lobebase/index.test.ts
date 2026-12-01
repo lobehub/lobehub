@@ -55,7 +55,10 @@ describe('LobeLobeBaseAI', () => {
       ['grok-4.7', 'https://api.lobebase.com/v1/responses', 'authorization'],
       ['glm-5.3', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
       ['kimi-k3', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
-      ['deepseek-v4-flash', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
+      ['deepseek-flash', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
+      ['qwen3.8-max', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
+      ['mimo-v2.6-flash', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
+      ['MiniMax-M3.1-Flash', 'https://api.lobebase.com/v1/chat/completions', 'authorization'],
       // A model LobeBase adds later, unknown to the bundled catalog.
       ['claude-next-preview', 'https://api.lobebase.com/v1/messages', 'x-api-key'],
     ])('sends %s to %s', async (model, url, authHeader) => {
@@ -122,7 +125,7 @@ describe('LobeLobeBaseAI', () => {
     it('resolves every listed model to an official card', () => {
       // `aiModels/lobebase.ts` skips ids its vendor card no longer has; a
       // renamed vendor model must be renamed in the LobeBase list as well.
-      expect(lobebaseModels.length).toBe(40);
+      expect(lobebaseModels.length).toBe(44);
       expect(new Set(lobebaseModels.map((model) => model.id)).size).toBe(lobebaseModels.length);
     });
   });

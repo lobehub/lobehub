@@ -2,9 +2,12 @@ import type { AiFullModelCard } from '../types/aiModel';
 import anthropic from './anthropic';
 import deepseek from './deepseek';
 import google from './google';
+import minimax from './minimax';
 import moonshot from './moonshot';
 import openai from './openai';
+import qwen from './qwen';
 import xai from './xai';
+import xiaomimimo from './xiaomimimo';
 import zhipu from './zhipu';
 
 /**
@@ -15,7 +18,8 @@ import zhipu from './zhipu';
  * params) applies unchanged. The LobeBase runtime routes each model to the same
  * vendor's runtime, which keeps those params meaningful.
  *
- * Source: https://lobebase.com/prices (accessed 2026-12-01). Models added later
+ * Source: https://lobebase.com/prices (accessed 2026-12-01), matched against
+ * `GET /v1/models` the same day. Models added later
  * still reach users through the model fetcher (`GET /v1/models`).
  */
 const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
@@ -67,7 +71,10 @@ const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
   [xai, ['grok-4.7', 'grok-4.6']],
   [zhipu, ['glm-5.3', 'glm-5.3-flash', 'glm-5.2']],
   [moonshot, ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k2.7-code']],
-  [deepseek, ['deepseek-v4-flash', 'deepseek-flash']],
+  [deepseek, ['deepseek-flash']],
+  [qwen, ['qwen3.8-max', 'qwen3.8-max-0902']],
+  [xiaomimimo, ['mimo-v2.6-pro', 'mimo-v2.6-flash']],
+  [minimax, ['MiniMax-M3.1-Flash']],
 ];
 
 /** A vendor's card without `isOfficial`: LobeBase resells the model, it does not make it. */
