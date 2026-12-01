@@ -61,10 +61,10 @@ vi.mock('@/server/services/agentQuota/resolveDeviceRowId', () => ({
   resolveDeviceRowId: (...args: unknown[]) => resolveDeviceRowId(...args),
 }));
 
-const getStatus = vi.fn();
+const listStatuses = vi.fn();
 vi.mock('@/server/services/agentDevicePool', () => ({
   AgentDevicePoolService: vi.fn(function () {
-    return { getStatus };
+    return { listStatuses };
   }),
 }));
 
@@ -141,10 +141,8 @@ describe('devicePoolRouter', () => {
   });
 
   it('lets a workspace member read but only an admin change a pool', async () => {
-    getStatus.mockResolvedValue({ devices: [] });
-    await expect(caller('member').getStatus({ poolId: POOL_ID })).resolves.toEqual({
-      devices: [],
-    });
+    listStatuses.mockResolvedValue({});
+    await expect(caller('member').listStatuses()).resolves.toEqual({});
 
     await expect(caller('member').create({ name: 'Team' })).rejects.toThrow('Requires admin');
     await expect(caller('member').setMember({ deviceId: 'gw-a', poolId: POOL_ID })).rejects.toThrow(
@@ -174,11 +172,6 @@ describe('devicePoolRouter', () => {
     pool.setMember.mockResolvedValue(undefined);
     await expect(caller('admin').setMember({ deviceId: 'gw-a', poolId: POOL_ID })).rejects.toThrow(
       'Device pool or shared device not found',
-    );
-
-    getStatus.mockResolvedValue(null);
-    await expect(caller('member').getStatus({ poolId: POOL_ID })).rejects.toThrow(
-      'Device pool not found',
     );
   });
 
@@ -214,5 +207,11 @@ describe('devicePoolRouter', () => {
 
     expect(AgentDevicePoolModel).toHaveBeenCalledWith({}, 'user-1', undefined);
     expect(AgentDevicePoolModel).not.toHaveBeenCalledWith({}, 'user-1', 'ws-1');
+  });
+
+  it('lets a member read every pool status at once', async () => {
+    listStatuses.mockResolvedValue({ [POOL_ID]: { devices: [] } });
+
+    await expect(caller('member').listStatuses()).resolves.toEqual({ [POOL_ID]: { devices: [] } });
   });
 });

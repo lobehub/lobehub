@@ -61,24 +61,27 @@ export class ActionImpl {
     });
     this.#status = createReplicaSlice(devicePoolStatusResource, {
       actionPrefix: 'devicePoolStatus',
-      fetcher: (poolId) => devicePoolService.getStatus(poolId),
+      fetcher: () => devicePoolService.listStatuses(),
       get,
       merge: sameValue,
       set,
       stateKey: 'devicePoolStatusReplica',
-      view: recordLens<Store, DevicePoolStatus>('devicePoolStatusMap'),
+      view: recordLens<Store, Record<string, DevicePoolStatus>>('devicePoolStatusMap'),
     });
   }
 
   useFetchDevicePools = (enabled = true): ReplicaSyncResult =>
     this.#pools.useSync(enabled ? DEVICE_POOLS_KEY : null, { revalidateOnFocus: false });
 
-  /** An open pool view polls the status: it moves with every run and connection. */
-  useFetchDevicePoolStatus = (
-    poolId?: string | null,
+  /** The open pool list polls every pool's status in one request: it moves with every run. */
+  useFetchDevicePoolStatuses = (
+    enabled = true,
     schedule?: { refreshInterval?: number },
   ): ReplicaSyncResult =>
-    this.#status.useSync(poolId || null, { revalidateOnFocus: false, ...schedule });
+    this.#status.useSync(enabled ? DEVICE_POOLS_KEY : null, {
+      revalidateOnFocus: false,
+      ...schedule,
+    });
 
   /** Re-read the pools, e.g. after an agent bound to or left one. */
   refreshDevicePools = async () => {
@@ -117,7 +120,7 @@ export class ActionImpl {
     priority?: number;
   }) => {
     await devicePoolService.setMember(params);
-    await this.#refreshPool(params.poolId);
+    await this.#refreshPool();
   };
 
   /** Save a pool's priority order (the dragged device order); the list takes it at once. */
@@ -136,19 +139,20 @@ export class ActionImpl {
         return save;
       },
     );
-    await this.#refreshPool(poolId);
+    await this.#refreshPool();
   };
 
   /** Remove a member by its row id (`DevicePoolMemberView.id`). */
   removeDevicePoolMember = async (poolId: string, memberId: string) => {
     await devicePoolService.removeMember(poolId, memberId);
-    await this.#refreshPool(poolId);
+    await this.#refreshPool();
   };
 
-  #refreshPool = async (poolId: string) => {
+  /** Re-read the pools and every pool's status after a membership write. */
+  #refreshPool = async () => {
     await Promise.all([
       this.#refresh(this.#pools, DEVICE_POOLS_KEY),
-      this.#refresh(this.#status, poolId),
+      this.#refresh(this.#status, DEVICE_POOLS_KEY),
     ]);
   };
 

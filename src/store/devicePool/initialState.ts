@@ -6,9 +6,9 @@ export interface State {
   /** Replica view of the scope's device pools (one entry, `DEVICE_POOLS_KEY`). */
   devicePoolsMap: Record<string, DevicePoolListItem[]>;
   devicePoolsReplica: ReplicaState<DevicePoolListItem[]>;
-  /** Replica view of each pool's scheduling status, keyed by pool id. */
-  devicePoolStatusMap: Record<string, DevicePoolStatus>;
-  devicePoolStatusReplica: ReplicaState<DevicePoolStatus>;
+  /** Replica view of every pool's scheduling status (one entry, `DEVICE_POOLS_KEY`), by pool id. */
+  devicePoolStatusMap: Record<string, Record<string, DevicePoolStatus>>;
+  devicePoolStatusReplica: ReplicaState<Record<string, DevicePoolStatus>>;
 }
 
 export const initialState: State = {

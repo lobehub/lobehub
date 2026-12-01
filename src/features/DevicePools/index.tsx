@@ -12,6 +12,8 @@ import { devicePoolSelectors, useDevicePoolStore } from '@/store/devicePool';
 import PoolCard from './PoolCard';
 import { openDevicePoolFormModal } from './PoolFormModal';
 
+const STATUS_REFRESH_MS = 30_000;
+
 /**
  * The scope's device pools. An agent bound to a pool runs on whichever pool
  * device is online and least busy, so each pool shows its devices in the order
@@ -19,9 +21,15 @@ import { openDevicePoolFormModal } from './PoolFormModal';
  */
 const DevicePools = () => {
   const { t } = useTranslation('setting');
-  const useFetchDevicePools = useDevicePoolStore((s) => s.useFetchDevicePools);
+  const [useFetchDevicePools, useFetchDevicePoolStatuses] = useDevicePoolStore((s) => [
+    s.useFetchDevicePools,
+    s.useFetchDevicePoolStatuses,
+  ]);
   const { error, revalidate } = useFetchDevicePools();
   const pools = useDevicePoolStore(devicePoolSelectors.pools);
+  // One request for every pool's status, polled while the list is open: it
+  // moves with every run and connection.
+  useFetchDevicePoolStatuses(!!pools?.length, { refreshInterval: STATUS_REFRESH_MS });
   const canManage = useCanManagePools();
 
   // Nothing painted yet: the persisted list or the first read is still on its way.

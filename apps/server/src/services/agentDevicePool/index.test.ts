@@ -178,4 +178,25 @@ describe('AgentDevicePoolService', () => {
     });
     expect(queryDeviceList).toHaveBeenCalledWith(memberId, undefined);
   });
+
+  it('lists every pool status with one gateway read', async () => {
+    const a = await addDevice('gw-a');
+    const b = await addDevice('gw-b');
+    await pools.setMember(poolId, a, { priority: 1 });
+    await pools.setMember(poolId, b, { priority: 0 });
+    const other = await pools.create({ name: 'Other' });
+    await pools.setMember(other.id, a, { paused: true });
+    const empty = await pools.create({ name: 'Empty' });
+    online('gw-a', 'gw-b');
+
+    const statuses = await service().listStatuses();
+
+    expect(queryDeviceList).toHaveBeenCalledTimes(1);
+    expect(Object.keys(statuses).sort()).toEqual([empty.id, other.id, poolId].sort());
+    expect(statuses[poolId].next).toBe('gw-b');
+    expect(statuses[other.id]).toEqual({
+      devices: [expect.objectContaining({ deviceId: 'gw-a', skipReason: 'paused' })],
+    });
+    expect(statuses[empty.id]).toEqual({ devices: [] });
+  });
 });
