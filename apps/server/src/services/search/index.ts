@@ -9,12 +9,12 @@ import debug from 'debug';
 import pMap from 'p-map';
 
 import {
-  holdWebBrowsingFee,
-  type WebBrowsingBillingContext,
-  type WebBrowsingFeeHold,
-  type WebBrowsingFeeKind,
-  type WebBrowsingFeeUsage,
-} from '@/business/server/web-browsing/billing';
+  holdToolUsageFee,
+  type ToolUsageBillingContext,
+  type ToolUsageFeeHold,
+  type ToolUsageFeeType,
+  type ToolUsageFeeUsage,
+} from '@/business/server/tool-usage-fee';
 import { toolsEnv } from '@/envs/tools';
 
 import { createSearchServiceImpl, SearchImplType, type SearchServiceImpl } from './impls';
@@ -80,7 +80,7 @@ export interface SearchServiceOptions {
    * Who pays for the upstream calls this service makes. Without it, nothing is billed; every
    * caller acting for a user (the agent tool runtime, the tools router) passes it.
    */
-  billing?: WebBrowsingBillingContext;
+  billing?: ToolUsageBillingContext;
   /**
    * User-level ordered channel preferences (search providers / crawler impls).
    * Each list is intersected with the server-enabled set and reordered by the
@@ -129,7 +129,7 @@ const isBillableSearch = (data: UniformSearchResponse) =>
   !data.errorDetail && data.results.length > 0;
 
 /** Groups served units by the provider that served them. */
-const countServedUnits = (providers: string[]): WebBrowsingFeeUsage[] => {
+const countServedUnits = (providers: string[]): ToolUsageFeeUsage[] => {
   const counts = new Map<string, number>();
   for (const provider of providers) counts.set(provider, (counts.get(provider) ?? 0) + 1);
   return [...counts].map(([provider, units]) => ({ provider, units }));
@@ -140,7 +140,7 @@ const countServedUnits = (providers: string[]): WebBrowsingFeeUsage[] => {
  * Uses different implementations for different search operations
  */
 export class SearchService {
-  private billing?: WebBrowsingBillingContext;
+  private billing?: ToolUsageBillingContext;
   /** Provider ids of {@link searchImpList}, index for index. */
   private searchProviderIds: string[];
   private searchImpList: SearchServiceImpl[];
@@ -197,24 +197,25 @@ export class SearchService {
    * when `run` throws.
    */
   private async withFee<T>(
-    fee: () => { candidates: string[]; kind: WebBrowsingFeeKind; units: number },
+    fee: () => { candidates: string[]; type: ToolUsageFeeType; units: number },
     run: () => Promise<T>,
-    served: (result: T) => WebBrowsingFeeUsage[],
+    served: (result: T) => ToolUsageFeeUsage[],
   ): Promise<T> {
     if (!this.billing) return run();
 
     const params = fee();
-    const hold: WebBrowsingFeeHold | undefined =
-      params.units > 0 ? await holdWebBrowsingFee({ ...params, context: this.billing }) : undefined;
+    const hold: ToolUsageFeeHold | undefined =
+      params.units > 0 ? await holdToolUsageFee({ ...params, context: this.billing }) : undefined;
     if (!hold) return run();
 
-    let usage: WebBrowsingFeeUsage[] = [];
+    let usage: ToolUsageFeeUsage[] = [];
     try {
       const result = await run();
       usage = served(result);
       return result;
     } finally {
-      await hold.settle(usage);
+      const charged = await hold.settle(usage);
+      if (charged > 0) this.billing.onCharged?.(charged);
     }
   }
 
@@ -265,7 +266,7 @@ export class SearchService {
         candidates: [
           ...new Set([...crawler.impls, ...crawler.urlRuleImpls, ...(input.impls ?? [])]),
         ],
-        kind: 'crawl',
+        type: 'webCrawl',
         units: input.urls.length,
       }),
       async () => {
@@ -392,7 +393,7 @@ export class SearchService {
   async query(query: string, params?: SearchParams) {
     const provider = this.searchProviderIds[0];
     return this.withFee(
-      () => ({ candidates: [provider], kind: 'search', units: 1 }),
+      () => ({ candidates: [provider], type: 'webSearch', units: 1 }),
       () => this.queryWithImpl(this.searchImpList[0], query, params),
       (data) => (isBillableSearch(data) ? [{ provider, units: 1 }] : []),
     );
@@ -401,7 +402,7 @@ export class SearchService {
   async webSearch(params: SearchQuery): Promise<UniformSearchResponse> {
     let servedBy: string | undefined;
     return this.withFee(
-      () => ({ candidates: this.searchProviderIds, kind: 'search', units: 1 }),
+      () => ({ candidates: this.searchProviderIds, type: 'webSearch', units: 1 }),
       () =>
         this.searchWithFallback(params, (provider) => {
           servedBy = provider;

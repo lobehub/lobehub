@@ -59,6 +59,8 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
               agentShare: context.agentShareVisitor
                 ? toAgentShareVisitorIds(context.agentShareVisitor)
                 : undefined,
+              // Read at charge time: the executor installs the sink after building the runtime.
+              onCharged: (amount) => context.onToolCharge?.(amount),
               operationId: context.operationId,
               toolCallId: context.toolCallId,
               topicId: context.topicId,

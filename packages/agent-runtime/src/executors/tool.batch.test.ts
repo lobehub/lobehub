@@ -38,6 +38,32 @@ describe('batch tool executors', () => {
     } = createToolExecutorFixture());
   });
 
+  it('adds what each call charged to the run cost', async () => {
+    runTool.mockImplementation(async (tool: { id: string }) => ({
+      attempts: 1,
+      result: {
+        content: 'r',
+        cost: tool.id === 'a' ? 0.008_12 : 0.001_16,
+        executionTime: 1,
+        state: {},
+        success: true,
+      },
+    }));
+
+    const result = await callToolsBatch(host)(
+      {
+        payload: {
+          parentMessageId: 'assistant-msg-1',
+          toolsCalling: [createToolCall('a'), createToolCall('b')],
+        },
+        type: 'call_tools_batch',
+      },
+      createState(),
+    );
+
+    expect(result.newState.cost.tools.total).toBeCloseTo(0.009_28, 8);
+  });
+
   it('collects placeholder ids for every deferred tool in a batch', async () => {
     runTool.mockImplementation(async (tool: { id: string }) => ({
       attempts: 1,

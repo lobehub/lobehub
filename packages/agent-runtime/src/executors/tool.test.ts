@@ -40,6 +40,42 @@ describe('single tool executors', () => {
     } = createToolExecutorFixture());
   });
 
+  it('records what the call charged as its tool cost, over the fixed per-call price', async () => {
+    (host.transports.tools!.getCost as Mock).mockReturnValue(0.5);
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: { content: 'r', cost: 0.008_12, executionTime: 1, state: {}, success: true },
+    });
+
+    const result = await callTool(host)(
+      {
+        payload: { parentMessageId: 'assistant-msg-1', toolCalling: createToolCall() },
+        type: 'call_tool',
+      },
+      createState(),
+    );
+
+    expect(result.newState.cost.tools).toMatchObject({
+      byTool: [{ calls: 1, name: 'web-search/search', totalCost: 0.008_12 }],
+      total: 0.008_12,
+    });
+    expect(result.newState.cost.total).toBe(0.008_12);
+  });
+
+  it('falls back to the fixed per-call price when the call reports no charge', async () => {
+    (host.transports.tools!.getCost as Mock).mockReturnValue(0.5);
+
+    const result = await callTool(host)(
+      {
+        payload: { parentMessageId: 'assistant-msg-1', toolCalling: createToolCall() },
+        type: 'call_tool',
+      },
+      createState(),
+    );
+
+    expect(result.newState.cost.tools.total).toBe(0.5);
+  });
+
   it('executes a single tool, persists the result, and advances to tool_result', async () => {
     const instruction: Extract<AgentInstruction, { type: 'call_tool' }> = {
       payload: {

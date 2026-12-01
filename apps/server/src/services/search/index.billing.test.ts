@@ -1,7 +1,7 @@
 import { Crawler } from '@lobechat/web-crawler';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { holdWebBrowsingFee } from '@/business/server/web-browsing/billing';
+import { holdToolUsageFee } from '@/business/server/tool-usage-fee';
 import { toolsEnv } from '@/envs/tools';
 
 import type { SearchImplType } from './impls';
@@ -10,7 +10,7 @@ import { SearchService } from './index';
 
 vi.mock('@lobechat/web-crawler');
 vi.mock('./impls');
-vi.mock('@/business/server/web-browsing/billing', () => ({ holdWebBrowsingFee: vi.fn() }));
+vi.mock('@/business/server/tool-usage-fee', () => ({ holdToolUsageFee: vi.fn() }));
 vi.mock('@/envs/tools', () => ({
   toolsEnv: {
     CRAWL_CONCURRENCY: undefined,
@@ -57,7 +57,7 @@ describe('SearchService billing', () => {
     vi.clearAllMocks();
     vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'exa,search1api';
     vi.mocked(toolsEnv).CRAWLER_IMPLS = 'jina,naive';
-    vi.mocked(holdWebBrowsingFee).mockResolvedValue({ settle });
+    vi.mocked(holdToolUsageFee).mockResolvedValue({ settle });
     vi.mocked(createSearchServiceImpl).mockImplementation((type?: SearchImplType) => {
       providers[type!] = { query: vi.fn() };
       return providers[type!] as any;
@@ -73,10 +73,10 @@ describe('SearchService billing', () => {
       const result = await service.webSearch({ query: 'q' });
 
       expect(result.results).toHaveLength(3);
-      expect(holdWebBrowsingFee).toHaveBeenCalledWith({
+      expect(holdToolUsageFee).toHaveBeenCalledWith({
         candidates: ['exa', 'search1api'],
         context: billing,
-        kind: 'search',
+        type: 'webSearch',
         units: 1,
       });
       expect(settle).toHaveBeenCalledWith([{ provider: 'search1api', units: 1 }]);
@@ -105,11 +105,34 @@ describe('SearchService billing', () => {
 
     it('never calls a provider when the fee is refused', async () => {
       const service = new SearchService({ billing });
-      vi.mocked(holdWebBrowsingFee).mockRejectedValue(new Error('Not enough credits'));
+      vi.mocked(holdToolUsageFee).mockRejectedValue(new Error('Not enough credits'));
 
       await expect(service.webSearch({ query: 'q' })).rejects.toThrow('Not enough credits');
       expect(providers.exa.query).not.toHaveBeenCalled();
       expect(providers.search1api.query).not.toHaveBeenCalled();
+    });
+
+    it('reports what the call charged so the run records it as tool cost', async () => {
+      const onCharged = vi.fn();
+      const service = new SearchService({ billing: { ...billing, onCharged } });
+      providers.exa.query.mockResolvedValue(response(1));
+      settle.mockResolvedValueOnce(0.008_12);
+
+      await service.webSearch({ query: 'q' });
+
+      expect(onCharged).toHaveBeenCalledWith(0.008_12);
+    });
+
+    it('reports nothing when the fee was given back', async () => {
+      const onCharged = vi.fn();
+      const service = new SearchService({ billing: { ...billing, onCharged } });
+      providers.exa.query.mockResolvedValue(response(0));
+      providers.search1api.query.mockResolvedValue(response(0));
+      settle.mockResolvedValueOnce(0);
+
+      await service.webSearch({ query: 'q' });
+
+      expect(onCharged).not.toHaveBeenCalled();
     });
 
     it('holds nothing without a billing context', async () => {
@@ -118,7 +141,7 @@ describe('SearchService billing', () => {
 
       await service.webSearch({ query: 'q' });
 
-      expect(holdWebBrowsingFee).not.toHaveBeenCalled();
+      expect(holdToolUsageFee).not.toHaveBeenCalled();
     });
   });
 
@@ -129,8 +152,8 @@ describe('SearchService billing', () => {
 
       await service.query('q');
 
-      expect(holdWebBrowsingFee).toHaveBeenCalledWith(
-        expect.objectContaining({ candidates: ['exa'], kind: 'search', units: 1 }),
+      expect(holdToolUsageFee).toHaveBeenCalledWith(
+        expect.objectContaining({ candidates: ['exa'], type: 'webSearch', units: 1 }),
       );
       expect(settle).toHaveBeenCalledWith([{ provider: 'exa', units: 1 }]);
     });
@@ -157,10 +180,10 @@ describe('SearchService billing', () => {
         urls: ['https://a.com', 'https://b.com', 'https://c.com'],
       });
 
-      expect(holdWebBrowsingFee).toHaveBeenCalledWith({
+      expect(holdToolUsageFee).toHaveBeenCalledWith({
         candidates: ['jina', 'naive', 'search1api'],
         context: billing,
-        kind: 'crawl',
+        type: 'webCrawl',
         units: 3,
       });
       expect(settle).toHaveBeenCalledWith([{ provider: 'jina', units: 2 }]);
