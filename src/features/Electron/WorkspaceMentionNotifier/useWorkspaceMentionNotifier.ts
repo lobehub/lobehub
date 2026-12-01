@@ -60,7 +60,7 @@ export const useWorkspaceMentionNotifier = (): void => {
     },
   );
 
-  useRealtimeTopic(enabled ? NOTIFICATIONS_TOPIC : null, () => void mutate());
+  useRealtimeTopic(enabled ? NOTIFICATIONS_TOPIC : null, () => mutate());
 
   useEffect(() => {
     if (!data || !workspaceId) return;

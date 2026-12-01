@@ -32,7 +32,7 @@ export const useInboxUnreadCount = () => {
     },
   );
   // `mutate()` bypasses the dedupe window, so a notice is never swallowed by a recent read.
-  useRealtimeTopic(enabled ? NOTIFICATIONS_TOPIC : null, () => void mutate());
+  useRealtimeTopic(enabled ? NOTIFICATIONS_TOPIC : null, () => mutate());
 
   return { enabled, unreadCount };
 };

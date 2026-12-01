@@ -137,13 +137,15 @@ export class HomeNotificationActionImpl {
   ): ReplicaSyncResult => this.#notifications.useSync(params, { enabled });
 
   /**
-   * Read with `homeNotificationSelectors.navigationCounts`. While the inbox is open, an inbox
-   * change pushed from another tab or device (or a new delivery) re-reads every mounted view.
+   * Read with `homeNotificationSelectors.navigationCounts`. While the inbox is open (and only
+   * then), an inbox change pushed from another tab or device or a new delivery re-reads every
+   * mounted view.
    */
   useFetchInboxNavigationCounts = (enabled = true): ReplicaSyncResult => {
     useRealtimeTopic(
       enabled ? NOTIFICATIONS_TOPIC : null,
-      () => void this.refreshInboxNotifications().catch(() => {}),
+      // Coalesced by the hook: a burst of deliveries re-reads the feeds and counts once more at most.
+      () => this.refreshInboxNotifications(),
     );
     return this.#counts.useSync(SINGLETON_PARAMS, { enabled, revalidateOnFocus: false });
   };
