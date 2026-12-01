@@ -22,6 +22,7 @@ import {
   resolveExecutionTarget,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { isPoolRouted } from '@/helpers/poolRouting';
 import type { QueuedFollowUpRequest } from '@/services/aiAgent';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
 import { getAgentStoreState } from '@/store/agent';
@@ -123,6 +124,10 @@ export const resolveDesktopDeviceHints = async (
     getElectronStoreState().gatewayDeviceInfo?.deviceId,
   );
   const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  // A pool-bound agent's run picks its device on the server, keeping a
+  // conversation on the device it ran on. A `deviceId` sent from here would
+  // read as the caller's explicit choice and pin the run to this machine.
+  if (!isPlatformTask && isPoolRouted(agencyConfig)) return {};
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: true,
     // this request goes through the device-gateway

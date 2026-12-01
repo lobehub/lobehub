@@ -191,6 +191,65 @@ describe('resolveHeteroRouting — device pool', () => {
     expect(routing.deviceHeteroPlan).toMatchObject({ kind: 'device-wakeable' });
   });
 
+  describe('a device the caller chose', () => {
+    beforeEach(() => {
+      getStatus.mockResolvedValue({
+        devices: [
+          device('box-a', { rank: 0 }),
+          device('box-b', { rank: 1 }),
+          device('box-paused', { paused: true, skipReason: 'paused' }),
+        ],
+        next: 'box-a',
+      });
+    });
+
+    it('runs on a runnable pool device it names', async () => {
+      const routing = await resolveHeteroRouting(deps, firstParty(), {
+        ...input,
+        explicitDeviceId: 'box-b',
+      });
+
+      expect(getStatus).toHaveBeenCalledWith('dpool-1', { preferDeviceId: 'box-b' });
+      expect(routing.deviceHeteroPlan).toEqual({
+        deviceId: 'box-b',
+        kind: 'device',
+        target: 'device',
+      });
+    });
+
+    it('leaves the pool for a device outside it or paused, instead of swapping it', async () => {
+      for (const explicitDeviceId of ['task-box', 'box-paused']) {
+        const routing = await resolveHeteroRouting(deps, firstParty(), {
+          ...input,
+          explicitDeviceId,
+          requestedDeviceId: explicitDeviceId,
+        });
+
+        expect(routing.deviceHeteroPlan).toMatchObject({
+          deviceId: explicitDeviceId,
+          kind: 'device',
+        });
+        expect(routing.devicePoolFailure).toBeUndefined();
+      }
+    });
+
+    it('narrows the account pool to that device when both pools are bound', async () => {
+      schedule.mockResolvedValue({ ok: false, poolId: 'apool-1', reason: 'offline' });
+
+      const routing = await resolveHeteroRouting(
+        deps,
+        firstParty({ accountPoolId: 'apool-1', heterogeneousProvider: { type: 'claude-code' } }),
+        { ...input, explicitDeviceId: 'box-b', heteroType: 'claude-code' },
+      );
+
+      expect(schedule).toHaveBeenCalledWith(
+        'apool-1',
+        expect.objectContaining({ allowedDeviceIds: ['box-b'] }),
+      );
+      expect(routing.devicePoolFailure).toMatchObject({ reason: 'no-login' });
+    });
+  });
+
   it('fails the run when the pool cannot be read', async () => {
     getStatus.mockRejectedValue(new Error('db down'));
 
