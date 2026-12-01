@@ -9,7 +9,7 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Use This Skill For
 
-- Adding or changing a driver under `apps/desktop/src/main/modules/heterogeneousAgent/drivers/`
+- Changing how a harness launches (one-shot CLI argv, `lh` guide, provider binding) in `packages/heterogeneous-agents/src/adapters/<harness>/runtime.ts`; ACP/RPC harnesses start over their session transport instead (a harness's `session.ts`, `pi/rpc/`, or the shared `src/core/acp/`)
 - Editing an adapter under `packages/heterogeneous-agents/src/adapters/`
 - Changing CLI/Desktop dispatch launchers, including OpenClaw/Hermes, or debugging task-comment authorship
 - Debugging `heteroAgentRawLine` transport, `window.__HETERO_AGENT_TRACE`, or `executeHeterogeneousAgent`
@@ -29,13 +29,13 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Package Layout
 
-Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. Static per-harness facts (image input, CLI detection, provider binding, server default, session initial model) live in each folder's `definition.ts`, listed in `adapters/definitions.ts`; `config.ts`, `imageInput.ts`, `providerBinding/` and `adapters/registry.ts` derive their tables from it, and `adapters/definitions.test.ts` fails when one of them names a harness type again. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`.
+Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. Static per-harness facts (image input, CLI detection, provider binding, server default, session initial model) live in each folder's `definition.ts`, listed in `adapters/definitions.ts`; `config.ts`, `imageInput.ts`, `providerBinding/` and `adapters/registry.ts` derive their tables from it, and `adapters/definitions.test.ts` fails when one of them names a harness type again. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`. How a harness launches lives in its Node-only `runtime.ts`, registered in `adapters/runtimes.ts`: Desktop (`apps/desktop/src/main/modules/heterogeneousAgent/spawnPlan.ts`) and `lh hetero exec` (`spawn/spawnAgent.ts`) both build their argv from it, and `spawnPlan.argv.test.ts` and `spawnAgent.argv.test.ts` snapshot each host's argv.
 
 ## Read These Files First
 
 - `apps/desktop/src/main/controllers/HeterogeneousAgentCtr.ts`
-- `apps/desktop/src/main/modules/heterogeneousAgent/drivers/claudeCode.ts`
-- `apps/desktop/src/main/modules/heterogeneousAgent/drivers/codex.ts`
+- `packages/heterogeneous-agents/src/adapters/claudeCode/runtime.ts`
+- `packages/heterogeneous-agents/src/adapters/codex/runtime.ts`
 - `packages/heterogeneous-agents/src/adapters/claudeCode/adapter.ts`
 - `packages/heterogeneous-agents/src/adapters/codex/adapter.ts`
 - `src/store/chat/slices/agentRun/actions/transports/hetero/heterogeneousAgentExecutor.ts`
