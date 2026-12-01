@@ -14,8 +14,9 @@ import { lambdaClient } from '@/libs/trpc/client';
 class DevicePoolService {
   list = async (): Promise<DevicePoolListItem[]> => lambdaClient.devicePool.list.query();
 
-  getStatus = async (poolId: string): Promise<DevicePoolStatus> =>
-    lambdaClient.devicePool.getStatus.query({ poolId });
+  /** Every pool's status, keyed by pool id: one request for the whole list. */
+  listStatuses = async (): Promise<Record<string, DevicePoolStatus>> =>
+    lambdaClient.devicePool.listStatuses.query();
 
   create = async (params: { description?: string | null; name: string }): Promise<DevicePool> =>
     lambdaClient.devicePool.create.mutate(params);

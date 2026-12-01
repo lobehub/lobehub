@@ -35,7 +35,6 @@ import {
 } from './poolView';
 
 /** The scheduling view moves with every run and device connection. */
-const STATUS_REFRESH_MS = 30_000;
 
 /** The agents running on a pool, each opening its settings; private ones of others are counted. */
 const BoundAgents = ({ pool }: { pool: DevicePoolListItem }) => {
@@ -94,18 +93,10 @@ interface PoolCardProps {
 
 const PoolCard = ({ canManage, pool }: PoolCardProps) => {
   const { t } = useTranslation('setting');
-  const [
-    useFetchDevicePoolStatus,
-    setDevicePoolMember,
-    reorderDevicePoolMembers,
-    deleteDevicePool,
-  ] = useDevicePoolStore((s) => [
-    s.useFetchDevicePoolStatus,
-    s.setDevicePoolMember,
-    s.reorderDevicePoolMembers,
-    s.deleteDevicePool,
-  ]);
-  useFetchDevicePoolStatus(pool.id, { refreshInterval: STATUS_REFRESH_MS });
+  const [setDevicePoolMember, reorderDevicePoolMembers, deleteDevicePool] = useDevicePoolStore(
+    (s) => [s.setDevicePoolMember, s.reorderDevicePoolMembers, s.deleteDevicePool],
+  );
+  // The pool list polls every pool's status in one request (see `DevicePools`).
   const status = useDevicePoolStore(devicePoolSelectors.poolStatus(pool.id));
   const { data: devices } = useDeviceList();
   const statusById = new Map(status?.devices.map((d) => [d.deviceId, d]));

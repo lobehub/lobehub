@@ -2,6 +2,7 @@ import type {
   DevicePoolDeviceStatus,
   DevicePoolStatus,
   DevicePoolUnavailableReason,
+  DevicePoolWithMembers,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -81,52 +82,59 @@ export class AgentDevicePoolService {
     const pool = await this.pools.findById(poolId);
     if (!pool) return null;
     if (pool.members.length === 0) return { devices: [] };
+    const [view] = await this.readPools([pool]);
+    return statusOf(view, options);
+  };
 
+  /**
+   * The status of every pool of the scope, keyed by pool id, for a view that
+   * shows them all: one device read, one gateway read and one running count
+   * however many pools there are.
+   */
+  listStatuses = async (): Promise<Record<string, DevicePoolStatus>> => {
+    const pools = await this.pools.list();
+    const views = await this.readPools(pools);
+    return Object.fromEntries(views.map((view) => [view.poolId, statusOf(view)]));
+  };
+
+  /** Each pool's usable members with their device, presence and load, read once for all. */
+  private readPools = async (pools: DevicePoolWithMembers[]): Promise<PoolView[]> => {
+    if (pools.every((pool) => pool.members.length === 0))
+      return pools.map((pool) => ({ members: [], poolId: pool.id }));
     const [rows, online] = await Promise.all([
       this.workspaceId ? this.devices.queryWorkspaceDevices() : this.devices.queryPersonal(),
       this.onlineDeviceIds(),
     ]);
     const deviceByRowId = new Map(rows.map((row) => [row.id, row]));
-    const members = pool.members.flatMap((member) => {
-      const device = deviceByRowId.get(member.deviceId);
-      // A workspace pool only runs on devices every member may use.
-      if (!device || (this.workspaceId && device.visibility !== 'public')) return [];
-      return [{ device, member }];
-    });
-    const running = await this.pools.countRunningByDevice(members.map((m) => m.device.deviceId));
-
-    const devices: DevicePoolDeviceStatus[] = members.map(({ device, member }) => {
-      const isOnline = online.has(device.deviceId);
-      return {
-        deviceId: device.deviceId,
-        name: device.friendlyName || device.hostname || device.deviceId,
-        online: isOnline,
-        paused: member.paused,
-        priority: member.priority,
-        runningCount: running.get(device.deviceId) ?? 0,
-        ...(member.paused
-          ? { skipReason: 'paused' as const }
-          : !isOnline && { skipReason: 'offline' as const }),
-      };
-    });
-
-    // `members` is already in pool order (priority, then insertion), and the
-    // sort is stable, so equal devices keep it.
-    const preferred = (d: DevicePoolDeviceStatus) =>
-      options.preferDeviceId && d.deviceId === options.preferDeviceId ? 0 : 1;
-    const runnable = devices
-      .filter((d) => !d.skipReason)
-      .sort(
-        (a, b) =>
-          preferred(a) - preferred(b) || a.priority - b.priority || a.runningCount - b.runningCount,
-      )
-      .map((d, rank) => ({ ...d, rank }));
-    const skipped = devices.filter((d) => d.skipReason);
-
-    return {
-      devices: [...runnable, ...skipped],
-      ...(runnable[0] && { next: runnable[0].deviceId }),
-    };
+    const usable = pools.map((pool) => ({
+      members: pool.members.flatMap((member) => {
+        const device = deviceByRowId.get(member.deviceId);
+        // A workspace pool only runs on devices every member may use.
+        if (!device || (this.workspaceId && device.visibility !== 'public')) return [];
+        return [{ device, member }];
+      }),
+      poolId: pool.id,
+    }));
+    const running = await this.pools.countRunningByDevice([
+      ...new Set(usable.flatMap((pool) => pool.members.map((m) => m.device.deviceId))),
+    ]);
+    return usable.map(({ members, poolId }) => ({
+      members: members.map(({ device, member }): DevicePoolDeviceStatus => {
+        const isOnline = online.has(device.deviceId);
+        return {
+          deviceId: device.deviceId,
+          name: device.friendlyName || device.hostname || device.deviceId,
+          online: isOnline,
+          paused: member.paused,
+          priority: member.priority,
+          runningCount: running.get(device.deviceId) ?? 0,
+          ...(member.paused
+            ? { skipReason: 'paused' as const }
+            : !isOnline && { skipReason: 'offline' as const }),
+        };
+      }),
+      poolId,
+    }));
   };
 
   private onlineDeviceIds = async (): Promise<Set<string>> =>
@@ -139,6 +147,31 @@ export class AgentDevicePoolService {
         return new Set<string>();
       });
 }
+
+interface PoolView {
+  /** Usable members in pool order (priority, then insertion). */
+  members: DevicePoolDeviceStatus[];
+  poolId: string;
+}
+
+/** A pool's devices in scheduling order: runnable ones ranked, then skipped ones. */
+const statusOf = (view: PoolView, options: DevicePoolScheduleOptions = {}): DevicePoolStatus => {
+  // The sort is stable, so equal devices keep pool order.
+  const preferred = (d: DevicePoolDeviceStatus) =>
+    options.preferDeviceId && d.deviceId === options.preferDeviceId ? 0 : 1;
+  const runnable = view.members
+    .filter((d) => !d.skipReason)
+    .sort(
+      (a, b) =>
+        preferred(a) - preferred(b) || a.priority - b.priority || a.runningCount - b.runningCount,
+    )
+    .map((d, rank) => ({ ...d, rank }));
+  const skipped = view.members.filter((d) => d.skipReason);
+  return {
+    devices: [...runnable, ...skipped],
+    ...(runnable[0] && { next: runnable[0].deviceId }),
+  };
+};
 
 /** Why a pool with no runnable device has none, and which devices could be woken. */
 export const devicePoolFailureOf = (
