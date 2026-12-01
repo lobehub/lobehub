@@ -81,3 +81,25 @@ it('checks a device tool against current policy when the run carries no binding'
   });
   await expect(assertCurrentToolDispatch(unbound)).rejects.toThrow(/device/i);
 });
+
+it('dispatches the tool a builtin agent declares in code, not in its stored plugins', async () => {
+  // The builtin verify agent stores no plugins and runs in custom tool mode;
+  // its runtime config adds the verdict tool to every run.
+  agentPolicy.mockResolvedValue({
+    agencyConfig: {},
+    chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+    plugins: [],
+    slug: 'verify-agent',
+    userId: 'member',
+    visibility: 'private',
+    workspaceId: 'workspace-1',
+  });
+  const verify = { ...call, apiName: 'submitVerifyResult', identifier: 'lobe-verify' };
+  delete (verify as Partial<typeof call>).expectedBinding;
+  delete (verify as Partial<typeof call>).expectedDeviceId;
+
+  await expect(assertCurrentToolDispatch(verify)).resolves.toBeUndefined();
+  await expect(
+    assertCurrentToolDispatch({ ...verify, identifier: 'lobe-web-browsing', apiName: 'search' }),
+  ).rejects.toThrow(/custom tool set/);
+});
