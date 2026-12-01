@@ -29,7 +29,7 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Package Layout
 
-Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`.
+Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. Static per-harness facts (image input, CLI detection, provider binding, server default, session initial model) live in each folder's `definition.ts`, listed in `adapters/definitions.ts`; `config.ts`, `imageInput.ts`, `providerBinding/` and `adapters/registry.ts` derive their tables from it, and `adapters/definitions.test.ts` fails when one of them names a harness type again. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`.
 
 ## Read These Files First
 

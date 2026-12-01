@@ -7,7 +7,7 @@ import {
   isLocalHeterogeneousType,
   type RemoteHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
+import { findOperationProcessGroups } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type {
   HeterogeneousAgentCancellationResult,
   HeterogeneousAgentCancellationSignal,
@@ -527,15 +527,18 @@ async function killWindowsProcessTree(pid: number): Promise<boolean> {
  * Use when:
  * - The run already exited and its registry entry expired, so a repeated stop
  *   has nothing left to signal.
- * - The connect daemon restarted after dispatching `lh hetero exec`: the
- *   registries are empty, but a detached wrapper may still be running.
+ * - The connect daemon restarted after dispatching `lh hetero exec` (for
+ *   example after crashing on a full disk): the registries are empty, but a
+ *   detached wrapper, or a native agent or tool that outlived it, may still be
+ *   running.
  *
  * Expects:
- * - `taskId` is the operation id passed as `--operation-id` to the wrapper.
+ * - `taskId` is the operation id passed as `--operation-id` to the wrapper and
+ *   exported as `LOBEHUB_OPERATION_ID` to the native agent and its tools.
  *
  * Returns:
- * - `exited: true` only when the OS shows no wrapper for the operation, or
- *   after every orphaned wrapper group has exited.
+ * - `exited: true` only when the OS shows no process of the operation, or
+ *   after every orphaned group has exited and a second lookup finds none left.
  * - `exited: false` when an orphan survives SIGKILL or the process table
  *   cannot be read, so the server never settles a run with a live writer.
  * - The legacy unconfirmed answer when nothing can prove the run gone: on
@@ -557,16 +560,8 @@ async function cancelUntrackedHeteroTask(
   const closedGroup = closedPlatformGroups.get(taskId);
   const provableByProcessTable = !!heteroType && isLocalHeterogeneousType(heteroType);
   if (closedGroup === undefined && !provableByProcessTable) return notFound;
-  const survivingGroups =
-    closedGroup !== undefined && isUnixProcessGroupAlive(closedGroup) ? [closedGroup] : [];
 
-  let pids: number[];
-  try {
-    pids = [
-      ...survivingGroups,
-      ...(await findHeteroExecProcesses(taskId)).map((orphan) => orphan.pid),
-    ];
-  } catch (err) {
+  const lookupFailed = (err: unknown): CancelUntrackedHeteroTaskResult => {
     log.warn(
       `Could not inspect running processes for ${taskId}: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -577,6 +572,42 @@ async function cancelUntrackedHeteroTask(
       success: false,
       taskId,
     };
+  };
+
+  /** Live groups of the run: the remembered platform group plus any the OS ties to it. */
+  const lookup = async (): Promise<number[]> => {
+    const groups = new Set<number>();
+    if (closedGroup !== undefined && isUnixProcessGroupAlive(closedGroup)) groups.add(closedGroup);
+    if (provableByProcessTable) {
+      for (const pgid of await findOperationProcessGroups(taskId)) groups.add(pgid);
+    }
+    return [...groups];
+  };
+
+  /** Signals one group and escalates to SIGKILL; true once the group is gone. */
+  const terminate = async (pgid: number, firstSignal: NodeJS.Signals): Promise<boolean> => {
+    try {
+      process.kill(-pgid, firstSignal);
+    } catch (err) {
+      // Gone between the lookup and the signal; any other failure (EPERM)
+      // leaves a writer we could not reach.
+      return (err as NodeJS.ErrnoException).code === 'ESRCH';
+    }
+    if (firstSignal === 'SIGKILL') return waitForUnixProcessGroupExit(pgid, CANCEL_FORCE_MS);
+    if (await waitForUnixProcessGroupExit(pgid, CANCEL_GRACE_MS)) return true;
+    try {
+      process.kill(-pgid, 'SIGKILL');
+    } catch {
+      // The group exited between the bounded wait and escalation.
+    }
+    return waitForUnixProcessGroupExit(pgid, CANCEL_FORCE_MS);
+  };
+
+  let pids: number[];
+  try {
+    pids = await lookup();
+  } catch (err) {
+    return lookupFailed(err);
   }
 
   // Once the group is confirmed gone its id may be reused; never signal it again.
@@ -589,27 +620,28 @@ async function cancelUntrackedHeteroTask(
     return { exited: true, reason: 'not_found', success: true, taskId };
   }
 
-  log.warn(`Terminating orphaned hetero exec for ${taskId}: ${pids.join(', ')}`);
-  // Each wrapper leads a detached group shared by its native agent child.
-  const exits = await Promise.all(
-    pids.map(async (pid) => {
-      try {
-        process.kill(-pid, signal);
-      } catch (err) {
-        // Gone between the lookup and the signal; any other failure (EPERM)
-        // leaves a writer we could not reach.
-        return (err as NodeJS.ErrnoException).code === 'ESRCH';
-      }
-      if (await waitForUnixProcessGroupExit(pid, CANCEL_GRACE_MS)) return true;
-      try {
-        process.kill(-pid, 'SIGKILL');
-      } catch {
-        // The group exited between the bounded wait and escalation.
-      }
-      return waitForUnixProcessGroupExit(pid, CANCEL_FORCE_MS);
-    }),
-  );
-  const exited = exits.every(Boolean);
+  log.warn(`Terminating orphaned process groups for ${taskId}: ${pids.join(', ')}`);
+  // Each wrapper leads a detached group shared by its native agent and tools.
+  let exited = (await Promise.all(pids.map((pgid) => terminate(pgid, signal)))).every(Boolean);
+
+  if (exited) {
+    // A live wrapper is matched without reading environments, so groups it
+    // detached itself (e.g. the Codex app-server) are only visible once it is
+    // gone. Confirm nothing of the run is left before reporting the exit.
+    let remaining: number[];
+    try {
+      remaining = (await lookup()).filter((pgid) => !pids.includes(pgid));
+    } catch (err) {
+      return lookupFailed(err);
+    }
+    if (remaining.length > 0) {
+      log.warn(`Terminating remaining process groups for ${taskId}: ${remaining.join(', ')}`);
+      pids = [...pids, ...remaining];
+      exited = (await Promise.all(remaining.map((pgid) => terminate(pgid, 'SIGKILL')))).every(
+        Boolean,
+      );
+    }
+  }
   if (exited) forgetClosedGroup();
 
   return {

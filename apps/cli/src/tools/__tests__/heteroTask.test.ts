@@ -12,7 +12,7 @@ const fsState = vi.hoisted(() => ({ content: undefined as string | undefined }))
 const notifyMutateMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const prepareSpawnMock = vi.hoisted(() => vi.fn());
 const resolveRemotePlatformRuntimeMock = vi.hoisted(() => vi.fn());
-const findHeteroExecProcessesMock = vi.hoisted(() => vi.fn());
+const findOperationProcessGroupsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('node:child_process', () => ({
   execFileSync: execFileSyncMock,
@@ -24,7 +24,7 @@ vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
 }));
 
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
-  findHeteroExecProcesses: findHeteroExecProcessesMock,
+  findOperationProcessGroups: findOperationProcessGroupsMock,
 }));
 
 vi.mock('node:fs', () => ({
@@ -898,7 +898,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   });
 
   it('confirms the exit when no process for the operation is left on the device', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([]);
+    findOperationProcessGroupsMock.mockResolvedValue([]);
 
     const result = await cancelHeteroTask({
       heteroType: 'claude-code',
@@ -906,7 +906,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
       taskId: 'op-missing',
     });
 
-    expect(findHeteroExecProcessesMock).toHaveBeenCalledWith('op-missing');
+    expect(findOperationProcessGroupsMock).toHaveBeenCalledWith('op-missing');
     expect(result).toEqual({
       exited: true,
       reason: 'not_found',
@@ -916,7 +916,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   });
 
   it('terminates an orphaned wrapper the registries no longer track', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6161 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6161]);
     let groupAlive = true;
     const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
       if (signal === 'SIGINT') groupAlive = false;
@@ -958,7 +958,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
       });
       // The leader closes cleanly, but its detached tool child keeps the group alive.
       child._emit('close', 0, null);
-      findHeteroExecProcessesMock.mockResolvedValue([]);
+      findOperationProcessGroupsMock.mockResolvedValue([]);
       let groupAlive = true;
       const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
         if (signal === 'SIGINT') groupAlive = false;
@@ -998,7 +998,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   );
 
   it('does not confirm an orphan it is not permitted to signal', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6363 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6363]);
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
     });
@@ -1014,7 +1014,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
 
   it('reports an unconfirmed cancellation when an orphan survives SIGKILL', async () => {
     vi.useFakeTimers();
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6262 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6262]);
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     try {
@@ -1039,8 +1039,58 @@ describe('cancelHeteroTask (process-group kill)', () => {
     }
   });
 
+  it('kills groups the wrapper detached once the wrapper is gone', async () => {
+    // A live wrapper is matched by argv; the detached Codex app-server only
+    // shows up through its environment after the wrapper exits.
+    findOperationProcessGroupsMock.mockResolvedValueOnce([6001]).mockResolvedValueOnce([7001]);
+    const alive = new Set([6001, 7001]);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      const group = Math.abs(pid);
+      if (signal === 'SIGINT' || signal === 'SIGKILL') alive.delete(group);
+      if (signal === 0 && !alive.has(group)) {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      }
+      return true;
+    });
+
+    const result = await cancelHeteroTask({
+      heteroType: 'codex',
+      signal: 'SIGINT',
+      taskId: 'op-codex',
+    });
+
+    expect(findOperationProcessGroupsMock).toHaveBeenCalledTimes(2);
+    expect(killSpy).toHaveBeenCalledWith(-7001, 'SIGKILL');
+    expect(result).toEqual({
+      exited: true,
+      pids: [6001, 7001],
+      reason: 'orphan_terminated',
+      signal: 'SIGINT',
+      success: true,
+      taskId: 'op-codex',
+    });
+  });
+
+  it('does not confirm the exit when the recheck cannot read the process table', async () => {
+    findOperationProcessGroupsMock
+      .mockResolvedValueOnce([6001])
+      .mockRejectedValueOnce(new Error('ps timed out'));
+    vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 0) throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      return true;
+    });
+
+    const result = await cancelHeteroTask({
+      heteroType: 'codex',
+      signal: 'SIGINT',
+      taskId: 'op-recheck',
+    });
+
+    expect(result).toMatchObject({ exited: false, reason: 'lookup_failed', success: false });
+  });
+
   it('does not confirm the exit when the process table cannot be read', async () => {
-    findHeteroExecProcessesMock.mockRejectedValue(new Error('ps failed'));
+    findOperationProcessGroupsMock.mockRejectedValue(new Error('ps failed'));
 
     const result = await cancelHeteroTask({
       heteroType: 'claude-code',
@@ -1061,11 +1111,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
     { heteroType: 'openclaw', label: 'a platform agent the daemon no longer remembers' },
     { heteroType: undefined, label: 'a run of unknown type (older server)' },
   ])('keeps the unconfirmed answer for $label', async ({ heteroType }) => {
-    findHeteroExecProcessesMock.mockResolvedValue([]);
+    findOperationProcessGroupsMock.mockResolvedValue([]);
 
     const result = await cancelHeteroTask({ heteroType, signal: 'SIGINT', taskId: 'op-direct' });
 
-    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
+    expect(findOperationProcessGroupsMock).not.toHaveBeenCalled();
     expect(result).toEqual({ message: 'No task found with taskId: op-direct', success: false });
   });
 
@@ -1074,7 +1124,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
 
     const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-missing' });
 
-    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
+    expect(findOperationProcessGroupsMock).not.toHaveBeenCalled();
     expect(result).toEqual({
       message: 'No task found with taskId: op-missing',
       success: false,
