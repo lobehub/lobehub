@@ -238,11 +238,14 @@ export class AgentAccountPoolModel {
     if (!pool) return;
 
     return this.db.transaction(async (tx) => {
+      // Locking the rows makes a concurrent reorder of the same pool wait for
+      // this one and then read its result, so the later request wins.
       const members = await tx
         .select()
         .from(agentAccountPoolMembers)
         .where(and(this.members(), eq(agentAccountPoolMembers.poolId, poolId)))
-        .orderBy(asc(agentAccountPoolMembers.priority), asc(agentAccountPoolMembers.createdAt));
+        .orderBy(asc(agentAccountPoolMembers.priority), asc(agentAccountPoolMembers.createdAt))
+        .for('update');
       const byAccount = new Map(members.map((m) => [m.accountId, m]));
       const named = [...new Set(accountIds)].filter((id) => byAccount.has(id));
       const namedSet = new Set(named);
@@ -250,23 +253,35 @@ export class AgentAccountPoolModel {
         ...named,
         ...members.map((m) => m.accountId).filter((id) => !namedSet.has(id)),
       ];
+      const changed = order
+        .map((accountId, priority) => ({ member: byAccount.get(accountId)!, priority }))
+        .filter(({ member, priority }) => member.priority !== priority)
+        .map(({ member, priority }) => ({ id: member.id, priority }));
+      if (changed.length === 0) return order.map((accountId) => byAccount.get(accountId)!);
 
-      const now = new Date();
-      const result: AccountPoolMember[] = [];
-      for (const [priority, accountId] of order.entries()) {
+      // One set-based statement, however large the pool.
+      const priorityById = sql.join(
+        changed.map(({ id, priority }) => sql`when ${id}::uuid then ${priority}::integer`),
+        sql` `,
+      );
+      const updated = await tx
+        .update(agentAccountPoolMembers)
+        .set({
+          priority: sql`case ${agentAccountPoolMembers.id} ${priorityById} end`,
+          updatedAt: new Date(),
+        })
+        .where(
+          inArray(
+            agentAccountPoolMembers.id,
+            changed.map(({ id }) => id),
+          ),
+        )
+        .returning();
+      const updatedById = new Map(updated.map((row) => [row.id, row]));
+      return order.map((accountId) => {
         const member = byAccount.get(accountId)!;
-        if (member.priority === priority) {
-          result.push(member);
-          continue;
-        }
-        const [row] = await tx
-          .update(agentAccountPoolMembers)
-          .set({ priority, updatedAt: now })
-          .where(eq(agentAccountPoolMembers.id, member.id))
-          .returning();
-        result.push(row);
-      }
-      return result;
+        return updatedById.get(member.id) ?? member;
+      });
     });
   };
 

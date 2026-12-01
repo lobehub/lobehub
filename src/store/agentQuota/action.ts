@@ -98,6 +98,8 @@ export class ActionImpl {
   readonly #history;
   readonly #panel;
   readonly #pools;
+  /** The last reorder save of each pool; the next one waits for it, so the latest drop wins. */
+  #poolReorders = new Map<string, Promise<unknown>>();
   readonly #poolStatus;
   /** When each `<scope>|<resource>|<key>` last applied a server answer. */
   readonly #appliedAt = new Map<string, number>();
@@ -595,7 +597,15 @@ export class ActionImpl {
             .map(({ member }, priority) => ({ ...member, priority }));
           return { ...pool, members };
         }),
-      () => agentQuotaService.reorderPoolMembers(poolId, accountIds),
+      () => {
+        // Saves run one after another: two in flight could commit out of order.
+        const previous = this.#poolReorders.get(poolId) ?? Promise.resolve();
+        const save = previous
+          .catch(() => {})
+          .then(() => agentQuotaService.reorderPoolMembers(poolId, accountIds));
+        this.#poolReorders.set(poolId, save);
+        return save;
+      },
     );
     await Promise.all([
       this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),

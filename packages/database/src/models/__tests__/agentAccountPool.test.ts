@@ -168,6 +168,36 @@ describe('AgentAccountPoolModel', () => {
     expect((await model.listMembers(pool.id)).map((m) => m.priority)).toEqual([0, 1, 2]);
   });
 
+  it('reorders a large pool in one pass and leaves unchanged rows alone', async () => {
+    const model = new AgentAccountPoolModel(serverDB, userId, workspaceId);
+    const pool = await model.create({ name: 'Big pool', provider: 'claude-code' });
+    const accounts = await serverDB
+      .insert(agentProviderAccounts)
+      .values(
+        Array.from({ length: 60 }, (_, i) => ({
+          label: `acc-${i}`,
+          provider: 'claude-code',
+          userId,
+          visibility: 'public',
+          workspaceId,
+        })),
+      )
+      .returning();
+    for (const [i, account] of accounts.entries())
+      await model.setMember(pool.id, account.id, { priority: i });
+
+    const reversed = accounts.map((a) => a.id).reverse();
+    const reordered = await model.reorderMembers(pool.id, reversed);
+    expect(reordered?.map((m) => m.accountId)).toEqual(reversed);
+    expect(reordered?.map((m) => m.priority)).toEqual(reversed.map((_, i) => i));
+    expect((await model.listMembers(pool.id)).map((m) => m.accountId)).toEqual(reversed);
+
+    // The same order again changes nothing.
+    const before = await model.listMembers(pool.id);
+    const again = await model.reorderMembers(pool.id, reversed);
+    expect(again?.map((m) => m.updatedAt)).toEqual(before.map((m) => m.updatedAt));
+  });
+
   it('adds members, updates priority and paused, and orders them by priority', async () => {
     const model = new AgentAccountPoolModel(serverDB, userId, workspaceId);
     const pool = await model.create({ name: 'Team pool', provider: 'claude-code' });
