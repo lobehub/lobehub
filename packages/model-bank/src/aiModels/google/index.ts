@@ -1,7 +1,7 @@
 import {
-  nanoBanana21Parameters,
   nanoBanana2LiteParameters,
   nanoBanana2Parameters,
+  nanoBanana21Parameters,
   nanoBananaParameters,
   nanoBananaProParameters,
 } from '../../const/imageParameters';
