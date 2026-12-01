@@ -361,6 +361,11 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
                 {t('devices.visibilityTabs.private')}
               </Tag>
             )}
+            {device.scope === 'workspace' && device.sharedByAdmin && (
+              <Tag color={'gold'} size={'small'}>
+                {t('devices.share.adminShared')}
+              </Tag>
+            )}
           </Flexbox>
         </Flexbox>
       </Flexbox>
@@ -414,7 +419,9 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           <Flexbox horizontal align={'center'} gap={8}>
             <Icon icon={LockIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
-              {t('workspaceSetting.devices.readonlyHint')}
+              {device.sharedByAdmin
+                ? t('devices.share.adminReadonlyHint')
+                : t('workspaceSetting.devices.readonlyHint')}
             </Text>
           </Flexbox>
         )}

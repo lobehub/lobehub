@@ -30,7 +30,12 @@ import { dashboardRouter } from '../../dashboard';
 import { metricRouter } from '../../metric';
 import { widgetRouter } from '../../widget';
 import { signedCallbackRequest } from './callbackRequest';
-import { cleanupTestUser, createTestAgent, createTestUser } from './setup';
+import { cleanupTestUser, createTestAgent, createTestContext, createTestUser } from './setup';
+
+// Membership is verified in production; this suite builds the ctx by hand.
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', () =>
+  import('../_helpers/workspaceAuthTestModule').then((m) => m.workspaceAuthTestModule()),
+);
 
 vi.hoisted(() => {
   // 32-byte key so connector credentials round-trip through the real gatekeeper.
@@ -87,12 +92,6 @@ const statScript = {
   script: `console.log(JSON.stringify({ type: 'stat', value: 7 }))`,
 };
 
-const context = (userId: string, workspaceId?: string) => ({
-  jwtPayload: { userId },
-  userId,
-  workspaceId,
-});
-
 describe('widget + dashboard routers integration', () => {
   let db: LobeChatDatabase;
   let ownerId: string;
@@ -128,8 +127,8 @@ describe('widget + dashboard routers integration', () => {
 
   type WidgetCaller = ReturnType<typeof widgetRouter.createCaller>;
   const callers = (userId: string, ws?: string) => ({
-    board: dashboardRouter.createCaller(context(userId, ws)),
-    widget: widgetRouter.createCaller(context(userId, ws)),
+    board: dashboardRouter.createCaller(createTestContext(userId, ws)),
+    widget: widgetRouter.createCaller(createTestContext(userId, ws)),
   });
 
   const createWidget = async (
@@ -164,7 +163,7 @@ describe('widget + dashboard routers integration', () => {
 
   describe('version flow', () => {
     it('requires a successful dry run of the exact content before publishing', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner);
 
       const draft = (await owner.saveDraft({ widgetId: widget.id, ...statScript }))!.data;
@@ -249,7 +248,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('publishes v2 over v1 and rolls back to the archived v1', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner);
       runSandbox.mockResolvedValue(ok({ type: 'stat', value: 1 }));
 
@@ -311,7 +310,7 @@ describe('widget + dashboard routers integration', () => {
     };
 
     it('stores the output, records a metric point, and keeps it through failures', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await publishStat(owner);
 
       runSandbox.mockResolvedValueOnce(ok({ type: 'stat', value: 42 }));
@@ -387,7 +386,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('records no metric and keeps the trend link for a stale run that finishes late', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await publishStat(owner);
       const widgetRow = async () =>
         (await db.select().from(widgets).where(eq(widgets.id, widget.id)))[0];
@@ -464,7 +463,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('labels a manual run with the version it executes when a publish races it', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await publishStat(owner);
       runSandbox.mockResolvedValueOnce(ok({ type: 'stat', value: 42 }));
       await owner.run({ widgetId: widget.id });
@@ -506,7 +505,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('passes the manifest network allowlist to the sandbox', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner);
       runSandbox.mockResolvedValue(ok({ type: 'stat', value: 1 }));
 
@@ -527,7 +526,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('appends only new series points to per-series metrics', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner, { title: 'Deploys' });
       const draft = (await owner.saveDraft({
         outputType: 'series',
@@ -575,7 +574,7 @@ describe('widget + dashboard routers integration', () => {
       ]);
     });
     it('writes an overlapping series batch once when two runs record it concurrently', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner, { title: 'Deploys' });
       const output = {
         series: [
@@ -643,7 +642,7 @@ describe('widget + dashboard routers integration', () => {
 
     it('never falls back to the creator personal connector for a workspace widget', async () => {
       await (await gateKeeperModel(ownerId)).create(githubConnector('personal-token-123') as any);
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
       const widget = await createWidget(owner);
       await draftWithEnv(owner, widget.id);
 
@@ -673,7 +672,7 @@ describe('widget + dashboard routers integration', () => {
         })
         .returning();
       await (await gateKeeperModel(ownerId)).create(githubConnector('personal-token-123') as any);
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
       const widget = await createWidget(owner, { projectId: project.id, title: 'Project PRs' });
       expect(widget).toMatchObject({ agentId: null, projectId: project.id, workspaceId });
       await draftWithEnv(owner, widget.id);
@@ -703,8 +702,8 @@ describe('widget + dashboard routers integration', () => {
       ).create(
         githubConnector('member-token-789', { identifier: 'linear', name: 'Linear' }) as any,
       );
-      const member = widgetRouter.createCaller(context(memberId, workspaceId));
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const member = widgetRouter.createCaller(createTestContext(memberId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
       const linearDraft = (caller: WidgetCaller, widgetId: string) =>
         caller.saveDraft({
           manifest: { env: [{ connector: 'linear', name: 'LINEAR_TOKEN' }] },
@@ -750,7 +749,7 @@ describe('widget + dashboard routers integration', () => {
           type: 'header',
         }),
       } as any);
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
       const widget = await createWidget(owner);
       const draft = (await owner.saveDraft({
         manifest: { env: [{ connector: 'github', field: 'X-Tenant', name: 'TENANT' }] },
@@ -767,7 +766,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('closes the run as failed when credential resolution itself errors', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
       const widget = await createWidget(owner);
       await draftWithEnv(owner, widget.id);
       const initWithEnvKey = vi
@@ -789,7 +788,7 @@ describe('widget + dashboard routers integration', () => {
       await (
         await gateKeeperModel(ownerId, workspaceId)
       ).create(githubConnector('workspace-token-456') as any);
-      const owner = widgetRouter.createCaller(context(ownerId, workspaceId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId, workspaceId));
 
       const widget = await createWidget(owner);
       await draftWithEnv(owner, widget.id);
@@ -895,7 +894,7 @@ describe('widget + dashboard routers integration', () => {
     it('lets members read and refresh public widgets but not author them', async () => {
       const { board: ownerBoard, widget: owner } = callers(ownerId, workspaceId);
       const { board: memberBoard, widget: member } = callers(memberId, workspaceId);
-      const outsider = widgetRouter.createCaller(context(outsiderId));
+      const outsider = widgetRouter.createCaller(createTestContext(outsiderId));
 
       const board = (await ownerBoard.create({ title: 'Team board' }))!.data;
       const widget = await createWidget(owner, { dashboardId: board.id, title: 'CI health' });
@@ -986,7 +985,7 @@ describe('widget + dashboard routers integration', () => {
         .returning();
       const { board: ownerBoard, widget: owner } = callers(ownerId, workspaceId);
       const { board: memberBoard, widget: member } = callers(memberId, workspaceId);
-      const memberMetrics = metricRouter.createCaller(context(memberId, workspaceId));
+      const memberMetrics = metricRouter.createCaller(createTestContext(memberId, workspaceId));
 
       const board = (await ownerBoard.create({ title: 'Team board' }))!.data;
       const widget = await createWidget(owner, {
@@ -1029,8 +1028,8 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('refuses to create a widget on a board the caller cannot manage, leaving no orphan', async () => {
-      const ownerBoard = dashboardRouter.createCaller(context(ownerId, workspaceId));
-      const member = widgetRouter.createCaller(context(memberId, workspaceId));
+      const ownerBoard = dashboardRouter.createCaller(createTestContext(ownerId, workspaceId));
+      const member = widgetRouter.createCaller(createTestContext(memberId, workspaceId));
       const board = (await ownerBoard.create({ title: 'Team board' }))!.data;
 
       await expect(
@@ -1097,7 +1096,7 @@ describe('widget + dashboard routers integration', () => {
     });
 
     it('rejects malformed ids before they reach the database', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
 
       await expect(owner.detail({ id: 'not-a-uuid' })).rejects.toMatchObject({
         code: 'BAD_REQUEST',
@@ -1107,7 +1106,7 @@ describe('widget + dashboard routers integration', () => {
 
   describe('schedule', () => {
     it('validates cron patterns and fires due widgets once per slot from the tick route', async () => {
-      const owner = widgetRouter.createCaller(context(ownerId));
+      const owner = widgetRouter.createCaller(createTestContext(ownerId));
       const widget = await createWidget(owner);
 
       await expect(owner.setSchedule({ id: widget.id, pattern: '* * *' })).rejects.toMatchObject({
@@ -1169,7 +1168,7 @@ describe('widget + dashboard routers integration', () => {
 
       /** A published, scheduled widget whose slot is due. */
       const dueWidget = async () => {
-        const owner = widgetRouter.createCaller(context(ownerId));
+        const owner = widgetRouter.createCaller(createTestContext(ownerId));
         const widget = await createWidget(owner);
         await owner.setSchedule({ id: widget.id, pattern: '*/5 * * * *' });
         const draft = (await owner.saveDraft({ widgetId: widget.id, ...statScript }))!.data;
@@ -1363,7 +1362,7 @@ describe('widget + dashboard routers integration', () => {
       });
 
       it('cancels a dead reservation when the schedule is cleared, so re-enabling never resumes it', async () => {
-        const owner = widgetRouter.createCaller(context(ownerId));
+        const owner = widgetRouter.createCaller(createTestContext(ownerId));
         const { widget } = await dueWidget();
 
         vi.spyOn(WidgetModel, 'finishRun').mockRejectedValueOnce(new Error('worker killed'));
@@ -1383,7 +1382,7 @@ describe('widget + dashboard routers integration', () => {
       });
 
       it('loses the claim when the widget is trashed or republished after the due read', async () => {
-        const owner = widgetRouter.createCaller(context(ownerId));
+        const owner = widgetRouter.createCaller(createTestContext(ownerId));
         const { slot, widget } = await dueWidget();
         const [due] = await WidgetModel.findDue(db, { now: new Date() });
         expect(due.widget.id).toBe(widget.id);
@@ -1419,7 +1418,7 @@ describe('widget + dashboard routers integration', () => {
       });
 
       it('never leaves an old-schedule reservation behind when a claim races a schedule change', async () => {
-        const owner = widgetRouter.createCaller(context(ownerId));
+        const owner = widgetRouter.createCaller(createTestContext(ownerId));
         for (let i = 0; i < 5; i++) {
           const { slot, widget } = await dueWidget();
           const [due] = await WidgetModel.findDue(db, { now: new Date() });

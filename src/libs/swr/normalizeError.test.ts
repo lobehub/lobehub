@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAutoRetryable, normalizeAsyncError } from './normalizeError';
+import { isAutoRetryable, isWorkspaceMembershipError, normalizeAsyncError } from './normalizeError';
 
 describe('normalizeAsyncError', () => {
   it('treats a missing error as retryable with no status', () => {
@@ -70,5 +70,27 @@ describe('isAutoRetryable', () => {
     expect(isAutoRetryable({ status: 408 })).toBe(true);
     expect(isAutoRetryable(new Error('network down'))).toBe(true);
     expect(isAutoRetryable(undefined)).toBe(true);
+  });
+});
+
+describe('isWorkspaceMembershipError', () => {
+  it('detects the code the server puts on the TRPC error', () => {
+    expect(isWorkspaceMembershipError({ data: { code: 'NOT_A_WORKSPACE_MEMBER' } })).toBe(true);
+  });
+
+  it('detects the message when the code stays the generic FORBIDDEN', () => {
+    expect(
+      isWorkspaceMembershipError({
+        data: { code: 'FORBIDDEN', httpStatus: 403 },
+        message: 'NOT_A_WORKSPACE_MEMBER',
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves ordinary 403s and empty values alone', () => {
+    expect(isWorkspaceMembershipError({ data: { httpStatus: 403 } })).toBe(false);
+    expect(isWorkspaceMembershipError({ status: 403, message: 'Admin only' })).toBe(false);
+    expect(isWorkspaceMembershipError(null)).toBe(false);
+    expect(isWorkspaceMembershipError(undefined)).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
  */
 import { act, render, screen } from '@testing-library/react';
 import { createElement as h, type ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useElectronStore } from '@/store/electron';
 
@@ -38,6 +38,10 @@ vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => vi.fn(),
 }));
 
+const { useWorkspaces } = vi.hoisted(() => ({ useWorkspaces: vi.fn() }));
+
+vi.mock('@/business/client/hooks/useWorkspaces', () => ({ useWorkspaces }));
+
 vi.mock('@/features/NavPanel/components/NavItem', () => ({
   default: ({ active, title }: { active?: boolean; title: ReactNode }) =>
     h('button', { 'data-active': String(!!active), 'type': 'button' }, title),
@@ -51,6 +55,11 @@ const tab = (id: string, url: string) => ({ id, lastVisited: 0, url });
 
 const activeStateOf = (label: string) =>
   screen.getByText(label).closest('button')?.getAttribute('data-active');
+
+beforeEach(() => {
+  // No workspaces by default: the existing active-tab assertions stay about the nav.
+  useWorkspaces.mockReturnValue([]);
+});
 
 afterEach(() => {
   useElectronStore.setState({ activeTabId: null, tabs: [] });
@@ -73,5 +82,39 @@ describe('settings sidebar active tab (desktop)', () => {
 
     expect(activeStateOf('Profile')).toBe('false');
     expect(activeStateOf('Appearance')).toBe('true');
+  });
+});
+
+describe('settings sidebar workspace directory', () => {
+  it('lists the workspaces the member belongs to', async () => {
+    useWorkspaces.mockReturnValue([
+      { id: 'ws-1', name: 'Platform Tech', slug: 'platform-tech' },
+      { id: 'ws-2', name: 'Ops', slug: 'ops' },
+    ]);
+    useElectronStore.setState({
+      activeTabId: 't1',
+      tabs: [tab('t1', '/settings/profile')],
+    });
+
+    const { default: Body } = await import('./index');
+    render(h(Body));
+
+    expect(screen.getByText('workspaceDirectory.title')).toBeInTheDocument();
+    expect(screen.getByText('Platform Tech')).toBeInTheDocument();
+    expect(screen.getByText('Ops')).toBeInTheDocument();
+    expect(screen.queryByText('workspaceDirectory.empty')).not.toBeInTheDocument();
+  });
+
+  it('explains the empty directory instead of rendering a blank block', async () => {
+    useWorkspaces.mockReturnValue([]);
+    useElectronStore.setState({
+      activeTabId: 't1',
+      tabs: [tab('t1', '/settings/profile')],
+    });
+
+    const { default: Body } = await import('./index');
+    render(h(Body));
+
+    expect(screen.getByText('workspaceDirectory.empty')).toBeInTheDocument();
   });
 });

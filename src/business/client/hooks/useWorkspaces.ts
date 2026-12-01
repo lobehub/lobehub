@@ -1,37 +1,48 @@
-import { useClientDataSWR } from '@/libs/swr';
-import { workspaceService } from '@/services/workspace';
+import { useEffect, useSyncExternalStore } from 'react';
 
+import {
+  getWorkspaceListState,
+  loadWorkspaceList,
+  subscribeWorkspaceList,
+} from '../workspace-list';
 import type { WorkspaceListItem } from './useActiveWorkspace';
 
-export const WORKSPACES_SWR_KEY = 'workspace-list';
-
-type WorkspaceListRow = Awaited<ReturnType<typeof workspaceService.listWorkspaces>>[number];
-
-/**
- * `workspace.list` returns the membership row: the stored workspace plus the
- * caller's role. Cloud tags a row with a plan string; the self-hosted build has
- * no plans, and `WorkspaceListItem` only models the three tags the UI knows, so
- * anything else is dropped instead of narrowing the server contract.
- */
-const toWorkspaceListItem = (row: WorkspaceListRow): WorkspaceListItem => {
-  const { plan, role, ...rest } = row;
-  const item: WorkspaceListItem = { ...rest, role: role ?? undefined };
-
-  if (plan === 'business' || plan === 'free' || plan === 'pro') item.plan = plan;
-
-  return item;
-};
+export interface UseWorkspacesOptions {
+  /**
+   * Skip the request until it can succeed (e.g. while signed out). Defaults to
+   * `true` so existing call sites keep their behaviour.
+   */
+  enabled?: boolean;
+}
 
 /**
  * Workspaces the signed-in user is an active member of.
  *
  * Self-hosted deployments have no cloud workspace backend, but the admin
  * console does create real workspace / membership rows. Reading them through
- * `workspace.list` (membership-scoped) is what fills the device-share picker
- * and workspace-aware navigation; without it those surfaces stay empty.
+ * `workspace.list` (membership-scoped) is what fills the device-share picker,
+ * workspace-aware navigation, and the URL → `X-Workspace-Id` scope.
+ *
+ * Reads the user-scoped module store rather than SWR (see `workspace-list.ts`):
+ * the SWR cache is partitioned per workspace, and this list is what resolves
+ * which workspace is active.
  */
-export const useWorkspaces = (): WorkspaceListItem[] => {
-  const { data } = useClientDataSWR(WORKSPACES_SWR_KEY, () => workspaceService.listWorkspaces());
+export const useWorkspaces = (options: UseWorkspacesOptions = {}): WorkspaceListItem[] => {
+  const { enabled = true } = options;
+  const { data, error, isLoading } = useSyncExternalStore(
+    subscribeWorkspaceList,
+    getWorkspaceListState,
+    getWorkspaceListState,
+  );
 
-  return (data ?? []).map(toWorkspaceListItem);
+  useEffect(() => {
+    if (!enabled) return;
+    // A failed attempt is not retried automatically; a reload or the next
+    // explicit refresh starts a fresh request.
+    if (data !== undefined || error || isLoading) return;
+
+    void loadWorkspaceList();
+  }, [data, enabled, error, isLoading]);
+
+  return data ?? [];
 };

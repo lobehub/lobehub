@@ -9,7 +9,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
   const { authedProcedure } = await import('@/libs/trpc/lambda');
-  return { wsCompatProcedure: authedProcedure };
+  const { trpc } = await vi.importActual<{ trpc: any }>('@/libs/trpc/lambda/init');
+  return {
+    // Membership is not what this file tests; the device chain still names it.
+    lobeWorkspaceAuth: trpc.middleware(async (opts: any) => opts.next()),
+    wsCompatProcedure: authedProcedure,
+  };
 });
 
 const deviceModel = { findPersonalByDeviceId: vi.fn(), findWorkspaceDeviceById: vi.fn() };

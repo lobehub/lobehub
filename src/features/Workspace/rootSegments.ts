@@ -58,6 +58,9 @@ export const RESERVED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   ...WORKSPACE_MIRRORED_ROOT_SEGMENTS,
   ...OFF_TABLE_ROOT_SEGMENTS,
   // Personal-only roots in the SPA route table.
+  // `admin` is this fork's admin console (CUST-010) — never mirrored under a
+  // workspace slug, so it must not be read as one.
+  'admin',
   'apps',
   'desktop-onboarding',
   'me',

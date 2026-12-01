@@ -5,6 +5,24 @@ import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({ countInFlightInDirectory: vi.fn(), topicModelArgs: vi.fn() }));
 
+// These tests drive the device router with a synthetic workspace context; workspace
+// membership itself is covered by the device workspace-scope regression test, so the
+// workspace builders are plain procedures here and the file keeps testing the device
+// behaviour it owns.
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const { trpc } = await vi.importActual<{ trpc: any }>('@/libs/trpc/lambda/init');
+  const passThrough = trpc.middleware(async (opts: any) => opts.next());
+
+  return {
+    ...actual,
+    lobeWorkspaceAuth: passThrough,
+    requireWorkspaceRole: () => passThrough,
+    wsCompatProcedure: trpc.procedure,
+    wsProcedure: trpc.procedure,
+  };
+});
+
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(() => ({})) }));
 vi.mock('@/database/models/device', () => ({ DeviceModel: class {} }));
 vi.mock('@/database/models/topic', () => ({

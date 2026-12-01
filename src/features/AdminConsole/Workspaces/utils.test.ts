@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { personDisplayName, personSecondaryText, selectionNames } from './utils';
+import { pageAfterRemove, personDisplayName, personSecondaryText, selectionNames } from './utils';
+
+describe('pageAfterRemove', () => {
+  it('stays put while the page still has rows left', () => {
+    expect(pageAfterRemove({ page: 2, rowsOnPage: 20 })).toBe(2);
+    expect(pageAfterRemove({ page: 2, rowsOnPage: 2 })).toBe(2);
+  });
+
+  it('steps back when the deleted row was the last one on the page', () => {
+    // Pages are offset-based: one row on page 2 means it is the last page, so
+    // removing that row would leave the admin on an empty list.
+    expect(pageAfterRemove({ page: 2, rowsOnPage: 1 })).toBe(1);
+    expect(pageAfterRemove({ page: 5, rowsOnPage: 1 })).toBe(4);
+  });
+
+  it('never goes before the first page', () => {
+    expect(pageAfterRemove({ page: 1, rowsOnPage: 1 })).toBe(1);
+  });
+});
 
 describe('personDisplayName', () => {
   it('prefers the display name, then the account, then the email', () => {

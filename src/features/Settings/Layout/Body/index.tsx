@@ -9,6 +9,7 @@ import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/compon
 import { SearchSection } from '@/features/SettingsSearch';
 import { useSettingsScopeTitle } from '@/features/SettingsSwitch/useSettingsScopeTitle';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import WorkspaceDirectory from '@/features/Workspace/WorkspaceDirectory';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { SettingsTabs } from '@/store/global/initialState';
 import { isModifierClick } from '@/utils/navigation';
@@ -95,6 +96,8 @@ const Body = memo(() => {
           onValueChange={(keys) => onExpandedGroupsChange(keys as SettingsGroupKey[])}
         />
       </SearchSection>
+      {/* Self-hosted workspaces have no switcher: this directory is the way in. */}
+      <WorkspaceDirectory />
     </Flexbox>
   );
 });

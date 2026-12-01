@@ -3,14 +3,18 @@ import { MAX_RESOURCE_COLLABORATORS_PER_ADD } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { users } from '@/database/schemas';
+import { agentHistoryJobs, devices, environments, users, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { adminConsoleRouter } from './index';
 
-const mocks = vi.hoisted(() => ({ getServerDB: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getServerDB: vi.fn(), unenrollWorkspace: vi.fn() }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: mocks.getServerDB }));
+vi.mock('@/server/services/deviceGateway', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  deviceGateway: { unenrollWorkspace: mocks.unenrollWorkspace },
+}));
 
 const serverDB: LobeChatDatabase = await getTestDB();
 mocks.getServerDB.mockResolvedValue(serverDB);
@@ -26,7 +30,14 @@ const admin = () => callerFor(ids.admin);
 
 beforeEach(async () => {
   mocks.getServerDB.mockResolvedValue(serverDB);
+  mocks.unenrollWorkspace.mockReset();
+  mocks.unenrollWorkspace.mockResolvedValue({ success: true });
+
+  // `environments` restricts both `users` and `workspaces`, so it goes first.
+  await serverDB.delete(environments);
   await serverDB.delete(users);
+  await serverDB.delete(agentHistoryJobs);
+  await serverDB.delete(workspaces);
   await serverDB.insert(users).values([
     { email: 'admin@example.com', id: ids.admin, role: 'admin', username: 'admin' },
     { email: 'alice@example.com', fullName: 'Alice Zhang', id: ids.alice, username: 'alice' },
@@ -35,7 +46,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await serverDB.delete(environments);
   await serverDB.delete(users);
+  await serverDB.delete(agentHistoryJobs);
+  await serverDB.delete(workspaces);
 });
 
 describe('admin workspace management', () => {
@@ -238,5 +252,176 @@ describe('admin workspace management', () => {
     await expect(
       admin().addWorkspaceMembers({ role: 'member', userIds: tooMany, workspaceId: created.id }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('renames a workspace and keeps its slug', async () => {
+    const created = await admin().createWorkspace({ name: 'Old Name' });
+
+    const renamed = await admin().renameWorkspace({
+      name: 'New Name',
+      workspaceId: created.id,
+    });
+
+    // The slug is the address of existing links and is deliberately untouched.
+    expect(renamed).toEqual({ id: created.id, name: 'New Name', slug: created.slug });
+
+    const listed = await admin().listWorkspaces({ q: 'New Name' });
+    expect(listed.items[0]).toMatchObject({ id: created.id, name: 'New Name' });
+  });
+
+  it('reports a missing workspace instead of silently renaming nothing', async () => {
+    await expect(
+      admin().renameWorkspace({ name: 'Ghost', workspaceId: 'missing-workspace' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'WORKSPACE_NOT_FOUND' });
+  });
+
+  it('deletes a workspace, unenrolling each workspace device first', async () => {
+    const created = await admin().createWorkspace({ name: 'Doomed Team' });
+    await admin().addWorkspaceMember({
+      identity: 'bob',
+      role: 'member',
+      workspaceId: created.id,
+    });
+    await serverDB.insert(devices).values([
+      {
+        deviceId: 'bob-laptop',
+        identitySource: 'machine-id',
+        userId: ids.bob,
+        workspaceId: created.id,
+      },
+      {
+        deviceId: 'carol-laptop',
+        identitySource: 'machine-id',
+        shareOrigin: 'admin',
+        sharedByUserId: ids.admin,
+        userId: ids.alice,
+        workspaceId: created.id,
+      },
+    ]);
+
+    const result = await admin().deleteWorkspace({ workspaceId: created.id });
+
+    expect(result).toEqual({ removedDevices: 2, success: true });
+    // Every row is an enrollment of the same workspace pool, so each one is
+    // closed under the user it was enrolled with.
+    expect(mocks.unenrollWorkspace).toHaveBeenCalledWith({
+      deviceId: 'bob-laptop',
+      userId: ids.bob,
+      workspaceId: created.id,
+    });
+    expect(mocks.unenrollWorkspace).toHaveBeenCalledWith({
+      deviceId: 'carol-laptop',
+      userId: ids.alice,
+      workspaceId: created.id,
+    });
+
+    expect(
+      await serverDB.query.devices.findMany({
+        where: (row, { eq }) => eq(row.workspaceId, created.id),
+      }),
+    ).toHaveLength(0);
+    await expect(admin().listWorkspaceMembers({ workspaceId: created.id })).rejects.toMatchObject({
+      message: 'WORKSPACE_NOT_FOUND',
+    });
+  });
+
+  it('still deletes the workspace when the device cannot be reached', async () => {
+    const created = await admin().createWorkspace({ name: 'Offline Team' });
+    await serverDB.insert(devices).values({
+      deviceId: 'offline-laptop',
+      identitySource: 'machine-id',
+      userId: ids.bob,
+      workspaceId: created.id,
+    });
+    mocks.unenrollWorkspace.mockRejectedValue(new Error('device offline'));
+
+    await expect(admin().deleteWorkspace({ workspaceId: created.id })).resolves.toMatchObject({
+      success: true,
+    });
+    expect(
+      await serverDB.query.devices.findMany({
+        where: (row, { eq }) => eq(row.workspaceId, created.id),
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('refuses to delete a workspace owned by somebody else', async () => {
+    // WorkspaceModel.delete would remove 0 rows here; the console must say so
+    // instead of reporting a success that changed nothing.
+    await serverDB.insert(workspaces).values({
+      id: 'alice-workspace',
+      name: 'Alice Team',
+      primaryOwnerId: ids.alice,
+      slug: 'alice-team',
+    });
+
+    await expect(admin().deleteWorkspace({ workspaceId: 'alice-workspace' })).rejects.toMatchObject(
+      { code: 'BAD_REQUEST', message: 'NOT_WORKSPACE_OWNER' },
+    );
+
+    expect(await serverDB.query.workspaces.findMany()).toHaveLength(1);
+  });
+
+  it('refuses to delete while an agent transfer still points at the workspace', async () => {
+    const created = await admin().createWorkspace({ name: 'Transferring Team' });
+    await serverDB.insert(devices).values({
+      deviceId: 'busy-laptop',
+      identitySource: 'machine-id',
+      userId: ids.admin,
+      workspaceId: created.id,
+    });
+    await serverDB.insert(agentHistoryJobs).values({
+      agentIds: [],
+      sessionIds: [],
+      sourceUserId: ids.admin,
+      sourceWorkspaceId: created.id,
+      targetUserId: ids.bob,
+      totalTopics: 1,
+    });
+
+    await expect(admin().deleteWorkspace({ workspaceId: created.id })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: 'AGENT_TRANSFER_PENDING_OWNER_DELETE',
+    });
+
+    // The refusal happens before anything mutates: the workspace and its
+    // device enrollment both survive.
+    expect(await serverDB.query.workspaces.findMany()).toHaveLength(1);
+    expect(
+      await serverDB.query.devices.findMany({
+        where: (row, { eq }) => eq(row.workspaceId, created.id),
+      }),
+    ).toHaveLength(1);
+    expect(mocks.unenrollWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses to delete a workspace that still owns run environments', async () => {
+    const created = await admin().createWorkspace({ name: 'Environment Team' });
+    await serverDB.insert(devices).values({
+      deviceId: 'env-laptop',
+      identitySource: 'machine-id',
+      userId: ids.admin,
+      workspaceId: created.id,
+    });
+    await serverDB.insert(environments).values({
+      configuration: {},
+      name: 'Build env',
+      userId: ids.admin,
+      workspaceId: created.id,
+    });
+
+    await expect(admin().deleteWorkspace({ workspaceId: created.id })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: 'WORKSPACE_HAS_ENVIRONMENTS',
+    });
+
+    // `environments.workspace_id` is a restrict FK, so a late failure would
+    // land after the device loop had already detached the machine.
+    expect(mocks.unenrollWorkspace).not.toHaveBeenCalled();
+    expect(
+      await serverDB.query.devices.findMany({
+        where: (row, { eq }) => eq(row.workspaceId, created.id),
+      }),
+    ).toHaveLength(1);
   });
 });

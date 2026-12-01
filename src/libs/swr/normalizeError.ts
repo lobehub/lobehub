@@ -64,6 +64,28 @@ export const normalizeAsyncError = (error: unknown): NormalizedAsyncError => {
 };
 
 /**
+ * Server code for "the caller is not an active member of the workspace named by
+ * `X-Workspace-Id`".
+ *
+ * The scope header is a hint; the server re-checks membership. A member removed
+ * while a workspace page is open (or a stale tab) gets this 403 instead of a
+ * silent empty list, so the UI can say what happened.
+ */
+export const NOT_A_WORKSPACE_MEMBER = 'NOT_A_WORKSPACE_MEMBER';
+
+/**
+ * Whether the error is the workspace-membership refusal. Accepts both shapes a
+ * tRPC error can carry it in: a custom `data.code` or the message string (the
+ * server raises `FORBIDDEN` with this message).
+ */
+export const isWorkspaceMembershipError = (error: unknown): boolean => {
+  if (!error) return false;
+
+  const { code, rawMessage } = normalizeAsyncError(error);
+  return code === NOT_A_WORKSPACE_MEMBER || rawMessage?.includes(NOT_A_WORKSPACE_MEMBER) === true;
+};
+
+/**
  * Statuses an *automatic* backoff must not retry.
  *
  * Deliberately wider than {@link NormalizedAsyncError.retryable}, because the

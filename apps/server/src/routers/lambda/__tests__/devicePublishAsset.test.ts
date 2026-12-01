@@ -19,10 +19,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const { trpc } = await import('@/libs/trpc/lambda/init');
+  const { authedProcedure } = await import('@/libs/trpc/lambda');
   const ranks = { admin: 2, member: 1, owner: 3, viewer: 0 };
 
   return {
     ...actual,
+    // Membership is not what this file tests: the device chain names the guard,
+    // and the ctx it drives never carries a real membership row. The compat
+    // builder keeps its pre-verification shape so the ctx below is authoritative.
+    lobeWorkspaceAuth: trpc.middleware(async (opts: any) => opts.next()),
+    wsCompatProcedure: authedProcedure,
     requireWorkspaceRoleWhenScoped: (minRole: WorkspaceRole) =>
       trpc.middleware(async ({ ctx, next }) => {
         const { workspaceId, workspaceRole } = ctx as {

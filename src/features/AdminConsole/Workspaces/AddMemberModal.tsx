@@ -25,16 +25,13 @@ import { useTranslation } from 'react-i18next';
 
 import UserAvatar from '@/components/UserAvatar';
 import { useAdminWorkspaceMemberCandidates } from '@/features/AdminConsole/hooks/useAdminWorkspaces';
-import { adminConsoleService } from '@/services/adminConsole';
 
-import { getWorkspaceErrorText } from './errorText';
 import { styles } from './style';
+import { type AddMemberRole, useAddWorkspaceMembers } from './useAddWorkspaceMembers';
 import { personDisplayName, personSecondaryText, selectionNames } from './utils';
 
 /** How long typing settles before a keystroke becomes a candidate request. */
 export const CANDIDATE_SEARCH_DEBOUNCE_MS = 300;
-
-export type AddMemberRole = 'admin' | 'member';
 
 const CandidateRow = memo<{
   candidate: AdminWorkspaceMemberCandidate;
@@ -103,7 +100,11 @@ const AddMemberModal = memo<AddMemberModalProps>(({ workspaceId, onAdded }) => {
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<AddMemberRole>('member');
   const [selected, setSelected] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
+  const { submit, submitting } = useAddWorkspaceMembers({
+    onAdded,
+    onClose: close,
+    workspaceId,
+  });
 
   const debouncedQuery = useDebounce(query, { wait: CANDIDATE_SEARCH_DEBOUNCE_MS });
   const { data, isLoading } = useAdminWorkspaceMemberCandidates(workspaceId, {
@@ -139,22 +140,10 @@ const AddMemberModal = memo<AddMemberModalProps>(({ workspaceId, onAdded }) => {
   // to add" state: they call for different user reactions.
   const isSearchMiss = candidates.length === 0 && debouncedQuery.trim().length > 0;
 
-  const handleConfirm = async () => {
-    if (selected.length === 0) return;
-    setSubmitting(true);
-    try {
-      await adminConsoleService.addWorkspaceMembers({ role, userIds: selected, workspaceId });
-      toast.success(t('workspaces.addModal.added', { count: selected.length }));
-      await onAdded();
-      close();
-    } catch (error) {
-      // Everything the procedure can refuse (already a member, unknown account,
-      // duplicate race) maps to a sentence; an unmapped failure never prints a
-      // raw code.
-      toast.error(getWorkspaceErrorText(error, t));
-    } finally {
-      setSubmitting(false);
-    }
+  const handleConfirm = () => {
+    // The whole selection is one batch: the dialog closes once that batch is
+    // accepted, never between people.
+    void submit({ role, userIds: selected });
   };
 
   return (

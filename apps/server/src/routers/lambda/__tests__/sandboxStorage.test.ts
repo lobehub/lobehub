@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// serverDatabase middleware calls getServerDB(); stub it (the model mock
-// ignores the db handle anyway). Real-database behaviour is covered in
-// sandboxStorage.drive.test.ts.
+// Membership is verified in production; this suite builds the ctx by hand.
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', () =>
+  import('./_helpers/workspaceAuthTestModule').then((m) => m.workspaceAuthTestModule()),
+);
+
+// serverDatabase needs getServerDB(); real-database behaviour is in sandboxStorage.drive.test.ts.
 const { mockServerDB } = vi.hoisted(() => ({
   mockServerDB: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}) },
 }));
@@ -16,9 +19,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 const mockCreate = vi.fn();
 const mockFindById = vi.fn();
-// Separate from `findById` on purpose: the two answer different questions now,
-// and a test that stubs the readable lookup must not accidentally satisfy a
-// path that is supposed to demand ownership.
+// Separate from `findById`: a readable-lookup stub must not satisfy an ownership path.
 const mockFindOwnedById = vi.fn();
 const mockUpdate = vi.fn();
 const mockDelete = vi.fn();

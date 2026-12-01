@@ -148,6 +148,17 @@ export interface AuthContext {
   userAgent?: string;
   userId?: string | null;
   workspaceId?: string | null;
+  /**
+   * The caller's verified role in {@link AuthContext.workspaceId}, as stored in
+   * `workspace_members.role`.
+   *
+   * SECURITY: never derived from a request header. It is `undefined` in personal
+   * scope and until the workspace membership middleware has proven the caller
+   * belongs to `workspaceId`; a procedure that gates on a role must therefore
+   * run that middleware first (the `ws*Procedure` builders do) and treat a
+   * missing role as "not a member" rather than "no restriction".
+   */
+  workspaceRole?: 'admin' | 'member' | 'owner' | 'viewer';
   workTypeOptIn?: WorkTypeOptIn;
 }
 

@@ -104,6 +104,29 @@ describe('AsyncBoundary', () => {
     expect(screen.getByText('DATA_CONTENT')).toBeInTheDocument();
   });
 
+  it('explains a workspace membership refusal instead of a blank list or a Retry', () => {
+    render(
+      <AsyncBoundary
+        isEmpty
+        data={undefined}
+        empty={EMPTY}
+        error={{
+          data: { code: 'FORBIDDEN', httpStatus: 403 },
+          message: 'NOT_A_WORKSPACE_MEMBER',
+        }}
+        onRetry={vi.fn()}
+      >
+        {DATA}
+      </AsyncBoundary>,
+    );
+
+    expect(screen.getByText('asyncState.notWorkspaceMember.title')).toBeInTheDocument();
+    expect(screen.getByText('asyncState.notWorkspaceMember.desc')).toBeInTheDocument();
+    // Retrying a membership wall can never succeed.
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText('EMPTY_ONBOARDING')).not.toBeInTheDocument();
+  });
+
   it('does not offer Retry for a non-retryable (401) error', () => {
     render(
       <AsyncBoundary

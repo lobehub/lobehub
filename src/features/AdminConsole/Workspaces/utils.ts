@@ -28,6 +28,19 @@ export const personSecondaryText = (
 };
 
 /**
+ * Page to show after a successful delete.
+ *
+ * Pages are offset-based, so every page before the last one is full: a page
+ * holding the deleted row plus nothing else is the last page, and once that row
+ * is gone the page would render as an empty list. Step back one page instead of
+ * leaving the admin on a screen that reads "no workspaces".
+ */
+export const pageAfterRemove = (input: { page: number; rowsOnPage: number }): number => {
+  if (input.page <= 1 || input.rowsOnPage > 1) return input.page;
+  return input.page - 1;
+};
+
+/**
  * Names for the selection summary, in the order they were picked. Used to keep
  * the chosen people visible after their rows scroll out of the filtered list.
  */

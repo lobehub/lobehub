@@ -119,6 +119,17 @@ class AdminConsoleService {
   createWorkspace = (input: { name: string; slug?: string }) =>
     lambdaClient.adminConsole.createWorkspace.mutate(input);
 
+  /** Renames a workspace in place; its slug is untouched, so links keep working. */
+  renameWorkspace = (input: { name: string; workspaceId: string }) =>
+    lambdaClient.adminConsole.renameWorkspace.mutate(input);
+
+  /**
+   * Irreversible: the server unenrolls the workspace's devices and drops their
+   * rows before deleting the workspace itself.
+   */
+  deleteWorkspace = (workspaceId: string) =>
+    lambdaClient.adminConsole.deleteWorkspace.mutate({ workspaceId });
+
   addWorkspaceMember = (input: {
     identity: string;
     role: 'admin' | 'member';

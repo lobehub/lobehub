@@ -11,6 +11,11 @@ import { deviceOperationRecordOf, isAuditedDeviceOperation } from './operationAu
 // surfaces the workspace's shared devices; without it, the personal path is
 // unchanged (`ctx.workspaceId === undefined`).
 //
+// The header is a claim, so `wsCompatProcedure` verifies it: a caller who is not
+// an active member of that workspace gets a FORBIDDEN before any device row,
+// gateway pool or workspace model is touched. It also fills `ctx.workspaceRole`,
+// which the device edit/operate gates read.
+//
 // Every route below that takes a `deviceId` input also passes the workspace
 // visibility gate — see `assertWorkspaceDeviceVisible` for why filtering the
 // list paths alone is not enough.

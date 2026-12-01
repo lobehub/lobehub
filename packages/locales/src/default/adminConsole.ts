@@ -88,6 +88,17 @@ export default {
   'workspaces.devices': '{{count}} devices',
   'workspaces.membersTitle': 'Members of {{name}}',
   'workspaces.addMember': 'Add members',
+  'workspaces.actionsFor': 'Actions for {{name}}',
+  'workspaces.rename': 'Rename',
+  'workspaces.renameTitle': 'Rename workspace',
+  'workspaces.renameHint':
+    'Only the display name changes. The address stays the same, so existing links keep working.',
+  'workspaces.renamed': 'Workspace renamed',
+  'workspaces.delete': 'Delete',
+  'workspaces.deleteTitle': 'Delete "{{name}}"?',
+  'workspaces.deleteContent':
+    'Members lose access to this workspace and to the devices shared with it. Its devices are unbound from the workspace. Deleting a workspace cannot be undone.',
+  'workspaces.deleted': 'Workspace deleted',
   'workspaces.remove': 'Remove',
   'workspaces.removeMember': 'Remove {{name}}',
   'workspaces.removeMemberTitle': 'Remove {{name}}?',
@@ -112,6 +123,11 @@ export default {
   'workspaces.error.ownerImmutable': "The owner's role cannot be changed.",
   'workspaces.error.userNotFound': 'That account no longer exists.',
   'workspaces.error.workspaceNotFound': 'This workspace no longer exists.',
+  'workspaces.error.notWorkspaceOwner': 'Only the workspace owner can delete this workspace.',
+  'workspaces.error.workspaceHasEnvironments':
+    'This workspace still has execution environments. Stop or remove them before deleting it.',
+  'workspaces.error.agentTransferPendingDelete':
+    'An agent transfer for this workspace is still running. Wait for it to finish, then try again.',
   'workspaces.error.generic': 'The operation failed. Try again.',
   'workspaces.role.owner': 'Owner',
   'workspaces.role.admin': 'Admin',
