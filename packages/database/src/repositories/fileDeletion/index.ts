@@ -1,5 +1,6 @@
 import { FileSource } from '@lobechat/types';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import type { FileItem } from '../../schemas';
@@ -179,6 +180,55 @@ export class FileDeletionRepository {
         );
 
       return this.deleteRows(trx, fileList, removeGlobalFile);
+    });
+  };
+
+  /**
+   * Delete the rows among `ids` that still satisfy `condition`, re-checked under
+   * a row lock, so a reference written since the caller's scan keeps its file.
+   * For one-off cleanups of files nothing references any more.
+   *
+   * Returns:
+   * - `deleted`: the rows removed.
+   * - `released`: rows whose stored object to remove after commit — a hashed row
+   *   whose global object became unreferenced, or an unhashed row whose key no
+   *   remaining row uses.
+   */
+  deleteStillMatching = async (
+    ids: string[],
+    condition: SQL | undefined,
+    removeGlobalFile: boolean = true,
+  ): Promise<{ deleted: FileItem[]; released: FileItem[] }> => {
+    if (ids.length === 0) return { deleted: [], released: [] };
+
+    return this.db.transaction(async (trx) => {
+      const fileList = await trx
+        .select()
+        .from(files)
+        .where(and(inArray(files.id, ids), this.ownership(), condition))
+        .orderBy(asc(files.id))
+        .for('update');
+
+      const released = await this.deleteRows(trx, fileList, removeGlobalFile);
+
+      const unhashed = fileList.filter((file) => !file.fileHash);
+      if (!removeGlobalFile || unhashed.length === 0) return { deleted: fileList, released };
+
+      const stillUsed = await trx
+        .selectDistinct({ url: files.url })
+        .from(files)
+        .where(
+          inArray(
+            files.url,
+            unhashed.map((file) => file.url),
+          ),
+        );
+      const stillUsedUrls = new Set(stillUsed.map((row) => row.url));
+
+      return {
+        deleted: fileList,
+        released: [...released, ...unhashed.filter((file) => !stillUsedUrls.has(file.url))],
+      };
     });
   };
 
