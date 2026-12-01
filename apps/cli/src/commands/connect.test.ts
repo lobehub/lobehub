@@ -61,6 +61,16 @@ const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined)
 const mintWorkspaceConnectTokenMock = vi.hoisted(() => vi.fn());
 const registerWorkspaceDeviceMock = vi.hoisted(() => vi.fn());
 
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => {
   const actual = await importOriginal<typeof DeviceRegister>();
   return {

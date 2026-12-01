@@ -39,6 +39,20 @@ describe('deriveAccountView', () => {
     expect(view.session).toEqual({ resetsAt: null, usedPercent: 0 });
   });
 
+  it('keeps the main session when a newer Codex side bucket reports its own 5-hour window', () => {
+    const view = deriveAccountView(
+      { enabled: true },
+      [
+        reading('session', 30, NOW + HOUR, NOW - HOUR),
+        { ...reading('session', 100, NOW + 2 * HOUR), scopeKey: 'codex_other' },
+      ],
+      NOW,
+    );
+
+    expect(view.status).toBe('available');
+    expect(view.session).toEqual({ resetsAt: NOW + HOUR, usedPercent: 30 });
+  });
+
   it('reports both windows and the newest sync time for an available account', () => {
     const view = deriveAccountView(
       { enabled: true },

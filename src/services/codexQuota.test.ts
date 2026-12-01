@@ -19,6 +19,10 @@ vi.mock('./agentQuota', () => ({
 vi.mock('./electron/heterogeneousAgent', () => ({
   heterogeneousAgentService: { getCodexQuota: vi.fn() },
 }));
+const resolveGatewayDeviceId = vi.hoisted(() => vi.fn());
+vi.mock('@/store/electron', () => ({
+  getElectronStoreState: () => ({ resolveGatewayDeviceId }),
+}));
 
 const account = {
   id: 'account-a',
@@ -72,9 +76,19 @@ describe('account-scoped Codex quota', () => {
     const result = await createCodexQuotaReader({})({});
     expect(result.identity?.externalAccountId).toBe('external-a');
     expect(agentQuotaService.ingestCodexSnapshot).toHaveBeenCalledWith({
+      deviceId: undefined,
       identity: sample.identity,
       readings: [reading],
     });
+  });
+
+  it('records a local sample against this desktop’s device', async () => {
+    vi.mocked(agentQuotaService.listAccounts).mockResolvedValue([]);
+    resolveGatewayDeviceId.mockResolvedValue('desktop-device');
+    await createCodexQuotaReader({})({});
+    expect(agentQuotaService.ingestCodexSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'desktop-device' }),
+    );
   });
 
   it('keeps local quota usable when the persistence backend is unavailable', async () => {
