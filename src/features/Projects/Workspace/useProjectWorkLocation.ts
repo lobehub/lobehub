@@ -3,6 +3,7 @@
 import { isDesktop } from '@lobechat/const';
 import type { DeviceExecutionTarget } from '@lobechat/types';
 
+import { usePoolRoutedLabel } from '@/features/AgentDevicePool/usePoolRoutedLabel';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { devicePoolForAgent } from '@/features/ExecutionTargetPicker';
 import {
@@ -36,12 +37,17 @@ export const useProjectWorkLocation = (agentId: string) => {
     isHetero: !!heteroType,
     workspaceScoped,
   });
-  const boundDevice = devices?.find((device) => device.deviceId === agencyConfig?.boundDeviceId);
+  // A pool-bound agent's run picks its device when it starts: no single
+  // machine to name or move to, so the place is the pool and stays as it is.
+  const pool = usePoolRoutedLabel(agencyConfig);
+  const boundDevice = pool
+    ? undefined
+    : devices?.find((device) => device.deviceId === agencyConfig?.boundDeviceId);
   // This desktop's own gateway id, which a `local` run works on.
   const currentDeviceId = useElectronStore((s) =>
     isDesktop ? s.gatewayDeviceInfo?.deviceId : undefined,
   );
-  const switchable = canDisplayExecutionTarget && canSelectExecutionTarget;
+  const switchable = canDisplayExecutionTarget && canSelectExecutionTarget && !pool;
 
   /** Resolves `false` when the move was refused or failed; picking the current place is a no-op. */
   const select = async (next: DeviceExecutionTarget, deviceId?: string) => {
@@ -80,9 +86,12 @@ export const useProjectWorkLocation = (agentId: string) => {
     /** A fixed workspace target, or a member who may not change it, keeps the place as it is. */
     switchable,
     target,
-    /** The machine a device or local run works on; none for the sandbox. */
-    machineDeviceId:
-      target === 'device'
+    /** The pool a pool-bound agent's runs pick their device from, as the chip names it. */
+    pool,
+    /** The machine a device or local run works on; none for the sandbox or a pool. */
+    machineDeviceId: pool
+      ? undefined
+      : target === 'device'
         ? agencyConfig?.boundDeviceId
         : target === 'local'
           ? (currentDeviceId ?? agencyConfig?.boundDeviceId)

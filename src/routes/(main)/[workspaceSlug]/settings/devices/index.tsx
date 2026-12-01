@@ -4,6 +4,7 @@ import { memo, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
+import DevicesPageTabs from '@/features/DevicePools/DevicesPageTabs';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 /**
@@ -29,10 +30,14 @@ const WorkspaceDevicesSetting = memo(() => {
 
   return (
     <>
-      <DeviceManager
-        scope={'workspace'}
-        onConnect={() => setOpen(true)}
-        onOpenDevice={(id) => navigate(`/settings/devices/${encodeURIComponent(id)}`)}
+      <DevicesPageTabs
+        devices={
+          <DeviceManager
+            scope={'workspace'}
+            onConnect={() => setOpen(true)}
+            onOpenDevice={(id) => navigate(`/settings/devices/${encodeURIComponent(id)}`)}
+          />
+        }
       />
 
       <DeviceConnectModal

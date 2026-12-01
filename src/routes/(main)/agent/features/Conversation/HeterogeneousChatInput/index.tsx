@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
+import { isDevicePoolRouted } from '@lobechat/heterogeneous-agents';
 import {
   useAccountPoolGatePending,
   useAccountPoolRouted,
@@ -162,7 +163,8 @@ const HeterogeneousChatInput = memo(() => {
   // A pool-bound agent's run picks its own device: no device pick to ask for and
   // no bound device to wait on. A pool with nothing runnable fails the run with
   // its reason instead.
-  const poolRouted = useAccountPoolRouted(agencyConfig);
+  // A device pool is not gated; an account pool only while its flag is open.
+  const poolRouted = useAccountPoolRouted(agencyConfig) || isDevicePoolRouted(agencyConfig);
   // Until the pool flags answer, placement is unknown: hold Send (the guards above are lifted).
   const poolGatePending = useAccountPoolGatePending(agencyConfig);
   const deviceSelectionRequired =

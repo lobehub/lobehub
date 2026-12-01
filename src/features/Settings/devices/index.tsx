@@ -4,6 +4,7 @@ import { memo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
+import DevicesPageTabs from '@/features/DevicePools/DevicesPageTabs';
 
 interface PageProps {
   mobile?: boolean;
@@ -29,7 +30,11 @@ const Page = memo<PageProps>(() => {
   // has no visibility tabs, and the shared settings header already shows the
   // page title, so the toolbar's leading slot stays empty.
   const list = (
-    <DeviceManager scope={'personal'} onConnect={handleConnect} onOpenDevice={openDevice} />
+    <DevicesPageTabs
+      devices={
+        <DeviceManager scope={'personal'} onConnect={handleConnect} onOpenDevice={openDevice} />
+      }
+    />
   );
 
   const connectModal = (
