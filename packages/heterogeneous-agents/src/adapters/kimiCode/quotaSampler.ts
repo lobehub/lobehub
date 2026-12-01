@@ -2,13 +2,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import type { HeteroQuotaWindow } from '../../quota/snapshot';
+import type { QuotaAccountIdentity } from '../../quota/types';
 import type {
-  HeteroQuotaWindow,
   KimiCodeExtraUsage,
   KimiCodeQuotaSnapshot,
   KimiCodeQuotaUnavailableReason,
-} from '../../quota/snapshot';
-import type { QuotaAccountIdentity } from '../../quota/types';
+} from './quota';
 import {
   buildKimiCodeQuotaWindows,
   KIMI_CODE_MONTHLY_WINDOW_MINUTES,

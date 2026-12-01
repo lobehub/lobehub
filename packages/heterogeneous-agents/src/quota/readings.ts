@@ -1,4 +1,5 @@
-import type { ClaudeCodeScopedWeekly, HeteroQuotaWindow } from './snapshot';
+import type { ClaudeCodeScopedWeekly } from '../adapters/claudeCode/quota';
+import type { HeteroQuotaWindow } from './snapshot';
 import type { QuotaLimitReading } from './types';
 import { windowSecondsForKind } from './types';
 

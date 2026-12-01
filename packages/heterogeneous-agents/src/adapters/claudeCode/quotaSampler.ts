@@ -5,13 +5,10 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import { buildClaudeQuotaWindows } from '../../quota/readings';
-import type {
-  ClaudeCodeQuotaSnapshot,
-  ClaudeCodeQuotaUnavailableReason,
-} from '../../quota/snapshot';
 import { parseClaudeAccountIdentity } from '../../quota-sampler/identity';
 import type { ClaudeUsagePayload } from '../../quota-sampler/usageApi';
 import { mapClaudeUsageToReadings } from '../../quota-sampler/usageApi';
+import type { ClaudeCodeQuotaSnapshot, ClaudeCodeQuotaUnavailableReason } from './quota';
 import type { ClaudeCodeExternalRoutingEnvKey } from './quotaRouting';
 import {
   CLAUDE_CODE_EXTERNAL_ROUTING_ENV_KEYS,

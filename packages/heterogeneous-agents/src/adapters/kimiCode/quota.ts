@@ -1,7 +1,38 @@
 import type { QuotaDisplayReading } from '../../quota/readings';
 import { toQuotaWindow } from '../../quota/readings';
 import type { HeteroQuotaWindow } from '../../quota/snapshot';
-import type { QuotaLimitReading } from '../../quota/types';
+import type { QuotaAccountIdentity, QuotaLimitReading } from '../../quota/types';
+
+/** Booster-wallet top-up balance reported alongside the Kimi Code rate limits. */
+export interface KimiCodeExtraUsage {
+  balanceCents: number;
+  currency: string;
+  monthlyChargeLimitCents: number;
+  monthlyChargeLimitEnabled: boolean;
+  monthlyUsedCents: number;
+  totalCents: number;
+}
+
+export type KimiCodeQuotaUnavailableReason = 'credentials-expired' | 'credentials-not-found';
+
+export interface KimiCodeQuotaSnapshot {
+  error: string | null;
+  extraUsage: KimiCodeExtraUsage | null;
+  identity?: QuotaAccountIdentity | null;
+  /** `limit_month_total` (windowMinutes 43200). */
+  monthly: HeteroQuotaWindow | null;
+  /** `limit_month_code` (windowMinutes 43200). */
+  monthlyCode: HeteroQuotaWindow | null;
+  provider: 'kimi-code';
+  readings?: QuotaLimitReading[];
+  reason?: KimiCodeQuotaUnavailableReason;
+  /** `limit_5h` (windowMinutes 300). */
+  session: HeteroQuotaWindow | null;
+  status: 'error' | 'ok' | 'unavailable';
+  updatedAt: number;
+  /** `limit_7d` (windowMinutes 10080). */
+  weekly: HeteroQuotaWindow | null;
+}
 
 export const KIMI_CODE_SESSION_WINDOW_MINUTES = 5 * 60;
 export const KIMI_CODE_WEEKLY_WINDOW_MINUTES = 7 * 24 * 60;
