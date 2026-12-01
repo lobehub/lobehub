@@ -6,13 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentModel } from '@/database/models/agent';
 import { FileModel } from '@/database/models/file';
+import { TopicModel } from '@/database/models/topic';
 import {
   agentDocuments,
   agentShares,
   documents,
   files,
   globalFiles,
+  messagePlugins,
+  messages,
   users,
+  works,
+  workVersions,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
@@ -50,6 +55,7 @@ const userId = 'storage-release-user';
 
 let service: TrashService;
 let agentModel: AgentModel;
+let topicModel: TopicModel;
 let fileModel: FileModel;
 
 beforeEach(async () => {
@@ -59,6 +65,7 @@ beforeEach(async () => {
   await serverDB.insert(users).values({ id: userId });
   service = new TrashService(serverDB, userId);
   agentModel = new AgentModel(serverDB, userId);
+  topicModel = new TopicModel(serverDB, userId);
   fileModel = new FileModel(serverDB, userId);
 });
 
@@ -116,6 +123,28 @@ const addAgentDocument = async (agentId: string, fileId: string) => {
     .values({ agentId, documentId: document.id, userId })
     .returning();
   return { bindingId: binding.id, documentId: document.id };
+};
+
+/** A tool message whose result echoed an uploaded image (CC `Read` on an image file). */
+const addToolResultImage = async (params: { fileId: string; topicId: string; agentId: string }) => {
+  const messageId = `msg-${params.fileId}-${Math.random().toString(36).slice(2, 8)}`;
+  await serverDB.insert(messages).values({
+    agentId: params.agentId,
+    content: 'read image',
+    id: messageId,
+    role: 'tool',
+    topicId: params.topicId,
+    userId,
+  });
+  await serverDB.insert(messagePlugins).values({
+    apiName: 'Read',
+    id: messageId,
+    identifier: 'claude-code',
+    state: { images: [{ fileId: params.fileId, mediaType: 'image/png', url: 'u' }] },
+    toolCallId: `call-${messageId}`,
+    userId,
+  });
+  return messageId;
 };
 
 const fileIds = async (ids: string[]) =>
@@ -180,6 +209,106 @@ describe('storage release on permanent delete', () => {
       expect(await fileIds(['file-visitor', 'file-other-visitor'])).toEqual(['file-other-visitor']);
       expect(await fileModel.countUsage()).toBe(100);
       expect(deletedKeys).toEqual(['files/file-visitor.png']);
+    });
+
+    it("removes the tool-result images of the agent's conversations", async () => {
+      const agent = await agentModel.create({ title: 'Coder' });
+      const topic = await topicModel.create({ agentId: agent.id, title: 't' });
+      await addFile('file-tool-image', { source: FileSource.ToolResult });
+      await addToolResultImage({ agentId: agent.id, fileId: 'file-tool-image', topicId: topic.id });
+
+      const root = await service.trashAgent(agent.id);
+      await service.purge([root!.id]);
+
+      expect(await fileIds(['file-tool-image'])).toEqual([]);
+      expect(deletedKeys).toEqual(['files/file-tool-image.png']);
+    });
+  });
+
+  describe('tool-result images', () => {
+    it('removes the images of a purged topic', async () => {
+      const agent = await agentModel.create({ title: 'Coder' });
+      const topic = await topicModel.create({ agentId: agent.id, title: 't' });
+      await addFile('file-topic-image', { source: FileSource.ToolResult });
+      await addToolResultImage({
+        agentId: agent.id,
+        fileId: 'file-topic-image',
+        topicId: topic.id,
+      });
+      expect(await fileModel.countUsage()).toBe(100);
+
+      const [root] = await service.trashTopics([topic.id]);
+      await service.purge([root.id]);
+
+      expect(await fileIds(['file-topic-image'])).toEqual([]);
+      expect(await fileModel.countUsage()).toBe(0);
+      expect(deletedKeys).toEqual(['files/file-topic-image.png']);
+    });
+
+    it('removes the images of a purged message', async () => {
+      const agent = await agentModel.create({ title: 'Coder' });
+      const topic = await topicModel.create({ agentId: agent.id, title: 't' });
+      await addFile('file-message-image', { source: FileSource.ToolResult });
+      const messageId = await addToolResultImage({
+        agentId: agent.id,
+        fileId: 'file-message-image',
+        topicId: topic.id,
+      });
+
+      const [root] = await service.trashMessages([messageId]);
+      await service.purge([root.id]);
+
+      expect(await fileIds(['file-message-image'])).toEqual([]);
+      expect(deletedKeys).toEqual(['files/file-message-image.png']);
+    });
+
+    it('keeps an image another message or a Work still shows', async () => {
+      const agent = await agentModel.create({ title: 'Coder' });
+      const topic = await topicModel.create({ agentId: agent.id, title: 't' });
+      const kept = await topicModel.create({ agentId: agent.id, title: 'kept' });
+      await addFile('file-copied-image', { source: FileSource.ToolResult });
+      await addFile('file-collected-image', { source: FileSource.ToolResult });
+      await addToolResultImage({
+        agentId: agent.id,
+        fileId: 'file-copied-image',
+        topicId: topic.id,
+      });
+      await addToolResultImage({
+        agentId: agent.id,
+        fileId: 'file-copied-image',
+        topicId: kept.id,
+      });
+      await addToolResultImage({
+        agentId: agent.id,
+        fileId: 'file-collected-image',
+        topicId: topic.id,
+      });
+      await serverDB.insert(works).values({
+        id: 'work-collection',
+        resourceType: 'collection',
+        title: 'Moodboard',
+        toolIdentifier: 'lobehub-cli',
+        toolName: 'work',
+        type: 'collection',
+        userId,
+        visibility: 'private',
+      });
+      await serverDB.insert(workVersions).values({
+        changeType: 'created',
+        metadata: { collection: { items: [{ fileId: 'file-collected-image', url: 'u' }] } },
+        toolIdentifier: 'lobehub-cli',
+        toolName: 'work',
+        version: 1,
+        workId: 'work-collection',
+      });
+
+      const [root] = await service.trashTopics([topic.id]);
+      await service.purge([root.id]);
+
+      expect(await fileIds(['file-copied-image', 'file-collected-image'])).toEqual(
+        expect.arrayContaining(['file-copied-image', 'file-collected-image']),
+      );
+      expect(deletedKeys).toEqual([]);
     });
   });
 });
