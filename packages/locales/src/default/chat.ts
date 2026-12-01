@@ -4843,17 +4843,6 @@ export default {
   'worktreeRestore.waiting': 'Waiting for the worktree cleanup to finish before restoring it…',
   'you': 'You',
   'sandboxDrive.root': 'Root',
-  'sandboxOptions.temporary': 'Temporary',
-  'sandboxDrive.title': 'Cloud drive',
-  'sandboxDrive.browseOther': 'Choose another folder…',
-  'sandboxDrive.fallback.directoryMissing':
-    'This folder no longer exists on the drive. Runs use a temporary sandbox until you pick another folder.',
-  'sandboxDrive.fallback.instanceUnavailable':
-    'This folder can’t be used here any more. Runs use a temporary sandbox until you pick another folder.',
-  'sandboxDrive.fallback.rootNotAllowed':
-    'The public drive’s root cannot be a working folder. This run will use a temporary sandbox; pick a folder.',
-  'sandboxDrive.fallback.instanceRebuildRequired':
-    'This private folder is on the public drive and can’t be used there. This run will use a temporary sandbox; pick another folder.',
   'input.costEstimate.hintUsd': 'Estimated cost: about {{amount}}',
   'input.costEstimate.usdPerMillionTokens': '{{amount}} / 1M tokens',
   'resource.artifacts.history.restoreFailedRetry':
