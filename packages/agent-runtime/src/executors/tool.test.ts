@@ -62,6 +62,28 @@ describe('single tool executors', () => {
     expect(result.newState.cost.total).toBe(0.008_12);
   });
 
+  it('records the charge of a call cancelled after it ran', async () => {
+    (host.transports.tools!.getCost as Mock).mockReturnValue(0.5);
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      interrupted: true,
+      result: { content: 'Blocked', cost: 0.008_12, success: false },
+    });
+
+    const result = await callTool(host)(
+      {
+        payload: { parentMessageId: 'assistant-msg-1', toolCalling: createToolCall() },
+        type: 'call_tool',
+      },
+      createState(),
+    );
+
+    expect(result.newState.cost.tools.total).toBe(0.008_12);
+    expect(result.newState.usage.tools.byTool).toMatchObject([
+      { calls: 1, errors: 1, name: 'web-search/search' },
+    ]);
+  });
+
   it('falls back to the fixed per-call price when the call reports no charge', async () => {
     (host.transports.tools!.getCost as Mock).mockReturnValue(0.5);
 
