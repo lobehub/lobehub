@@ -51,18 +51,15 @@ import { useElectronStore } from '@/store/electron';
 import { useTopicId } from '../hooks/useTopicId';
 import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
 import { autoDispatchPool, summarizeAutoTarget } from './autoTargetSummary';
-import CloudSandboxOptions from './CloudSandboxOptions';
 import DeviceGroupSubmenu from './DeviceGroupSubmenu';
 import DeviceOptionRow from './DeviceOptionRow';
 import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
-import GroupSubmenu from './GroupSubmenu';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
 import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
-import { useSandboxOptions } from './useSandboxOptions';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
 
 /** Toast for each wake refusal the user can act on. */
@@ -392,18 +389,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     [selectTarget],
   );
 
-  // The cloud sandbox's storage — temporary, or a drive folder — is picked one
-  // level under its row. Asked once the menu could show it.
-  const sandboxOptions = useSandboxOptions(agentId, {
-    enabled: supportsSandbox && (open || executionTarget === 'sandbox'),
-    topicId,
-  });
-  // An option picked while the conversation runs elsewhere moves it to the
-  // cloud sandbox first; the menu stays open for the other option.
-  const ensureSandbox = useCallback(async () => {
-    if (executionTarget !== 'sandbox') await selectTarget('sandbox');
-  }, [executionTarget, selectTarget]);
-
   // Setting up the backend raises an elevation prompt and creates a dedicated
   // OS account, so it only ever happens on this explicit click. The popover
   // stays open throughout — the user came here to pick an environment, and the
@@ -520,8 +505,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
 
   // Compute chip
   let chipIcon: ReactNode = <ExecutionTargetIcon target={'sandbox'} />;
-  // One cloud sandbox: whether it keeps files on the drive, and what it is set
-  // up from, are its options on the chips beside this one.
   let chipLabel = t('heteroAgent.executionTarget.sandbox');
   if (chipExecutionTarget === 'none') {
     chipIcon = <ExecutionTargetIcon target={'none'} />;
@@ -722,11 +705,12 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           onClick={() => void handleSelect('auto')}
         />
       )}
-      {/* One cloud sandbox, its storage one level down: a temporary sandbox,
-          or a folder on the drive. A runtime that cannot use it gets a
-          disabled row saying why. */}
+      {/* One cloud sandbox, picked directly: it always runs as a temporary
+          sandbox now that the drive is gone. A runtime that cannot use it gets
+          a disabled row saying why. */}
       {supportsSandbox ? (
-        <GroupSubmenu
+        <OptionRow
+          compact
           active={isActive('sandbox')}
           icon={<ExecutionTargetIcon target={'sandbox'} />}
           label={t('heteroAgent.executionTarget.sandbox')}
@@ -736,13 +720,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               {t('heteroAgent.executionTarget.sandboxFreeTag')}
             </Tag>
           }
-        >
-          <CloudSandboxOptions
-            options={sandboxOptions}
-            onClose={() => setOpen(false)}
-            onEnsureSandbox={ensureSandbox}
-          />
-        </GroupSubmenu>
+          onClick={() => void handleSelect('sandbox')}
+        />
       ) : (
         <OptionRow
           compact
