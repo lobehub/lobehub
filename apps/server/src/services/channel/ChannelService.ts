@@ -46,6 +46,8 @@ import { agents, users } from '@/database/schemas';
 import { AgentService } from '@/server/services/agent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { FileService } from '@/server/services/file';
+import { notifyUsers } from '@/server/services/user/notify';
+import { after } from '@/server/utils/scheduleAfterResponse';
 
 import { ChannelCoordinator } from './ChannelCoordinator';
 import { channelContacts } from './contacts';
@@ -54,6 +56,7 @@ import { notifyChannelDirectMessages } from './directMessage';
 import { answerIntervention } from './interventionAsk';
 import { notifyChannelMentions } from './mention';
 import { notifyChannel } from './notify';
+import { CHANNEL_PREFS_TOPIC } from './prefsTopic';
 import { wakeChannel } from './queue';
 import { resolveChannelRoutingConfig } from './routingConfig';
 import { parseShareHandle } from './shareHandle';
@@ -563,6 +566,15 @@ export class ChannelService {
     );
 
   changed = (channelId: string) => notifyChannel(this.db, channelId);
+
+  /**
+   * The caller's own list settings changed (read marks, pins, sections, hiding, notification
+   * mute). They belong to this user alone, so no Channel event carries them; this tells the
+   * user's other open clients to read their list again. After the response, best-effort.
+   */
+  prefsChanged = () => {
+    after(() => notifyUsers(CHANNEL_PREFS_TOPIC, [this.userId]));
+  };
 
   /** Adds `displayTitle` to a Channel handed back to a client; see `withDisplayTitle`. */
   private withDisplayTitle = async <

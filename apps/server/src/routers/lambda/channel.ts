@@ -403,41 +403,49 @@ export const channelRouter = router({
   })),
   markRead: externalChannelProcedure
     .input(z.object({ channelId, sequence: z.number().int().nonnegative() }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.repository.markRead(input.channelId, input.sequence),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.repository.markRead(input.channelId, input.sequence);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   /**
    * Turns the caller's own push notifications for the conversation off or on. Personal: Agents
    * still reply (see `setMemberMuted` for that) and other members are untouched.
    */
   setNotificationsMuted: externalChannelProcedure
     .input(z.object({ channelId, muted: z.boolean() }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.repository.setNotificationsMuted(input.channelId, input.muted),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.repository.setNotificationsMuted(
+        input.channelId,
+        input.muted,
+      );
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   /** Pins or unpins the conversation atop the caller's own list. */
   setPinned: externalChannelProcedure
     .input(z.object({ channelId, pinned: z.boolean() }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.setPinned(input.channelId, input.pinned),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.setPinned(input.channelId, input.pinned);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   /** Files the conversation under one of the caller's own sections; null returns it to the built-in one. */
   moveToSection: externalChannelProcedure
     .input(z.object({ channelId, sectionId: sectionId.nullable() }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.moveToSection(input.channelId, input.sectionId),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.moveToSection(input.channelId, input.sectionId);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   /** Hides the conversation from the caller's own list until its next message, or shows it again. */
   setHidden: externalChannelProcedure
     .input(z.object({ channelId, hidden: z.boolean() }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.repository.setHidden(input.channelId, input.hidden),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.repository.setHidden(input.channelId, input.hidden);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   /** The caller's own sidebar sections in the current scope, in order. */
   listSections: externalChannelProcedure.query(async ({ ctx }) => ({
     data: await ctx.channelService.repository.sections.list(),
@@ -445,10 +453,11 @@ export const channelRouter = router({
   })),
   createSection: externalChannelProcedure
     .input(z.object({ name: sectionName }))
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.repository.sections.create(input.name),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.repository.sections.create(input.name);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   updateSection: externalChannelProcedure
     .input(
       z.object({
@@ -456,14 +465,16 @@ export const channelRouter = router({
         value: z.object({ collapsed: z.boolean().optional(), name: sectionName.optional() }),
       }),
     )
-    .mutation(async ({ ctx, input }) => ({
-      data: await ctx.channelService.repository.sections.update(input.id, input.value),
-      success: true,
-    })),
+    .mutation(async ({ ctx, input }) => {
+      const data = await ctx.channelService.repository.sections.update(input.id, input.value);
+      ctx.channelService.prefsChanged();
+      return { data, success: true };
+    }),
   reorderSections: externalChannelProcedure
     .input(z.object({ ids: z.array(sectionId).max(200) }))
     .mutation(async ({ ctx, input }) => {
       await ctx.channelService.repository.sections.reorder(input.ids);
+      ctx.channelService.prefsChanged();
       return { success: true };
     }),
   /** Deletes a section; its conversations return to the built-in sections. */
@@ -471,6 +482,7 @@ export const channelRouter = router({
     .input(z.object({ id: sectionId }))
     .mutation(async ({ ctx, input }) => {
       await ctx.channelService.repository.sections.remove(input.id);
+      ctx.channelService.prefsChanged();
       return { success: true };
     }),
   remove: channelProcedure.input(z.object({ channelId })).mutation(async ({ ctx, input }) => {
