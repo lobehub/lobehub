@@ -170,6 +170,30 @@ describe('getPricingOptions hook', () => {
     );
   });
 
+  it('does not dispatch a Responses request if pricing options reject', async () => {
+    const create = vi.fn();
+    const getPricingOptions = vi.fn().mockRejectedValue(new Error('pricing unavailable'));
+    const Runtime = createOpenAICompatibleRuntime({
+      baseURL: 'https://api.test.com/v1',
+      chatCompletion: { getPricingOptions, useResponse: true },
+      customClient: {
+        createClient: () => ({ responses: { create } }) as unknown as OpenAI,
+      },
+      provider: 'test-provider',
+    });
+
+    await expect(
+      new Runtime({ apiKey: 'test' }).chat({
+        messages: [{ content: 'hi', role: 'user' }],
+        model: 'test-model',
+        stream: true,
+      }),
+    ).rejects.toBeDefined();
+
+    expect(getPricingOptions).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('should price lookup units through the forwarded options end to end', async () => {
     const usageChunk = {
       choices: [],
