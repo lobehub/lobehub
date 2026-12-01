@@ -89,37 +89,31 @@ const projectRoutes: RouteObject[] = [
     children: [
       {
         ...projectWorkspaceRoute,
-        children: overlayRoutes(projectWorkspaceRoute.children ?? [], {
-          // Like `/channels/*` below: Channels have no mobile layout yet.
-          'channels/:channelId': (route) => ({
-            ...route,
-            element: redirectElement('..'),
-            handle: undefined,
-          }),
-          'channels/:channelId/threads/:threadId': (route) => ({
-            ...route,
-            element: redirectElement('../..'),
-            handle: undefined,
-          }),
-          'channels/:channelId/settings': (route) => ({
-            ...route,
-            element: redirectElement('../..'),
-            handle: undefined,
-          }),
-          'index': withHandle({
-            mobileShellHeader: true,
-            mobileShellTitle: ProjectMobileShellTitle,
-          }),
-          // The settings page opens with its own "Project settings" heading.
-          'settings/:section?': withHandle({ mobileShellHeader: 'untitled' }),
-          'topic/:topicId?': (route) => ({
-            ...route,
-            element: dynamicElement(
-              () => import('@/routes/(mobile)/project/[projectId]/topic'),
-              'Mobile > Project Topic',
+        children: [
+          ...overlayRoutes(
+            // Like `/channels/*` below: Channels have no mobile layout yet.
+            (projectWorkspaceRoute.children ?? []).filter(
+              (route) => !route.path?.startsWith('channels/'),
             ),
-          }),
-        }),
+            {
+              'index': withHandle({
+                mobileShellHeader: true,
+                mobileShellTitle: ProjectMobileShellTitle,
+              }),
+              // The settings page opens with its own "Project settings" heading.
+              'settings/:section?': withHandle({ mobileShellHeader: 'untitled' }),
+              'topic/:topicId?': (route) => ({
+                ...route,
+                element: dynamicElement(
+                  () => import('@/routes/(mobile)/project/[projectId]/topic'),
+                  'Mobile > Project Topic',
+                ),
+              }),
+            },
+          ),
+          // A project's Channel links open the project home.
+          { element: redirectElement('..'), path: 'channels/*' },
+        ],
         errorElement: undefined,
         path: undefined,
       } as RouteObject,
