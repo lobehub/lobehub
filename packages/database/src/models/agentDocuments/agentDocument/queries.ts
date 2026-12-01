@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
+import { ordinaryDocumentAccessScope } from '@lobechat/types';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import {
   AGENT_SKILL_TEMPLATE_ID,
@@ -7,7 +21,8 @@ import {
   documents,
   knowledgeBaseFiles,
 } from '../../../schemas';
-import type { Transaction } from '../../../type';
+import type { LobeChatDatabase, Transaction } from '../../../type';
+import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
 import { isUuid } from '../../../utils/uuid';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules } from '../policy';
@@ -580,4 +595,32 @@ export async function listBindingsByAgents(
     .select({ documentId: agentDocuments.documentId, id: agentDocuments.id })
     .from(agentDocuments)
     .where(and(agentDocOwnership(ctx), inArray(agentDocuments.agentId, agentIds)));
+}
+
+/**
+ * Trashed bindings, across every owner, whose deletion predates `deletedBefore`
+ * — oldest first, so a bounded sweep drains the backlog in order. Visitor-owned
+ * share documents are excluded: an owner-scoped purge cannot reach them.
+ */
+export async function listExpiredTrash(
+  db: LobeChatDatabase,
+  options: { deletedBefore: Date; limit: number },
+): Promise<{ agentId: string; id: string; userId: string; workspaceId: string | null }[]> {
+  return db
+    .select({
+      agentId: agentDocuments.agentId,
+      id: agentDocuments.id,
+      userId: agentDocuments.userId,
+      workspaceId: agentDocuments.workspaceId,
+    })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+    .where(
+      and(
+        lte(agentDocuments.deletedAt, options.deletedBefore),
+        documentMatchesAccessScope(documents.metadata, ordinaryDocumentAccessScope),
+      ),
+    )
+    .orderBy(asc(agentDocuments.deletedAt), asc(agentDocuments.id))
+    .limit(options.limit);
 }
