@@ -172,6 +172,31 @@ export const wakeManagedDevice = async (
 };
 
 /**
+ * Why a provider refused to wake a managed device, when the user can act on it:
+ *
+ * - `quota`: the plan runs no more devices at once.
+ * - `funds`: the owner has no device time left to pay for it.
+ *
+ * A provider reports one by throwing an error whose `wakeRefusal` names it.
+ * Any other error reads as the device failing to wake.
+ */
+export type ManagedDeviceWakeRefusal = 'funds' | 'quota';
+
+/** Message of a refused wake, as the wake procedure answers it; the client localizes each code. */
+export const MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES: Record<ManagedDeviceWakeRefusal, string> = {
+  funds: 'MANAGED_DEVICE_FUNDS_EXHAUSTED',
+  quota: 'MANAGED_DEVICE_QUOTA_EXCEEDED',
+};
+
+/** The refusal a provider's wake error carries, if any. */
+export const getManagedDeviceWakeRefusal = (
+  error: unknown,
+): ManagedDeviceWakeRefusal | undefined => {
+  const refusal = (error as { wakeRefusal?: unknown } | null)?.wakeRefusal;
+  return refusal === 'funds' || refusal === 'quota' ? refusal : undefined;
+};
+
+/**
  * Wake a managed cloud device because the user asked for it (the device
  * picker's wake control). Unlike {@link wakeManagedDevice}, the caller needs
  * the result:

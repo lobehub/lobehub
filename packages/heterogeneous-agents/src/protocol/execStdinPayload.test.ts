@@ -127,4 +127,14 @@ describe('buildHeteroExecStdinPayload', () => {
   it('keeps the historical plain shape without a Plan switch', () => {
     expect(buildHeteroExecStdinPayload({ prompt: 'hello' })).toBe(JSON.stringify('hello'));
   });
+
+  it('carries the appended system prompt beside the turn, never inside it', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({ prompt: 'hello', systemPrompt: 'Answer in Chinese.' }),
+    );
+    expect(payload).toEqual({
+      content: [{ text: 'hello', type: 'text' }],
+      systemPrompt: 'Answer in Chinese.',
+    });
+  });
 });

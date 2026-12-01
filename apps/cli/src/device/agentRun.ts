@@ -59,6 +59,11 @@ export interface SpawnHeteroAgentRunParams {
   runCredential?: AgentRunCredential;
   serverUrl: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only): the agent's
+   * core instruction after LobeHub's rules. An older `lh` ignores it.
+   */
+  systemPrompt?: string;
   /** Temporary personal TFS Git config for this spawned process. */
   tfsGitConfig?: Array<[string, string]>;
   topicId: string;
@@ -207,6 +212,7 @@ function startHeteroAgentRun(
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt: params.systemPrompt,
   });
 
   // A connector can itself be started inside another agent run. Its ambient

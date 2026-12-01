@@ -19,6 +19,7 @@ import { settingsSelectors } from '@/store/user/selectors';
 import {
   type DriverTarget,
   planDriverSwitch,
+  planDriverSwitchPromptNote,
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
@@ -95,6 +96,11 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
   const current = heterogeneousProvider?.type ?? HARNESS;
 
   const switchTo = (target: DriverTarget, name: string) => {
+    const promptNote = planDriverSwitchPromptNote({
+      currentType: heterogeneousProvider?.type,
+      target,
+    });
+
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
       okText: t('settingAgent.driver.switchOk'),
@@ -102,10 +108,18 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
       content: (
         <Flexbox gap={8}>
           <Text>{t('settingAgent.driver.switchKeepTopics', { name })}</Text>
-          {!heterogeneousProvider && target.kind === 'hetero' && (
+          {promptNote === 'loses' && (
             <Text type={'warning'}>{t('settingAgent.driver.switchLosesPrompt', { name })}</Text>
           )}
-          {target.kind === 'harness' && <Text>{t('settingAgent.driver.switchBackHarness')}</Text>}
+          {promptNote === 'adds' && (
+            <Text>{t('settingAgent.driver.switchAddsPrompt', { name })}</Text>
+          )}
+          {promptNote === 'backHarness' && (
+            <Text>{t('settingAgent.driver.switchBackHarness')}</Text>
+          )}
+          {promptNote === 'backHarnessTools' && (
+            <Text>{t('settingAgent.driver.switchBackHarnessTools')}</Text>
+          )}
         </Flexbox>
       ),
       onOk: async () => {

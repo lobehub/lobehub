@@ -256,4 +256,38 @@ describe('GatewayActionImpl new topic refresh', () => {
 
     expect(refreshTopic).toHaveBeenCalledWith('agent_agent-1');
   });
+
+  // The server creates the topic on this path; without the model it pins the agent's.
+  it('sends the carried model only when the run creates the topic', async () => {
+    const { action } = createExecuteTestAction();
+    const newTopicModel = { model: 'gemini-4-argon', provider: 'lobehub' };
+    vi.mocked(aiAgentService.execAgentTask).mockResolvedValue({
+      agentId: 'agent-1',
+      assistantMessageId: 'ast-1',
+      autoStarted: true,
+      createdAt: new Date().toISOString(),
+      message: 'ok',
+      operationId: 'server-op-1',
+      status: 'created',
+      success: true,
+      timestamp: new Date().toISOString(),
+      token: 'test-token',
+      topicId: 'topic-created',
+      userMessageId: 'usr-1',
+    });
+
+    await action.executeGatewayAgent({
+      context: { agentId: 'agent-1', threadId: null, topicId: null },
+      message: 'Hello',
+      newTopicModel,
+    });
+    expect(vi.mocked(aiAgentService.execAgentTask).mock.lastCall?.[0]).toMatchObject(newTopicModel);
+
+    await action.executeGatewayAgent({
+      context: { agentId: 'agent-1', threadId: null, topicId: 'topic-existing' },
+      message: 'Hello',
+      newTopicModel,
+    });
+    expect(vi.mocked(aiAgentService.execAgentTask).mock.lastCall?.[0]).not.toHaveProperty('model');
+  });
 });

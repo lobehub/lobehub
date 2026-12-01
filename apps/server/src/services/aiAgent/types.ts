@@ -330,6 +330,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the
    * user message (`metadata.selectedSkillIds`) and, together with the ones

@@ -18,6 +18,8 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'devices.managed.create.fundsExhausted':
+    'No cloud device time left. Upgrade your plan or add balance to create a cloud device.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
@@ -1530,7 +1532,12 @@ export default {
   'settingAgent.driver.brings.harness': 'You choose the model, tools, and instruction.',
   'settingAgent.driver.brings.hetero':
     'Brings its own model, tools and instruction; you set where it runs.',
+  'settingAgent.driver.brings.heteroInstruction':
+    'Brings its own model and tools and follows your core instruction too; you set where it runs.',
+  'settingAgent.driver.switchAddsPrompt':
+    "The core instruction is added after {{name}}'s own system prompt.",
   'settingAgent.driver.switchBackHarness': 'The core instruction and tools take effect again.',
+  'settingAgent.driver.switchBackHarnessTools': 'Tools take effect again.',
   'settingAgent.driver.switchFailed': 'Could not switch. Try again.',
   'settingAgent.driver.switchKeepTopics':
     'Existing topics are kept; new messages are handled by {{name}}.',
@@ -5413,6 +5420,8 @@ When I am ___, I need ___
   'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.tabs.pools': 'Pools',
   'subscriptionAccounts.filter.allPools': 'All pools',
+  'subscriptionAccounts.pools.dragHint':
+    'Drag to set the priority. Among accounts with similar quota left, the higher one runs first.',
   'subscriptionAccounts.pools.desc':
     'Agents bound to a pool run on the account with the most quota left, on a device signed in to it.',
   'subscriptionAccounts.pools.create': 'New pool',

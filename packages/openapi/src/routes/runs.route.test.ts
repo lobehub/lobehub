@@ -150,11 +150,33 @@ describe('POST /runs', () => {
       'a scheduled run on an existing topic',
       { agentId: 'agt-1', input: 'hi', scheduledAt: '2030-01-01T00:00:00Z', topicId: 'tpc-1' },
     ],
-    ['an unknown field', { agentId: 'agt-1', input: 'hi', model: 'gpt-5' }],
+    ['an unknown field', { agentId: 'agt-1', input: 'hi', temperature: 1 }],
+    ['a model without its provider', { agentId: 'agt-1', input: 'hi', model: 'gpt-5' }],
+    ['a provider without its model', { agentId: 'agt-1', input: 'hi', provider: 'openai' }],
+    [
+      'a model on a group run',
+      { groupId: 'grp-1', input: 'hi', model: 'gpt-5', provider: 'openai' },
+    ],
+    ['an unknown runtimePrompt', { agentId: 'agt-1', input: 'hi', runtimePrompt: 'minimal' }],
+    ['runtimePrompt on a group run', { groupId: 'grp-1', input: 'hi', runtimePrompt: 'none' }],
+    [
+      'runtimePrompt on a scheduled run',
+      { agentId: 'agt-1', input: 'hi', runtimePrompt: 'none', scheduledAt: '2030-01-01T00:00:00Z' },
+    ],
   ])('rejects %s', async (_label, invalid) => {
     const res = await request('/', { body: invalid, method: 'POST' });
     expect(res.status).toBe(400);
     expect(service.createRun).not.toHaveBeenCalled();
+  });
+
+  it('passes a model override through to the service', async () => {
+    service.createRun.mockResolvedValue({ id: 'op-1', status: 'queued', topicId: 'tpc-1' });
+    const withModel = { ...body, model: 'gpt-5', provider: 'openai' };
+
+    const res = await request('/', { body: withModel, method: 'POST' });
+
+    expect(res.status).toBe(202);
+    expect(service.createRun).toHaveBeenCalledWith(withModel);
   });
 
   it('maps a busy conversation to 409', async () => {
@@ -341,6 +363,14 @@ describe('POST /runs/:id/tool-results', () => {
   it('hands the results to the run', async () => {
     service.submitToolResults.mockResolvedValue({ callIds: ['c1'], id: 'op-1', state: 'resumed' });
     const body = { results: [{ callId: 'c1', output: '42' }] };
+    const res = await request('/op-1/tool-results', { body, method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(service.submitToolResults).toHaveBeenCalledWith('op-1', body);
+  });
+
+  it('hands images attached to a result to the run', async () => {
+    service.submitToolResults.mockResolvedValue({ callIds: ['c1'], id: 'op-1', state: 'resumed' });
+    const body = { results: [{ callId: 'c1', fileIds: ['file-1'], output: 'captured' }] };
     const res = await request('/op-1/tool-results', { body, method: 'POST' });
     expect(res.status).toBe(200);
     expect(service.submitToolResults).toHaveBeenCalledWith('op-1', body);

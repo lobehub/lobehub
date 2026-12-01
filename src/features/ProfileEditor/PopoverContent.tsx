@@ -1,6 +1,6 @@
 import { type ItemType } from '@lobehub/ui';
 import { createStaticStyles, cssVar, Flexbox, Icon, SearchBar, stopPropagation } from '@lobehub/ui';
-import { ChevronRight, ExternalLink, Settings, Store, UserRoundPlus } from 'lucide-react';
+import { ChevronRight, ExternalLink, Settings, UserRoundPlus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -65,12 +65,11 @@ interface PopoverContentProps {
   onClose?: () => void;
   /** Connects an app for this agent alone, with an account the library does not hold. */
   onConnectForAgent?: () => void;
-  onOpenStore: () => void;
   toolsOnly?: boolean;
 }
 
 const PopoverContent = memo<PopoverContentProps>((props) => {
-  const { items, onOpenStore, onClose, onConnectForAgent, toolsOnly } = props;
+  const { items, onClose, onConnectForAgent, toolsOnly } = props;
   const { t } = useTranslation('setting');
   const navigate = useWorkspaceAwareNavigate();
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -116,13 +115,6 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
             <Icon className={styles.trailingIcon} icon={ChevronRight} size={16} />
           </div>
         ) : null}
-        <div className={toolsListStyles.item} role="button" tabIndex={0} onClick={onOpenStore}>
-          <div className={toolsListStyles.itemIcon}>
-            <Icon icon={Store} size={SKILL_ICON_SIZE} />
-          </div>
-          <div className={toolsListStyles.itemContent}>{t('skillStore.title')}</div>
-          <Icon className={styles.trailingIcon} icon={ChevronRight} size={16} />
-        </div>
         <div
           className={toolsListStyles.item}
           role="button"

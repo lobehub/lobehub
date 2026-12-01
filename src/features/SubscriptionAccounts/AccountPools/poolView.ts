@@ -49,3 +49,13 @@ export const poolAccountIds = (
 /** The next free priority: after every member, so a new account joins at the end. */
 export const nextPoolPriority = (pool: QuotaPool): number =>
   pool.members.reduce((max, member) => Math.max(max, member.priority + 1), 0);
+
+/**
+ * The pool's account ids in priority order, as an admin drags them: lower
+ * priority first, members sharing a priority in the order the list gave them.
+ */
+export const poolPriorityOrder = (pool: QuotaPool): string[] =>
+  pool.members
+    .map((member, index) => ({ index, member }))
+    .sort((a, b) => a.member.priority - b.member.priority || a.index - b.index)
+    .map(({ member }) => member.accountId);

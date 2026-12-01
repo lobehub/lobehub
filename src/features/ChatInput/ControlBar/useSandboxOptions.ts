@@ -7,7 +7,6 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { rememberSandboxSelection } from './rememberedSandboxDirectory';
-import type { SandboxDriveFolderPick } from './SandboxDriveMenu';
 import { isOnPublicDrive, selectionWithFolder } from './sandboxEnvironmentOptions';
 import { setPrefersTemporarySandbox } from './temporarySandboxPreference';
 import { useIsSharedAgent, useProjectSandboxEnvironments } from './useSandboxEnvironmentList';
@@ -27,6 +26,8 @@ import {
  * - `upgrade` — no drive on this plan; the drive option leads to one;
  * - `ready` — entitled.
  */
+export type SandboxDriveFolderPick = Pick<SandboxSelection, 'drive' | 'workingDirectory'>;
+
 export type SandboxDriveStatus = 'hidden' | 'legacy' | 'loading' | 'ready' | 'upgrade';
 
 /**

@@ -10,6 +10,8 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import SkeletonBar from '@/components/Skeleton/Bar';
 import { usePermission } from '@/hooks/usePermission';
 import { cacheScope } from '@/libs/replica';
+import { useClientDataSWR } from '@/libs/swr';
+import { agentQuotaService } from '@/services/agentQuota';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
 import PoolCard from './PoolCard';
@@ -23,6 +25,18 @@ const useNow = () => {
     return () => clearInterval(id);
   }, []);
   return now;
+};
+
+/**
+ * Whether drag-and-drop priority is open to the current scope (personal or
+ * workspace), as the server's feature flags decide. Off until it answers.
+ */
+const usePoolReorderable = () => {
+  const scope = cacheScope.use();
+  const { data } = useClientDataSWR(['agentQuota.poolFeatures', scope], () =>
+    agentQuotaService.getPoolFeatures(),
+  );
+  return data?.reorder === true;
 };
 
 /**
@@ -49,6 +63,7 @@ const AccountPools = ({ accounts }: { accounts: QuotaAccount[] }) => {
   const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
   const canManage = useCanManagePools();
   const now = useNow();
+  const reorderable = usePoolReorderable();
 
   if (!pools?.length && !confirmed && !error)
     return (
@@ -101,7 +116,14 @@ const AccountPools = ({ accounts }: { accounts: QuotaAccount[] }) => {
         {create}
       </Flexbox>
       {pools.map((pool) => (
-        <PoolCard accounts={accounts} canManage={canManage} key={pool.id} now={now} pool={pool} />
+        <PoolCard
+          accounts={accounts}
+          canManage={canManage}
+          key={pool.id}
+          now={now}
+          pool={pool}
+          reorderable={reorderable}
+        />
       ))}
     </Flexbox>
   );

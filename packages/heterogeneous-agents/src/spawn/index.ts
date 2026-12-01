@@ -202,6 +202,7 @@ export {
 // `resolveCliSpawnPlan`), so pulling it in would break unrelated suites at
 // import time. Import it from the dedicated `@lobechat/heterogeneous-agents/
 // resolveCliCommand` subpath instead.
+export { AMP_BASE_ARGS } from '../adapters/amp/runtime';
 export {
   buildClaudeCodeDirectEnv,
   type BuildClaudeCodeDirectEnvInput,
@@ -218,8 +219,15 @@ export {
   ClaudeCodeLiveInput,
   resolveClaudeCodeLiveRuntimeEnd,
 } from '../adapters/claudeCode/liveInput';
+export { CLAUDE_CODE_BASE_ARGS } from '../adapters/claudeCode/runtime';
 export { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
 export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from '../adapters/claudeCode/stopTask';
+export {
+  CLAUDE_CODE_APPEND_SYSTEM_PROMPT_FILE_MIN_VERSION,
+  claudeCodeAppendsSystemPromptFile,
+  type ClaudeCodeSystemPrompt,
+  prepareClaudeCodeSystemPrompt,
+} from '../adapters/claudeCode/systemPrompt';
 export {
   ensureClaudeCodeResumeTranscript,
   type EnsureResumeTranscriptReason,
@@ -227,6 +235,28 @@ export {
   findClaudeCodeTranscriptPath,
   resolveClaudeCodeTranscriptPath,
 } from '../adapters/claudeCode/transcript/ensureResume';
+export { CODEBUDDY_BASE_ARGS } from '../adapters/codeBuddy/runtime';
+export {
+  CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
+  CODEX_DEFAULT_EXECUTION_ARGS,
+  CODEX_EXECUTION_MODE_FLAGS,
+  CODEX_REQUIRED_ARGS,
+} from '../adapters/codex/runtime';
+export { KIMI_CODE_BASE_ARGS } from '../adapters/kimiCode/runtime';
+export { OPENCODE_BASE_ARGS } from '../adapters/opencode/runtime';
+export { QODER_BASE_ARGS } from '../adapters/qoder/runtime';
+export { getHarnessArgsBuilder, getHarnessRuntime } from '../adapters/runtimes';
+export type {
+  HarnessConversationInput,
+  HarnessLaunchArgsParams,
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingFilePlan,
+  ProviderBindingPlan,
+  ProviderBindingProxy,
+  StartProviderBindingProxy,
+} from '../adapters/runtimeTypes';
 export {
   buildTraeAcpArgs,
   TraeAcpSession,
@@ -245,18 +275,6 @@ export {
   type HeterogeneousAgentRuntimeTask,
 } from './runtimeStatus';
 export {
-  AMP_BASE_ARGS,
-  buildQoderArgs,
-  CLAUDE_CODE_BASE_ARGS,
-  CODEBUDDY_BASE_ARGS,
-  CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
-  CODEX_DEFAULT_EXECUTION_ARGS,
-  CODEX_EXECUTION_MODE_FLAGS,
-  CODEX_REQUIRED_ARGS,
-  KIMI_CODE_BASE_ARGS,
-  OPENCODE_BASE_ARGS,
-  QODER_BASE_ARGS,
-  type QoderSpawnArgsOptions,
   spawnAgent,
   type SpawnAgentHandle,
   type SpawnAgentOptions,

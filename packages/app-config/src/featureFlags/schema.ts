@@ -146,6 +146,18 @@ export const FeatureFlagsSchema = z.object({
    */
   workspace_unified_plans: FeatureFlagValue.optional(),
 
+  /**
+   * Rollout gate for setting an account pool's priority order by drag and drop, in a personal
+   * scope. Array values are user ids (or `rollout:<n>`). Off: the pool keeps the priority number
+   * field, and the reorder API refuses the call.
+   */
+  account_pool_reorder: FeatureFlagValue.optional(),
+  /**
+   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
+   * (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  account_pool_reorder_workspaces: FeatureFlagValue.optional(),
+
   topic_preview: FeatureFlagValue.optional(),
 
   // internal flag

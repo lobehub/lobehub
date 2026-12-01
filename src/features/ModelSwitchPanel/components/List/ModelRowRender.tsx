@@ -25,7 +25,15 @@ interface ModelRowRenderProps {
   pricePlaceholder?: string;
   proBadgeLabel?: string;
   provider: string;
+  /**
+   * The viewer's plan does not include this model. The row stays clickable for the upgrade
+   * prompt, so only its content is dimmed and the hover background keeps full strength.
+   */
+  restricted?: boolean;
 }
+
+/** Dims a model the viewer's plan does not include, as `rowDisabled` dims an inert one. */
+export const RESTRICTED_STYLE = { opacity: 0.5 };
 
 /** One model row of the switch panel: name, reasoning effort and comparison meta. */
 export const ModelRowRender = memo<ModelRowRenderProps>(
@@ -39,6 +47,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
     pricePlaceholder,
     proBadgeLabel,
     provider,
+    restricted,
   }) => {
     const effortLabel = useModelEffortLabel(model.id, provider);
 
@@ -50,6 +59,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         proBadgeLabel={proBadgeLabel}
         provider={provider}
         secondaryText={(isActive && activeEffortLabel) || effortLabel}
+        style={restricted ? RESTRICTED_STYLE : undefined}
         extra={
           <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
         }

@@ -362,6 +362,8 @@ export class GatewayHttpClient {
      */
     runCredential?: AgentRunCredential;
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     /** Temporary personal TFS Git config for the spawned process. */
     tfsGitConfig?: AgentRunRequestMessage['tfsGitConfig'];
     timeout?: number;

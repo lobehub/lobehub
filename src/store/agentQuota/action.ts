@@ -98,6 +98,8 @@ export class ActionImpl {
   readonly #history;
   readonly #panel;
   readonly #pools;
+  /** The last reorder save of each pool; the next one waits for it, so the latest drop wins. */
+  #poolReorders = new Map<string, Promise<unknown>>();
   readonly #poolStatus;
   /** When each `<scope>|<resource>|<key>` last applied a server answer. */
   readonly #appliedAt = new Map<string, number>();
@@ -571,6 +573,43 @@ export class ActionImpl {
     await Promise.all([
       this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
       this.#refresh(this.#poolStatus, params.poolId),
+    ]);
+  };
+
+  /**
+   * Save a pool's priority order (the dragged account order). The pool list
+   * takes the new order at once, so the dropped row stays where it landed.
+   */
+  reorderQuotaPoolMembers = async (poolId: string, accountIds: string[]) => {
+    const rank = new Map(accountIds.map((id, index) => [id, index]));
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) =>
+        pools.map((pool) => {
+          if (pool.id !== poolId) return pool;
+          const members = pool.members
+            .map((member, index) => ({ index, member }))
+            .sort(
+              (a, b) =>
+                (rank.get(a.member.accountId) ?? accountIds.length + a.index) -
+                (rank.get(b.member.accountId) ?? accountIds.length + b.index),
+            )
+            .map(({ member }, priority) => ({ ...member, priority }));
+          return { ...pool, members };
+        }),
+      () => {
+        // Saves run one after another: two in flight could commit out of order.
+        const previous = this.#poolReorders.get(poolId) ?? Promise.resolve();
+        const save = previous
+          .catch(() => {})
+          .then(() => agentQuotaService.reorderPoolMembers(poolId, accountIds));
+        this.#poolReorders.set(poolId, save);
+        return save;
+      },
+    );
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, poolId),
     ]);
   };
 

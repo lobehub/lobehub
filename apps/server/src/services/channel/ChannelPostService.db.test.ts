@@ -96,8 +96,8 @@ const setup = async () => {
   return { ...team, operationId, reporter, service, thread, topicId: topic.id };
 };
 
-/** A step of the run that drew `card`, as the agent runtime writes it. */
-const drawCard = async (operationId: string, topicId: string) => {
+/** A step of the run that drew `surface` (`card` by default), as the agent runtime writes it. */
+const drawCard = async (operationId: string, topicId: string, surface: typeof card = card) => {
   const messages = new MessageModel(db, fixture.ownerId, fixture.workspaceId);
   const step = await messages.create({
     content: '',
@@ -109,7 +109,7 @@ const drawCard = async (operationId: string, topicId: string) => {
     content: 'Card drawn',
     parentId: step.id,
     plugin: { apiName: 'renderUI', arguments: '{}', identifier: 'lobe-a2ui', type: 'builtin' },
-    pluginState: { surface: card },
+    pluginState: { surface },
     role: 'tool',
     tool_call_id: 'call-card',
     topicId,
@@ -293,6 +293,30 @@ describe('ChannelPostService.postMessage', () => {
     await expect(
       service.postMessage({ surfaceIds: ['missing'] }, 'call-missing'),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('carries a card redrawn under the same surfaceId once, in its latest drawing', async () => {
+    const { channel, operationId, service, topicId } = await setup();
+    const other = {
+      ...card,
+      fallback: 'Backlog · 3 open',
+      operations: [{ createSurface: { surfaceId: 'backlog' }, version: '1.0' }],
+      surfaceId: 'backlog',
+    };
+    const redrawn = { ...card, fallback: 'Weekly report · 13 done' };
+    // Each builtin renderUI call is its own tool result: the model redraws "weekly" two steps on.
+    await drawCard(operationId, topicId);
+    await drawCard(operationId, topicId, other);
+    await drawCard(operationId, topicId, redrawn);
+
+    // The run's own answer carries it once, where it was first drawn.
+    const messages = new MessageModel(db, fixture.ownerId, fixture.workspaceId);
+    expect(await unpostedRunSurfaces(messages, operationId, topicId)).toEqual([redrawn, other]);
+
+    const posted = await service.postMessage({ content: 'This week:' }, 'call-redrawn');
+    expect(posted).toMatchObject({ cards: 2, surfaceIds: ['weekly', 'backlog'] });
+    const message = (await mainTimeline(channel.id)).find((entry) => entry.id === posted.messageId);
+    expect(message?.metadata).toMatchObject({ surfaces: [redrawn, other] });
   });
 
   it('refuses an archived Thread instead of falling back to the main timeline', async () => {

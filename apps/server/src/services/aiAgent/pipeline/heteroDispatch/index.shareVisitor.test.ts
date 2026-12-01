@@ -1,3 +1,4 @@
+import { lobeHubIdentityPrompt, shareVisitorWorkPrompt } from '@lobechat/heterogeneous-agents';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -186,6 +187,27 @@ describe('dispatchHeteroAgent — share visitor run', () => {
           agentShareVisitor: { shareId: 'share-1', visitorUserId: 'visitor-1' },
         }),
       }),
+    );
+  });
+
+  // The visitor runs the creator's agent on the creator's machine: a report
+  // written there reaches them only as a Work. Nobody else gets the rule.
+  it('tells only a share visitor run to register its deliverables as Works', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        systemPrompt: `${lobeHubIdentityPrompt}\n\n${shareVisitorWorkPrompt}`,
+      }),
+    );
+
+    mocks.dispatchAgentRun.mockClear();
+    await dispatchHeteroAgent(
+      createDeps(),
+      { ...createCtx(deviceConfig), shareGate: undefined },
+      input,
+    );
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ systemPrompt: lobeHubIdentityPrompt }),
     );
   });
 
