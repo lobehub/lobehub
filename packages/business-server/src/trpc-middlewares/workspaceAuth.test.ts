@@ -5,9 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import { users, workspaceMembers, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { router } from '@/libs/trpc/lambda';
+import { authedProcedure, router } from '@/libs/trpc/lambda';
 
-import { requireWorkspaceRole, wsCompatProcedure, wsProcedure } from './workspaceAuth';
+import {
+  lobeWorkspaceAuthOrPersonal,
+  requireWorkspaceRole,
+  requireWorkspaceRoleWhenScoped,
+  wsCompatProcedure,
+  wsProcedure,
+} from './workspaceAuth';
 
 // The membership check resolves the server connection through `getServerDB`, so
 // the test points that at the migrated PGlite instance and then exercises the
@@ -26,7 +32,7 @@ const scopeHandler = ({ ctx }: { ctx: { workspaceId?: string; workspaceRole?: st
 };
 
 const testRouter = router({
-  /** The personal-compatible builder, before a router chains the check on it. */
+  /** The personal-compatible builder every content router sits on. */
   compat: wsCompatProcedure.query(scopeHandler),
   /** Strict builder: a workspace header is mandatory and verified. */
   strict: wsProcedure.query(scopeHandler),
@@ -38,6 +44,13 @@ const testRouter = router({
     handled();
     return 'admin-only' as const;
   }),
+  /** The personal-compatible write gate content routers use (dashboard, verify, …). */
+  scopedWrite: wsCompatProcedure.use(requireWorkspaceRoleWhenScoped('member')).mutation(() => {
+    handled();
+    return 'scoped-written' as const;
+  }),
+  /** Demoting variant used by `market.creds.*`. */
+  demoting: authedProcedure.use(lobeWorkspaceAuthOrPersonal).query(scopeHandler),
 });
 
 const ownerId = 'ws-auth-owner';
@@ -163,16 +176,89 @@ describe('lobeWorkspaceAuth — verified membership', () => {
   });
 });
 
-describe('lobeWorkspaceAuth — rollout boundary', () => {
-  it('does not verify on the bare compat builder; the router chains the check itself', async () => {
-    // Pinned on purpose: `wsCompatProcedure` alone still trusts the header (the
-    // ~90 content-router suites drive workspace context through it). Every
-    // surface that reads workspace device / workspace rows chains
-    // `lobeWorkspaceAuth` on top — see `deviceProcedure` and the workspace
-    // router. This test fails the day the compat builder starts verifying, which
-    // is exactly when the boundary moves.
-    await expect(caller({ userId: outsiderId, workspaceId }).compat()).resolves.toEqual({
+describe('wsCompatProcedure — every content router verifies the header', () => {
+  it('refuses a non-member carrying somebody else’s workspace id', async () => {
+    await expectWorkspaceRefusal(caller({ userId: outsiderId, workspaceId }).compat());
+  });
+
+  it('refuses a member whose row was soft-deleted', async () => {
+    await expectWorkspaceRefusal(caller({ userId: removedId, workspaceId }).compat());
+  });
+
+  it('hands the verified role to the compat builder', async () => {
+    await expect(caller({ userId: viewerId, workspaceId }).compat()).resolves.toEqual({
       workspaceId,
+      workspaceRole: 'viewer',
+    });
+  });
+
+  it('leaves the personal path unchanged (no header, no workspace access)', async () => {
+    await expect(caller({ userId: outsiderId }).compat()).resolves.toEqual({
+      workspaceId: undefined,
+      workspaceRole: undefined,
+    });
+  });
+});
+
+describe('requireWorkspaceRoleWhenScoped — the compat write gate', () => {
+  it('lets a member write', async () => {
+    await expect(caller({ userId: memberId, workspaceId }).scopedWrite()).resolves.toBe(
+      'scoped-written',
+    );
+  });
+
+  it('refuses a viewer write with a role-specific code', async () => {
+    await expect(caller({ userId: viewerId, workspaceId }).scopedWrite()).rejects.toMatchObject({
+      cause: { data: { code: 'INSUFFICIENT_WORKSPACE_ROLE', requiredRole: 'member' } },
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('keeps a personal write on the personal path', async () => {
+    // No workspace header: there is no role to check and the caller's own data
+    // is exactly what the procedure means.
+    await expect(caller({ userId: viewerId }).scopedWrite()).resolves.toBe('scoped-written');
+  });
+
+  it('fails closed for a workspace scope whose role was never resolved', async () => {
+    const unguarded = router({
+      write: wsCompatProcedure
+        .use((opts) => opts.next({ ctx: { workspaceRole: undefined } }))
+        .use(requireWorkspaceRoleWhenScoped('member'))
+        .mutation(() => 'written'),
+    });
+
+    await expect(
+      unguarded.createCaller({ userId: memberId, workspaceId } as never).write(),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'NOT_A_WORKSPACE_MEMBER' });
+  });
+});
+
+describe('lobeWorkspaceAuthOrPersonal — demotion, for market creds', () => {
+  it('demotes a non-member to personal scope instead of refusing', async () => {
+    await expect(caller({ userId: outsiderId, workspaceId }).demoting()).resolves.toEqual({
+      workspaceId: undefined,
+      workspaceRole: undefined,
+    });
+  });
+
+  it('demotes a removed member too', async () => {
+    await expect(caller({ userId: removedId, workspaceId }).demoting()).resolves.toEqual({
+      workspaceId: undefined,
+      workspaceRole: undefined,
+    });
+  });
+
+  it('keeps a member in the workspace scope with the verified role', async () => {
+    await expect(caller({ userId: memberId, workspaceId }).demoting()).resolves.toEqual({
+      workspaceId,
+      workspaceRole: 'member',
+    });
+  });
+
+  it('leaves a personal request untouched', async () => {
+    await expect(caller({ userId: memberId }).demoting()).resolves.toEqual({
+      workspaceId: undefined,
       workspaceRole: undefined,
     });
   });
@@ -207,9 +293,11 @@ describe('requireWorkspaceRole — write boundary', () => {
   });
 
   it('fails closed when a workspace role was never resolved', async () => {
-    // A gate without membership in front of it must never fall through.
+    // A gate with no membership check in front of it must never fall through:
+    // this is a procedure built straight on `authedProcedure` that forgot to
+    // verify the header.
     const unguarded = router({
-      write: wsCompatProcedure.use(requireWorkspaceRole('member')).mutation(() => 'written'),
+      write: authedProcedure.use(requireWorkspaceRole('member')).mutation(() => 'written'),
     });
 
     await expect(

@@ -8,7 +8,6 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import {
-  lobeWorkspaceAuth,
   wsAdminProcedure,
   wsCompatProcedure,
   wsProcedure,
@@ -86,10 +85,9 @@ export const workspaceRouter = router({
 
   // `wsCompatProcedure` here, unlike cloud's `wsProcedure`, because open-source
   // callers (`buildAppUrl`) reach for it before they know whether a workspace
-  // is in scope. Any workspace it does name is membership-verified first: a
-  // workspace record is not a public object, so naming somebody else's must be a
-  // FORBIDDEN rather than a silent null.
-  getById: wsCompatProcedure.use(lobeWorkspaceAuth).query((): WorkspaceItem | null => null),
+  // is in scope. The compat builder verifies membership itself, so naming
+  // somebody else's workspace is a FORBIDDEN rather than a silent null.
+  getById: wsCompatProcedure.query((): WorkspaceItem | null => null),
 
   getMyStatistics: wsProcedure
     .input(workspaceStatisticsInput)

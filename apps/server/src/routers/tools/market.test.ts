@@ -93,8 +93,13 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
   const actual = await importOriginal<Record<string, unknown>>();
   const { TRPCError } = await import('@trpc/server');
   const { trpc } = await import('@/libs/trpc/lambda/init');
+  const { authedProcedure } = await import('@/libs/trpc/lambda');
   return {
     ...actual,
+    // The compat builder verifies `X-Workspace-Id` against `workspace_members`;
+    // this suite drives the ctx by hand, so it keeps the pre-verification
+    // builder and asserts the router's own behavior.
+    lobeWorkspaceAuth: trpc.middleware(async (opts) => opts.next()),
     requireWorkspaceRoleWhenScoped: () =>
       trpc.middleware(async (opts) => {
         if ((opts.ctx as { testRole?: string }).testRole === 'viewer') {
@@ -102,6 +107,7 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
         }
         return opts.next();
       }),
+    wsCompatProcedure: authedProcedure,
   };
 });
 

@@ -14,7 +14,7 @@
 | CUST-004 | Fork 发布工作流隔离                 | 官方专用发布 / 同步任务在 Fork 默认跳过，防止误执行官方发布路径                                                                                                    | 下方列出的五个 `.github/workflows/` 文件                                                                                                                                                                                                                                                                  | 历史已有                                                                                                                                                                          |
 | CUST-005 | 个人 TFS / Azure DevOps Server 接入 | 设置 → TFS / Azure DevOps 绑定个人身份；从 TFS 建项目；环境 Git 来源；PR / 构建 / 发布 / TFVC 只读浏览                                                             | 独立 `tfs` 模块；设置页 `src/features/Tfs/SettingsPage.tsx`；[详细维护说明](TFS_CUSTOMIZATION.md)                                                                                                                                                                                                         | 本次新增，REST / 本机 Git 已实测，产品页面和部署验收待完成                                                                                                                        |
 | CUST-006 | Fork CLI npm 发布                   | canary 推送或手动 Actions 发布 `@lichao0223/lobehub-cli`；本机命令仍为 `lh`                                                                                        | `.github/workflows/release-cli.yml`、`apps/cli/package.json`                                                                                                                                                                                                                                              | 本次新增；需要 Fork 自己的 npm Token                                                                                                                                              |
-| CUST-007 | 统一认证平台 SSO\_TICKET 接入       | 门户菜单免登：`/api/auth/sso-ticket/callback` 换票、按工号建用户并建立本地会话                                                                                     | 独立 `sso-ticket` 插件目录；[详细维护说明](SSO_TICKET_CUSTOMIZATION.md)                                                                                                                                                                                                                                   | 开发中；单测已交付，待与真实认证中心联调                                                                                                                                          |
+| CUST-007 | 统一认证平台 SSO_TICKET 接入        | 门户菜单免登：`/api/auth/sso-ticket/callback` 换票、按工号建用户并建立本地会话                                                                                     | 独立 `sso-ticket` 插件目录；[详细维护说明](SSO_TICKET_CUSTOMIZATION.md)                                                                                                                                                                                                                                   | 开发中；单测已交付，待与真实认证中心联调                                                                                                                                          |
 | CUST-008 | 管理员控制台（P1 / P2 已交付）      | `/admin`：用户管理（列表 / 搜索 / 禁用 / 设撤管理员 / 撤会话 / 物理删除用户）；P2 模型服务（Tellhow 内置厂商）                                                     | [设计、实现清单与偏差](ADMIN_CONSOLE_DESIGN.md)、`prototypes/admin-console/`                                                                                                                                                                                                                              | P1 已落地（2026-11-23）；P2 已验收并合入 canary（2026-11-24）                                                                                                                     |
 | CUST-009 | 管理员统一实验室（Labs）开关        | `/admin/labs` 一处设定全站 lab；普通用户看不到 Labs 设置页，启用的实验全站生效                                                                                     | `packages/business-server/src/labs/`、`packages/business-server/src/adminConsole/labs.ts`、`src/features/AdminConsole/Labs/`、[设计](ADMIN_CONSOLE_DESIGN.md#16-cust-009管理员统一-labs-开关)                                                                                                             | 已验收并合入 canary（2026-11-25，`2bcbbb2bfc`）                                                                                                                                   |
 | CUST-010 | 管理控制台设备总览（只读，跨用户）  | `/admin/devices`：全库设备台账（含他人 private、工作区设备），筛选 / 搜索 / 分页 + 详情整页 + 在线三态                                                             | `src/features/AdminConsole/Devices/`、`apps/server/src/routers/lambda/adminConsole/devices.ts`、`apps/server/src/routers/lambda/adminConsole/deviceDetail.ts`、`packages/database/src/models/adminConsole.ts`、[设计](ADMIN_CONSOLE_DESIGN.md#17-cust-010管理控制台设备总览)                              | 已合入 canary（2026-11-26）；接口级验证通过。详情概览已按个人端重做（读数取整、CPU / 内存 / 负载趋势图、状态条，见 §17.10，2026-11-27）；UI 截图与 `unknown` 真机证据待补         |
@@ -76,7 +76,7 @@
 
 ## CUST-005：TFS
 
-完整功能、文件、配置、安全边界及实测记录见 [TFS\_CUSTOMIZATION.md](TFS_CUSTOMIZATION.md)。合并时至少保持：
+完整功能、文件、配置、安全边界及实测记录见 [TFS_CUSTOMIZATION.md](TFS_CUSTOMIZATION.md)。合并时至少保持：
 
 1. 独立服务、RPC、前端 service /store/ UI 模块与共享类型；既有项目 / 环境表单中的接点和 en-US /zh-CN 文案。
 2. 每位用户一个个人 TFS 身份，同一外部身份也只能绑定一位用户；身份由服务端确认并经既有 KeyVault 加密，不复用他人凭据。
@@ -113,7 +113,7 @@
 
 ## CUST-008：管理员控制台（P1 已交付，P2 进行中）
 
-完整方案、数据模型、侵入清单与实施偏差见 [ADMIN\_CONSOLE\_DESIGN.md](ADMIN_CONSOLE_DESIGN.md)；可点击原型见 `prototypes/admin-console/index.html`。P1 分支：`feat/admin-console-p1`（2026-11-23）。验收报告：<http://192.168.14.51:3210/acceptance/89de762f-0f6f-4794-8b27-1eefd95cd09a> （8/8 passed）。
+完整方案、数据模型、侵入清单与实施偏差见 [ADMIN_CONSOLE_DESIGN.md](ADMIN_CONSOLE_DESIGN.md)；可点击原型见 `prototypes/admin-console/index.html`。P1 分支：`feat/admin-console-p1`（2026-11-23）。验收报告：<http://192.168.14.51:3210/acceptance/89de762f-0f6f-4794-8b27-1eefd95cd09a> （8/8 passed）。
 
 ### P1 交付内容
 
@@ -129,7 +129,7 @@
 
 - 详情抽屉的「危险操作」区可永久删除普通账号：输入账号名确认 + 二次确认；自己与 `admin` 角色不可删除（`SELF_LOCKOUT` / `ADMIN_PROTECTED`）。
 - 删除走 `UserModel.deleteUser` 的上游级联（含 share 访客话题、个人频道、项目环境等），新增的 `assertDeletable` 钩子在行锁后复核角色；对象存储由 `apps/server/src/services/adminConsole/userDeletion.ts` 回收独占文件。
-- 无墓碑、无软删除：邮箱 / SSO 身份释放，可重新注册或单点登录重建账号。细节与合并检查点见 [ADMIN\_CONSOLE\_DESIGN.md §18](ADMIN_CONSOLE_DESIGN.md#18-cust-008-p1-追加物理删除用户2026-11-26)。
+- 无墓碑、无软删除：邮箱 / SSO 身份释放，可重新注册或单点登录重建账号。细节与合并检查点见 [ADMIN_CONSOLE_DESIGN.md §18](ADMIN_CONSOLE_DESIGN.md#18-cust-008-p1-追加物理删除用户2026-11-26)。
 
 ### 共享文件改动（§8.2）
 
@@ -205,7 +205,7 @@
 
 ## CUST-009：管理员统一实验室（Labs）开关
 
-设计与三道闸门见 [ADMIN\_CONSOLE\_DESIGN.md §16](ADMIN_CONSOLE_DESIGN.md#16-cust-009管理员统一-labs-开关)。核心约束：**实验室开关必须挂在 `users.preference.lab` 链上，不能另建 feature flags 清单**，否则上游新增 lab 时本 Fork 需要维护第二份列表，自动跟随就断了。
+设计与三道闸门见 [ADMIN_CONSOLE_DESIGN.md §16](ADMIN_CONSOLE_DESIGN.md#16-cust-009管理员统一-labs-开关)。核心约束：**实验室开关必须挂在 `users.preference.lab` 链上，不能另建 feature flags 清单**，否则上游新增 lab 时本 Fork 需要维护第二份列表，自动跟随就断了。
 
 ### 功能与入口
 
@@ -305,7 +305,7 @@ node_modules/.bin/tsrs --noEmit -p tsconfig.type-check.json         # 全仓类�
 
 ## CUST-010：管理控制台设备总览（只读，跨用户）
 
-设计与偏差见 [ADMIN\_CONSOLE\_DESIGN.md §17](ADMIN_CONSOLE_DESIGN.md#17-cust-010管理控制台设备总览)。核心语义：这是**机器台账 + 详情复刻**。列表仍是机器台账（谁有一台什么设备、在不在线），**不做 owner 过滤**，管理员能看到全库所有行（含他人个人设备、所有工作区设备含 `private`）；**列表不返回任何文件系统路径**。
+设计与偏差见 [ADMIN_CONSOLE_DESIGN.md §17](ADMIN_CONSOLE_DESIGN.md#17-cust-010管理控制台设备总览)。核心语义：这是**机器台账 + 详情复刻**。列表仍是机器台账（谁有一台什么设备、在不在线），**不做 owner 过滤**，管理员能看到全库所有行（含他人个人设备、所有工作区设备含 `private`）；**列表不返回任何文件系统路径**。
 
 详情页（`/admin/devices/:deviceId`，2026-11-27 起）改为对齐个人端 `/settings/devices/:id`：整页、Tabs「概览 / 文件目录 / Agent 运行时」，读操作一律**以设备持有人为主体**在服务端解析（客户端传入的 `ownerId` 只用于定位行，不构成越权依据），因此管理员能看到该设备的工作目录、运行中的话题、绑定的 Agent、目录与文件预览、Agent 运行时与终端。这推翻了原先「管理员看不到设备在哪个目录干活」的边界；`devices.metadata` 仍逐键投影，`recent_cwds` 仍不读。
 
@@ -422,7 +422,7 @@ npx tsrs --noEmit -p tsconfig.type-check.json --checkers 4                 # 全
 
 一句话：管理员在 `/admin` 模型服务里设的 `defaults`（chat /title/verify/embedding）是**全站默认模型**—— 存量用户、新注册、SSO 首次登录，以及标题生成 / 记忆向量 / 任务验收等后台任务，只要用户没自选，都按它解析；用户自选过则保留自选。
 
-完整语义（映射表、自选判定、逐槽位兜底顺序、不可用模型回退、备选口径）见 [ADMIN\_CONSOLE\_DESIGN.md §7.1](ADMIN_CONSOLE_DESIGN.md#71-默认值解析cust-011)；产品面描述见同文档 §5.5。
+完整语义（映射表、自选判定、逐槽位兜底顺序、不可用模型回退、备选口径）见 [ADMIN_CONSOLE_DESIGN.md §7.1](ADMIN_CONSOLE_DESIGN.md#71-默认值解析cust-011)；产品面描述见同文档 §5.5。
 
 ### 功能与语义
 
@@ -625,12 +625,15 @@ T-100 修复（2026-11-26，分支 `feat/cust011-f-session-default-model`，提�
 
 - **不改变的部分**：`adminProcedure` 语义与云版计费 / 套餐代码均未修改；管理台设备详情共享卡片仍走 `adminConsole.listWorkspaces`（管理员视角），本次只补齐普通成员的读取能力。
 
-- **工作区作用域鉴权（T-153a，2026-12-01）**：`X-Workspace-Id` 只是**声明**。新增真校验 `lobeWorkspaceAuth`（`packages/business-server/src/trpc-middlewares/workspaceAuth.ts`）：`ctx.workspaceId` 非空时查 `workspace_members`（`deleted_at IS NULL`），非成员 / 已移除成员 / 工作区不存在 → 403 `FORBIDDEN` + `message = NOT_A_WORKSPACE_MEMBER`（结构化码 `error.data.errorData.code`）；通过则把 `ctx.workspaceRole`（`owner | admin | member | viewer`，`owner` 以 `workspaces.primary_owner_id` 为准，遗留 co-owner 标签降级 `admin`）写回上下文。同一 HTTP 请求（batch 共享同一 ctx 对象）只查一次成员关系。
-  - 接入点：`deviceProcedure`（`apps/server/src/routers/lambda/device/procedures.ts`，覆盖 `device.listDevices` 等全部设备读 / 写链路）；`wsProcedure`（`device.workspace.*`、`deviceWorkspaceWorkingDirs`、workspace 契约桩的 `getSettings` / `getMyStatistics`）；`wsAdminProcedure` / `wsOwnerProcedure` 再叠角色门；契约桩 `getById`（compat）显式链上。
-  - `requireWorkspaceRole` 由空实现改为真实现（viewer 写 → 403 `INSUFFICIENT_WORKSPACE_ROLE`，`errorData.requiredRole` 给出所需角色）；`requireWorkspaceRoleWhenScoped` **仍为透传**—— 它的消费方全部挂在尚未校验的 `wsCompatProcedure` 上，提前生效会 403 合法成员。
+- **工作区作用域鉴权（T-153a，2026-12-01；T-153d 收口 2026-12-02）**：`X-Workspace-Id` 只是**声明**。真校验 `lobeWorkspaceAuth`（`packages/business-server/src/trpc-middlewares/workspaceAuth.ts`）：`ctx.workspaceId` 非空时查 `workspace_members`（`deleted_at IS NULL`），非成员 / 已移除成员 / 工作区不存在 → 403 `FORBIDDEN` + `message = NOT_A_WORKSPACE_MEMBER`（结构化码 `error.data.errorData.code`）；通过则把 `ctx.workspaceRole`（`owner | admin | member | viewer`，`owner` 以 `workspaces.primary_owner_id` 为准，遗留 co-owner 标签降级 `admin`）写回上下文。
+  - 接入点：`wsCompatProcedure`（**T-153d 起**，即 `agent` / `file` / `topic` / `session` / `sandboxStorage` / `dashboard` / `aiModel` 等全部内容 router）→ 校验先于任何 model /service 构造；`deviceProcedure`（`apps/server/src/routers/lambda/device/procedures.ts`，覆盖 `device.listDevices` 等全部设备读 / 写链路，经 `wsCompatProcedure` 继承，不再单独链）；`wsProcedure`（`device.workspace.*`、`deviceWorkspaceWorkingDirs`、workspace 契约桩的 `getSettings` / `getMyStatistics` / `getById`）；`wsAdminProcedure` / `wsOwnerProcedure` 再叠角色门。
+  - `requireWorkspaceRole` 与 `requireWorkspaceRoleWhenScoped` 都是真实现（viewer 写 → 403 `INSUFFICIENT_WORKSPACE_ROLE`，`errorData.requiredRole` 给出所需角色）。后者的 10 个消费方（`dashboard` / `verify` / `asr` / `webBrowsing` / `mcpElicitation` / `aiModel` / `inboundWebhook` / `tools.{market,mcp,composio}`）全部挂在 `wsCompatProcedure` 上，因此收口后自动生效；个人作用域（无头）仍直接放行。
   - 语义不变项：`wsProcedure` 缺头仍是 400 `workspaceId is required`；compat 链路缺头仍走个人作用域（个人设备页永远看不到工作区设备，属 T-153c 的可见性引导范围）。
-  - **上游合并检查点**：ⓐ 上游若重写 `workspaceAuth.ts`，必须保留 `lobeWorkspaceAuth` 的真校验与 `ctx.workspaceRole` 填充，否则自部署重新退化为「裸头可信」；ⓑ `packages/trpc/src/lambda/context.ts` 的 `AuthContext.workspaceRole` 是下游所有角色门（`canEditWorkspaceDevice`、`assertWorkspaceRowManageable`、`projectRights`）的类型来源；ⓒ `apps/server/src/routers/lambda/device/index.procedures.test.ts` 里 83 条 device procedure 的链长度 +1 是「设备链路必须校验成员」的守卫，不要为了过测试改回旧值；ⓓ `device/workspaceScope.test.ts` 是越权回归（非成员带他人 `X-Workspace-Id` → 403 且不触达任何设备查询），删了等于放弃这条边界。
-  - **已知边界**：`wsCompatProcedure` 本体仍未校验（`agent` / `file` / `topic` / `sandboxStorage` 等约 90 个内容 router 仍接受裸头，收口需同步更新以 `createCaller` 直接注入 `workspaceId` 的测试套件，见 T-162）；`market.creds.*` 在自部署仍依赖云侧 `cloudWorkspaceAuth`（OSS 为透传），客户端不应在这些调用上带该头。
+  - `market.creds.*` 的「不通过则降级」契约：新增 `lobeWorkspaceAuthOrPersonal`（同文件），校验失败把 `workspaceId` 降级为 `undefined` 而不是 403，`credsProcedure` 在 `cloudWorkspaceAuth` 之后链上它 —— 云版仍由 `cloudWorkspaceAuth` 负责同一语义。**只有 DB 报错不降级**（直接抛出），避免一次查询故障把工作区写入悄悄改到个人作用域。其余任何读写工作区数据的链路都不许用降级版。
+  - **成员关系查询按请求记忆**：`membershipByRequest` 以请求级 `resHeaders` 实例为键（`createCaller` 场景回退到 ctx 对象本身，因为 tRPC 每个中间件都会浅合并出新的 ctx 对象），一个 batch 里多个内容 procedure 只查一次 `workspace_members`；失败结果不入缓存。
+  - **测试约定**：不验证成员关系的单测（手写 ctx + mock 数据库）统一 `vi.mock('@/business/server/trpc-middlewares/workspaceAuth', ...)` 把 `wsCompatProcedure` 换成 `authedProcedure`、`lobeWorkspaceAuth` / `requireWorkspaceRoleWhenScoped` 换成透传；真实校验由 `workspaceAuth.test.ts` 与 `workspaceScope.content.test.ts`（真实 PGlite，覆盖 agent、sessionGroup、verify、inboundWebhook 四条链路）负责。链长度断言文件里 compat 过程的中间件数 +1 是这条边界的守卫。
+  - **上游合并检查点**：ⓐ 上游若重写 `workspaceAuth.ts`，必须保留 `lobeWorkspaceAuth` 的真校验、`lobeWorkspaceAuthOrPersonal` 的降级语义与 `ctx.workspaceRole` 填充，否则自部署重新退化为「裸头可信」；ⓑ `packages/trpc/src/lambda/context.ts` 的 `AuthContext.workspaceRole` 是下游所有角色门（`canEditWorkspaceDevice`、`assertWorkspaceRowManageable`、`projectRights`）的类型来源；ⓒ `wsCompatProcedure` 必须保持 `authedProcedure.use(cloudWorkspaceAuth).use(lobeWorkspaceAuth)` 的顺序与成分（`cloudWorkspaceAuth` 只提供 `workspaceSlug` 形状，校验由 `lobeWorkspaceAuth` 拒绝而非降级）；ⓓ `apps/server/src/routers/lambda/device/index.procedures.test.ts` 与 11 个内容 router 的 `index.procedures.test.ts` 里 procedure 链长度是「链路必须校验成员」的守卫，不要为了过测试改回旧值；ⓔ `device/workspaceScope.test.ts` 与 `__tests__/workspaceScope.content.test.ts` 是越权回归（非成员带他人 `X-Workspace-Id` → 403 且不触达数据），删了等于放弃这条边界。
+  - **已知边界**：服务端内部 `createCaller({ userId, workspaceId })`（agent 运行时工具、定时 / 自动化运行、OpenAPI 工作区密钥）现在同样受校验：调用方若不是该工作区成员会得到 403。这是有意的 fail-closed，但若某个后台任务以工作区发起人之外的身份代跑，需要在上游改用真实成员身份而不是放宽这道校验。cloud 版 `cloudWorkspaceAuth` 仍负责云侧 slug / 外部联系人语义，本 Fork 不改其契约。
 
 ## CUST-013：内置服务商自定义品牌（Tellhow AI）
 
