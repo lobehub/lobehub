@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { getHeterogeneousAgentDriver } from '../index';
-import type { PrepareProviderBindingContext } from '../types';
-import { piDriver, sanitizePiProviderBindingArgs } from './pi';
+import type { PrepareProviderBindingContext } from '../runtimeTypes';
+import { PiRuntime, sanitizePiProviderBindingArgs } from './runtime';
+
+const runtime = new PiRuntime();
 
 const bindingContext = (
   protocol: PrepareProviderBindingContext['resolution']['protocol'] = 'openai-chat-completions',
@@ -53,11 +54,12 @@ const bindingContext = (
     },
   },
   runDir: '/managed/run',
+  startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 
-describe('piDriver', () => {
+describe('PiRuntime', () => {
   it('writes a secret-free server-default Responses profile', async () => {
-    const plan = await piDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: ['--provider', 'stale', '--thinking', 'high'],
       endpoint: 'https://app.example.com',
       env: { LOBEHUB_PI_API_KEY: 'stale-token' },
@@ -94,7 +96,7 @@ describe('piDriver', () => {
   });
 
   it('describes a server-default model to Pi from the deployment card', async () => {
-    const plan = await piDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [],
       endpoint: 'https://app.example.com',
       env: {},
@@ -124,26 +126,20 @@ describe('piDriver', () => {
     ]);
   });
 
-  it('is registered but rejects the legacy CLI spawn plan — pi is RPC-only', async () => {
-    expect(getHeterogeneousAgentDriver('pi')).toBe(piDriver);
-
-    await expect(piDriver.buildSpawnPlan({} as any)).rejects.toThrow(/RPC transport only/);
-  });
-
   it.each([
     ['openai-chat-completions', 'openai-completions'],
     ['openai-responses', 'openai-responses'],
     ['anthropic-messages', 'anthropic-messages'],
     ['google-generative-ai', 'google-generative-ai'],
   ] as const)('maps %s to the Pi custom-provider API %s', async (protocol, expectedApi) => {
-    const plan = await piDriver.prepareProviderBinding!(bindingContext(protocol));
+    const plan = await runtime.prepareProviderBinding(bindingContext(protocol));
     const config = JSON.parse(plan.profileFiles?.[0]?.content ?? '{}');
 
     expect(config.providers['lobehub-profile-digest'].api).toBe(expectedApi);
   });
 
   it('writes a secret-free managed profile and forces its provider/model through env and argv', async () => {
-    const plan = await piDriver.prepareProviderBinding!(bindingContext());
+    const plan = await runtime.prepareProviderBinding(bindingContext());
     const content = plan.profileFiles?.[0]?.content ?? '';
     const config = JSON.parse(content);
     const provider = config.providers['lobehub-profile-digest'];
@@ -185,7 +181,7 @@ describe('piDriver', () => {
   it('uses conservative Pi metadata defaults when server model metadata is unavailable', async () => {
     const context = bindingContext();
     context.resolution.modelMetadata = undefined;
-    const plan = await piDriver.prepareProviderBinding!(context);
+    const plan = await runtime.prepareProviderBinding(context);
     const config = JSON.parse(plan.profileFiles?.[0]?.content ?? '{}');
     const model = config.providers['lobehub-profile-digest'].models[0];
 
@@ -226,7 +222,7 @@ describe('piDriver', () => {
     const context = bindingContext();
     context.args = ['--', '--provider', 'message-provider'];
 
-    const plan = await piDriver.prepareProviderBinding!(context);
+    const plan = await runtime.prepareProviderBinding(context);
 
     expect(plan.args).toEqual([
       '--provider',
@@ -240,13 +236,13 @@ describe('piDriver', () => {
   it('rejects a binding without an endpoint or API key', () => {
     const withoutEndpoint = bindingContext();
     withoutEndpoint.resolution.endpoint = undefined;
-    expect(() => piDriver.prepareProviderBinding!(withoutEndpoint)).toThrow(
+    expect(() => runtime.prepareProviderBinding(withoutEndpoint)).toThrow(
       'Pi provider binding requires an API endpoint.',
     );
 
     const withoutKey = bindingContext();
     withoutKey.resolution.runtimeConfig.keyVaults = {};
-    expect(() => piDriver.prepareProviderBinding!(withoutKey)).toThrow(
+    expect(() => runtime.prepareProviderBinding(withoutKey)).toThrow(
       'Pi provider binding requires an API key.',
     );
   });

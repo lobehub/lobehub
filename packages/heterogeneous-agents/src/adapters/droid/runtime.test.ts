@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { getHeterogeneousAgentDriver } from '../index';
-import { droidDriver } from './droid';
+import { DroidRuntime } from './runtime';
+import { buildDroidAcpArgs } from './session';
 
-describe('droidDriver', () => {
+const runtime = new DroidRuntime();
+
+describe('DroidRuntime', () => {
   it('prepares a runtime-only Anthropic model with an environment credential reference', async () => {
-    const plan = await droidDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [
         '--settings',
         '/other/settings.json',
@@ -42,34 +44,7 @@ describe('droidDriver', () => {
       ],
     });
     expect(JSON.stringify(plan.profileFiles)).not.toContain('stale-token');
-    expect(
-      await droidDriver.buildSpawnPlan({
-        args: plan.args,
-        helpers: { buildAgentInput: async () => ({ args: [], stdin: undefined }) },
-        promptInput: 'hi',
-      }),
-    ).toMatchObject({ args: ['exec', '--output-format', 'acp', ...plan.args] });
-  });
-
-  it('is registered and builds the fixed safe ACP command', async () => {
-    expect(getHeterogeneousAgentDriver('droid')).toBe(droidDriver);
-
-    await expect(
-      droidDriver.buildSpawnPlan({
-        args: ['--tag', 'lobe'],
-        helpers: { buildAgentInput: async () => ({ args: [], stdin: '' }) },
-        promptInput: 'hello',
-      }),
-    ).resolves.toEqual({
-      args: ['exec', '--output-format', 'acp', '--tag', 'lobe'],
-    });
-
-    await expect(
-      droidDriver.buildSpawnPlan({
-        args: ['--skip-permissions-unsafe'],
-        helpers: { buildAgentInput: async () => ({ args: [], stdin: '' }) },
-        promptInput: 'hello',
-      }),
-    ).rejects.toThrow('does not support CLI argument');
+    // The binding args are what the ACP session launches Droid with.
+    expect(buildDroidAcpArgs(plan.args)).toEqual(['exec', '--output-format', 'acp', ...plan.args]);
   });
 });

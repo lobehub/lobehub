@@ -24,6 +24,7 @@ const SRC = path.resolve(__dirname, '..');
 const DERIVED_FILES = [
   'adapters/definitions.ts',
   'adapters/registry.ts',
+  'adapters/runtimes.ts',
   'config.ts',
   'imageInput.ts',
   'providerBinding/resolveBinding.ts',

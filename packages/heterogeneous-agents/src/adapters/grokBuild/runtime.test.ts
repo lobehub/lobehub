@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PrepareProviderBindingContext } from '../types';
-import { grokBuildDriver, sanitizeGrokProviderBindingArgs } from './grokBuild';
+import type { PrepareProviderBindingContext } from '../runtimeTypes';
+import { GrokBuildRuntime, sanitizeGrokProviderBindingArgs } from './runtime';
+
+const runtime = new GrokBuildRuntime();
 
 const bindingContext = (
   protocol: PrepareProviderBindingContext['resolution']['protocol'],
@@ -47,11 +49,12 @@ const bindingContext = (
     },
   },
   runDir: '/managed/run',
+  startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 
-describe('grokBuildDriver provider binding', () => {
+describe('GrokBuildRuntime provider binding', () => {
   it('writes a secret-free server-default Responses profile', async () => {
-    const plan = await grokBuildDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: ['--model', 'stale-model', '--effort', 'high'],
       endpoint: 'https://app.example.com/',
       env: { LOBEHUB_GROK_API_KEY: 'stale-token' },
@@ -98,9 +101,7 @@ describe('grokBuildDriver provider binding', () => {
   ] as const)(
     'writes a secret-free %s profile and pins its managed alias',
     async (protocol, endpoint, apiBackend, baseURL, authScheme) => {
-      const plan = await grokBuildDriver.prepareProviderBinding!(
-        bindingContext(protocol, endpoint),
-      );
+      const plan = await runtime.prepareProviderBinding(bindingContext(protocol, endpoint));
       const config = plan.profileFiles?.[0]?.content ?? '';
       const alias = plan.args.at(-1);
 
@@ -136,7 +137,7 @@ describe('grokBuildDriver provider binding', () => {
   );
 
   it('adds the Anthropic SDK v1 segment when the configured base URL omits it', async () => {
-    const plan = await grokBuildDriver.prepareProviderBinding!(
+    const plan = await runtime.prepareProviderBinding(
       bindingContext('anthropic-messages', 'https://api.anthropic.com'),
     );
 

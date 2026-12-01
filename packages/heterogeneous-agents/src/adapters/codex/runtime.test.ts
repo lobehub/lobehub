@@ -1,10 +1,11 @@
 import path from 'node:path';
 
-import { buildCodexAppServerThreadParams } from '@lobechat/heterogeneous-agents/spawn';
 import { describe, expect, it } from 'vitest';
 
-import type { PrepareProviderBindingContext } from '../types';
-import { codexDriver, sanitizeCodexProviderBindingArgs, withCodexContextArgs } from './codex';
+import type { PrepareProviderBindingContext } from '../runtimeTypes';
+import { CodexRuntime, sanitizeCodexProviderBindingArgs } from './runtime';
+
+const runtime = new CodexRuntime();
 
 const bindingContext = (): PrepareProviderBindingContext => ({
   args: ['--model', 'stale-model', '-c', 'model_provider="other"', '--json'],
@@ -27,11 +28,12 @@ const bindingContext = (): PrepareProviderBindingContext => ({
     },
   },
   runDir: '/managed/run',
+  startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 
-describe('codexDriver provider binding', () => {
+describe('CodexRuntime provider binding', () => {
   it('writes a server-default Responses profile without the operation token', async () => {
-    const plan = await codexDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [],
       endpoint: 'https://app.example.com',
       env: { LOBEHUB_HETERO_TOKEN: 'stale' },
@@ -59,7 +61,7 @@ describe('codexDriver provider binding', () => {
     'writes a current Codex model catalog for %s',
     async (selectedModel, defaultReasoningLevel, reasoningLevels, truncationMode) => {
       const profileDir = 'C:\\managed\\codex';
-      const plan = await codexDriver.prepareServerDefaultBinding!({
+      const plan = await runtime.prepareServerDefaultBinding({
         args: [],
         endpoint: 'https://app.example.com',
         env: {},
@@ -126,7 +128,7 @@ describe('codexDriver provider binding', () => {
 
   it('describes any non-native relay model to Codex from its model card', async () => {
     const profileDir = '/managed/codex';
-    const plan = await codexDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [],
       endpoint: 'https://app.example.com',
       env: {},
@@ -165,7 +167,7 @@ describe('codexDriver provider binding', () => {
   });
 
   it('falls back to defaults for a model it could not read the card of', async () => {
-    const plan = await codexDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [],
       endpoint: 'https://app.example.com',
       env: {},
@@ -187,7 +189,7 @@ describe('codexDriver provider binding', () => {
   });
 
   it('leaves a native Responses model to the entry Codex ships for it', async () => {
-    const plan = await codexDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: [],
       endpoint: 'https://app.example.com',
       env: {},
@@ -205,7 +207,7 @@ describe('codexDriver provider binding', () => {
   });
 
   it('writes a secret-free Responses provider config and injects the key through env', async () => {
-    const plan = await codexDriver.prepareProviderBinding!(bindingContext());
+    const plan = await runtime.prepareProviderBinding(bindingContext());
     const config = plan.profileFiles?.[0]?.content ?? '';
 
     expect(plan.args).toEqual(['--json', '--model', 'gpt-test']);
@@ -232,60 +234,5 @@ describe('codexDriver provider binding', () => {
         'sandbox_workspace_write.network_access=true',
       ]),
     ).toEqual(['-c', 'sandbox_workspace_write.network_access=true']);
-  });
-});
-
-describe('withCodexContextArgs', () => {
-  const env = {
-    LOBEHUB_AGENT_ID: 'agt_1',
-    LOBEHUB_OPERATION_ID: 'op "1"',
-    LOBEHUB_TOPIC_ID: 'tpc_1',
-    LOBEHUB_WORKSPACE_ID: 'ws_1',
-  };
-  const cliPath = path.join(
-    '/mock/userData',
-    'bin',
-    process.platform === 'win32' ? 'lh.cmd' : 'lh',
-  );
-
-  it('prefixes Codex args with shell_environment_policy.set overrides for the run ids', () => {
-    expect(withCodexContextArgs('codex', env, ['--model', 'gpt-test'])).toEqual([
-      '-c',
-      'shell_environment_policy.set.LOBEHUB_AGENT_ID="agt_1"',
-      '-c',
-      `shell_environment_policy.set.LOBEHUB_CLI=${JSON.stringify(cliPath)}`,
-      '-c',
-      'shell_environment_policy.set.LOBEHUB_OPERATION_ID="op \\"1\\""',
-      '-c',
-      'shell_environment_policy.set.LOBEHUB_TOPIC_ID="tpc_1"',
-      '-c',
-      'shell_environment_policy.set.LOBEHUB_WORKSPACE_ID="ws_1"',
-      '--model',
-      'gpt-test',
-    ]);
-  });
-
-  it('reaches the app-server thread config as plain strings', () => {
-    const params = buildCodexAppServerThreadParams(withCodexContextArgs('codex', env), '/work');
-    expect(params.config).toEqual({
-      'features.default_mode_request_user_input': true,
-      'shell_environment_policy.set.LOBEHUB_AGENT_ID': 'agt_1',
-      'shell_environment_policy.set.LOBEHUB_CLI': cliPath,
-      'shell_environment_policy.set.LOBEHUB_OPERATION_ID': 'op "1"',
-      'shell_environment_policy.set.LOBEHUB_TOPIC_ID': 'tpc_1',
-      'shell_environment_policy.set.LOBEHUB_WORKSPACE_ID': 'ws_1',
-    });
-  });
-
-  it('lets the session env name its own CLI', () => {
-    expect(withCodexContextArgs('codex', { LOBEHUB_CLI: '/custom/lh' })).toEqual([
-      '-c',
-      'shell_environment_policy.set.LOBEHUB_CLI="/custom/lh"',
-    ]);
-  });
-
-  it('leaves other agents and env-less sessions unchanged', () => {
-    expect(withCodexContextArgs('claude-code', env, ['-p'])).toEqual(['-p']);
-    expect(withCodexContextArgs('codex', undefined, ['--json'])).toEqual(['--json']);
   });
 });

@@ -1,7 +1,7 @@
 import { buildAgentInput } from '@lobechat/heterogeneous-agents/spawn';
 import { describe, expect, it } from 'vitest';
 
-import { getHeterogeneousAgentDriver } from '.';
+import { buildHeterogeneousSpawnPlan } from './spawnPlan';
 import type { HeterogeneousAgentBuildPlanParams } from './types';
 
 /**
@@ -37,7 +37,7 @@ describe('desktop launch plan', () => {
   for (const agentType of ONE_SHOT_TYPES) {
     for (const [scenario, overrides] of Object.entries(SCENARIOS)) {
       it(`${agentType}: ${scenario}`, async () => {
-        const plan = await getHeterogeneousAgentDriver(agentType).buildSpawnPlan({
+        const plan = await buildHeterogeneousSpawnPlan(agentType, {
           args: [],
           helpers: { buildAgentInput: (type, input) => buildAgentInput(type, input) },
           promptInput: 'hello',

@@ -1,8 +1,12 @@
-import { KIMI_CODE_BASE_ARGS } from '@lobechat/heterogeneous-agents/spawn';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import { startProviderBindingProxy } from '../providerBindingProxy';
-import type { HeterogeneousAgentBuildPlanParams, HeterogeneousAgentDriver } from '../types';
+import type {
+  HarnessLaunchArgsParams,
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 const KIMI_CODE_PROVIDER_BINDING_ENV_KEYS = [
   'KIMI_CODE_HOME',
@@ -49,25 +53,25 @@ const sanitizeKimiCodeProviderBindingEnv = (source: Record<string, string> | und
   return env;
 };
 
-export const kimiCodeDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({
+export const KIMI_CODE_BASE_ARGS = ['--output-format', 'stream-json'] as const;
+
+export class KimiCodeRuntime implements HarnessRuntime {
+  buildArgs({ extraArgs, inputArgs, resumeSessionId }: HarnessLaunchArgsParams): string[] {
+    return [
+      ...KIMI_CODE_BASE_ARGS,
+      ...(resumeSessionId ? ['--session', resumeSessionId] : []),
+      ...extraArgs,
+      ...inputArgs,
+    ];
+  }
+
+  async prepareProviderBinding({
     args,
-    helpers,
-    promptInput,
-    resumeSessionId,
-  }: HeterogeneousAgentBuildPlanParams) {
-    const inputPlan = await helpers.buildAgentInput('kimi-code', promptInput);
-    return {
-      args: [
-        ...KIMI_CODE_BASE_ARGS,
-        ...(resumeSessionId ? ['--session', resumeSessionId] : []),
-        ...args,
-        ...inputPlan.args,
-      ],
-      stdinPayload: inputPlan.stdin,
-    };
-  },
-  async prepareProviderBinding({ args, env, profileDir, resolution }) {
+    env,
+    profileDir,
+    resolution,
+    startProxy,
+  }: PrepareProviderBindingContext): Promise<ProviderBindingPlan> {
     const protocol = resolution.protocol;
     if (protocol !== 'anthropic-messages' && protocol !== 'openai-chat-completions') {
       throw new Error(`Kimi Code cannot use ${protocol}.`);
@@ -76,7 +80,7 @@ export const kimiCodeDriver: HeterogeneousAgentDriver = {
 
     const apiKey = resolution.runtimeConfig.keyVaults.apiKey?.trim();
     if (!apiKey) throw new Error('Kimi Code provider binding requires an API key.');
-    const proxy = await startProviderBindingProxy({
+    const proxy = await startProxy({
       apiKey,
       endpoint: resolution.endpoint,
       protocol,
@@ -95,8 +99,15 @@ export const kimiCodeDriver: HeterogeneousAgentDriver = {
         KIMI_MODEL_PROVIDER_TYPE: providerType,
       },
     };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, profileDir }) {
+  }
+
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     return {
       args: sanitizeKimiCodeProviderBindingArgs(args),
@@ -109,5 +120,5 @@ export const kimiCodeDriver: HeterogeneousAgentDriver = {
       },
       operationTokenEnvKey: 'KIMI_MODEL_API_KEY',
     };
-  },
-};
+  }
+}

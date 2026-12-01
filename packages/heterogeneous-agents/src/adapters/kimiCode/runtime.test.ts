@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PrepareProviderBindingContext } from '../types';
-import { kimiCodeDriver } from './kimiCode';
+import type { PrepareProviderBindingContext, StartProviderBindingProxy } from '../runtimeTypes';
+import { KimiCodeRuntime } from './runtime';
 
-const { closeMock, closeSyncMock, startProviderBindingProxyMock } = vi.hoisted(() => ({
-  closeMock: vi.fn(),
-  closeSyncMock: vi.fn(),
-  startProviderBindingProxyMock: vi.fn(),
-}));
+const runtime = new KimiCodeRuntime();
 
-vi.mock('../providerBindingProxy', () => ({
-  startProviderBindingProxy: startProviderBindingProxyMock,
-}));
+const closeMock = vi.fn();
+const closeSyncMock = vi.fn();
+/** Stands in for the host-owned proxy Desktop passes as `startProxy`. */
+const startProviderBindingProxyMock = vi.fn<StartProviderBindingProxy>();
 
 const bindingContext = (
   protocol: PrepareProviderBindingContext['resolution']['protocol'],
@@ -61,9 +58,10 @@ const bindingContext = (
     },
   },
   runDir: '/managed/run',
+  startProxy: startProviderBindingProxyMock,
 });
 
-describe('kimiCodeDriver', () => {
+describe('KimiCodeRuntime', () => {
   beforeEach(() => {
     closeMock.mockReset();
     closeSyncMock.mockReset();
@@ -78,7 +76,7 @@ describe('kimiCodeDriver', () => {
   });
 
   it('prepares the server-default Anthropic binding without persisting its operation token', async () => {
-    const plan = await kimiCodeDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: ['--model', 'stale-model', '--verbose'],
       endpoint: 'https://app.example.com',
       env: { KEEP_ME: 'yes', KIMI_MODEL_API_KEY: 'stale-token' },
@@ -100,43 +98,13 @@ describe('kimiCodeDriver', () => {
     expect(plan.env.KIMI_MODEL_API_KEY).toBeUndefined();
   });
 
-  it('builds exact fresh and resumed one-shot plans', async () => {
-    const buildAgentInput = vi.fn().mockResolvedValue({ args: ['--prompt', 'secret'], stdin: '' });
-    const base = {
-      args: ['--model', 'kimi-for-coding'],
-      helpers: { buildAgentInput },
-      promptInput: 'secret',
-    } as any;
-
-    await expect(kimiCodeDriver.buildSpawnPlan(base)).resolves.toEqual({
-      args: ['--output-format', 'stream-json', '--model', 'kimi-for-coding', '--prompt', 'secret'],
-      stdinPayload: '',
-    });
-    await expect(
-      kimiCodeDriver.buildSpawnPlan({ ...base, resumeSessionId: 'session-1' }),
-    ).resolves.toEqual({
-      args: [
-        '--output-format',
-        'stream-json',
-        '--session',
-        'session-1',
-        '--model',
-        'kimi-for-coding',
-        '--prompt',
-        'secret',
-      ],
-      stdinPayload: '',
-    });
-    expect(buildAgentInput).toHaveBeenCalledWith('kimi-code', 'secret');
-  });
-
   it.each([
     ['openai-chat-completions', 'openai', 'http://127.0.0.1:4321/v1'],
     ['anthropic-messages', 'anthropic', 'http://127.0.0.1:4321'],
   ] as const)(
     'injects a secret-free proxy binding for %s',
     async (protocol, providerType, proxyEndpoint) => {
-      const plan = await kimiCodeDriver.prepareProviderBinding!(bindingContext(protocol));
+      const plan = await runtime.prepareProviderBinding(bindingContext(protocol));
       const { env, ...nonEnvironmentPlan } = plan;
 
       expect(plan.args).toEqual(['--verbose']);
@@ -169,7 +137,7 @@ describe('kimiCodeDriver', () => {
     context.resolution.endpoint = undefined;
     context.resolution.providerId = 'openai';
     delete context.resolution.runtimeConfig.keyVaults.baseURL;
-    const plan = await kimiCodeDriver.prepareProviderBinding!(context);
+    const plan = await runtime.prepareProviderBinding(context);
 
     expect(startProviderBindingProxyMock).toHaveBeenCalledWith({
       apiKey: 'bound-key',
@@ -183,9 +151,9 @@ describe('kimiCodeDriver', () => {
   it.each(['openai-responses', 'google-generative-ai'] as const)(
     'rejects unsupported %s bindings instead of writing provider config',
     async (protocol) => {
-      await expect(
-        kimiCodeDriver.prepareProviderBinding!(bindingContext(protocol)),
-      ).rejects.toThrow(`Kimi Code cannot use ${protocol}.`);
+      await expect(runtime.prepareProviderBinding(bindingContext(protocol))).rejects.toThrow(
+        `Kimi Code cannot use ${protocol}.`,
+      );
       expect(startProviderBindingProxyMock).not.toHaveBeenCalled();
     },
   );
@@ -194,7 +162,7 @@ describe('kimiCodeDriver', () => {
     const context = bindingContext('anthropic-messages');
     context.resolution.runtimeConfig.keyVaults.apiKey = '  ';
 
-    await expect(kimiCodeDriver.prepareProviderBinding!(context)).rejects.toThrow(
+    await expect(runtime.prepareProviderBinding(context)).rejects.toThrow(
       'Kimi Code provider binding requires an API key.',
     );
     expect(startProviderBindingProxyMock).not.toHaveBeenCalled();

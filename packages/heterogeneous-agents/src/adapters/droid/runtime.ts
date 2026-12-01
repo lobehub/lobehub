@@ -1,16 +1,23 @@
 import path from 'node:path';
 
-import { buildDroidAcpArgs } from '@lobechat/heterogeneous-agents/spawn';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import type { HeterogeneousAgentDriver } from '../types';
+import type {
+  HarnessRuntime,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 /** Factory Droid prompts run through its native bidirectional ACP session. */
-export const droidDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({ args }) {
-    return { args: buildDroidAcpArgs(args) };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, modelDescriptor, profileDir }) {
+export class DroidRuntime implements HarnessRuntime {
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    modelDescriptor,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const sanitized: string[] = [];
     for (let index = 0; index < args.length; index += 1) {
       if (args[index] === '--settings') {
@@ -45,5 +52,5 @@ export const droidDriver: HeterogeneousAgentDriver = {
         },
       ],
     };
-  },
-};
+  }
+}

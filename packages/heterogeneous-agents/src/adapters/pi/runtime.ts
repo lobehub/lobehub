@@ -1,9 +1,14 @@
 import path from 'node:path';
 
-import type { HeterogeneousProviderBindingProtocol } from '@lobechat/heterogeneous-agents';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import type { HeterogeneousAgentBuildPlanParams, HeterogeneousAgentDriver } from '../types';
+import type { HeterogeneousProviderBindingProtocol } from '../../providerBinding/types';
+import type {
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 const HOST_API_KEY_ENV = 'LOBEHUB_PI_API_KEY';
 const MODELS_FILE = 'models.json';
@@ -81,13 +86,13 @@ const sanitizePiProviderBindingEnv = (source: Record<string, string> | undefined
 };
 
 /** Pi uses RPC exclusively; the driver still owns managed provider profiles. */
-export const piDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan(_params: HeterogeneousAgentBuildPlanParams) {
-    throw new Error(
-      'pi runs over the RPC transport only — use PiRpcSession / createPiRpcAgentHandle, not the CLI spawn path',
-    );
-  },
-  prepareProviderBinding({ args, env, profileDir, resolution }) {
+export class PiRuntime implements HarnessRuntime {
+  prepareProviderBinding({
+    args,
+    env,
+    profileDir,
+    resolution,
+  }: PrepareProviderBindingContext): ProviderBindingPlan {
     if (!resolution.endpoint) throw new Error('Pi provider binding requires an API endpoint.');
 
     const apiKey = resolution.runtimeConfig.keyVaults.apiKey?.trim();
@@ -118,8 +123,16 @@ export const piDriver: HeterogeneousAgentDriver = {
       },
       profileFiles: [{ content: `${JSON.stringify(modelsConfig, null, 2)}\n`, path: MODELS_FILE }],
     };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, modelDescriptor, profileDir }) {
+  }
+
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    modelDescriptor,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const providerId = 'lobehub-server-default';
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     const modelsConfig = {
@@ -149,5 +162,5 @@ export const piDriver: HeterogeneousAgentDriver = {
       operationTokenEnvKey: HOST_API_KEY_ENV,
       profileFiles: [{ content: `${JSON.stringify(modelsConfig, null, 2)}\n`, path: MODELS_FILE }],
     };
-  },
-};
+  }
+}

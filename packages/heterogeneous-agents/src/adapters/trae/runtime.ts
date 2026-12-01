@@ -1,7 +1,11 @@
-import { buildTraeAcpArgs } from '@lobechat/heterogeneous-agents/spawn';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import type { HeterogeneousAgentDriver } from '../types';
+import type {
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 const HOST_API_KEY_ENV = 'LOBEHUB_TRAE_API_KEY';
 const HOST_PROVIDER_ID = 'lobehub';
@@ -76,11 +80,12 @@ const buildTraeProviderArgs = (params: { baseURL: string; model: string }): stri
  * process path. This driver keeps type registration consistent; the desktop
  * controller hands the resulting arguments to `TraeAcpSession` directly.
  */
-export const traeDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({ args }) {
-    return { args: buildTraeAcpArgs(args) };
-  },
-  prepareProviderBinding({ args, env, resolution }) {
+export class TraeRuntime implements HarnessRuntime {
+  prepareProviderBinding({
+    args,
+    env,
+    resolution,
+  }: PrepareProviderBindingContext): ProviderBindingPlan {
     if (resolution.protocol !== 'openai-responses' || !resolution.endpoint) {
       throw new Error('TRAE provider binding requires a Responses API endpoint.');
     }
@@ -101,8 +106,14 @@ export const traeDriver: HeterogeneousAgentDriver = {
         [HOST_API_KEY_ENV]: apiKey,
       },
     };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model }) {
+  }
+
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     return {
       args: [
@@ -115,5 +126,5 @@ export const traeDriver: HeterogeneousAgentDriver = {
       env: sanitizeTraeProviderBindingEnv(env),
       operationTokenEnvKey: HOST_API_KEY_ENV,
     };
-  },
-};
+  }
+}

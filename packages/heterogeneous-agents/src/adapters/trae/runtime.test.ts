@@ -1,18 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { getHeterogeneousAgentDriver } from '../index';
-import type { PrepareProviderBindingContext } from '../types';
-import { sanitizeTraeProviderBindingArgs, traeDriver } from './trae';
+import type { PrepareProviderBindingContext } from '../runtimeTypes';
+import { sanitizeTraeProviderBindingArgs, TraeRuntime } from './runtime';
 
-vi.mock('@/utils/logger', () => ({
-  createLogger: () => ({
-    debug: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    verbose: vi.fn(),
-    warn: vi.fn(),
-  }),
-}));
+const runtime = new TraeRuntime();
 
 const bindingContext = (): PrepareProviderBindingContext => ({
   args: [
@@ -49,23 +40,12 @@ const bindingContext = (): PrepareProviderBindingContext => ({
     },
   },
   runDir: '/managed/run',
+  startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 
-describe('traeDriver', () => {
-  it('is registered and preserves user ACP Server argument placement', async () => {
-    expect(getHeterogeneousAgentDriver('trae')).toBe(traeDriver);
-
-    await expect(
-      traeDriver.buildSpawnPlan({
-        args: ['--feature=test'],
-        helpers: { buildAgentInput: async () => ({ args: [], stdin: '' }) },
-        promptInput: 'hello',
-      }),
-    ).resolves.toEqual({ args: ['acp', 'serve', '--yolo', '--feature=test'] });
-  });
-
+describe('TraeRuntime', () => {
   it('applies a secret-free Responses provider override and preserves TRAE identity auth', async () => {
-    const plan = await traeDriver.prepareProviderBinding!(bindingContext());
+    const plan = await runtime.prepareProviderBinding(bindingContext());
 
     expect(plan.args).toEqual([
       '-c',
@@ -95,7 +75,7 @@ describe('traeDriver', () => {
   });
 
   it('overrides the server-default provider without persisting the operation token', async () => {
-    const plan = await traeDriver.prepareServerDefaultBinding!({
+    const plan = await runtime.prepareServerDefaultBinding({
       args: ['--profile', 'stale', '--permission-mode', 'auto'],
       endpoint: 'https://app.example.com/',
       env: { LOBEHUB_TRAE_API_KEY: 'stale-token', TRAE_HOME: '/user/trae' },
@@ -143,13 +123,13 @@ describe('traeDriver', () => {
   it('rejects a binding without Responses transport or credentials', async () => {
     const chatContext = bindingContext();
     chatContext.resolution.protocol = 'openai-chat-completions';
-    expect(() => traeDriver.prepareProviderBinding!(chatContext)).toThrow(
+    expect(() => runtime.prepareProviderBinding(chatContext)).toThrow(
       'TRAE provider binding requires a Responses API endpoint.',
     );
 
     const withoutKey = bindingContext();
     withoutKey.resolution.runtimeConfig.keyVaults.apiKey = ' ';
-    expect(() => traeDriver.prepareProviderBinding!(withoutKey)).toThrow(
+    expect(() => runtime.prepareProviderBinding(withoutKey)).toThrow(
       'TRAE provider binding requires an API key.',
     );
   });

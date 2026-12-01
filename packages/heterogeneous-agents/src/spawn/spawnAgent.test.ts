@@ -1366,7 +1366,8 @@ describe('spawnAgent', () => {
 
   it('spawns OpenCode fresh with JSON thinking/auto flags and raw stdin', async () => {
     nextFakeProc = createFakeProc().proc;
-    const { OPENCODE_BASE_ARGS, spawnAgent } = await import('./spawnAgent');
+    const { spawnAgent } = await import('./spawnAgent');
+    const { OPENCODE_BASE_ARGS } = await import('../adapters/opencode/runtime');
     await spawnAgent({
       agentType: 'opencode',
       extraArgs: ['--model', 'anthropic/claude-sonnet-4'],
@@ -1408,7 +1409,7 @@ describe('spawnAgent', () => {
     expect((nextFakeProc as any).stdin.write.mock.calls[0][0]).toBe('');
   });
 
-  it('spawns OpenCode resume with --session and --file before extra args', async () => {
+  it('spawns OpenCode resume with --session, then extra args, then --file (as Desktop does)', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'lobe-opencode-spawn-'));
     tempDirs.push(dir);
     const imagePath = path.join(dir, 'input.png');
@@ -1434,10 +1435,10 @@ describe('spawnAgent', () => {
       '--auto',
       '--session',
       'ses_previous',
-      '--file',
-      imagePath,
       '--model',
       'openai/gpt-5',
+      '--file',
+      imagePath,
     ]);
   });
 

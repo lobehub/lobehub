@@ -98,9 +98,9 @@ exports[`lh hetero exec argv > claude-code: partial messages and live input 1`] 
   "--disallowedTools",
   "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
   "--include-partial-messages",
-  "--replay-user-messages",
   "--permission-mode",
   "bypassPermissions",
+  "--replay-user-messages",
 ]
 `;
 

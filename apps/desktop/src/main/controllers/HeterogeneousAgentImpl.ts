@@ -76,6 +76,7 @@ import {
   DSH_COMMAND,
   ensureClaudeCodeResumeTranscript,
   findClaudeCodeTranscriptPath,
+  getHarnessRuntime,
   getHeterogeneousAgentSpawnEnv,
   prepareClaudeCodeLobeHubCli,
   readClaudeCodeSessionCost,
@@ -112,7 +113,7 @@ import { HETERO_AGENT_FILES_DIR, HETERO_AGENT_TRACING_DIR } from '@/const/hetero
 import type { App } from '@/core/App';
 import { detectHeterogeneousCliCommand } from '@/modules/binaries';
 import { prepareAppSignInEnv, resolveCliScript, withEmbeddedCliEnv } from '@/modules/cliEmbedding';
-import { getHeterogeneousAgentDriver, withCodexContextArgs } from '@/modules/heterogeneousAgent';
+import { withCodexContextArgs } from '@/modules/heterogeneousAgent/codexContextArgs';
 import {
   consumeCodexRateLimitResetCredit as consumeCodexRateLimitResetCreditRequest,
   fetchCodexQuota,
@@ -143,6 +144,7 @@ import {
   type ServerDefaultOperationSettlement,
   settleServerDefaultOperation,
 } from '@/modules/heterogeneousAgent/providerBindingPort';
+import { buildHeterogeneousSpawnPlan } from '@/modules/heterogeneousAgent/spawnPlan';
 import type {
   HeterogeneousAgentBuildPlan,
   HeterogeneousAgentImageAttachment,
@@ -345,8 +347,8 @@ interface LhHeteroExecTask {
 /**
  * External Agent Controller — manages external agent CLI processes via Electron IPC.
  *
- * Agent-agnostic: delegates spawn-plan construction and stdout framing to a
- * per-agent driver so Claude Code, Codex, and future CLIs can differ in
+ * Agent-agnostic: reads each CLI's launch from its harness runtime in
+ * `@lobechat/heterogeneous-agents` so Claude Code, Codex, and future CLIs can differ in
  * prompt transport, resume semantics, and raw stream shape without turning
  * this controller into a giant `switch`.
  *
@@ -1324,14 +1326,14 @@ export default class HeterogeneousAgentCtr {
   async startSession(params: StartSessionParams): Promise<StartSessionResult> {
     const sessionId = randomUUID();
     const agentType = params.agentType || 'claude-code';
-    // Protocol-driven runtimes (DeepSeek Harness) have no CLI driver and no
+    // Protocol-driven runtimes (DeepSeek Harness) have no harness runtime and no
     // provider-binding support; they authenticate through their own env.
-    const driver = isLocalRuntimeHeterogeneousType(agentType)
+    const runtime = isLocalRuntimeHeterogeneousType(agentType)
       ? undefined
-      : getHeterogeneousAgentDriver(agentType);
+      : getHarnessRuntime(agentType);
     let hostedProviderBinding: HostedProviderBinding | undefined;
 
-    if (driver && params.providerBinding && params.providerBinding.kind !== 'server-default') {
+    if (runtime && params.providerBinding && params.providerBinding.kind !== 'server-default') {
       const bindingRuntime = await getProviderBindingRuntime(
         this.remoteServerAuth,
         params.providerBinding,
@@ -1354,7 +1356,7 @@ export default class HeterogeneousAgentCtr {
         agentType,
         appStoragePath: this.app.appStoragePath,
         args: params.args || [],
-        driver,
+        runtime,
         env: params.env,
         reference: params.providerBinding,
         resolution: bindingResult.resolution,
@@ -1368,7 +1370,7 @@ export default class HeterogeneousAgentCtr {
             logger.info('Removed stale provider-binding profiles:', removedProfiles);
         })
         .catch((error) => logger.warn('Provider-binding profile GC failed:', error));
-    } else if (driver && params.providerBinding?.kind === 'server-default') {
+    } else if (runtime && params.providerBinding?.kind === 'server-default') {
       const model = params.providerBinding.apiConfig.model;
       // Model-card lookup is best-effort; operation begin validates the selection.
       const modelDescriptor =
@@ -1387,7 +1389,7 @@ export default class HeterogeneousAgentCtr {
         agentType,
         appStoragePath: this.app.appStoragePath,
         args: params.args || [],
-        driver,
+        runtime,
         endpoint: await getServerDefaultEndpoint(this.remoteServerAuth),
         env: params.env,
         model,
@@ -1563,7 +1565,7 @@ export default class HeterogeneousAgentCtr {
     if (runtimeDispatcher && (await runtimeDispatcher(params, session))) return;
 
     // Stand up the AskUserQuestion MCP bridge for supported prompts BEFORE
-    // building the spawn plan so the driver can wire the temp config path
+    // building the spawn plan so the launch can wire the temp config path
     // into `--mcp-config`. Other agents skip this entirely.
     const intervention =
       session.agentType === 'claude-code' || session.agentType === 'qoder'
@@ -1584,14 +1586,13 @@ export default class HeterogeneousAgentCtr {
     let resolvedCliSpawnPlan;
     let spawnEnv: NodeJS.ProcessEnv;
     try {
-      const driver = getHeterogeneousAgentDriver(session.agentType);
       const promptInput = buildHeterogeneousPrompt({
         imageList: params.imageList,
         isNewSession: this.needsSessionIntroduction(session),
         prompt: params.prompt,
         systemContext: params.systemContext,
       });
-      spawnPlan = await driver.buildSpawnPlan({
+      spawnPlan = await buildHeterogeneousSpawnPlan(session.agentType, {
         args: session.args,
         cliVersion: session.cliVersion,
         helpers: {
@@ -1614,13 +1615,9 @@ export default class HeterogeneousAgentCtr {
         resumeSessionId: session.agentSessionId,
       });
 
-      const spawnArgs =
-        spawnPlan.argvPayload === undefined
-          ? spawnPlan.args
-          : [...spawnPlan.args, spawnPlan.argvPayload];
       resolvedCliSpawnPlan = await resolveCliSpawnPlan(
         session.resolvedCommandPath ?? session.command,
-        spawnArgs,
+        spawnPlan.args,
       );
 
       // Fall back to the user's Desktop so the process never inherits
@@ -1687,10 +1684,7 @@ export default class HeterogeneousAgentCtr {
     logger.info(
       'Spawning agent:',
       resolvedCliSpawnPlan.command,
-      [
-        ...redactPromptArgs(spawnPlan.args, session.agentType),
-        ...(spawnPlan.argvPayload === undefined ? [] : ['<argv payload redacted>']),
-      ].join(' '),
+      redactPromptArgs(spawnPlan.args, session.agentType).join(' '),
       `(cwd: ${cwd})`,
     );
 

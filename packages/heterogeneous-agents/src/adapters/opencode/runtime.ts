@@ -1,9 +1,13 @@
 import path from 'node:path';
 
-import { OPENCODE_BASE_ARGS } from '@lobechat/heterogeneous-agents/spawn';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import type { HeterogeneousAgentBuildPlanParams, HeterogeneousAgentDriver } from '../types';
+import type {
+  HarnessLaunchArgsParams,
+  HarnessRuntime,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 const TOKEN_ENV = 'LOBEHUB_OPENCODE_API_KEY';
 const PROVIDER = 'lobehub-server-default';
@@ -37,26 +41,26 @@ const sanitizeBindingArgs = (source: string[]) => {
   return args;
 };
 
-export const opencodeDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({
-    args,
-    helpers,
-    promptInput,
-    resumeSessionId,
-  }: HeterogeneousAgentBuildPlanParams) {
-    const inputPlan = await helpers.buildAgentInput('opencode', promptInput);
+export const OPENCODE_BASE_ARGS = ['run', '--format', 'json', '--thinking', '--auto'] as const;
 
-    return {
-      args: [
-        ...OPENCODE_BASE_ARGS,
-        ...(resumeSessionId ? ['--session', resumeSessionId] : []),
-        ...args,
-        ...inputPlan.args,
-      ],
-      stdinPayload: inputPlan.stdin,
-    };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, modelDescriptor, profileDir }) {
+export class OpenCodeRuntime implements HarnessRuntime {
+  buildArgs({ extraArgs, inputArgs, resumeSessionId }: HarnessLaunchArgsParams): string[] {
+    return [
+      ...OPENCODE_BASE_ARGS,
+      ...(resumeSessionId ? ['--session', resumeSessionId] : []),
+      ...extraArgs,
+      ...inputArgs,
+    ];
+  }
+
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    modelDescriptor,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     const selectedModel = `${PROVIDER}/${requestModel}`;
     const config = {
@@ -113,5 +117,5 @@ export const opencodeDriver: HeterogeneousAgentDriver = {
       operationTokenEnvKey: TOKEN_ENV,
       profileFiles: [{ content: '{}\n', path: 'opencode.json' }],
     };
-  },
-};
+  }
+}

@@ -1,13 +1,5 @@
 import path from 'node:path';
 
-import {
-  buildCodexLobeHubContextArgs,
-  buildCodexShellEnvSetArgs,
-  CODEX_DEFAULT_EXECUTION_ARGS,
-  CODEX_EXECUTION_MODE_FLAGS,
-  CODEX_REQUIRED_ARGS,
-  LOBEHUB_JWT_FILE_ENV,
-} from '@lobechat/heterogeneous-agents/spawn';
 import type {
   CodexReasoningEffort,
   CodexServerDefaultCustomModel,
@@ -19,11 +11,25 @@ import {
   isCodexServerDefaultCustomModel,
 } from '@lobechat/types';
 
-import { getEmbeddedCliPath, LOBEHUB_CLI_ENV } from '@/modules/cliEmbedding';
+import type {
+  HarnessLaunchArgsParams,
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
-import type { HeterogeneousAgentBuildPlanParams, HeterogeneousAgentDriver } from '../types';
+export const CODEX_REQUIRED_ARGS = ['--json', '--skip-git-repo-check'] as const;
+export const CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG = '--dangerously-bypass-approvals-and-sandbox';
+export const CODEX_DEFAULT_EXECUTION_ARGS = [CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG] as const;
+export const CODEX_EXECUTION_MODE_FLAGS = [
+  '--full-auto',
+  CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
+  '--sandbox',
+  '-s',
+] as const;
 
-const hasAnyFlag = (args: string[], flags: readonly string[]) =>
+const hasAnyFlag = (args: readonly string[], flags: readonly string[]) =>
   args.some((arg) => flags.includes(arg as (typeof flags)[number]));
 
 const HOST_PROVIDER_ID = 'lobehub';
@@ -63,12 +69,12 @@ const CODEX_SERVER_DEFAULT_MODEL_METADATA = {
   },
 } as const satisfies Record<CodexServerDefaultCustomModel, CodexServerDefaultModelMetadata>;
 
-const CODEX_REASONING_LEVEL_DESCRIPTIONS = {
+const CODEX_REASONING_LEVEL_DESCRIPTIONS: Partial<Record<CodexReasoningEffort, string>> = {
   high: 'Enhanced reasoning for complex tasks',
   low: 'Fast responses with lighter reasoning',
   max: 'Maximum reasoning depth for the hardest tasks',
   medium: 'Balanced reasoning for everyday tasks',
-} as const satisfies Partial<Record<CodexReasoningEffort, string>>;
+};
 
 /** Used when the model card names no window, as Pi's binding does. */
 const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -236,68 +242,35 @@ const buildServerDefaultModelCatalog = (
   )}\n`;
 };
 
-/**
- * Prefix a Codex session's args with `shell_environment_policy.set.*`
- * overrides for the LobeHub run context in its env (agent/operation/topic/
- * workspace ids), the bundled `lh` path and the app's sign-in file, so `lh`
- * inside Codex's shell sees them even when the user's config sets
- * `inherit = "core"`. Both the `codex exec` plan and the app-server thread
- * config (`buildCodexAppServerThreadParams`) read these args. Other agent types
- * are returned unchanged.
- */
-export const withCodexContextArgs = (
-  agentType: string,
-  env: Record<string, string> | undefined,
-  args: string[] = [],
-): string[] =>
-  agentType === 'codex' && env
-    ? [
-        ...buildCodexLobeHubContextArgs({ [LOBEHUB_CLI_ENV]: getEmbeddedCliPath(), ...env }),
-        // Only the path: the token itself would be readable in argv.
-        ...(env[LOBEHUB_JWT_FILE_ENV]
-          ? buildCodexShellEnvSetArgs(LOBEHUB_JWT_FILE_ENV, env[LOBEHUB_JWT_FILE_ENV])
-          : []),
-        ...args,
-      ]
-    : args;
-
-const buildCodexOptionArgs = async ({
-  args,
-  helpers,
-  promptInput,
-}: Pick<HeterogeneousAgentBuildPlanParams, 'args' | 'helpers' | 'promptInput'>) => {
-  const inputPlan = await helpers.buildAgentInput('codex', promptInput);
-  const executionModeArgs = hasAnyFlag(args, CODEX_EXECUTION_MODE_FLAGS)
-    ? []
-    : [...CODEX_DEFAULT_EXECUTION_ARGS];
-
-  return {
-    args: [...CODEX_REQUIRED_ARGS, ...executionModeArgs, ...args, ...inputPlan.args],
-    stdinPayload: inputPlan.stdin,
-  };
-};
-
-export const codexDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({
-    args,
-    helpers,
-    promptInput,
+export class CodexRuntime implements HarnessRuntime {
+  buildArgs({
+    configArgs = [],
+    extraArgs,
+    inputArgs,
     resumeSessionId,
-  }: HeterogeneousAgentBuildPlanParams) {
-    const { args: optionArgs, stdinPayload } = await buildCodexOptionArgs({
-      args,
-      helpers,
-      promptInput,
-    });
+  }: HarnessLaunchArgsParams): string[] {
+    const executionModeArgs = hasAnyFlag([...configArgs, ...extraArgs], CODEX_EXECUTION_MODE_FLAGS)
+      ? []
+      : [...CODEX_DEFAULT_EXECUTION_ARGS];
+    const optionArgs = [
+      ...CODEX_REQUIRED_ARGS,
+      ...executionModeArgs,
+      ...configArgs,
+      ...extraArgs,
+      ...inputArgs,
+    ];
 
-    return {
-      args: resumeSessionId
-        ? ['exec', 'resume', ...optionArgs, resumeSessionId, '-']
-        : ['exec', ...optionArgs],
-      stdinPayload,
-    };
-  },
-  prepareProviderBinding({ args, env, profileDir, resolution }) {
+    return resumeSessionId
+      ? ['exec', 'resume', ...optionArgs, resumeSessionId, '-']
+      : ['exec', ...optionArgs];
+  }
+
+  prepareProviderBinding({
+    args,
+    env,
+    profileDir,
+    resolution,
+  }: PrepareProviderBindingContext): ProviderBindingPlan {
     if (resolution.protocol !== 'openai-responses' || !resolution.endpoint) {
       throw new Error('Codex provider binding requires a Responses API endpoint.');
     }
@@ -326,8 +299,15 @@ export const codexDriver: HeterogeneousAgentDriver = {
       },
       profileFiles: [{ content: config, path: 'config.toml' }],
     };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, modelDescriptor, profileDir }) {
+  }
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    modelDescriptor,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     // Codex has entries for OpenAI's models only; any other model is described
     // to it, so every tool-capable relay model runs, new ones included.
@@ -365,5 +345,5 @@ export const codexDriver: HeterogeneousAgentDriver = {
           : []),
       ],
     };
-  },
-};
+  }
+}

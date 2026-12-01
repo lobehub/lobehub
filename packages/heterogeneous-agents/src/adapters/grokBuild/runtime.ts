@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import type { HeterogeneousProviderBindingProtocol } from '@lobechat/heterogeneous-agents';
-import { buildGrokAcpArgs } from '@lobechat/heterogeneous-agents/spawn';
 import { formatServerDefaultHeterogeneousModel } from '@lobechat/types';
 
-import type { HeterogeneousAgentDriver } from '../types';
+import type { HeterogeneousProviderBindingProtocol } from '../../providerBinding/types';
+import type {
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingPlan,
+} from '../runtimeTypes';
 
 const HOST_API_KEY_ENV = 'LOBEHUB_GROK_API_KEY';
 const HOST_MODEL_ALIAS_PREFIX = 'lobehub-provider';
@@ -129,13 +133,13 @@ const sanitizeGrokProviderBindingEnv = (
  * Its spawn plan is only a diagnostic representation and is never passed to
  * the generic one-shot path; provider binding preparation is still owned here.
  */
-export const grokBuildDriver: HeterogeneousAgentDriver = {
-  async buildSpawnPlan({ args }) {
-    return {
-      args: buildGrokAcpArgs(args),
-    };
-  },
-  prepareProviderBinding({ args, env, profileDir, resolution }) {
+export class GrokBuildRuntime implements HarnessRuntime {
+  prepareProviderBinding({
+    args,
+    env,
+    profileDir,
+    resolution,
+  }: PrepareProviderBindingContext): ProviderBindingPlan {
     if (!resolution.endpoint) {
       throw new Error('Grok Build provider binding requires an API endpoint.');
     }
@@ -173,8 +177,15 @@ export const grokBuildDriver: HeterogeneousAgentDriver = {
       },
       profileFiles: [{ content: config, path: 'config.toml' }],
     };
-  },
-  prepareServerDefaultBinding({ args, endpoint, env, model, profileDir }) {
+  }
+
+  prepareServerDefaultBinding({
+    args,
+    endpoint,
+    env,
+    model,
+    profileDir,
+  }: PrepareServerDefaultBindingContext): ProviderBindingPlan {
     const requestModel = formatServerDefaultHeterogeneousModel(model);
     const alias = buildModelAlias(['server-default', endpoint, model].join('\0'));
     const config = [
@@ -200,5 +211,5 @@ export const grokBuildDriver: HeterogeneousAgentDriver = {
       operationTokenEnvKey: HOST_API_KEY_ENV,
       profileFiles: [{ content: config, path: 'config.toml' }],
     };
-  },
-};
+  }
+}
