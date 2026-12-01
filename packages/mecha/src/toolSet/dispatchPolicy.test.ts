@@ -54,3 +54,19 @@ it('rejects a removed API and permits an eligible current API', () => {
     assertToolDispatchPolicy({ identifier: 'test', apiName: 'current', manifest }),
   ).not.toThrow();
 });
+it('dispatches a tool the run granted beyond a custom tool set, and still refuses a removed plugin', () => {
+  // A pinned verifier in custom mode gets `lobe-verify` injected for the run only.
+  const input = {
+    apiName: 'submitVerdict',
+    chatConfig: { toolMode: 'custom' as const },
+    grantedToolIds: ['lobe-verify'],
+    plugins: [{ identifier: 'lobe-web-browsing', mode: 'auto' as const }],
+  };
+  expect(() => assertToolDispatchPolicy({ ...input, identifier: 'lobe-verify' })).not.toThrow();
+  expect(() =>
+    assertToolDispatchPolicy({ ...input, grantedToolIds: undefined, identifier: 'lobe-verify' }),
+  ).toThrow(/custom tool set/);
+  expect(() => assertToolDispatchPolicy({ ...input, identifier: 'removed-plugin' })).toThrow(
+    /custom tool set/,
+  );
+});

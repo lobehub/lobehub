@@ -212,6 +212,7 @@ export class ToolExecutionService {
           identifier,
           apiName,
           expectedDeviceId: context.activeDeviceId,
+          grantedToolIds: context.grantedToolIds,
           includeShareVisitor: !!context.agentShareVisitor,
         });
       } catch (error) {
