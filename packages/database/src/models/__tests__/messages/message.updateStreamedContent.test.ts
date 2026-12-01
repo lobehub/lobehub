@@ -62,6 +62,20 @@ describe('MessageModel.updateStreamedContent', () => {
     expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 3, keep: 'me', operationId: 'op-1' });
   });
 
+  it('writes and stamps a zero seq without a staleness guard', async () => {
+    await seed({ keep: 'me' });
+
+    const result = await messageModel.updateStreamedContent('m1', {
+      content: 'first delta',
+      textSeq: 0,
+    });
+
+    const row = await read();
+    expect(result).toEqual({ applied: true });
+    expect(row.content).toBe('first delta');
+    expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 0, keep: 'me' });
+  });
+
   it('writes when the seq is equal (a redelivery)', async () => {
     await seed({ heteroTextSnapshotSeq: 3 });
 
