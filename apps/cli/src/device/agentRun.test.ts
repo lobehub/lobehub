@@ -17,7 +17,8 @@ const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
   removeTaskMock: vi.fn(),
   saveTaskMock: vi.fn(),
 }));
-const { identityMock, hasLoginMock } = vi.hoisted(() => ({
+const { codexIdentityMock, identityMock, hasLoginMock } = vi.hoisted(() => ({
+  codexIdentityMock: vi.fn(),
   hasLoginMock: vi.fn(),
   identityMock: vi.fn(),
 }));
@@ -31,6 +32,7 @@ vi.mock('./agentCredentials', () => ({
 vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
   readClaudeCodeIdentity: identityMock,
+  readCodexAccountIdentity: codexIdentityMock,
 }));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: getTaskMock,
@@ -491,5 +493,46 @@ describe('spawnHeteroAgentRun Claude Code account routing', () => {
     child.emit('spawn');
 
     expect(await pending).toEqual({ status: 'accepted' });
+  });
+});
+
+describe('spawnHeteroAgentRun Codex account routing', () => {
+  const pinned = (externalAccountId: string) => ({
+    agentType: 'codex',
+    codexAccountRouting: {
+      candidates: [{ externalAccountId, name: `${externalAccountId}@example.com` }],
+      mode: 'pinned' as const,
+    },
+  });
+
+  beforeEach(() => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    codexIdentityMock.mockResolvedValue({ externalAccountId: 'seat-a' });
+  });
+
+  afterEach(() => {
+    spawnMock.mockReset();
+  });
+
+  it('rejects a run the pool pinned to another Codex account than this device holds', async () => {
+    const result = await spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-b') });
+
+    expect(result).toEqual({
+      reason: expect.stringContaining('seat-b@example.com'),
+      status: 'rejected',
+    });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('runs a run pinned to the Codex account this device is signed in to', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-a') });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await pending).toEqual({ status: 'accepted' });
+    expect(codexIdentityMock).toHaveBeenCalledOnce();
   });
 });

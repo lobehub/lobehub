@@ -190,7 +190,7 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, claudeAccountRouting] = await settleInOrder([
+  const [codexRuntime, boundDevice, accountRouting] = await settleInOrder([
     traceHeteroStage('device codex_runtime', () =>
       selectCodexDeviceDispatch({
         db: deps.db,
@@ -221,6 +221,10 @@ export const dispatchToCliDevice = async (
           }),
     ),
   ]);
+  // A pool pins the run to its account whatever the agent type; the device
+  // checks it against the login of that type.
+  const claudeAccountRouting = heteroType === 'codex' ? undefined : accountRouting;
+  const codexAccountRouting = heteroType === 'codex' ? accountRouting : undefined;
   if (codexRuntime.kind === 'error') {
     return failHeteroDispatch(
       deps,
@@ -391,7 +395,11 @@ export const dispatchToCliDevice = async (
           // Only a live client advertising the native protocol receives these wrapper flags.
           args: nativeCodex ? [...(heteroExecArgs ?? []), ...nativeCodex.args] : heteroExecArgs,
           ...(claudeAccountRouting && { claudeAccountRouting }),
-          clientKinds: nativeCodex?.clientKinds,
+          ...(codexAccountRouting && { codexAccountRouting }),
+          // A routed Codex run stays on the connection the pool found able to check it.
+          clientKinds:
+            nativeCodex?.clientKinds ??
+            (codexAccountRouting ? poolAssignment?.clientKinds : undefined),
           collaborationMode,
           cwd: deviceCwd,
           deviceId: dispatchDeviceId,

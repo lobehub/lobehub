@@ -18,7 +18,7 @@ describe('poolsForAgentType', () => {
   });
 
   it('offers nothing to a type no pool can schedule', () => {
-    expect(poolsForAgentType(pools, 'codex')).toEqual({ pools: [] });
+    expect(poolsForAgentType(pools, 'opencode')).toEqual({ pools: [] });
     expect(poolsForAgentType(pools, undefined)).toEqual({ pools: [] });
   });
 });

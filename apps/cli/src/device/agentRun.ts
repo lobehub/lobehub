@@ -9,13 +9,20 @@ import {
   resolveClaudeAccountSpawnEnv,
 } from '@lobechat/device-control/claude-code-account-routing';
 import {
+  checkCodexAccountRouting,
+  readDefaultCodexIdentity,
+} from '@lobechat/device-control/codex-account-routing';
+import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
-import type { ClaudeCodeAccountRouting } from '@lobechat/heterogeneous-agents/quota';
+import type {
+  ClaudeCodeAccountRouting,
+  SubscriptionAccountRouting,
+} from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
   AgentRunCredential,
@@ -37,6 +44,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
   claudeCodeEntrypoint?: string;
+  /** Codex account the server routed this run to (an account pool's pick). */
+  codexAccountRouting?: SubscriptionAccountRouting;
   /** Codex Plan switch, forwarded in the input envelope. */
   collaborationMode?: CodexCollaborationMode;
   cwd?: string;
@@ -130,6 +139,17 @@ function spawnWithAccountRouting(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
+  if (params.agentType === 'codex' && params.codexAccountRouting) {
+    // One Codex login per device: the routing confirms it or rejects the run.
+    const inheritedEnv = stripInheritedRunIdentity(process.env);
+    return checkCodexAccountRouting(params.codexAccountRouting, {
+      readIdentity: () => readDefaultCodexIdentity(inheritedEnv),
+    }).then((check) => {
+      if (check.kind === 'spawn') return startHeteroAgentRun(params, {}, logger);
+      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${check.reason}`);
+      return { reason: check.reason, status: 'rejected' as const };
+    });
+  }
   if (!params.claudeAccountRouting) return startHeteroAgentRun(params, {}, logger);
 
   // A plain CLI device holds one Claude Code login (the one `claude` uses
