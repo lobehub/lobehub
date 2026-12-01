@@ -372,10 +372,10 @@ const fetchQuotaFromRateLimitHeaders = async (
     const windows = buildClaudeQuotaWindows(readings, capturedAt);
     // `.claude.json` names the profile's interactive login, which the token may
     // not belong to. Attribute the reading to it only when the organization the
-    // token answered for is that login's own.
+    // token answered for is provably that login's own; unverifiable → no identity.
     const identity = await readAccountIdentity(options);
     const identityMatchesToken =
-      !identity?.organizationId || !organizationId || identity.organizationId === organizationId;
+      !!identity?.organizationId && !!organizationId && identity.organizationId === organizationId;
 
     return {
       error: null,

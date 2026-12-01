@@ -347,6 +347,32 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
       expect(snapshot.status).toBe('ok');
       expect(snapshot.identity).toBeNull();
     });
+
+    it('drops the profile identity when the response does not name an organization', async () => {
+      mockFiles({
+        '/profile/.claude.json': claudeJson('org-a'),
+        '/profile/settings.json': settingsWithToken(SETTINGS_TOKEN),
+      });
+      vi.mocked(fetch).mockResolvedValue(response(200, quotaHeaders()));
+
+      const snapshot = await fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/profile' } });
+
+      expect(snapshot.identity).toBeNull();
+    });
+
+    it('drops the profile identity when the login has no organization', async () => {
+      mockFiles({
+        '/profile/.claude.json': JSON.stringify({ oauthAccount: { accountUuid: 'acc-a' } }),
+        '/profile/settings.json': settingsWithToken(SETTINGS_TOKEN),
+      });
+      vi.mocked(fetch).mockResolvedValue(
+        response(200, quotaHeaders({ 'anthropic-organization-id': 'org-a' })),
+      );
+
+      const snapshot = await fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/profile' } });
+
+      expect(snapshot.identity).toBeNull();
+    });
   });
 
   it('keeps using the usage API when no token is configured', async () => {
