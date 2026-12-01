@@ -19,21 +19,24 @@ import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRo
  * (owners included) change it. A personal pool is its owner's. Clients name
  * devices by their gateway id; the pool stores the device row.
  */
-const devicePoolProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
-  const { ctx } = opts;
-  const workspaceId = ctx.workspaceId ?? undefined;
-  return opts.next({
-    ctx: {
-      deviceModel: new DeviceModel(ctx.serverDB, ctx.userId, workspaceId),
-      poolModel: new AgentDevicePoolModel(ctx.serverDB, ctx.userId, workspaceId),
-      poolService: new AgentDevicePoolService(ctx.serverDB, ctx.userId, workspaceId),
-    },
-  });
-});
-
-const devicePoolAdminProcedure = devicePoolProcedure
+// Workspace auth runs first: a caller who is not a member of the requested
+// workspace is demoted to personal scope before any scoped model is built.
+const devicePoolProcedure = authedProcedure
+  .use(serverDatabase)
   .use(cloudWorkspaceAuth)
-  .use(requireWorkspaceRoleWhenScoped('admin'));
+  .use(async (opts) => {
+    const { ctx } = opts;
+    const workspaceId = ctx.workspaceId ?? undefined;
+    return opts.next({
+      ctx: {
+        deviceModel: new DeviceModel(ctx.serverDB, ctx.userId, workspaceId),
+        poolModel: new AgentDevicePoolModel(ctx.serverDB, ctx.userId, workspaceId),
+        poolService: new AgentDevicePoolService(ctx.serverDB, ctx.userId, workspaceId),
+      },
+    });
+  });
+
+const devicePoolAdminProcedure = devicePoolProcedure.use(requireWorkspaceRoleWhenScoped('admin'));
 
 const poolNameSchema = z.string().trim().min(1).max(255);
 
