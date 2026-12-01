@@ -15,9 +15,9 @@ import { coalesceRefresh } from './coalesce';
 import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
 
 export { coalesceRefresh } from './coalesce';
-export type { RealtimeEvent, RealtimeStatus, RealtimeTopic } from './hub';
+export type { RealtimeEvent, RealtimeOperationEvent, RealtimeStatus, RealtimeTopic } from './hub';
 export { RealtimeHub } from './hub';
-export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS } from './policy';
+export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } from './policy';
 
 const isSignedIn = (s: ReturnType<typeof useUserStore.getState>) =>
   s.isUserStateInit && !!s.isSignedIn;
@@ -93,15 +93,13 @@ export const useRealtimeTopic = (
 ): void => {
   const latest = useRef(handler);
   latest.current = handler;
-  const kind = topic?.kind;
-  const key = topic ? (topic.kind === 'channel' ? topic.channelId : topic.topic) : undefined;
+  // Subscribe by value: callers pass fresh topic literals on every render.
+  const key = topic ? JSON.stringify(topic) : undefined;
 
   useEffect(() => {
-    if (!kind) return;
+    if (!key) return;
     attach();
-    const scoped: RealtimeTopic =
-      kind === 'channel' ? { channelId: key, kind } : { kind, topic: key! };
     const run = coalesceRefresh((event: RealtimeEvent) => latest.current(event));
-    return realtimeHub.subscribe(scoped, run);
-  }, [kind, key]);
+    return realtimeHub.subscribe(JSON.parse(key) as RealtimeTopic, run);
+  }, [key]);
 };

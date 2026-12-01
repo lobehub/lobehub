@@ -8,6 +8,7 @@ import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 
+import { type RealtimeTopic, useRealtimeTopic } from '@/libs/realtime';
 import { cacheScope, createReplicaSlice, recordLens, revalidateReplica } from '@/libs/replica';
 import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { useClientDataSWR } from '@/libs/swr';
@@ -143,6 +144,8 @@ const collectDetailRefs = (detail: TaskDetailData): TaskRefLike[] => {
 
 export const createTaskDetailSlice = (set: Setter, get: () => TaskStore, _api?: unknown) =>
   new TaskDetailSliceActionImpl(set, get, _api);
+
+const ANY_RUN: RealtimeTopic = { kind: 'operation' };
 
 export class TaskDetailSliceActionImpl {
   readonly #get: () => TaskStore;
@@ -1025,8 +1028,14 @@ export class TaskDetailSliceActionImpl {
         if (taskId && (error as { code?: string } | undefined)?.code === 'TASK_NOT_FOUND')
           this.internal_dispatchTaskDetail({ id: taskId, type: 'deleteTaskDetail' });
       },
+      // Not relaxed for push: a task's status also moves through steps that announce no run
+      // (scheduling, review, verification), so the poll stays the guarantee.
       refreshInterval: shouldPoll ? TASK_DETAIL_POLL_INTERVAL : 0,
     });
+    // A run settling is shown at once instead of on the next poll. A subtask's run reports under
+    // the subtask, so any run transition re-reads a detail that still has work in flight; the
+    // hook coalesces a burst into one read.
+    useRealtimeTopic(shouldPoll ? ANY_RUN : null, () => sync.revalidate());
     return {
       ...sync,
       error: resolution.error ?? sync.error,
