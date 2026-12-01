@@ -8,7 +8,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { ToolExecutionService } from '../index';
 
-const row = vi.hoisted(() => ({ workspaceId: null as string | null }));
+const row = vi.hoisted(() => ({ boundDeviceId: '', workspaceId: null as string | null }));
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: vi.fn(function () {
     return {
@@ -18,6 +18,7 @@ vi.mock('@/database/models/connector', () => ({
           identifier: 'apps',
           isEnabled: true,
           mcpConnectionType: 'stdio',
+          metadata: { boundDeviceId: row.boundDeviceId },
           toolIdentifier: 'apps',
           workspaceId: row.workspaceId,
         },
@@ -85,6 +86,7 @@ const sentParams = () => vi.mocked(deviceGateway.executeMcpCall).mock.calls[0][0
 describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    row.boundDeviceId = '';
     row.workspaceId = null;
     vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
     vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
@@ -157,6 +159,18 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     const result = await run(connectorManifest, 'ws1', 'personal');
 
     expect(result.success).toBe(false);
+    expect(result.content).toContain('Select a device in this workspace');
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('requires a fresh call if the connector device binding has changed', async () => {
+    row.workspaceId = 'ws1';
+    row.boundDeviceId = 'new-device';
+    const bound = { ...stdio, boundDevice: { deviceId: 'previous-device', workspaceId: 'ws1' } };
+
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1', 'personal');
+
+    expect(result.success).toBe(false);
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
@@ -168,9 +182,10 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
 
   it("keeps the view of a shared connector bound to a device, in that device's pool", async () => {
     row.workspaceId = 'ws1';
+    row.boundDeviceId = 'ws-nas';
     const bound = { ...stdio, boundDevice: { deviceId: 'ws-nas', workspaceId: 'ws1' } };
 
-    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1');
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1', 'personal');
 
     expect((result.state as any).mcpApp).toMatchObject({
       relayDeviceId: 'ws-nas',

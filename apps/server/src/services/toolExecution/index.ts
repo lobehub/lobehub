@@ -7,7 +7,11 @@ import {
   connectorIdentifierCandidates,
   type DeviceClient,
 } from '@lobechat/types';
-import { isDeviceOnlyMcpEndpoint, shouldConnectViaDevice } from '@lobechat/utils/mcpEndpoint';
+import {
+  connectorDeviceBinding,
+  isDeviceOnlyMcpEndpoint,
+  shouldConnectViaDevice,
+} from '@lobechat/utils/mcpEndpoint';
 import type { ElicitRequestParams } from '@modelcontextprotocol/client';
 import debug from 'debug';
 
@@ -519,6 +523,16 @@ export class ToolExecutionService {
           if (resolved.linkId)
             mcpConnectorAccount = { connectorId: connector.id, linkId: resolved.linkId };
           mcpParams = buildConnectorMcpParams(resolved.connector);
+        } else {
+          // Single-account calls use the discovered params, so their device binding must still match.
+          const binding = connectorDeviceBinding(connector);
+          if (
+            binding?.deviceId !== mcpParams.boundDevice?.deviceId ||
+            binding?.workspaceId !== mcpParams.boundDevice?.workspaceId
+          )
+            throw new Error(
+              'The connector device binding changed. Retry with the updated connector.',
+            );
         }
       }
       // Check if this is a cloud MCP endpoint
@@ -577,16 +591,19 @@ export class ToolExecutionService {
           return { ...result, toolMessageId: result.toolMessageId ?? toolMessageId };
         }
 
-        const tunnelTarget = context.userId
-          ? await this.resolveMcpTunnelTarget(context)
-          : undefined;
         // An unbound workspace connector must not send its credentials to a personal device.
-        if (
-          !tunnelTarget ||
-          (relayConnector?.workspaceId && tunnelTarget.workspaceId !== relayConnector.workspaceId)
-        ) {
-          log('Device-only MCP %s:%s has no reachable device — failing fast', identifier, apiName);
-          const message = mcpDeviceUnavailableMessage(identifier);
+        const deviceWorkspaceId = context.userId ? await resolveRunWorkspaceId(context) : undefined;
+        const wrongPool =
+          relayConnector?.workspaceId && deviceWorkspaceId !== relayConnector.workspaceId;
+        const tunnelTarget =
+          context.userId && !wrongPool
+            ? await this.resolveMcpTunnelTarget(context, deviceWorkspaceId)
+            : undefined;
+        if (!tunnelTarget) {
+          const message = wrongPool
+            ? `MCP server '${identifier}' requires a workspace device. Select a device in this workspace and try again.`
+            : mcpDeviceUnavailableMessage(identifier);
+          log('Device-only MCP %s:%s unavailable: %s', identifier, apiName, message);
           return {
             content: message,
             toolMessageId,
@@ -771,13 +788,8 @@ export class ToolExecutionService {
    */
   private async resolveMcpTunnelTarget(
     context: ToolExecutionContext,
+    workspaceId: string | undefined,
   ): Promise<McpTunnelTarget | undefined> {
-    // Workspace devices live under the `workspace:<id>` principal in the
-    // gateway, so device lookup AND the tunneled call itself must carry the
-    // same scope — resolved the way the local-system/browser device runtimes
-    // do (respects a personal-scope active device, recovers the agent's
-    // workspace when the run context lost it).
-    const workspaceId = await resolveRunWorkspaceId(context);
     if (context.activeDeviceId) {
       // The desktop app and an `lh connect` that reports MCP support run the
       // call; a device whose only client is an older CLI cannot. Such an
