@@ -11,6 +11,7 @@ import { elapsedTimeStyles, shinyTextStyles } from '@/styles/loading';
 
 import { resolveOperationActivity } from '../../utils/operationActivity';
 import { useShowBackgroundRunHint } from '../Contexts/BackgroundRunHintContext';
+import McpStartupWait from './McpStartupWait';
 
 const ELAPSED_TIME_THRESHOLD = 2100; // Show elapsed time after 2 seconds
 
@@ -151,6 +152,16 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
         <Spin size="small" variant="network" />
         <span className={shinyTextStyles.shinyText}>{t('operation.contextCompression')}</span>
       </Flexbox>
+    );
+  }
+
+  const mcpStartup = runningOp.metadata?.mcpStartup;
+  if (mcpStartup && mcpStartup.pending.length > 0) {
+    return (
+      <McpStartupWait
+        elapsedSeconds={showElapsedTime ? elapsedSeconds : undefined}
+        wait={mcpStartup}
+      />
     );
   }
 

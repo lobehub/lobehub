@@ -16,6 +16,12 @@ import {
   resolveClaudeCodeLiveRuntimeEnd,
 } from '../adapters/claudeCode/liveInput';
 import {
+  buildMcpStartupEvent,
+  type ClaudeCodeMcpServerState,
+  type ClaudeCodeMcpStartupResult,
+  waitForClaudeCodeMcpStartup,
+} from '../adapters/claudeCode/mcpStartupWait';
+import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
   isRunningAsRoot,
@@ -100,6 +106,13 @@ export interface SpawnAgentOptions {
    */
   liveInput?: boolean;
   /**
+   * (Claude Code `liveInput` only) Start Claude Code without its own MCP wait
+   * (`MCP_CONNECTION_NONBLOCKING=true`) and hold the first message until its
+   * MCP servers connect instead, reporting their progress. See
+   * `waitForClaudeCodeMcpStartup`. Absent: Claude Code waits by itself.
+   */
+  mcpStartupWait?: SpawnAgentMcpStartupWait;
+  /**
    * Optional tee for the child's RAW stdout bytes, invoked synchronously for
    * every chunk BEFORE the adapter sees it. The pipeline still consumes stdout
    * normally — this is a pure side-channel. `lh hetero exec --raw-dump` wires
@@ -156,6 +169,20 @@ export interface SpawnAgentOptions {
   uploadImage?: UploadHeterogeneousImage;
 }
 
+export interface SpawnAgentMcpStartupWait {
+  /** Whether the last run on this device saw claude.ai connectors; undefined when unknown. */
+  expectClaudeAiConnectors?: boolean;
+  /**
+   * Each change of the server list while the first message is held. The run
+   * also streams it as a `step_complete` with phase `mcp_startup`.
+   */
+  onProgress?: (servers: ClaudeCodeMcpServerState[]) => void;
+  /** How the wait ended, once the first message is about to go out. */
+  onSettled?: (result: ClaudeCodeMcpStartupResult) => void;
+  /** Stop waiting and send the message now; same as `handle.skipMcpStartup`. */
+  skipSignal?: AbortSignal;
+}
+
 export interface SpawnAgentHandle {
   /**
    * Async iterable of `AgentStreamEvent`s parsed + adapted from the child's
@@ -183,6 +210,12 @@ export interface SpawnAgentHandle {
    * process, so background tasks keep running. False once input has closed.
    */
   interruptTurn?: () => boolean;
+  /**
+   * (Claude Code `liveInput` only) True while the first message is held for
+   * MCP servers (`mcpStartupWait`). Follow-ups must wait as well, or they
+   * would reach Claude Code before it.
+   */
+  isMcpStartupPending?: () => boolean;
   /**
    * Send a signal to the child. A dedicated Unix process group is signaled as
    * a tree; inherited-group children receive a direct signal because their
@@ -220,6 +253,11 @@ export interface SpawnAgentHandle {
    * collaboration mode from its next turn (`thread/settings/update`).
    */
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
+  /**
+   * (Claude Code `liveInput` only) Stop waiting for MCP servers and send the
+   * first message now. False when nothing is held any more.
+   */
+  skipMcpStartup?: () => boolean;
   /**
    * The child's stderr stream — caller can pipe to its own stderr or
    * collect for error reporting. The pipeline does not consume stderr.
@@ -410,6 +448,16 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
     options.env,
     process.env,
   );
+  // The host waits for MCP servers itself (see `mcpStartupWait`), so Claude
+  // Code must not hold the first model call as well. An explicit agent env wins.
+  if (
+    options.agentType === 'claude-code' &&
+    options.liveInput &&
+    options.mcpStartupWait &&
+    options.env?.MCP_CONNECTION_NONBLOCKING === undefined
+  ) {
+    childEnv.MCP_CONNECTION_NONBLOCKING = 'true';
+  }
   // Codex builds each shell command's env from `[shell_environment_policy]`,
   // not from its own process env, so a user's `inherit = "core"` strips the
   // run context `lh` needs. Forward it as `shell_environment_policy.set.*`
@@ -427,6 +475,11 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
     await Promise.all([codexJwtFile?.cleanup(), systemPrompt?.cleanup()]);
     throw error;
   }
+};
+
+const anySignal = (...signals: (AbortSignal | undefined)[]): AbortSignal | undefined => {
+  const present = signals.filter((signal): signal is AbortSignal => !!signal);
+  return present.length > 1 ? AbortSignal.any(present) : present[0];
 };
 
 /** {@link AgentInputPlan} whose stdin may still be downloading its images. */
@@ -678,6 +731,32 @@ const spawnCliAgent = async (
   // Wait for the images only now that stdout is read: when the child exits,
   // Node drains its unread stdio, so output (and the `end` that finishes
   // `events`) the listeners above were not there for is gone.
+  // Starts with the process, alongside the image download. The first message
+  // waits for both, but the handle is returned once the images are in, so the
+  // host can steer the run (skip the wait, cancel it) meanwhile.
+  const mcpSkip = new AbortController();
+  let mcpHolding = false;
+  const mcpWait =
+    claudeLive && options.mcpStartupWait
+      ? waitForClaudeCodeMcpStartup({
+          expectClaudeAiConnectors: options.mcpStartupWait.expectClaudeAiConnectors,
+          onProgress: (servers) => {
+            queue.push(buildMcpStartupEvent(options.operationId, { servers, state: 'waiting' }));
+            wake();
+            options.mcpStartupWait?.onProgress?.(servers);
+          },
+          sendControlRequest: (request) => claudeLive.sendControlRequest(request),
+          signal: anySignal(mcpSkip.signal, options.mcpStartupWait.skipSignal, options.signal),
+          startedAt,
+          // The wait is advisory: a failed poll (stdin gone mid-write) must
+          // still release the held message rather than strand it.
+        }).catch((): ClaudeCodeMcpStartupResult => ({
+          outcome: 'unsupported',
+          servers: [],
+          waitedMs: Date.now() - startedAt,
+        }))
+      : undefined;
+  if (mcpWait) mcpHolding = true;
   let stdinPayload: string | undefined;
   try {
     // Stop waiting for the images once the process is gone: on a connected
@@ -705,12 +784,34 @@ const spawnCliAgent = async (
     // An image never downloaded: stop the process started for it, then fail
     // from `spawnAgent` exactly as when the download ran before the spawn.
     killedByUs = true;
+    mcpHolding = false;
+    mcpSkip.abort();
     claudeLive?.close();
     await stopStartedProcess(proc, exit, detached);
     throw error;
   }
   if (stdinPayload === undefined) {
-    // Exited before its input was ready; the handle reports how.
+    // Exited before its input was ready; the handle reports how. Nothing is
+    // held any more, so stop polling and let follow-ups through.
+    mcpHolding = false;
+    mcpSkip.abort();
+  } else if (claudeLive && mcpWait) {
+    const payload = stdinPayload;
+    void mcpWait.then((result) => {
+      mcpHolding = false;
+      queue.push(
+        buildMcpStartupEvent(options.operationId, {
+          outcome: result.outcome,
+          servers: result.servers,
+          state: 'done',
+          waitedMs: result.waitedMs,
+        }),
+      );
+      wake();
+      options.mcpStartupWait?.onSettled?.(result);
+      // A no-op once the process is gone (cancelled while waiting).
+      claudeLive.send(payload);
+    });
   } else if (claudeLive) {
     claudeLive.send(stdinPayload);
   } else if (proc.stdin) {
@@ -761,6 +862,12 @@ const spawnCliAgent = async (
         : exit,
     ...(claudeLive && {
       interruptTurn: () => claudeLive.interrupt(),
+      isMcpStartupPending: () => mcpHolding,
+      skipMcpStartup: () => {
+        if (!mcpHolding) return false;
+        mcpSkip.abort();
+        return true;
+      },
       sendControlRequest: (request: ClaudeCodeControlRequest) =>
         claudeLive.sendControlRequest(request),
       sendUserMessage: async (prompt: AgentPromptInput, sendOptions?: { uuid?: string }) => {

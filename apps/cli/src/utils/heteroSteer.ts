@@ -1,6 +1,7 @@
 // Built-in control commands register themselves when the steer loop loads.
 import './heteroCollaborationMode';
 import './heteroPermissionMode';
+import './heteroSkipMcpStartup';
 import './heteroStopTask';
 
 import type {
@@ -88,11 +89,14 @@ export interface HeteroSteerContext {
 
 interface SteerableHandle {
   events: AsyncIterable<any>;
+  /** True while the first message waits for MCP servers: follow-ups must not overtake it. */
+  isMcpStartupPending?: () => boolean;
   sendControlRequest?: (
     request: ClaudeCodeControlRequest,
   ) => ClaudeCodeControlRequestHandle | undefined;
   sendUserMessage?: (prompt: AgentPromptInput, options?: { uuid?: string }) => Promise<boolean>;
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
+  skipMcpStartup?: () => boolean;
   supportsSteerImageAttachments?: true;
 }
 
@@ -178,8 +182,9 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
   // its queue hint changed.
   let supported = false;
   let markedLive = false;
-  // While the session waits on a question or approval nothing is steered.
-  const waitingForUser = () => !!context.isWaitingForUser?.();
+  // While the session waits on a question or approval nothing is steered, nor
+  // while its first message still waits for MCP servers.
+  const waitingForUser = () => !!context.isWaitingForUser?.() || !!handle.isMcpStartupPending?.();
 
   const report = async (
     client: HeteroSteerClient,
@@ -212,6 +217,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
         sendControlRequest: sendControlRequest ?? (() => undefined),
         setCollaborationMode,
         signal: abort.signal,
+        skipMcpStartup: handle.skipMcpStartup,
       });
       await report(client, control, outcome);
     })()
