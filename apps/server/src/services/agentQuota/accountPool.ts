@@ -58,6 +58,12 @@ export type PoolScheduleResult =
     };
 
 interface ScheduleOptions {
+  /**
+   * Gateway ids of the only devices a run may go to, best first: the online
+   * devices of the agent's device pool when it is bound to one too. An account
+   * signed in only elsewhere then reads `no-device`.
+   */
+  allowedDeviceIds?: string[];
   modelScope?: string;
   now?: number;
   /**
@@ -207,7 +213,10 @@ export class AgentAccountPoolService {
         members.map((m) => m.accountId),
         now,
       ),
-      this.devicesByAccount(members.map((m) => m.accountId)),
+      this.devicesByAccount(
+        members.map((m) => m.accountId),
+        options.allowedDeviceIds,
+      ),
     ]);
     const memberById = new Map(members.map((m) => [m.accountId, m]));
     const withPriority = loads.map((load) => ({
@@ -317,6 +326,7 @@ export class AgentAccountPoolService {
   /** The devices each account is signed in on that the caller may dispatch to. */
   private devicesByAccount = async (
     accountIds: string[],
+    allowedDeviceIds?: string[],
   ): Promise<Map<string, AccountPoolDevice[]>> => {
     const result = new Map<string, AccountPoolDevice[]>();
     if (accountIds.length === 0) return result;
@@ -334,9 +344,10 @@ export class AgentAccountPoolService {
     ]);
     const deviceByRowId = new Map(rows.map((row) => [row.id, row]));
 
+    const allowedRank = allowedDeviceIds && new Map(allowedDeviceIds.map((id, i) => [id, i]));
     const logins = await this.logins.listByAccounts(accountIds);
     for (const accountId of accountIds) {
-      const devices = logins
+      let devices = logins
         .filter((login) => login.accountId === accountId)
         .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
         .flatMap((login) => {
@@ -350,6 +361,11 @@ export class AgentAccountPoolService {
             },
           ];
         });
+      // Only the allowed devices, in the order they were given.
+      if (allowedRank)
+        devices = devices
+          .filter((d) => allowedRank.has(d.deviceId))
+          .sort((a, b) => allowedRank.get(a.deviceId)! - allowedRank.get(b.deviceId)!);
       // Online devices first, keeping the most recent login first within each group.
       result.set(accountId, [
         ...devices.filter((d) => d.online),

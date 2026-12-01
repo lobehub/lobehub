@@ -12,6 +12,7 @@ import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDe
 import { supportsCloudHeterogeneousSandbox } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
 import { scheduleAccountPoolRun } from './accountPool';
+import { scheduleDevicePoolRun } from './devicePool';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
 /**
@@ -144,6 +145,94 @@ export const resolveHeteroRouting = async (
     ? deps.userId
     : (agentConfig.userId ?? deps.userId);
 
+  // The conversation's own machine, so it keeps its cwd and session. Read
+  // from the topic itself: `turnSetup` only routes to the topic's device
+  // for some targets (not `auto`, not a fixed policy).
+  const preferDeviceId = async () =>
+    effectiveRequestedDeviceId ??
+    requestedDeviceId ??
+    (topicId ? (await deps.topicModel.findById(topicId))?.metadata?.boundDeviceId : undefined) ??
+    undefined;
+
+  // An agent bound to a device pool names no device either: the pool picks an
+  // online member (with an account pool too, one signed in to the picked
+  // account). The same callers as the account pool's reach its machines.
+  const devicePoolSchedule =
+    !isRemoteHetero && canUseDevice
+      ? await scheduleDevicePoolRun(deps, {
+          agencyConfig: agentConfig.agencyConfig,
+          deviceAccessReason,
+          heteroType,
+          preferDeviceId,
+          shared: !!shareGate,
+        })
+      : undefined;
+  if (devicePoolSchedule) {
+    const base = {
+      deviceAccessDenied: false,
+      remoteDeviceId,
+      remoteDeviceUserId,
+      remoteDeviceWorkspaceId,
+    };
+    switch (devicePoolSchedule.kind) {
+      case 'device': {
+        return {
+          ...base,
+          cliDeviceId: devicePoolSchedule.deviceId,
+          cliDeviceWorkspaceId: await deps.resolveDeviceWorkspaceId(devicePoolSchedule.deviceId),
+          deviceHeteroPlan: {
+            deviceId: devicePoolSchedule.deviceId,
+            kind: 'device',
+            target: 'device',
+          } satisfies ExecutionPlan,
+          devicePoolFailure: undefined,
+          poolAssignment: devicePoolSchedule.accountAssignment,
+          poolFailure: undefined,
+          wakeableCliDevices: [],
+        };
+      }
+      case 'wake': {
+        const { deviceId } = devicePoolSchedule.target;
+        return {
+          ...base,
+          cliDeviceId: deviceId,
+          cliDeviceWorkspaceId: await deps.resolveDeviceWorkspaceId(deviceId),
+          deviceHeteroPlan: {
+            deviceId,
+            kind: 'device-wakeable',
+            target: 'device',
+          } satisfies ExecutionPlan,
+          devicePoolFailure: undefined,
+          poolAssignment: undefined,
+          poolFailure: undefined,
+          wakeableCliDevices: [devicePoolSchedule.target],
+        };
+      }
+      default: {
+        return {
+          ...base,
+          cliDeviceId: undefined,
+          cliDeviceWorkspaceId: undefined,
+          deviceHeteroPlan: {
+            kind: 'device-unrouted',
+            reason: 'no-bound-device',
+            target: 'device',
+          } satisfies ExecutionPlan,
+          devicePoolFailure:
+            devicePoolSchedule.kind === 'device-pool-failure'
+              ? devicePoolSchedule.failure
+              : undefined,
+          poolAssignment: undefined,
+          poolFailure:
+            devicePoolSchedule.kind === 'account-pool-failure'
+              ? devicePoolSchedule.failure
+              : undefined,
+          wakeableCliDevices: [],
+        };
+      }
+    }
+  }
+
   // An agent bound to an account pool names no device: the pool picks the
   // account first, then a device signed in to it. The pick replaces the
   // device binding for this run; with no account and device available the run
@@ -156,16 +245,7 @@ export const resolveHeteroRouting = async (
           agencyConfig: agentConfig.agencyConfig,
           deviceAccessReason,
           heteroType,
-          // The conversation's own machine, so it keeps its cwd and session. Read
-          // from the topic itself: `turnSetup` only routes to the topic's device
-          // for some targets (not `auto`, not a fixed policy).
-          preferDeviceId: async () =>
-            effectiveRequestedDeviceId ??
-            requestedDeviceId ??
-            (topicId
-              ? (await deps.topicModel.findById(topicId))?.metadata?.boundDeviceId
-              : undefined) ??
-            undefined,
+          preferDeviceId,
           shared: !!shareGate,
         })
       : undefined;
@@ -181,6 +261,7 @@ export const resolveHeteroRouting = async (
         : undefined,
       deviceAccessDenied: false,
       deviceHeteroPlan,
+      devicePoolFailure: undefined,
       poolAssignment,
       poolFailure: poolSchedule.ok ? undefined : poolSchedule,
       remoteDeviceId,
@@ -238,6 +319,7 @@ export const resolveHeteroRouting = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
+    devicePoolFailure: undefined,
     poolAssignment: undefined,
     poolFailure: undefined,
     remoteDeviceId,

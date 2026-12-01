@@ -40,6 +40,11 @@ import {
   poolUnavailableErrorData,
 } from './accountPool';
 import { forDeviceRuntime } from './codexCollaboration';
+import {
+  describeDevicePoolFailure,
+  type DevicePoolScheduleFailure,
+  devicePoolUnavailableErrorData,
+} from './devicePool';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
@@ -120,6 +125,8 @@ export const dispatchToCliDevice = async (
      * device is told to sign in with that account only.
      */
     poolAssignment?: PoolAssignment;
+    /** Why the agent's device pool found no device for the run. */
+    devicePoolFailure?: DevicePoolScheduleFailure;
     /** Why the agent's account pool found no account and device for the run. */
     poolFailure?: PoolScheduleFailure;
     prepared: PreparedHeteroRun;
@@ -129,6 +136,7 @@ export const dispatchToCliDevice = async (
     agentConfig,
     appContext,
     cliDeviceWorkspaceId,
+    devicePoolFailure,
     heteroPlan,
     heteroType,
     heterogeneousProvider,
@@ -152,6 +160,22 @@ export const dispatchToCliDevice = async (
   const { agentId: resolvedAgentId, operationId, topicId } = run;
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
+  if (!dispatchDeviceId && devicePoolFailure) {
+    log('execAgent: device pool found no device: %s', devicePoolFailure.reason);
+    const detail = describeDevicePoolFailure(devicePoolFailure);
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        detail,
+        // Its own card: names the reason and the way to the pool.
+        errorData: devicePoolUnavailableErrorData(devicePoolFailure),
+        errorType: ChatErrorType.DevicePoolUnavailable,
+        message: 'No device available in the device pool',
+      },
+      { error: detail, message: 'No device available in the device pool' },
+    );
+  }
   if (!dispatchDeviceId && poolFailure) {
     log('execAgent: account pool found no account and device: %s', poolFailure.reason);
     const detail = describePoolScheduleFailure(poolFailure);
