@@ -7,11 +7,11 @@ import { FileService } from '@/server/services/file';
 import type {
   GenerationBatchItem,
   GenerationBatchWithGenerations,
-  GenerationItem,
   NewGenerationBatch,
 } from '../schemas/generation';
 import { generationBatches, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase } from '../type';
+import type { DeletedGeneration } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { GenerationModel } from './generation';
 
@@ -248,7 +248,7 @@ export class GenerationBatchModel {
   async delete(id: string): Promise<
     | {
         deletedBatch: GenerationBatchItem;
-        generations: Pick<GenerationItem, 'asset' | 'fileId'>[];
+        generations: DeletedGeneration[];
       }
     | undefined
   > {

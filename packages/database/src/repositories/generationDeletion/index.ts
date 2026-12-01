@@ -1,10 +1,8 @@
 import { FileModel } from '../../models/file';
 import { GenerationBatchModel } from '../../models/generationBatch';
 import { GenerationTopicModel } from '../../models/generationTopic';
-import type { GenerationItem } from '../../schemas/generation';
 import type { LobeChatDatabase } from '../../type';
-
-type DeletedGeneration = Pick<GenerationItem, 'asset' | 'fileId'>;
+import type { DeletedGeneration } from '../../types/generation';
 
 interface StoredGenerationAsset {
   coverUrl?: string | null;

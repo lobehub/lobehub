@@ -3,11 +3,11 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
 
-import type { GenerationItem, GenerationTopicItem } from '../schemas/generation';
+import type { GenerationTopicItem } from '../schemas/generation';
 import { generationTopics } from '../schemas/generation';
 import { users } from '../schemas/user';
 import type { LobeChatDatabase } from '../type';
-import type { GenerationTopicType } from '../types/generation';
+import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 type GenerationTopicUpdate = Pick<Partial<ImageGenerationTopic>, 'coverUrl' | 'title'> & {
@@ -201,7 +201,7 @@ export class GenerationTopicModel {
   ): Promise<
     | {
         deletedTopic: GenerationTopicItem;
-        generations: Pick<GenerationItem, 'asset' | 'fileId'>[];
+        generations: DeletedGeneration[];
       }
     | undefined
   > => {
