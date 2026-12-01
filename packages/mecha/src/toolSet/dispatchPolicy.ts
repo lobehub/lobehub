@@ -91,18 +91,20 @@ export const assertToolDispatchPolicy = (input: {
   // Only a target the user switched to `none` AFTER this run started revokes
   // its execution tools. A run that started under `none` already got exactly
   // the tools its plan allows (a topic pinned to a device still routes there),
-  // and reading skill content needs no environment at all. An old snapshot
-  // without a recorded target cannot tell, so it is left to the run's plan.
+  // and reading skill content needs no environment at all. `null` is a
+  // recorded unset target (a platform default such as desktop `local`), so a
+  // switch from it to `none` is a change; only an old snapshot without the
+  // field (`undefined`) cannot tell and is left to the run's plan.
   const startedTarget = input.expectedBinding?.executionTarget;
   if (
     needsExecutionEnvironment &&
     input.executionTarget === 'none' &&
-    startedTarget &&
+    startedTarget !== undefined &&
     startedTarget !== 'none'
   )
     throw new ToolDispatchRefusedError(
       'execution_disabled',
-      `Execution environment is no longer enabled: this agent's execution target was changed from "${startedTarget}" to "none" after this run started, so this run can no longer use ${input.identifier}. Do not retry it in this run. Tell the user to pick a device or the cloud sandbox in the composer's device switcher and send a new message.`,
+      `Execution environment is no longer enabled: this agent's execution target was changed from ${startedTarget ? `"${startedTarget}"` : 'the default'} to "none" after this run started, so this run can no longer use ${input.identifier}. Do not retry it in this run. Tell the user to pick a device or the cloud sandbox in the composer's device switcher and send a new message.`,
       { currentTarget: 'none', identifier: input.identifier, startedTarget },
     );
 

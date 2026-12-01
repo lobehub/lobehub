@@ -188,3 +188,21 @@ it('execution turned off mid-run refuses execution but not skill reads', async (
     assertCurrentToolDispatch({ ...run, identifier: 'lobe-skills', apiName: 'activateSkill' }),
   ).resolves.toBeUndefined();
 });
+
+it('an unset target switched to "none" mid-run refuses execution', async () => {
+  // No persisted target at run start: the snapshot records `null`, not "unknown".
+  const run = await seedPinned({ boundDeviceId: 'pc' });
+  expect(run.expectedBinding.executionTarget).toBeNull();
+  await db
+    .update(agents)
+    .set({ agencyConfig: { executionTarget: 'none' } })
+    .where(eq(agents.id, 'policy-agent'));
+  await expect(
+    assertCurrentToolDispatch({
+      ...run,
+      identifier: 'lobe-local-system',
+      apiName: 'runCommand',
+      expectedDeviceId: 'pc',
+    }),
+  ).rejects.toThrow(/from the default to "none"/);
+});

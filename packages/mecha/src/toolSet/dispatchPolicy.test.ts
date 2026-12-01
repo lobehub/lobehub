@@ -208,6 +208,17 @@ describe('device and execution-environment revalidation', () => {
       expect(refusal(() => assertToolDispatchPolicy({ ...turnedOff, ...call })).reason).toBe(
         'execution_disabled',
       );
+    // An unset target at run start (recorded `null`, a platform default such
+    // as desktop `local`) switched to an explicit `none` is a change too.
+    const fromDefault = refusal(() =>
+      assertToolDispatchPolicy({
+        ...turnedOff,
+        ...local,
+        expectedBinding: { ...pinned('pc'), executionTarget: null },
+      }),
+    );
+    expect(fromDefault.reason).toBe('execution_disabled');
+    expect(fromDefault.message).toContain('from the default to "none"');
     // Reading skill content never needed an execution environment.
     for (const apiName of ['activateSkill', 'readReference'])
       expect(() =>
