@@ -420,7 +420,7 @@ export const clearClaudeCodeTokenProbeCache = () => {
 // An individual plan's organization has exactly one member, so the org the
 // token answered for identifies the account. A team / enterprise org is shared
 // by its members and the response names no account, so it proves nothing.
-const INDIVIDUAL_PLAN_TIERS = new Set(['max', 'pro']);
+const INDIVIDUAL_PLAN_TIERS = new Set(['max', 'pro', 'ultra']);
 
 const fetchQuotaFromRateLimitHeaders = async (
   token: string,

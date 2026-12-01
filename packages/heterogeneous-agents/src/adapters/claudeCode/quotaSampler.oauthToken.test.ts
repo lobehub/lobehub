@@ -325,6 +325,23 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
         },
       });
 
+    it.each(['claude_pro', 'claude_max', 'claude_ultra'])(
+      'keeps the identity of an individual %s plan in the matching org',
+      async (organizationType) => {
+        mockFiles({
+          '/profile/.claude.json': claudeJson('org-a', organizationType),
+          '/profile/settings.json': settingsWithToken(SETTINGS_TOKEN),
+        });
+        vi.mocked(fetch).mockResolvedValue(
+          response(200, quotaHeaders({ 'anthropic-organization-id': 'org-a' })),
+        );
+
+        const snapshot = await fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/profile' } });
+
+        expect(snapshot.identity).toMatchObject({ externalAccountId: 'acc-a' });
+      },
+    );
+
     it('drops the identity in a shared team organization, which names no account', async () => {
       mockFiles({
         '/profile/.claude.json': claudeJson('org-a', 'claude_team'),
