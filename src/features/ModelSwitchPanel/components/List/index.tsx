@@ -16,7 +16,7 @@ import { resolveListGuardOptions, useBuildListItems } from '../../hooks/useBuild
 import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
-import { menuKey, resolvePanelHiddenPredicate } from '../../utils';
+import { getListItemKey, menuKey, resolvePanelHiddenPredicate } from '../../utils';
 import type { PricingMode } from '../ModelDetailPanel';
 import { ProviderRail } from '../ProviderRail';
 import { Toolbar } from '../Toolbar';
@@ -189,15 +189,8 @@ export const List: FC<ListProps> = ({
           onScroll={handleListScroll}
         >
           <MetaColumnsContext value={metaColumns}>
-            {listItems.map((item, index) => {
-              const itemKey = menuKey(
-                'provider' in item && item.provider ? item.provider.id : '',
-                'model' in item && item.model
-                  ? item.model.id
-                  : 'data' in item && item.data
-                    ? item.data.displayName
-                    : `${item.type}-${index}`,
-              );
+            {listItems.map((item) => {
+              const itemKey = getListItemKey(item);
               const isActive =
                 (item.type === 'featured-model-item' &&
                   menuKey(item.provider.id, item.model.id) === activeKey) ||

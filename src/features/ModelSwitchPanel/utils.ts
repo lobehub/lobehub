@@ -41,7 +41,12 @@ export const resolvePanelHiddenPredicate = (
 
 export const getListItemKey = (item: ListItem): string => {
   switch (item.type) {
-    case 'model-item-single':
+    // One provider can list distinct models under the same display name (e.g. Higress's
+    // `gpt-35-turbo` and `gpt-35-turbo-16k`), so a single-provider row keys by its model id.
+    case 'model-item-single': {
+      return menuKey(item.data.providers[0].id, item.data.model.id);
+    }
+    // A merged row stands for every model sharing its display name.
     case 'model-item-multiple': {
       return item.data.displayName;
     }

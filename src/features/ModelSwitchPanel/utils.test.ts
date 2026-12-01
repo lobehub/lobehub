@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPriceMultiplier,
   getInputPriceMultiplier,
+  getListItemKey,
   resolveModelDisabledReason,
   resolvePanelHiddenPredicate,
 } from './utils';
@@ -121,5 +122,22 @@ describe('resolveModelDisabledReason', () => {
         'lobehub',
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('getListItemKey', () => {
+  const provider = { id: 'higress', name: 'Higress' };
+  const row = (id: string) =>
+    ({
+      data: {
+        displayName: 'GPT 3.5 Turbo',
+        model: { abilities: {}, displayName: 'GPT 3.5 Turbo', id },
+        providers: [provider],
+      },
+      type: 'model-item-single',
+    }) as const;
+
+  it('keys single-provider rows sharing a display name apart', () => {
+    expect(getListItemKey(row('gpt-35-turbo'))).not.toBe(getListItemKey(row('gpt-35-turbo-16k')));
   });
 });
