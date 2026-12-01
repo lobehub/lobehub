@@ -41,6 +41,14 @@ const findCallingAssistantId = (state: AgentState, callId: string): string | und
   return state.metadata?.workAssistantMessageId;
 };
 
+/** An image shown to a vision model with a tool result (`pluginState.images` entry). */
+export interface ToolResultImage {
+  fileId: string;
+  mediaType: string;
+  name: string;
+  url: string;
+}
+
 interface ResumeParams {
   agentRuntimeService: AgentRuntimeService;
   /**
@@ -53,7 +61,7 @@ interface ResumeParams {
   db: LobeChatDatabase;
   /** Only resume this run; another run parked on the topic is left alone. */
   operationId?: string;
-  outputs: FunctionCallOutputItem[];
+  outputs: Array<FunctionCallOutputItem & { images?: ToolResultImage[] }>;
   /**
    * Hand the resume to the runtime's queue instead of returning it for the
    * caller to execute in-request (`POST /runs/{id}/tool-results`).
@@ -208,6 +216,7 @@ export const resumeParkedClientTools = async ({
   await assertCanResumeParkedRun({ db, run: parked, userId, workspaceId });
 
   const outputByCallId = new Map(outputs.map((item) => [item.call_id, item.output]));
+  const imagesByCallId = new Map(outputs.map((item) => [item.call_id, item.images]));
   for (const item of outputs) {
     if (!callerCalls.some((tool) => tool.id === item.call_id))
       throw new ClientToolResumeError(
@@ -233,15 +242,18 @@ export const resumeParkedClientTools = async ({
     const agentId = state.origin?.agentId ?? operation.agentId ?? undefined;
     for (const tool of callerCalls) {
       const content = outputByCallId.get(tool.id)!;
+      const images = imagesByCallId.get(tool.id);
+      const pluginState = images?.length ? { images } : undefined;
       const parentId = findCallingAssistantId(state, tool.id);
       const existingId = await messageModel.findToolMessageIdByToolCallId(tool.id, parentId);
       if (existingId) {
-        await messageModel.updateToolMessage(existingId, { content });
+        await messageModel.updateToolMessage(existingId, { content, pluginState });
         continue;
       }
       await messageModel.create({
         agentId,
         content,
+        pluginState,
         groupId: state.origin?.groupId ?? undefined,
         parentId,
         plugin: tool as any,

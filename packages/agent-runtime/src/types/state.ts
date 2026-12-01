@@ -358,6 +358,8 @@ export interface AgentWorldSnapshot {
   group?: AgentGroupConfig;
   /** Root instruction files of the bound project. */
   projectInstructions?: ProjectInstructionFile[];
+  /** `none`: the context engine adds none of its own runtime prompt to this run. */
+  runtimePrompt?: 'none';
   /** Search route resolved before the run started. */
   searchDecision?: SearchDecisionSnapshot;
   /** User memory the model may recall from. */

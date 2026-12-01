@@ -132,6 +132,8 @@ export interface ContextWorldSnapshot {
   evalContext?: EvalContext;
   group?: AgentGroupConfig;
   projectInstructions?: ProjectInstructionFile[];
+  /** `none`: leave out every injector that is LobeHub's own runtime prompt. */
+  runtimePrompt?: 'none';
   userMemory?: UserMemoryConfig;
   userTimezone?: string;
 }
