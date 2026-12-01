@@ -2513,6 +2513,7 @@
   "subscriptionAccounts.pools.agents.untitled": "Untitled agent",
   "subscriptionAccounts.pools.columns.active": "Active",
   "subscriptionAccounts.pools.columns.device": "Signed in on",
+  "subscriptionAccounts.pools.columns.priority": "Priority",
   "subscriptionAccounts.pools.columns.state": "Next run",
   "subscriptionAccounts.pools.create": "New pool",
   "subscriptionAccounts.pools.deleteConfirm.desc": "Agents bound to this pool can't run until they are bound to another pool or a device. The accounts themselves are kept.",

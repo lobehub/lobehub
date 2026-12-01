@@ -5437,6 +5437,7 @@ When I am ___, I need ___
     'No account can take a run · next one back {{time}}',
   'subscriptionAccounts.pools.columns.state': 'Next run',
   'subscriptionAccounts.pools.columns.device': 'Signed in on',
+  'subscriptionAccounts.pools.columns.priority': 'Priority',
   'subscriptionAccounts.pools.columns.active': 'Active',
   'subscriptionAccounts.pools.state.next': 'Next',
   'subscriptionAccounts.pools.state.queued': '#{{position}}',

@@ -42,6 +42,8 @@ interface PoolCardProps {
   canManage: boolean;
   now: number;
   pool: QuotaPool;
+  /** Priority is set by drag and drop in this scope (feature flag); otherwise by a number. */
+  reorderable: boolean;
 }
 
 /** The agents running on a pool, each opening its settings; private ones of others are counted. */
@@ -98,7 +100,7 @@ const BoundAgents = ({ pool }: { pool: QuotaPool }) => {
   );
 };
 
-const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
+const PoolCard = ({ accounts, canManage, now, pool, reorderable }: PoolCardProps) => {
   const { t } = useTranslation('setting');
   const [useFetchQuotaPoolStatus, setQuotaPoolMember, reorderQuotaPoolMembers, deleteQuotaPool] =
     useAgentQuotaStore((s) => [
@@ -111,9 +113,17 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
   const status = useAgentQuotaStore(agentQuotaSelectors.poolStatus(pool.id));
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const statusById = new Map(status?.accounts.map((a) => [a.accountId, a]));
-  // Rows follow the priority order an admin drags; each row's tag still says
-  // where the scheduler puts it for the next run.
-  const order = poolPriorityOrder(pool);
+  // With drag and drop, rows follow the priority order an admin drags (each
+  // row's tag still says where the scheduler puts it). Without it, rows follow
+  // the scheduler once the status answers, and pool priority until then.
+  const order = reorderable
+    ? poolPriorityOrder(pool)
+    : status
+      ? [
+          ...status.accounts.map((a) => a.accountId),
+          ...pool.members.map((m) => m.accountId).filter((id) => !statusById.has(id)),
+        ]
+      : pool.members.map((m) => m.accountId);
   const memberById = new Map(pool.members.map((m) => [m.accountId, m]));
   const addable = canManage ? addablePoolAccounts(accounts, pool) : [];
 
@@ -153,6 +163,7 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
         now={now}
         paused={member.paused}
         poolId={pool.id}
+        priority={reorderable ? undefined : member.priority}
         status={statusById.get(accountId)}
       />
     );
@@ -269,8 +280,8 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <Flexbox gap={2} style={{ minWidth: 860 }}>
-            <PoolMemberHeader canManage={canManage} />
-            {canManage ? (
+            <PoolMemberHeader canManage={canManage} reorderable={reorderable} />
+            {canManage && reorderable ? (
               <SortableList
                 gap={2}
                 items={order.map((id) => ({ id }))}

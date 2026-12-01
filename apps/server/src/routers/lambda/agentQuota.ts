@@ -24,6 +24,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
+import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
@@ -509,6 +510,11 @@ export const agentQuotaRouter = router({
   }),
 
   /** A pool's accounts in scheduling order, where each is signed in and what is next. */
+  /** Account pool features open to the caller's scope. */
+  getPoolFeatures: quotaProcedure.query(async ({ ctx }) =>
+    getAccountPoolFeatures(ctx.userId, ctx.workspaceId),
+  ),
+
   getPoolStatus: quotaProcedure
     .input(z.object({ modelScope: z.string().optional(), poolId: z.string().uuid() }))
     .query(async ({ ctx, input }): Promise<AccountPoolStatus> =>
@@ -578,9 +584,12 @@ export const agentQuotaRouter = router({
         poolId: z.string().uuid(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds)),
-    ),
+    .mutation(async ({ ctx, input }) => {
+      const { reorder } = await getAccountPoolFeatures(ctx.userId, ctx.workspaceId);
+      if (!reorder)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Pool reordering is not enabled' });
+      return requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds));
+    }),
 
   removePoolMember: poolAdminProcedure
     .input(z.object({ accountId: z.string().uuid(), poolId: z.string().uuid() }))

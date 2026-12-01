@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
   AccountPool,
+  AccountPoolFeatures,
   AccountPoolListItem,
   AccountPoolMember,
   AccountPoolProvider,
@@ -162,6 +163,9 @@ class AgentQuotaService {
   // ---- account pools ----
 
   listPools = async (): Promise<AccountPoolListItem[]> => lambdaClient.agentQuota.listPools.query();
+
+  getPoolFeatures = async (): Promise<AccountPoolFeatures> =>
+    lambdaClient.agentQuota.getPoolFeatures.query();
 
   getPoolStatus = async (poolId: string): Promise<AccountPoolStatus> =>
     lambdaClient.agentQuota.getPoolStatus.query({ poolId });

@@ -2513,6 +2513,7 @@
   "subscriptionAccounts.pools.agents.untitled": "未命名 Agent",
   "subscriptionAccounts.pools.columns.active": "启用",
   "subscriptionAccounts.pools.columns.device": "登录设备",
+  "subscriptionAccounts.pools.columns.priority": "优先级",
   "subscriptionAccounts.pools.columns.state": "调度",
   "subscriptionAccounts.pools.create": "新建账号池",
   "subscriptionAccounts.pools.deleteConfirm.desc": "绑定到这个账号池的 Agent 在改绑其他账号池或设备前无法运行。账号本身会保留。",

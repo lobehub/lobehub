@@ -104,6 +104,12 @@ export interface AccountPoolBindings {
 }
 
 /** A pool row as the pool list returns it: members and the agents bound to it. */
+/** Account pool features rolled out per scope (personal or workspace). */
+export interface AccountPoolFeatures {
+  /** Members' priority is set by drag and drop; off, by a number per member. */
+  reorder: boolean;
+}
+
 export interface AccountPoolListItem extends AccountPoolWithMembers {
   bindings: AccountPoolBindings;
 }
