@@ -70,6 +70,16 @@ describe('sanitizeVisitorError', () => {
     expect(sanitizeVisitorError(error)).toEqual(error);
   });
 
+  // The visitor must still read that a tip lets the share reply again.
+  it("keeps a share's exhausted-funds refusal readable", () => {
+    const error = {
+      message: 'This shared Agent has run out of funds for visitor replies',
+      type: ChatErrorType.ShareFundingExhausted,
+    };
+
+    expect(sanitizeVisitorError(error)).toEqual(error);
+  });
+
   it('projects every other code down to a generic type and drops the raw payload', () => {
     const sanitized = sanitizeVisitorError({
       body: { provider: 'openai', raw: 'invalid key sk-…' },
@@ -78,12 +88,6 @@ describe('sanitizeVisitorError', () => {
     });
 
     expect(sanitized).toEqual({ type: AgentRuntimeErrorType.AgentRuntimeError });
-  });
-
-  it('passes the raw failure through when the share opted into details', () => {
-    const error = { message: 'raw upstream body', type: 'UpstreamError' as ChatErrorType };
-
-    expect(sanitizeVisitorError(error, { showErrorDetails: true })).toBe(error);
   });
 
   it('returns an absent error as-is', () => {
@@ -222,7 +226,7 @@ describe('toVisitorMessage', () => {
     ]);
   });
 
-  it('projects the error through the share error policy', () => {
+  it('projects the error to a classified type', () => {
     const raw = {
       message: 'OpenAI rejected the creator key',
       type: 'InvalidProviderAPIKey' as ChatErrorType,
@@ -231,6 +235,5 @@ describe('toVisitorMessage', () => {
     expect(toVisitorMessage(message({ error: raw })).error).toEqual({
       type: AgentRuntimeErrorType.AgentRuntimeError,
     });
-    expect(toVisitorMessage(message({ error: raw }), { showErrorDetails: true }).error).toBe(raw);
   });
 });

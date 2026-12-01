@@ -18,6 +18,31 @@ const snapshot = (overrides: Partial<AgentConfigSnapshot> = {}): AgentConfigSnap
 });
 
 describe('resolveAgentConfig without a host', () => {
+  it('keeps the topic mode over a shared workspace member preference', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1' },
+      snapshot({
+        agent: { visibility: 'public', workspaceId: 'ws' },
+        canManage: false,
+        chatConfig: { enableAgentMode: true },
+        conversationMode: 'chat',
+        memberModeOverride: true,
+      }),
+    );
+    expect(resolved.chatConfig.enableAgentMode).toBe(false);
+    expect(resolved.chatConfig.toolMode).toBe('chat');
+  });
+
+  it('preserves a focused custom toolset when the parent topic is Agent', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1', isSubAgent: true },
+      snapshot({
+        chatConfig: { toolMode: 'custom' },
+        conversationMode: 'agent',
+      }),
+    );
+    expect(resolved.chatConfig.toolMode).toBe('custom');
+  });
   it('resolves a regular agent from a hand-built snapshot', () => {
     const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot());
 
@@ -29,7 +54,10 @@ describe('resolveAgentConfig without a host', () => {
   it('appends the reply-language instruction from the snapshot', () => {
     const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot({ userLocale: 'zh-CN' }));
 
-    expect(resolved.agentConfig.systemRole).toContain('zh-CN');
+    expect(resolved.agentConfig.systemRole).toContain('Preferred reply language: zh-CN.');
+    expect(resolved.agentConfig.systemRole).toContain(
+      'Use this language unless the user explicitly asks to switch.',
+    );
   });
 
   it('leaves the system role alone when no locale is supplied', () => {
@@ -54,6 +82,45 @@ describe('resolveAgentConfig without a host', () => {
     );
 
     expect(resolved.plugins).toContain('lobe-web-browsing');
+  });
+
+  it('treats auto entries as enabled in Chat and Custom modes while keeping disabled entries excluded', () => {
+    const plugins = [
+      { identifier: 'lobe-image-generation', mode: 'auto' },
+      { builtinOverride: true, identifier: 'lobe-task', mode: 'auto' },
+      { identifier: 'lobe-video-generation', mode: 'disabled' },
+    ];
+
+    expect(
+      resolveAgentConfig(
+        { agentId: 'agt_1' },
+        snapshot({
+          agentConfig: { plugins } as never,
+          chatConfig: { enableAgentMode: false } as never,
+        }),
+      ).plugins,
+    ).toEqual(['lobe-image-generation', 'lobe-task']);
+
+    expect(
+      resolveAgentConfig(
+        { agentId: 'agt_1' },
+        snapshot({
+          agentConfig: { plugins } as never,
+          chatConfig: { toolMode: 'custom' } as never,
+        }),
+      ).plugins,
+    ).toEqual(['lobe-image-generation', 'lobe-task']);
+
+    // Agent mode still defers auto and on-demand builtins to the activator.
+    expect(
+      resolveAgentConfig(
+        { agentId: 'agt_1' },
+        snapshot({
+          agentConfig: { plugins } as never,
+          chatConfig: { enableAgentMode: true } as never,
+        }),
+      ).plugins,
+    ).toEqual([]);
   });
 
   it('prefers the caller plugins over the stored ones', () => {

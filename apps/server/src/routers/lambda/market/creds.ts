@@ -9,6 +9,7 @@ import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspace
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, requireMarketAuth, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import {
   getSandboxProviderKind,
   MarketSandboxProvider,
@@ -18,6 +19,7 @@ import {
   mergeCredsEnvListing,
   resolveInjectedEnvVarsByKey,
 } from '@/server/services/sandbox/credsEnv';
+import { resolveCredKey } from '@/server/utils/credKey';
 
 const log = debug('lambda-router:market:creds');
 
@@ -85,7 +87,8 @@ export const credsRouter = router({
         description: z.string().optional(),
         fileHashId: z.string().length(64),
         fileName: z.string().min(1),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
       }),
     )
@@ -93,7 +96,10 @@ export const credsRouter = router({
       log('createFile input: %O', { ...input, fileHashId: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createFile(input);
+        const result = await ctx.marketService.market.creds.createFile({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createFile success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -111,7 +117,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         type: z.enum(['kv-env', 'kv-header']),
         values: z.record(z.string(), z.string()),
@@ -121,7 +128,10 @@ export const credsRouter = router({
       log('createKV input: %O', { ...input, values: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createKV(input);
+        const result = await ctx.marketService.market.creds.createKV({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createKV success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -139,7 +149,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         oauthConnectionId: z.number(),
       }),
@@ -148,7 +159,10 @@ export const credsRouter = router({
       log('createOAuth input: %O', input);
 
       try {
-        const result = await ctx.marketService.market.creds.createOAuth(input);
+        const result = await ctx.marketService.market.creds.createOAuth({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createOAuth success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -394,6 +408,7 @@ export const credsRouter = router({
         const sandbox =
           input.sandbox && ctx.userId
             ? await resolveSandboxSessionConfig({
+                forExecution: true,
                 // Direct client call, so the caller is always acting as themselves.
                 isShareVisitorRun: false,
                 serverDB: ctx.serverDB,
@@ -539,28 +554,9 @@ export const credsRouter = router({
    * server-mode runs read the same list.
    */
   listForContext: credsProcedure.query(async ({ ctx }) => {
-    const result = ctx.workspaceId
-      ? await ctx.marketService.market.organizations.creds({ workspaceId: ctx.workspaceId }).list()
-      : await ctx.marketService.market.creds.list();
-    const creds = (result.data ?? []) as Array<{
-      description?: string;
-      key: string;
-      name: string;
-      ownerDisplayName?: string;
-      ownerType?: 'organization' | 'user';
-      type: string;
-    }>;
+    const creds = await listCredentialFacts(ctx.marketService.market, ctx.workspaceId);
     log('listForContext success: %d credentials (workspace=%s)', creds.length, ctx.workspaceId);
-    return {
-      data: creds.map((cred) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
-    };
+    return { data: creds };
   }),
 
   listOAuthConnections: credsManageProcedure.query(async ({ ctx }) => {

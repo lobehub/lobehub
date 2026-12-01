@@ -8,6 +8,7 @@ import {
 } from '@lobechat/heterogeneous-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
@@ -22,6 +23,10 @@ const { identityMock, hasLoginMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+// Never read the developer's real `~/.lobehub/agent-credentials`.
+vi.mock('./agentCredentials', () => ({
+  agentCredentialRootDir: () => '/nonexistent/lobehub-test/agent-credentials',
+}));
 // The device's own Claude Code login, read for account routing.
 vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
@@ -90,6 +95,17 @@ describe('spawnHeteroAgentRun', () => {
     expect(env.LOBEHUB_JWT).toBe('fresh-token');
     expect(env).not.toHaveProperty('LOBEHUB_JWT_FILE');
     expect(env).not.toHaveProperty('LOBEHUB_TASK_ID');
+  });
+
+  it('lets the wrapper reuse the compiled CLI bundle, unless the device chose its own cache', () => {
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[0][2].env.NODE_COMPILE_CACHE).toBe(resolveCompileCacheDir());
+
+    vi.stubEnv('NODE_COMPILE_CACHE', '/my/cache');
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[1][2].env.NODE_COMPILE_CACHE).toBe('/my/cache');
   });
 
   it('spawns `lh hetero exec` in server-ingest mode via the current CLI entry', async () => {
@@ -224,75 +240,21 @@ describe('spawnHeteroAgentRun', () => {
     );
   });
 
-  it('runs Claude Code under the entrypoint the agent asked for', async () => {
+  it('forwards a Claude Code launch source opt-out to the wrapper', async () => {
+    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'lobehub');
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
 
-    const ackPromise = spawnHeteroAgentRun({
-      ...baseParams,
-      agentType: 'claude-code',
-      claudeCodeEntrypoint: 'lobehub',
-    });
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env).toEqual(
-      expect.objectContaining({
-        CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
-        CLAUDE_CODE_ENTRYPOINT: 'lobehub',
-      }),
-    );
-  });
-
-  // The value arrives from another machine and lands in a process environment.
-  it('clears the entrypoint instead of passing on one that is not a plain name', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', undefined);
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({
-      ...baseParams,
-      agentType: 'claude-code',
-      claudeCodeEntrypoint: 'x\nLD_PRELOAD=/tmp/evil.so',
-    });
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('');
-  });
-
-  // An empty value reaches `lh hetero exec`, which removes the variable at spawn.
-  it('clears an inherited entrypoint when the agent turned the setting off', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'inherited');
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({
+    const ack = spawnHeteroAgentRun({
       ...baseParams,
       agentType: 'claude-code',
       claudeCodeEntrypoint: '',
     });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
     child.emit('spawn');
-    await ackPromise;
 
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('');
-    expect(opts.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE).toBeUndefined();
-  });
-
-  it('leaves an inherited entrypoint alone when the agent never set one', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'inherited');
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({ ...baseParams, agentType: 'claude-code' });
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('inherited');
+    expect(await ack).toEqual({ status: 'accepted' });
+    expect(spawnMock.mock.calls[0][2].env.CLAUDE_CODE_ENTRYPOINT).toBe('');
   });
 
   it('appends --resume when resuming a session', () => {

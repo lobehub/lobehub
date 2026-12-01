@@ -295,6 +295,15 @@ export const ExecAgentFieldsSchema = z.object({
    * `initialContext.mentionedAgents` + injected callAgent manifest.
    */
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /**
+   * Run on this model instead of the agent's. The composer sends it only for a
+   * send that creates a topic, which then pins it: a conversation continued in a
+   * new topic keeps the model it was switched to rather than falling back to the
+   * agent default. The caller could pin any model on its own topic anyway.
+   */
+  model: z.string().optional(),
+  /** Provider of {@link model}. */
+  provider: z.string().optional(),
   /** The agent slug to run (either agentId or slug is required) */
   slug: z.string().optional(),
   /**

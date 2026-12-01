@@ -7,10 +7,16 @@ import { createContextInner } from '@/libs/trpc/lambda/context';
 
 /** Rows the router's Agent-owner lookup (`select … from agents`) returns. */
 const mockAgentOwnerRows = vi.fn(async () => [{ userId: 'user-1' }]);
+/** Rows an unlimited `select … where` returns: the profiles of people approved by request. */
+const mockUserRows = vi.fn(async () => [] as unknown[]);
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: vi.fn(function () {
     return {
-      select: () => ({ from: () => ({ where: () => ({ limit: () => mockAgentOwnerRows() }) }) }),
+      select: () => ({
+        from: () => ({
+          where: () => Object.assign(mockUserRows(), { limit: () => mockAgentOwnerRows() }),
+        }),
+      }),
     };
   }),
 }));
@@ -60,11 +66,18 @@ const mockCreate = vi.fn();
 const mockFindByShareId = vi.fn();
 const mockForceDisableWorkspaceShare = vi.fn();
 const mockGetByAgentId = vi.fn();
+const mockRequestGrantedUserIds = vi.fn(async (..._args: unknown[]) => [] as string[]);
 const mockListWorkspaceSharesForAudit = vi.fn();
 const mockUpdateConfig = vi.fn();
 const mockUpdateSlug = vi.fn();
 const mockUpdateVisibility = vi.fn();
 const mockListEligibleWorks = vi.fn();
+const mockIncrementUserViewCount = vi.fn();
+
+const mockBuildSharedAgentData = vi.fn();
+vi.mock('@/server/services/agentShare/sharedAgentData', () => ({
+  buildSharedAgentData: (...args: unknown[]) => mockBuildSharedAgentData(...args),
+}));
 
 vi.mock('@/database/models/agentShare', () => ({
   AgentShareModel: Object.assign(
@@ -79,8 +92,10 @@ vi.mock('@/database/models/agentShare', () => ({
     }),
     {
       findByShareId: mockFindByShareId,
+      incrementUserViewCount: mockIncrementUserViewCount,
       forceDisableWorkspaceShare: mockForceDisableWorkspaceShare,
       listWorkspaceSharesForAudit: mockListWorkspaceSharesForAudit,
+      requestGrantedUserIds: mockRequestGrantedUserIds,
     },
   ),
 }));
@@ -110,23 +125,73 @@ vi.mock('@/business/server/agent-share/spendGate', () => ({
   getAgentShareMonthlySpend: (...args: unknown[]) => mockGetAgentShareMonthlySpend(...args),
 }));
 
+/** One observer per surface, so a test can tell which one a mutation was handed. */
+const authorizationObservers = {
+  agent_share_settings: vi.fn(),
+  channel_access_request: vi.fn(),
+  workspace_share_audit: vi.fn(),
+};
+const mockCreateAuthorizationObserver = vi.fn(
+  (_request: unknown, source: keyof typeof authorizationObservers) =>
+    authorizationObservers[source],
+);
+vi.mock('@/business/server/agent-share/authorizationObserver', () => ({
+  createAgentShareAuthorizationObserver: (
+    request: unknown,
+    source: keyof typeof authorizationObservers,
+  ) => mockCreateAuthorizationObserver(request, source),
+}));
+
 const mockFilterAddressBookPeople = vi.fn();
 const mockListAddressBookPeople = vi.fn();
 const mockFindUser = vi.fn();
-vi.mock('@/database/models/contact', () => ({
-  ContactModel: vi.fn(function () {
-    return {
-      filterAddressBookPeople: mockFilterAddressBookPeople,
-      findUser: mockFindUser,
-      listAddressBookPeople: mockListAddressBookPeople,
-    };
-  }),
+vi.mock('@/business/server/contact/addressBook', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getAddressBook: vi.fn(() => ({
+    filterAddressBookPeople: mockFilterAddressBookPeople,
+    findUser: mockFindUser,
+    listAddressBookPeople: mockListAddressBookPeople,
+  })),
 }));
 
 const mockGetFeatureFlagsState = vi.fn();
 vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: (...args: unknown[]) =>
     mockGetFeatureFlagsState(...args),
+}));
+
+const mockGetAgentConfigById = vi.fn();
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn(function () {
+    return { getAgentConfigById: mockGetAgentConfigById };
+  }),
+}));
+
+const mockFindAllAgentSkills = vi.fn(async () => ({ data: [], total: 0 }));
+vi.mock('@/database/models/agentSkill', () => ({
+  AgentSkillModel: vi.fn(function () {
+    return { findAll: mockFindAllAgentSkills };
+  }),
+}));
+
+const mockGetAgentSkills = vi.fn(async () => []);
+vi.mock('@/server/services/agentDocuments', () => ({
+  AgentDocumentsService: vi.fn(function () {
+    return { getAgentSkills: mockGetAgentSkills };
+  }),
+}));
+
+const mockGetUserSettings = vi.fn(async () => ({}));
+vi.mock('@/database/models/user', () => ({
+  UserModel: vi.fn(function () {
+    return { getUserSettings: mockGetUserSettings };
+  }),
+}));
+
+vi.mock('@/server/services/userSkill', () => ({
+  UserSkillService: vi.fn(function () {
+    return { listCatalog: async () => [] };
+  }),
 }));
 
 const { agentShareConfigPatchSchema, agentShareConfigSchema, agentShareRouter } =
@@ -146,6 +211,13 @@ describe('share profile configuration', () => {
       demoCases: [],
       featuredWorkIds: [],
     });
+  });
+
+  it('lets the owner turn tipping off and on', () => {
+    expect(agentShareConfigPatchSchema.parse({ tipsEnabled: false })).toEqual({
+      tipsEnabled: false,
+    });
+    expect(agentShareConfigPatchSchema.safeParse({ tipsEnabled: 'no' }).success).toBe(false);
   });
 
   it.each([
@@ -219,6 +291,33 @@ describe('agentShareRouter', () => {
     expect(mockCreate).toHaveBeenCalledWith('agent-1', 'link');
   });
 
+  describe('enableCardShare', () => {
+    it.each([
+      ['creates a missing share as card-only', { ...share, visibility: 'card' }, 0],
+      ['resumes a paused share as card-only', { ...share, visibility: 'private' }, 1],
+    ])('%s', async (_label, existing, updates) => {
+      mockCreate.mockResolvedValue(existing);
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+
+      await caller.enableCardShare({ agentId: 'agent-1' });
+
+      expect(mockAssertShareModelAllowed).toHaveBeenCalled();
+      expect(mockCreate).toHaveBeenCalledWith('agent-1', 'card');
+      expect(mockUpdateVisibility).toHaveBeenCalledTimes(updates);
+      if (updates) expect(mockUpdateVisibility).toHaveBeenCalledWith('agent-1', 'card');
+    });
+
+    it('leaves a live link share as it is', async () => {
+      mockCreate.mockResolvedValue({ ...share, visibility: 'link' });
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+
+      await expect(caller.enableCardShare({ agentId: 'agent-1' })).resolves.toMatchObject({
+        visibility: 'link',
+      });
+      expect(mockUpdateVisibility).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(['enableShare', 'updateVisibility'] as const)(
     'rejects unsupported providers through %s before publishing',
     async (method) => {
@@ -275,7 +374,11 @@ describe('agentShareRouter', () => {
       expect.anything(),
       'workspace-1',
       shareId,
-      expect.objectContaining({ authorizeMutation: expect.any(Function) }),
+      expect.objectContaining({
+        actorUserId: 'admin-1',
+        authorizeMutation: expect.any(Function),
+        onAuthorizationChange: authorizationObservers.workspace_share_audit,
+      }),
     );
   });
 
@@ -333,7 +436,51 @@ describe('agentShareRouter', () => {
 
     await caller.updateShareConfig({ agentId: 'agent-1', config });
 
-    expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config);
+    expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
+  });
+
+  it('hands the request to the authorization observer and the confirmed notice to the model', async () => {
+    const { AgentShareModel } = await import('@/database/models/agentShare');
+    const request = { userAgent: 'LobeHub Desktop/2.1.0', userId: 'user-1' };
+    const caller = agentShareRouter.createCaller(await createContextInner(request));
+    const notice = { id: 'agent_share.device_access', locale: 'zh-CN', version: '1' };
+
+    await caller.updateShareConfig({
+      agentId: 'agent-1',
+      config: { deviceAccess: 'everyone' },
+      notice,
+    });
+
+    expect(mockUpdateConfig).toHaveBeenCalledWith(
+      'agent-1',
+      { deviceAccess: 'everyone' },
+      { notice },
+    );
+    expect(mockCreateAuthorizationObserver).toHaveBeenCalledWith(
+      expect.objectContaining(request),
+      'agent_share_settings',
+    );
+    expect(AgentShareModel).toHaveBeenCalledWith(
+      expect.anything(),
+      'user-1',
+      undefined,
+      expect.objectContaining({
+        onAuthorizationChange: authorizationObservers.agent_share_settings,
+      }),
+    );
+  });
+
+  it('rejects a notice without the revision of its copy', async () => {
+    const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+
+    await expect(
+      caller.updateShareConfig({
+        agentId: 'agent-1',
+        config: { deviceAccess: 'everyone' },
+        notice: { id: 'agent_share.device_access' } as { id: string; version: string },
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(mockUpdateConfig).not.toHaveBeenCalled();
   });
 
   it('rejects an empty share configuration patch', () => {
@@ -380,7 +527,30 @@ describe('agentShareRouter', () => {
 
       const config = { deviceAccess: 'allowlist' as const, deviceAllowUserIds: ['user-bob'] };
       await caller.updateShareConfig({ agentId: 'agent-1', config });
-      expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config);
+      expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
+    });
+
+    it('stores an address-book-wide grant without a list', async () => {
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+
+      await caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'contacts' } });
+      expect(mockUpdateConfig).toHaveBeenCalledWith(
+        'agent-1',
+        { deviceAccess: 'contacts' },
+        { notice: undefined },
+      );
+    });
+
+    it('stores an open grant for every visitor even while contacts are off', async () => {
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+      mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: false });
+
+      await caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'everyone' } });
+      expect(mockUpdateConfig).toHaveBeenCalledWith(
+        'agent-1',
+        { deviceAccess: 'everyone' },
+        { notice: undefined },
+      );
     });
 
     // The runtime grants nothing while contacts are off, so a grant must not be
@@ -399,6 +569,9 @@ describe('agentShareRouter', () => {
       await expect(
         caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'allowlist' } }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(
+        caller.updateShareConfig({ agentId: 'agent-1', config: { deviceAccess: 'contacts' } }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
       expect(mockUpdateConfig).not.toHaveBeenCalled();
 
       await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toMatchObject(
@@ -410,14 +583,14 @@ describe('agentShareRouter', () => {
     // A workspace manager other than the owner must see and save the same
     // people the run accepts: the runtime keys the book by the Agent owner.
     it('keys the address book by the Agent owner, not the calling manager', async () => {
-      const { ContactModel } = await import('@/database/models/contact');
+      const { getAddressBook } = await import('@/business/server/contact/addressBook');
       const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
       mockAgentOwnerRows.mockResolvedValue([{ userId: 'owner-9' }]);
       mockListAddressBookPeople.mockResolvedValue([]);
 
       await caller.listDeviceGrantablePeople({ agentId: 'agent-1' });
 
-      expect(ContactModel).toHaveBeenCalledWith(expect.anything(), 'owner-9', undefined);
+      expect(getAddressBook).toHaveBeenCalledWith(expect.anything(), 'owner-9', undefined);
       expect(mockGetFeatureFlagsState).toHaveBeenCalledWith('owner-9');
     });
 
@@ -439,6 +612,38 @@ describe('agentShareRouter', () => {
       });
       expect(mockFindUser).toHaveBeenCalledWith('user-carol');
     });
+
+    // Approving someone's request to use the Agent lists them for the device without making them
+    // a contact; saving the share settings again must not refuse them, nor show them as gone.
+    it('keeps a person the owner approved by request, outside the address book', async () => {
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+      const dave = { avatar: null, fullName: 'Dave', id: 'user-dave', username: 'dave' };
+      mockGetByAgentId.mockResolvedValue({
+        ...share,
+        shareConfig: { ...share.shareConfig, deviceAllowUserIds: ['user-bob', 'user-dave'] },
+      });
+      mockFilterAddressBookPeople.mockResolvedValue(['user-bob']);
+      mockListAddressBookPeople.mockResolvedValue([bob]);
+      mockRequestGrantedUserIds.mockResolvedValue(['user-dave']);
+      mockUserRows.mockResolvedValue([dave]);
+
+      const config = {
+        deviceAccess: 'allowlist' as const,
+        deviceAllowUserIds: ['user-bob', 'user-dave'],
+      };
+      await caller.updateShareConfig({ agentId: 'agent-1', config });
+      expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
+      expect(mockRequestGrantedUserIds).toHaveBeenCalledWith(expect.anything(), share.id, [
+        'user-dave',
+      ]);
+
+      await expect(caller.listDeviceGrantablePeople({ agentId: 'agent-1' })).resolves.toEqual({
+        enabled: true,
+        people: [bob, dave],
+        unlisted: [],
+      });
+      mockRequestGrantedUserIds.mockResolvedValue([]);
+    });
   });
 
   it('accepts a toolset-level grant and a per-API scoped grant in toolGrants', async () => {
@@ -452,7 +657,7 @@ describe('agentShareRouter', () => {
 
     await caller.updateShareConfig({ agentId: 'agent-1', config });
 
-    expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config);
+    expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', config, { notice: undefined });
   });
 
   it('rejects a malformed toolGrants entry', async () => {
@@ -652,6 +857,37 @@ describe('agentShareRouter', () => {
     });
   });
 
+  describe('getProfilePreview', () => {
+    it("shows a manager the paused landing page of a colleague's Agent without counting a view", async () => {
+      // A Workspace manager resolves the share through the manage-scoped
+      // lookup; the Agent's creator is someone else.
+      const row = { ...share, ownerId: 'user-1', shareId: 'share-1', workspaceId: 'ws-1' };
+      mockFindByShareId.mockResolvedValue(row);
+      mockBuildSharedAgentData.mockResolvedValue({ shareId: 'share-1' });
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-2' }));
+
+      await expect(caller.getProfilePreview({ agentId: 'agent-1' })).resolves.toEqual({
+        shareId: 'share-1',
+      });
+      expect(mockGetByAgentId).toHaveBeenCalledWith('agent-1');
+      expect(mockFindByShareId).toHaveBeenCalledWith(expect.anything(), 'share-1');
+      expect(mockBuildSharedAgentData).toHaveBeenCalledWith(expect.anything(), row, {
+        isOwner: false,
+      });
+      expect(mockIncrementUserViewCount).not.toHaveBeenCalled();
+    });
+
+    it('refuses an Agent the caller cannot manage', async () => {
+      mockGetByAgentId.mockResolvedValue(null);
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-2' }));
+
+      await expect(caller.getProfilePreview({ agentId: 'agent-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mockBuildSharedAgentData).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getShareStats', () => {
     it('returns visitor aggregates and the configured cap for the owner', async () => {
       mockGetByAgentId.mockResolvedValue({
@@ -723,6 +959,55 @@ describe('agentShareRouter', () => {
       await expect(caller.getShareStats({ agentId: 'agent-1' })).rejects.toMatchObject({
         code: 'UNAUTHORIZED',
       });
+    });
+  });
+
+  describe('listGrantableSkills', () => {
+    beforeEach(() => {
+      mockGetByAgentId.mockResolvedValue({
+        agentId: 'agent-1',
+        id: 'share-1',
+        shareConfig: {},
+      });
+      mockFindAllAgentSkills.mockResolvedValue({ data: [], total: 0 });
+      mockGetAgentSkills.mockResolvedValue([]);
+      mockGetUserSettings.mockResolvedValue({});
+    });
+
+    it('includes implicit builtin skills for legacy agents and honors legacy library uninstalls', async () => {
+      mockGetAgentConfigById.mockResolvedValue({
+        chatConfig: {},
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        plugins: [],
+      });
+      mockGetUserSettings.mockResolvedValue({
+        tool: { uninstalledBuiltinTools: ['lobe-artifacts'] },
+      });
+
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+      const skills = await caller.listGrantableSkills({ agentId: 'agent-1' });
+      const ids = skills.map((s) => s.identifier);
+
+      expect(ids).toContain('lobehub');
+      expect(ids).not.toContain('lobe-artifacts');
+    });
+
+    it('omits implicit builtin skills for post-opt-in agents unless explicitly enabled', async () => {
+      mockGetAgentConfigById.mockResolvedValue({
+        chatConfig: {},
+        createdAt: new Date('2026-11-20T00:00:00Z'),
+        plugins: [{ builtinOverride: true, identifier: 'lobe-artifacts', mode: 'auto' }],
+      });
+      mockGetUserSettings.mockResolvedValue({
+        tool: { uninstalledBuiltinTools: ['lobe-artifacts'] },
+      });
+
+      const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
+      const skills = await caller.listGrantableSkills({ agentId: 'agent-1' });
+      const ids = skills.map((s) => s.identifier);
+
+      expect(ids).toContain('lobe-artifacts');
+      expect(ids).not.toContain('lobehub');
     });
   });
 });

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   identityModalProps: undefined as
     | {
         groupId?: string;
-        onCreated: (agentId: string) => void;
+        onCreated: (agentId: string, created: { device: 'local' | 'none' | 'sandbox' }) => void;
         visibility?: 'private' | 'public';
       }
     | undefined,
@@ -133,7 +133,7 @@ describe('AgentModalProvider', () => {
     cleanup();
   });
 
-  it('creates an agent from the identity form and opens its profile', async () => {
+  it('creates an agent from the identity form and opens its chat', async () => {
     renderProvider();
 
     fireEvent.click(screen.getByText('Open create agent modal'));
@@ -143,8 +143,8 @@ describe('AgentModalProvider', () => {
     // The prompt-based modal is no longer part of agent creation.
     expect(mocks.createAgentModalProps).toBeUndefined();
 
-    mocks.identityModalProps!.onCreated('agent-new');
-    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-new/profile');
+    mocks.identityModalProps!.onCreated('agent-new', { device: 'sandbox' });
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-new');
   });
 
   it('keeps the prompt modal for groups', async () => {

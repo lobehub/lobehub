@@ -364,7 +364,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                       <Button
                         icon={PlayIcon}
                         loading={starting}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={async () => {
                           setStarting(true);
                           try {
@@ -382,7 +382,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                   ) : canPause ? (
                     <Button
                       icon={paused ? PlayIcon : PauseIcon}
-                      type={paused ? 'primary' : 'default'}
+                      variant={paused ? 'primary' : 'outline'}
                       onClick={() => void (paused ? resumeGoal(goal.id) : pauseGoal(goal.id))}
                     >
                       {paused ? t('goalProcess.resume') : t('goalProcess.pause')}

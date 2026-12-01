@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { ChannelJobItem } from '../../schemas';
 import { channelJobs, channelMembers, channels } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { managesAgentMember } from './agent';
 import { ChannelError } from './error';
 import { stopScope } from './stop';
 import { audit, lockChannel } from './transaction';
@@ -33,9 +34,10 @@ const stopMemberJobs = async (tx: Transaction, channelId: string, memberId: stri
 };
 
 /**
- * Removes a person or an Agent from a group Channel, under the lock after the caller's admin
- * role was checked. The owner stays, and only the owner removes another admin. A removed person
- * does not come back through an open project Channel; an admin can add them again.
+ * Removes a person or an Agent from a group Channel, under the lock. An admin removes anyone but
+ * the owner, and only the owner removes another admin; a plain member removes only the Agents
+ * they added ({@link managesAgentMember}). A removed person does not come back through an open
+ * project Channel; an admin can add them again.
  */
 export const removeChannelMember = async (
   tx: Transaction,
@@ -56,6 +58,8 @@ export const removeChannelMember = async (
   if (!target) throw new ChannelError('NOT_FOUND', 'Member not found');
   if (target.id === access.member.id)
     throw new ChannelError('BAD_REQUEST', 'Leave the Channel instead of removing yourself');
+  if (!managesAgentMember(access.member, target))
+    throw new ChannelError('FORBIDDEN', 'Requires the admin role in this channel');
   if (target.role === 'owner') throw new ChannelError('FORBIDDEN', 'The owner cannot be removed');
   if (target.role === 'admin' && access.member.role !== 'owner')
     throw new ChannelError('FORBIDDEN', 'Only the owner can remove an admin');
@@ -71,6 +75,42 @@ export const removeChannelMember = async (
     ...(target.agentId ? { agentId: target.agentId } : { userId: target.userId }),
   });
   return writers;
+};
+
+/**
+ * The owner makes a person of a group Channel an admin, or returns an admin to a plain member.
+ * An admin invites people and edits the Channel like the owner, short of removing other admins.
+ * The owner's own seat and Agents carry no role to change.
+ */
+export const setChannelMemberRole = async (
+  tx: Transaction,
+  access: ChannelAccess,
+  memberId: string,
+  role: 'admin' | 'member',
+): Promise<void> => {
+  requireGroup(access);
+  if (access.member.role !== 'owner')
+    throw new ChannelError('FORBIDDEN', 'Only the owner can change who is an admin');
+  const [target] = await tx
+    .select()
+    .from(channelMembers)
+    .where(
+      and(
+        eq(channelMembers.channelId, access.channel.id),
+        eq(channelMembers.id, memberId),
+        eq(channelMembers.status, 'active'),
+      ),
+    );
+  if (!target) throw new ChannelError('NOT_FOUND', 'Member not found');
+  if (target.actorType !== 'user' || target.role === 'owner')
+    throw new ChannelError('BAD_REQUEST', 'Only a person other than the owner can change role');
+  if (target.role === role) return;
+
+  await tx.update(channelMembers).set({ role }).where(eq(channelMembers.id, target.id));
+  await audit(tx, access.channel.id, 'member_role_changed', target.id, {
+    role,
+    userId: target.userId,
+  });
 };
 
 /**
@@ -90,6 +130,12 @@ export const leaveChannel = async (tx: Transaction, access: ChannelAccess): Prom
     userId: access.member.userId,
   });
 };
+
+/** Every Channel grouped under a project, trashed ones included. */
+export const projectChannelIds = async (db: LobeChatDatabase, projectId: string) =>
+  (
+    await db.select({ id: channels.id }).from(channels).where(eq(channels.projectId, projectId))
+  ).map(({ id }) => id);
 
 /**
  * An Agent that leaves a project leaves its Channels too: a project Channel only seats the

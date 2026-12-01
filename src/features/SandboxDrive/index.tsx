@@ -5,10 +5,13 @@ import { Button, Center, Flexbox, Icon, Spin, Tabs, Text } from '@lobehub/ui';
 import { ChartPieIcon, LockIcon, UsersIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { SandboxStorageUpgradeGuide } from '@/business/client/features/SandboxStorageUpsell';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { MAX_WIDTH } from '@/const/layoutTokens';
+import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 
 import StorageCleanup from './Cleanup';
@@ -28,11 +31,13 @@ import { useDriveTab, useDriveView } from './useDriveTab';
  * drive lives in `?drive=public|personal`, so it survives a reload and links.
  */
 const DriveSettings = memo(() => {
-  const { t } = useTranslation(['setting', 'common']);
+  const { t } = useTranslation(['setting', 'common', 'file']);
   const workspaceId = useActiveWorkspaceId();
+  const workspaceSlug = useActiveWorkspaceSlug();
   const isWorkspace = !!workspaceId;
-  const { entitled, error, retry } = useSandboxDriveEntitlement();
-  const drives: SandboxDrive[] = isWorkspace ? ['public', 'personal'] : ['personal'];
+  const { entitled, error, migration, retry } = useSandboxDriveEntitlement();
+  const drives: SandboxDrive[] =
+    migration?.drives ?? (isWorkspace ? ['public', 'personal'] : ['personal']);
   const [active, setActive] = useDriveTab(drives);
   const [view, setView] = useDriveView();
 
@@ -55,7 +60,10 @@ const DriveSettings = memo(() => {
     );
   }
 
-  if (!entitled) {
+  if (migration && drives.length === 0) {
+    return <Text type={'secondary'}>{t('drive.migration.unavailable', { ns: 'file' })}</Text>;
+  }
+  if (!entitled && !migration) {
     return (
       <Flexbox style={{ maxWidth: MAX_WIDTH, width: '100%' }}>
         <SandboxStorageUpgradeGuide />
@@ -65,6 +73,21 @@ const DriveSettings = memo(() => {
 
   return (
     <Flexbox gap={12} style={{ maxWidth: MAX_WIDTH, width: '100%' }}>
+      {migration && (
+        <Text>
+          {migration.readOnly
+            ? t('drive.migration.export', { ns: 'file' })
+            : t('drive.migration.grace', {
+                ns: 'file',
+                date: new Date(migration.readOnlyAt).toLocaleString(),
+              })}
+        </Text>
+      )}
+      {migration && (
+        <Link to={buildWorkspaceAwarePath('/settings/devices', workspaceSlug)}>
+          {t('drive.migration.openDevices', { ns: 'file' })}
+        </Link>
+      )}
       {/* A workspace's drives share one pool, so its meter sits beside the
           tabs that switch between them, not inside either drive. */}
       {isWorkspace && (
@@ -80,12 +103,12 @@ const DriveSettings = memo(() => {
               onChange={(key) => setActive(key as SandboxDrive)}
             />
           </Flexbox>
-          <DriveUsage />
+          {!migration && <DriveUsage />}
         </Flexbox>
       )}
-      {view === 'files' && <OverQuotaBanner onCleanup={() => setView('cleanup')} />}
+      {!migration && view === 'files' && <OverQuotaBanner onCleanup={() => setView('cleanup')} />}
       {/* Keyed on the drive, so a path browsed on one never carries to the other. */}
-      {view === 'cleanup' ? (
+      {!migration && view === 'cleanup' ? (
         <StorageCleanup
           drive={active}
           key={`${workspaceId ?? 'personal'}:${active}`}
@@ -96,17 +119,20 @@ const DriveSettings = memo(() => {
           drive={active}
           isWorkspace={isWorkspace}
           key={`${workspaceId ?? 'personal'}:${active}`}
+          readOnly={migration?.readOnly}
           toolbarExtra={
-            <>
-              {!isWorkspace && <DriveUsage />}
-              <Button
-                icon={<Icon icon={ChartPieIcon} />}
-                size={'small'}
-                onClick={() => setView('cleanup')}
-              >
-                {t('drive.cleanup.entry')}
-              </Button>
-            </>
+            !migration && (
+              <>
+                {!isWorkspace && <DriveUsage />}
+                <Button
+                  icon={<Icon icon={ChartPieIcon} />}
+                  size={'small'}
+                  onClick={() => setView('cleanup')}
+                >
+                  {t('drive.cleanup.entry')}
+                </Button>
+              </>
+            )
           }
         />
       )}

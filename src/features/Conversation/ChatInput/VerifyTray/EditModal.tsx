@@ -74,7 +74,7 @@ const EditContent = memo<EditContentProps>(({ initial, onRemove, onSubmit }) => 
         {onRemove ? (
           <Button
             danger
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               onRemove();
               close();
@@ -92,7 +92,7 @@ const EditContent = memo<EditContentProps>(({ initial, onRemove, onSubmit }) => 
           <Button
             disabled={!name.trim() || saving}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {tv('acceptance.tray.editModal.save')}

@@ -169,10 +169,10 @@ const MergeDock = memo<MergeDockProps>(
             </span>
             {isError && (
               <Flexbox horizontal className={stylex.props(styles.trailing).className} gap={2}>
-                <Button size={'small'} type={'text'} onClick={onDismissError}>
+                <Button size={'small'} variant={'ghost'} onClick={onDismissError}>
                   {t('workingPanel.pr.dismiss')}
                 </Button>
-                <Button size={'small'} type={'text'} onClick={onRetry}>
+                <Button size={'small'} variant={'ghost'} onClick={onRetry}>
                   {tCommon('retry')}
                 </Button>
               </Flexbox>
@@ -183,7 +183,7 @@ const MergeDock = memo<MergeDockProps>(
                 disabled={contextLoading}
                 loading={busy === 'disableAutoMerge'}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => void onAction({ type: 'disableAutoMerge' })}
               >
                 {t('workingPanel.pr.action.disableAutoMerge')}

@@ -65,7 +65,7 @@ const EditingIndicator = memo(() => {
           {t('pageEditor.collab.status.error')}
         </Text>
         {retryCollab && (
-          <Button size={'small'} type={'text'} onClick={retryCollab}>
+          <Button size={'small'} variant={'ghost'} onClick={retryCollab}>
             {t('pageEditor.collab.retry')}
           </Button>
         )}

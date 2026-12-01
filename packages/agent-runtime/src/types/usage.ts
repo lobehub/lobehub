@@ -4,6 +4,8 @@ import type { ModelUsage } from '@lobechat/types';
  * Token usage tracking for different types of operations
  */
 export interface TokenUsage {
+  /** Part of `input` the provider read from its prompt cache; absent until a provider reports it */
+  cachedInput?: number;
   /** Input tokens consumed */
   input: number;
   /** Output tokens generated */

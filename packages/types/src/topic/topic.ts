@@ -1,5 +1,5 @@
 import type { AiModelReasoningConfig } from 'model-bank';
-import { AiModelReasoningConfigSchema } from 'model-bank/aiModel';
+import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
@@ -12,6 +12,7 @@ import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
 import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
+import type { CodexPlanDecision } from '../heteroPlanMode';
 import type { BotSenderMetadata } from '../message';
 import type { BaseDataModel } from '../meta';
 import type { OwnedWorktree } from '../ownedWorktree';
@@ -70,6 +71,19 @@ export interface ChatTopicWebhookContext {
 
 export interface ChatTopicBotContext {
   applicationId: string;
+  /**
+   * Whether the sender, not being the owner, sits in a channel whose members
+   * may all use the owner's devices (`settings.devicePolicy = 'channel'` +
+   * `settings.deviceChannelAllowFrom`). Absent means no channel grant.
+   */
+  isDeviceChannelGranted?: boolean;
+  /**
+   * Whether the conversation is outside the channels the owner limited device
+   * use to (`settings.deviceChannelPolicy = 'allowlist'` +
+   * `settings.deviceChannelAllowFrom`). Denies device access to everyone,
+   * the owner included. Absent means no channel restriction.
+   */
+  isDeviceChannelRestricted?: boolean;
   /**
    * Whether the sender, not being the owner, is on the owner's device list
    * (`settings.devicePolicy = 'allowlist'` + `settings.deviceAllowFrom`).
@@ -160,6 +174,8 @@ export interface TopicOpenedBy {
   topicId: string;
 }
 
+export type ConversationMode = 'agent' | 'chat';
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -177,9 +193,13 @@ export interface ChatTopicMetadata {
     version: number;
   };
   bot?: ChatTopicBotContext;
-
   botCreator?: BotSenderMetadata | null;
+
   boundDeviceId?: string;
+  /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
+  codexPlanDecision?: CodexPlanDecision | null;
+  /** Committed with the first user turn; later turns inherit this intent. */
+  conversationMode?: ConversationMode;
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -241,7 +261,7 @@ export interface ChatTopicMetadata {
    */
   heteroEffort?: HeterogeneousReasoningEffort;
   /**
-   * Claude Code permission mode of this topic (Better Coding Experience lab):
+   * Claude Code permission mode of this topic:
    * what its next run starts in, and the mode Claude Code last reported, so a
    * switch Claude Code made itself (leaving plan mode) sticks.
    */
@@ -254,6 +274,14 @@ export interface ChatTopicMetadata {
    * that `lh` predates permission modes (`outdatedCli`). Server-written only.
    */
   heteroPermissionModeReportPending?: string | null;
+  /**
+   * Codex Plan switch of this topic. Absent
+   * until the user first turns it on: such a topic sends no collaboration
+   * mode at all. Once set, every native turn sends `plan` (true) or
+   * `default` (false) explicitly. Codex keeps the mode on the thread, so only
+   * the user turns it off (the switch, or Execute plan).
+   */
+  heteroPlanMode?: boolean;
   /** Latest Task run's dispatched settings; no args, credentials or system context. */
   heteroRuntimeConfig?: {
     /** Per-field configuration and provenance captured before dispatch. */
@@ -352,10 +380,23 @@ export interface ChatTopicMetadata {
    * the client-writable metadata schema. See `./ownedWorktree`.
    */
   ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A project folder this conversation moves to when its next turn starts —
+   * set by the Project tool's `switchRunner`, which runs inside a turn and so
+   * cannot move the conversation under it. Server-only; cleared once applied.
+   */
+  pendingProjectWorkingDirectoryId?: string;
+  /**
+   * A project conversation of a heterogeneous agent with a device of its own
+   * (Claude Code, Codex) whose first run found that device offline, so it runs
+   * in the cloud sandbox — and keeps running there, where its session lives.
+   * Written by the server on that run (`withProjectSandboxFallback`).
+   */
+  projectSandboxFallback?: boolean;
   /** Measured dominant provider by token volume — see {@link ChatTopicMetadata.model}. */
   provider?: string;
   /**
-   * Better Coding Experience: PR links kept on the topic (found on its own
+   * PR links kept on the topic (found on its own
    * branch, or linked by hand) and the PRs removed from its lists. Server-owned —
    * written only by the `work.*TopicPullRequest` endpoints, never by a client
    * metadata patch.
@@ -744,6 +785,11 @@ export const chatTopicMetadataUpdateSchema = z.object({
   heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
   heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
   heteroPermissionModeFallback: z.enum(['outdatedCli', 'root']).nullable().optional(),
+  heteroPlanMode: z.boolean().optional(),
+  codexPlanDecision: z
+    .object({ dismissed: z.boolean(), itemId: z.string().min(1) })
+    .nullable()
+    .optional(),
   heteroSpeed: z.enum(['default', 'normal', 'fast', 'ultrafast']).optional(),
   model: z.string().optional(),
   onboardingFeedback: z
@@ -780,7 +826,7 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
-  reasoningConfig: AiModelReasoningConfigSchema.optional(),
+  reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
   repos: z.array(z.string()).optional(),
   // Runtime state and hooks are server-owned; clients may only clear a stale marker.
   runningOperation: z.null().optional(),

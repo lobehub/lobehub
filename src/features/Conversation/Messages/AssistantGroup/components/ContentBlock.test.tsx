@@ -182,7 +182,7 @@ describe('AssistantGroup ContentBlock', () => {
       />,
     );
 
-    expect(screen.getByText('taskCompletion.title')).toBeInTheDocument();
+    expect(screen.getByText('taskCompletion.notice')).toBeInTheDocument();
 
     rerender(
       <ContentBlock
@@ -193,7 +193,7 @@ describe('AssistantGroup ContentBlock', () => {
       />,
     );
 
-    expect(screen.queryByText('taskCompletion.title')).not.toBeInTheDocument();
+    expect(screen.queryByText('taskCompletion.notice')).not.toBeInTheDocument();
   });
 
   it('reads the persisted finish reason when the grouped block projection is stale', () => {
@@ -402,5 +402,25 @@ describe('AssistantGroup ContentBlock', () => {
     // Content is preserved AND the error is surfaced, instead of being dropped.
     expect(screen.getByText('message content')).toBeInTheDocument();
     expect(screen.getByText('guide:claude-code:rate_limit')).toBeInTheDocument();
+  });
+
+  it('keeps reasoning streamed before an error that cut the turn short', () => {
+    render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="block-1"
+        reasoning={{ content: 'Long reasoning before the step deadline' }}
+        error={
+          {
+            body: { provider: 'anthropic' },
+            message: 'LLM call stopped before the step invocation deadline',
+            type: 'LlmStepTimeout',
+          } as any
+        }
+      />,
+    );
+
+    expect(screen.getByText('reasoning')).toBeInTheDocument();
   });
 });

@@ -26,24 +26,24 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   body: css`
     overflow-y: auto;
     max-block-size: min(70vh, 560px);
-    padding-block: ${densityVars.contentGap} 20px;
-    padding-inline: 20px;
+    padding-block: ${densityVars.contentGap} ${densityVars.modalPadding};
+    padding-inline: ${densityVars.modalPadding};
   `,
   footer: css`
     padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.contentGap} 20px;
+    padding-inline: ${densityVars.contentGap} ${densityVars.modalPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   header: css`
     padding-block: ${densityVars.cardPadding} 4px;
-    padding-inline: 20px;
+    padding-inline: ${densityVars.modalPadding};
   `,
 }));
 
 const CustomizeModalContent = memo(() => {
   const { t } = useTranslation('home');
   const { close } = useModalContext();
-  const { pageTitleFontSize, sectionGap } = useDensityTokens();
+  const { modalPadding, pageTitleFontSize, sectionGap } = useDensityTokens();
   const {
     applyPreset,
     isWidgetHidden,
@@ -51,9 +51,7 @@ const CustomizeModalContent = memo(() => {
     recentsCount,
     reset,
     setRecentsCount,
-    setTaskCount,
     showPortrait,
-    taskCount,
     togglePortrait,
     toggleWidget,
     usageActive,
@@ -79,7 +77,7 @@ const CustomizeModalContent = memo(() => {
         />
       </Flexbox>
 
-      <Flexbox className={styles.body} gap={20}>
+      <Flexbox className={styles.body} gap={modalPadding}>
         <SettingRow title={t('dashboard.customize.preset.label')}>
           <PresetBar value={preset} onChange={applyPreset} />
         </SettingRow>
@@ -113,10 +111,6 @@ const CustomizeModalContent = memo(() => {
                   <Switch
                     aria-label={t(`dashboard.customize.widget.${key}`)}
                     checked={!isWidgetHidden(key)}
-                    // The scheduled block is the second half of the task overview,
-                    // so there is nothing for it to switch on while the first half
-                    // is off.
-                    disabled={key === 'scheduledTasks' && isWidgetHidden('tasks')}
                     size={'small'}
                     onChange={() => toggleWidget(key)}
                   />
@@ -140,16 +134,6 @@ const CustomizeModalContent = memo(() => {
               onChange={setRecentsCount}
             />
           </SettingRow>
-          <SettingRow title={t('dashboard.customize.tasks.count.title')}>
-            <CountStepper
-              disabled={isWidgetHidden('tasks')}
-              label={t('dashboard.customize.tasks.count.title')}
-              max={HOME_COUNT_MAX}
-              min={HOME_COUNT_MIN}
-              value={taskCount}
-              onChange={setTaskCount}
-            />
-          </SettingRow>
         </Flexbox>
       </Flexbox>
 
@@ -158,7 +142,7 @@ const CustomizeModalContent = memo(() => {
           htmlType={'button'}
           icon={<RotateCcw size={14} />}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={reset}
         >
           {t('dashboard.customize.reset')}

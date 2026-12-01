@@ -79,6 +79,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: ${ROW_PADDING_INLINE}px;
     transition: background ${cssVar.motionDurationFast};
 
+    html[data-density='compact'] & {
+      padding-block: 8px;
+    }
+
     &:hover {
       background: ${cssVar.colorFillQuaternary};
     }
@@ -234,14 +238,14 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
             </Flexbox>
           ) : (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Button size={'small'} type={'text'} onClick={viewChat}>
+              <Button size={'small'} variant={'ghost'} onClick={viewChat}>
                 {t('inbox.unread.viewChat')}
               </Button>
               <Button
                 disabled={!agentId}
                 icon={MessageSquarePlus}
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() => setReplying(true)}
                 onFocus={preloadRunReplyEditor}
                 onPointerEnter={preloadRunReplyEditor}

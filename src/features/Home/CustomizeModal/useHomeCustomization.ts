@@ -30,9 +30,7 @@ interface HomeCustomization {
   recentsCount: number;
   reset: () => void;
   setRecentsCount: (value: number) => void;
-  setTaskCount: (value: number) => void;
   showPortrait: boolean;
-  taskCount: number;
   togglePortrait: () => void;
   toggleWidget: (key: HomeWidgetKey) => void;
   /** Whether the business usage widget exists here — gates its switch. */
@@ -51,14 +49,13 @@ export const useHomeCustomization = (): HomeCustomization => {
   const usageActive = useHomeUsageWidgetActive();
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
   const recentsCount = useGlobalStore(systemStatusSelectors.homeRecentsCount);
-  const taskCount = useGlobalStore(systemStatusSelectors.homeTaskCount);
   const showPortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
   const toggleWidget = useCallback(
     (key: HomeWidgetKey) => {
       updateSystemStatus(
-        { hiddenHomeWidgets: toggleHiddenWidget(hiddenWidgets, key) },
+        { hiddenHomeWidgets: toggleHiddenWidget(hiddenWidgets, key), homeCustomized: true },
         'homeCustomize',
       );
     },
@@ -66,19 +63,15 @@ export const useHomeCustomization = (): HomeCustomization => {
   );
 
   const togglePortrait = useCallback(() => {
-    updateSystemStatus({ showHomePortrait: !showPortrait }, 'homeCustomize');
+    updateSystemStatus({ homeCustomized: true, showHomePortrait: !showPortrait }, 'homeCustomize');
   }, [showPortrait, updateSystemStatus]);
 
   const setRecentsCount = useCallback(
     (value: number) => {
-      updateSystemStatus({ homeRecentsCount: clampHomeCount(value) }, 'homeCustomize');
-    },
-    [updateSystemStatus],
-  );
-
-  const setTaskCount = useCallback(
-    (value: number) => {
-      updateSystemStatus({ homeTaskCount: clampHomeCount(value) }, 'homeCustomize');
+      updateSystemStatus(
+        { homeCustomized: true, homeRecentsCount: clampHomeCount(value) },
+        'homeCustomize',
+      );
     },
     [updateSystemStatus],
   );
@@ -90,8 +83,8 @@ export const useHomeCustomization = (): HomeCustomization => {
       updateSystemStatus(
         {
           hiddenHomeWidgets: [...preset.hiddenWidgets],
+          homeCustomized: true,
           homeRecentsCount: preset.count,
-          homeTaskCount: preset.count,
           showHomePortrait: preset.showPortrait,
         },
         'homeCustomize',
@@ -101,7 +94,8 @@ export const useHomeCustomization = (): HomeCustomization => {
   );
 
   const reset = useCallback(() => {
-    updateSystemStatus(HOME_CUSTOMIZE_DEFAULTS, 'homeCustomize');
+    // Back on the defaults, the page follows them again when they change.
+    updateSystemStatus({ ...HOME_CUSTOMIZE_DEFAULTS, homeCustomized: false }, 'homeCustomize');
   }, [updateSystemStatus]);
 
   const isWidgetHidden = useCallback(
@@ -117,9 +111,7 @@ export const useHomeCustomization = (): HomeCustomization => {
     recentsCount,
     reset,
     setRecentsCount,
-    setTaskCount,
     showPortrait,
-    taskCount,
     toggleWidget,
     togglePortrait,
     usageActive,

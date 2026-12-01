@@ -103,6 +103,9 @@ const styles = stylex.create({
 
 const getCatalogErrorKey = (name: string) => {
   switch (name) {
+    case 'auth_required': {
+      return 'heteroAgent.cliModel.antigravityAuthRequired';
+    }
     case 'cli_not_found': {
       return 'heteroAgent.cliModel.cliNotFound';
     }
@@ -270,7 +273,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
             <div {...stylex.props(styles.empty)}>
               {t(getCatalogErrorKey(error.name))}
               <br />
-              <Button size="small" type="text" onClick={() => void mutate()}>
+              <Button variant="ghost" onClick={() => void mutate()}>
                 {t('heteroAgent.cliModel.retry')}
               </Button>
             </div>
@@ -347,9 +350,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                 </DropdownMenuItemLabel>
               )}
               <DropdownMenuItemExtra className={stylex.props(styles.submenuMeta).className}>
-                {currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
-                  ? t('heteroAgent.modelSelector.default')
-                  : currentModel}
+                {triggerModelLabel}
               </DropdownMenuItemExtra>
               <DropdownMenuSubmenuArrow>
                 <Icon icon={ChevronRightIcon} size={12} />

@@ -48,7 +48,7 @@ describe('adding an Agent to a Channel', () => {
     },
   );
 
-  it('requires a Channel admin and accepts another workspace member’s public Agent', async () => {
+  it('lets an admin add another workspace member’s public Agent', async () => {
     const team = await fixture.createTeamChannel();
     const [agent] = await db
       .insert(agents)
@@ -58,11 +58,132 @@ describe('adding an Agent to a Channel', () => {
         workspaceId: fixture.workspaceId,
       })
       .returning();
-    await expect(
-      team.asMember.addAgent(team.channel.id, { agentId: agent.id }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     const added = await team.asOwner.addAgent(team.channel.id, { agentId: agent.id });
     expect(added).toMatchObject({ agentId: agent.id, config: {}, name: 'Current Agent name' });
+  });
+
+  describe('a plain member', () => {
+    const publicAgent = async (userId: string, workspaceId: string | null) => {
+      const [agent] = await db
+        .insert(agents)
+        .values({ name: `${userId} agent`, userId, workspaceId })
+        .returning();
+      return agent.id;
+    };
+
+    it('adds their own Agent to a workspace group, but not a colleague’s', async () => {
+      const team = await fixture.createTeamChannel();
+      const own = await publicAgent(fixture.memberId, fixture.workspaceId);
+      const colleagues = await publicAgent(fixture.ownerId, fixture.workspaceId);
+
+      const added = await team.asMember.addAgent(team.channel.id, { agentId: own });
+      expect(added).toMatchObject({ agentId: own, metadata: { invitedBy: team.member.id } });
+      await expect(
+        team.asMember.addAgent(team.channel.id, { agentId: colleagues }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('adds their own Agent to a personal group they were invited into', async () => {
+      const asOwner = new ChannelRepository(db, fixture.ownerId);
+      const { channel } = await asOwner.create({ title: 'Friends' });
+      const person = await fixture.addPerson(channel.id, fixture.memberId, 'member');
+      const own = await publicAgent(fixture.memberId, null);
+
+      const added = await new ChannelRepository(db, fixture.memberId).addAgent(channel.id, {
+        agentId: own,
+      });
+      expect(added).toMatchObject({ agentId: own, metadata: { invitedBy: person.id } });
+      // The owner's personal Agents are not the member's to use, let alone add.
+      await expect(
+        new ChannelRepository(db, fixture.memberId).addAgent(channel.id, {
+          agentId: await publicAgent(fixture.ownerId, null),
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('removes and moves only the Agents they added', async () => {
+      const team = await fixture.createTeamChannel();
+      const own = await team.asMember.addAgent(team.channel.id, {
+        agentId: await publicAgent(fixture.memberId, fixture.workspaceId),
+      });
+      const owners = await fixture.addAgent(team.channel.id, 'Owner agent');
+
+      await expect(team.asMember.agentEnvironment(team.channel.id, own.id)).resolves.toMatchObject({
+        agentId: own.agentId,
+      });
+      await expect(
+        team.asMember.updateAgentEnvironment(team.channel.id, own.id, {}),
+      ).resolves.toMatchObject({ id: own.id });
+      for (const call of [
+        () => team.asMember.agentEnvironment(team.channel.id, owners.id),
+        () => team.asMember.updateAgentEnvironment(team.channel.id, owners.id, {}),
+        () => team.asMember.removeMember(team.channel.id, owners.id),
+        () => team.asMember.removeMember(team.channel.id, team.owner.id),
+      ])
+        await expect(call()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      await team.asMember.removeMember(team.channel.id, own.id);
+      const [removed] = await db
+        .select({ status: channelMembers.status })
+        .from(channelMembers)
+        .where(eq(channelMembers.id, own.id));
+      expect(removed.status).toBe('removed');
+      // An admin still manages an Agent a member added.
+      const again = await team.asMember.addAgent(team.channel.id, { agentId: own.agentId! });
+      await expect(team.asOwner.removeMember(team.channel.id, again.id)).resolves.toEqual([]);
+    });
+  });
+
+  describe('the caller’s own private Agent in a workspace', () => {
+    const privateAgent = async (userId = fixture.ownerId) => {
+      const [agent] = await db
+        .insert(agents)
+        .values({ userId, visibility: 'private', workspaceId: fixture.workspaceId })
+        .returning();
+      return agent.id;
+    };
+    const agentMembers = (channelId: string) =>
+      db
+        .select()
+        .from(channelMembers)
+        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.actorType, 'agent')));
+
+    it('cannot join a group, where every member would see it', async () => {
+      const team = await fixture.createTeamChannel();
+      const agentId = await privateAgent();
+      await expect(team.asOwner.addAgent(team.channel.id, { agentId })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(await agentMembers(team.channel.id)).toHaveLength(0);
+    });
+
+    it('cannot start a group, from scratch or from its direct conversation', async () => {
+      const agentId = await privateAgent();
+      const repository = new ChannelRepository(db, fixture.ownerId, fixture.workspaceId);
+      await expect(
+        repository.create({ agents: [{ agentId }], title: 'Group' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      const direct = await repository.create({ agentId, title: 'Direct' });
+      await expect(
+        repository.createGroupFromDirect(direct.channel.id, {
+          title: 'Group',
+          userIds: [fixture.memberId],
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('still holds its direct conversation and conversations between the owner’s Agents', async () => {
+      const agentId = await privateAgent();
+      const other = await privateAgent();
+      const repository = new ChannelRepository(db, fixture.ownerId, fixture.workspaceId);
+      const direct = await repository.create({ agentId, title: 'Direct' });
+      expect(await agentMembers(direct.channel.id)).toHaveLength(1);
+      const pair = await repository.openAgentPair({
+        agents: [{ agentId }, { agentId: other }],
+        title: 'Pair',
+      });
+      expect(pair.agents).toHaveLength(2);
+    });
   });
 
   it('labels LobeAI by its product name, not the generic fallback', async () => {
@@ -96,7 +217,8 @@ describe('adding an Agent to a Channel', () => {
     ).toHaveLength(1);
   });
 
-  it('permits an owner’s private Agent but checks the actual requester again at claim', async () => {
+  // Groups no longer take a private Agent, but ones that joined before still hold their members.
+  it('checks the actual requester at claim for a private Agent a group already holds', async () => {
     const team = await fixture.createTeamChannel();
     const [agent] = await db
       .insert(agents)
@@ -106,7 +228,16 @@ describe('adding an Agent to a Channel', () => {
         visibility: 'private',
       })
       .returning();
-    const added = await team.asOwner.addAgent(team.channel.id, { agentId: agent.id });
+    const [added] = await db
+      .insert(channelMembers)
+      .values({
+        actorType: 'agent',
+        agentId: agent.id,
+        channelId: team.channel.id,
+        config: {},
+        name: 'Private',
+      })
+      .returning();
     const message = await team.asMember.send(team.channel.id, {
       content: 'Request',
       mentions: [added.id],

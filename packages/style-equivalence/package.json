@@ -15,14 +15,14 @@
     "@lobehub/ui": "^6.13.1",
     "@playwright/test": "^1.62.1",
     "@stylexjs/stylex": "0.19.1",
-    "@vitejs/plugin-react": "^6.0.5",
+    "@vitejs/plugin-react": "^6.3.0",
     "lucide-react": "^1.31.0",
     "motion": "^14.1.0",
-    "postcss": "8.5.23",
-    "postcss-selector-parser": "7.1.7",
+    "postcss": "8.5.34",
+    "postcss-selector-parser": "7.2.1",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "typescript": "6.0.3",
-    "vite": "8.0.16"
+    "vite": "8.4.0"
   }
 }

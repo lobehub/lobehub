@@ -1,3 +1,4 @@
+import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
 import {
@@ -26,6 +27,7 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type CreateOperationDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'agentOperationModel'
   | 'baseURL'
@@ -45,6 +47,7 @@ export async function createOperation(
   params: OperationCreationParams,
 ): Promise<OperationCreationResult> {
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
     operationId,
@@ -113,6 +116,7 @@ export async function createOperation(
       maxSteps,
       metadata: {
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
+        ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }
@@ -191,7 +195,55 @@ export async function createOperation(
         ? await deps.acceptsFileWorks(parentOperationId)
         : undefined);
 
-    const preInitState = buildPreInitState(params, { fileWorksAccepted, llmExecutor });
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (parentOperationId && appContext?.orchestrationRole === 'member'
+        ? await deps.acceptsArtboardWorks(parentOperationId)
+        : undefined);
+
+    // A child inherits its parent's root so the whole run tree is attributed
+    // to the agent the user started (see `AgentRunLineage.rootAgentId`).
+    // `parentOperationId` can come from the client, so the root is taken only
+    // from a parent run by the same user on the same topic: a sub-agent or
+    // group member always runs on its spawner's topic. Otherwise, or when the
+    // parent's state is gone, the child has no root and its spend falls back
+    // to ordinary attribution.
+    const resolveInheritedRootAgentId = async () => {
+      const parentOrigin = (
+        await deps.coordinator.loadAgentState(parentOperationId!).catch((error) => {
+          log(
+            '[%s] parent %s state unavailable for root agent: %O',
+            operationId,
+            parentOperationId,
+            error,
+          );
+          return null;
+        })
+      )?.origin;
+      if (!parentOrigin) return undefined;
+      if (
+        parentOrigin.userId !== userId ||
+        parentOrigin.topicId !== (appContext?.topicId ?? undefined)
+      ) {
+        log(
+          "[%s] parent %s is not this run's spawner; no root agent inherited",
+          operationId,
+          parentOperationId,
+        );
+        return undefined;
+      }
+      return resolveRunRootAgentId(parentOrigin);
+    };
+    const rootAgentId = parentOperationId
+      ? await resolveInheritedRootAgentId()
+      : appContext?.agentId;
+
+    const preInitState = buildPreInitState(params, {
+      artboardWorksAccepted,
+      fileWorksAccepted,
+      llmExecutor,
+      rootAgentId,
+    });
     // A deferred init leaves the turn's request on the state: its presence is
     // what tells the step-0 worker the init is still owed. The placeholder
     // context is saved too, so the stale-run reaper can redrive step 0.
@@ -212,12 +264,6 @@ export async function createOperation(
         {
           acceptsMemberRuntimeEnd,
           agentConfig,
-          // Persisted so a queue worker that never ran this op's init still
-          // applies the owner-configured visitor redaction policy instead of the
-          // fail-closed full strip. See `gatewayVisitorRedaction.ts`.
-          visitorRedaction: agentShareVisitor
-            ? { showErrorDetails: agentShareVisitor.showErrorDetails }
-            : undefined,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
           // Share-visitor runs execute as the creator (`userId`) but stream only

@@ -55,13 +55,20 @@ const buildClaudeCompatibleStdin = async (
     | { source: { data: string; media_type: string; type: 'base64' }; type: 'image' }
   > = [];
 
+  // Download every image at once (each is its own round trip), then assemble
+  // in prompt order. A rejected download must not leave the others unhandled.
+  const images = new Map(
+    blocks.filter(isImageBlock).map((block) => [block, normalizeImage(block.source, options)]),
+  );
+  for (const pending of images.values()) pending.catch(() => {});
+
   for (const block of blocks) {
     if (isTextBlock(block)) {
       if (block.text.length > 0) content.push({ text: block.text, type: 'text' });
       continue;
     }
     if (isImageBlock(block)) {
-      const image = await normalizeImage(block.source, options);
+      const image = await images.get(block)!;
       content.push({
         source: {
           data: image.buffer.toString('base64'),
@@ -200,17 +207,6 @@ export const buildAgentInput = async (
   const blocks = toBlocks(prompt);
 
   switch (agentType) {
-    case 'antigravity': {
-      // agy's stream input currently accepts text only. Never silently discard
-      // attachments or send unsupported blocks that terminate its session.
-      if (blocks.some(isImageBlock)) {
-        throw new Error('Antigravity CLI stream input does not support image attachments.');
-      }
-      return {
-        args: [],
-        stdin: `${JSON.stringify({ event: 'user', message: { content: collectText(blocks) } })}\n`,
-      };
-    }
     case 'amp':
     case 'claude-code':
     case 'codebuddy': {

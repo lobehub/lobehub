@@ -157,8 +157,8 @@ function CreateChannel({ existing, onCreated, projectId }: CreateChannelProps) {
           emptyHint={existing ? undefined : t('create.onlyYou')}
           exclude={existing?.agentIds}
           options={options}
-          value={agents}
           people={{ channelId: existing?.id, onChange: setPeople, value: people }}
+          value={agents}
           onChange={setAgents}
         />
       </Flexbox>
@@ -202,7 +202,12 @@ function CreateChannel({ existing, onCreated, projectId }: CreateChannelProps) {
         <Button disabled={busy} onClick={close}>
           {t('cancel')}
         </Button>
-        <Button disabled={!canSubmit} loading={busy} type="primary" onClick={() => void submit()}>
+        <Button
+          disabled={!canSubmit}
+          loading={busy}
+          variant="primary"
+          onClick={() => void submit()}
+        >
           {t(existing && !direct ? 'invite.submit' : 'submit')}
         </Button>
       </Flexbox>

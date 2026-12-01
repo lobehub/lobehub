@@ -170,7 +170,7 @@ const GithubRepositoryButton = ({
         icon={<Icon icon={ArrowRightIcon} />}
         iconPosition={'end'}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={onConnect}
       >
         {t(
@@ -319,7 +319,7 @@ export const AdvancedRepositories = ({
         <Button
           icon={<Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setOpen((current) => !current)}
         >
           {extras.length > 0

@@ -11,13 +11,16 @@ import {
   agentEngineRouteMeta,
   agentEnvironmentRouteMeta,
   agentGoalsRouteMeta,
+  agentGraphRouteMeta,
   agentInstructionRouteMeta,
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
+  agentOpeningRouteMeta,
   agentPermissionRouteMeta,
   agentProfileRouteMeta,
   agentSelfLearningRouteMeta,
   agentShareRouteMeta,
+  agentShareVisitorTopicRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
@@ -30,7 +33,9 @@ import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
+import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
 
 /**
@@ -190,6 +195,22 @@ export const agentPageChildren: RouteObject[] = [
     path: 'statistics',
   },
   {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/visitor'),
+      'Desktop > Chat > Share Visitors',
+    ),
+    handle: { meta: agentShareVisitorTopicRouteMeta },
+    path: 'visitor',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/visitor/[topicId]'),
+      'Desktop > Chat > Share Visitor Topic',
+    ),
+    handle: { meta: agentShareVisitorTopicRouteMeta },
+    path: 'visitor/:topicId',
+  },
+  {
     element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),
     handle: { meta: agentShareRouteMeta },
     path: 'share',
@@ -272,6 +293,22 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/opening'),
+      'Desktop > Chat > Opening Settings',
+    ),
+    handle: { meta: agentOpeningRouteMeta },
+    path: 'opening',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/graph'),
+      'Desktop > Chat > Graph Runtime',
+    ),
+    handle: { meta: agentGraphRouteMeta },
+    path: 'graph',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/permission'),
       'Desktop > Chat > Permission',
     ),
@@ -281,15 +318,17 @@ export const agentPageChildren: RouteObject[] = [
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/tasks'), 'Desktop > Chat > Tasks'),
     handle: { meta: agentTasksRouteMeta },
-    loader: scheduledTaskListLoader,
+    loader: taskListLoader,
     path: 'tasks',
   },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/task/[taskId]'),
       'Desktop > Chat > Task Detail',
+      { preloadId: TASK_DETAIL_PRELOAD_ID },
     ),
     handle: { meta: taskRouteMeta },
+    loader: taskDetailLoader,
     // `:slug?` is the readable title tail (Linear-style). It is never
     // resolved against — `:taskId` alone identifies the task — so the
     // optional segment keeps every pre-slug link working.

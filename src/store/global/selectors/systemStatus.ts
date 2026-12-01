@@ -1,3 +1,4 @@
+import { HOME_CUSTOMIZE_DEFAULTS } from '@/features/Home/CustomizeModal/config';
 import { type TopicGroupMode } from '@/types/topic';
 
 import type {
@@ -169,7 +170,20 @@ const taskListFilters = (s: GlobalState) => s.status.taskListFilters ?? EMPTY_TA
 const taskListFilter = (scope: string) => (s: GlobalState) =>
   taskListFilters(s).find((entry) => entry.scope === scope)?.filter;
 
+const EMPTY_TASK_LIST_COLLAPSED_GROUPS: NonNullable<
+  GlobalState['status']['taskListCollapsedGroups']
+> = [];
+
+const taskListCollapsedGroups = (s: GlobalState) =>
+  s.status.taskListCollapsedGroups ?? EMPTY_TASK_LIST_COLLAPSED_GROUPS;
+
+const taskListCollapsedGroupKeys = (scope: string) => (s: GlobalState) =>
+  taskListCollapsedGroups(s).find((entry) => entry.scope === scope)?.keys;
+
 const taskListViewMode = (s: GlobalState) => s.status.taskListViewMode ?? 'list';
+
+/** The Scheduled tab opens on its calendar unless the table was picked. */
+const scheduledTaskViewMode = (s: GlobalState) => s.status.scheduledTaskViewMode ?? 'calendar';
 
 // Default the inline composer to collapsed so a populated task list keeps the
 // records at the top of the fold; the empty-state hero still shows the full
@@ -199,6 +213,19 @@ export const WORKSPACE_DEFAULT_HIDDEN_SECTIONS: string[] = ['recents'];
 export const getDefaultHiddenSections = (isWorkspaceMode: boolean): string[] =>
   isWorkspaceMode ? [...WORKSPACE_DEFAULT_HIDDEN_SECTIONS] : DEFAULT_HIDDEN_SECTIONS;
 
+/** Tasks and Goals share one sidebar entry, so one control hides both. */
+export const setSidebarSectionHidden = (hidden: string[], key: string, hide: boolean): string[] => {
+  const keys = key === 'tasks' ? ['tasks', 'goals'] : [key];
+  const remaining = hidden.filter((item) => !keys.includes(item));
+  return hide ? [...remaining, ...keys] : remaining;
+};
+
+// Keep the combined entry reachable if either destination was visible before the merge.
+const keepCombinedTasksEntry = (hidden: string[]): string[] =>
+  hidden.includes('tasks') && !hidden.includes('goals')
+    ? hidden.filter((key) => key !== 'tasks')
+    : hidden;
+
 const hiddenSidebarSections =
   (workspaceId: string | null) =>
   (s: GlobalState): string[] => {
@@ -206,7 +233,8 @@ const hiddenSidebarSections =
       const overlay = s.status.workspace?.hiddenSidebarSections;
       // Once the user touches sidebar visibility in this workspace the overlay
       // owns the list — including an explicit empty array meaning "show all".
-      if (overlay !== undefined) return normalizeLegacyHiddenSections(overlay);
+      if (overlay !== undefined)
+        return keepCombinedTasksEntry(normalizeLegacyHiddenSections(overlay));
       // Untouched workspace: inherit any personal-mode hides and layer the
       // workspace defaults on top so `recents` starts collapsed.
       const personal = s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS;
@@ -214,9 +242,11 @@ const hiddenSidebarSections =
       for (const k of WORKSPACE_DEFAULT_HIDDEN_SECTIONS) {
         if (!merged.includes(k)) merged.push(k);
       }
-      return merged;
+      return keepCombinedTasksEntry(merged);
     }
-    return normalizeLegacyHiddenSections(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS);
+    return keepCombinedTasksEntry(
+      normalizeLegacyHiddenSections(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS),
+    );
   };
 
 const sidebarExpandedKeys =
@@ -235,19 +265,18 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'tasks',
   'goals',
   'project',
-  'dashboard',
   'resource',
+  'image',
+  'community',
   'favorites',
   'recents',
   'agent',
+  'channels',
   SIDEBAR_SPACER_ID,
-  'image',
-  'community',
-  'memory',
 ];
 
 /** Items that must stay contiguous in the sidebar list (accordion block). */
-export const SIDEBAR_ACCORDION_KEYS = new Set(['favorites', 'recents', 'agent']);
+export const SIDEBAR_ACCORDION_KEYS = new Set(['favorites', 'recents', 'agent', 'channels']);
 
 /**
  * Section key of the former workspace "Private" accordion. It was merged into
@@ -295,9 +324,12 @@ export const normalizeLegacyExpandedKeys = (keys: string[]): string[] => {
     : [...withoutPrivate, AGENT_SECTION_KEY];
 };
 
-const DEFAULT_BOTTOM_KEYS = new Set(
-  DEFAULT_SIDEBAR_ITEMS.slice(DEFAULT_SIDEBAR_ITEMS.indexOf(SIDEBAR_SPACER_ID) + 1),
-);
+/** Links that used to sit below the spacer by default. */
+const FORMER_BOTTOM_LINKS = new Set(['image', 'community']);
+/** Memory left the sidebar for Settings; only layouts saved before that still list it. */
+const RETIRED_MEMORY_KEY = 'memory';
+/** Everything earlier defaults kept below the spacer, besides Memory. `pages` is retired. */
+const FORMER_DEFAULT_BOTTOM_KEYS = new Set(['community', 'image', 'pages', 'resource']);
 
 const arraysEqual = (a: string[], b: string[]): boolean => {
   if (a === b) return true;
@@ -321,11 +353,27 @@ const normalizeSpacerPosition = (order: string[]): string[] => {
     }
   }
   if (insertAt === -1) {
-    const bottomIdx = withoutSpacer.findIndex((k) => DEFAULT_BOTTOM_KEYS.has(k));
+    const bottomIdx = withoutSpacer.findIndex((k) => FORMER_BOTTOM_LINKS.has(k));
     insertAt = bottomIdx === -1 ? withoutSpacer.length : bottomIdx;
   }
 
   return [...withoutSpacer.slice(0, insertAt), SIDEBAR_SPACER_ID, ...withoutSpacer.slice(insertAt)];
+};
+
+// Generation, Plugins and Docs moved above the accordion. A layout saved before
+// that still lists `memory`, which no saved layout contains afterwards, so the
+// move runs once per layout and never undoes a later choice to keep them below.
+// A bottom group holding anything else was arranged by hand and stays. The links
+// are only dropped here: the backfill puts them back in their default order.
+const dropFormerDefaultBottom = (order: string[]): string[] => {
+  if (!order.includes(RETIRED_MEMORY_KEY)) return order;
+
+  const without = order.filter((k) => k !== RETIRED_MEMORY_KEY);
+  const spacerIndex = without.indexOf(SIDEBAR_SPACER_ID);
+  const bottom = without.slice(spacerIndex + 1);
+  return bottom.length > 0 && bottom.every((k) => FORMER_DEFAULT_BOTTOM_KEYS.has(k))
+    ? without.slice(0, spacerIndex + 1)
+    : without;
 };
 
 // Projects used to be an accordion listing every project; it is now a single
@@ -358,23 +406,25 @@ const liftProjectOutOfAccordion = (order: string[]): string[] => {
   return [...without.slice(0, insertAt), 'project', ...without.slice(insertAt)];
 };
 
-// Backfill missing default keys into their canonical group — top-group defaults
-// slot in just before the accordion (keeping accordion flush with the spacer),
-// bottom-group defaults go after the spacer. Without this split a new top-group
-// default added in a future version would silently appear in the bottom group
-// for existing users.
-const withAllKnownKeys = (order: string[]): string[] => {
-  const nextOrder = liftProjectOutOfAccordion(order);
-  const present = new Set(nextOrder);
-  const missingTop: string[] = [];
-  const missingBottom: string[] = [];
-  for (const k of DEFAULT_SIDEBAR_ITEMS) {
-    if (k === SIDEBAR_SPACER_ID || present.has(k)) continue;
-    (DEFAULT_BOTTOM_KEYS.has(k) ? missingBottom : missingTop).push(k);
-  }
+// Backfill missing default keys just before the accordion, keeping the accordion
+// flush with the spacer.
+// Channels used to render right below Agents outside the saved order; a saved
+// order without them keeps them in that spot instead of the top of the block.
+const CHANNELS_SECTION_KEY = 'channels';
+const withChannelsAfterAgent = (order: string[]): string[] => {
+  if (order.includes(CHANNELS_SECTION_KEY)) return order;
+  const agentIndex = order.indexOf(AGENT_SECTION_KEY);
+  if (agentIndex === -1) return order;
+  return [...order.slice(0, agentIndex + 1), CHANNELS_SECTION_KEY, ...order.slice(agentIndex + 1)];
+};
 
-  const withSpacer = normalizeSpacerPosition(nextOrder);
-  if (missingTop.length === 0 && missingBottom.length === 0) return withSpacer;
+const withAllKnownKeys = (order: string[]): string[] => {
+  const nextOrder = withChannelsAfterAgent(liftProjectOutOfAccordion(order));
+  const withSpacer = dropFormerDefaultBottom(normalizeSpacerPosition(nextOrder));
+  const present = new Set(withSpacer);
+  const missing = DEFAULT_SIDEBAR_ITEMS.filter((k) => k !== SIDEBAR_SPACER_ID && !present.has(k));
+
+  if (missing.length === 0) return withSpacer;
 
   const spacerIdx = withSpacer.indexOf(SIDEBAR_SPACER_ID);
   let accordionStartIdx = spacerIdx;
@@ -387,10 +437,8 @@ const withAllKnownKeys = (order: string[]): string[] => {
 
   return [
     ...withSpacer.slice(0, accordionStartIdx),
-    ...missingTop,
-    ...withSpacer.slice(accordionStartIdx, spacerIdx + 1),
-    ...missingBottom,
-    ...withSpacer.slice(spacerIdx + 1),
+    ...missing,
+    ...withSpacer.slice(accordionStartIdx),
   ];
 };
 
@@ -505,13 +553,15 @@ const mobileShowTopic = (s: GlobalState) => s.status.mobileShowTopic;
 const mobileShowPortal = (s: GlobalState) => s.status.mobileShowPortal;
 const showAgentBuilderPanel = (s: GlobalState) => s.status.showAgentBuilderPanel;
 const showHomeRail = (s: GlobalState) => s.status.showHomeRail ?? false;
-const showHomePortrait = (s: GlobalState) => s.status.showHomePortrait ?? true;
-const hiddenHomeWidgets = (s: GlobalState): string[] => s.status.hiddenHomeWidgets ?? [];
+const showHomePortrait = (s: GlobalState) =>
+  s.status.showHomePortrait ?? HOME_CUSTOMIZE_DEFAULTS.showHomePortrait;
+const hiddenHomeWidgets = (s: GlobalState): string[] =>
+  s.status.hiddenHomeWidgets ?? HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets;
 const homeGoalsCollapsed = (s: GlobalState): boolean => s.status.homeGoalsCollapsed ?? false;
 const teamBoardAttentionCollapsed = (s: GlobalState): boolean =>
   s.status.teamBoardAttentionCollapsed ?? false;
-const homeRecentsCount = (s: GlobalState): number => s.status.homeRecentsCount ?? 8;
-const homeTaskCount = (s: GlobalState): number => s.status.homeTaskCount ?? 8;
+const homeRecentsCount = (s: GlobalState): number =>
+  s.status.homeRecentsCount ?? HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount;
 const showRightPanel = (s: GlobalState) => s.status.showRightPanel;
 const showWorkingOverview = (s: GlobalState) =>
   s.status.showWorkingOverview ?? !s.status.showRightPanel;
@@ -532,9 +582,6 @@ const modelDetailPanelExpandedKeys = (s: GlobalState): ModelDetailPanelExpandedK
 
   return MODEL_DETAIL_PANEL_EXPANDABLE_KEYS.filter((key) => !collapsedKeys.includes(key));
 };
-// Reads only the user-written key; the legacy `modelSwitchPanelGroupMode`
-// was seeded into persisted status and must not influence the default.
-const modelSwitchPanelGroupMode = (s: GlobalState) => s.status.modelSwitchPanelGroupBy || 'byModel';
 const modelSwitchPanelWidth = (s: GlobalState) => s.status.modelSwitchPanelWidth || 460;
 const pageAgentPanelWidth = (s: GlobalState) => s.status.pageAgentPanelWidth || 360;
 const workingSidebarWidth = (s: GlobalState) => s.status.workingSidebarWidth || 360;
@@ -565,8 +612,10 @@ const agentDocumentSort = (s: GlobalState): AgentDocumentSort =>
   s.status.agentDocumentSort ?? DEFAULT_AGENT_DOCUMENT_SORT;
 const agentListViewOptions = (s: GlobalState) => s.status.agentListViewOptions;
 const agentListExpandedGroupKeys = (s: GlobalState) => s.status.agentListExpandedGroupKeys ?? [];
+const agentListRecommendedSectionCollapsed = (s: GlobalState) =>
+  s.status.agentListRecommendedSectionCollapsed ?? false;
 const agentListSidebarSectionCollapsed = (s: GlobalState) =>
-  s.status.agentListSidebarSectionCollapsed ?? false;
+  !s.status.agentListSidebarSectionExpanded;
 const imageTopicViewMode = (s: GlobalState) => s.status.imageTopicViewMode || 'grid';
 const imageTopicPanelWidth = (s: GlobalState) => s.status.imageTopicPanelWidth;
 const musicTopicViewMode = (s: GlobalState) => s.status.musicTopicViewMode || 'list';
@@ -608,6 +657,12 @@ const isBannerDismissed =
 const tokenDisplayFormatShort = (s: GlobalState) =>
   s.status.tokenDisplayFormatShort !== undefined ? s.status.tokenDisplayFormatShort : true;
 
+/** Whether the home rail last settled empty in `scope` (a cache scope). */
+const homeRailEmpty =
+  (scope: string) =>
+  (s: GlobalState): boolean =>
+    s.status.homeRailEmptyByScope?.[scope] ?? false;
+
 /** The home AgentSelect choice made in `scope` (a cache scope), if any. */
 const homeSelectedAgentId =
   (scope: string) =>
@@ -621,6 +676,7 @@ export const systemStatusSelectors = {
   projectListSortBy,
   projectListViewMode,
   agentListExpandedGroupKeys,
+  agentListRecommendedSectionCollapsed,
   agentListSidebarSectionCollapsed,
   agentListViewMode,
   agentListViewOptions,
@@ -637,9 +693,9 @@ export const systemStatusSelectors = {
   hiddenSidebarSections,
   hidePWAInstaller,
   homeGoalsCollapsed,
+  homeRailEmpty,
   homeRecentsCount,
   homeSelectedAgentId,
-  homeTaskCount,
   imagePanelWidth,
   imageTopicViewMode,
   imageTopicPanelWidth,
@@ -652,7 +708,6 @@ export const systemStatusSelectors = {
   mobileShowPortal,
   mobileShowTopic,
   modelDetailPanelExpandedKeys,
-  modelSwitchPanelGroupMode,
   modelSwitchPanelWidth,
   pageAgentPanelWidth,
   pagePageSize,
@@ -663,6 +718,9 @@ export const systemStatusSelectors = {
   taskCreateInlineCollapsed,
   taskKanbanHiddenColumns,
   taskKanbanHiddenPanelCollapsed,
+  taskListCollapsedGroupKeys,
+  taskListCollapsedGroups,
+  scheduledTaskViewMode,
   taskListViewMode,
   taskListFilter,
   taskListFilters,

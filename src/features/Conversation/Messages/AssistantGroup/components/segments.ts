@@ -3,7 +3,7 @@ import { splitAssistantGroupFinalAnswer } from '@lobechat/conversation-flow';
 
 import { LOADING_FLAT } from '@/const/message';
 
-import { isImageOutputTool, isMcpAppTool } from '../toolRenderRules';
+import { isDeliverableTool, isMcpAppTool } from '../toolRenderRules';
 import type { RenderableAssistantContentBlock } from './types';
 import type { WorkflowExpandLevel, WorkflowExpandLevelDefault } from './WorkflowCollapse';
 
@@ -37,7 +37,10 @@ export const hasRenderableFinalAnswer = (segments: GroupRenderSegment[]): boolea
       (!!content && content !== LOADING_FLAT) ||
       !!block.council?.length ||
       !!block.error ||
-      !!block.reasoning?.content?.trim()
+      !!block.reasoning?.content?.trim() ||
+      // Settled list reads project reasoning text away (`contentOmitted`); the
+      // block still has reasoning to render on expand.
+      !!block.reasoning?.contentOmitted
     );
   });
 
@@ -77,7 +80,7 @@ export const shouldFoldProcess = ({
   processSegments.some((segment) => segment.kind === 'workflow') &&
   !processSegments.some((segment) =>
     (segment.kind === 'answer' ? [segment.block] : segment.blocks).some((block) =>
-      block.tools?.some(isImageOutputTool),
+      block.tools?.some(isDeliverableTool),
     ),
   );
 

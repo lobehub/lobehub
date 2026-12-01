@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Avatar, Button, Text } from '@lobehub/ui';
-import { cx } from '@lobehub/ui';
+import { Avatar, Button, cx, Flexbox, Text } from '@lobehub/ui';
 import type { KeyboardEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -236,7 +234,7 @@ const PickAgentsIntervention = memo<BuiltinInterventionProps<ShowAgentMarketplac
           <Button
             disabled={disabled || selected.size === 0}
             loading={submitting}
-            type="primary"
+            variant="primary"
             onClick={handleSubmit}
           >
             {`${t('common.confirm')} (${selected.size})`}

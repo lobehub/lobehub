@@ -171,7 +171,7 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
     <Button
       disabled={!canManage}
       icon={UserPlusIcon}
-      type="primary"
+      variant="primary"
       onClick={() => setInviteOpen(true)}
     >
       {t('members.invite')}

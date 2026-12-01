@@ -15,6 +15,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import type { GitStatusEntry } from '@pierre/trees';
 import * as stylex from '@stylexjs/stylex';
 import {
+  BoxIcon,
   EllipsisIcon,
   FileIcon,
   FilePlusIcon,
@@ -25,9 +26,10 @@ import {
   GitCompareArrowsIcon,
   RotateCwIcon,
   SearchIcon,
+  TimerOffIcon,
   XIcon,
 } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
@@ -58,6 +60,11 @@ interface FilesProps {
    * hidden for remote — there's no local filesystem to act on.
    */
   deviceId?: string;
+  /**
+   * The topic's temporary sandbox rather than its folder on the drive: read
+   * live from the conversation's session, and gone once it is recycled.
+   */
+  sandboxEphemeral?: boolean;
   /**
    * Serves the tree from a sandbox INSTANCE, with no conversation involved —
    * the environment panel browsing an instance nobody is talking to.
@@ -122,6 +129,8 @@ const FILE_SEARCH_DEBOUNCE_MS = 180;
 const PROJECT_FILE_TREE_SEARCH_LIMIT = 200;
 
 type FileViewMode = 'project' | 'changes';
+
+const NO_DIRTY_FILE_PATHS: Set<string> = new Set();
 
 const getProjectRootName = (root: string) => {
   const normalizedRoot = root.replace(/[\\/]+$/, '');
@@ -219,7 +228,7 @@ const FilesSearchBar = memo<FilesSearchBarProps>(({ onClose, onDebouncedChange }
 FilesSearchBar.displayName = 'FilesSearchBar';
 
 const Files = memo<FilesProps>(
-  ({ deviceId, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
+  ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
     // Nothing here runs on this machine's filesystem: a remote device and the
     // sandbox both answer over the network, and neither can be handed to Electron
@@ -229,6 +238,7 @@ const Files = memo<FilesProps>(
       git: { data: gitFiles, error: gitError },
       project: { data, error, isLoading, isValidating },
     } = useFilesTreeSources(deviceId, workingDirectory, {
+      ephemeral: sandboxEphemeral,
       instanceId: sandboxInstanceId,
       topicId: sandboxTopicId,
     });
@@ -245,7 +255,10 @@ const Files = memo<FilesProps>(
     const projectRootName = getProjectRootName(projectRoot);
     const normalizedDebouncedQuery = debouncedQuery.trim();
     const isFiltering = normalizedDebouncedQuery.length > 0;
-    const changedOnly = viewMode === 'changes';
+    // The buttons flip on `viewMode` at once; the tree, which a view change
+    // rebuilds from scratch, follows in a deferred render so the click never
+    // waits on it.
+    const changedOnly = useDeferredValue(viewMode) === 'changes';
     const hasDisplayFilter = isFiltering || changedOnly || hideIgnored;
     const workingTreeGitStatus = useMemo(() => buildGitStatusEntries(gitFiles), [gitFiles]);
     const dirtyFilePaths = useMemo(
@@ -311,7 +324,7 @@ const Files = memo<FilesProps>(
     const searchEntries = isSandbox ? sandboxMatches : remoteMatches;
     const isSearching = !isSandbox && !!normalizedDebouncedQuery && isSearchingRemote;
 
-    const displayEntries = useMemo(() => {
+    const baseEntries = useMemo(() => {
       const indexedEntries = isFiltering
         ? (searchEntries ?? [])
         : [...entries, ...collapsedChildren];
@@ -320,29 +333,40 @@ const Files = memo<FilesProps>(
         isFiltering ? [] : (gitFiles?.deleted ?? []),
         projectRoot,
       );
-      const visibleEntries = entriesWithDeleted.filter(
-        (entry) => !isExcludedProjectFileEntry(entry),
-      );
 
-      return filterProjectFileEntries(visibleEntries, dirtyFilePaths, {
-        changedOnly,
-        hideIgnored,
-      });
-    }, [
-      changedOnly,
-      collapsedChildren,
-      dirtyFilePaths,
-      entries,
-      gitFiles?.deleted,
-      hideIgnored,
-      isFiltering,
-      projectRoot,
-      searchEntries,
-    ]);
-    const nodes = useMemo(
-      () => buildTreeNodes(displayEntries, projectRootName),
-      [displayEntries, projectRootName],
+      return entriesWithDeleted.filter((entry) => !isExcludedProjectFileEntry(entry));
+    }, [collapsedChildren, entries, gitFiles?.deleted, isFiltering, projectRoot, searchEntries]);
+    // The two views keep separate entries and nodes, so the project tree
+    // survives a visit to Changes: switching back hands the tree the very same
+    // nodes array, which it recognises instead of normalising every path again.
+    const projectEntries = useMemo(
+      () =>
+        filterProjectFileEntries(baseEntries, NO_DIRTY_FILE_PATHS, {
+          changedOnly: false,
+          hideIgnored,
+        }),
+      [baseEntries, hideIgnored],
     );
+    const changesEntries = useMemo(
+      () =>
+        changedOnly
+          ? filterProjectFileEntries(baseEntries, dirtyFilePaths, {
+              changedOnly: true,
+              hideIgnored,
+            })
+          : undefined,
+      [baseEntries, changedOnly, dirtyFilePaths, hideIgnored],
+    );
+    const displayEntries = changesEntries ?? projectEntries;
+    const projectNodes = useMemo(
+      () => buildTreeNodes(projectEntries, projectRootName),
+      [projectEntries, projectRootName],
+    );
+    const changesNodes = useMemo(
+      () => (changesEntries ? buildTreeNodes(changesEntries, projectRootName) : undefined),
+      [changesEntries, projectRootName],
+    );
+    const nodes = changesNodes ?? projectNodes;
     const gitStatus = useMemo(
       () =>
         prefixGitStatusPaths(
@@ -442,6 +466,7 @@ const Files = memo<FilesProps>(
       onClearDisplayFilter: clearDisplayFilter,
       onCollapseAll: handleCollapseAll,
       projectRoot,
+      sandboxEphemeral,
       sandboxInstanceId,
       sandboxTopicId,
       treeRef,
@@ -502,6 +527,29 @@ const Files = memo<FilesProps>(
 
     if (!data && isLoading) {
       return <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={8} />;
+    }
+
+    // A temporary sandbox with no tree says why rather than showing an empty
+    // one: an empty tree after a recycle reads as "the agent wrote nothing".
+    if (data?.sandboxState) {
+      const expired = data.sandboxState === 'expired';
+      return (
+        <Center flex={1} height={'100%'} paddingBlock={24} paddingInline={16}>
+          <Empty
+            icon={expired ? TimerOffIcon : BoxIcon}
+            description={t(
+              expired
+                ? 'workingPanel.files.sandbox.expiredDesc'
+                : 'workingPanel.files.sandbox.notStartedDesc',
+            )}
+            title={t(
+              expired
+                ? 'workingPanel.files.sandbox.expired'
+                : 'workingPanel.files.sandbox.notStarted',
+            )}
+          />
+        </Center>
+      );
     }
 
     return (
@@ -614,6 +662,12 @@ const Files = memo<FilesProps>(
         ) : showsPartialIndex ? (
           <div {...stylex.props(styles.truncated)}>
             {t('workingPanel.files.partialIndexNotice')}
+          </div>
+        ) : data?.truncated ? (
+          // The host stopped at its entry cap: what is past it cannot be
+          // found in this tree, so the tree must not read as complete.
+          <div {...stylex.props(styles.truncated)}>
+            {t('workingPanel.files.indexTruncatedNotice')}
           </div>
         ) : (
           truncatedCount > 0 && (

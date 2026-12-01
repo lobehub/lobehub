@@ -434,26 +434,10 @@ export class AgentSliceActionImpl {
   };
 
   toggleAgentPlugin = async (pluginId: string, state?: boolean): Promise<void> => {
-    const { activeAgentId, agentMap, updateAgentConfig } = this.#get();
+    const { activeAgentId, togglePlugin } = this.#get();
     if (!activeAgentId) return;
 
-    const currentPlugins = (agentMap[activeAgentId]?.plugins as string[]) || [];
-    const hasPlugin = currentPlugins.includes(pluginId);
-
-    // Determine new state
-    const shouldEnable = state !== undefined ? state : !hasPlugin;
-
-    let newPlugins: string[];
-    if (shouldEnable && !hasPlugin) {
-      newPlugins = [...currentPlugins, pluginId];
-    } else if (!shouldEnable && hasPlugin) {
-      newPlugins = currentPlugins.filter((id) => id !== pluginId);
-    } else {
-      // No change needed
-      return;
-    }
-
-    await updateAgentConfig({ plugins: newPlugins });
+    await togglePlugin(pluginId, state);
   };
 
   updateAgentChatConfig = async (
@@ -879,14 +863,14 @@ export class AgentSliceActionImpl {
     if (!agentId || agentId !== activeAgentId) return new Map();
 
     const files = (agentMap[agentId] as LobeAgentConfig | undefined)?.files ?? [];
-    const fileIds = files.flatMap((file) =>
-      file?.enabled &&
-      file.id &&
-      typeof file.content !== 'string' &&
-      !isChunkingUnsupported(file.type ?? '')
-        ? [file.id]
-        : [],
-    );
+    const fileIds = files.flatMap((file) => {
+      if (!file?.enabled || !file.id || typeof file.content === 'string') return [];
+
+      // Agent config responses carry the persisted file's MIME type as fileType.
+      const fileType =
+        'fileType' in file && typeof file.fileType === 'string' ? file.fileType : file.type;
+      return isChunkingUnsupported(fileType ?? '') ? [] : [file.id];
+    });
 
     return this.#knowledgeFileHydration.hydrate(agentId, fileIds, signal);
   };

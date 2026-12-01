@@ -32,9 +32,15 @@ import {
   EMPTY_ARGS_TOOL_REASON,
   partitionEmptyArgumentsCalls,
 } from '../utils/emptyArgumentsCalls';
-import { selectEffectiveToolManifestMap, selectRunTools } from '../utils/operationToolSet';
+import { buildInactiveToolContent, findInactiveToolIdentifier } from '../utils/inactiveToolCalls';
+import {
+  selectEffectiveToolManifestMap,
+  selectOperationToolSet,
+  selectRunTools,
+} from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
 import { shouldCompress } from '../utils/tokenCounter';
+import { buildToolCallBudgetContent, TOOL_CALL_BUDGET_REASON } from '../utils/toolCallRepeatGuard';
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
@@ -71,6 +77,15 @@ const PLUGIN_SCHEMA_SEPARATOR = '____';
 // role, knowledge, memories, skills, etc.) and the model's completion. The
 // initial 50% threshold still supplies the lower side of the hysteresis band.
 const DEFAULT_RECOMPRESSION_THRESHOLD_RATIO = 0.65;
+
+/** Finish reason of a force-finished run, by the limit that started the wrap-up. */
+const forceFinishReason = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit'
+    ? ('timeout' as const)
+    : ('max_steps_completed' as const);
+
+const forceFinishLimit = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit' ? 'its time limit' : 'max steps';
 
 /**
  * ChatAgent - The "Brain" of the chat agent
@@ -187,6 +202,10 @@ export class GeneralChatAgent implements Agent {
     // path-scope audit fences file paths to it).
     const resolverMetadata = {
       ...state.metadata,
+      enabledToolIds: [
+        ...(selectOperationToolSet(state).enabledToolIds ?? []),
+        ...(state.activatedStepTools ?? []).map((activation) => activation.id),
+      ],
       securityBlacklist,
       workingDirectory: state.plan?.workingDirectory,
     };
@@ -665,7 +684,7 @@ export class GeneralChatAgent implements Agent {
 
       case 'llm_result': {
         // LLM response received, check if it contains tool calls
-        const { hasToolsCalling, toolsCalling, parentMessageId, result } =
+        const { hasToolsCalling, overBudgetToolCalls, toolsCalling, parentMessageId, result } =
           context.payload as GeneralAgentCallLLMResultPayload;
 
         if (hasToolsCalling && toolsCalling && toolsCalling.length > 0) {
@@ -697,9 +716,40 @@ export class GeneralChatAgent implements Agent {
             } satisfies AgentInstruction);
           }
 
-          if (executableCalls.length === 0) return instructions;
+          // Calls past their API's `maxCallsPerOperation` get a rejected row
+          // that tells the model to answer with what it has; the rest of the
+          // batch still runs. The finalizer counted the turn and stops the run
+          // if the model keeps asking anyway (see `updateToolCallBudget`).
+          const budgetLimitByCallId = new Map(
+            (overBudgetToolCalls ?? []).map(({ id, limit }) => [id, limit]),
+          );
+          const overBudgetCalls = executableCalls.filter((call) =>
+            budgetLimitByCallId.has(call.id),
+          );
+          const withinBudgetCalls = executableCalls.filter(
+            (call) => !budgetLimitByCallId.has(call.id),
+          );
 
-          const { allowedTools, blockedTools } = this.partitionToolsByAllowList(executableCalls);
+          if (overBudgetCalls.length > 0) {
+            instructions.push({
+              payload: {
+                blockedContentByCallId: Object.fromEntries(
+                  overBudgetCalls.map((call) => [
+                    call.id,
+                    buildToolCallBudgetContent(call, budgetLimitByCallId.get(call.id)!),
+                  ]),
+                ),
+                blockedReason: TOOL_CALL_BUDGET_REASON,
+                parentMessageId,
+                toolsCalling: overBudgetCalls,
+              },
+              type: 'resolve_blocked_tools',
+            } satisfies AgentInstruction);
+          }
+
+          if (withinBudgetCalls.length === 0) return instructions;
+
+          const { allowedTools, blockedTools } = this.partitionToolsByAllowList(withinBudgetCalls);
           // Check which tools need human intervention
           const [toolsNeedingIntervention, toolsToExecute] = await this.checkInterventionNeeded(
             allowedTools,
@@ -795,8 +845,8 @@ export class GeneralChatAgent implements Agent {
           // keep the names for the dashboards.
           if (state.forceFinish) {
             return {
-              reason: 'max_steps_completed',
-              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after max steps: ${unresolvedNames || 'unnamed'}`,
+              reason: forceFinishReason(state),
+              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after ${forceFinishLimit(state)}: ${unresolvedNames || 'unnamed'}`,
               type: 'finish',
             };
           }
@@ -820,10 +870,39 @@ export class GeneralChatAgent implements Agent {
             name.split(PLUGIN_SCHEMA_SEPARATOR)[0] === REMOTE_DEVICE_IDENTIFIER;
           const allNames = namedToolCalls.map((toolCall) => toolCall.function.name);
           const pickerNames = lockedPickerNote ? allNames.filter(isPickerCall) : [];
-          const otherNames = allNames.filter((name) => !pickerNames.includes(name));
+          const manifestMap = selectEffectiveToolManifestMap(state);
+          const offeredToolNames = new Set<string>(
+            (this.getTools(state) ?? [])
+              .map((tool: { function?: { name?: string } }) => tool?.function?.name)
+              .filter((toolName): toolName is string => !!toolName),
+          );
+          const activatedToolIds = new Set(
+            (state.activatedStepTools ?? []).map((activation) => activation.id),
+          );
+          const inactive = allNames
+            .filter((name) => !pickerNames.includes(name))
+            .map((name) => ({
+              identifier: findInactiveToolIdentifier(
+                name,
+                manifestMap,
+                offeredToolNames,
+                activatedToolIds,
+              ),
+              name,
+            }))
+            .filter((call): call is { identifier: string; name: string } => !!call.identifier);
+          const inactiveNames = inactive.map((call) => call.name);
+          const otherNames = allNames.filter(
+            (name) => !pickerNames.includes(name) && !inactiveNames.includes(name),
+          );
           const blockedContent = [
             pickerNames.length > 0 &&
               `Tool call rejected: ${pickerNames.join(', ')} is not available in this run. ${lockedPickerNote}`,
+            inactive.length > 0 &&
+              buildInactiveToolContent(
+                inactiveNames,
+                inactive.map((call) => call.identifier),
+              ),
             otherNames.length > 0 && unresolvedToolContent(otherNames.join(', ')),
           ]
             .filter(Boolean)
@@ -881,9 +960,9 @@ export class GeneralChatAgent implements Agent {
 
         // No tool calls, conversation is complete
         return {
-          reason: state.forceFinish ? 'max_steps_completed' : 'completed',
+          reason: state.forceFinish ? forceFinishReason(state) : 'completed',
           reasonDetail: state.forceFinish
-            ? 'Force finish: LLM produced final text response after max steps'
+            ? `Force finish: LLM produced final text response after ${forceFinishLimit(state)}`
             : 'LLM response completed without tool calls',
           type: 'finish',
         };

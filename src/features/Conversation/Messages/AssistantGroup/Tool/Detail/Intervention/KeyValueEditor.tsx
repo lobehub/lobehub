@@ -1,10 +1,13 @@
-import { ActionIcon, Button, Flexbox, Icon, Input, toast } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Icon, Input } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { LucidePlus, LucideTrash } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 
 const styles = stylex.create({
   form: {
@@ -67,19 +70,24 @@ const KeyValueEditor = memo<KeyValueEditorProps>(({ initialValue = {}, onFinish,
   }, [initialValue, form]);
 
   const [updating, setUpdating] = useState(false);
+  /** Failure of the save itself, shown above the buttons; validation errors show on their own fields. */
+  const [saveError, setSaveError] = useState<InlineErrorState | null>(null);
   const handleFinish = async () => {
     setUpdating(true);
+    setSaveError(null);
     try {
-      const { errors, valid } = await form.validate();
-      if (!valid) throw errors;
+      // Invalid fields (empty / duplicate key) render their own error, so nothing else is shown.
+      const { valid } = await form.validate();
+      if (!valid) return;
       const values = form.getValues();
       const record = formListToRecord(values.items || []);
       await onFinish?.(record);
-    } catch (errorInfo) {
-      console.error('Validation Failed:', errorInfo);
-      toast.error(t('updateArgs.formValidationFailed') || 'Please check the form for errors.');
+    } catch (error) {
+      console.error('Failed to save tool arguments:', error);
+      setSaveError(toInlineError(t('updateArgs.saveFailed'), error));
+    } finally {
+      setUpdating(false);
     }
-    setUpdating(false);
   };
 
   const handleCancel = () => {
@@ -153,11 +161,16 @@ const KeyValueEditor = memo<KeyValueEditorProps>(({ initialValue = {}, onFinish,
                 />
               </Flexbox>
             ))}
+            {saveError && (
+              <InlineErrorText detail={saveError.detail} style={{ marginTop: 8 }}>
+                {saveError.summary}
+              </InlineErrorText>
+            )}
             <Flexbox horizontal gap={8} justify={'space-between'} style={{ marginTop: 8 }}>
               <Button
                 icon={<Icon icon={LucidePlus} />}
                 size={'small'}
-                type="fill"
+                variant="secondary"
                 onClick={() => add({ id: `new-${Date.now()}`, key: '', value: '' })}
               >
                 {t('updateArgs.form.add')}
@@ -167,7 +180,12 @@ const KeyValueEditor = memo<KeyValueEditorProps>(({ initialValue = {}, onFinish,
                 <Button size={'small'} onClick={handleCancel}>
                   {t('cancel', { ns: 'common' })}
                 </Button>
-                <Button loading={updating} size={'small'} type={'primary'} onClick={handleFinish}>
+                <Button
+                  loading={updating}
+                  size={'small'}
+                  variant={'primary'}
+                  onClick={handleFinish}
+                >
                   {t('save', { ns: 'common' })}
                 </Button>
               </Flexbox>

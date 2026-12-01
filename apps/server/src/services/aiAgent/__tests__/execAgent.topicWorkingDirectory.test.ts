@@ -146,6 +146,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
       findById: mockTopicFindById,
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
@@ -639,6 +640,63 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     expect(mockUpdateTopicMetadata).not.toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({ workingDirectory: expect.anything() }),
+    );
+  });
+
+  it('excludes disable-model-invocation and description-less skills from automatic discovery unless explicitly selected', async () => {
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockResolvedValue({
+      instructions: [],
+      skills: [
+        {
+          description: 'Visible device skill',
+          name: 'visible',
+          path: '/home/user/.agents/skills/visible/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: 'Manual-only deploy skill',
+          disableModelInvocation: true,
+          name: 'deploy',
+          path: '/home/user/.agents/skills/deploy/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: '   ',
+          name: 'undescribed',
+          path: '/project/.agents/skills/undescribed/SKILL.md',
+          scope: 'project',
+        },
+      ],
+    });
+
+    await service.execAgent(topicRunInput());
+
+    const defaultOperation = mockCreateOperation.mock.calls[0][0];
+    expect(defaultOperation.operationSkillSet?.skills).toEqual([
+      {
+        description: 'Visible device skill',
+        identifier: 'device:visible',
+        location: '/home/user/.agents/skills/visible/SKILL.md',
+        name: 'visible',
+        source: 'device',
+      },
+    ]);
+
+    mockCreateOperation.mockClear();
+    await service.execAgent({
+      ...topicRunInput(),
+      selectedSkillIds: ['projectSkill:deploy', 'projectSkill:undescribed'],
+    });
+
+    const selectedOperation = mockCreateOperation.mock.calls[0][0];
+    expect(
+      selectedOperation.operationSkillSet?.skills.map((s: { name: string }) => s.name),
+    ).toEqual(['visible', 'deploy', 'undescribed']);
+    expect(selectedOperation.operationSkillSet?.enabledPluginIds).toEqual(
+      expect.arrayContaining(['device:deploy', 'project:undescribed']),
     );
   });
 

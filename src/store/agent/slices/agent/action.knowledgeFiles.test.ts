@@ -31,7 +31,7 @@ describe('ensureAgentFileContents', () => {
     ...overrides,
   });
 
-  const mountFiles = (files: FileItem[]) => {
+  const mountFiles = (files: Array<FileItem | (Omit<FileItem, 'type'> & { fileType: string })>) => {
     useAgentStore.setState({
       activeAgentId: 'agent-1',
       // Knowledge files ride along on the agent config but are not a column on
@@ -75,6 +75,20 @@ describe('ensureAgentFileContents', () => {
     expect(ragService.parseFileContent).not.toHaveBeenCalled();
     expect(contentOf(0)).toBe('cached');
     expect(contentOf(1)).toBe('');
+  });
+
+  it('skips unparsed media in the agent API file format', async () => {
+    vi.mocked(ragService.parseFileContent).mockResolvedValue({ content: '' } as any);
+    const { type: fileType, ...file } = knowledgeFile({
+      enabled: true,
+      id: 'api-video',
+      type: 'video/mp4',
+    });
+    mountFiles([{ ...file, fileType }]);
+
+    await useAgentStore.getState().ensureAgentFileContents('agent-1');
+
+    expect(ragService.parseFileContent).not.toHaveBeenCalled();
   });
 
   it('skips disabled files and media that has no text to extract', async () => {

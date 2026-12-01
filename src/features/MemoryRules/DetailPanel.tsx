@@ -540,7 +540,7 @@ const RuleDocument = ({
         ) : sourcesError && !sources?.length ? (
           <Flexbox horizontal align={'center'} gap={8}>
             <span className={styles.muted}>{t('rules.sources.loadFailed')}</span>
-            <Button size={'small'} type={'link'} onClick={() => void retrySources()}>
+            <Button size={'small'} variant={'link'} onClick={() => void retrySources()}>
               {t('rules.sources.retry')}
             </Button>
           </Flexbox>
@@ -681,7 +681,7 @@ const RuleDocument = ({
           <Button
             disabled={!exception.trim()}
             loading={busy}
-            type={'primary'}
+            variant={'primary'}
             onClick={addException}
           >
             {t('rules.exception.submit')}

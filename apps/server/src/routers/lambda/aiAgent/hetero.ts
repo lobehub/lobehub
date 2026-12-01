@@ -1,5 +1,6 @@
 import { type AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import {
+  CODEX_COLLABORATION_MODES,
   HETERO_PERMISSION_MODES,
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from '@lobechat/types';
@@ -25,6 +26,7 @@ import {
   returnHeteroSteer,
   takeHeteroSteer,
 } from '@/server/services/aiAgent/steerQueue/hetero';
+import { setHeteroCollaborationMode } from '@/server/services/aiAgent/steerQueue/heteroCollaborationMode';
 import {
   type HeteroControlMessage,
   reportHeteroControlResult,
@@ -37,12 +39,9 @@ import {
   HeteroOperationPrincipalError,
   resolveActiveHeteroOperationPrincipal,
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
+import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
 
-import {
-  assertCanUseOperationAgent,
-  resolveHeteroRunShareVisitor,
-  resolveHeteroTopicWorkspace,
-} from './guards';
+import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
 import {
   publishClaimedHeteroIntervention,
   submitHeteroInterventionAs,
@@ -131,7 +130,7 @@ const HeteroFinishSchema = z.object({
     })
     .optional(),
   operationId: z.string().min(1),
-  result: z.enum(['success', 'error', 'cancelled']),
+  result: z.enum(['success', 'error', 'cancelled', 'interrupted']),
   sessionId: z.string().optional(),
   topicId: z.string().min(1),
 });
@@ -187,6 +186,12 @@ const StopHeteroBackgroundTaskSchema = z.object({
 /** Schema for `aiAgent.setHeteroPermissionMode` — switch a running Claude Code's mode. */
 const SetHeteroPermissionModeSchema = z.object({
   mode: z.enum(HETERO_PERMISSION_MODES),
+  operationId: z.string().min(1),
+});
+
+/** Schema for `aiAgent.setHeteroCollaborationMode` — the Codex Plan switch, mid-run. */
+const SetHeteroCollaborationModeSchema = z.object({
+  mode: z.enum(CODEX_COLLABORATION_MODES),
   operationId: z.string().min(1),
 });
 
@@ -505,12 +510,14 @@ export const heteroRouter = router({
    * op-scoped JWT + tRPC and never the server's Redis — pulls
    * `agent_intervention_response` events off the op's Redis stream through this
    * server-mediated read, then resolves its in-process `AskUserBridge`. One
-   * bounded `XREAD BLOCK` per call; the producer loops while a pending is in
-   * flight, threading `lastEventId` forward so nothing is missed between polls.
+   * call holds for up to `blockMs` and returns as soon as a response arrives
+   * (non-response stream events never end it early); the producer loops while a
+   * pending is in flight, threading `lastEventId` forward so nothing is missed
+   * between polls.
    */
   waitInterventionResponse: heteroAgentProcedure
     .input(WaitInterventionResponseSchema)
-    .query(async ({ input, ctx }) => {
+    .query(async ({ input, ctx, signal }) => {
       const { operationId, lastEventId, blockMs } = input;
 
       await authorizeOperationCallback(ctx, operationId, 'hetero:intervention:read');
@@ -540,18 +547,42 @@ export const heteroRouter = router({
       }
 
       const streamEventManager = createStreamEventManager();
-      const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
-        operationId,
-        lastEventId,
-        blockMs,
-      );
 
-      // Only intervention responses matter to the producer; everything else on
-      // the stream is already going out via its own outbound ingest path.
-      return {
-        events: events.filter((e) => e.type === 'agent_intervention_response'),
-        lastEventId: nextEventId,
-      };
+      // Hold this request until `blockMs` runs out or an intervention response
+      // arrives. A single `XREAD BLOCK` wakes on ANY XADD to the op stream (CC
+      // output, step events), so returning after one read hands the producer an
+      // empty answer and makes it pay a full client round trip (~300 ms for a
+      // remote device) to re-block. A response published inside that gap then
+      // waits for the next request to reach Redis and the user's approve/reject
+      // lands 0.3-0.6 s late. Re-reading here, with the cursor advanced past the
+      // non-matching entries, closes the gap without ever skipping an entry.
+      const deadline = Date.now() + blockMs;
+      let cursor = lastEventId;
+      while (true) {
+        // `BLOCK 0` means "forever" in Redis, so never pass less than 1 ms.
+        const remainingMs = Math.max(1, deadline - Date.now());
+        const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
+          operationId,
+          cursor,
+          remainingMs,
+        );
+        cursor = nextEventId;
+
+        // Only intervention responses matter to the producer; everything else on
+        // the stream is already going out via its own outbound ingest path.
+        const responses = events.filter((e) => e.type === 'agent_intervention_response');
+        // An empty read means the block timed out (or, for the non-blocking
+        // in-memory manager, nothing is buffered): return instead of spinning.
+        // Stop early too when the caller has gone away.
+        if (
+          responses.length > 0 ||
+          events.length === 0 ||
+          Date.now() >= deadline ||
+          signal?.aborted
+        ) {
+          return { events: responses, lastEventId: cursor };
+        }
+      }
     }),
   /**
    * Exec-side long-poll for steer messages. `lh hetero exec` calls this in a
@@ -624,7 +655,7 @@ export const heteroRouter = router({
 
       if (scope) await renewHeteroSteers(operationId);
       // Queue mode leaves the follow-ups to the run end; read once per poll.
-      const followUpMode = scope ? await readFollowUpMode(ctx.serverDB, ctx.userId) : 'legacy';
+      const followUpMode = scope ? await readFollowUpMode(ctx.serverDB, ctx.userId) : undefined;
 
       const deadline = Date.now() + blockMs;
       for (;;) {
@@ -644,7 +675,6 @@ export const heteroRouter = router({
             acceptsImageAttachments,
             acceptsImages,
             agentId: operation.agentId,
-            mode: followUpMode,
             operationId,
             scope,
           });
@@ -747,6 +777,13 @@ export const heteroRouter = router({
     .mutation(async ({ input, ctx }) => {
       await assertControlsHeteroRun(ctx, input.operationId);
       return setHeteroPermissionMode(input.operationId, input.mode);
+    }),
+  /** Flip a running native Codex thread's Plan switch; it applies from the next turn. */
+  setHeteroCollaborationMode: aiAgentWriteProcedure
+    .input(SetHeteroCollaborationModeSchema)
+    .mutation(async ({ input, ctx }) => {
+      await assertControlsHeteroRun(ctx, input.operationId);
+      return setHeteroCollaborationMode(input.operationId, input.mode);
     }),
   /** Token-only atomic resolution path used by Mobile review/deep links. */
   resolveHeteroIntervention: aiAgentWriteProcedure

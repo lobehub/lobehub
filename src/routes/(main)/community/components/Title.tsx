@@ -74,7 +74,7 @@ const Title = memo<TitleProps>(({ tag, children, moreLink, more }) => {
           <Button
             className={stylex.props(styles.more).className}
             style={{ paddingInline: 6 }}
-            type={'text'}
+            variant={'ghost'}
           >
             <span>{more}</span>
             <Icon icon={ChevronRight} />

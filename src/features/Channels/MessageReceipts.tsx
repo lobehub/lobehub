@@ -18,9 +18,14 @@ import { useOpenReplyAgent } from './useOpenReplyAgent';
 
 /** Failure categories with their own text; a shared Agent's visitor learns why only from these. */
 const RECEIPT_ERROR_KEYS = {
+  [ChatErrorType.ChannelAttachmentUnavailable]: 'receipt.errorAttachmentUnavailable',
+  [ChatErrorType.ShareAttachmentTooLarge]: 'receipt.errorShareAttachmentTooLarge',
+  [ChatErrorType.ShareFileStorageExceeded]: 'receipt.errorShareFileStorage',
+  [ChatErrorType.ShareFundingExhausted]: 'receipt.errorShareFundingExhausted',
   [ChatErrorType.ShareHeteroDeviceUnavailable]: 'receipt.errorShareHeteroDevice',
   [ChatErrorType.ShareHeterogeneousAgentUnsupported]: 'receipt.errorShareHeteroUnsupported',
   [ChatErrorType.ShareMessageLimitExceeded]: 'receipt.errorShareMessageLimit',
+  [ChatErrorType.SharePromptTooLong]: 'receipt.errorSharePromptTooLong',
   [ChatErrorType.ShareSpendLimitExceeded]: 'receipt.errorShareSpendLimit',
 } as const;
 
@@ -48,6 +53,8 @@ export const receiptErrorText = (
 export interface ReplyEntry {
   agentId?: string | null;
   avatar?: string;
+  /** The viewer may open the Agent's page; see `ChannelPublicMember.canOpenAgent`. */
+  canOpenAgent?: boolean;
   job: ChannelPublicJob;
   name: string;
 }
@@ -63,6 +70,7 @@ export const replyEntries = (
     return {
       agentId: member?.agentId,
       avatar: memberAvatar(member),
+      canOpenAgent: member?.canOpenAgent,
       job,
       name: memberName(member, fallbackName),
     };
@@ -71,7 +79,7 @@ export const replyEntries = (
 /** One reply: its state, why it failed, and how to stop it or open its Agent. */
 export function ReplyDetail({
   channelId,
-  entry: { agentId, avatar, job, name },
+  entry: { agentId, avatar, canOpenAgent, job, name },
 }: {
   channelId: string;
   entry: ReplyEntry;
@@ -105,16 +113,15 @@ export function ReplyDetail({
           title={name}
         />
         <Flexbox flex={1} style={{ minWidth: 0 }}>
-          {agentId ? (
+          {agentId && canOpenAgent ? (
             <Button
               aria-label={t('openAgentNamed', { name })}
               icon={ExternalLink}
               iconPosition="end"
-              outdent="start"
               size="small"
               style={{ alignSelf: 'flex-start', maxWidth: '100%', minWidth: 0 }}
               title={t('openAgentNamed', { name })}
-              type="text"
+              variant="text"
               onClick={openAgent}
             >
               <Text ellipsis as="span" style={{ minWidth: 0 }} weight={500}>
@@ -149,7 +156,7 @@ export function ReplyDetail({
           loading={stopping}
           size="small"
           style={{ alignSelf: 'flex-start' }}
-          type="text"
+          variant="ghost"
           onClick={() => void stop()}
         >
           {t('stopReply')}

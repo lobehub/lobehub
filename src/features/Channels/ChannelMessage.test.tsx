@@ -7,6 +7,7 @@ import type {
   ChannelPublicMessage,
   ExternalWorkSummaryItem,
 } from '@lobechat/types';
+import { ChatErrorType } from '@lobechat/types';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { act, createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,11 +21,13 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }),
 }));
 vi.mock('@/features/Conversation/ChatItem', () => ({
-  // Renders only the avatar and message slots, the way ChatItem hands them over.
+  // Renders only the avatar, message and below-message slots, the way ChatItem hands them over.
   ChatItem: ({
+    belowMessage,
     customAvatarRender,
     message,
   }: {
+    belowMessage?: ReactNode;
     customAvatarRender: (a: unknown, n: ReactNode) => ReactNode;
     message: ReactNode;
   }) =>
@@ -33,7 +36,15 @@ vi.mock('@/features/Conversation/ChatItem', () => ({
       {},
       customAvatarRender({}, createElement('img', { alt: 'avatar' })),
       message,
+      createElement('div', { 'data-testid': 'below-message' }, belowMessage),
     ),
+}));
+vi.mock('@/business/client/features/ShareTipAction', () => ({
+  default: ({ agentId, channelId, jobId }: { agentId: string; channelId: string; jobId: string }) =>
+    createElement('div', { 'data-testid': 'share-tip' }, [agentId, channelId, jobId].join('|')),
+}));
+vi.mock('@/business/client/features/ShareOwnerContactCard', () => ({
+  default: () => createElement('div', { 'data-testid': 'share-owner' }),
 }));
 vi.mock('@/features/AgentProfileCard/AgentProfilePopup', () => ({
   default: ({
@@ -360,5 +371,65 @@ describe('ChannelMessage reply failures', () => {
     );
 
     expect(screen.getByTestId('reply-failure').textContent).toBe('job_1');
+  });
+});
+
+describe('ChannelMessage share refusal', () => {
+  const owner = { avatar: null, fullName: 'Ada', id: 'owner', username: 'ada' };
+  const sharedDetail = (errorType: string) =>
+    ({
+      ...detail,
+      channel: { agentId: 'agt_1', id: 'chn_1' },
+      jobs: [{ errorType, id: 'job_1', messageId: 'msg_req', status: 'failed' }],
+      sharedAgentOwner: owner,
+    }) as unknown as ChannelDetail;
+  const request = {
+    ...message({ avatar: null, id: 'user-self', name: 'Me', type: 'user' }),
+    content: 'hi',
+    id: 'msg_req',
+  };
+  const failureReply = {
+    ...message({ avatar: null, id: 'agt_1', name: 'Sanjo', type: 'agent' }),
+    content: 'Sanjo has used up the funds for visitor replies.',
+    id: 'msg_reply',
+    replyError: { actions: [], attempts: 1, jobId: 'job_1', occurredAt: '', summary: 'x' },
+  } as unknown as ChannelPublicMessage;
+
+  // The refusal read twice: in red under the visitor's own message, then in the Agent's reply.
+  it("leaves the visitor's own message without the refusal", () => {
+    render(
+      <ChannelMessage
+        detail={sharedDetail(ChatErrorType.ShareFundingExhausted)}
+        message={request}
+      />,
+    );
+
+    expect(screen.getByTestId('below-message').textContent).toBe('');
+    expect(screen.queryByTestId('share-tip')).toBeNull();
+  });
+
+  it('offers the tip in the Agent’s failure reply when its visitor funds ran out', () => {
+    render(
+      <ChannelMessage
+        detail={sharedDetail(ChatErrorType.ShareFundingExhausted)}
+        message={failureReply}
+      />,
+    );
+
+    // The tip names the refused reply, so paying lets that reply run again.
+    expect(screen.getByTestId('share-tip').textContent).toBe('agt_1|chn_1|job_1');
+    expect(screen.queryByTestId('share-owner')).toBeNull();
+  });
+
+  it('offers the creator’s card in the Agent’s failure reply when the limit is theirs', () => {
+    render(
+      <ChannelMessage
+        detail={sharedDetail(ChatErrorType.ShareMessageLimitExceeded)}
+        message={failureReply}
+      />,
+    );
+
+    expect(screen.getByTestId('share-owner')).toBeTruthy();
+    expect(screen.queryByTestId('share-tip')).toBeNull();
   });
 });

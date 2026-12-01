@@ -147,13 +147,14 @@ export const execRouter = router({
         monthlySpendLimit: share.shareConfig.monthlySpendLimit,
         ownerUserId: share.ownerId,
         shareId: share.shareId,
+        tipsEnabled: share.shareConfig.tipsEnabled,
         visitorUserId: ctx.userId,
         workspaceId: share.workspaceId ?? undefined,
       });
       if (!spendGate.allowed) {
         throw new TRPCError({
           code: 'TOO_MANY_REQUESTS',
-          message: ChatErrorType.ShareSpendLimitExceeded,
+          message: spendGate.errorType ?? ChatErrorType.ShareSpendLimitExceeded,
         });
       }
 
@@ -303,11 +304,7 @@ export const execRouter = router({
         // still be consumed as if the run started, opening a WebSocket for an
         // operation that never began.
         if (!result.success) {
-          throw toVisitorSafeStartupError(
-            'execAgent',
-            { message: result.error },
-            { showErrorDetails: share.shareConfig.showErrorDetails },
-          );
+          throw toVisitorSafeStartupError('execAgent', { message: result.error });
         }
 
         return result;
@@ -321,9 +318,7 @@ export const execRouter = router({
           });
         }
 
-        throw toVisitorSafeStartupError('execAgent', error, {
-          showErrorDetails: share.shareConfig.showErrorDetails,
-        });
+        throw toVisitorSafeStartupError('execAgent', error);
       }
     }),
 });

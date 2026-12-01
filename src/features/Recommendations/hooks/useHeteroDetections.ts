@@ -1,8 +1,8 @@
 import { isDesktop } from '@lobechat/const';
 import type { BinaryStatus } from '@lobechat/electron-client-ipc';
-import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@lobechat/heterogeneous-agents/client';
 import useSWR from 'swr';
 
+import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@/features/HeterogeneousAgent/clientConfig';
 import { recommendationsKeys } from '@/libs/swr/keys';
 import { binaryService } from '@/services/electron/binary';
 

@@ -2,6 +2,7 @@ import type { AgentStreamClientFeature } from '@lobechat/agent-gateway-client';
 import { CLIENT_PROTOCOL_VERSION } from '@lobechat/agent-gateway-client';
 import type {
   ClientLlmWaitItem,
+  CodexCollaborationMode,
   ComposerUserMessage,
   ContextSelection,
   ExecAgentAppContext,
@@ -21,10 +22,16 @@ import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { createWorkspaceLambdaClient, lambdaClient } from '@/libs/trpc/client';
 import { buildLlmExecutorDeclaration } from '@/services/llmRelay';
 
+import { workTypeOptIn } from './workTypeOptIn';
+
 export type { ExecAgentResult, ScheduleAgentRunParams, ScheduleAgentRunResult };
 
 /** Gateway stream features every run started from this client handles. */
-const STREAM_FEATURES: AgentStreamClientFeature[] = ['file_works', 'member_runtime_end'];
+const streamFeatures = (): AgentStreamClientFeature[] => [
+  'file_works',
+  'member_runtime_end',
+  ...(workTypeOptIn().includeArtboardWorks ? ['artboard_works' as const] : []),
+];
 
 /** An older server's strict input schema rejected the `streamFeatures` key. */
 const isUnknownStreamFeaturesError = (error: unknown): boolean => {
@@ -163,11 +170,15 @@ export interface ExecAgentTaskParams {
    * context so the supervisor run delegates to them instead of answering itself.
    */
   mentionedAgents?: RuntimeMentionedAgent[];
+  /** Model for a send that creates a topic, which pins it; see `pendingNewTopicModel`. */
+  model?: string;
   /** @deprecated Mirror of `userMessage.metadata.pageSelections` for servers that predate it. */
   pageSelections?: PageSelection[];
   /** Parent message ID for regeneration/continue (skip user message creation, branch from this message) */
   parentMessageId?: string;
   prompt: string;
+  /** Provider of {@link ExecAgentTaskParams.model}. */
+  provider?: string;
   /** Existing gateway operation this fresh turn atomically supersedes. */
   replacesOperationId?: string;
   /** Resume a previous op paused on `human_approve_required` instead of starting from a fresh user prompt. */
@@ -208,7 +219,9 @@ export type QueuedFollowUpRequest = Omit<
   | 'clientIds'
   | 'clientOperations'
   | 'existingMessageIds'
+  | 'model'
   | 'parentMessageId'
+  | 'provider'
   | 'replacesOperationId'
   | 'resumeApproval'
   | 'resumeApprovals'
@@ -356,7 +369,7 @@ class AiAgentService {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params,
-        streamFeatures: STREAM_FEATURES,
+        streamFeatures: streamFeatures(),
       },
       options,
     );
@@ -384,7 +397,7 @@ class AiAgentService {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params.request,
-        streamFeatures: STREAM_FEATURES,
+        streamFeatures: streamFeatures(),
       },
     });
   }
@@ -492,6 +505,11 @@ class AiAgentService {
     return await lambdaClient.aiAgent.setHeteroPermissionMode.mutate(params);
   }
 
+  /** Flip the Codex Plan switch of a run hosted by `lh hetero exec`; it applies next turn. */
+  async setHeteroCollaborationMode(params: { mode: CodexCollaborationMode; operationId: string }) {
+    return await lambdaClient.aiAgent.setHeteroCollaborationMode.mutate(params);
+  }
+
   /**
    * Interrupt a running task
    */
@@ -551,7 +569,7 @@ class AiAgentService {
     let result: Awaited<ReturnType<typeof mutate>>;
     try {
       // This client subscribes to the continuation it starts.
-      result = await mutate({ ...params, streamFeatures: STREAM_FEATURES });
+      result = await mutate({ ...params, streamFeatures: streamFeatures() });
     } catch (error) {
       // A server from before `streamFeatures` validates this input strictly and
       // rejects the unknown key before claiming anything, so resending the same

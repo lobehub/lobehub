@@ -72,7 +72,9 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('knowledge file readiness', () => {
   it('should parse an unparsed knowledge file before the context is assembled', async () => {
-    const contextEngineeringSpy = vi.spyOn(mechaModule, 'contextEngineering').mockResolvedValue([]);
+    const contextEngineeringSpy = vi
+      .spyOn(mechaModule, 'contextEngineeringDetailed')
+      .mockResolvedValue({ messages: [], metadata: {} });
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
     const parseSpy = vi
       .spyOn(ragService, 'parseFileContent')
@@ -121,14 +123,14 @@ describe('knowledge file readiness', () => {
     // hold the parse open first to prove execution actually reached hydration.
     let contentWhenContextRan: string | undefined;
     const contextEngineeringSpy = vi
-      .spyOn(mechaModule, 'contextEngineering')
+      .spyOn(mechaModule, 'contextEngineeringDetailed')
       .mockImplementation(async () => {
         contentWhenContextRan = (
           useAgentStore.getState().agentMap['agent-1'] as {
             files?: { content?: string }[];
           }
         ).files?.[0]?.content;
-        return [];
+        return { messages: [], metadata: {} };
       });
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
 
@@ -180,7 +182,9 @@ describe('knowledge file readiness', () => {
     // The caller's signal cancels the waiting only, never the shared parse — another
     // send may still be waiting on it — so an aborted send has to proceed to assemble
     // its context instead of hanging on a parse that never settles.
-    const contextEngineeringSpy = vi.spyOn(mechaModule, 'contextEngineering').mockResolvedValue([]);
+    const contextEngineeringSpy = vi
+      .spyOn(mechaModule, 'contextEngineeringDetailed')
+      .mockResolvedValue({ messages: [], metadata: {} });
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
     vi.spyOn(ragService, 'parseFileContent').mockReturnValue(
       new Promise<{ content: string }>(() => {}) as any,
@@ -225,7 +229,7 @@ describe('knowledge file readiness', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(ragService, 'parseFileContent').mockRejectedValue(new Error('unsupported format'));
     const create = vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
-    const context = vi.spyOn(mechaModule, 'contextEngineering');
+    const context = vi.spyOn(mechaModule, 'contextEngineeringDetailed');
     useAgentStore.setState({
       activeAgentId: 'agent-1',
       agentMap: {

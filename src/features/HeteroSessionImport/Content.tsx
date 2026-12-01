@@ -349,7 +349,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
           </Text>
           <Flexbox horizontal gap={8}>
             <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
-            <Button disabled={selected.size === 0} type="primary" onClick={runImport}>
+            <Button disabled={selected.size === 0} variant="primary" onClick={runImport}>
               {selected.size > 0
                 ? t('heteroImport.footer.import', { count: selected.size })
                 : t('heteroImport.footer.importEmpty')}
@@ -392,7 +392,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
               {doneStats.failed > 0 && t('heteroImport.done.failed', { count: doneStats.failed })}
             </Text>
           </Flexbox>
-          <Button type="primary" onClick={close}>
+          <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>
         </Flexbox>

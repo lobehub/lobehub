@@ -388,6 +388,44 @@ describe('QuotaAccountManager on the desktop', () => {
     );
   });
 
+  it('keeps readings the sampler could not attribute off the profile account', async () => {
+    vi.mocked(heterogeneousAgentService.listClaudeCodeAccounts).mockResolvedValue([
+      localLogin('ext-default', null),
+    ] as never);
+    // A setup token from a shared settings.json answered for another organization.
+    vi.mocked(heterogeneousAgentService.getClaudeCodeQuota).mockResolvedValue({
+      error: null,
+      identity: null,
+      provider: 'claude-code',
+      readings: [
+        {
+          capturedAt: Date.now(),
+          limitType: 'session',
+          resetsAt: null,
+          scopeKey: '',
+          utilization: 40,
+        },
+      ],
+      scopedWeekly: null,
+      session: { resetsAt: null, usedPercent: 40, windowMinutes: 300 },
+      status: 'ok',
+      updatedAt: Date.now(),
+      weekly: null,
+    } as never);
+    const ingest = vi
+      .spyOn(agentQuotaService, 'ingestClaudeSnapshot')
+      .mockResolvedValue({} as never);
+
+    renderWithFreshCache(<QuotaAccountManager agentId={'agent-1'} />);
+
+    await waitFor(() =>
+      expect(ingest).toHaveBeenCalledWith({
+        identity: expect.objectContaining({ externalAccountId: 'ext-default' }),
+        readings: [],
+      }),
+    );
+  });
+
   it('never previews Auto routing to an account this device cannot run', async () => {
     // Only `away` (no login here) is in rotation: runtime has nothing to route to.
     vi.mocked(agentQuotaService.listBindings).mockResolvedValue([

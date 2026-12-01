@@ -1,4 +1,3 @@
-import { codeInspectorPlugin } from 'code-inspector-plugin';
 import { type NextConfig } from 'next';
 import { type Header, type Redirect } from 'next/dist/lib/load-custom-routes';
 
@@ -26,9 +25,6 @@ export function defineConfig(config: CustomNextConfig) {
   const buildWithDocker = process.env.DOCKER === 'true';
 
   const shouldUseCSP = process.env.ENABLED_CSP === '1';
-
-  const isTest =
-    process.env.NODE_ENV === 'test' || process.env.TEST === '1' || process.env.E2E === '1';
 
   const isStandaloneMode = buildWithDocker || process.env.NEXT_BUILD_STANDALONE === '1';
 
@@ -102,31 +98,28 @@ export function defineConfig(config: CustomNextConfig) {
       ...config.experimental,
     },
     async headers() {
-      const securityHeaders = [
-        {
-          key: 'x-robots-tag',
-          value: 'all',
-        },
-      ];
-
-      if (shouldUseCSP) {
-        securityHeaders.push(
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'Content-Security-Policy',
-            value: "frame-ancestors 'none';",
-          },
-        );
-      }
+      // Artboard board pages are framed by the app itself; their route sends its own sandbox CSP.
+      const frameDenyHeaders = shouldUseCSP
+        ? [
+            {
+              key: 'X-Frame-Options',
+              value: 'DENY',
+            },
+            {
+              key: 'Content-Security-Policy',
+              value: "frame-ancestors 'none';",
+            },
+          ]
+        : [];
 
       return [
         {
-          headers: securityHeaders,
+          headers: [{ key: 'x-robots-tag', value: 'all' }],
           source: '/:path*',
         },
+        ...(frameDenyHeaders.length
+          ? [{ headers: frameDenyHeaders, source: '/((?!artboard-files/).*)' }]
+          : []),
         // Agent Share visitor pages live under `/agent/:slugOrId` and are
         // reachable by anyone holding the link. Keep them out of search
         // indexes (privacy) — the SPA shell is static per variant, so a
@@ -327,34 +320,46 @@ export function defineConfig(config: CustomNextConfig) {
         permanent: true,
         source: '/manifest.json',
       },
+      // The Community page became the Marketplace (`/community` → `/marketplace`).
+      // Old plural aliases point straight at the final page to avoid a second hop.
       {
-        destination: '/community/agent',
+        destination: '/marketplace/agent',
         permanent: true,
         source: '/community/assistants',
       },
       {
-        destination: '/community/plugin',
+        destination: '/marketplace/mcp',
         permanent: true,
         source: '/community/plugins',
       },
       {
-        destination: '/community/model',
+        destination: '/marketplace/model',
         permanent: true,
         source: '/community/models',
       },
       {
-        destination: '/community/provider',
+        destination: '/marketplace/provider',
         permanent: true,
         source: '/community/providers',
       },
-      // Legacy redirects from /discover to /community
       {
-        destination: '/community',
+        destination: '/marketplace',
+        permanent: true,
+        source: '/community',
+      },
+      {
+        destination: '/marketplace/:path*',
+        permanent: true,
+        source: '/community/:path*',
+      },
+      // Legacy redirects from /discover
+      {
+        destination: '/marketplace',
         permanent: true,
         source: '/discover',
       },
       {
-        destination: '/community/:path*',
+        destination: '/marketplace/:path*',
         permanent: true,
         source: '/discover/:path*',
       },
@@ -398,24 +403,6 @@ export function defineConfig(config: CustomNextConfig) {
     transpilePackages: ['mermaid'],
     turbopack: {
       rules: {
-        ...(isTest
-          ? void 0
-          : // Narrow the plugin's `**/*.{jsx,tsx,js,ts,mjs,mts}` rule to JSX
-            // files only. The broad glob also matches Turbopack-internal
-            // virtual assets like `[turbopack-ecmascript]/worker/browser/createWorker.ts`
-            // (injected for `new Worker(new URL(...))`), which the webpack
-            // loader shim then tries to read from disk — any page whose module
-            // graph pulls in a web worker dies with "Reading source code for
-            // parsing failed". The inspector only instruments JSX elements, so
-            // jsx/tsx keeps click-to-source fully functional.
-            Object.fromEntries(
-              Object.entries(
-                codeInspectorPlugin({
-                  bundler: 'turbopack',
-                  hotKeys: ['altKey', 'ctrlKey'],
-                }) as Record<string, unknown>,
-              ).map(([glob, rule]) => [glob.replace('{jsx,tsx,js,ts,mjs,mts}', '{jsx,tsx}'), rule]),
-            )),
         '*.md': {
           as: '*.js',
           loaders: ['raw-loader'],

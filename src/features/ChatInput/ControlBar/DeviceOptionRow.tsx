@@ -89,7 +89,7 @@ const DeviceOptionRow = ({
                     icon={<Icon icon={RefreshCwIcon} size={10} />}
                     loading={reconnecting}
                     size={'small'}
-                    type={'text'}
+                    variant={'ghost'}
                     onClick={(event) => {
                       event.stopPropagation();
                       onReconnect();

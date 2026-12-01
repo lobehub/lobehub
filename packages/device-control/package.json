@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent-browser": "./src/agentBrowser.ts",
+    "./agent-credentials": "./src/agentCredentials/index.ts",
+    "./browser-code-editor": "./src/browserCodeEditor.ts",
     "./browser-input": "./src/browserInput.ts",
     "./claude-code-account-routing": "./src/claudeCodeAccountRouting.ts",
     "./claude-code-memory": "./src/claudeCodeMemory.ts",
@@ -35,6 +37,6 @@
     "gray-matter": "^4.0.3"
   },
   "devDependencies": {
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

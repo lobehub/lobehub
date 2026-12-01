@@ -15,6 +15,9 @@ vi.mock('@/features/ResourcePermission/useAgentManagementAccess', () => ({
   useAgentManagementAccess: () => ({ canManageAgent: true, isAccessLoading: false }),
 }));
 
+// `useEffectiveAgencyConfig` reads the gate; the stores here are hand-mocked.
+vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => true }));
+
 const topicState = vi.hoisted(() => ({
   activeTopicId: 'topic-1' as string | undefined,
   gatewayDeviceInfo: { deviceId: 'device-a' },
@@ -38,9 +41,8 @@ vi.mock('@/store/agent/selectors', () => ({
     getAgencyConfigById:
       (id: string) => (s: { agentMap: Record<string, { agencyConfig?: unknown }> }) =>
         s.agentMap[id]?.agencyConfig,
-    getAgentModelById:
-      (id: string) => (s: { agentMap: Record<string, { model?: string }> }) =>
-        s.agentMap[id]?.model ?? '',
+    getAgentModelById: (id: string) => (s: { agentMap: Record<string, { model?: string }> }) =>
+      s.agentMap[id]?.model ?? '',
     getAgentById: (id: string) => (s: { agentMap: Record<string, unknown> }) => s.agentMap[id],
   },
 }));

@@ -1,5 +1,8 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
+import {
+  claudeCodeAgentEnvPicksLogin,
+  isAccountPoolRouted,
+} from '@lobechat/heterogeneous-agents/quota';
 import type { AgentAvailability, LobeAgentAgencyConfig, ManagedDevicePhase } from '@lobechat/types';
 import debug from 'debug';
 import { and, count, eq, inArray } from 'drizzle-orm';
@@ -12,6 +15,7 @@ import { DeviceModel } from '@/database/models/device';
 import { channelJobs, channelMembers } from '@/database/schemas';
 import { loadAgentDeviceBindings } from '@/server/routers/lambda/deviceBoundAgents';
 import { AgentQuotaService } from '@/server/services/agentQuota';
+import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { redisService } from '@/server/services/redis';
@@ -90,13 +94,20 @@ export class AgentAvailabilityService {
     const ids = visible.map((agent) => agent.id);
     if (ids.length === 0) return {};
 
+    // A pool-bound agent runs wherever its pool places the run, so its own
+    // (possibly stale) device binding says nothing about it: judge the pool.
+    const poolByAgent = new Map(
+      visible
+        .filter((agent) => isAccountPoolRouted(agent.agencyConfig))
+        .map((agent) => [agent.id, agent.agencyConfig!.accountPoolId!]),
+    );
     const deviceByAgent = await loadAgentDeviceBindings({
-      agentIds: ids,
+      agentIds: ids.filter((id) => !poolByAgent.has(id)),
       db: this.db,
       userId: this.userId,
       workspaceId: this.workspaceId,
     });
-    const [devices, quotas, activeJobs] = await Promise.all([
+    const [devices, quotas, activeJobs, pools] = await Promise.all([
       this.readDevices([...new Set(Object.values(deviceByAgent))]),
       this.readQuotas(
         // Account routing runs only for a run dispatched to a device; a Cloud Sandbox run uses
@@ -108,17 +119,29 @@ export class AgentAvailabilityService {
         now,
       ),
       this.countActiveJobs(ids),
+      this.readPools([...new Set(poolByAgent.values())], now),
     ]);
 
     const result: Record<string, AgentAvailability> = {};
     for (const agentId of ids) {
-      const deviceId = deviceByAgent[agentId];
-      const availability = resolveAgentAvailability({
-        activeJobs: activeJobs.get(agentId) ?? 0,
-        device: deviceId ? devices.get(deviceId) : undefined,
-        deviceId,
-        quota: quotas.get(agentId),
-      });
+      const poolId = poolByAgent.get(agentId);
+      const pool = poolId ? pools.get(poolId) : undefined;
+      const deviceId = poolId ? (pool?.deviceId ?? `pool:${poolId}`) : deviceByAgent[agentId];
+      const availability = resolveAgentAvailability(
+        poolId
+          ? {
+              activeJobs: activeJobs.get(agentId) ?? 0,
+              device: { online: !!pool?.online },
+              deviceId,
+              quota: pool?.quota,
+            }
+          : {
+              activeJobs: activeJobs.get(agentId) ?? 0,
+              device: deviceId ? devices.get(deviceId) : undefined,
+              deviceId,
+              quota: quotas.get(agentId),
+            },
+      );
       result[agentId] = {
         ...availability,
         dispatchable: agentDispatchPolicy.canTakeUnaddressed(availability),
@@ -167,6 +190,43 @@ export class AgentAvailabilityService {
       if (value && !presence.has(deviceId)) presence.set(deviceId, value);
     }
     return presence;
+  };
+
+  /**
+   * Where each pool would place a run now: online when an account can run on an
+   * online device, off duty (with the first reset) when every account with a device
+   * is spent, offline otherwise. Read live: it moves with every run and connection.
+   */
+  private readPools = async (poolIds: string[], now: number) => {
+    const result = new Map<
+      string,
+      { deviceId?: string; online: boolean; quota?: { exhausted: boolean; resetsAt?: number } }
+    >();
+    if (poolIds.length === 0) return result;
+    const service = new AgentAccountPoolService(this.db, this.userId, this.workspaceId);
+    await pMap(
+      poolIds,
+      async (poolId) => {
+        try {
+          const status = await service.getStatus(poolId, { now });
+          if (status?.next) {
+            result.set(poolId, { deviceId: status.next.deviceId, online: true });
+          } else if (status?.resetsAt !== undefined) {
+            result.set(poolId, {
+              online: true,
+              quota: { exhausted: true, resetsAt: status.resetsAt },
+            });
+          } else {
+            result.set(poolId, { online: false });
+          }
+        } catch (error) {
+          log('pool status read failed for %s: %O', poolId, error);
+          result.set(poolId, { online: false });
+        }
+      },
+      { concurrency: 4 },
+    );
+    return result;
   };
 
   private readManagedPhases = async (): Promise<Record<string, ManagedDevicePhase>> => {

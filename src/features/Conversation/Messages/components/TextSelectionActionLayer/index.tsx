@@ -211,7 +211,7 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(({ children
             <Button
               icon={<TextQuoteIcon size={14} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleQuote}
             >
               {t('textSelection.quote')}
@@ -219,7 +219,7 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(({ children
             <Button
               icon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleCopy}
             >
               {t(copied ? 'textSelection.copied' : 'textSelection.copy')}

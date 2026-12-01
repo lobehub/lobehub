@@ -47,6 +47,10 @@ interface IdentityFieldsProps {
   form: IdentityFieldsForm;
   /** Overrides the slug placeholder, e.g. to say an empty slug is generated. */
   slugPlaceholder?: string;
+  /** Show the description; off where it is left for later. @default true */
+  withDescription?: boolean;
+  /** Show the slug; off where an empty slug is generated. @default true */
+  withSlug?: boolean;
 }
 
 /** Matches the `agents.description` column width. */
@@ -54,7 +58,14 @@ const DESCRIPTION_MAX_LENGTH = 1000;
 
 /** Name / role / description / slug, shared by the edit and the create form. */
 const IdentityFields = memo<IdentityFieldsProps>(
-  ({ agentId, autoFocus = true, form, slugPlaceholder }) => {
+  ({
+    agentId,
+    autoFocus = true,
+    form,
+    slugPlaceholder,
+    withDescription = true,
+    withSlug = true,
+  }) => {
     const { t } = useTranslation('setting');
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
     const { setName } = form;
@@ -100,27 +111,29 @@ const IdentityFields = memo<IdentityFieldsProps>(
         </Field>
         {/* Other agents read this when they list agents to pick a teammate, so
           the hint says who the text is for. */}
-        <Field
-          label={t('settingAgent.description.label')}
-          hint={
-            <Text style={{ fontSize: 12 }} type={'secondary'}>
-              {t('settingAgent.description.hint')}
-            </Text>
-          }
-        >
-          <TextArea
-            autoSize={{ maxRows: 6, minRows: 2 }}
-            maxLength={DESCRIPTION_MAX_LENGTH}
-            placeholder={t('settingAgent.description.inputPlaceholder')}
-            value={form.description}
-            onChange={(e) => form.setDescription(e.target.value)}
-          />
-        </Field>
+        {withDescription && (
+          <Field
+            label={t('settingAgent.description.label')}
+            hint={
+              <Text style={{ fontSize: 12 }} type={'secondary'}>
+                {t('settingAgent.description.hint')}
+              </Text>
+            }
+          >
+            <TextArea
+              autoSize={{ maxRows: 6, minRows: 2 }}
+              maxLength={DESCRIPTION_MAX_LENGTH}
+              placeholder={t('settingAgent.description.inputPlaceholder')}
+              value={form.description}
+              onChange={(e) => form.setDescription(e.target.value)}
+            />
+          </Field>
+        )}
         {/* A builtin agent's identifier is not an editable field at all, so it is
           not dressed as one: a disabled input still reads as "a control you
           can't use right now" and needs a sentence explaining itself. Rendering
           the bare marker states the fact and needs no caption. */}
-        {form.slugLocked ? (
+        {!withSlug ? null : form.slugLocked ? (
           <Field label={t('settingAgent.slug.label')}>
             <Text code style={{ alignSelf: 'flex-start', color: cssVar.colorTextSecondary }}>
               <span style={{ color: cssVar.colorTextTertiary }}>@</span>

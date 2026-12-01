@@ -43,7 +43,7 @@ describe('buildProjectContextPrompt', () => {
   });
 
   it('points hand-off messages at Channels only when the run can message them', () => {
-    const rule = '`listChannels`, then `sendMessage`';
+    const rule = 'privately with `sendMessage`';
     expect(buildProjectContextPrompt({ ...input, currentAgentId: 'agt_coord' })).not.toContain(
       rule,
     );
@@ -54,6 +54,36 @@ describe('buildProjectContextPrompt', () => {
     });
     expect(prompt).toContain(rule);
     expect(prompt.indexOf(rule)).toBeLessThan(prompt.indexOf('</coordination_rules>'));
+  });
+
+  // "Have Cook do X" asked in a Channel was turned into a task run in its own topic, out of the
+  // Channel's sight; the coordinator relays it in the project's group Channel, where the team
+  // works, even when asked in a direct conversation, and keeps tasks for tracked work.
+  it("relays a hand-off in the project's group Channel before creating a task for it", () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      channelMessaging: true,
+      currentAgentId: 'agt_coord',
+      project: { ...input.project, id: 'prj_1' },
+    });
+    const relay = prompt.indexOf("relay it in the project's group Channel");
+    const dm = prompt.indexOf('Only when no group Channel of this project has that member');
+    const task = prompt.indexOf('Create tasks with `createTask` / `createTasks` only when');
+
+    expect(prompt).toContain('<project id="prj_1"');
+    expect(relay).toBeGreaterThan(-1);
+    expect(prompt).toContain('a direct conversation included');
+    expect(prompt).toContain("`projectId` this project's id");
+    expect(prompt).toContain("then `postMessage` to it with `@` and the member's name");
+    expect(prompt).toContain('Do not @mention it only where you are answering');
+    expect(dm).toBeGreaterThan(relay);
+    expect(task).toBeGreaterThan(dm);
+    expect(prompt).not.toContain('When the user asks for work that should be planned');
+    expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
+
+    const outsideChannel = buildProjectContextPrompt({ ...input, currentAgentId: 'agt_coord' });
+    expect(outsideChannel).toContain('When the user asks for work that should be planned');
+    expect(outsideChannel).not.toContain("relay it in the project's group Channel");
   });
 
   it('marks a member agent and leaves the coordination rules out', () => {
@@ -107,5 +137,64 @@ describe('buildProjectContextPrompt', () => {
     expect(prompt).not.toContain('<knowledge_bases');
     expect(prompt).not.toContain('<description>');
     expect(prompt).toContain('<open_tasks total="0">\n  (none)\n</open_tasks>');
+  });
+
+  it('lists the runners in priority order and the environment they prepare', () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      currentAgentId: 'agt_coord',
+      environment: {
+        bootstrapCommand: 'pnpm install',
+        envNames: ['REGION'],
+        notes: 'dev needs 8 GB of memory',
+        repositories: [
+          { ref: 'main', setupCommand: 'pnpm i', url: 'https://github.com/lobehub/lobe-pet' },
+        ],
+      },
+      runners: [
+        {
+          kind: 'device',
+          name: 'Mac Pro',
+          online: true,
+          path: '/Users/lin/code',
+          platform: 'darwin',
+        },
+        { kind: 'sandbox' },
+        { kind: 'device', name: 'Lin-PC', path: 'C:\\code' },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '  1. Device "Mac Pro" (darwin, online) — workspace folder: /Users/lin/code',
+    );
+    expect(prompt).toMatch(/ {2}2\. Cloud sandbox/);
+    expect(prompt).toContain('3. Device "Lin-PC" (presence unknown)');
+    expect(prompt).toContain('    - https://github.com/lobehub/lobe-pet (ref main; setup: pnpm i)');
+    expect(prompt).toContain('<setup>pnpm install</setup>');
+    expect(prompt).toContain('<variables only_in="cloud sandbox">REGION</variables>');
+    expect(prompt).toContain('dev needs 8 GB of memory');
+  });
+
+  it('never puts a variable value into the prompt', () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      currentAgentId: 'agt_coord',
+      environment: { envNames: ['API_TOKEN'], repositories: [] },
+    });
+
+    expect(prompt).toContain('<variables only_in="cloud sandbox">API_TOKEN</variables>');
+    expect(prompt).not.toContain('API_TOKEN=');
+  });
+
+  it('leaves runners and environment out when there is nothing to say', () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      currentAgentId: 'agt_coord',
+      environment: { repositories: [] },
+      runners: [],
+    });
+
+    expect(prompt).not.toContain('<runners');
+    expect(prompt).not.toContain('<environment');
   });
 });

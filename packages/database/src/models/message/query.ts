@@ -27,7 +27,6 @@ import type {
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
   TopicTranscriptResult,
-  VisitorRedactionOptions,
 } from './types';
 import { toVisitorMessage } from './visitor';
 
@@ -102,7 +101,9 @@ export class MessageConversationQueries extends MessageScope {
       agentId,
       before,
       current = 0,
+      includeArtboardWorks,
       includeFileWorks,
+      omitReasoningContent,
       pageSize = 1000,
       sessionId,
       skipCompressedMembers,
@@ -110,6 +111,7 @@ export class MessageConversationQueries extends MessageScope {
       topicId,
       groupId,
       threadId,
+      viewModelPluginState,
     }: QueryMessageParams = {},
     options: {
       /**
@@ -204,13 +206,17 @@ export class MessageConversationQueries extends MessageScope {
         allowShareVisitor: effectiveIncludeVisitor,
         before,
         current,
+        groupMemberScope: threadCondition,
+        includeArtboardWorks,
         includeFileWorks,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
         skipCompressedMembers,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
+        viewModelPluginState,
         workAccessScope: options.workAccessScope,
         where: and(threadScopeCondition, threadCondition),
       });
@@ -235,13 +241,18 @@ export class MessageConversationQueries extends MessageScope {
         allowShareVisitor: effectiveIncludeVisitor,
         before,
         current,
+        // Main-conversation page: leave out the groups of the topic's threads.
+        groupMemberScope: this.matchThread(threadId),
+        includeArtboardWorks,
         includeFileWorks,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
         skipCompressedMembers,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
+        viewModelPluginState,
         workAccessScope: options.workAccessScope,
         where: whereCondition,
       });
@@ -270,13 +281,18 @@ export class MessageConversationQueries extends MessageScope {
       allowShareVisitor: effectiveIncludeVisitor,
       before,
       current,
+      // Main-conversation page: leave out the groups of the topic's threads.
+      groupMemberScope: this.matchThread(threadId),
+      includeArtboardWorks,
       includeFileWorks,
+      omitReasoningContent,
       pageSize,
       postProcessUrl: options.postProcessUrl,
       skipCompressedMembers,
       skipWorks,
       timing,
       topicId: topicId ?? undefined,
+      viewModelPluginState,
       where: whereCondition,
       workAccessScope: options.workAccessScope,
     });
@@ -292,9 +308,8 @@ export class MessageConversationQueries extends MessageScope {
    *
    * Share messages persist under the CREATOR's account (see `shareChat.ts`),
    * so `query()`'s joined `sender` and the billing/model-snapshot fields
-   * describe the creator, not the visitor reading them. `redaction` carries the
-   * share's own `showErrorDetails` switch; omitting it strips everything
-   * (fail closed). Model, provider and spend never reach a visitor.
+   * describe the creator, not the visitor reading them. Errors are projected to
+   * a classified type; model, provider and spend never reach a visitor.
    */
   queryForVisitor = async (
     params: QueryMessageParams = {},
@@ -303,7 +318,6 @@ export class MessageConversationQueries extends MessageScope {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
-      redaction?: VisitorRedactionOptions;
       timing?: ModelTimingContext;
       /**
        * The visitor's share scope for Work summaries. Omitting it skips Work
@@ -319,7 +333,7 @@ export class MessageConversationQueries extends MessageScope {
       { ...params, skipWorks: params.skipWorks || !options.workAccessScope },
       { ...options, allowShareVisitor: true },
     );
-    return messageItems.map((message) => toVisitorMessage(message, options.redaction));
+    return messageItems.map((message) => toVisitorMessage(message));
   };
 
   /**
@@ -437,10 +451,13 @@ export class MessageConversationQueries extends MessageScope {
       cursor,
       direction = 'backward',
       groupId,
+      includeArtboardWorks,
       includeFileWorks,
+      omitReasoningContent,
       roundLimit = DEFAULT_ROUND_LIMIT,
       skipWorks,
       topicId,
+      viewModelPluginState,
     }: QueryTopicByCursorParams,
     options: {
       postProcessUrl?: (
@@ -478,12 +495,17 @@ export class MessageConversationQueries extends MessageScope {
     const messages = await this.page.queryWithWhere({
       allowShareVisitor: true,
       current: 0,
+      // The windowed `where` would drop groups whose members predate the page.
+      groupMemberScope: this.matchThread(undefined),
+      includeArtboardWorks,
       includeFileWorks,
+      omitReasoningContent,
       pageSize: CURSOR_PAGE_CEILING,
       postProcessUrl: options.postProcessUrl,
       skipWorks,
       timing: options.timing,
       topicId,
+      viewModelPluginState,
       where,
       // Only assemble group nodes within this page's window (not the whole topic),
       // so scroll-up pages don't repeat groups or eagerly load compressed history.

@@ -129,7 +129,7 @@ const CreateWorktreeContent = memo<CreateWorktreeContentProps>(
           <Button
             disabled={!isReady || !trimmed}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {tDevice('workingDirectory.createWorktreeSubmit')}

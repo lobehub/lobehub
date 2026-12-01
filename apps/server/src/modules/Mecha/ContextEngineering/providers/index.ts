@@ -16,7 +16,7 @@ import {
 import type { ContextFactProviders, ContextFactRequest } from '@lobechat/mecha';
 import {
   agentShareDocumentAccessScope,
-  getActivePluginIds,
+  getOptedInPluginIds,
   isLiveAgentAccount,
   ordinaryDocumentAccessScope,
 } from '@lobechat/types';
@@ -41,10 +41,12 @@ import { appEnv } from '@/envs/app';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
+import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { MarketService } from '@/server/services/market';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { OnboardingService } from '@/server/services/onboarding';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
@@ -191,7 +193,7 @@ export const createServerContextFactProviders = ({
       if (!config) return null;
       return {
         ...config,
-        plugins: getActivePluginIds(Array.isArray(config.plugins) ? config.plugins : undefined),
+        plugins: getOptedInPluginIds(Array.isArray(config.plugins) ? config.plugins : undefined),
       };
     },
 
@@ -270,7 +272,7 @@ export const createServerContextFactProviders = ({
 
     getUserInfo: async (targetUserId) => {
       const info = await UserModel.getInfoForAIGeneration(db, targetUserId ?? userId);
-      return { language: info.responseLanguage, username: info.userName };
+      return { language: info.preferredReplyLanguage, username: info.userName };
     },
 
     getWorkspaceContext: async (targetWorkspaceId) => {
@@ -371,21 +373,9 @@ export const createServerContextFactProviders = ({
         accessToken: marketAccessToken,
         userInfo: { userId },
       });
-      // Inside a workspace, the agent must only see the workspace's shared
-      // organization credentials — personal creds are not visible there.
-      const result = scopeWorkspaceId
-        ? await marketService.market.organizations.creds({ workspaceId: scopeWorkspaceId }).list()
-        : await marketService.market.creds.list();
-      const creds = (result as any)?.data ?? [];
+      const creds = await listCredentialFacts(marketService.market, scopeWorkspaceId);
       log('Fetched %d creds for {{CREDS_LIST}} substitution', creds.length);
-      return creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      }));
+      return creds;
     },
 
     // Custom MCP servers the user installed, beyond the shared catalog: custom
@@ -447,7 +437,18 @@ export const createServerContextFactProviders = ({
           });
         }
         providerMap.get(userModel.providerId)!.models.push({
-          abilities: userModel.abilities || modelInfo?.abilities,
+          // Same resolution as the run itself, so the list can't promise media
+          // the run would drop: an empty row falls back to the card, a non-empty
+          // one replaces it.
+          abilities: {
+            ...userModel.abilities,
+            ...resolveModelMediaCapabilities({
+              builtinModels,
+              model: userModel.id,
+              provider: userModel.providerId,
+              userAbilities: userModel.abilities,
+            }),
+          },
           description: modelInfo?.description,
           id: userModel.id,
           name: userModel.displayName || modelInfo?.displayName || userModel.id,
