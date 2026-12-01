@@ -24,7 +24,6 @@ import { BriefManifest } from '@lobechat/builtin-tool-brief';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
-import { ChannelManifest } from '@lobechat/builtin-tool-channel';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { CredsManifest } from '@lobechat/builtin-tool-creds';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
@@ -61,6 +60,7 @@ import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { WebOnboardingManifest } from '@lobechat/builtin-tool-web-onboarding';
 import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
 import { WorkManifest } from '@lobechat/builtin-tool-work';
+import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
 import { isDesktop, RECOMMENDED_SKILLS, RecommendedSkillType } from '@lobechat/const';
 import {
   type AgentPluginEntry,
@@ -558,13 +558,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     manifest: CalculatorManifest,
     type: 'builtin',
   },
-  {
-    discoverable: false,
-    hidden: true,
-    identifier: ChannelManifest.identifier,
-    manifest: ChannelManifest,
-    type: 'builtin',
-  },
+  ...businessBuiltinTools,
   {
     identifier: MessageManifest.identifier,
     manifest: MessageManifest,

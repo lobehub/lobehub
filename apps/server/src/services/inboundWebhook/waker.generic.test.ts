@@ -392,7 +392,7 @@ describe('generic webhook wakes', () => {
     expect(await model.findById(id)).toBeUndefined();
   });
 
-  it('runs a Channel delivery headless, with the hook that posts its answer there', async () => {
+  it('runs a stored Channel delivery headless, with no post hook when channels are off', async () => {
     await seedWebhook({ autoApprove: true, delivery: { channelId: 'chn_1', threadId: 'cht_1' } });
     await seedSignal();
 
@@ -401,12 +401,11 @@ describe('generic webhook wakes', () => {
     const [params] = execute.mock.calls[0];
     // Nobody can approve a tool in the Channel: never park, whatever the user's settings.
     expect(params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
-    expect(params.instructions).toContain('posted as your message in the Channel');
+    // The slot defaults have no channels: nothing is told about a post, and no hook posts.
+    expect(params.instructions).toBe('');
     // It may answer with a card, so the card tool is in the run.
     expect(params.additionalPluginIds).toEqual(['lobe-a2ui']);
-    expect(params.hooks).toEqual([
-      expect.objectContaining({ id: `inbound-webhook-report:${id}`, type: 'onComplete' }),
-    ]);
+    expect(params.hooks).toEqual([]);
   });
 
   it('runs a webhook without a Channel delivery with no report hook', async () => {

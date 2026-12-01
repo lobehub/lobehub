@@ -1,24 +1,22 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { OwnerChannelReportResult } from '@lobechat/types';
 
-import {
-  createOwnerChannelReportHook as createReportHook,
-  OWNER_CHANNEL_INSTRUCTION as OWNER_INSTRUCTION,
-  reportRunToOwnerChannel as reportRun,
-} from '@/server/services/agentIdentity/ownerChannel';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 
 /** Told to an inbox-woken run whose answer is reported to its owner. Empty when nothing is. */
-export const OWNER_CHANNEL_INSTRUCTION: string = OWNER_INSTRUCTION;
+export const OWNER_CHANNEL_INSTRUCTION: string = '';
 
-/** Reports what an inbox-woken run concluded to the account owner. */
-export const reportRunToOwnerChannel = (
-  db: LobeChatDatabase,
-  params: { accountId: string; operationId: string },
-): Promise<OwnerChannelReportResult> => reportRun(db, params);
+/**
+ * Reports what an inbox-woken run concluded to the account owner. The default has nowhere to
+ * report to.
+ */
+export const reportRunToOwnerChannel = async (
+  _db: LobeChatDatabase,
+  _params: { accountId: string; operationId: string },
+): Promise<OwnerChannelReportResult> => 'no-channel';
 
 /** The completion hook an inbox-woken run carries; none when nothing is reported. */
 export const createOwnerChannelReportHook = (
-  db: LobeChatDatabase,
-  accountId: string,
-): AgentHook | undefined => createReportHook(db, accountId);
+  _db: LobeChatDatabase,
+  _accountId: string,
+): AgentHook | undefined => undefined;
