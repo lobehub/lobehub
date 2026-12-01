@@ -7,8 +7,12 @@ import { toSurfaceRecords } from '@lobehub/a2ui/records';
 import type { MessageModel } from '@/database/models/message';
 
 /**
- * The cards one run drew (`lobe-a2ui.renderUI`), in the order it drew them; malformed states are
- * skipped. Read from the run's Topic, so a post retried after a crash keeps them.
+ * The cards one run drew (`lobe-a2ui.renderUI`), one per `surfaceId` in the order each was first
+ * drawn, each in its latest drawing; malformed states are skipped. Read from the run's Topic, so a
+ * post retried after a crash keeps them. A builtin `renderUI` stores every call as its own tool
+ * result, so a card redrawn under the same `surfaceId` (a model unsure its first drawing counted)
+ * replaces the earlier one here, as `lh card render` replaces it in place; otherwise the reply
+ * carries the same card twice.
  */
 export const runSurfaces = async (
   messages: MessageModel,
@@ -21,7 +25,12 @@ export const runSurfaces = async (
     operationId,
     topicId,
   });
-  return toSurfaceRecords(states.map((state) => (isRecord(state) ? state.surface : undefined)));
+  const latest = new Map<string, ChannelMessageSurface>();
+  for (const surface of toSurfaceRecords(
+    states.map((state) => (isRecord(state) ? state.surface : undefined)),
+  ))
+    latest.set(surface.surfaceId, surface);
+  return [...latest.values()];
 };
 
 /**
