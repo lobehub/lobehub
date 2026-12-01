@@ -1,6 +1,7 @@
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { type TopicRunReopenOutcome, TopicRunService } from '@/server/services/task/topicRun';
@@ -32,9 +33,11 @@ export type ComposerRunRequest = Pick<
   | 'llmExecutor'
   | 'localDeviceId'
   | 'mentionedAgents'
+  | 'model'
   | 'openedByTopicId'
   | 'parentMessageId'
   | 'prompt'
+  | 'provider'
   | 'queuedSuccessor'
   | 'replacesOperationId'
   | 'requireDevice'
@@ -106,6 +109,21 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
         threadId: appContext.threadId,
       })
     : undefined;
+  // The composer sends a model only with the send that creates its topic, which pins it. An
+  // existing topic runs on its own pin: changing that is `updateTopic`'s job, behind its own
+  // permission, and a per-run override would bill another model than the topic shows.
+  const newTopicModel =
+    input.model &&
+    input.provider &&
+    !(
+      appContext?.topicId &&
+      (await new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined).findById(
+        appContext.topicId,
+      ))
+    )
+      ? { model: input.model, provider: input.provider }
+      : undefined;
+
   // Recorded on the operation-created boundary and acted on once the
   // dispatch has returned.
   let reopenOutcome: TopicRunReopenOutcome | undefined;
@@ -165,9 +183,11 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
+    model: newTopicModel?.model,
     openedByTopicId: input.openedByTopicId,
     parentMessageId,
     prompt: input.prompt,
+    provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a
