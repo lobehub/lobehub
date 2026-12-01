@@ -139,6 +139,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                   newLabel={newLabel}
                   pricePlaceholder={item.type === 'featured-model-item' ? '—' : undefined}
                   provider={item.provider.id}
+                  restricted={restricted}
                   proBadgeLabel={
                     restricted ? getRestrictedLabel?.(item.model.id, item.provider.id) : undefined
                   }
@@ -200,6 +201,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                   model={item.data.model}
                   newLabel={newLabel}
                   provider={singleProvider.id}
+                  restricted={restricted}
                   proBadgeLabel={
                     restricted
                       ? getRestrictedLabel?.(item.data.model.id, singleProvider.id)
