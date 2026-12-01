@@ -4,6 +4,7 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { serverDBEnv } from '@/config/db';
 import { GenerationBatchModel } from '@/database/models/generationBatch';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -19,6 +20,7 @@ const generationBatchProcedure = wsCompatProcedure.use(serverDatabase).use(async
     ctx: {
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       generationBatchModel: new GenerationBatchModel(ctx.serverDB, ctx.userId, wsId),
+      generationDeletionRepo: new GenerationDeletionRepo(ctx.serverDB, ctx.userId, wsId),
     },
   });
 });
@@ -34,7 +36,7 @@ export const generationBatchRouter = router({
       assertWorkspaceRowManageable(ctx, batch.userId, 'generation batch');
 
       // 1. Delete database records (including the generated files) and get the storage keys to clean
-      const result = await ctx.generationBatchModel.delete(
+      const result = await ctx.generationDeletionRepo.deleteBatch(
         input.batchId,
         serverDBEnv.REMOVE_GLOBAL_FILE,
       );

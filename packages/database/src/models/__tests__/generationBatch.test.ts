@@ -583,7 +583,7 @@ describe('GenerationBatchModel', () => {
   });
 
   describe('delete', () => {
-    it('should delete a generation batch and return batch data with thumbnail URLs', async () => {
+    it('should delete a generation batch and return batch data with its generations', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -611,7 +611,15 @@ describe('GenerationBatchModel', () => {
         ...testBatch,
         userId,
       });
-      expect(result!.filesToDelete).toEqual(['asset-url.jpg', 'thumbnail-url.jpg']);
+      expect(result!.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            thumbnailUrl: 'thumbnail-url.jpg',
+            url: 'asset-url.jpg',
+          }),
+          fileId: null,
+        },
+      ]);
 
       // Verify batch was actually deleted from database
       const deletedBatch = await serverDB.query.generationBatches.findFirst({
@@ -620,7 +628,7 @@ describe('GenerationBatchModel', () => {
       expect(deletedBatch).toBeUndefined();
     });
 
-    it('should delete a video generation batch and collect all asset URLs', async () => {
+    it('should delete a video generation batch and return its full asset', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -643,10 +651,16 @@ describe('GenerationBatchModel', () => {
       const result = await generationBatchModel.delete(createdBatch.id);
 
       expect(result).toBeDefined();
-      expect(result!.filesToDelete).toHaveLength(3);
-      expect(result!.filesToDelete).toContain('video.mp4');
-      expect(result!.filesToDelete).toContain('thumbnail.jpg');
-      expect(result!.filesToDelete).toContain('cover.jpg');
+      expect(result!.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            coverUrl: 'cover.jpg',
+            thumbnailUrl: 'thumbnail.jpg',
+            url: 'video.mp4',
+          }),
+          fileId: null,
+        },
+      ]);
 
       const deletedBatch = await serverDB.query.generationBatches.findFirst({
         where: eq(generationBatches.id, createdBatch.id),
@@ -654,7 +668,7 @@ describe('GenerationBatchModel', () => {
       expect(deletedBatch).toBeUndefined();
     });
 
-    it('should collect multiple thumbnail URLs from multiple generations', async () => {
+    it('should return every generation the batch took with it', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -691,14 +705,16 @@ describe('GenerationBatchModel', () => {
       const result = await generationBatchModel.delete(createdBatch.id);
 
       expect(result).toBeDefined();
-      expect(result!.filesToDelete).toHaveLength(4);
-      expect(result!.filesToDelete).toContain('asset1.jpg');
-      expect(result!.filesToDelete).toContain('thumbnail1.jpg');
-      expect(result!.filesToDelete).toContain('asset2.jpg');
-      expect(result!.filesToDelete).toContain('thumbnail2.jpg');
+      expect(result!.generations).toHaveLength(2);
+      expect(result!.generations).toEqual(
+        expect.arrayContaining([
+          { asset: expect.objectContaining({ url: 'asset1.jpg' }), fileId: null },
+          { asset: expect.objectContaining({ url: 'asset2.jpg' }), fileId: null },
+        ]),
+      );
     });
 
-    it('should return empty thumbnail URLs when no generations have thumbnails', async () => {
+    it('should return no generations for an empty batch', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -708,7 +724,7 @@ describe('GenerationBatchModel', () => {
 
       expect(result).toBeDefined();
       expect(result!.deletedBatch.id).toBe(createdBatch.id);
-      expect(result!.filesToDelete).toEqual([]);
+      expect(result!.generations).toEqual([]);
     });
 
     it('should return undefined when trying to delete non-existent batch', async () => {
@@ -872,7 +888,7 @@ describe('GenerationBatchModel guards', () => {
     expect(rows).toEqual([]);
   });
 
-  it('collects only the urls an asset actually carries when deleting', async () => {
+  it('returns each generation asset as stored when deleting', async () => {
     const batch = await generationBatchModel.create(testBatch);
     await serverDB.insert(generations).values([
       { asset: null, generationBatchId: batch.id, userId },
@@ -882,6 +898,12 @@ describe('GenerationBatchModel guards', () => {
     const result = await generationBatchModel.delete(batch.id);
 
     expect(result?.deletedBatch.id).toBe(batch.id);
-    expect(result?.filesToDelete).toEqual(['cover-only.png']);
+    expect(result?.generations).toHaveLength(2);
+    expect(result?.generations).toEqual(
+      expect.arrayContaining([
+        { asset: null, fileId: null },
+        { asset: { coverUrl: 'cover-only.png', type: 'video' }, fileId: null },
+      ]),
+    );
   });
 });

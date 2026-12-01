@@ -1,7 +1,9 @@
+import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 
 import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { FileService } from '@/server/services/file';
 import { GenerationService } from '@/server/services/generation';
@@ -9,8 +11,16 @@ import { GenerationService } from '@/server/services/generation';
 import { generationTopicRouter } from '../generationTopic';
 
 vi.mock('@/database/models/generationTopic');
+vi.mock('@/database/repositories/generationDeletion');
 vi.mock('@/server/services/file');
 vi.mock('@/server/services/generation');
+
+/** The delete runs through the repository; `findById` stays on the model. */
+const mockDeleteTopic = (deleteTopic: Mock) =>
+  vi.mocked(GenerationDeletionRepo).mockImplementation(function () {
+    // Partial mock: the router only calls `deleteTopic`.
+    return { deleteTopic } as unknown as GenerationDeletionRepo;
+  });
 
 const deletedTopicWithCover = (mockTopicId: string, mockCoverUrl: string) => ({
   id: mockTopicId,
@@ -289,9 +299,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -322,9 +332,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -357,9 +367,9 @@ describe('generationTopicRouter', () => {
     const mockDeleteFiles = vi.fn().mockRejectedValue(new Error('S3 deletion failed'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -402,9 +412,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -440,9 +450,9 @@ describe('generationTopicRouter', () => {
       .mockRejectedValue(new Error('Some files could not be deleted from S3'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -472,9 +482,9 @@ describe('generationTopicRouter', () => {
     const mockDelete = vi.fn().mockResolvedValue(undefined);
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(undefined),
       } as any;
     });
