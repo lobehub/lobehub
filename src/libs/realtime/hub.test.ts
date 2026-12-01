@@ -38,6 +38,18 @@ describe('RealtimeHub', () => {
     expect(hub.status).toBe('off');
   });
 
+  it('stays off when resolving the socket throws', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hub = new RealtimeHub({
+      resolve: () => {
+        throw new Error('store not ready');
+      },
+    });
+    expect(() => hub.ensure()).not.toThrow();
+    expect(hub.status).toBe('off');
+    error.mockRestore();
+  });
+
   it('follows the socket status and dials it once', () => {
     const mux = fakeMux();
     const hub = hubFor(mux);

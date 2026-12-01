@@ -9,7 +9,7 @@ import {
   markGatewayMuxUnavailable,
   onGatewayMuxRegistryReset,
 } from '@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry';
-import { useUserStore } from '@/store/user';
+import { getUserStoreState, useUserStore } from '@/store/user';
 
 import { coalesceRefresh } from './coalesce';
 import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
@@ -19,13 +19,12 @@ export type { RealtimeEvent, RealtimeOperationEvent, RealtimeStatus, RealtimeTop
 export { RealtimeHub } from './hub';
 export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } from './policy';
 
-const isSignedIn = (s: ReturnType<typeof useUserStore.getState>) =>
-  s.isUserStateInit && !!s.isSignedIn;
+const isSignedIn = (s: ReturnType<typeof getUserStoreState>) => s.isUserStateInit && !!s.isSignedIn;
 
 /** The signed-in user's own socket; share visitors never get user-level notices. */
 const ownerIdentity = (): GatewayMuxIdentity | undefined => {
   // The socket mints its token from the session; dialing without one only burns the auth budget.
-  if (!isSignedIn(useUserStore.getState()) || !canUseGatewayProtocolV2()) return;
+  if (!isSignedIn(getUserStoreState()) || !canUseGatewayProtocolV2()) return;
   const gatewayUrl = getGatewayServerConfig()?.agentGatewayUrl;
   if (!gatewayUrl) return;
   const identity = { gatewayUrl };

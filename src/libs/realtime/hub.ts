@@ -98,7 +98,13 @@ export class RealtimeHub {
 
   /** Attach to the current socket (dialing it if needed). Idempotent and cheap. */
   ensure = (): void => {
-    const mux = this.source.resolve();
+    let mux: GatewayMuxClient | undefined;
+    try {
+      mux = this.source.resolve();
+    } catch (error) {
+      // Push is an optimization: failing to resolve the socket leaves views on plain polling.
+      console.error('[realtime] could not resolve the gateway socket', error);
+    }
     if (mux === this.#mux) return;
     this.#detach?.();
     this.#detach = undefined;
