@@ -357,3 +357,53 @@ describe('heterogeneous provider binding protocol resolver', () => {
     ).toBe('agentUnsupported');
   });
 });
+
+describe('LobeBase binding', () => {
+  const lobebase = (config: AiProviderRuntimeConfig['config'] = {}) =>
+    runtime('router', { config, settings: { sdkType: 'router', supportResponsesApi: true } });
+
+  it('binds Codex over Responses at the LobeBase endpoint when the base URL is empty', () => {
+    const result = resolveHeterogeneousProviderBinding({
+      agentType: 'codex',
+      apiConfig: { model: 'gpt-6.2-sol', providerId: 'lobebase' },
+      providerEnabled: true,
+      runtimeConfig: lobebase({ enableResponseApi: true }),
+    });
+
+    expect(result.resolution).toMatchObject({
+      endpoint: 'https://api.lobebase.com/v1',
+      protocol: 'openai-responses',
+    });
+  });
+
+  it.each(['pi', 'kimi-code'])(
+    'gives %s the LobeBase endpoint for Chat Completions when the base URL is empty',
+    (agentType) => {
+      const result = resolveHeterogeneousProviderBinding({
+        agentType,
+        apiConfig: { model: 'glm-5.3', providerId: 'lobebase' },
+        providerEnabled: true,
+        runtimeConfig: lobebase(),
+      });
+
+      expect(result.resolution).toMatchObject({
+        endpoint: 'https://api.lobebase.com/v1',
+        protocol: 'openai-chat-completions',
+      });
+    },
+  );
+
+  it('keeps a configured LobeBase base URL', () => {
+    const result = resolveHeterogeneousProviderBinding({
+      agentType: 'kimi-code',
+      apiConfig: { model: 'glm-5.3', providerId: 'lobebase' },
+      providerEnabled: true,
+      runtimeConfig: runtime('router', {
+        keyVaults: { apiKey: 'test-key', baseURL: 'https://lb.example.com/v1' },
+        settings: { sdkType: 'router', supportResponsesApi: true },
+      }),
+    });
+
+    expect(result.resolution?.endpoint).toBe('https://lb.example.com/v1');
+  });
+});
