@@ -8,6 +8,7 @@ import { useNavigate, useParams } from 'react-router';
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
 
 import ThisComputer from './ThisComputer';
+import WorkspaceDevicesHint from './WorkspaceDevicesHint';
 
 interface PageProps {
   mobile?: boolean;
@@ -34,6 +35,10 @@ const Page = memo<PageProps>(() => {
   // page title, so the toolbar's leading slot stays empty.
   const list = (
     <Flexbox gap={24}>
+      {/* A device shared to a workspace only lists inside that workspace, so
+          the personal page hands the caller the way there instead of looking
+          like the share failed. */}
+      <WorkspaceDevicesHint />
       <DeviceManager scope={'personal'} onConnect={handleConnect} onOpenDevice={openDevice} />
       {isDesktop && <ThisComputer />}
     </Flexbox>

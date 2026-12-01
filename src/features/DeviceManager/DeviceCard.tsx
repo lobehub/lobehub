@@ -283,9 +283,14 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
               {isManaged && <ManagedDeviceBadge />}
               {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
               {device.scope === 'workspace' && device.sharedByAdmin && (
-                <Tag color={'gold'} size={'small'}>
-                  {t('devices.share.adminShared')}
-                </Tag>
+                // Console-created share: the tag answers "why is this here and
+                // why can't I remove it", so the read-only boundary is not a
+                // surprise when the card has no actions menu.
+                <Tooltip title={t('devices.share.adminReadonlyHint')}>
+                  <Tag color={'gold'} size={'small'}>
+                    {t('devices.share.adminShared')}
+                  </Tag>
+                </Tooltip>
               )}
               {device.scope === 'workspace' && device.sharedFromPersonal && (
                 // Member-shared machine (vs directly enrolled infra) — mirrors the
@@ -325,23 +330,21 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
               </Tooltip>
             )}
             {canEdit && (
+              // `useCanEditDevice` already excludes console-created shares, so
+              // this menu never opens empty on a read-only admin share.
               <DropdownMenu
                 placement={'bottomRight'}
-                items={
-                  device.sharedByAdmin
-                    ? [] // Admin shares are public-only and console-managed.
-                    : [
-                        ...visibilityItems,
-                        ...shareItems,
-                        {
-                          danger: true,
-                          icon: <Icon icon={Trash2Icon} />,
-                          key: 'remove',
-                          label: t('devices.actions.remove'),
-                          onClick: handleRemove,
-                        },
-                      ]
-                }
+                items={[
+                  ...visibilityItems,
+                  ...shareItems,
+                  {
+                    danger: true,
+                    icon: <Icon icon={Trash2Icon} />,
+                    key: 'remove',
+                    label: t('devices.actions.remove'),
+                    onClick: handleRemove,
+                  },
+                ]}
               >
                 <ActionIcon icon={MoreVerticalIcon} size={'small'} title={tCommon('more')} />
               </DropdownMenu>

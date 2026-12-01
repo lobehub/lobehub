@@ -21,6 +21,8 @@ vi.mock('@/business/server/managedDevice', () => ({
 vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
   const mod = await vi.importActual<{ trpc: any }>('@/libs/trpc/lambda/init');
   return {
+    // Membership is not what this file tests; the device chain still names it.
+    lobeWorkspaceAuth: mod.trpc.middleware(async (opts: any) => opts.next()),
     requireWorkspaceRole: () => mod.trpc.middleware(async (opts: any) => opts.next()),
     wsCompatProcedure: mod.trpc.procedure,
     wsProcedure: mod.trpc.procedure,

@@ -7,7 +7,7 @@ import { RotateCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { normalizeAsyncError } from '@/libs/swr/normalizeError';
+import { isWorkspaceMembershipError, normalizeAsyncError } from '@/libs/swr/normalizeError';
 
 /**
  * The error counterpart to the loading family (`Spin`,
@@ -103,12 +103,23 @@ const AsyncError = memo<AsyncErrorProps>(
     const [detailsOpen, setDetailsOpen] = useState(false);
     const hasDetails = details !== undefined && details !== null && details !== '';
 
+    // A workspace the caller is no longer a member of can never succeed on
+    // retry and deserves its own explanation — the generic 403 copy reads like
+    // a permissions bug rather than "you were removed from this workspace".
+    const membershipDenied = isWorkspaceMembershipError(error);
+
     // Status-specific copy when we recovered a status, else the generic reason.
     const reason =
       description ??
-      (status ? t(`response.${status}` as any, t('asyncState.desc')) : t('asyncState.desc'));
-    const heading = title ?? t('asyncState.title');
-    const showRetry = !!onRetry && retryable;
+      (membershipDenied
+        ? t('asyncState.notWorkspaceMember.desc')
+        : status
+          ? t(`response.${status}` as any, t('asyncState.desc'))
+          : t('asyncState.desc'));
+    const heading =
+      title ??
+      (membershipDenied ? t('asyncState.notWorkspaceMember.title') : t('asyncState.title'));
+    const showRetry = !!onRetry && retryable && !membershipDenied;
 
     // ─── metric: a failed marker where a number would render (never a fake $0) ───
     if (variant === 'metric') {

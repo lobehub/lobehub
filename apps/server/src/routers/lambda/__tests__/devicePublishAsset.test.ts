@@ -23,6 +23,9 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
 
   return {
     ...actual,
+    // Membership is not what this file tests: the device chain names the guard,
+    // and the ctx it drives never carries a real membership row.
+    lobeWorkspaceAuth: trpc.middleware(async (opts: any) => opts.next()),
     requireWorkspaceRoleWhenScoped: (minRole: WorkspaceRole) =>
       trpc.middleware(async ({ ctx, next }) => {
         const { workspaceId, workspaceRole } = ctx as {
