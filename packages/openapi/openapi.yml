@@ -45957,6 +45957,14 @@ paths:
                         anyOf:
                           - type: object
                             properties:
+                              cachedInputTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                                description: Input tokens read from the provider cache; already counted in
+                                  `inputTokens`.
                               inputTokens:
                                 anyOf:
                                   - type: integer
@@ -45982,6 +45990,7 @@ paths:
                                     maximum: 9007199254740991
                                   - type: "null"
                             required:
+                              - cachedInputTokens
                               - inputTokens
                               - outputTokens
                               - reasoningTokens
@@ -46015,6 +46024,7 @@ paths:
                   reasoning: null
                   text: Hanging hand tools, organising cables and storing small parts bins.
                   usage:
+                    cachedInputTokens: 0
                     inputTokens: 24
                     outputTokens: 14
                     reasoningTokens: null
@@ -46324,10 +46334,54 @@ paths:
                         description: The generated object, valid for the requested schema.
                       provider:
                         type: string
+                      usage:
+                        anyOf:
+                          - type: object
+                            properties:
+                              cachedInputTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                                description: Input tokens read from the provider cache; already counted in
+                                  `inputTokens`.
+                              inputTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                              outputTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                              reasoningTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                              totalTokens:
+                                anyOf:
+                                  - type: integer
+                                    minimum: -9007199254740991
+                                    maximum: 9007199254740991
+                                  - type: "null"
+                            required:
+                              - cachedInputTokens
+                              - inputTokens
+                              - outputTokens
+                              - reasoningTokens
+                              - totalTokens
+                          - type: "null"
                     required:
                       - model
                       - object
                       - provider
+                      - usage
                   message:
                     type: string
                   success:
@@ -46351,6 +46405,12 @@ paths:
                       - Extrude 40 mm
                       - Fillet
                   provider: lobehub
+                  usage:
+                    cachedInputTokens: 0
+                    inputTokens: 96
+                    outputTokens: 31
+                    reasoningTokens: 0
+                    totalTokens: 127
                 success: true
                 timestamp: 2026-01-01T00:00:00.000Z
           description: Successful response

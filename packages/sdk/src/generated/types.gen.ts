@@ -16904,6 +16904,10 @@ export type PostApiV1TextGenerationsResponses = {
              */
             text: string;
             usage: {
+                /**
+                 * Input tokens read from the provider cache; already counted in `inputTokens`.
+                 */
+                cachedInputTokens: number | null;
                 inputTokens: number | null;
                 outputTokens: number | null;
                 reasoningTokens: number | null;
@@ -17060,6 +17064,16 @@ export type PostApiV1ObjectsGenerationsResponses = {
                 [key: string]: unknown;
             };
             provider: string;
+            usage: {
+                /**
+                 * Input tokens read from the provider cache; already counted in `inputTokens`.
+                 */
+                cachedInputTokens: number | null;
+                inputTokens: number | null;
+                outputTokens: number | null;
+                reasoningTokens: number | null;
+                totalTokens: number | null;
+            } | null;
         };
         message?: string;
         success: true;

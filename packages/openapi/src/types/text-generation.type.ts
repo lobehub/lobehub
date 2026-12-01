@@ -132,6 +132,11 @@ export const ObjectGenerationRequestSchema = TextGenerationInputSchema.omit({
   .refine(needsInput, needsInputIssue);
 
 export const TextGenerationUsageSchema = z.object({
+  cachedInputTokens: z
+    .number()
+    .int()
+    .nullable()
+    .describe('Input tokens read from the provider cache; already counted in `inputTokens`.'),
   inputTokens: z.number().int().nullable(),
   outputTokens: z.number().int().nullable(),
   reasoningTokens: z.number().int().nullable(),
@@ -159,6 +164,7 @@ export const ObjectGenerationSchema = z.object({
     .record(z.string(), z.unknown())
     .describe('The generated object, valid for the requested schema.'),
   provider: z.string(),
+  usage: TextGenerationUsageSchema.nullable(),
 });
 
 export type TextGenerationRequest = z.infer<typeof TextGenerationRequestSchema>;
