@@ -25,7 +25,7 @@ They take on work by themselves and get better every week.
 [![][github-forks-shield]][github-forks-link]
 [![][github-stars-shield]][github-stars-link]
 [![][github-issues-shield]][github-issues-link]
-[![][github-license-shield]][github-license-link]<br>
+[![][github-license-shield]][github-license-link]<br/>
 
 **Share LobeHub Repository**
 
@@ -88,7 +88,7 @@ Whether for users or professional developers, LobeHub will be your AI Agent play
 
 > \[!IMPORTANT]
 >
-> **Star Us**, You will receive all release notifications from GitHub without any delay \~ ⭐️
+> **Star Us**, and you will receive all release notifications from GitHub without any delay \~ ⭐️
 
 [![][image-star]][github-stars-link]
 
