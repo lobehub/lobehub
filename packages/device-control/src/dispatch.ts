@@ -42,6 +42,7 @@ import type {
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
 import { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE, type DeviceCliRestartParams } from '@lobechat/types';
+import { isPlainRecord } from '@lobechat/utils/object';
 
 import {
   assertOutsideAgentCredentialRoot,
@@ -168,6 +169,7 @@ export const DEVICE_RPC_METHODS = [
   'installAgentCredential',
   'removeAgentCredential',
   'checkAgentCredential',
+  'runManagedCredentialCommand',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -691,6 +693,25 @@ export const executeDeviceRpc = async (
 
     case 'checkAgentCredential': {
       return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runManagedCredentialCommand': {
+      if (!deps.runManagedCredentialCommand) throw new Error('This is not a managed device');
+      if (
+        !isPlainRecord(params) ||
+        Object.keys(params).length !== 1 ||
+        !Object.hasOwn(params, 'ticket') ||
+        typeof params.ticket !== 'string' ||
+        !params.ticket.length ||
+        params.ticket.length > 128
+      )
+        throw new Error('Invalid managed command request');
+      try {
+        return await deps.runManagedCredentialCommand(params.ticket);
+      } catch {
+        // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
+        throw new Error('Managed credential command unavailable');
+      }
     }
 
     default: {

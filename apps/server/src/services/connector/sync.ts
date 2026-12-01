@@ -23,11 +23,7 @@ import type { ConnectorModel, DecryptedConnector } from '@/database/models/conne
 import type { ConnectorLinkModel, DecryptedConnectorLink } from '@/database/models/connectorLink';
 import type { ConnectorToolModel, SyncToolInput } from '@/database/models/connectorTool';
 import type { ConnectorCredentials } from '@/database/schemas';
-import {
-  ConnectorMcpConnectionType,
-  ConnectorStatus,
-  ConnectorToolPermission,
-} from '@/database/schemas';
+import { ConnectorMcpConnectionType, ConnectorStatus } from '@/database/schemas';
 import type { AuthConfig, McpTool } from '@/libs/mcp';
 import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
@@ -148,24 +144,9 @@ export interface ConnectorToolSyncOptions {
   pruneMissingAutoTools?: boolean;
 }
 
-/** After a sync: delete the connector's `auto` tools that `listedToolNames` no longer has. */
-export const pruneMissingAutoConnectorTools = async (
-  connectorToolModel: Pick<ConnectorToolModel, 'deleteToolsNotIn' | 'queryByConnector'>,
-  connectorId: string,
-  listedToolNames: string[],
-): Promise<void> => {
-  const tombstones = (await connectorToolModel.queryByConnector(connectorId))
-    .filter((tool) => tool.permission !== ConnectorToolPermission.auto)
-    .map((tool) => tool.toolName);
-  await connectorToolModel.deleteToolsNotIn(connectorId, [...listedToolNames, ...tombstones]);
-};
-
 type ConnectorToolWriteContext = {
   connectorModel: Pick<ConnectorModel, 'updateStatus'>;
-  connectorToolModel: Pick<
-    ConnectorToolModel,
-    'deleteToolsNotIn' | 'queryByConnector' | 'upsertMany'
-  >;
+  connectorToolModel: Pick<ConnectorToolModel, 'replaceCatalog' | 'upsertMany'>;
 };
 
 /**
@@ -178,13 +159,10 @@ export const writeConnectorToolSyncInputs = async (
   ctx: ConnectorToolWriteContext,
   options: ConnectorToolSyncOptions = {},
 ): Promise<{ toolCount: number }> => {
-  await ctx.connectorToolModel.upsertMany(connectorId, syncInputs);
   if (options.pruneMissingAutoTools) {
-    await pruneMissingAutoConnectorTools(
-      ctx.connectorToolModel,
-      connectorId,
-      syncInputs.map((tool) => tool.toolName),
-    );
+    await ctx.connectorToolModel.replaceCatalog(connectorId, syncInputs);
+  } else {
+    await ctx.connectorToolModel.upsertMany(connectorId, syncInputs);
   }
   await ctx.connectorModel.updateStatus(connectorId, ConnectorStatus.connected);
   return { toolCount: syncInputs.length };
@@ -243,6 +221,8 @@ export interface ConnectorToolListOptions {
   humanInterventions?: ReadonlyMap<string, unknown>;
   /** List with this account's credentials instead of the connector's primary one. */
   linkId?: string;
+  /** Fetch fresh, complete listings for all linked accounts before publishing the connector catalog. */
+  refreshCatalog?: boolean;
 }
 
 /** The OAuth account a listing ran as, which a sync marks with the outcome. */
@@ -309,26 +289,43 @@ export const listConnectorToolSyncInputs = async (
   const { link } = account;
   connector = account.connector;
 
-  const mcpParams = buildConnectorMcpParams(connector);
-
   const mcpApps = await isMcpAppsEnabled(ctx.userId);
   const mcpEvents = await isWebhookEnabled(ctx.userId);
-  let rawTools: Awaited<ReturnType<typeof mcpService.listRawTools>>;
   let events: ConnectorToolListing['events'];
-  try {
-    // A server may list the tools only its views call just to a client
-    // announcing MCP Apps; they are synced, and kept from the model, all the same
-    const deviceTools = await listOnDevice(connector, mcpParams, ctx, mcpApps);
-    rawTools = deviceTools ?? (await mcpService.listRawTools(mcpParams, { mcpApps, mcpEvents }));
-    if (mcpEvents)
-      // Event webhooks need a server the cloud reaches directly; a connector that runs
-      // through a device never offers them, so it is not even asked.
-      events = deviceTools
-        ? { supported: false }
-        : await mcpService.getEventsCapability(mcpParams, { mcpApps, mcpEvents });
-  } catch (err) {
-    await options.onListError?.({ link, linkCount: account.accountCount });
-    throw err;
+  const listAccount = async (resolved: typeof account) => {
+    const mcpParams = buildConnectorMcpParams(resolved.connector);
+    try {
+      const deviceTools = await listOnDevice(resolved.connector, mcpParams, ctx, mcpApps);
+      const tools =
+        deviceTools ??
+        (await mcpService.listRawTools(mcpParams, {
+          mcpApps,
+          mcpEvents,
+          ...(options.refreshCatalog && { refreshCatalog: true }),
+        }));
+      if (mcpEvents && resolved === account) {
+        events = deviceTools
+          ? { supported: false }
+          : await mcpService.getEventsCapability(mcpParams, { mcpApps, mcpEvents });
+      }
+      return tools;
+    } catch (err) {
+      await options.onListError?.({ link: resolved.link, linkCount: resolved.accountCount });
+      throw err;
+    }
+  };
+  let rawTools = await listAccount(account);
+  if (options.refreshCatalog && account.accountCount > 1) {
+    // Process the primary account first: its schema wins when two accounts list the same name.
+    const byName = new Map(rawTools.map((tool) => [tool.name, tool]));
+    for (const id of account.linkIds) {
+      if (id === link?.id) continue;
+      const other = await resolveConnectorAccount(connector, ctx, id);
+      for (const tool of await listAccount(other)) {
+        if (!byName.has(tool.name)) byName.set(tool.name, tool);
+      }
+    }
+    rawTools = [...byName.values()];
   }
 
   // Only an install holds the marketplace's policy. Any other sync (the
@@ -338,7 +335,7 @@ export const listConnectorToolSyncInputs = async (
   const keptMandatory = options.humanInterventions
     ? new Set<string>()
     : new Set(
-        (await ctx.connectorToolModel.queryByConnector(connectorId))
+        (await ctx.connectorToolModel.queryByConnector(connectorId, { includeUnavailable: true }))
           .filter((tool) => hasMandatoryApproval(tool.metadata))
           .map((tool) => tool.toolName),
       );
@@ -403,9 +400,14 @@ export const syncConnectorToolsById = async (
   options: ConnectorToolSyncOptions & ConnectorToolListOptions = {},
 ): Promise<{ toolCount: number }> => {
   const { pruneMissingAutoTools, ...listOptions } = options;
+  // A callback scoped to one OAuth account may only merge what that account listed.
+  const replaceCatalog = !options.linkId && (options.refreshCatalog || pruneMissingAutoTools);
   const { events, link, syncInputs } = await listConnectorToolSyncInputs(connectorId, ctx, {
     ...listOptions,
+    refreshCatalog: replaceCatalog,
     onListError: async (account) => {
+      // A background attempt must leave the previously usable connector and accounts intact.
+      if (options.refreshCatalog) return;
       if (account.link)
         await getConnectorLinkModel(ctx).updateStatus(connectorId, account.link.id, 'error');
       if (account.linkCount < 2)
@@ -420,7 +422,7 @@ export const syncConnectorToolsById = async (
       });
   }
   const result = await writeConnectorToolSyncInputs(connectorId, syncInputs, ctx, {
-    pruneMissingAutoTools,
+    pruneMissingAutoTools: replaceCatalog,
   });
   if (link) await getConnectorLinkModel(ctx).updateStatus(connectorId, link.id, 'connected');
   return result;

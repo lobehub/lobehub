@@ -20,6 +20,8 @@ import {
   installMarketplaceMcpConnector,
   type MarketMcpManifest,
 } from '@/server/services/connector/marketplaceInstall';
+import { syncConnectorToolsById } from '@/server/services/connector/sync';
+import { mcpService } from '@/server/services/mcp';
 
 import { searchMarketTools } from '../marketToolSearch';
 import { resolveOrInstallMarketPlugin } from '../pluginResolution';
@@ -248,6 +250,47 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
       ).toContain(IDENTIFIER);
     },
   );
+
+  it('offers only the latest HTTP catalog on the next activation after an upstream rename', async () => {
+    const connector = await connectorModel.create({
+      identifier: IDENTIFIER,
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: 'https://fixture.example/mcp',
+      name: 'Fixture',
+      sourceType: 'custom',
+      status: 'connected',
+    });
+    const connectorToolModel = new ConnectorToolModel(db, userId);
+    await connectorToolModel.upsertMany(connector.id, [
+      { toolName: 'A', crudType: 'read', defaultPermission: 'needs_approval' },
+      { toolName: 'B', crudType: 'read' },
+    ]);
+    const listing = vi.spyOn(mcpService, 'listRawTools').mockResolvedValue([
+      { name: 'B', inputSchema: { type: 'object' } },
+      { name: 'C', inputSchema: { type: 'object' } },
+    ]);
+    try {
+      await syncConnectorToolsById(
+        connector.id,
+        { connectorModel, connectorToolModel, serverDB: undefined, userId },
+        { refreshCatalog: true },
+      );
+      const run = await nextRun();
+      const activated = run.toolsEngine!.generateToolsDetailed({
+        context: { isExplicitActivation: true },
+        model: 'test-model',
+        provider: 'test-provider',
+        skipDefaultTools: true,
+        toolIds: [IDENTIFIER],
+      });
+      expect(
+        offeredToolNames(activated.tools).filter((name) => name.startsWith(IDENTIFIER)),
+      ).toEqual([`${IDENTIFIER}____B____mcp`, `${IDENTIFIER}____C____mcp`]);
+    } finally {
+      listing.mockRestore();
+    }
+  });
 
   it('offers an inherited install on demand and honors an explicit opt-out', async () => {
     await installFromServer();
