@@ -4628,6 +4628,8 @@
   "workspace.wizard.step3.subtitle": "通过电子邮件添加您的团队成员。您也可以稍后邀请他们。",
   "workspace.wizard.step3.title": "欢迎来到 {{name}}！",
   "workspace.wizard.title": "创建工作区",
+  "workspaceDirectory.empty": "还没有被加入任何工作区。",
+  "workspaceDirectory.title": "我的工作区",
   "workspaceSetting.breadcrumb.settings": "设置",
   "workspaceSetting.devices.connectTitlePrivate": "添加私人设备",
   "workspaceSetting.devices.connectTitlePublic": "添加工作区设备",

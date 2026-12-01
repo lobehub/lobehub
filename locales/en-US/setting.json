@@ -4628,6 +4628,8 @@
   "workspace.wizard.step3.subtitle": "Add your team members by email. You can also invite them later.",
   "workspace.wizard.step3.title": "Welcome to {{name}}!",
   "workspace.wizard.title": "Create Workspace",
+  "workspaceDirectory.empty": "You have not been added to any workspace yet.",
+  "workspaceDirectory.title": "My workspaces",
   "workspaceSetting.breadcrumb.settings": "Settings",
   "workspaceSetting.devices.connectTitlePrivate": "Add private device",
   "workspaceSetting.devices.connectTitlePublic": "Add public device",

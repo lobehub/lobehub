@@ -4354,6 +4354,8 @@ When I am ___, I need ___
   'workspace.onboarding.step4.marketProfileCreate':
     "We couldn't set up your Community profile automatically. <cta>Create one in the Marketplace</cta> so workspace agents can be shared.",
   'workspace.onboarding.step4.cta': 'Enter workspace',
+  'workspaceDirectory.empty': 'You have not been added to any workspace yet.',
+  'workspaceDirectory.title': 'My workspaces',
   'workspaceSetting.breadcrumb.settings': 'Settings',
   'workspaceSetting.devices.connectTitlePrivate': 'Add private device',
   'workspaceSetting.devices.connectTitlePublic': 'Add public device',

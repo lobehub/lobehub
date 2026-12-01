@@ -2,6 +2,9 @@ export default {
   'asyncState.desc': 'Something went wrong while loading. Please try again.',
   'asyncState.hideDetails': 'Hide details',
   'asyncState.metricLabel': 'Failed to load',
+  'asyncState.notWorkspaceMember.desc':
+    'You are not a member of this workspace, or your membership was removed. Ask an administrator to add you back.',
+  'asyncState.notWorkspaceMember.title': 'No access to this workspace',
   'asyncState.showDetails': 'Show details',
   'asyncState.title': 'Failed to load',
   'otherScope.desc': 'It belongs to {{name}}, not the space you are in now.',
