@@ -24,7 +24,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTransaction } from 'drizzle-orm/pg-core';
 
-import type { FileItem, NewFile, NewGlobalFile } from '../schemas';
+import type { FileItem, NewFile, NewGlobalFile } from '../../schemas';
 import {
   agentsFiles,
   asyncTasks,
@@ -48,16 +48,16 @@ import {
   topics,
   users,
   verifyEvidence,
-} from '../schemas';
-import type { LobeChatDatabase, Transaction } from '../type';
-import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
+} from '../../schemas';
+import type { LobeChatDatabase, Transaction } from '../../type';
+import { buildFileCategoryFilter } from '../../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
-} from '../utils/fileVisibility';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+} from '../../utils/fileVisibility';
+import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 
 /**
  * Minimal file descriptor used to bootstrap user-uploaded files into a sandbox.
