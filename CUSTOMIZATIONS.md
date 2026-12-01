@@ -622,6 +622,13 @@ T-100 修复（2026-11-26，分支 `feat/cust011-f-session-default-model`，提�
 - **已知限制**：Next 代理 `src/proxy.ts` 的 matcher 只列了已知根段，`/{workspaceSlug}/...` 的**整页刷新**会被 Next 兜底 307 回 `/`（客户端内点击「我的工作区」不受影响）。补 matcher 需要与保留根段表同步，避免误吞静态资源；留待工作区深链需求确认后单独处理。
 - **不改变的部分**：`adminProcedure` 语义与云版计费 / 套餐代码均未修改；管理台设备详情共享卡片仍走 `adminConsole.listWorkspaces`（管理员视角），本次只补齐普通成员的读取能力。
 
+- **工作区作用域鉴权（T-153a，2026-12-01）**：`X-Workspace-Id` 只是**声明**。新增真校验 `lobeWorkspaceAuth`（`packages/business-server/src/trpc-middlewares/workspaceAuth.ts`）：`ctx.workspaceId` 非空时查 `workspace_members`（`deleted_at IS NULL`），非成员 / 已移除成员 / 工作区不存在 → 403 `FORBIDDEN` + `message = NOT_A_WORKSPACE_MEMBER`（结构化码 `error.data.errorData.code`）；通过则把 `ctx.workspaceRole`（`owner | admin | member | viewer`，`owner` 以 `workspaces.primary_owner_id` 为准，遗留 co-owner 标签降级 `admin`）写回上下文。同一 HTTP 请求（batch 共享同一 ctx 对象）只查一次成员关系。
+  - 接入点：`deviceProcedure`（`apps/server/src/routers/lambda/device/procedures.ts`，覆盖 `device.listDevices` 等全部设备读 / 写链路）；`wsProcedure`（`device.workspace.*`、`deviceWorkspaceWorkingDirs`、workspace 契约桩的 `getSettings` / `getMyStatistics`）；`wsAdminProcedure` / `wsOwnerProcedure` 再叠角色门；契约桩 `getById`（compat）显式链上。
+  - `requireWorkspaceRole` 由空实现改为真实现（viewer 写 → 403 `INSUFFICIENT_WORKSPACE_ROLE`，`errorData.requiredRole` 给出所需角色）；`requireWorkspaceRoleWhenScoped` **仍为透传**—— 它的消费方全部挂在尚未校验的 `wsCompatProcedure` 上，提前生效会 403 合法成员。
+  - 语义不变项：`wsProcedure` 缺头仍是 400 `workspaceId is required`；compat 链路缺头仍走个人作用域（个人设备页永远看不到工作区设备，属 T-153c 的可见性引导范围）。
+  - **上游合并检查点**：ⓐ 上游若重写 `workspaceAuth.ts`，必须保留 `lobeWorkspaceAuth` 的真校验与 `ctx.workspaceRole` 填充，否则自部署重新退化为「裸头可信」；ⓑ `packages/trpc/src/lambda/context.ts` 的 `AuthContext.workspaceRole` 是下游所有角色门（`canEditWorkspaceDevice`、`assertWorkspaceRowManageable`、`projectRights`）的类型来源；ⓒ `apps/server/src/routers/lambda/device/index.procedures.test.ts` 里 83 条 device procedure 的链长度 +1 是「设备链路必须校验成员」的守卫，不要为了过测试改回旧值；ⓓ `device/workspaceScope.test.ts` 是越权回归（非成员带他人 `X-Workspace-Id` → 403 且不触达任何设备查询），删了等于放弃这条边界。
+  - **已知边界**：`wsCompatProcedure` 本体仍未校验（`agent` / `file` / `topic` / `sandboxStorage` 等约 90 个内容 router 仍接受裸头，收口需同步更新以 `createCaller` 直接注入 `workspaceId` 的测试套件，见 T-162）；`market.creds.*` 在自部署仍依赖云侧 `cloudWorkspaceAuth`（OSS 为透传），客户端不应在这些调用上带该头。
+
 ## CUST-013：内置服务商自定义品牌（Tellhow AI）
 
 - **问题**：`tellhow` 是内置服务商，但 `@lobehub/icons` 里没有泰豪的 mark。卡片走 `ProviderCombine` 时会退化成灰色齿轮占位图形、且不显示名称，而紧邻的左侧服务商菜单显示「Tellhow AI」—— 同一页面两处对不上（T-136 用户反馈）。
