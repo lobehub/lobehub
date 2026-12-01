@@ -11,8 +11,10 @@ import {
 } from '@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry';
 import { useUserStore } from '@/store/user';
 
+import { coalesceRefresh } from './coalesce';
 import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
 
+export { coalesceRefresh } from './coalesce';
 export type { RealtimeEvent, RealtimeStatus, RealtimeTopic } from './hub';
 export { RealtimeHub } from './hub';
 export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS } from './policy';
@@ -81,12 +83,13 @@ export const useRealtimeStatus = (): RealtimeStatus => {
 };
 
 /**
- * Run `handler` when `topic` changes or the socket resyncs after a drop. Pass `null` to stay
- * idle. The handler may change between renders without resubscribing.
+ * Run `handler` when `topic` changes or the socket resyncs. Pass `null` to stay idle. The handler
+ * may change between renders without resubscribing. When it returns a promise, notices that land
+ * while it runs fold into one trailing call, so a burst never stacks refetches.
  */
 export const useRealtimeTopic = (
   topic: RealtimeTopic | null,
-  handler: (event: RealtimeEvent) => void,
+  handler: (event: RealtimeEvent) => Promise<unknown> | void,
 ): void => {
   const latest = useRef(handler);
   latest.current = handler;
@@ -98,6 +101,7 @@ export const useRealtimeTopic = (
     attach();
     const scoped: RealtimeTopic =
       kind === 'channel' ? { channelId: key, kind } : { kind, topic: key! };
-    return realtimeHub.subscribe(scoped, (event) => latest.current(event));
+    const run = coalesceRefresh((event: RealtimeEvent) => latest.current(event));
+    return realtimeHub.subscribe(scoped, run);
   }, [kind, key]);
 };

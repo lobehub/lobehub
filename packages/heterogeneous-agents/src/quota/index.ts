@@ -1,3 +1,4 @@
+export * from '../adapters/antigravity/quota';
 export * from '../adapters/claudeCode/quota';
 export * from '../adapters/claudeCode/quotaRouting';
 export * from '../adapters/codex/quota';

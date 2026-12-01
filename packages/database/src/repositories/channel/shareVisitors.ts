@@ -50,6 +50,18 @@ const shareVisitorChannels = (db: LobeChatDatabase | Transaction) =>
     .innerJoin(agentShares, eq(agentShares.agentId, agents.id))
     .leftJoin(users, eq(users.id, channels.userId));
 
+/** Whether `viewerId` may read the visitor conversation `channelId` (see `readShareVisitorChannel`). */
+export const isShareVisitorChannelReadable = async (
+  db: LobeChatDatabase | Transaction,
+  viewerId: string,
+  channelId: string,
+) => {
+  const [found] = await shareVisitorChannels(db)
+    .where(and(eq(channels.id, channelId), shareVisitorChannelWhere(viewerId)))
+    .limit(1);
+  return !!found;
+};
+
 /**
  * Tokens and cost of the runs behind each Channel: every job's private run topic, counted once.
  * The run topics belong to the share's owner, who is the only reader of these totals.

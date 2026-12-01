@@ -1,7 +1,8 @@
+import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { builtinTools } from '@lobechat/builtin-tools';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
+import { getOptedInPluginIds, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
@@ -51,6 +52,19 @@ const bindingOf = ({ policy, topic }: Awaited<ReturnType<typeof loadPolicy>>) =>
 export const getCurrentExecutionBinding = async (input: ToolPolicyContext) =>
   bindingOf(await loadPolicy(input));
 
+/**
+ * A builtin agent (the verifier, …) declares its tools in code: its runtime
+ * config adds them to the run, while its stored row may list none. Count them
+ * as the agent's own plugins, the same as the run did.
+ */
+const withBuiltinRuntimePlugins = (policy: { plugins?: unknown; slug?: string | null }) => {
+  const stored = (policy.plugins ?? []) as NonNullable<Parameters<typeof getOptedInPluginIds>[0]>;
+  if (!policy.slug) return stored;
+  const declared =
+    getAgentRuntimeConfig(policy.slug, { plugins: getOptedInPluginIds(stored) })?.plugins ?? [];
+  return [...stored, ...declared];
+};
+
 export const assertCurrentToolDispatch = async (
   input: ToolPolicyContext & {
     apiName: string;
@@ -66,7 +80,7 @@ export const assertCurrentToolDispatch = async (
     ...input,
     chatConfig: policy.chatConfig,
     executionTarget: policy.agencyConfig?.executionTarget,
-    plugins: policy.plugins ?? undefined,
+    plugins: withBuiltinRuntimePlugins(policy),
     conversationMode: topic?.metadata?.conversationMode,
     currentDeviceId: topic?.metadata?.boundDeviceId ?? policy.agencyConfig?.boundDeviceId,
     currentBinding: bindingOf(loaded),
