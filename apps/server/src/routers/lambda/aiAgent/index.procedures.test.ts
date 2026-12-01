@@ -48,6 +48,7 @@ function expected(): Array<[name: string, type: 'mutation' | 'query']> {
     ['interruptTask', 'mutation'],
     ['issueGatewayUserToken', 'query'],
     ['listClientLlmWaits', 'query'],
+    ['prewarmHeteroAgent', 'mutation'],
     ['processHumanIntervention', 'mutation'],
     ['refreshGatewayToken', 'query'],
     ['refreshHeteroOperationToken', 'mutation'],
