@@ -68,6 +68,7 @@ export {
   QODER_CLI_INSTALL_DOCS_URL,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
 export type {
@@ -87,6 +88,11 @@ export {
 } from './errors';
 export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
+export {
+  buildHeterogeneousSystemPrompt,
+  lobeHubIdentityPrompt,
+  shareVisitorWorkPrompt,
+} from './lobeHubSystemPrompt';
 export type {
   CreateAssistantIntent,
   MainAgentIntent,

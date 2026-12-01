@@ -1,3 +1,4 @@
+import { usesHeterogeneousAgentSystemRole } from '@lobechat/heterogeneous-agents';
 import type { LobeAgentConfig } from '@lobechat/types';
 import type { PartialDeep } from 'type-fest';
 
@@ -6,6 +7,30 @@ import type { PartialDeep } from 'type-fest';
  * or a heterogeneous agent that brings its own runtime (Claude Code, Codex, …).
  */
 export type DriverTarget = { kind: 'harness' } | { command?: string; kind: 'hetero'; type: string };
+
+/**
+ * What a driver switch does to the core instruction, as the line the confirmation shows:
+ * - `adds`: the target appends it to its own system prompt (Claude Code).
+ * - `loses`: it applies now and stops applying on the target.
+ * - `backHarness`: back on LobeHub from a driver it never reached; it and the tools return.
+ * - `backHarnessTools`: back on LobeHub from one it did reach; only the tools return.
+ */
+export type DriverSwitchPromptNote = 'adds' | 'backHarness' | 'backHarnessTools' | 'loses';
+
+export const planDriverSwitchPromptNote = ({
+  currentType,
+  target,
+}: {
+  /** The current heterogeneous driver; undefined on LobeHub. */
+  currentType?: string;
+  target: DriverTarget;
+}): DriverSwitchPromptNote | undefined => {
+  const applies = !currentType || usesHeterogeneousAgentSystemRole(currentType);
+
+  if (target.kind === 'harness') return applies ? 'backHarnessTools' : 'backHarness';
+  if (usesHeterogeneousAgentSystemRole(target.type)) return 'adds';
+  return applies ? 'loses' : undefined;
+};
 
 interface DefaultChatModel {
   model: string;

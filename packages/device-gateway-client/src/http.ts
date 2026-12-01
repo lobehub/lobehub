@@ -362,6 +362,8 @@ export class GatewayHttpClient {
      */
     runCredential?: AgentRunCredential;
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     timeout?: number;
     topicId: string;
     userId: string;

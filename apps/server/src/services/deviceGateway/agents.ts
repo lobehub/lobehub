@@ -175,6 +175,8 @@ export async function dispatchAgentRun(
     /** Credential for this run only; see the request message. Never log it. */
     runCredential?: AgentRunCredential;
     systemContext?: string;
+    /** Appended to the agent's own system prompt; see the request message. */
+    systemPrompt?: string;
     topicId: string;
     userId: string;
     workspaceId?: string;

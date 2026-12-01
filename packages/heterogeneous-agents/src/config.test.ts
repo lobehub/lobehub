@@ -7,6 +7,7 @@ import {
   isHeterogeneousAgentAuthRequired,
   isRemoteHeterogeneousType,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
 } from './config';
 import { getHeterogeneousTypeLabel } from './labels';
 
@@ -106,5 +107,11 @@ describe('heterogeneous agent config', () => {
     expect(isRemoteHeterogeneousType('trae')).toBe(false);
     expect(isRemoteHeterogeneousType('openclaw')).toBe(true);
     expect(isRemoteHeterogeneousType('hermes')).toBe(true);
+  });
+
+  it('applies the core instruction only where the agent appends it to its system prompt', () => {
+    expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
+    expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
+    expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
   });
 });

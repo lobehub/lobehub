@@ -1529,7 +1529,12 @@ export default {
   'settingAgent.driver.brings.harness': 'You choose the model, tools, and instruction.',
   'settingAgent.driver.brings.hetero':
     'Brings its own model, tools and instruction; you set where it runs.',
+  'settingAgent.driver.brings.heteroInstruction':
+    'Brings its own model and tools and follows your core instruction too; you set where it runs.',
+  'settingAgent.driver.switchAddsPrompt':
+    "The core instruction is added after {{name}}'s own system prompt.",
   'settingAgent.driver.switchBackHarness': 'The core instruction and tools take effect again.',
+  'settingAgent.driver.switchBackHarnessTools': 'Tools take effect again.',
   'settingAgent.driver.switchFailed': 'Could not switch. Try again.',
   'settingAgent.driver.switchKeepTopics':
     'Existing topics are kept; new messages are handled by {{name}}.',

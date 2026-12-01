@@ -84,6 +84,14 @@ export const getHeterogeneousAgentConfigOrThrow = (
 export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
   !!getHarnessDefinition(type)?.sessionInitialModel;
 
+/**
+ * Whether the agent's core instruction (`systemRole`) reaches this external
+ * agent (`HarnessDefinition.appendsSystemPrompt`). Every other agent runs on its
+ * own system prompt alone, so settings neither offer nor promise the instruction.
+ */
+export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
+  !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
+
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();
   return configuredCommand || getHeterogeneousAgentConfigOrThrow(type).defaultCommand;

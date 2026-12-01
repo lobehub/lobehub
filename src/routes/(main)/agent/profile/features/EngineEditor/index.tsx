@@ -3,6 +3,7 @@
 import {
   HETEROGENEOUS_TYPE_LABELS,
   isRemoteHeterogeneousType,
+  usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import { Alert, Button, Flexbox, Text } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
@@ -70,9 +71,11 @@ const EngineEditor = memo(() => {
         <Text style={{ fontSize: 16, fontWeight: 600 }}>{t('settingAgent.driver.title')}</Text>
         <Text type={'secondary'}>
           {t(
-            heterogeneousProvider
-              ? 'settingAgent.driver.brings.hetero'
-              : 'settingAgent.driver.brings.harness',
+            !heterogeneousProvider
+              ? 'settingAgent.driver.brings.harness'
+              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
+                ? 'settingAgent.driver.brings.heteroInstruction'
+                : 'settingAgent.driver.brings.hetero',
           )}
         </Text>
       </Flexbox>
