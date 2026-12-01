@@ -17,9 +17,12 @@ import type { ToolDiscoveryResult } from './toolDiscovery';
  * verdict tool, an @-mention, a server default). Recorded on the tool set so
  * the dispatch check does not refuse them as "outside the custom tool set".
  */
-export const grantedToolIdsOf = (enabledToolIds: string[], configuredPluginIds: string[]) => {
+export const grantedToolIdsOf = (
+  enabledToolIds: string[] | undefined,
+  configuredPluginIds: string[] | undefined,
+) => {
   const configured = new Set(configuredPluginIds);
-  return enabledToolIds.filter((id) => !configured.has(id));
+  return (enabledToolIds ?? []).filter((id) => !configured.has(id));
 };
 
 export const resolveOperationInitSlots = async ({

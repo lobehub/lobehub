@@ -67,3 +67,15 @@ describe('resolveOperationInitSlots — granted tools', () => {
     expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify', 'lobe-self-feedback-intent']);
   });
 });
+
+describe('resolveOperationInitSlots — no enabled tools', () => {
+  it('records no granted tools when discovery reports no enabled list', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({ toolsResult: {} }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual([]);
+  });
+});
