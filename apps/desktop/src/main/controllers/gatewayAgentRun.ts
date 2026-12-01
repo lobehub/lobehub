@@ -165,7 +165,7 @@ export const executeGatewayAgentRun = async (
         credential.kind === 'spawn'
           ? credential.unsetEnv
           : 'unsetEnv' in account
-            ? account.unsetEnv
+            ? [...account.unsetEnv]
             : undefined,
       agentId: request.agentId,
       agentType: request.agentType,
