@@ -1,4 +1,9 @@
-import type { ChannelMessageMetadata, InboundWebhookChannelDelivery } from '@lobechat/types';
+import type {
+  ChannelMessageMetadata,
+  InboundWebhookChannelDelivery,
+  RunChannelPostResult,
+  WebhookChannelReportResult,
+} from '@lobechat/types';
 import { BOT_NO_REPLY_TOKEN } from '@lobechat/types';
 import debug from 'debug';
 import { and, eq } from 'drizzle-orm';
@@ -16,30 +21,19 @@ import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import { notifyChannel } from '@/server/services/channel/notify';
 import { unpostedRunSurfaces } from '@/server/services/channel/runSurfaces';
 import { detectNoReply } from '@/server/services/conversationWake/noReply';
+import {
+  ChannelDeliveryError,
+  INBOUND_WEBHOOK_REPORT_WEBHOOK,
+} from '@/server/services/inboundWebhook/reportRun';
 import { isQueueAgentRuntimeEnabled } from '@/server/services/queue/impls';
 
 const log = debug('lobe-server:inbound-webhook:channel-delivery');
-
-export const INBOUND_WEBHOOK_REPORT_WEBHOOK = '/api/agent/webhooks/inbound-webhook-report';
 
 /**
  * Told to a run whose answer is posted to a Channel from outside it (an inbound webhook, a scheduled
  * task), so it writes for the people there and knows it may answer with a card.
  */
 export const CHANNEL_DELIVERY_INSTRUCTION = `Your final answer is posted as your message in the Channel (or Thread) this run delivers to, so write it for the people there. You may answer with a card (lobe-a2ui renderUI): the cards you draw are posted with your answer, even with no words after them. If nothing here is worth telling them, answer exactly ${BOT_NO_REPLY_TOKEN} and nothing will be posted.`;
-
-/**
- * Nobody can approve a tool call in a run whose answer goes to a Channel: the run's Topic is not
- * where the people are. Like every Channel run, it never waits; tools marked `always` are skipped.
- */
-export const CHANNEL_DELIVERY_INTERVENTION = { approvalMode: 'headless' } as const;
-
-export class ChannelDeliveryError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ChannelDeliveryError';
-  }
-}
 
 interface Scope {
   userId: string;
@@ -114,10 +108,6 @@ export async function channelOriginOfRun(
   return job;
 }
 
-/** `not-delivered`: a run that is not one this delivery carries (see `trigger`). */
-export type RunChannelPostResult =
-  'not-delivered' | 'not-done' | 'posted' | 'silent' | 'unavailable';
-
 /**
  * Post what a finished run concluded to a Channel (or Thread) as the Agent's message: its final
  * text and the cards it drew, stored like a published reply. The run stays in its Topic; only its
@@ -186,8 +176,6 @@ export async function postRunAnswerToChannel(
   await notifyChannel(db, params.delivery.channelId);
   return { result: 'posted', topicId };
 }
-
-export type WebhookChannelReportResult = 'gone' | RunChannelPostResult;
 
 /**
  * Post what a webhook-woken run concluded to the Channel (or Thread) the webhook delivers to, as

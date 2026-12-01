@@ -18,7 +18,7 @@ import {
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { ChannelDeliveryError } from '@/server/services/inboundWebhook/channelDelivery';
+import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
 import {
   normalizeTaskDeliveryConfig,

@@ -2,6 +2,10 @@ import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
 
+import {
+  CHANNEL_DELIVERY_INSTRUCTION,
+  createWebhookChannelReportHook,
+} from '@/business/server/channel/runDelivery';
 import { AgentModel } from '@/database/models/agent';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
@@ -14,15 +18,11 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/foregroundIntervention';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
-import {
-  CHANNEL_DELIVERY_INSTRUCTION,
-  CHANNEL_DELIVERY_INTERVENTION,
-  createWebhookChannelReportHook,
-} from './channelDelivery';
 import { getInboundWebhookKind } from './kinds';
 import type { InboundWebhookKindHandler } from './kinds/types';
 import { removeInboundWebhook } from './lifecycle';
 import { RUN_WINDOW_MS, RUNS_PER_WINDOW } from './limits';
+import { CHANNEL_DELIVERY_INTERVENTION } from './reportRun';
 import {
   claimWebhookSignals,
   releaseWebhookSignalClaim,
@@ -328,7 +328,7 @@ async function runClaim(
         ...(delivery && {
           // Its answer may be a card; the cards it draws are posted with it, like a Channel reply's.
           additionalPluginIds: [A2uiIdentifier],
-          hooks: [createWebhookChannelReportHook(db, id)],
+          hooks: [createWebhookChannelReportHook(db, id)].filter((hook) => !!hook),
           instructions: CHANNEL_DELIVERY_INSTRUCTION,
         }),
         prompt: run.prompt,
