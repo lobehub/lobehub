@@ -127,3 +127,44 @@ it('uses the trusted visitor scope for a file and its own shared topic', async (
     'topic:topic',
   ]);
 });
+it('gives every repeat of a source the verdict of that source alone', async () => {
+  mocks.file.mockImplementation(async (id) => (id === 'kept' ? { id } : undefined));
+  expect(
+    await revokedContextSources(ctx, [
+      'file:kept',
+      'file:gone',
+      'file:kept',
+      'tool:web',
+      'file:gone',
+    ]),
+  ).toEqual(['file:gone', 'file:gone']);
+  // Each distinct source is looked up once, however often it repeats.
+  expect(mocks.file).toHaveBeenCalledTimes(2);
+});
+it('returns nothing for no or only allowed sources, and every repeat when all are revoked', async () => {
+  expect(await revokedContextSources(ctx, [])).toEqual([]);
+  mocks.file.mockResolvedValue({ id: 'any' });
+  expect(await revokedContextSources(ctx, ['file:a', 'file:b', 'file:a'])).toEqual([]);
+  mocks.file.mockResolvedValue(undefined);
+  expect(await revokedContextSources(ctx, ['file:b', 'file:a', 'file:b'])).toEqual([
+    'file:b',
+    'file:a',
+    'file:b',
+  ]);
+});
+it('filters a replay with 70k repeated source ids in milliseconds', async () => {
+  // Production hit 70,481 ids: a few thousand distinct sources, scattered repeats.
+  const distinct = Array.from({ length: 3000 }, (_, i) => (i % 3 ? `file:f${i}` : `tool:t${i}`));
+  const sourceIds = Array.from({ length: 70_481 }, (_, i) => distinct[(i * 7919) % 3000]);
+  mocks.file.mockImplementation(async (id: string) =>
+    Number(id.slice(1)) % 2 ? { id } : undefined,
+  );
+  const startedAt = performance.now();
+  const revoked = await revokedContextSources(ctx, sourceIds);
+  const elapsed = performance.now() - startedAt;
+  expect(revoked).toEqual(
+    sourceIds.filter((source) => source.startsWith('file:f') && Number(source.slice(6)) % 2 === 0),
+  );
+  // The old per-element Set rebuild took ~90 s at this size.
+  expect(elapsed).toBeLessThan(1000);
+});

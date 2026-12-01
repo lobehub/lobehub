@@ -195,7 +195,10 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
     },
     { concurrency: 8 },
   );
-  return sourceIds.filter((source) => !checked[[...new Set(sourceIds)].indexOf(source)]);
+  // `checked[i]` is the verdict for `uniqueSources[i]`. Index it by source once: replays
+  // repeat sources tens of thousands of times, and a lookup per element was O(n²).
+  const allowed = new Map(uniqueSources.map((source, index) => [source, checked[index]]));
+  return sourceIds.filter((source) => !allowed.get(source));
 };
 
 export const redactRevokedSnapshots = (
