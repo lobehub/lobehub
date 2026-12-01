@@ -173,8 +173,9 @@ const ProjectWorkLocationPicker = ({
   // What the chip says: the code environment when the run checks one out,
   // otherwise the place itself.
   let chipIcon: ReactNode = <ExecutionTargetIcon target={target} />;
-  let chipLabel: string =
-    target === 'device'
+  let chipLabel: string = location.pool
+    ? location.pool.label
+    : target === 'device'
       ? (boundDevice?.friendlyName ?? boundDevice?.hostname ?? t('overview.context.target.device'))
       : tChat(`heteroAgent.executionTarget.${target}`);
   if (repositoryShown) {
@@ -188,17 +189,19 @@ const ProjectWorkLocationPicker = ({
   const machineLabel = chipLabel;
   if (directoryShown) chipLabel = directory.name;
 
-  const hint = onSandbox
-    ? repositoryShown
-      ? `${repositoriesLabel(repository) ?? repository.name} · ${tChat('heteroAgent.executionTarget.sandbox')}`
-      : t('overview.context.target.sandboxTooltip')
-    : target === 'none'
-      ? t('overview.context.target.noneTooltip')
-      : directoryShown
-        ? `${directory.path} · ${machineLabel}`
-        : showRepositories && (target === 'device' || target === 'local')
-          ? t('overview.context.location.noDirectoryTooltip')
-          : undefined;
+  const hint = location.pool
+    ? location.pool.tip
+    : onSandbox
+      ? repositoryShown
+        ? `${repositoriesLabel(repository) ?? repository.name} · ${tChat('heteroAgent.executionTarget.sandbox')}`
+        : t('overview.context.target.sandboxTooltip')
+      : target === 'none'
+        ? t('overview.context.target.noneTooltip')
+        : directoryShown
+          ? `${directory.path} · ${machineLabel}`
+          : showRepositories && (target === 'device' || target === 'local')
+            ? t('overview.context.location.noDirectoryTooltip')
+            : undefined;
   const tooltip = compact ? [chipLabel, hint].filter(Boolean).join(' · ') : hint;
 
   // Nothing to pick: a read-only target with no code environment to choose.

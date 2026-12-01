@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import InstantSwitch from '@/components/InstantSwitch';
 import { DOWNLOAD_URL } from '@/const/url';
+import { isPoolRouted } from '@/features/AgentDevicePool/poolRouting';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
@@ -57,6 +58,7 @@ import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
+import PoolRoutedChip from './PoolRoutedChip';
 import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
@@ -231,6 +233,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;
   const boundDeviceId = agencyConfig?.boundDeviceId;
+  // A pool-bound agent's run picks its own device: there is no device to pick here.
+  const poolRouted = isPoolRouted(agencyConfig);
 
   // Heterogeneous agents bring their own toolchain and must execute somewhere, so `'none'`
   // (plain chat, no execution environment) isn't a valid target for them: hide
@@ -336,7 +340,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // an explicit setup prompt rather than a disabled-but-active row.
   useEffect(() => {
     if (!canShowExecutionTargetSelector) return;
-    if (isWorkspacePreferenceLoading) return;
+    if (isWorkspacePreferenceLoading || poolRouted) return;
     const deviceOnlyMissing = !supportsSandbox && executionTarget === 'none';
     if (!deviceOnlyMissing && !targetUnselected) return;
     setOpen(true);
@@ -344,6 +348,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     canShowExecutionTargetSelector,
     executionTarget,
     isWorkspacePreferenceLoading,
+    poolRouted,
     supportsSandbox,
     targetUnselected,
   ]);
@@ -452,6 +457,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const load = useDeviceLoad(topicDeviceUnknown ? undefined : boundDevice);
 
   if (!canShowExecutionTarget) return null;
+  if (poolRouted) return <PoolRoutedChip agencyConfig={agencyConfig} />;
 
   // The picker splits by whether the caller is inside a workspace agent:
   // - **Personal agent** — flat list of the caller's personal-scope devices
