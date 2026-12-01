@@ -81,7 +81,11 @@ export interface ProviderBindingProxy {
 export type StartProviderBindingProxy = (params: {
   apiKey: string;
   endpoint: string | undefined;
-  protocol: HeterogeneousProviderBindingProtocol;
+  /** The proxy re-signs only these two wire protocols. */
+  protocol: Extract<
+    HeterogeneousProviderBindingProtocol,
+    'anthropic-messages' | 'openai-chat-completions'
+  >;
 }) => Promise<ProviderBindingProxy>;
 
 export interface PrepareProviderBindingContext {
