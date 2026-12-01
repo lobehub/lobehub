@@ -2,7 +2,7 @@ import { readFrozenModelFacts } from '@lobechat/mecha';
 import debug from 'debug';
 import type { ModelAbilities } from 'model-bank';
 
-import type { loadModels } from '@/business/client/model-bank/loadModels';
+import type { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
@@ -18,7 +18,7 @@ import type { ToolDiscoveryDeps } from './types';
 
 const log = debug('lobe-server:ai-agent-service');
 
-type BuiltinModels = Awaited<ReturnType<typeof loadModels>>;
+type BuiltinModels = Awaited<ReturnType<typeof loadServerModelsWithCompanyCatalog>>;
 
 /**
  * Started, not awaited: the tool reads hit other backends entirely, so this

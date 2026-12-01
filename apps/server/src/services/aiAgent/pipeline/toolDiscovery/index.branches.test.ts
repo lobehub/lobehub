@@ -25,8 +25,8 @@ import {
 import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { discoverTools } from '.';
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue([]),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: vi.fn().mockResolvedValue(true),

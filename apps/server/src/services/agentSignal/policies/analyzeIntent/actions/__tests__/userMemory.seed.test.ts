@@ -14,8 +14,8 @@ vi.mock('@/server/services/agentRuntime/AgentRuntimeService', () => ({
   }),
 }));
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue([]),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('@/server/modules/Mecha', () => ({

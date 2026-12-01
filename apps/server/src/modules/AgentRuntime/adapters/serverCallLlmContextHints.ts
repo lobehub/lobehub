@@ -13,7 +13,7 @@ import {
 import type { UIChatMessage } from '@lobechat/types';
 import type { LobeDefaultAiModelListItem } from 'model-bank';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import type { AiModelModel } from '@/database/models/aiModel';
 import {
   createServerModelParamsProviders,
@@ -65,7 +65,7 @@ export const resolveModelExtendParamsForUser = async ({
   model: string;
   provider: string;
 }): Promise<ResolvedModelExtendParams> => {
-  const builtinModels = preloadedModels ?? (await loadModels());
+  const builtinModels = preloadedModels ?? (await loadServerModelsWithCompanyCatalog());
   const cards = createServerModelParamsProviders({ builtinModels });
   return resolveModelExtendParamList(
     { model, provider },
@@ -128,7 +128,7 @@ export const resolveServerCallLlmContextHints = async ({
     frozenFacts
       ? createFrozenModelParamsProviders(frozenFacts)
       : createServerModelParamsProviders({
-          builtinModels: await loadModels(),
+          builtinModels: await loadServerModelsWithCompanyCatalog(),
           serverDB: ctx.serverDB,
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,

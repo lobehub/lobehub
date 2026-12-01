@@ -12,6 +12,19 @@ vi.mock('model-bank', async (importOriginal) => {
   };
 });
 
+// The server catalog is the bundled model bank merged with the admin console
+// catalog, and reading that catalog is a database round trip. These tests only
+// exercise env/provider-config assembly, so the catalog is pinned to the
+// bundled list — the console merge is covered by companyProvider's own tests.
+vi.mock('@/business/server/companyProvider', async (importOriginal) => {
+  const { loadModels } = await import('@lobechat/business-model-bank/model-config');
+
+  return {
+    ...(await importOriginal<object>()),
+    loadServerModelsWithCompanyCatalog: loadModels,
+  };
+});
+
 vi.mock('@/envs/llm', () => ({
   getLLMConfig: vi.fn(() => ({
     ENABLED_OPENAI: true,
@@ -254,8 +267,8 @@ describe('genServerAiProvidersConfig Error Handling', () => {
       ],
     }));
 
-    vi.doMock('@/business/client/model-bank/loadModels', () => ({
-      loadModels: vi.fn(async () => [
+    vi.doMock('@/business/server/companyProvider', () => ({
+      loadServerModelsWithCompanyCatalog: vi.fn(async () => [
         {
           abilities: {},
           enabled: true,

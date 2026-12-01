@@ -74,10 +74,10 @@ vi.mock('model-bank', async (importOriginal) => {
   };
 });
 
-vi.mock('@/business/client/model-bank/loadModels', async () => {
+vi.mock('@/business/server/companyProvider', async () => {
   const { LOBE_DEFAULT_MODEL_LIST } = await import('model-bank');
   return {
-    loadModels: vi.fn().mockResolvedValue(LOBE_DEFAULT_MODEL_LIST),
+    loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue(LOBE_DEFAULT_MODEL_LIST),
   };
 });
 

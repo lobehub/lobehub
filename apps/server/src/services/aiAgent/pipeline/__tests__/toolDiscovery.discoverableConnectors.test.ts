@@ -15,8 +15,8 @@ const explicitConnectorInput = (toolId: string) => ({
   toolIds: [toolId],
 });
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue([]),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/database/models/aiModel', () => ({
   AiModelModel: class {

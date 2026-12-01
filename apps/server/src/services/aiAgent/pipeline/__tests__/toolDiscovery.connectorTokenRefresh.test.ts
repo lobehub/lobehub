@@ -5,8 +5,8 @@ import { refreshExpiredLinkTokens } from '@/server/services/connector/tokens';
 import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { discoverTools } from '../toolDiscovery';
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue([]),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/database/models/aiModel', () => ({
   AiModelModel: class {

@@ -85,8 +85,8 @@ vi.mock('@lobechat/utils', async (importOriginal) => ({
   imageUrlToBase64: (...args: unknown[]) => mockImageUrlToBase64(...args),
 }));
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue(mockBuiltinModels),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue(mockBuiltinModels),
 }));
 
 vi.mock('model-bank', () => ({

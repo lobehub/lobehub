@@ -63,8 +63,8 @@ vi.mock('@/server/modules/PluginStore', () => ({
 }));
 vi.mock('@/locales/resources', () => ({ normalizeLocale: (locale?: string) => locale || 'en' }));
 vi.mock('@lobechat/builtin-tools', () => ({ builtinTools: [] }));
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue([
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue([
     { displayName: 'GPT-4', id: 'gpt-4', providerId: 'openai' },
     { displayName: 'GPT-4', id: 'openrouter/gpt-4', providerId: 'openrouter' },
   ]),

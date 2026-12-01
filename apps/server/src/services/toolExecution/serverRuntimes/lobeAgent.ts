@@ -207,8 +207,8 @@ const findInvalidInlineImageIndexes = async (urls: string[]) => {
 };
 
 const getModelAbilities = async (model: string, provider: string) => {
-  const { loadModels } = await import('@/business/client/model-bank/loadModels');
-  const builtinModels = await loadModels();
+  const { loadServerModelsWithCompanyCatalog } = await import('@/business/server/companyProvider');
+  const builtinModels = await loadServerModelsWithCompanyCatalog();
 
   return (
     builtinModels.find((item) => item.id === model && item.providerId === provider) ??

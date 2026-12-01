@@ -130,6 +130,7 @@ const mockGlobalConfigDependencies = (
   // not the Tellhow console, so it stays out of the database entirely.
   vi.doMock('@/business/server/companyProvider', () => ({
     COMPANY_PROVIDER_ID: 'tellhow',
+    loadServerModelsWithCompanyCatalog: vi.fn(async () => []),
     withCompanyProviderCatalog: vi.fn(async (configs: Record<string, unknown>) => configs),
   }));
 

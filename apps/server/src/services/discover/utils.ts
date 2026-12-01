@@ -1,14 +1,14 @@
 import { MarketAPIError } from '@lobehub/market-sdk';
 import debug from 'debug';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 
 export const log = debug('lobe-server:discover');
 
 export const isMarketNotFound = (error: unknown) =>
   error instanceof MarketAPIError && (error.status === 404 || error.isErrorCode('NOT_FOUND'));
 
-export const loadBuiltinModels = async () => loadModels();
+export const loadBuiltinModels = async () => loadServerModelsWithCompanyCatalog();
 
 export const normalizeAuthorField = (
   author: unknown,

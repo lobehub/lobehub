@@ -21,7 +21,7 @@ import {
   ordinaryDocumentAccessScope,
 } from '@lobechat/types';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import { composioEnv } from '@/config/composio';
 import { AgentModel } from '@/database/models/agent';
 import { AgentAccountModel } from '@/database/models/agentAccount';
@@ -425,7 +425,7 @@ export const createServerContextFactProviders = ({
     listEnabledProviders: async () => {
       const [allUserModels, builtinModels] = await Promise.all([
         new AiModelModel(db, userId).getAllModels(),
-        loadModels(),
+        loadServerModelsWithCompanyCatalog(),
       ]);
       const providerMap = new Map<
         string,

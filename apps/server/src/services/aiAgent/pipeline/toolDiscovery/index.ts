@@ -42,7 +42,7 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -304,7 +304,7 @@ export const discoverTools = async (
     : undefined;
 
   // Model metadata is needed both for tool support checks and agent-management context.
-  const builtinModels = await loadModels();
+  const builtinModels = await loadServerModelsWithCompanyCatalog();
   // Started, not awaited: the tool reads below hit other backends entirely, so
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);

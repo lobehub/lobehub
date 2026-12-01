@@ -18,7 +18,9 @@ vi.mock('@/database/models/aiModel', async (importOriginal) => {
     ),
   };
 });
-vi.mock('@lobechat/business-model-bank/model-config', () => ({ loadModels: mockLoadModels }));
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: mockLoadModels,
+}));
 
 const builtinSong = {
   id: 'song-model',
