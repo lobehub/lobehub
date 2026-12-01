@@ -581,7 +581,7 @@
   "devicePools.agent.mode.pool": "Device pool",
   "devicePools.agent.noPools": "Create a device pool in Devices settings to spread runs across several devices.",
   "devicePools.agent.option": "{{name}} ({{count}} devices)",
-  "devicePools.agent.poolHint": "Each run picks an online device in the pool. Share links and bot channels still use the device selected above.",
+  "devicePools.agent.poolHint": "Each run picks an online device in the pool, whichever target is selected above. The target and device above only apply to share links and bot channels.",
   "devicePools.agent.title": "Run on",
   "devicePools.agents.hidden": "+{{count}} private",
   "devicePools.agents.hiddenTip": "Other members' private agents bound to this pool",
