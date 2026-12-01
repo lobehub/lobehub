@@ -64,6 +64,31 @@ describe('batch tool executors', () => {
     expect(result.newState.cost.tools.total).toBeCloseTo(0.009_28, 8);
   });
 
+  it('adds the charge of a call cancelled after it ran to the run cost', async () => {
+    runTool.mockImplementation(async (tool: { id: string }) =>
+      tool.id === 'a'
+        ? {
+            attempts: 1,
+            interrupted: true,
+            result: { content: 'x', cost: 0.008_12, success: false },
+          }
+        : { attempts: 1, result: { content: 'r', cost: 0.001_16, state: {}, success: true } },
+    );
+
+    const result = await callToolsBatch(host)(
+      {
+        payload: {
+          parentMessageId: 'assistant-msg-1',
+          toolsCalling: [createToolCall('a'), createToolCall('b')],
+        },
+        type: 'call_tools_batch',
+      },
+      createState(),
+    );
+
+    expect(result.newState.cost.tools.total).toBeCloseTo(0.009_28, 8);
+  });
+
   it('collects placeholder ids for every deferred tool in a batch', async () => {
     runTool.mockImplementation(async (tool: { id: string }) => ({
       attempts: 1,
