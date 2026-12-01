@@ -50,3 +50,20 @@ describe('resolveOperationInitSlots — device binding', () => {
     expect(unrouted.activeDeviceId).toBeUndefined();
   });
 });
+
+describe('resolveOperationInitSlots — granted tools', () => {
+  it('records the enabled tools the agent did not configure itself', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({
+        configuredPluginIds: ['lobe-web-browsing'],
+        toolsResult: {
+          enabledToolIds: ['lobe-web-browsing', 'lobe-verify', 'lobe-self-feedback-intent'],
+        },
+      }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify', 'lobe-self-feedback-intent']);
+  });
+});

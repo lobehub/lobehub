@@ -11,6 +11,17 @@ import type { ToolDiscoveryResult } from './toolDiscovery';
  * Awaits the credential listing last, so the read overlaps with whatever ran
  * since discovery started it.
  */
+/**
+ * Enabled tools that did not come from the agent's own plugin choice: the
+ * run granted them itself (an internal injection such as the verifier's
+ * verdict tool, an @-mention, a server default). Recorded on the tool set so
+ * the dispatch check does not refuse them as "outside the custom tool set".
+ */
+export const grantedToolIdsOf = (enabledToolIds: string[], configuredPluginIds: string[]) => {
+  const configured = new Set(configuredPluginIds);
+  return enabledToolIds.filter((id) => !configured.has(id));
+};
+
 export const resolveOperationInitSlots = async ({
   discovery,
   initialContext,
@@ -64,6 +75,10 @@ export const resolveOperationInitSlots = async ({
       deferredManifestMap: prep.deferredManifestMap,
       enabledToolIds: discovery.toolsResult.enabledToolIds,
       executorMap: discovery.toolExecutorMap,
+      grantedToolIds: grantedToolIdsOf(
+        discovery.toolsResult.enabledToolIds,
+        discovery.configuredPluginIds,
+      ),
       manifestMap: discovery.toolManifestMap,
       sourceMap: discovery.toolSourceMap,
       tools: discovery.tools,
