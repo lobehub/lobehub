@@ -397,12 +397,63 @@ export interface AgentRunBinding {
   };
   executionBinding?: ContextReplayExecutionBinding;
   /**
+   * The cloud-sandbox facts the system prompt renders from (see
+   * `SandboxContextSnapshot`), pinned on the run's first step so later steps
+   * send the same `{{sandbox_workspace}}` / `{{sandbox_uploaded_files}}` text.
+   * Replaced only when the history is compressed mid-run.
+   */
+  sandboxContext?: SandboxContextSnapshot;
+  /**
    * The skill-index snapshot (rows + change notes) this run renders from,
    * pinned on its first step so later steps send the same `<available_skills>`
    * block and `<skills_changes>` notes (see `resolveSkillIndex`). Replaced only
    * when the history is compressed mid-run.
    */
   skillIndex?: SkillIndexSnapshot;
+}
+
+/** Where a cloud sandbox works; `null` in a {@link SandboxContextFact} means ephemeral. */
+export interface SandboxPlacementFact {
+  cwd?: string;
+  mode: 'drive' | 'ephemeral' | 'persistent';
+  /** The repositories the topic's environment checks out, in order. */
+  repositories?: { folder?: string; ref?: string; repository: string }[];
+  workingDir?: string;
+}
+
+/** A file synced into the sandbox upload directory. */
+export interface SandboxUploadedFileFact {
+  name: string;
+  size?: number;
+}
+
+/**
+ * One sandbox fact as the snapshot saw it, plus the changes since, each noted
+ * on the user message of the turn that first saw it and replayed verbatim.
+ */
+export interface SandboxContextFact<T> {
+  notes: { messageId: string; value: T | null }[];
+  value: T | null;
+}
+
+/**
+ * Keeps the cloud-sandbox blocks of the system prompt byte-stable.
+ *
+ * Where the sandbox works and which uploaded files it holds both render into
+ * the cloud-sandbox tool's system role — the very start of the prompt — so
+ * resolving them live rewrote the cached prefix whenever the user switched or
+ * cleared the topic's folder, or uploaded a file, even while a run streamed.
+ * They render from this snapshot instead; a change since reaches the model as
+ * a note on the next user message, or at the prompt tail while a run is on.
+ */
+export interface SandboxContextSnapshot {
+  /** Id of the newest compressed-history message when the snapshot was taken. */
+  compressionId?: string;
+  /** Absent until a step of the conversation resolved it (the tool may be off). */
+  placement?: SandboxContextFact<SandboxPlacementFact>;
+  /** ISO timestamp of when the snapshot was taken. */
+  takenAt: string;
+  uploadedFiles?: SandboxContextFact<SandboxUploadedFileFact[]>;
 }
 
 /** A filesystem skill found on the device after the run started. */

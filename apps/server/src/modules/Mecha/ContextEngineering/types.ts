@@ -16,6 +16,7 @@ import type {
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SandboxChangesByMessage,
   SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
@@ -201,6 +202,8 @@ export interface ServerMessagesEngineParams {
   // ========== Skills ==========
   /** Skill-index change notes keyed by the user message each belongs to */
   skillChanges?: SkillChangesByMessage;
+  /** Cloud-sandbox change notes keyed by the user message each belongs to */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills configuration for <available_skills> injection */
   skillsConfig?: { enabledSkills?: SkillMeta[] };
   /** Tool discovery configuration for <available_tools> injection */
