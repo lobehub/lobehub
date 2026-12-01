@@ -103,6 +103,26 @@ describe('extractSkillImportRoutes', () => {
     });
   });
 
+  // A skill on a directory site or docs page: importSkill cannot parse its HTML, and without a
+  // route the model looked the linked name up in <available_skills> and called activateSkill.
+  describe('skill pages → readPage', () => {
+    it('routes a skill directory page to readPage without install intent', () => {
+      expect(
+        extractSkillImportRoutes('用一下这个 skill https://skills.sh/anthropics/skills/pdf'),
+      ).toEqual([{ method: 'readPage', url: 'https://skills.sh/anthropics/skills/pdf' }]);
+    });
+
+    it('routes a docs page whose path names a skill', () => {
+      expect(
+        extractSkillImportRoutes('run https://docs.acme.com/agent-skills/release-notes'),
+      ).toEqual([{ method: 'readPage', url: 'https://docs.acme.com/agent-skills/release-notes' }]);
+    });
+
+    it('ignores a page that does not name a skill', () => {
+      expect(extractSkillImportRoutes('read https://example.com/blog/post')).toEqual([]);
+    });
+  });
+
   // A repo link in a message about reviewing code must not be read as "install this skill".
   describe('false-positive guards', () => {
     it('ignores a bare GitHub repo with no install intent', () => {
@@ -236,7 +256,7 @@ describe('SkillImportRouteInjector', () => {
     );
 
     const content = result.messages[0].content as string;
-    const ladder = content.slice(content.indexOf('Install priority'));
+    const ladder = content.slice(content.indexOf('go down this ladder'));
 
     expect(ladder).toContain('never skip up it');
     expect(ladder.indexOf('importFromMarket')).toBeLessThan(ladder.indexOf('importSkill'));

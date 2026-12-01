@@ -23,6 +23,25 @@ ${exportFileGuideline}
 </sandbox_environment>
 `;
 
+/**
+ * System prompt for page scope, where Skills `runCommand` is hidden
+ * (`PAGE_HIDDEN_API_NAMES`): page edits go through the Cloud Sandbox
+ * `runCommand`, so the role must not name a Skills `runCommand`.
+ */
+export const pageSystemPrompt = `${intro}
+
+<guidelines>
+${sharedSkillGuidelines}
+- **execScript**: Use only when a command requires skill-bundled resources (ZIP packages, scripts, or config files) from the activated skill. Run other shell commands with the Cloud Sandbox \`runCommand\`.
+${exportFileGuideline}
+</guidelines>
+
+<sandbox_environment>
+\`execScript\` runs in the conversation's isolated cloud sandbox session and working directory:
+{{sandbox_workspace}}
+</sandbox_environment>
+`;
+
 const shellSandboxEnvironment = `
 <sandbox_environment>
 \`runCommand\` runs in the conversation's isolated cloud sandbox session and working directory:

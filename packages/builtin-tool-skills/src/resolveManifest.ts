@@ -1,7 +1,8 @@
 import type { BuiltinManifestResolver, BuiltinToolResolveContext } from '@lobechat/types';
 
 import { SkillsManifest } from './manifest';
-import { appendExecutionEnvironment, deviceSystemPrompt } from './systemRole';
+import { execScriptDeviceCommandDescription } from './manifest.base';
+import { appendExecutionEnvironment, deviceSystemPrompt, pageSystemPrompt } from './systemRole';
 import { SkillsApiName } from './types';
 
 /**
@@ -135,6 +136,7 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
       ? {
           ...SkillsManifest,
           api: SkillsManifest.api.filter((api) => !PAGE_HIDDEN_API_NAMES.has(api.name)),
+          systemRole: pageSystemPrompt,
         }
       : SkillsManifest;
   }
@@ -149,17 +151,34 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
       : {};
   const preamble = unrouted.preamble ?? basePreamble;
   const fact = unrouted.fact ?? (executionEnv && EXEC_ENV_FACTS[executionEnv]);
-  const baseSystemRole = isDeviceRun ? deviceSystemPrompt : SkillsManifest.systemRole;
+  const baseSystemRole = isDeviceRun
+    ? deviceSystemPrompt
+    : isPageScope
+      ? pageSystemPrompt
+      : SkillsManifest.systemRole;
 
   return {
     ...SkillsManifest,
     api: SkillsManifest.api
       .filter((api) => !isHidden(api.name))
-      .map((api) =>
-        EXEC_API_NAMES.has(api.name)
-          ? { ...api, description: `${preamble} ${api.description}` }
-          : api,
-      ),
+      .map((api) => {
+        if (!EXEC_API_NAMES.has(api.name)) return api;
+        const described = { ...api, description: `${preamble} ${api.description}` };
+        if (!isDeviceRun || api.name !== SkillsApiName.execScript) return described;
+        // A device run's execScript goes through Local System on the device, so
+        // `command` must not carry the sandbox's `/bin/sh` default.
+        const { properties } = api.parameters;
+        return {
+          ...described,
+          parameters: {
+            ...api.parameters,
+            properties: {
+              ...properties,
+              command: { ...properties.command, description: execScriptDeviceCommandDescription },
+            },
+          },
+        };
+      }),
     systemRole: fact ? appendExecutionEnvironment(baseSystemRole, fact) : baseSystemRole,
   };
 };

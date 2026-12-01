@@ -8,7 +8,7 @@ const guidelines = ({ withSkills }: { withSkills: boolean }) => `<guidelines>
 </guidelines>`;
 
 const skillStoreDiscovery = `<skill_store_discovery>
-For marketplace skill searches, skill install requests (including SKILL.md, GitHub or LobeHub skill URLs), or a specialized task that needs a capability missing from the available tools and skills, use the Skill Store. If lobe-skill-store is in <available_tools>, activate it before browsing or trying a CLI. If already active, call it directly.
+For marketplace skill searches, skill install requests or requests to use a skill given by a link (including SKILL.md, GitHub, LobeHub or other skill-site URLs: a linked skill is not in <available_skills> until installed), or a specialized task that needs a capability missing from the available tools and skills, use the Skill Store. If lobe-skill-store is in <available_tools>, activate it before browsing or trying a CLI. If already active, call it directly.
 </skill_store_discovery>`;
 
 export const getSystemPrompt = ({ withSkills }: { withSkills: boolean }) => `${intro}

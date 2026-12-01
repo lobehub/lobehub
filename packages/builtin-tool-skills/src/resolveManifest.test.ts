@@ -1,3 +1,4 @@
+import type { BuiltinToolManifest } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { SkillsManifest } from './manifest';
@@ -58,6 +59,25 @@ describe('resolveSkillsManifest', () => {
       expect(result.systemRole).toContain('`lobe-local-system` runCommand');
     },
   );
+
+  // On a device, execScript runs through Local System in the device's shell
+  // (PowerShell / cmd / Git Bash / POSIX); only the sandbox defaults to /bin/sh.
+  const commandDescription = (manifest: BuiltinToolManifest | null): string =>
+    manifest!.api.find((a) => a.name === SkillsApiName.execScript)!.parameters.properties.command
+      .description;
+
+  it.each(['device', 'local'] as const)(
+    'does not claim a /bin/sh default for execScript command on executionEnv %s',
+    (executionEnv) => {
+      expect(commandDescription(resolveSkillsManifest({ executionEnv }))).not.toContain('/bin/sh');
+    },
+  );
+
+  it('keeps the /bin/sh default for execScript command in the sandbox', () => {
+    expect(commandDescription(resolveSkillsManifest({ executionEnv: 'sandbox' }))).toContain(
+      '/bin/sh',
+    );
+  });
 
   it.each(['bound-device-offline', 'no-online-device'] as const)(
     'warns about the offline device when device-unrouted for %s',
