@@ -376,7 +376,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const isSupportWebSearch = useVideoStore(isSupportedParamSelector('webSearch'));
   const isLogin = useUserStore(authSelectors.isLogin);
   const { value: duration } = useVideoGenerationConfigParam('duration');
-  const { handleUploadFiles, handleUploadFrameFiles, uploadingPreviews } =
+  const { handleUploadFiles, handleUploadFrameFiles, invalidateFrameUpload, uploadingPreviews } =
     useVideoReferenceUpload();
   const versionMap = useVideoVersionMap();
   const inputWrapperRef = useRef<HTMLDivElement>(null);
@@ -551,12 +551,13 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       if (!canCreate) return;
 
       if (url === imageUrl) {
+        invalidateFrameUpload('imageUrl');
         setImageUrl(null);
       } else {
         setImageUrls((imageUrls ?? []).filter((item) => item !== url) as any);
       }
     },
-    [canCreate, imageUrl, imageUrls, setImageUrl, setImageUrls],
+    [canCreate, imageUrl, imageUrls, invalidateFrameUpload, setImageUrl, setImageUrls],
   );
 
   const handleEndImageChange = useCallback(
@@ -564,13 +565,14 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       if (!canCreate) return;
 
       if (data === null) {
+        invalidateFrameUpload('endImageUrl');
         setEndImageUrl(null as any);
         return;
       }
       const url = typeof data === 'string' ? data : data?.url;
       setEndImageUrl((url ?? null) as any);
     },
-    [canCreate, setEndImageUrl],
+    [canCreate, invalidateFrameUpload, setEndImageUrl],
   );
 
   return (
