@@ -2,18 +2,20 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { ImessageBridgeConfig, ImessageBridgeStatus } from '@lobechat/electron-client-ipc';
-import { Button, createStaticStyles, Flexbox, Icon, Switch, Tag, Text, toast } from '@lobehub/ui';
+import { Button, createStaticStyles, Flexbox, Switch, Tag, Text, toast } from '@lobehub/ui';
 import { Form, useFormInstance, useWatch } from '@lobehub/ui/form';
-import { KeyRound, Link2, Wrench } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import { memo, use, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FormInput, FormPassword } from '@/components/FormInput';
 import InfoTooltip from '@/components/InfoTooltip';
+import InlineErrorText from '@/components/InlineErrorText';
 import { useClientDataSWR } from '@/libs/swr';
 import { imessageKeys } from '@/libs/swr/keys';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
 import { imessageBridgeService } from '@/services/electron/imessageBridge';
+import { densityVars } from '@/styles/densityVars';
 
 import { ChannelPostSaveContext } from '../../PlatformDetail/postSaveContext';
 
@@ -25,10 +27,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     border-radius: ${cssVar.borderRadiusLG};
 
     background: ${cssVar.colorBgContainer};
-  `,
-  fieldIcon: css`
-    flex: none;
-    color: ${cssVar.colorTextSecondary};
   `,
   headerIcon: css`
     overflow: hidden;
@@ -46,7 +44,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   statusCard: css`
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -97,6 +95,7 @@ const CredentialExtras = memo(() => {
   const [testStatus, setTestStatus] = useState<TestStatus>('idle');
   const [testing, setTesting] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [bridgeError, setBridgeError] = useState<{ detail?: string; summary: string } | null>(null);
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
 
   // Seed the Server URL input from the saved config once it loads, unless the
@@ -188,11 +187,16 @@ const CredentialExtras = memo(() => {
   // starts/stops the bridge immediately, so the toggle reflects the real state.
   const handleToggleEnabled = async (next: boolean) => {
     setToggling(true);
+    setBridgeError(null);
     setOptimisticEnabled(next);
     try {
       await persistConfig(next);
     } catch (error) {
-      toast.error(getErrorMessage(error));
+      console.error('[iMessage] Failed to toggle bridge:', error);
+      setBridgeError({
+        detail: getErrorMessage(error),
+        summary: t('channel.imessage.bridgeToggleFailedRetry'),
+      });
     } finally {
       setOptimisticEnabled(null);
       setToggling(false);
@@ -205,6 +209,7 @@ const CredentialExtras = memo(() => {
 
   const handleTest = async () => {
     setTesting(true);
+    setBridgeError(null);
     try {
       const config = buildBridgeConfig(enabled);
       await imessageBridgeService.testConfig(config);
@@ -212,7 +217,11 @@ const CredentialExtras = memo(() => {
       toast.success(t('channel.imessage.bridgeTestSuccess'));
     } catch (error) {
       setTestStatus('failed');
-      toast.error(`${t('channel.imessage.bridgeTestFailed')}: ${getErrorMessage(error)}`);
+      console.error('[iMessage] Bridge test failed:', error);
+      setBridgeError({
+        detail: getErrorMessage(error),
+        summary: t('channel.imessage.bridgeTestFailedRetry'),
+      });
     } finally {
       setTesting(false);
     }
@@ -252,9 +261,7 @@ const CredentialExtras = memo(() => {
 
       {/* Middle: the credential fields the operator fills in. */}
       <Form.Field
-        avatar={<Icon className={styles.fieldIcon} icon={Link2} size={20} />}
-        minWidth={'max(50%, 360px)'}
-        variant="outlined"
+        layout="vertical"
         label={
           <Flexbox horizontal align="center" gap={8}>
             {t('channel.imessage.blueBubblesServerUrl')}
@@ -271,15 +278,14 @@ const CredentialExtras = memo(() => {
           onChange={(value) => {
             setServerUrlInput(value);
             setServerUrlDirty(true);
+            setBridgeError(null);
             setTestStatus('idle');
           }}
         />
       </Form.Field>
       <Form.Field
         divider
-        avatar={<Icon className={styles.fieldIcon} icon={KeyRound} size={20} />}
-        minWidth={'max(50%, 360px)'}
-        variant="outlined"
+        layout="vertical"
         label={
           <Flexbox horizontal align="center" gap={8}>
             {t('channel.imessage.blueBubblesPassword')}
@@ -293,6 +299,7 @@ const CredentialExtras = memo(() => {
           value={passwordInput}
           onChange={(value) => {
             setPasswordInput(value);
+            setBridgeError(null);
             setTestStatus('idle');
           }}
         />
@@ -338,6 +345,9 @@ const CredentialExtras = memo(() => {
             {t('channel.imessage.bridgeTest')}
           </Button>
         </Flexbox>
+        {bridgeError && (
+          <InlineErrorText detail={bridgeError.detail}>{bridgeError.summary}</InlineErrorText>
+        )}
       </Flexbox>
     </Flexbox>
   );

@@ -1,6 +1,8 @@
 import type { Agent, AgentState, GeneralAgentConfig } from '@lobechat/agent-runtime';
 import type { ISnapshotStore } from '@lobechat/agent-tracing';
 import {
+  type CancelVirtualSubAgentParams,
+  type CancelVirtualSubAgentResult,
   type ExecSubAgentParams,
   type ExecSubAgentResult,
   type ExecVirtualSubAgentParams,
@@ -41,6 +43,7 @@ import type {
   updateAssistantRowWithRetry,
 } from './clientLlmWait';
 import type { createOperation } from './createOperation';
+import type { DeferredInitRunner } from './executeStep/deferredInit';
 import type { executeStep } from './executeStep/index';
 import type { executeSync } from './executeSync';
 import type {
@@ -71,6 +74,7 @@ import type {
   usesGatewayMessagePatch,
 } from './messages';
 import type {
+  acceptsArtboardWorks,
   acceptsFileWorks,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
@@ -101,8 +105,10 @@ import type {
 } from './stepPolicy';
 import type {
   completeSubAgentBridge,
+  handleSubAgentTimeout,
   isCallSubAgentToolMessage,
   publishSubAgentProgress,
+  scheduleSubAgentTimeout,
 } from './subAgentBridge';
 
 export interface InterventionLifecycleCheckpoint {
@@ -126,6 +132,25 @@ export interface InterventionLifecycleCheckpoint {
  * top-level option. One named home for the whole upward-call surface.
  */
 export interface AgentRuntimeDelegate {
+  /**
+   * Stop a running `lobe-agent.callSubAgent` child on behalf of the agent that
+   * dispatched it (`lobe-agent.cancelSubAgent`). The thread and its history are
+   * kept, so the same sub-agent can be continued afterwards.
+   */
+  cancelVirtualSubAgent?: (
+    params: CancelVirtualSubAgentParams,
+  ) => Promise<CancelVirtualSubAgentResult>;
+  /**
+   * Hand the topic's finished background sub-agent results to their parent
+   * agent as a new turn, unless a run of that topic is still going (its own
+   * completion delivers them then). Called when a background sub-agent finishes
+   * and when a topic run settles. Never throws.
+   */
+  deliverBackgroundSubAgentResults?: (params: {
+    /** The run that is settling right now, which no longer counts as busy. */
+    settledOperationId?: string;
+    topicId: string;
+  }) => Promise<void>;
   /**
    * Fork a group member ("call agent member") under a `lobe-group-management`
    * tool call. Handles both in-group (non-isolated, shared group session) and
@@ -158,6 +183,8 @@ export interface AgentRuntimeDelegate {
     scope: SteerQueueScope;
     state: AgentState;
   }) => Promise<{ messageId: string } | undefined>;
+  /** Run the init an operation was created without (see `DeferredInitRunner`). */
+  runDeferredInit?: DeferredInitRunner;
   /**
    * A top-level run just finished: start the follow-ups the user queued behind
    * it as the next turn (the composer pipeline, with `steer`). Resolves to
@@ -186,6 +213,8 @@ export interface AgentRuntimeDelegate {
   verifyShareRunStillAuthorized?: (params: {
     agentId: string;
     shareId: string;
+    /** The visitor the run serves: a `card` share admits only its grantees. */
+    visitorUserId?: string;
   }) => Promise<boolean>;
 }
 
@@ -269,6 +298,7 @@ type Bound<F> = F extends (svc: any, ...args: infer A) => infer R ? (...args: A)
  * module picks the members it uses), so the members stay private on the class.
  */
 export interface AgentRuntimeServiceContext {
+  acceptsArtboardWorks: Bound<typeof acceptsArtboardWorks>;
   acceptsFileWorks: Bound<typeof acceptsFileWorks>;
   acceptsMemberRuntimeEnd: Bound<typeof acceptsMemberRuntimeEnd>;
   readonly agentFactory: ((config: GeneralAgentConfig) => Agent) | undefined;
@@ -300,6 +330,7 @@ export interface AgentRuntimeServiceContext {
   getOperationStatus: Bound<typeof getOperationStatus>;
   getPendingInterventions: Bound<typeof getPendingInterventions>;
   handleGroupMemberTimeout: Bound<typeof handleGroupMemberTimeout>;
+  handleSubAgentTimeout: Bound<typeof handleSubAgentTimeout>;
   readonly humanIntervention: HumanInterventionHandler;
   injectQueuedFollowUp: Bound<typeof injectQueuedFollowUp>;
   interruptOperation: Bound<typeof interruptOperation>;
@@ -333,6 +364,7 @@ export interface AgentRuntimeServiceContext {
   revertClientWaitResumeWithRetry: Bound<typeof revertClientWaitResumeWithRetry>;
   scheduleContinuation: Bound<typeof scheduleContinuation>;
   scheduleGroupMemberTimeout: Bound<typeof scheduleGroupMemberTimeout>;
+  scheduleSubAgentTimeout: Bound<typeof scheduleSubAgentTimeout>;
   readonly serverDB: LobeChatDatabase;
   setQueuedMessages: Bound<typeof setQueuedMessages>;
   setupLocalExecutionCallback: Bound<typeof setupLocalExecutionCallback>;

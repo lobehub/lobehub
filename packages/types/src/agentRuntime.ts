@@ -8,6 +8,11 @@ export interface ModelPricingContext {
 
 /** Request-scoped data available to dynamic model router resolution. */
 export interface RouterRuntimeRequestContext {
+  /**
+   * Caller metadata of the request being routed (for example its topic id), so a router can
+   * derive per-request channel options such as a sticky-session header.
+   */
+  metadata?: Record<string, unknown>;
   model?: string;
   pricingContext?: ModelPricingContext;
 }
@@ -41,10 +46,19 @@ export enum RequestTrigger {
   /** Rolling history summary stored on a topic. */
   HistorySummary = 'history_summary',
   Image = 'image',
+  /**
+   * A message arrived on one of the agent's own accounts (e.g. mail) and
+   * woke it. Mirrors {@link RequestTrigger.Scm}: an external event delivered to
+   * an identity the agent owns, rather than a user turn.
+   */
+  Inbox = 'inbox',
   /** Chat input inline completion suggestions while the user is typing. */
   InputCompletion = 'input_completion',
+  McpEvent = 'mcp_event',
   Memory = 'memory',
   MultimodalAnalysis = 'multimodal_analysis',
+  /** Text-to-music generation from a music generation topic. */
+  Music = 'music',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -60,6 +74,12 @@ export enum RequestTrigger {
   SignupEmailLLMReview = 'signup_email_llm_review',
   /** Task runs and their auxiliary calls (briefs, handoff, intent, instructions). */
   Task = 'task',
+  /**
+   * The creator agent woken in its own conversation to pick up finished task
+   * results (`taskResultBridge`). Server-started, but it continues the user's
+   * conversation on the main spine, unlike {@link RequestTrigger.Task} runs.
+   */
+  TaskCallback = 'task_callback',
   /** Thread (sub-topic) title summaries. */
   ThreadTitle = 'thread_title',
   /**
@@ -68,22 +88,27 @@ export enum RequestTrigger {
    * {@link RequestTrigger.GenerationTopicTitle}; kept so historical logs still resolve a label.
    */
   Topic = 'topic',
+  /** Server-side topic classification that runs after the auto summary. */
+  TopicAnalysis = 'topic_analysis',
   /** Server-side topic auto summary (description + rolling summary). */
   TopicSummary = 'topic_summary',
   /** Chat topic title summaries, both client and server generated. */
   TopicTitle = 'topic_title',
   /** Translation of a chat message or a generation prompt, including language detection. */
   Translate = 'translate',
+  /** Text-to-speech synthesis, e.g. `lh generate tts`. */
+  Tts = 'tts',
   /** Acceptance verification: plan generation, judging, review prediction and reports. */
   Verify = 'verify',
   Video = 'video',
+  /** An Agent run a generic inbound webhook call started. */
+  Webhook = 'webhook',
 }
 
 /**
  * Everything one shared-agent visitor run carries: WHO the run belongs to
  * (`agentId` / `shareId` / `visitorUserId`), WHAT the visitor is allowed to
- * reach (`allowReadMemory` / `toolGrants` / `knowledgeBaseIds`), and HOW
- * much of the run is shown back to them (`showErrorDetails` / `showModelInfo`).
+ * reach (`allowReadMemory` / `toolGrants` / `knowledgeBaseIds`).
  *
  * Single source of truth for the runtime-side share marker: it is stamped once
  * at operation creation onto `state.metadata.agentShareVisitor` and read back
@@ -108,6 +133,13 @@ export interface AgentShareVisitorContext {
    */
   allowReadMemory?: boolean;
   /**
+   * Whether this visitor may run on the agent's execution environment, as
+   * resolved from `shareConfig.deviceAccess` when the run started. Lets the
+   * dispatch-time gates (device builtins, device-only MCP) re-apply the same
+   * decision the assembled tool set was built with.
+   */
+  canUseDevice?: boolean;
+  /**
    * The agent's OWN persisted knowledge-base assignment, never derived from
    * visitor input, so `isShareBlockedDataToolCall` can id-scope
    * `viewKnowledgeBase`'s `id` argument. Always empty today (a share grants no
@@ -120,10 +152,6 @@ export interface AgentShareVisitorContext {
    * `AgentShareModel.isRunStillAuthorized`).
    */
   shareId: string;
-  /** `AgentShareConfig.showErrorDetails` — gates visitor-facing error redaction. */
-  showErrorDetails?: boolean;
-  /** `AgentShareConfig.showModelInfo` — gates visitor-facing model/provider/usage redaction. */
-  showModelInfo?: boolean;
   /**
    * Mirrors `shareConfig.skillGrants` so the skill runtime can enforce the same
    * per-skill allowlist the operation's skill pool was built from. Absent or
@@ -179,9 +207,29 @@ export interface SpendOrigin {
    * `SpendLogModel` — do NOT rename it.
    */
   agentShare?: AgentShareVisitorIds;
+  /**
+   * Root agent of the agent run that triggered this spend (server-derived,
+   * never request input), so async generation counts toward the same agent
+   * as the run's LLM calls.
+   */
+  billingAgentId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
 }
+
+/**
+ * Drop the server-only {@link SpendOrigin} attribution keys from metadata a
+ * client sent. They decide who pays for a call (a share's cap, an agent's
+ * budget), so a request must never set them; only the server runtime stamps
+ * them. Apply wherever client metadata is forwarded into a model call.
+ */
+export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
+  metadata: T | undefined,
+): Omit<T, 'agentShare' | 'billingAgentId'> | undefined => {
+  if (!metadata) return undefined;
+  const { agentShare: _agentShare, billingAgentId: _billingAgentId, ...rest } = metadata;
+  return rest;
+};
 
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
@@ -260,6 +308,11 @@ export const AgentRuntimeErrorType = {
    */
   ExceededImageLimit: 'ExceededImageLimit',
   /**
+   * A user-attached file (e.g. audio) is larger than the size this model path can inline.
+   * The file is the same on every channel, so retrying or falling back cannot help.
+   */
+  InputFileTooLarge: 'InputFileTooLarge',
+  /**
    * Upstream proxy / gateway layer failed (openresty, litellm, HTML 5xx,
    * Cloudflare 525) — distinct from the provider's own service. Split out of
    * the `ProviderBizError` catch-all.
@@ -280,8 +333,21 @@ export const AgentRuntimeErrorType = {
   UserConfigError: 'UserConfigError',
   /** Gateway watchdog killed an idle agent operation — harness-side. */
   OperationInactivityTimeout: 'OperationInactivityTimeout',
+  /**
+   * A server-side LLM call was still streaming when its step invocation was
+   * about to be killed by the host, so the harness stopped it. Deterministic
+   * enough (long thinking at high effort) that re-running the step would burn
+   * the same tokens again, so it is not retried.
+   */
+  LlmStepTimeout: 'LlmStepTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
+  /**
+   * The provider base URL resolves to a private / reserved network address that
+   * the server is not allowed to reach (SSRF protection). The endpoint is only
+   * reachable from the user's own device.
+   */
+  ProviderBaseURLBlocked: 'ProviderBaseURLBlocked',
   /**
    * The model can only be reached from the user's own device, and no open
    * LobeHub client picked up the request (no client declared it can run this
@@ -305,6 +371,13 @@ export const AgentRuntimeErrorType = {
   InvalidBedrockCredentials: 'InvalidBedrockCredentials',
   InvalidVertexCredentials: 'InvalidVertexCredentials',
   StreamChunkError: 'StreamChunkError',
+  /**
+   * The provider closed the stream without a terminal event (no stop / usage /
+   * error), e.g. its connection dropped or its server gave up mid-response.
+   * Upstream-owned and transient, unlike `StreamChunkError`, which is a chunk
+   * the harness could not parse or process.
+   */
+  ProviderStreamInterrupted: 'ProviderStreamInterrupted',
   /**
    * The model returned an empty completion — no text content, no tool calls,
    * and ~0 output tokens — typically after a stalled tool loop where it

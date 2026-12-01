@@ -9,16 +9,17 @@ import { agents, messages } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
 import type { MessageAnalyticsFilters, TopicMessageCountItem, TopicMessageStats } from './types';
 
 /**
  * Linear-interpolation percentile over an ascending-sorted array, matching
- * PostgreSQL's `percentile_cont`. Returns 0 for an empty input.
+ * PostgreSQL's `percentile_cont`. Expects a non-empty input: the only caller
+ * returns early when there are no counts.
  */
 const percentileCont = (sorted: number[], q: number): number => {
   const n = sorted.length;
-  if (n === 0) return 0;
   if (n === 1) return sorted[0];
   const rank = q * (n - 1);
   const lo = Math.floor(rank);
@@ -109,9 +110,8 @@ export class MessageAnalyticsQueries extends MessageScope {
    * Agent-share visitor messages carry the creator's `userId`, so personal
    * analytics must exclude them (visitor usage is reported separately by the
    * share usage center) — see `notShareVisitorMessage` in `../utils/shareVisitor`.
-   *
-   * MUST NOT be applied to {@link countByTopic} — see that method's JSDoc for
-   * why exact per-topic turn counting needs the visitor topic's own messages.
+   * The per-visitor message cap counts through `TopicModel.countMessagesBySender`
+   * instead, because it needs exactly those visitor messages.
    */
   private analyticsConditions = (params?: MessageAnalyticsFilters) => [
     this.ownership(),
@@ -337,10 +337,9 @@ export class MessageAnalyticsQueries extends MessageScope {
 
     const dateCountMap = new Map<string, number>();
     for (const item of result) {
-      if (item?.date) {
-        const dateStr = dayjs(item.date as string).format('YYYY-MM-DD');
-        dateCountMap.set(dateStr, item.count);
-      }
+      // messages.created_at is NOT NULL, so DATE(created_at) is never NULL.
+      const date = nonNull(item.date, 'DATE(messages.created_at)') as string;
+      dateCountMap.set(dayjs(date).format('YYYY-MM-DD'), item.count);
     }
 
     while (currentDate.isBefore(endDate) || currentDate.isSame(endDate, 'day')) {
@@ -405,12 +404,11 @@ export class MessageAnalyticsQueries extends MessageScope {
     const dateTokenMap = new Map<string, number>();
     let maxTokens = 0;
     for (const item of result) {
-      if (item?.date) {
-        const dateStr = dayjs(item.date as string).format('YYYY-MM-DD');
-        const tokens = item.tokens || 0;
-        dateTokenMap.set(dateStr, tokens);
-        if (tokens > maxTokens) maxTokens = tokens;
-      }
+      // messages.created_at is NOT NULL, so DATE(created_at) is never NULL.
+      const date = nonNull(item.date, 'DATE(messages.created_at)') as string;
+      const tokens = item.tokens || 0;
+      dateTokenMap.set(dayjs(date).format('YYYY-MM-DD'), tokens);
+      if (tokens > maxTokens) maxTokens = tokens;
     }
 
     const heatmapData: HeatmapsProps['data'] = [];

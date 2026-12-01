@@ -1,10 +1,12 @@
 'use client';
 
-import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import {
   Button,
   confirmModal,
   createModal,
+  cssVar,
+  Flexbox,
+  Icon,
   Input,
   ModalFooter,
   type ModalInstance,
@@ -181,7 +183,7 @@ const SettingContent = memo<SettingContentProps>(({ initialValues, id }) => {
         <Button danger disabled={loading} onClick={handleDelete}>
           {t('delete', { ns: 'common' })}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={() => form.submit()}>
+        <Button loading={loading} variant={'primary'} onClick={() => form.submit()}>
           {t('update', { ns: 'common' })}
         </Button>
       </ModalFooter>

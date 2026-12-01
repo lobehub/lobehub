@@ -15,18 +15,34 @@ import type {
   InstructionExecutor,
 } from '../types';
 import {
+  countTrailingTodoCalls,
   extractActivatedSkillsFromMessages,
   extractTodosFromMessages,
+  isTodoMutationCall,
+  normalizeTodosState,
   redactResultForEvents,
 } from '../utils';
+import {
+  applyAgentFileDiscovery,
+  createAgentFileBatchSeen,
+  hasSkillsTool,
+} from '../utils/discoveredAgentFiles';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { settleAbortedToolRows } from './abortedToolRows';
+import { persistActivatedTools } from './persistActivatedTools';
+import { resetUnresolvedToolFeedback } from './resolveTools';
+import {
+  createToolMessage,
+  isBlockedBeforeExecution,
+  isPersistFatal,
+  persistToolResultMetadata,
+  publishError,
+  updateExistingToolMessage,
+} from './toolPersistence';
+import { resolveToolReplay } from './toolReplay';
 
 const TOOL_EXECUTION_PHASE = 'tool_execution';
-const TOOL_MESSAGE_PERSIST_PHASE = 'tool_message_persist';
 const DEFAULT_TOOL_MAX_RETRIES = 2;
-
-const persistFatalErrors = new WeakSet<object>();
 
 interface ToolResultEntry {
   data: ToolRunResult;
@@ -48,37 +64,6 @@ interface ToolResultEntry {
 
 const nowIso = () => new Date().toISOString();
 
-const markPersistFatal = <T>(error: T): T => {
-  if (error && typeof error === 'object') persistFatalErrors.add(error);
-  return error;
-};
-
-const isPersistFatal = (error: unknown) =>
-  !!error && typeof error === 'object' && persistFatalErrors.has(error);
-
-const getErrorType = (error: unknown): string | undefined => {
-  if (!error || typeof error !== 'object') return;
-
-  const value = (error as { errorType?: unknown; name?: unknown; type?: unknown }).errorType;
-  if (typeof value === 'string' || typeof value === 'number') return String(value);
-
-  const type = (error as { type?: unknown }).type;
-  if (typeof type === 'string' || typeof type === 'number') return String(type);
-
-  const name = error instanceof Error ? error.name : undefined;
-  return name || undefined;
-};
-
-const getErrorMessage = (error: unknown): string => {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string' && error) return error;
-  if (error && typeof error === 'object') {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message) return message;
-  }
-  return 'Unknown error';
-};
-
 const requireToolTransport = (host: AgentRuntimeHost) => {
   const tools = host.transports.tools;
   if (!tools) {
@@ -88,10 +73,6 @@ const requireToolTransport = (host: AgentRuntimeHost) => {
 };
 
 const toolNameOf = (tool: ChatToolPayload) => `${tool.identifier}/${tool.apiName}`;
-
-// Execution-entry denial is free; withholding an already executed result is not.
-const isBlockedBeforeExecution = (result: ToolRunResult) =>
-  result.state?.type === 'blocked' && result.state.phase !== 'afterToolCall';
 
 const resolveToolSource = (state: AgentState, tool: ChatToolPayload): string | undefined =>
   selectToolSourceMap(state)[tool.identifier];
@@ -136,7 +117,8 @@ const readSerializeKey = (tool: ChatToolPayload, argName: string): string | unde
  * entry, so they are read from the same effective map the run context exposes
  * to executors.
  *
- * - every call to an API marked `ordered` shares one lane;
+ * - every call to an API marked `ordered` shares one lane, and so does every
+ *   todo mutation (each must read the list the previous one produced);
  * - calls to one tool that name the same resource through `serializeBy` (the
  *   same file path) share a lane, across that tool's APIs;
  * - everything else gets a lane of its own.
@@ -155,7 +137,7 @@ const planBatchLanes = (
       Array<{ name?: string; ordered?: boolean; serializeBy?: string }> | undefined;
     const api = apis?.find((item) => item.name === tool.apiName);
 
-    if (api?.ordered === true) {
+    if (api?.ordered === true || isTodoMutationCall(tool.identifier, tool.apiName)) {
       ordered.push(tool);
       continue;
     }
@@ -219,6 +201,7 @@ const createRunContext = ({
     // a best-effort mirror that only exists once `createPlan` has run, so the
     // tool-execution side must not treat it as the source of truth.
     currentTodos: extractTodosFromMessages(state.messages)?.items,
+    todoCallStreak: countTrailingTodoCalls(state.messages, new Set([tool.id])),
     effectiveManifestMap: buildEffectiveManifestMap(state),
     groupId: host.operation.groupId ?? state.origin?.groupId,
     messageId: state.origin?.sourceMessageId,
@@ -357,25 +340,6 @@ const settleAbortedCall = async ({
   };
 };
 
-const publishError = async (host: AgentRuntimeHost, error: unknown, phase: string) => {
-  const { stepIndex } = host.operation;
-
-  if (host.transports.stream.publishError) {
-    await host.transports.stream.publishError({ error, phase, stepIndex });
-    return;
-  }
-
-  await host.transports.stream.publishEvent({
-    data: {
-      error: getErrorMessage(error),
-      errorType: getErrorType(error),
-      phase,
-    },
-    stepIndex,
-    type: 'error',
-  });
-};
-
 /**
  * A deferred tool's runtime has already created the row its result will be
  * backfilled into (e.g. `callSubAgent`'s pending placeholder) and hands the id
@@ -398,14 +362,7 @@ const pauseForTools = async ({
   instruction?: AgentInstruction;
   reason: string;
   state: AgentState;
-  /**
-   * `tool_call_id → tool message id`, for pending tools whose row the server has
-   * already created (today: deferred async tools such as `callSubAgent`). Tells
-   * the client to pull those rows in — without it the parked parent's placeholder
-   * never reaches the store, and anything addressed at it silently no-ops.
-   * Same optional field the human-approval pause chunk carries; legacy consumers
-   * ignore it.
-   */
+  /** Exact rows for this parked invocation, also persisted for scoped completion. */
   toolMessageIds?: Record<string, string>;
   toolsCalling: ChatToolPayload[];
 }) => {
@@ -427,6 +384,7 @@ const pauseForTools = async ({
     reason,
   };
   newState.pendingToolsCalling = toolsCalling;
+  newState.pendingToolMessageIds = toolMessageIds;
 
   // Same rule as the human-approval pause: an approve resume seeds an assistant
   // placeholder for its first `call_llm`, but an approved async tool (a group
@@ -457,139 +415,29 @@ const pauseForTools = async ({
   };
 };
 
-const createToolMessage = async ({
-  host,
-  parentMessageId,
-  result,
-  resultBlocked,
-  state,
-  tool,
-}: {
-  host: AgentRuntimeHost;
-  parentMessageId: string;
-  result: ToolRunResult;
-  resultBlocked?: boolean;
-  state: AgentState;
-  tool: ChatToolPayload;
-}) => {
-  try {
-    const agentId = host.operation.agentId ?? state.origin?.agentId;
-    if (!agentId) {
-      throw new Error(
-        `[call_tool] Missing agentId for tool message (op=${host.operation.operationId})`,
-      );
-    }
-
-    return await host.transports.messages.createToolMessage({
-      agentId,
-      content: result.content,
-      groupId: host.operation.groupId ?? state.origin?.groupId ?? undefined,
-      metadata: { toolExecutionTimeMs: result.executionTime ?? 0 },
-      parentId: parentMessageId,
-      plugin: tool as any,
-      pluginError: result.error ?? null,
-      ...((isBlockedBeforeExecution(result) || resultBlocked) && {
-        pluginIntervention: { rejectedReason: result.state?.reason, status: 'rejected' },
-      }),
-      pluginState: result.state,
-      role: 'tool',
-      threadId: host.operation.threadId ?? state.origin?.threadId,
-      tool_call_id: tool.id,
-      topicId: host.operation.topicId ?? state.origin?.topicId,
-    });
-  } catch (error) {
-    await publishError(host, error, TOOL_MESSAGE_PERSIST_PHASE);
-    throw markPersistFatal(error);
-  }
-};
-
-const updateExistingToolMessage = async ({
-  host,
-  result,
-  resultBlocked,
-  toolMessageId,
-}: {
-  host: AgentRuntimeHost;
-  result: ToolRunResult;
-  resultBlocked?: boolean;
-  toolMessageId: string;
-}) => {
-  try {
-    await host.transports.messages.updateToolMessage(toolMessageId, {
-      content: result.content,
-      metadata: { toolExecutionTimeMs: result.executionTime ?? 0 },
-      pluginError: result.error ?? null,
-      pluginState: result.state,
-      ...(resultBlocked && { replacePluginState: true }),
-    });
-    if (isBlockedBeforeExecution(result) || resultBlocked) {
-      await host.transports.messages.updateToolIntervention(toolMessageId, {
-        rejectedReason: result.state?.reason,
-        status: 'rejected',
-      });
-    }
-  } catch (error) {
-    await publishError(host, error, TOOL_MESSAGE_PERSIST_PHASE);
-    throw markPersistFatal(error);
-  }
-};
-
-const persistActivatedTools = ({
-  effectiveManifestMap,
-  newState,
-  results,
-  stepCount,
-}: {
-  effectiveManifestMap: Record<string, any>;
-  newState: AgentState;
-  results: ToolResultEntry[];
-  stepCount: number;
-}) => {
-  const existingIds = new Set((newState.activatedStepTools ?? []).map((tool) => tool.id));
-
-  for (const result of results) {
-    const discoveredTools = result.data.state?.activatedTools as
-      Array<{ identifier: string }> | undefined;
-    if (!discoveredTools?.length) continue;
-
-    // The set is updated inside the filter, not after mapping the batch: two
-    // results in the same step (or one result listing the same tool twice)
-    // would otherwise both pass and be appended twice.
-    const newActivations = discoveredTools
-      .filter((tool) => {
-        if (existingIds.has(tool.identifier)) return false;
-        existingIds.add(tool.identifier);
-        return true;
-      })
-      .map((tool) => ({
-        activatedAtStep: stepCount,
-        id: tool.identifier,
-        manifest: effectiveManifestMap[tool.identifier],
-        source: 'discovery' as const,
-      }));
-
-    if (newActivations.length > 0) {
-      newState.activatedStepTools = [...(newState.activatedStepTools ?? []), ...newActivations];
-    }
-  }
-};
-
 export const callTool =
   (host: AgentRuntimeHost): InstructionExecutor =>
-  async (instruction, state, runtimeContext) => {
+  async (instruction, entryState, runtimeContext) => {
+    const state = resetUnresolvedToolFeedback(entryState);
     const { payload } = instruction as Extract<AgentInstruction, { type: 'call_tool' }>;
     const tools = requireToolTransport(host);
     const tool = payload.toolCalling;
     const events: AgentEvent[] = [];
+    const replay = await resolveToolReplay({
+      existingToolMessageId: payload.skipCreateToolMessage ? payload.parentMessageId : undefined,
+      host,
+      parentMessageId: payload.parentMessageId,
+      tool,
+    });
     const runContext = createRunContext({
       host,
       mode: 'single',
       parentMessageId: payload.parentMessageId,
-      reuseExistingMessage: payload.skipCreateToolMessage,
+      reuseExistingMessage: !!replay.toolMessageId,
       state,
       stepContext: runtimeContext?.stepContext,
       tool,
-      toolMessageId: payload.skipCreateToolMessage ? payload.parentMessageId : undefined,
+      toolMessageId: replay.toolMessageId,
     });
 
     await host.transports.stream.publishEvent({
@@ -599,11 +447,13 @@ export const callTool =
     });
 
     try {
-      const intercepted = await raceToolAbort(
-        () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
-        host.operation.abortSignal,
-      );
-      if (host.operation.abortSignal?.aborted) throw new ToolAbortedError();
+      const intercepted =
+        replay.execution ??
+        (await raceToolAbort(
+          () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
+          host.operation.abortSignal,
+        ));
+      if (!replay.execution && host.operation.abortSignal?.aborted) throw new ToolAbortedError();
       if (!intercepted && runContext.toolSource === 'client' && !tools.canRunClientTools) {
         const paused = await pauseForTools({
           host,
@@ -619,9 +469,7 @@ export const callTool =
         if (host.operation.abortSignal?.aborted) {
           return settleAbortedCall({
             events,
-            existingToolMessageId: payload.skipCreateToolMessage
-              ? payload.parentMessageId
-              : undefined,
+            existingToolMessageId: replay.toolMessageId,
             host,
             parentMessageId: payload.parentMessageId,
             state,
@@ -642,9 +490,7 @@ export const callTool =
         // used to strand the tool_call_id with no row at all.
         return settleAbortedCall({
           events,
-          existingToolMessageId: payload.skipCreateToolMessage
-            ? payload.parentMessageId
-            : undefined,
+          existingToolMessageId: replay.toolMessageId,
           host,
           parentMessageId: payload.parentMessageId,
           state,
@@ -663,7 +509,11 @@ export const callTool =
         });
       }
 
-      const executionResult = execution.result;
+      const executionResult = applyAgentFileDiscovery(execution.result, {
+        blocked: execution.resultBlocked,
+        seen: createAgentFileBatchSeen(),
+        skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+      });
       const executionTime = executionResult.executionTime ?? 0;
       const isSuccess = executionResult.success;
 
@@ -689,13 +539,14 @@ export const callTool =
         if (!execution.resultPersisted) {
           await updateExistingToolMessage({
             host,
+            ownedByTransport: true,
             result: executionResult,
             toolMessageId,
             resultBlocked: execution.resultBlocked,
           });
         }
-      } else if (payload.skipCreateToolMessage) {
-        toolMessageId = payload.parentMessageId;
+      } else if (replay.toolMessageId) {
+        toolMessageId = replay.toolMessageId;
         await updateExistingToolMessage({
           host,
           result: executionResult,
@@ -714,6 +565,9 @@ export const callTool =
         toolMessageId = toolMessage.id;
       }
 
+      if (execution.resultPersisted && !replay.execution) {
+        await persistToolResultMetadata(host, toolMessageId, executionResult);
+      }
       const newState = structuredClone(state);
       if (execution.resultPersisted) {
         newState.messages = await host.transports.messages.query({
@@ -729,14 +583,19 @@ export const callTool =
          * and an id-less tool result makes that safety gate keep the stale
          * snapshot instead.
          */
-        newState.messages.push({
+        const toolMessage = {
           content: executionResult.content,
           id: toolMessageId,
           plugin: tool,
           pluginState: executionResult.state,
           role: 'tool',
           tool_call_id: tool.id,
-        });
+        };
+        const existingIndex = newState.messages.findIndex(
+          (message) => message.id === toolMessageId,
+        );
+        if (existingIndex >= 0) newState.messages[existingIndex] = toolMessage;
+        else newState.messages.push(toolMessage);
       }
       newState.lastModified = nowIso();
 
@@ -785,7 +644,6 @@ export const callTool =
         results: [
           {
             data: executionResult,
-            executionTime,
             isSuccess,
             toolCall: tool,
             toolCallId: tool.id,
@@ -844,9 +702,7 @@ export const callTool =
       if (isOperationAbort(error, host.operation.abortSignal)) {
         return settleAbortedCall({
           events,
-          existingToolMessageId: payload.skipCreateToolMessage
-            ? payload.parentMessageId
-            : undefined,
+          existingToolMessageId: replay.toolMessageId,
           host,
           parentMessageId: payload.parentMessageId,
           state,
@@ -868,19 +724,39 @@ export const callTool =
 
 export const callToolsBatch =
   (host: AgentRuntimeHost): InstructionExecutor =>
-  async (instruction, state, runtimeContext) => {
+  async (instruction, entryState, runtimeContext) => {
+    const state = resetUnresolvedToolFeedback(entryState);
     const { payload } = instruction as Extract<AgentInstruction, { type: 'call_tools_batch' }>;
     const parentMessageId = payload.parentMessageId as string;
     const toolsCalling = payload.toolsCalling as ChatToolPayload[];
     // Batch human approval resumes onto rows the approval pause already created.
-    const existingToolMessageIds = (payload.existingToolMessageIds ?? {}) as Record<string, string>;
+    const existingToolMessageIds: Record<string, string> = Object.assign(
+      Object.create(null),
+      payload.existingToolMessageIds,
+    );
     const tools = requireToolTransport(host);
     const events: AgentEvent[] = [];
     const clientTools: ChatToolPayload[] = [];
     const serverTools: ChatToolPayload[] = [];
 
+    const replays = new Map(
+      await Promise.all(
+        toolsCalling.map(async (tool) => {
+          const replay = await resolveToolReplay({
+            existingToolMessageId: existingToolMessageIds[tool.id],
+            host,
+            parentMessageId,
+            tool,
+          });
+          if (replay.toolMessageId) existingToolMessageIds[tool.id] = replay.toolMessageId;
+          return [tool.id, replay] as const;
+        }),
+      ),
+    );
+
     for (const tool of toolsCalling) {
       if (
+        !replays.get(tool.id)?.execution &&
         !tools.beforeToolCall &&
         resolveToolSource(state, tool) === 'client' &&
         !tools.canRunClientTools
@@ -933,6 +809,7 @@ export const callToolsBatch =
     }
 
     const toolResults: ToolResultEntry[] = [];
+    const agentFileSeen = createAgentFileBatchSeen();
     /**
      * Calls this batch could not settle because the operation was aborted
      * mid-flight. Tracked separately from `deferredTools` (which are alive and
@@ -943,6 +820,28 @@ export const callToolsBatch =
     // `tool_call_id → placeholder message id` for the deferred tools in this batch.
     const deferredToolMessageIds: Record<string, string> = {};
     const toolsToExecute = serverTools.length > 0 ? serverTools : toolsCalling;
+    // `state.messages` is the snapshot from before the batch, so a todo call
+    // rebuilt from it alone would miss its siblings' writes: `clearTodos` then
+    // `createTodos` resurrected the cleared items, and `createTodos` then
+    // `updateTodos(index: 0)` edited a stale item. Todo calls share the ordered
+    // lane, so each reads the list (and streak) the previous one left behind —
+    // through both `currentTodos` (server) and `stepContext.todos`, which the
+    // client transport hands to the lobe-agent client executor.
+    let batchTodos: ReturnType<typeof normalizeTodosState>;
+    // Streak per todo call in emission order: todo siblings before it extend
+    // the history streak, any other call before it resets it.
+    const todoStreaks = new Map<string, number>();
+    let todoStreak = countTrailingTodoCalls(
+      state.messages,
+      new Set(toolsCalling.map((tool) => tool.id)),
+    );
+    for (const tool of toolsCalling) {
+      if (!isTodoMutationCall(tool.identifier, tool.apiName)) {
+        todoStreak = 0;
+        continue;
+      }
+      todoStreaks.set(tool.id, todoStreak++);
+    }
 
     const runOne = async (tool: ChatToolPayload) => {
       const existingMessageId = Object.hasOwn(existingToolMessageIds, tool.id)
@@ -958,6 +857,14 @@ export const callToolsBatch =
         tool,
         toolMessageId: existingMessageId,
       });
+      const isTodoCall = isTodoMutationCall(tool.identifier, tool.apiName);
+      if (isTodoCall) {
+        if (batchTodos) {
+          runContext.currentTodos = batchTodos.items;
+          runContext.stepContext = { ...runContext.stepContext, todos: batchTodos };
+        }
+        runContext.todoCallStreak = todoStreaks.get(tool.id);
+      }
 
       await host.transports.stream.publishEvent({
         data: { parentMessageId, toolCalling: tool },
@@ -966,11 +873,14 @@ export const callToolsBatch =
       });
 
       try {
-        const intercepted = await raceToolAbort(
-          () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
-          host.operation.abortSignal,
-        );
-        if (host.operation.abortSignal?.aborted) throw new ToolAbortedError();
+        const intercepted =
+          replays.get(tool.id)?.execution ??
+          (await raceToolAbort(
+            () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
+            host.operation.abortSignal,
+          ));
+        if (!replays.get(tool.id)?.execution && host.operation.abortSignal?.aborted)
+          throw new ToolAbortedError();
         if (!intercepted && runContext.toolSource === 'client' && !tools.canRunClientTools) {
           clientTools.push(tool);
           return;
@@ -991,9 +901,17 @@ export const callToolsBatch =
           return;
         }
 
-        const executionResult = execution.result;
+        const executionResult = applyAgentFileDiscovery(execution.result, {
+          blocked: execution.resultBlocked,
+          seen: agentFileSeen,
+          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+        });
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
+        if (isTodoCall) {
+          const todos = normalizeTodosState(executionResult.state?.todos, nowIso());
+          if (todos) batchTodos = todos;
+        }
 
         await host.transports.stream.publishEvent({
           data: {
@@ -1017,6 +935,7 @@ export const callToolsBatch =
           if (!execution.resultPersisted) {
             await updateExistingToolMessage({
               host,
+              ownedByTransport: true,
               result: executionResult,
               toolMessageId,
               resultBlocked: execution.resultBlocked,
@@ -1043,6 +962,10 @@ export const callToolsBatch =
             tool,
           });
           toolMessageId = toolMessage.id;
+        }
+
+        if (execution.resultPersisted && !replays.get(tool.id)?.execution) {
+          await persistToolResultMetadata(host, toolMessageId, executionResult);
         }
 
         // `sourceMessageId` + `workRegistration` are carried so the

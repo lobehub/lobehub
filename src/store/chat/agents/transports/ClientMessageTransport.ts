@@ -1,13 +1,17 @@
 import type {
+  CreateAssistantMessageOptions,
   MessageTransport,
   QueryMessagesInput,
   QueryMessagesOptions,
   RuntimeMessageRef,
+  RuntimeToolMessage,
   UpdateToolMessageInput,
 } from '@lobechat/agent-runtime';
+import { omitToolWorkRegistration } from '@lobechat/agent-runtime';
 import type {
   ChatMessagePluginError,
   CreateMessageParams,
+  ModelReasoning,
   UIChatMessage,
   UpdateMessageParams,
 } from '@lobechat/types';
@@ -16,7 +20,9 @@ import { nanoid } from '@lobechat/utils';
 
 import { type MessageBatchOperation, messageService } from '@/services/message';
 import {
+  mergeStoredReasonings,
   mergeStoredToolPayloads,
+  selectOmittedReasoningIds,
   selectProjectedToolIds,
   type StoredToolPayload,
 } from '@/services/message/hydrateProjectedTools';
@@ -24,8 +30,10 @@ import type { ChatStore } from '@/store/chat/store';
 
 /** Client message adapter backed by the optimistic chat store. */
 export class ClientMessageTransport implements MessageTransport {
-  /** Stored tool payloads refilled for this run — see `withStoredToolPayloads`. */
+  /** Stored tool payloads refilled for this run — see `withStoredProjections`. */
   private readonly storedToolPayloads = new Map<string, StoredToolPayload>();
+  /** Stored reasoning objects refilled for this run when switching from Gateway to client mode. */
+  private readonly storedReasonings = new Map<string, ModelReasoning>();
 
   constructor(
     private readonly get: () => ChatStore,
@@ -33,7 +41,10 @@ export class ClientMessageTransport implements MessageTransport {
     private readonly operationId: string,
   ) {}
 
-  createAssistantMessage(params: CreateMessageParams): Promise<RuntimeMessageRef> {
+  async createAssistantMessage(
+    params: CreateMessageParams,
+    options?: CreateAssistantMessageOptions,
+  ): Promise<RuntimeMessageRef> {
     const operation = this.get().operations[this.operationId];
     if (!operation) throw new Error(`Operation not found: ${this.operationId}`);
 
@@ -46,25 +57,57 @@ export class ClientMessageTransport implements MessageTransport {
       ...(scope === 'sub_agent' && subAgentId && { scope, subAgentId }),
     };
 
-    return this.createMessage({
+    const message = {
       ...params,
       ...(effectiveAgentId && { agentId: effectiveAgentId }),
       ...(groupId && { groupId }),
       ...(Object.keys(metadata).length > 0 && { metadata }),
       ...(threadId && { threadId }),
       ...(topicId && { topicId }),
+    };
+    if (!options?.idempotencyKey) return this.createMessage(message);
+    const result = await messageService.createMessage({
+      ...message,
+      clientId: options.idempotencyKey,
     });
+    const saved = result.messages.find((row) => row.id === result.id);
+    if (!saved) throw new Error('Persisted assistant is unavailable');
+    if (!this.getMessages().some((row) => row.id === result.id))
+      this.get().internal_dispatchMessage(
+        {
+          id: result.id,
+          type: 'createMessage',
+          value: {
+            ...message,
+            content: saved.content ?? '',
+            metadata: saved.metadata,
+            tools: saved.tools,
+            reasoning: saved.reasoning,
+          },
+        },
+        { operationId: this.operationId },
+      );
+    this.get().internal_confirmClientMessages([result.id]);
+    return saved;
   }
 
   createToolMessage(params: CreateMessageParams): Promise<RuntimeMessageRef> {
-    return this.createMessage(params);
+    return this.createToolMessageForOperation(params, this.operationId);
   }
 
   createToolMessageForOperation(
     params: CreateMessageParams,
     operationId: string,
   ): Promise<RuntimeMessageRef> {
-    return this.createMessage(params, operationId);
+    return this.createMessage(
+      {
+        ...params,
+        ...(params.pluginIntervention && {
+          pluginIntervention: { ...params.pluginIntervention, runtimeType: 'client' },
+        }),
+      },
+      operationId,
+    );
   }
 
   async deleteMessage(id: string): Promise<void> {
@@ -82,11 +125,20 @@ export class ClientMessageTransport implements MessageTransport {
     return undefined;
   }
 
+  async getToolMessage(id: string): Promise<RuntimeToolMessage | undefined> {
+    const messages = await this.withStoredProjections(this.getMessages());
+    const message = messages.find((message) => message.id === id && message.role === 'tool');
+    if (message?.payloadOmitted && !this.storedToolPayloads.has(id)) {
+      throw new Error(`Cannot restore tool result for ${id}`);
+    }
+    return message;
+  }
+
   async query(
     _params?: QueryMessagesInput,
     _options?: QueryMessagesOptions,
   ): Promise<UIChatMessage[]> {
-    return this.withStoredToolPayloads(this.getMessages());
+    return (await this.withStoredProjections(this.getMessages())).map(omitToolWorkRegistration);
   }
 
   async update(id: string, params: Partial<UpdateMessageParams>): Promise<void> {
@@ -166,6 +218,7 @@ export class ClientMessageTransport implements MessageTransport {
     store.internal_dispatchMessage(
       { id, type: 'createMessage', value: { ...message } },
       optimisticContext,
+      { creationOrigin: 'client' },
     );
 
     try {
@@ -188,6 +241,7 @@ export class ClientMessageTransport implements MessageTransport {
       );
       throw createError;
     }
+    store.internal_confirmClientMessages([id]);
 
     return message;
   }
@@ -218,7 +272,8 @@ export class ClientMessageTransport implements MessageTransport {
   }
 
   /**
-   * Put the stored tool payloads back before this list becomes an LLM context.
+   * Put the stored tool payloads and omitted reasoning back before this list
+   * becomes an LLM context.
    *
    * A browser-executed run reads its history from the same store the UI
    * renders, and that store can be holding a list fetched while the read path
@@ -230,25 +285,51 @@ export class ClientMessageTransport implements MessageTransport {
    *
    * The fetched payloads are cached per operation: a run queries once per step,
    * the map is keyed by row id and so stays valid as the conversation grows. A
-   * failed refill leaves the row projected — a degraded context still beats a
-   * step that cannot run at all.
+   * failed tool refill leaves the row projected — a degraded context still
+   * beats a step that cannot run at all. A failed reasoning refill throws
+   * instead: replaying a placeholder in place of a `signature` /
+   * `responseItems` block would break the provider's multi-turn contract.
    */
-  private async withStoredToolPayloads(messages: UIChatMessage[]): Promise<UIChatMessage[]> {
-    const missing = selectProjectedToolIds(messages).filter(
+  private async withStoredProjections(messages: UIChatMessage[]): Promise<UIChatMessage[]> {
+    const missingTools = selectProjectedToolIds(messages).filter(
       (id) => !this.storedToolPayloads.has(id),
     );
+    const missingReasonings = selectOmittedReasoningIds(messages).filter(
+      (id) => !this.storedReasonings.has(id),
+    );
 
-    if (missing.length > 0) {
-      try {
-        const fetched = await messageService.getToolResultPayloads(missing);
-        for (const [id, payload] of Object.entries(fetched)) {
-          this.storedToolPayloads.set(id, payload);
-        }
-      } catch (error) {
-        console.error('[ClientMessageTransport] failed to restore tool payloads:', error);
-      }
-    }
+    await Promise.all([
+      missingTools.length > 0
+        ? messageService
+            .getToolResultPayloads(missingTools)
+            .then((fetched) => {
+              for (const [id, payload] of Object.entries(fetched)) {
+                this.storedToolPayloads.set(id, payload);
+              }
+            })
+            .catch((error) => {
+              console.error('[ClientMessageTransport] failed to restore tool payloads:', error);
+            })
+        : Promise.resolve(),
+      missingReasonings.length > 0
+        ? messageService.getReasonings(missingReasonings).then((fetched) => {
+            for (const [id, reasoning] of Object.entries(fetched)) {
+              this.storedReasonings.set(id, reasoning);
+            }
+            const unresolved = missingReasonings.filter((id) => !this.storedReasonings.has(id));
+            if (unresolved.length > 0) {
+              throw new Error(
+                `Failed to restore omitted reasoning for ${unresolved.length} message(s) before browser execution`,
+              );
+            }
+          })
+        : Promise.resolve(),
+    ]);
 
-    return mergeStoredToolPayloads(messages, Object.fromEntries(this.storedToolPayloads)).messages;
+    const withTools = mergeStoredToolPayloads(
+      messages,
+      Object.fromEntries(this.storedToolPayloads),
+    ).messages;
+    return mergeStoredReasonings(withTools, Object.fromEntries(this.storedReasonings)).messages;
   }
 }

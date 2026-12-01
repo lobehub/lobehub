@@ -1,7 +1,15 @@
 'use client';
 
-import { cssVar, Flexbox } from '@lobehub/ui';
-import { Button, createModal, Input, type ModalInstance, Text, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createModal,
+  cssVar,
+  Flexbox,
+  Input,
+  type ModalInstance,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,7 +71,12 @@ const CreateBranchContent = memo<CreateBranchContentProps>(({ onSubmit }) => {
         <Button disabled={loading} onClick={close}>
           {tCommon('cancel')}
         </Button>
-        <Button disabled={!value.trim()} loading={loading} type={'primary'} onClick={handleSubmit}>
+        <Button
+          disabled={!value.trim()}
+          loading={loading}
+          variant={'primary'}
+          onClick={handleSubmit}
+        >
           {tDevice('workingDirectory.checkoutAction')}
         </Button>
       </Flexbox>

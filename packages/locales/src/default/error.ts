@@ -1,11 +1,21 @@
 export default {
   'asyncState.desc': 'Something went wrong while loading. Please try again.',
+  'asyncState.hideDetails': 'Hide details',
   'asyncState.metricLabel': 'Failed to load',
+  'asyncState.showDetails': 'Show details',
   'asyncState.title': 'Failed to load',
+  'otherScope.desc': 'It belongs to {{name}}, not the space you are in now.',
+  'otherScope.personal': 'your personal space',
+  'otherScope.switch': 'Switch to {{name}}',
+  'otherScope.title': 'This is in another space',
   'chatRequestBlocked.contactSupport': 'Contact support',
   'chatRequestBlocked.description':
     'This request was blocked by our security checks. If you think this is a mistake, contact support to restore access.',
   'chatRequestBlocked.title': 'Request blocked',
+  'chatOnboardingRequired.action': 'Finish onboarding',
+  'chatOnboardingRequired.description':
+    'Finish the short onboarding to keep chatting. You will come back to this conversation afterwards.',
+  'chatOnboardingRequired.title': 'Finish onboarding to continue',
   'saveState.retry': 'Retry',
   'saveState.saveFailed': 'Failed to save your changes. Please try again.',
   'error.backHome': 'Back to Home',
@@ -15,6 +25,9 @@ export default {
   'error.title': 'Oops, something went wrong..',
   'fetchError.detail': 'Error details',
   'fetchError.title': 'Request failed',
+  'import.github.access':
+    'Couldn’t open this repository or branch. Check the link and your GitHub account’s access.',
+  'import.github.connect': 'Private repositories need a GitHub account with read access.',
   'import.importConfigFile.description': 'Error reason: {{reason}}',
   'import.importConfigFile.title': 'Import Failed',
   'import.incompatible.description':
@@ -30,8 +43,8 @@ export default {
   'notFound.check': 'Please check if your URL is correct.',
   'notFound.desc': "We couldn't find the page you were looking for.",
   'notFound.title': 'Entered Unknown Territory?',
-  'pluginSettings.desc': 'Complete the following configuration to start using this skill',
-  'pluginSettings.title': '{{name}} Skill Settings',
+  'pluginSettings.desc': 'Complete the following configuration to start using this connector',
+  'pluginSettings.title': '{{name}} Connector Settings',
   'response.400':
     'Sorry, the server does not understand your request. Please make sure your request parameters are correct.',
   'response.401':
@@ -106,6 +119,10 @@ export default {
     'The conversation has exceeded the context window limit. You can compact the context to compress history and continue chatting.',
   'exceededContext.title': 'Context Window Exceeded',
 
+  'requestBodyTooLarge.desc':
+    'This request is too large for the model provider, often because the conversation contains many large images or files. Compact the context to summarize the history into text and try again. If the large files are in the message you just sent, edit it to remove some of them first.',
+  'requestBodyTooLarge.title': 'Request Too Large',
+
   'unknownError.copyTraceId': 'Trace ID Copied',
   'unknownError.copyTraceIdTooltip': 'Click to copy',
   'unknownError.desc': 'An unexpected error occurred. You can retry or report on',
@@ -120,9 +137,11 @@ export default {
   'response.QuotaLimitReachedCloud':
     'The model service is currently under heavy load. Please try again later or switch to another model.',
   'response.FreePlanLimit':
-    'You are currently a free user and cannot use this feature. Please upgrade to a paid plan to continue using it.',
+    'Your free allowance is used up. Top up or upgrade your plan to continue, or use a model on your own API key.',
+  'response.InsufficientBudgetForAgentRunFee':
+    'Not enough credits to pay the agent run fee. Each agent run carries a small fee, including runs on your own CLI account. Top up or upgrade your plan, then try again.',
   'response.InsufficientBudgetForModel':
-    'Your remaining credits are insufficient for this model. Please top up credits, upgrade your plan, or try a less expensive model.',
+    'Your remaining balance is insufficient for this model. Please top up, upgrade your plan, or try a less expensive model.',
   'response.GoogleAIBlockReason.BLOCKLIST':
     'The content includes blocked terms. Please rephrase and try again.',
   'response.GoogleAIBlockReason.IMAGE_SAFETY':
@@ -149,31 +168,31 @@ export default {
     'The selected model and related models are temporarily unavailable due to content safety restrictions. Access is expected to resume at {{time}}. You can use a different model meanwhile.',
   'response.NoOpenAIAPIKey': 'OpenAI API Key is empty, please add a custom OpenAI API Key',
   'response.PluginApiNotFound':
-    "Sorry, the API does not exist in the skill's manifest. Please check if your request method matches the skill manifest API",
+    "Sorry, the API does not exist in the connector's manifest. Please check if your request method matches the connector manifest API",
   'response.PluginApiParamsError':
-    'Sorry, the input parameter validation for the skill request failed. Please check if the input parameters match the API description',
+    'Sorry, the input parameter validation for the tool request failed. Please check if the input parameters match the API description',
   'response.PluginFailToTransformArguments':
-    'Sorry, the skill failed to parse the arguments. Please try regenerating the agent message or switch to a more powerful AI model with Tools Calling capability and try again',
+    'Sorry, the tool call arguments could not be parsed. Please try regenerating the agent message or switch to a more powerful AI model with Tools Calling capability and try again',
   'response.PluginGatewayError':
-    'Sorry, there was an error with the skill gateway. Please check if the skill gateway configuration is correct.',
+    'Sorry, there was an error with the connector gateway. Please check if the connector gateway configuration is correct.',
   'response.PluginManifestInvalid':
-    "Sorry, the skill's manifest validation failed. Please check if the manifest format is correct",
+    "Sorry, the connector's manifest validation failed. Please check if the manifest format is correct",
   'response.PluginManifestNotFound':
-    "Sorry, the server could not find the skill's manifest file (manifest.json). Please check if the skill manifest file address is correct",
+    "Sorry, the server could not find the connector's manifest file (manifest.json). Please check if the connector manifest file address is correct",
   'response.PluginMarketIndexInvalid':
-    'Sorry, the skill index validation failed. Please check if the index file format is correct',
+    'Sorry, the connector index validation failed. Please check if the index file format is correct',
   'response.PluginMarketIndexNotFound':
-    'Sorry, the server could not find the skill index. Please check if the index address is correct',
+    'Sorry, the server could not find the connector index. Please check if the index address is correct',
   'response.PluginMetaInvalid':
-    "Sorry, the skill's metadata validation failed. Please check if the skill metadata format is correct",
+    "Sorry, the connector's metadata validation failed. Please check if the connector metadata format is correct",
   'response.PluginMetaNotFound':
-    "Sorry, the skill was not found in the index. Please check the skill's configuration information in the index",
+    "Sorry, the connector was not found in the index. Please check the connector's configuration information in the index",
   'response.PluginOpenApiInitError':
     'Sorry, the OpenAPI client failed to initialize. Please check if the OpenAPI configuration information is correct.',
   'response.PluginServerError':
-    'Skill server request returned an error. Please check your skill manifest file, skill configuration, or server implementation based on the error information below',
+    'Connector server request returned an error. Please check your connector manifest file, connector configuration, or server implementation based on the error information below',
   'response.PluginSettingsInvalid':
-    'This skill needs to be correctly configured before it can be used. Please check if your configuration is correct',
+    'This connector needs to be correctly configured before it can be used. Please check if your configuration is correct',
   'response.ProviderContentModeration':
     'Content policy check failed. Revise your prompt and try again.',
   'response.ProviderContentModerationWarning':
@@ -188,6 +207,10 @@ export default {
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
   'response.DeviceGatewayNotConfigured':
     "Couldn't reach a run device for this agent. Connect a device, or configure the device gateway on the server, then try again.",
+  'response.AccountPoolUnavailable':
+    'No account in the account pool can take this run right now. Check the pool, then try again.',
+  'response.DeviceResponseTimeout':
+    "The device didn't respond in time. It may be offline or asleep, or it may still be starting this run. Check that the device is connected and whether this run is already in progress, then try again.",
   'response.RemoteServerOffline':
     'You appear to be offline. This is a problem with your local network, not the app — please check your internet connection and try again.',
   'response.RemoteServerTimeout':
@@ -203,9 +226,9 @@ export default {
   'response.ServerAgentRuntimeError':
     'Sorry, the Agent service is currently unavailable. Please try again later or contact us via email for support.',
   'response.SubscriptionPlanLimit':
-    'Your subscription points have been exhausted, and you cannot use this feature. Please upgrade to a higher plan or configure a custom model API to continue using it.',
+    'You have reached your subscription usage limit, so this feature is unavailable. Upgrade your plan or configure a custom model API to continue.',
   'response.SubscriptionPlanLimitUltimate':
-    'Your subscription points have been exhausted, and you cannot use this feature. Please top up credits or configure a custom model API to continue using it.',
+    'You have reached your subscription usage limit, so this feature is unavailable. Top up or configure a custom model API to continue.',
   'response.SystemTimeNotMatchError':
     'Sorry, your system time does not match the server. Please check your system time and try again.',
   'response.LobeHubModelDeprecated':
@@ -220,6 +243,8 @@ export default {
     'This workspace is frozen by an admin and cannot run requests. Please contact the workspace owner to resolve the issue.',
   'response.WorkspaceFrozenByRiskControl':
     'This workspace was auto-frozen by risk control and cannot run requests. Please contact support to review the status.',
+  'response.withRequestDetail': '{{message}} (HTTP {{status}} · Request ID: {{requestId}})',
+  'response.withStatusDetail': '{{message}} (HTTP {{status}})',
   'unknownError.troubleshoot': 'Troubleshoot',
   'workspaceBillingInactive.bannerHint': 'Click for details',
   'workspaceBillingInactive.bannerTitle': 'Workspace subscription inactive',
@@ -237,16 +262,16 @@ export default {
   'workspaceFrozenByAdmin.frozenAt': 'Frozen at',
   'workspaceFrozenByAdmin.reason': 'Reason',
   'workspaceFrozenByAdmin.title': 'Workspace is frozen',
-  'workspaceFrozenByRiskControl.available': 'Available credits',
-  'workspaceFrozenByRiskControl.bannerDescription': 'Top up credits to resume spend.',
+  'workspaceFrozenByRiskControl.available': 'Available balance',
+  'workspaceFrozenByRiskControl.bannerDescription': 'Top up to resume spend.',
   'workspaceFrozenByRiskControl.bannerHint': 'Click for details',
   'workspaceFrozenByRiskControl.bannerTitle': 'Workspace frozen by risk control',
   'workspaceFrozenByRiskControl.contactSupport': 'Contact support',
   'workspaceFrozenByRiskControl.description':
-    'This workspace was auto-frozen by risk control after abnormal spending was detected. Top up credits so the workspace is ready to resume, and contact support to unfreeze.',
+    'This workspace was auto-frozen by risk control after abnormal spending was detected. Top up so the workspace is ready to resume, and contact support to unfreeze.',
   'workspaceFrozenByRiskControl.frozenAt': 'Frozen at',
   'workspaceFrozenByRiskControl.title': 'Workspace auto-frozen by risk control',
-  'workspaceFrozenByRiskControl.topup': 'Top up credits',
+  'workspaceFrozenByRiskControl.topup': 'Top up',
   'stt.responseError': 'Service request failed, please check the configuration or try again',
   'supervisor.decisionFailed':
     'The group host is unable to function. Please check your host configuration to ensure the correct model, API Key, and API endpoint are set.',
@@ -302,8 +327,11 @@ export default {
   'upload.desc': 'Details: {{detail}}',
   'upload.fileOnlySupportInServerMode':
     'The current deployment mode does not support uploading non-image files. To upload files in {{ext}} format, please switch to server database deployment or use the {{cloud}} service.',
+  'upload.fileTooLarge': 'This file is over the {{max}} upload limit and can’t be uploaded.',
   'upload.networkError':
     "Please check your network connection and ensure that the file storage service's cross-origin configuration is correct.",
+  'upload.serviceUnavailable':
+    'The upload service is temporarily unavailable. Please try again in a moment.',
   'upload.storageBlock.billingUnavailable':
     'Your subscription billing status cannot be verified. Please try again later or update your billing details.',
   'upload.storageBlock.cleanupFiles': 'Free up space',
@@ -322,6 +350,8 @@ export default {
   'upload.permissionDenied': "You don't have permission to upload files in this workspace.",
   'upload.storageLimitExceeded':
     'Your file storage has reached the plan limit. Please upgrade your plan or delete unused files to free up space.',
+  'upload.storageRejected':
+    'The file storage service rejected the upload ({{detail}}). Please try again later.',
   'upload.title': 'File upload failed. Please check your network connection or try again later',
   'upload.unknownError': 'Error reason: {{reason}}',
   'upload.uploadFailed': 'File upload failed.',

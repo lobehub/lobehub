@@ -1,15 +1,21 @@
 import { ModelProvider, openaiChatModels } from 'model-bank';
 
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
-import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
+import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import {
+  resolveOpenAIToolAnchoring,
+  type ResponsesToolAnchoringOptions,
+} from '../../core/protocols/openaiResponses/toolAnchoring';
 import type { ChatStreamPayload } from '../../types';
 import { processMultiProviderModelList } from '../../utils/modelParse';
+import { appendDecisionModels } from '../../utils/postProcessModelList';
 import {
   isGPTProResponsesModel,
   isOpenAIComputerUseModel,
   isOpenAIReasoningPayloadModel,
   isResponsesAPIModel,
+  isToolAnchoringGPTModel,
   supportsOpenAIServiceTierFlex,
 } from './modelId';
 
@@ -76,6 +82,8 @@ export const params = {
     },
     supportsAudioInput: true,
   },
+  /** @see https://developers.openai.com/api/docs/guides/decisions */
+  decide: { path: '/decisions', protocol: 'openai' },
   debug: {
     chatCompletion: () => process.env.DEBUG_OPENAI_CHAT_COMPLETION === '1',
     responses: () => process.env.DEBUG_OPENAI_RESPONSES === '1',
@@ -85,7 +93,9 @@ export const params = {
     const modelList: OpenAIModelCard[] = modelsPage.data;
 
     // Automatically detect model provider and select corresponding configuration
-    return processMultiProviderModelList(modelList, 'openai');
+    const models = await processMultiProviderModelList(modelList, 'openai');
+    // `decide` serves these through `/decisions`, so list their `:decision` cards too.
+    return appendDecisionModels(models);
   },
   provider: ModelProvider.OpenAI,
   responses: {
@@ -134,6 +144,15 @@ export const params = {
         tools: openaiTools,
       } as any;
     },
+    // Read the env per request so an operator's override applies without a rebuild.
+    toolAnchoring: ({ baseURL, model, options }) =>
+      resolveOpenAIToolAnchoring({
+        baseURL,
+        isSupportedModel: isToolAnchoringGPTModel(model),
+        override:
+          (options as ResponsesToolAnchoringOptions).responsesToolAnchoring ??
+          process.env.OPENAI_RESPONSES_TOOL_ANCHORING,
+      }),
   },
 } satisfies OpenAICompatibleFactoryOptions;
 

@@ -16,10 +16,12 @@
     "test:coverage": "vitest --coverage --silent='passed-only'"
   },
   "dependencies": {
+    "ipaddr.js": "^2.5.0",
     "node-fetch": "^3.3.2",
-    "request-filtering-agent": "^3.2.1"
+    "request-filtering-agent": "^3.3.1",
+    "undici": "^7.29.0"
   },
   "devDependencies": {
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

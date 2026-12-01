@@ -23,7 +23,7 @@ const UpdateProviderInfo = memo(() => {
         disabled={!canManageProvider}
         icon={SettingsIcon}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

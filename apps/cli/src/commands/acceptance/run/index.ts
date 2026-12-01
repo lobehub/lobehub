@@ -5,6 +5,7 @@ import { Option } from 'commander';
 import { createPublicLambdaClient } from '../../../api/client';
 import { outputJson } from '../../../utils/format';
 import { installAction, type InstallOptions, withInstallOptions } from '../install';
+import { renderReportAction, withRenderReportOptions } from '../local/render';
 import { DECISIONS } from '../utils';
 import {
   evidenceDeleteAction,
@@ -36,6 +37,7 @@ import {
   withRunCreateOptions,
   withRunDeleteOptions,
 } from './session';
+import { attachTerminalEvidenceCommands } from './terminal';
 
 // ── Actions ────────────────────────────────────────────────
 //
@@ -116,6 +118,14 @@ export function attachAcceptanceRunCommands(acceptance: Command): void {
       ),
   ).action(ingestReportAction);
 
+  withRenderReportOptions(
+    run
+      .command('render <reportDir>')
+      .description(
+        'Render a local round and every earlier round of its acceptance into one offline report.html — no login, nothing uploaded',
+      ),
+  ).action(renderReportAction);
+
   withRunCreateOptions(
     run.command('create').description('Create a standalone round (verification session)'),
   ).action(runCreateAction);
@@ -163,8 +173,11 @@ export function attachAcceptanceRunCommands(acceptance: Command): void {
   withEvidenceUploadOptions(
     evidence
       .command('upload')
-      .description('Attach an evidence artifact (file or inline text) to a check result'),
+      .description(
+        'Attach an evidence artifact (file, inline text, or terminal bundle) to a check result',
+      ),
   ).action(evidenceUploadAction);
+  attachTerminalEvidenceCommands(evidence);
   evidence
     .command('list <checkResultId>')
     .description('List evidence for a check result')

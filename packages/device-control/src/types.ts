@@ -6,19 +6,24 @@
  * desktop wiring can pass its own IPC-typed implementations directly.
  */
 
-import type { DeviceCliRestartParams, DeviceCliUpdateState } from '@lobechat/types';
+import type {
+  CheckAgentCredentialResult,
+  DeviceClient,
+  DeviceCliRestartParams,
+  DeviceCliUpdateState,
+  InstallAgentCredentialResult,
+  RemoveAgentCredentialResult,
+} from '@lobechat/types';
 
 // ─── Workspace scan ───
 
 export type ProjectSkillScope = 'device' | 'project';
-export type ProjectSkillSource = '.agents/skills' | '.claude/skills';
+export type ProjectSkillSource = '.agents/skills' | '.claude/skills' | '.codex/skills';
 
 export interface ProjectSkillItem {
   description?: string;
-  /** Total number of regular files under `skillDir` (recursive, including `SKILL.md`). */
-  fileCount: number;
-  /** Relative paths (within `skillDir`) of all regular files, sorted, capped. */
-  files: string[];
+  /** SKILL.md declares that the model must not invoke this skill automatically. */
+  disableModelInvocation?: boolean;
   name: string;
   /** Absolute path to the SKILL.md file. */
   path: string;
@@ -33,18 +38,60 @@ export interface ProjectSkillItem {
 }
 
 export interface InitWorkspaceParams {
-  /** Working directory used to resolve the project root. */
-  scope: string;
+  /** Working directory; omitted to discover only device-level skills. */
+  scope?: string;
 }
 
 export interface WorkspaceInstructionsItem {
   content: string;
+  /** Absolute path of the file; the working directory or one of its parents. */
+  path: string;
   source: 'AGENTS.md' | 'CLAUDE.md';
 }
 
 export interface InitWorkspaceResult {
   instructions: WorkspaceInstructionsItem[];
+  /** Absent for a device-only scan; no working directory is selected implicitly. */
+  root?: string;
+  skills: ProjectSkillItem[];
+}
+
+export interface DiscoverAgentFilesParams {
+  /** The working directory a relative `path` resolves against, as the file tool does. */
+  cwd?: string;
+  /**
+   * Directories whose agent files the run already has (the bound working
+   * directory, its parents, and every directory an earlier discovery
+   * returned). The walk stops before reaching one.
+   */
+  knownDirs?: string[];
+  /** The path the file tool was given (absolute, relative, or `~/…`). */
+  path: string;
+  /**
+   * The run's working directory, where a walk below it stops. A target
+   * outside it is walked up to its own repository root instead.
+   */
   root: string;
+}
+
+/**
+ * Why a discovery returned what it did, so a missing `AGENTS.md` can be told
+ * apart from a slow disk or a path that could not be resolved.
+ */
+export type DiscoverAgentFilesOutcome = 'empty' | 'failed' | 'found' | 'timed-out' | 'unresolved';
+
+export interface DiscoverAgentFilesResult {
+  /**
+   * Directories this call walked, nearest first. The caller adds them to its
+   * known set even when they held nothing, so the next call in the same
+   * directory skips the walk. Empty unless `outcome` is `found` or `empty`.
+   */
+  dirs: string[];
+  durationMs: number;
+  /** `AGENTS.md` / `CLAUDE.md` in `dirs`, root first like {@link InitWorkspaceResult}. */
+  instructions: WorkspaceInstructionsItem[];
+  outcome: DiscoverAgentFilesOutcome;
+  /** Project skills under `dirs`, nearest directory winning on a name collision. */
   skills: ProjectSkillItem[];
 }
 
@@ -60,7 +107,52 @@ export interface ListProjectSkillsResult {
   source: ProjectSkillSource | null;
 }
 
+/** The run env keys that move where Claude Code keeps auto memory. */
+export interface ClaudeCodeMemoryRunEnv {
+  CLAUDE_CODE_PROJECT_DIR_NAME?: string;
+  CLAUDE_CONFIG_DIR?: string;
+}
+
+export interface ListClaudeCodeMemoryParams {
+  /**
+   * The agent's own values for these keys (`heterogeneousProvider.env`). A run
+   * spreads that env over the device's, so a set value wins here too.
+   */
+  env?: ClaudeCodeMemoryRunEnv;
+  /** Working directory of the Claude Code project. */
+  scope: string;
+}
+
+export interface ClaudeCodeMemoryFile {
+  description?: string;
+  /** The `MEMORY.md` index Claude Code loads into every session. */
+  isIndex: boolean;
+  /** Frontmatter `name`; the file name when absent. */
+  name: string;
+  /** Absolute path to the memory file. */
+  path: string;
+  /** Path within the memory directory, `/`-separated. */
+  relativePath: string;
+  size: number;
+  /** Frontmatter `metadata.type` (or top-level `type`): user / feedback / project / reference. */
+  type?: string;
+  /** Last modification time, epoch ms. */
+  updatedAt: number;
+}
+
+export interface ListClaudeCodeMemoryResult {
+  files: ClaudeCodeMemoryFile[];
+  /**
+   * Claude Code's auto-memory directory for this project
+   * (`~/.claude/projects/<sanitized project root>/memory`). Reported even when
+   * it does not exist yet, so the UI can say where memory will land.
+   */
+  memoryDir: string;
+}
+
 export interface StatPathResult {
+  /** Device-resolved path; aliases and symlinks share one execution-directory lock. */
+  canonicalPath?: string;
   exists: boolean;
   isDirectory: boolean;
   repositoryUrl?: string;
@@ -304,7 +396,29 @@ export interface TrashLocalFilesResult {
   success: boolean;
 }
 
+export interface ManagedCredentialCommandResult {
+  error?: string;
+  exitCode?: number;
+  stderr?: string;
+  stdout?: string;
+  success: boolean;
+}
+
 export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps {
+  /**
+   * The agent-credential store (`~/.lobehub/agent-credentials`) file RPCs must
+   * never enter. Defaults to the OS home's store; the desktop passes the one
+   * under Electron's home path.
+   */
+  agentCredentialRootDir?: string;
+  /**
+   * Prove the installed agent credential works without spending model quota.
+   * Optional like the other agent-credential handlers: a host provides them
+   * only when its agent runs apply installed credentials (the desktop app and
+   * `lh connect` both do, from the same store), so any other client refuses
+   * with a stable reason instead of storing a credential nothing would use.
+   */
+  checkAgentCredential?: (params: unknown) => Promise<CheckAgentCredentialResult>;
   /**
    * Start an app update check on this client; an available update downloads
    * automatically. Returns right away with the updated state — callers poll
@@ -344,6 +458,11 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   /** Build the project file index. */
   getProjectFileIndex: (params: ProjectFileIndexParams) => Promise<ProjectFileIndexResult>;
   /**
+   * Store a provider credential so heterogeneous agent runs on this device use
+   * it. Takes the raw RPC params: the handler validates them itself.
+   */
+  installAgentCredential?: (params: unknown) => Promise<InstallAgentCredentialResult>;
+  /**
    * Restart into a downloaded update. Resolves before the app quits so the
    * response still reaches the caller; rejects when nothing is downloaded.
    */
@@ -352,13 +471,32 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   listHeterogeneousAgentModels?: (
     params: ListHeterogeneousAgentModelsParams,
   ) => Promise<HeterogeneousAgentModelCatalog>;
+  /**
+   * List the tools of an MCP server only this machine reaches (stdio, or an
+   * HTTP endpoint on its network), for a server that must not connect to it
+   * itself. Optional: a client that runs no MCP servers omits it, and the
+   * dispatcher fails the RPC with {@link MCP_UNSUPPORTED_MESSAGE}.
+   */
+  listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
   /** Read raw bytes after the user explicitly approved an external publish closure. */
   readExternalAssetForPublish?: (
     params: ExternalAssetForPublishParams,
   ) => Promise<ExternalAssetForPublishResult>;
+  /**
+   * Read an MCP Apps `ui://` resource from such a server, for a view the chat
+   * renders from a result this machine produced. Optional, like
+   * {@link DeviceControlDeps.listMcpTools}: a client that omits it reports no
+   * `'apps'` MCP feature, and the dispatcher fails the RPC with
+   * {@link MCP_UNSUPPORTED_MESSAGE}.
+   */
+  readMcpUiResource?: (params: ReadMcpUiResourceParams) => Promise<McpUiResource>;
   readTerminal?: (params: ReadTerminalParams) => Promise<ReadTerminalResult>;
+  /** Delete an installed agent credential and its managed config. Idempotent. */
+  removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
+  /** Only `lh connect --managed` has an identity that may redeem a command. */
+  runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
   /**
@@ -383,14 +521,72 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
  * Structural mirrors of the canonical `@lobechat/types` catalog contracts.
  * Kept local so device-control remains a leaf package with no app/type-layer dependency.
  */
+/**
+ * An MCP server's connection, as the server forwards it for `listMcpTools`
+ * (the shape tunneled MCP tool calls forward). Credentials travel decrypted and
+ * narrowed to the token fields; the device stores nothing.
+ */
+export type ListMcpToolsConnection =
+  | {
+      auth?: { accessToken?: string; token?: string; type: 'none' | 'bearer' | 'oauth2' };
+      headers?: Record<string, string>;
+      name: string;
+      type: 'http';
+      url: string;
+    }
+  | {
+      args: string[];
+      command: string;
+      env?: Record<string, string>;
+      name: string;
+      type: 'stdio';
+    };
+
+export interface ListMcpToolsParams {
+  /** List on a session that announces MCP Apps, so view-only tools are listed too. */
+  mcpApps?: boolean;
+  params: ListMcpToolsConnection;
+}
+
+export interface ReadMcpUiResourceParams {
+  params: ListMcpToolsConnection;
+  /** A `ui://` resource; any other scheme is refused. */
+  uri: string;
+}
+
+/** An MCP `resources/read` result, as the server returned it. */
+export interface McpUiResource {
+  _meta?: Record<string, unknown>;
+  contents: Array<{
+    _meta?: Record<string, unknown>;
+    blob?: string;
+    mimeType?: string;
+    text?: string;
+    uri: string;
+  }>;
+}
+
+/**
+ * A tool as the MCP server's `tools/list` returns it. Returned as listed, so
+ * the server maps it exactly as it maps a listing it ran itself.
+ */
+export interface ListedMcpServerTool {
+  _meta?: Record<string, unknown>;
+  description?: string;
+  inputSchema: object;
+  name: string;
+}
+
 export interface ListHeterogeneousAgentModelsParams {
   args?: string[];
   command?: string;
   cwd?: string;
   env?: Record<string, string>;
   type:
+    | 'antigravity'
     | 'codebuddy'
     | 'codex'
+    | 'copilot'
     | 'cursor'
     | 'devin'
     | 'droid'
@@ -413,6 +609,7 @@ export type HeterogeneousAgentModelCatalog =
   | {
       error: {
         code:
+          | 'auth_required'
           | 'cli_not_found'
           | 'command_failed'
           | 'device_unavailable'
@@ -505,6 +702,8 @@ export interface CreateTerminalSessionParams {
 }
 
 export interface CreateTerminalSessionResult {
+  /** The client hosting the session, so callers can keep its later calls there. */
+  client: DeviceClient;
   /** Directory the shell actually started in (the request's `cwd` may not exist). */
   cwd: string;
   id: string;

@@ -5,6 +5,7 @@ import {
   devicePoolForAgent,
   devicePoolForTask,
   executionTargetValue,
+  findOwnWorkspaceDevice,
   groupExecutionTargetDevices,
   isSharedExecutionTarget,
   parseExecutionTargetValue,
@@ -146,9 +147,34 @@ describe('devicePoolForAgent', () => {
     expect(devicePoolForAgent(undefined, false)).toEqual([]);
   });
 
-  it('lets a workspace task pin only public workspace devices', () => {
-    expect(devicePoolForTask(all, true)).toEqual([publicWorkspace]);
-    expect(devicePoolForTask(all, false)).toEqual([personal]);
-    expect(devicePoolForTask(undefined, true)).toEqual([]);
+  it('lets the task creator pin their own private devices too', () => {
+    const asCreator = { includeOwnPrivate: true };
+    expect(devicePoolForTask(all, true, asCreator)).toEqual([privateWorkspace, publicWorkspace]);
+    expect(devicePoolForTask(all, false, asCreator)).toEqual([personal]);
+    expect(devicePoolForTask(undefined, true, asCreator)).toEqual([]);
+  });
+
+  // The creator's scheduled runs cannot resolve a collaborator's private row.
+  it('gives a collaborator on someone else’s task only the public workspace pool', () => {
+    const asCollaborator = { includeOwnPrivate: false };
+    expect(devicePoolForTask(all, true, asCollaborator)).toEqual([publicWorkspace]);
+    expect(devicePoolForTask(all, false, asCollaborator)).toEqual([personal]);
+  });
+});
+
+describe('findOwnWorkspaceDevice', () => {
+  const personal = device({ deviceId: 'personal-id' });
+  const own = device({ deviceId: 'ws-id', scope: 'workspace', visibility: 'private' });
+  const other = device({ deviceId: 'other', scope: 'workspace', visibility: 'public' });
+
+  it('ignores this machine’s row when it is shared as public', () => {
+    const ownPublic = device({ deviceId: 'ws-id', scope: 'workspace', visibility: 'public' });
+    expect(findOwnWorkspaceDevice([personal, ownPublic], ['personal-id', 'ws-id'])).toBeUndefined();
+  });
+
+  it('finds this machine’s workspace row, never its personal one', () => {
+    expect(findOwnWorkspaceDevice([personal, own, other], ['personal-id', 'ws-id'])).toBe(own);
+    expect(findOwnWorkspaceDevice([personal, other], ['personal-id', 'ws-id'])).toBeUndefined();
+    expect(findOwnWorkspaceDevice(undefined, ['personal-id'])).toBeUndefined();
   });
 });

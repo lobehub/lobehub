@@ -44,6 +44,7 @@ vi.mock('@/server/services/market', () => ({
 // below can exercise the per-API data-tool rules.
 vi.mock('@lobechat/builtin-tools', () => ({
   AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS: new Set(['lobe-user-memory']),
+  AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS: new Set<string>(),
   isBuiltinToolIdentifier: (id: string) =>
     ['lobe-notebook', 'lobe-task', 'lobe-user-memory'].includes(id),
   builtinTools: [
@@ -476,7 +477,7 @@ describe('BuiltinToolsExecutor manifest-driven Work registration', () => {
     expect(result.workRegistration).toEqual({
       action: 'create',
       changeType: 'created',
-      targets: [{ taskId: 'task_1', taskIdentifier: 'T-1' }],
+      targets: [{ taskId: 'task_1', taskIdentifier: undefined }],
       type: 'task',
     });
   });

@@ -163,7 +163,10 @@ export type ToolInterventionPresentation = {
 };
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
+  'antigravity',
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
   'devin',
   'droid',
@@ -174,6 +177,8 @@ const ASK_USER_QUESTION_IDENTIFIERS = new Set([
 
 const HETEROGENEOUS_CUSTOM_INTERACTION_IDENTIFIERS = new Set([
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
   'devin',
   'droid',
@@ -192,11 +197,12 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'custom', surface: 'form' };
   }
 
-  // The secure credential form writes the secret itself and then resolves the
-  // call as an ordinary approval, so it keeps tool-approval semantics. It is
-  // still a form: approving it anywhere but the card (Approve all, a push or
-  // notification action) would skip the form and never store the secret.
-  if (identifier === 'lobe-creds' && apiName === 'requestCredsInput') {
+  // Keep ordinary approval semantics, but require the card: a batch or push
+  // action would skip secret entry or the review of the exact device grant.
+  if (
+    identifier === 'lobe-creds' &&
+    (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
+  ) {
     return { interactionKind: 'tool_approval', surface: 'form' };
   }
 

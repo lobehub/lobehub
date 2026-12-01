@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  *
  * The cloud-sandbox entitlement, the composer picker's environment and
- * instance lists and a bound instance's directory are `@lobechat/replica`
+ * instance lists and a bound instance's directory are `local-replica`
  * resources: a cold start paints the persisted answer while the network
  * confirms it, only slim projections reach storage, the instance list is one
  * row however many conversations ask, and scopes stay isolated.
@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope, readReplicaStoredKeys } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
+import { environmentService } from '@/services/environment';
 import { sandboxStorageService } from '@/services/sandboxStorage';
 
 import { sandboxActions } from './action';
@@ -47,7 +48,7 @@ const wrapper = ({ children }: PropsWithChildren) =>
 /** Never-resolving fetch: what the store holds can only have come from storage. */
 const pending = () => new Promise<never>(() => {});
 
-type ListedEnvironments = Awaited<ReturnType<typeof sandboxStorageService.listEnvironments>>;
+type ListedEnvironments = Awaited<ReturnType<typeof environmentService.listEnvironments>>;
 type ListedInstances = Awaited<ReturnType<typeof sandboxStorageService.listInstances>>;
 type InstanceDetail = Awaited<ReturnType<typeof sandboxStorageService.getInstance>>;
 
@@ -138,7 +139,7 @@ describe('sandbox replicas', () => {
     await Promise.all(
       [...scopes].flatMap((value) =>
         resources.flatMap((resource) =>
-          [SANDBOX_SCOPE_ENTRY, 'inst-1', 'inst-gone'].map((queryKey) =>
+          [SANDBOX_SCOPE_ENTRY, 'all', 'inst-1', 'inst-gone'].map((queryKey) =>
             resource.storage!.remove({ queryKey, scope: value }),
           ),
         ),
@@ -154,10 +155,13 @@ describe('sandbox replicas', () => {
       { data: { entitled: true, quotaBytes: 1024 }, updatedAt: 1 },
     );
     await sandboxEnvironmentsResource.storage!.set(
-      { queryKey: SANDBOX_SCOPE_ENTRY, scope },
+      { queryKey: 'all', scope },
       {
         data: [
           {
+            createdAt: '2026-10-01T00:00:00.000Z',
+            creator: null,
+            description: null,
             id: 'env-1',
             kind: 'code',
             name: 'Lobehub Dev',
@@ -178,7 +182,7 @@ describe('sandbox replicas', () => {
       { data: { workingDirectory: 'lobehub-main' }, updatedAt: 1 },
     );
     vi.spyOn(sandboxStorageService, 'getEntitlement').mockImplementation(pending);
-    vi.spyOn(sandboxStorageService, 'listEnvironments').mockImplementation(pending);
+    vi.spyOn(environmentService, 'listEnvironments').mockImplementation(pending);
     vi.spyOn(sandboxStorageService, 'listInstances').mockImplementation(pending);
     vi.spyOn(sandboxStorageService, 'getInstance').mockImplementation(pending);
 
@@ -205,7 +209,7 @@ describe('sandbox replicas', () => {
   });
 
   it('persists only the slim projections: no configuration, env, source URL or build log', async () => {
-    vi.spyOn(sandboxStorageService, 'listEnvironments').mockResolvedValue({
+    vi.spyOn(environmentService, 'listEnvironments').mockResolvedValue({
       environments: [rawEnvironment],
     } as unknown as ListedEnvironments);
     vi.spyOn(sandboxStorageService, 'listInstances').mockResolvedValue(listed(rawInstance()));
@@ -222,14 +226,19 @@ describe('sandbox replicas', () => {
       { wrapper },
     );
 
-    await waitFor(async () => expect(await stored(sandboxEnvironmentsResource)).toHaveLength(1));
+    await waitFor(async () =>
+      expect(await stored(sandboxEnvironmentsResource, 'all')).toHaveLength(1),
+    );
     await waitFor(async () => expect(await stored(sandboxInstancesResource)).toBeDefined());
     await waitFor(async () =>
       expect(await stored(sandboxInstanceDirectoryResource, 'inst-1')).toBeDefined(),
     );
 
-    expect(await stored(sandboxEnvironmentsResource)).toEqual([
+    expect(await stored(sandboxEnvironmentsResource, 'all')).toEqual([
       {
+        createdAt: '2026-10-01T00:00:00.000Z',
+        creator: null,
+        description: null,
         id: 'env-1',
         kind: 'code',
         name: 'Lobehub Dev',
@@ -243,7 +252,7 @@ describe('sandbox replicas', () => {
     });
 
     const payload = JSON.stringify([
-      await stored(sandboxEnvironmentsResource),
+      await stored(sandboxEnvironmentsResource, 'all'),
       await stored(sandboxInstancesResource),
       await stored(sandboxInstanceDirectoryResource, 'inst-1'),
     ]);

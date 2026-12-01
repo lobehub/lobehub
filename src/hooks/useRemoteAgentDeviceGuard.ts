@@ -1,4 +1,5 @@
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isWakeableManagedDevice } from '@lobechat/types';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
@@ -9,6 +10,7 @@ import {
   useDeviceList,
   useDeviceStore,
 } from '@/store/device';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 export type RemoteAgentDeviceStatus =
   'checking' | 'device-offline' | 'no-device' | 'ok' | 'platform-unavailable';
@@ -75,7 +77,11 @@ export const useRemoteAgentDeviceGuard = ({
     // which is intentionally absent from the caller-scoped device list. The
     // server owns that routing decision; absence here is not proof of offline.
     if (!device) return 'ok';
-    if (!device.online) return 'device-offline';
+    // A sleeping managed cloud device is woken by the dispatch itself. A
+    // notify-based platform still needs a live device to probe and run on.
+    if (!device.online) {
+      return isWakeableManagedDevice(device) && !remoteType ? 'ok' : 'device-offline';
+    }
     return remoteType ? 'capability' : 'ok';
   })();
 
@@ -113,7 +119,7 @@ export const useRemoteAgentDeviceGuard = ({
   useEffect(() => {
     if (!enabled) return;
     const handler = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (isPageVisible()) refresh();
     };
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);

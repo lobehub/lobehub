@@ -71,6 +71,7 @@ const createMessageTransport = (): MessageTransport => ({
   deleteMessage: vi.fn(),
   findById: vi.fn().mockResolvedValue({ id: 'parent-1' }),
   findToolMessageIdByToolCallId: vi.fn(),
+  getToolMessage: vi.fn(),
   query: vi.fn(),
   update: vi.fn(),
   updatePluginState: vi.fn(),
@@ -169,6 +170,180 @@ const createHost = (
 });
 
 describe('callLlm executor', () => {
+  it('does not dispatch when the immutable context snapshot cannot be committed', async () => {
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    messages.commitContextReplay = vi
+      .fn()
+      .mockRejectedValue(new Error('snapshot persistence failed'));
+    const context = createContextBuilder();
+    vi.mocked(context.build).mockResolvedValue({
+      ...contextOutput,
+      contextReplaySnapshot: {
+        changes: [],
+        invocationId: 'assistant-1',
+        sessionKey: 'openai:gpt-4',
+        sourceIds: [],
+        version: 1,
+      },
+    });
+    await expect(
+      callLlm(createHost(transport.llm, messages, createStreamSink(), context))(
+        instruction,
+        createState(),
+      ),
+    ).rejects.toThrow('snapshot persistence failed');
+    expect(transport.runAttempt).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds from the committed winner before dispatching a concurrent retry', async () => {
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    const candidate = {
+      changes: [],
+      invocationId: 'assistant-1',
+      sessionKey: 'openai:gpt-4',
+      sourceIds: [],
+      system: [{ role: 'system' as const, content: 'loser' }],
+      version: 1 as const,
+    };
+    const winner = { ...candidate, system: [{ role: 'system' as const, content: 'winner' }] };
+    messages.commitContextReplay = vi.fn().mockResolvedValue(winner);
+    const context = createContextBuilder();
+    vi.mocked(context.build).mockImplementation(async (input) => ({
+      ...contextOutput,
+      messages: [
+        ...(input.contextReplay?.committedSnapshot ?? candidate).system!,
+        { role: 'user', content: 'question' },
+      ],
+      contextReplaySnapshot: input.contextReplay?.committedSnapshot ?? candidate,
+    }));
+    await callLlm(createHost(transport.llm, messages, createStreamSink(), context))(
+      instruction,
+      createState(),
+    );
+    expect(vi.mocked(context.build).mock.calls[1][0].contextReplay?.committedSnapshot).toEqual(
+      winner,
+    );
+    expect(transport.runAttempt).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(transport.runAttempt!).mock.calls[0][0].context.messages).toEqual([
+      { content: 'winner', role: 'system' },
+      { content: 'question', role: 'user' },
+    ]);
+  });
+  it('checks source access immediately before dispatch and never sends a revoked input', async () => {
+    const transport = createCallTransport();
+    const context = createContextBuilder();
+    const beforeDispatch = vi.fn().mockRejectedValue(new Error('source access revoked'));
+    vi.mocked(context.build).mockResolvedValue({ ...contextOutput, beforeDispatch });
+    await expect(
+      callLlm(createHost(transport.llm, createMessageTransport(), createStreamSink(), context))(
+        instruction,
+        createState(),
+      ),
+    ).rejects.toThrow('source access revoked');
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(transport.runAttempt).not.toHaveBeenCalled();
+  });
+
+  it('ships a joined steer parent on stream_start so the client can show it before the step ends', async () => {
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    vi.mocked(messages.findById).mockResolvedValue({
+      content: 'why not the Feishu CLI',
+      id: 'steer-1',
+      metadata: { steer: true, trigger: 'chat' },
+      parentId: 'assistant-0',
+      role: 'user',
+    });
+    vi.mocked(messages.createAssistantMessage).mockResolvedValue({
+      id: 'assistant-1',
+      parentId: 'steer-1',
+      role: 'assistant',
+    });
+    const stream = createStreamSink();
+    const host = createHost(transport.llm, messages, stream);
+
+    await callLlm(host)(
+      { payload: { ...instruction.payload, parentMessageId: 'steer-1' }, type: 'call_llm' },
+      createState(),
+      { phase: 'user_input' },
+    );
+
+    expect(stream.publishEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          parentMessage: {
+            content: 'why not the Feishu CLI',
+            id: 'steer-1',
+            metadata: { steer: true, trigger: 'chat' },
+            parentId: 'assistant-0',
+            role: 'user',
+          },
+        }),
+        type: 'stream_start',
+      }),
+    );
+  });
+
+  it('ships the stored creation times on stream_start so the client orders by server time', async () => {
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    vi.mocked(messages.findById).mockResolvedValue({
+      content: 'x',
+      createdAt: new Date('2026-11-11T15:22:48.000Z'),
+      id: 'steer-1',
+      metadata: { steer: true },
+      role: 'user',
+    });
+    vi.mocked(messages.createAssistantMessage).mockResolvedValue({
+      createdAt: new Date('2026-11-11T15:22:48.043Z'),
+      id: 'assistant-1',
+      parentId: 'steer-1',
+      role: 'assistant',
+    });
+    const stream = createStreamSink();
+    const host = createHost(transport.llm, messages, stream);
+
+    await callLlm(host)(
+      { payload: { ...instruction.payload, parentMessageId: 'steer-1' }, type: 'call_llm' },
+      createState(),
+      { phase: 'user_input' },
+    );
+
+    const streamStart = vi
+      .mocked(stream.publishEvent)
+      .mock.calls.find(([event]) => event.type === 'stream_start');
+    expect(streamStart?.[0].data).toMatchObject({
+      assistantMessage: { createdAt: Date.parse('2026-11-11T15:22:48.043Z'), id: 'assistant-1' },
+      parentMessage: { createdAt: Date.parse('2026-11-11T15:22:48.000Z'), id: 'steer-1' },
+    });
+  });
+
+  it('leaves a non-steer parent off stream_start: the client already has it', async () => {
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    vi.mocked(messages.findById).mockResolvedValue({
+      content: 'hello',
+      id: 'user-1',
+      metadata: {},
+      role: 'user',
+    });
+    const stream = createStreamSink();
+    const host = createHost(transport.llm, messages, stream);
+
+    await callLlm(host)(
+      { payload: { ...instruction.payload, parentId: 'user-1' }, type: 'call_llm' },
+      createState(),
+      { phase: 'user_input' },
+    );
+
+    const streamStart = vi
+      .mocked(stream.publishEvent)
+      .mock.calls.find(([event]) => event.type === 'stream_start');
+    expect(streamStart?.[0].data).not.toHaveProperty('parentMessage');
+  });
+
   it('prepares the assistant message and delegates call_llm execution to the LLM transport', async () => {
     const state = createState();
     const transport = createCallTransport();
@@ -217,6 +392,7 @@ describe('callLlm executor', () => {
       type: 'stream_start',
     });
     expect(context.build).toHaveBeenCalledWith({
+      contextReplay: { invocationId: 'assistant-1', committedSnapshot: undefined },
       model: 'gpt-4',
       payload: instructionWithParent.payload,
       provider: 'openai',
@@ -252,6 +428,40 @@ describe('callLlm executor', () => {
     });
     expect(transport.trace.recordResult).toHaveBeenCalledWith(createAttemptOutput());
     expect(transport.trace.close).toHaveBeenCalledWith(undefined);
+  });
+
+  it('persists the context builder request accounting on the assistant message', async () => {
+    const contextAccounting = {
+      bySource: {
+        content: 3,
+        fileContext: 0,
+        reasoning: 0,
+        thoughtSignature: 0,
+        toolCallId: 0,
+        toolCalls: 0,
+        toolDefinition: 0,
+      },
+      estimator: 'tokenx' as const,
+      messageCount: 1,
+      system: 0,
+      total: 3,
+    };
+    const transport = createCallTransport();
+    const messages = createMessageTransport();
+    const context: ContextBuilder = {
+      build: vi.fn().mockResolvedValue({ ...contextOutput, contextAccounting }),
+    };
+    const host = createHost(transport.llm, messages, createStreamSink(), context);
+
+    await callLlm(host)(instruction, createState(), {
+      instructionIndex: 0,
+      phase: 'user_input',
+    });
+
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-1',
+      expect.objectContaining({ metadata: expect.objectContaining({ contextAccounting }) }),
+    );
   });
 
   it('reuses an existing assistant message without creating a new one', async () => {
@@ -418,6 +628,7 @@ describe('callLlm executor', () => {
     const error = new Error('temporary outage');
     const firstOutput = createAttemptOutput('partial');
     const finalOutput = createAttemptOutput('complete');
+    finalOutput.usage = { totalTokens: 10 };
     const runAttempt = vi
       .fn()
       .mockResolvedValueOnce({ error, ok: false, output: firstOutput })
@@ -489,6 +700,8 @@ describe('callLlm executor', () => {
       type: 'stream_retry',
     });
     expect(policy.waitForRetry).toHaveBeenCalledWith(1000);
+    // Both provider attempts count toward the user-facing LLM-call metric.
+    expect(result.newState.usage?.llm.apiCalls).toBe(2);
     expect(result.newState.messages.at(-1)).toMatchObject({ content: 'complete' });
     expect(transport.trace.recordResult).toHaveBeenCalledWith(finalOutput);
     expect(policy.onError).not.toHaveBeenCalled();

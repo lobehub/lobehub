@@ -49,6 +49,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
           provider,
           threadId: context.threadId,
           topicId: context.topicId ?? undefined,
+          workspaceSlug: context.workspaceSlug,
         });
         if (resumed) {
           await updateMessageError(id, null);
@@ -66,6 +67,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
       context.agentId,
       context.threadId,
       context.topicId,
+      context.workspaceSlug,
       id,
       operationId,
       provider,
@@ -91,7 +93,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
       title={t('clientLlmWait.title', { provider: providerName })}
       action={
         canContinueHere ? (
-          <Button loading={loading} type={'primary'} onClick={() => void continueHere(false)}>
+          <Button loading={loading} variant={'primary'} onClick={() => void continueHere(false)}>
             {t('clientLlmWait.continue')}
           </Button>
         ) : undefined

@@ -77,7 +77,7 @@ const TelegramLinkBody = memo<TelegramLinkBodyProps>(({ botUsername, disabled, n
         href={disabled ? undefined : deepLink}
         size="large"
         target="_blank"
-        type="primary"
+        variant="primary"
       >
         {t('messenger.linkModal.openCta', { platform: name })}
       </Button>

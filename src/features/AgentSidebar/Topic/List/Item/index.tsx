@@ -1,4 +1,4 @@
-import { AGENT_CHAT_TOPIC_URL, DEFAULT_AVATAR, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
 import type { ChatTopicMetadata, ChatTopicStatus } from '@lobechat/types';
 import { formatElapsedClockTime } from '@lobechat/utils';
 import {
@@ -8,6 +8,7 @@ import {
 import {
   createStaticStyles,
   cssVar,
+  cx,
   Flexbox,
   Icon,
   Popover,
@@ -19,13 +20,13 @@ import {
 } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
-import { MessageSquareDashed } from 'lucide-react';
-import type { CSSProperties, DragEvent, MouseEvent, RefObject } from 'react';
+import { MessageSquareDashed, TargetIcon } from 'lucide-react';
+import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import DotsLoading from '@/components/DotsLoading';
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RingLoadingIcon from '@/components/RingLoading';
@@ -37,30 +38,32 @@ import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { useHasDraft } from '@/features/ChatInput/draftStorage';
 import { startTopicDrag } from '@/features/ChatInput/InputEditor/ReferTopic/topicDragData';
 import NavItem from '@/features/NavPanel/components/NavItem';
-import { getProjectConversationPath } from '@/features/Projects/Layout/navigation';
+import { getProjectTopicPath } from '@/features/Projects/Layout/navigation';
 import TopicCreatorAvatar, { useTopicCreator } from '@/features/TopicCreatorAvatar';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
+import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useUserStore } from '@/store/user';
+import { preferenceSelectors, userProfileSelectors } from '@/store/user/selectors';
 
+import { useTopicHoverPrefetch } from '../../hooks/topicHoverPrefetch/useTopicHoverPrefetch';
+import { markSidebarTopicActivation } from '../../hooks/useScrollActiveTopicIntoView';
 import { useTopicNavigation } from '../../hooks/useTopicNavigation';
 import ThreadList from '../../TopicListContent/ThreadList';
 import { useTopicListScope } from '../../TopicListScope';
 import { useScopedTopic } from '../../useScopedTopics';
 import Actions from './Actions';
 import TopicItemContextMenu from './ContextMenu';
-import {
-  getCiVisual,
-  getPullRequestState,
-  getTopicMetaCard,
-  PR_STATE_VISUAL,
-} from './metaCardData';
+import InlineTitleEditor from './InlineTitleEditor';
+import { getTopicMetaCard } from './metaCardData';
 import MetaHoverCard from './MetaHoverCard';
-import { openTopicInNewTab, recordTopicClickOrigin } from './openTopicTab';
+import { focusTopicRow, handleTopicRowKeyDown, TOPIC_ROW_ATTR } from './topicRowKeyboard';
+import { useRenameTopic } from './useRenameTopic';
 
 // Base UI Popover plays an opacity/scale enter+exit transition driven by these
 // CSS vars on the positioner. Zero them so the meta hover card appears instantly
@@ -76,33 +79,23 @@ const META_HOVER_CARD_STYLES = {
 };
 
 const styles = createStaticStyles(({ css }) => ({
-  ciBadge: css`
-    position: absolute;
-    inset-block-end: -3px;
-    inset-inline-end: -3px;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-
-    line-height: 0;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  ciPending: css`
-    animation: ci-spin 1s linear infinite;
-
-    @keyframes ci-spin {
-      to {
-        transform: rotate(360deg);
-      }
+  /* Keyboard focus marks the row with the hover fill instead of an outline ring,
+     so arrow-key navigation reads like moving the hover. Only inactive rows get
+     focusFill: the active row keeps its own fill. A mouse click shows nothing.
+     Rows also carry `data-lobe-focus-ring="self-off"`: lobe-ui draws a global
+     focus ring overlay on any :focus-visible element, which `outline: none`
+     does not reach. */
+  focusVisible: css`
+    &:focus-visible {
+      outline: none;
     }
   `,
-  prIcon: css`
+  focusFill: css`
+    &:focus-visible {
+      background: ${cssVar.colorFillTertiary};
+    }
+  `,
+  markerIcon: css`
     position: relative;
     display: inline-flex;
     flex: none;
@@ -207,6 +200,8 @@ RunningElapsedTime.displayName = 'RunningElapsedTime';
 
 interface TopicItemProps {
   fav?: boolean;
+  /** A goal was planned in this conversation — marks the row's identity slot. */
+  hasGoal?: boolean;
   id?: string;
   metadata?: ChatTopicMetadata;
   /**
@@ -251,6 +246,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     id,
     title,
     fav,
+    hasGoal,
     metadata,
     runStartedAt,
     status,
@@ -267,6 +263,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const inboxId = useAgentStore(builtinAgentSelectors.inboxAgentId);
     const { t } = useTranslation('topic');
     const { isDarkMode } = useTheme();
+    const showRunningTime = useUserStore(preferenceSelectors.topicShowRunningTime);
     // Rows render by the dozen, so agent-level reads share ONE subscription.
     // Only workspace-shared (`public`) agents get the creator avatar — a
     // workspace-private agent's topics all belong to the viewer.
@@ -278,10 +275,16 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const activeWorkspaceSlug = useActiveWorkspaceSlug();
     // Creator of the topic — resolves only inside an active workspace; drives
     // the identity-first icon layout below.
-    const author = useTopicCreator(
-      isSharedAgent && !metadata?.bot ? userId : undefined,
-      metadata?.botCreator,
-    );
+    // "Only my topics" makes the viewer's own rows self-evident, so the creator
+    // avatar carries no information there — drop it and fall back to the
+    // personal-mode row. A teammate's topic can still be listed (the active
+    // topic is retained under the filter) and keeps its ownership cue. Bot
+    // topics still resolve their initiator via `botCreator`.
+    const onlyMine = useTopicOnlyMine();
+    const currentUserId = useUserStore(userProfileSelectors.userId);
+    const hideOwnCreator = onlyMine && userId === currentUserId;
+    const creatorUserId = isSharedAgent && !metadata?.bot && !hideOwnCreator ? userId : undefined;
+    const author = useTopicCreator(creatorUserId, metadata?.botCreator);
 
     const loadingRingColor = isDarkMode
       ? cssVar.colorWarningBorder
@@ -291,9 +294,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const href = useMemo(() => {
       if (!activeAgentId || !id) return undefined;
       return buildWorkspaceAwarePath(
-        scope
-          ? getProjectConversationPath(scope.projectId, id)
-          : AGENT_CHAT_TOPIC_URL(activeAgentId, id),
+        scope ? getProjectTopicPath(scope.projectId, id) : AGENT_CHAT_TOPIC_URL(activeAgentId, id),
         activeWorkspaceSlug,
       );
     }, [activeAgentId, activeWorkspaceSlug, id, scope]);
@@ -324,32 +325,57 @@ const TopicItemRow = memo<TopicItemRowProps>(
       [id, title],
     );
 
-    const handleClick = useCallback(
-      (event?: MouseEvent) => {
-        if (event && event.detail > 1) return;
-        if (isDesktop && id) recordTopicClickOrigin(id);
-        void navRef.current.navigateToTopic(id);
-      },
-      [id, navRef],
+    // A plain click only switches the topic. Opening a new tab takes an explicit
+    // gesture (Cmd/Ctrl+click, middle click, or the context menu): a double
+    // click used to open one, and a lagging UI turned repeated clicks into
+    // unwanted tabs.
+    const handleClick = useCallback(() => {
+      if (id) markSidebarTopicActivation(id);
+      void navRef.current.navigateToTopic(id);
+    }, [id, navRef]);
+
+    // Double clicking the row, or the menu's Rename, turns the title into an
+    // input in place. The first click of a double click has already switched
+    // to the topic.
+    const [editing, setEditing] = useState(false);
+    const { autoRename, canRename, saveTitle } = useRenameTopic(id, title, activeAgentId);
+    const startEditing = useCallback(() => setEditing(true), []);
+    const stopEditing = useCallback(() => setEditing(false), []);
+    const handleKeyDown = useCallback(
+      (event: KeyboardEvent<HTMLElement>) =>
+        handleTopicRowKeyDown(event, {
+          onOpen: handleClick,
+          onRename: id && canRename ? startEditing : undefined,
+        }),
+      [canRename, handleClick, id, startEditing],
     );
 
-    const handleDoubleClick = useCallback(async () => {
-      if (!id || !activeAgentId || !isDesktop) return;
-      if (scope && href) {
-        openTopicInNewTab(id, href);
-        void navRef.current.navigateToTopic(id);
+    // Leaving the editor (Enter, Escape, the auto-rename button) unmounts the
+    // focused input; hand focus back to the row so the keyboard user stays in
+    // the list. A blur that moved focus somewhere else keeps it there.
+    const containerRef = useRef<HTMLDivElement>(null);
+    const wasEditingRef = useRef(false);
+    useEffect(() => {
+      if (editing) {
+        wasEditingRef.current = true;
         return;
       }
-      if (await navRef.current.focusTopicPopup(id)) {
-        void navRef.current.navigateToTopic(id, { skipPopupFocus: true });
+      if (!wasEditingRef.current) return;
+      wasEditingRef.current = false;
+
+      const container = containerRef.current;
+      const focused = container?.ownerDocument.activeElement;
+      if (focused && focused !== container?.ownerDocument.body && !container?.contains(focused))
         return;
-      }
-      openTopicInNewTab(
-        id,
-        buildWorkspaceAwarePath(AGENT_CHAT_TOPIC_URL(activeAgentId, id), activeWorkspaceSlug),
-      );
-      void navRef.current.navigateToTopic(id);
-    }, [id, activeAgentId, activeWorkspaceSlug, navRef, scope, href]);
+      focusTopicRow(container?.querySelector<HTMLElement>(`[${TOPIC_ROW_ATTR}]`));
+    }, [editing]);
+
+    const handleDoubleClick = useCallback((event: MouseEvent) => {
+      // The trailing actions (complete, archive, more) stop click propagation
+      // but not double clicks; a fast double click on them must not rename.
+      if ((event.target as HTMLElement).closest('[data-nav-item-actions]')) return;
+      setEditing(true);
+    }, []);
 
     const isFailed = status === 'failed';
     const isRunning = status === 'running';
@@ -383,7 +409,14 @@ const TopicItemRow = memo<TopicItemRowProps>(
     // while the user is viewing the topic, like markTopicUnread's own guard.
     const isRunningTailUnread = isMaskedRunningTail && !isTopicActive;
 
-    const hasUnread = id && (isUnreadCompleted || isRunningTailUnread);
+    // `status` is the row's own copy: a project list keeps its topics outside
+    // the chat store, so `isUnreadCompleted` never sees them there.
+    const hasUnread = id && (isUnreadCompleted || status === 'unread' || isRunningTailUnread);
+    const hoverPrefetchHandlers = useTopicHoverPrefetch({
+      agentId: activeAgentId,
+      status,
+      topicId: id,
+    });
 
     useEffect(() => {
       if (!activeAgentId || !id || !isUnreadCompleted || hasLocalRunningRuntime) return;
@@ -407,6 +440,16 @@ const TopicItemRow = memo<TopicItemRowProps>(
         {t('draft')}
       </Text>
     ) : undefined;
+    // On a two-line row (title + working directory) the hint sits under the
+    // leading avatar instead, so it no longer eats into the title width.
+    const draftBelowIcon = hasDraft ? (
+      <Text
+        fontSize={10}
+        style={{ color: cssVar.colorError, flex: 'none', lineHeight: 1, whiteSpace: 'nowrap' }}
+      >
+        {t('draft')}
+      </Text>
+    ) : undefined;
 
     // Codex-style hover detail card: when the topic carries git context, hovering
     // the row reveals a card on the right with repo / branch / worktree / PR / CI —
@@ -418,7 +461,11 @@ const TopicItemRow = memo<TopicItemRowProps>(
       return (
         <NavItem
           active={defaultTopicActive}
+          className={cx(styles.focusVisible, !defaultTopicActive && styles.focusFill)}
+          data-lobe-focus-ring="self-off"
+          data-topic-row=""
           slots={{ titlePrefix: draftPrefix }}
+          tabIndex={0}
           titleColor={cssVar.colorText}
           icon={
             isLoading ? (
@@ -446,6 +493,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
             </Flexbox>
           }
           onClick={handleClick}
+          onKeyDown={handleKeyDown}
         />
       );
     }
@@ -504,35 +552,22 @@ const TopicItemRow = memo<TopicItemRowProps>(
       return null;
     })();
 
-    // Identity-flavored icons the row owns (bot platform, PR marker) — these
+    // Identity-flavored icons the row owns (goal, PR marker, bot platform) — these
     // keep the leading slot even in workspace mode, with the creator shrunk to
     // a corner badge.
     const identityIconNode = (() => {
-      // GitHub PR state marker (open=green, merged=purple, closed=red),
-      // like Codex. It is secondary metadata, so only an idle topic uses it
-      // as the leading icon.
-      if (metaCard?.pullRequest) {
-        const prVisual = PR_STATE_VISUAL[getPullRequestState(metaCard.pullRequest)];
-        const ciStatus = metaCard.pullRequest.ciStatus;
-        const ciVisual = getCiVisual(ciStatus);
-        const showCiBadge = ciStatus !== undefined && ciStatus !== 'unknown';
-        const tooltip = showCiBadge
-          ? `${t(prVisual.labelKey)} · ${t(ciVisual.labelKey)}`
-          : t(prVisual.labelKey);
+      // The conversation a goal was planned in says more about the row than
+      // the PR it produced, so it outranks the PR marker (which stays in the
+      // meta hover card).
+      if (hasGoal) {
         return (
-          <Tooltip title={tooltip}>
-            <span className={styles.prIcon}>
-              <Icon icon={prVisual.icon} size={'small'} style={{ color: prVisual.color }} />
-              {showCiBadge && (
-                <span className={styles.ciBadge}>
-                  <Icon
-                    className={ciStatus === 'pending' ? styles.ciPending : undefined}
-                    icon={ciVisual.icon}
-                    size={9}
-                    style={{ color: ciVisual.color }}
-                  />
-                </span>
-              )}
+          <Tooltip title={t('metaCard.goal')}>
+            <span aria-label={t('metaCard.goal')} className={styles.markerIcon}>
+              <Icon
+                icon={TargetIcon}
+                size={'small'}
+                style={{ color: cssVar.colorTextDescription }}
+              />
             </span>
           </Tooltip>
         );
@@ -550,43 +585,59 @@ const TopicItemRow = memo<TopicItemRowProps>(
 
     // Workspace mode (creator resolvable): the creator's round avatar is the
     // primary visual and always leads the row; the row's own icon — execution
-    // status first, then identity icons (Discord / WeChat / PR marker) —
+    // status first, then identity icons (Discord / WeChat) —
     // shrinks into a bottom-right corner badge. Personal mode keeps the
     // original layout untouched.
     const ownIconNode = statusIconNode ?? identityIconNode;
     const leadingIconNode =
       scopedTopic && !suppressAgentAvatar ? (
-        <Avatar
+        <AgentAvatar
+          agentId={scopedTopic.agentId}
           name={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
+          shape={'circle'}
           size={20}
           title={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
           avatar={
             scopedTopic.agentAvatar ||
-            (activeAgentId === inboxId ? DEFAULT_INBOX_AVATAR : DEFAULT_AVATAR)
+            (activeAgentId === inboxId ? DEFAULT_INBOX_AVATAR : undefined)
           }
         />
       ) : author ? (
         <TopicCreatorAvatar
           botCreator={metadata?.botCreator}
           corner={ownIconNode}
-          userId={userId}
+          userId={creatorUserId}
         />
       ) : (
         (ownIconNode ?? idleIconPlaceholder)
       );
 
     const navItem = (
-      <TopicItemContextMenu fav={fav} id={id} status={status} title={title}>
+      <TopicItemContextMenu fav={fav} id={id} status={status} title={title} onRename={startEditing}>
         <NavItem
           draggable
-          actions={() => <Actions fav={fav} id={id} status={status} title={title} />}
+          titleMarquee
           active={isTopicActive}
+          className={cx(styles.focusVisible, !isTopicActive && styles.focusFill)}
+          data-lobe-focus-ring="self-off"
+          data-topic-row=""
           description={workingDirectoryNode}
           href={href}
           icon={leadingIconNode}
-          slots={{ titlePrefix: draftPrefix }}
+          tabIndex={0}
           title={title === '...' ? <DotsLoading gap={3} size={4} /> : title}
           titleColor={cssVar.colorText}
+          actions={() => (
+            <Actions
+              fav={fav}
+              id={id}
+              // Archiving a topic mid-run would hide work that is still going.
+              showInlineArchive={!shouldShowRunningIcon}
+              status={status}
+              title={title}
+              onRename={startEditing}
+            />
+          )}
           extra={
             <>
               {scopedTopic && !suppressAgentAvatar && ownIconNode}
@@ -597,8 +648,10 @@ const TopicItemRow = memo<TopicItemRowProps>(
                   knows the persisted `running` status, which outlives the answer
                   — it stays set through the post-visible-output tail where the
                   ring is deliberately masked (#16518) and the terminal
-                  bookkeeping can run for tens of seconds. */}
-              {shouldShowRunningIcon && (
+                  bookkeeping can run for tens of seconds. Users who want the
+                  title width back can hide the timer from the topic list "…" menu
+                  (`topicShowRunningTime`); the ring stays. */}
+              {shouldShowRunningIcon && showRunningTime && (
                 <RunningElapsedTime
                   agentId={activeAgentId}
                   runStartedAt={runStartedAt}
@@ -607,19 +660,37 @@ const TopicItemRow = memo<TopicItemRowProps>(
               )}
             </>
           }
+          slots={
+            workingDirectoryNode ? { iconBelow: draftBelowIcon } : { titlePrefix: draftPrefix }
+          }
           onClick={handleClick}
-          onDoubleClick={() => void handleDoubleClick()}
+          onDoubleClick={canRename ? handleDoubleClick : undefined}
           onDragStart={handleDragStart}
+          onKeyDown={handleKeyDown}
         />
       </TopicItemContextMenu>
     );
 
     return (
-      <Flexbox data-testid="topic-item" data-topic-id={id} style={{ position: 'relative' }}>
-        {metaCard ? (
+      <Flexbox
+        data-testid="topic-item"
+        data-topic-id={id}
+        ref={containerRef}
+        style={{ position: 'relative' }}
+        {...hoverPrefetchHandlers}
+      >
+        {editing ? (
+          <InlineTitleEditor
+            icon={leadingIconNode}
+            title={title}
+            onAutoRename={autoRename}
+            onClose={stopEditing}
+            onSave={saveTitle}
+          />
+        ) : metaCard ? (
           <Popover
             arrow={false}
-            content={<MetaHoverCard metadata={metadata} title={title} topicId={id} />}
+            content={<MetaHoverCard metadata={metadata} title={title} />}
             mouseEnterDelay={0.8}
             placement={'right'}
             styles={META_HOVER_CARD_STYLES}

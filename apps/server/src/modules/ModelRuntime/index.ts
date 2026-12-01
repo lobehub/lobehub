@@ -3,9 +3,11 @@ import type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneou
 import { SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/heterogeneous-agents';
 import {
   AgentRuntimeError,
+  AgentRuntimeErrorType,
   mergeModelRuntimeHooks,
   ModelRuntime,
   type ModelRuntimeHooks,
+  setInlineImageNormalizer,
 } from '@lobechat/model-runtime';
 import { isResponsesAPIModel } from '@lobechat/model-runtime/providers/openai/modelId';
 import { LobeVertexAI } from '@lobechat/model-runtime/vertexai';
@@ -16,6 +18,7 @@ import {
   type ClientSecretPayload,
   type CloudflareKeyVault,
   type ComfyUIKeyVault,
+  type DoubaoSpeechKeyVault,
   type GithubCopilotKeyVault,
   type OAuthDeviceFlowKeyVault,
   type OpenAICompatibleKeyVault,
@@ -39,6 +42,11 @@ import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh
 
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
 import apiKeyManager from './apiKeyManager';
+import { sharpInlineImageNormalizer } from './inlineImageNormalizer';
+import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
+
+// Server requests can re-encode oversized images instead of dropping them.
+setInlineImageNormalizer(sharpInlineImageNormalizer);
 
 export * from './trace';
 export type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
@@ -52,6 +60,7 @@ type ProviderKeyVaults = OpenAICompatibleKeyVault &
   AWSBedrockKeyVault &
   CloudflareKeyVault &
   ComfyUIKeyVault &
+  DoubaoSpeechKeyVault &
   GithubCopilotKeyVault &
   OAuthDeviceFlowKeyVault &
   SuperGrokKeyVault &
@@ -130,6 +139,16 @@ export const buildPayloadFromKeyVaults = (
       };
     }
 
+    case ModelProvider.DoubaoSpeech: {
+      return {
+        apiKey: keyVaults.apiKey,
+        baseURL: keyVaults.baseURL,
+        doubaoSpeechAccessToken: keyVaults.accessToken,
+        doubaoSpeechAppId: keyVaults.appId,
+        runtimeProvider,
+      };
+    }
+
     case ModelProvider.ComfyUI: {
       return {
         apiKey: keyVaults.apiKey,
@@ -192,6 +211,14 @@ export const buildPayloadFromKeyVaults = (
   }
 };
 
+// Deployment credentials are only valid for the deployment-owned provider and endpoint.
+// A custom provider's SDK type does not grant access to that SDK provider's secrets.
+const canUseServerProviderConfig = (provider: string, payload: ClientSecretPayload) =>
+  Object.values(ModelProvider).includes(provider as ModelProvider) &&
+  (!payload.runtimeProvider || payload.runtimeProvider === provider) &&
+  !payload.baseURL &&
+  !payload.cloudflareBaseURLOrAccountID;
+
 /**
  * Retrieves the options object from environment and apikeymanager
  * based on the provider and payload.
@@ -201,9 +228,11 @@ export const buildPayloadFromKeyVaults = (
  * @returns The options object.
  */
 const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) => {
-  const llmConfig = getLLMConfig() as Record<string, any>;
+  const useServerConfig = canUseServerProviderConfig(provider, payload);
+  const llmConfig = (useServerConfig ? getLLMConfig() : {}) as Record<string, any>;
+  const runtimeProvider = payload.runtimeProvider ?? provider;
 
-  switch (provider) {
+  switch (runtimeProvider) {
     case ModelProvider.LobeHub: {
       return { apikey: payload.apiKey, baseURL: payload.baseURL, ...payload };
     }
@@ -213,20 +242,19 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     }
 
     default: {
-      let upperProvider = provider.toUpperCase();
-
-      if (!(`${upperProvider}_API_KEY` in llmConfig)) {
-        upperProvider = ModelProvider.OpenAI.toUpperCase(); // Use OpenAI options as default
-      }
+      const upperProvider = runtimeProvider.toUpperCase();
 
       const apiKey = apiKeyManager.pick(payload?.apiKey || llmConfig[`${upperProvider}_API_KEY`]);
-      const baseURL = payload?.baseURL || process.env[`${upperProvider}_PROXY_URL`];
+      const baseURL =
+        payload?.baseURL ||
+        (useServerConfig ? process.env[`${upperProvider}_PROXY_URL`] : undefined);
 
       return baseURL ? { apiKey, baseURL } : { apiKey };
     }
 
     case ModelProvider.Ollama: {
-      const baseURL = payload?.baseURL || process.env.OLLAMA_PROXY_URL;
+      const baseURL =
+        payload?.baseURL || (useServerConfig ? process.env.OLLAMA_PROXY_URL : undefined);
 
       return { baseURL };
     }
@@ -277,11 +305,36 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
 
       const apiKey = apiKeyManager.pick(payload?.apiKey || CLOUDFLARE_API_KEY);
       const baseURLOrAccountID =
-        payload.apiKey && payload.cloudflareBaseURLOrAccountID
-          ? payload.cloudflareBaseURLOrAccountID
-          : CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID;
+        payload.cloudflareBaseURLOrAccountID || CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID;
 
       return { apiKey, baseURLOrAccountID };
+    }
+
+    case ModelProvider.DoubaoSpeech: {
+      const baseURL =
+        payload?.baseURL ||
+        (useServerConfig ? process.env.DOUBAOSPEECH_PROXY_URL : undefined) ||
+        undefined;
+
+      // The user's own credentials, of either console, are never mixed with the server's.
+      const hasUserCredentials = !!(
+        payload.apiKey ||
+        payload.doubaoSpeechAppId ||
+        payload.doubaoSpeechAccessToken
+      );
+      const credentials = hasUserCredentials
+        ? {
+            accessToken: payload.doubaoSpeechAccessToken,
+            apiKey: apiKeyManager.pick(payload.apiKey),
+            appId: payload.doubaoSpeechAppId,
+          }
+        : {
+            accessToken: llmConfig.DOUBAOSPEECH_ACCESS_TOKEN,
+            apiKey: apiKeyManager.pick(llmConfig.DOUBAOSPEECH_API_KEY),
+            appId: llmConfig.DOUBAOSPEECH_APP_ID,
+          };
+
+      return baseURL ? { ...credentials, baseURL } : credentials;
     }
 
     case ModelProvider.GithubCopilot: {
@@ -377,23 +430,57 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
 
 const buildVertexOptions = (
   payload: ClientSecretPayload,
-  params: Partial<GoogleGenAIOptions> = {},
+  params: Partial<GoogleGenAIOptions>,
+  useServerConfig: boolean,
 ): GoogleGenAIOptions => {
-  const rawCredentials = payload.apiKey || process.env.VERTEXAI_CREDENTIALS || '';
-  const credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  const rawCredentials =
+    payload.apiKey || (useServerConfig ? process.env.VERTEXAI_CREDENTIALS : undefined) || '';
+  let credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  if (payload.apiKey) {
+    if (
+      credentials?.type !== 'service_account' ||
+      typeof credentials.client_email !== 'string' ||
+      !credentials.client_email ||
+      typeof credentials.private_key !== 'string' ||
+      !credentials.private_key ||
+      typeof credentials.project_id !== 'string' ||
+      !credentials.project_id
+    ) {
+      throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+        message: 'Expected VertexAI service account credentials',
+      });
+    }
+    // Only these fields are needed to sign as the service account. SDK transport options
+    // and credential-source descriptors are reserved for deployment-owned configuration.
+    const { client_email, private_key, project_id, type } = credentials;
+    credentials = { client_email, private_key, project_id, type };
+  }
 
   const projectFromParams = params.project as string | undefined;
   const projectFromCredentials = credentials?.project_id;
-  const projectFromEnv = process.env.VERTEXAI_PROJECT;
+  const projectFromEnv = useServerConfig ? process.env.VERTEXAI_PROJECT : undefined;
 
   const project = projectFromParams || projectFromCredentials || projectFromEnv;
   const location =
     (params.location as string | undefined) ||
     payload.vertexAIRegion ||
-    process.env.VERTEXAI_LOCATION ||
+    (useServerConfig ? process.env.VERTEXAI_LOCATION : undefined) ||
     undefined;
 
+  // The region is interpolated into `<region>-aiplatform.googleapis.com` by the
+  // SDK; reject anything that could change the resulting host.
+  if (location && !/^[a-z0-9-]+$/.test(location)) {
+    throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+      message: 'Invalid VertexAI region',
+    });
+  }
+
   const googleAuthOptions = params.googleAuthOptions || (credentials ? { credentials } : undefined);
+
+  // Without explicit user credentials Google auth would load the server's ambient credentials.
+  if (!useServerConfig && !googleAuthOptions && !params.apiKey) {
+    throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
+  }
 
   const options: GoogleGenAIOptions = {
     ...params,
@@ -433,21 +520,32 @@ export const initModelRuntimeWithUserPayload = (
     });
   }
 
-  if (runtimeProvider === ModelProvider.VertexAI) {
-    const vertexOptions = buildVertexOptions(payload, params);
-    const runtime = LobeVertexAI.initFromVertexAI(vertexOptions);
+  /**
+   * Endpoints in the payload are user-supplied (keyVaults or the client), so
+   * requests to them are SSRF-guarded. Env-configured `*_PROXY_URL` endpoints
+   * are operator-trusted and stay unguarded. The LobeHub provider is
+   * platform-owned and routes through server config only.
+   */
+  const userEndpoints =
+    runtimeProvider === ModelProvider.LobeHub
+      ? []
+      : [payload.baseURL, payload.cloudflareBaseURLOrAccountID];
 
-    return new ModelRuntime(runtime, hooks);
-  }
+  const runtime = createUserEndpointGuardedRuntime({
+    create: () =>
+      runtimeProvider === ModelProvider.VertexAI
+        ? LobeVertexAI.initFromVertexAI(
+            buildVertexOptions(payload, params, canUseServerProviderConfig(provider, payload)),
+          )
+        : ModelRuntime.createProviderRuntime(runtimeProvider, {
+            ...getParamsFromPayload(provider, payload),
+            ...params,
+          }),
+    endpoints: userEndpoints,
+    provider,
+  });
 
-  return ModelRuntime.initializeWithProvider(
-    runtimeProvider,
-    {
-      ...getParamsFromPayload(runtimeProvider, payload),
-      ...params,
-    },
-    hooks,
-  );
+  return new ModelRuntime(runtime, hooks);
 };
 
 /**
@@ -523,6 +621,44 @@ export const initModelRuntimeFromDB = async (
 
   // 6. Initialize ModelRuntime with the payload and hooks
   return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
+};
+
+/**
+ * The provider-level “使用 Responses API 规范” switch (`ai_providers.config.enableResponseApi`).
+ *
+ * The browser runtime resolves it per request in `services/chat#getChatCompletion`, which
+ * sets `apiMode` to `'responses'` or `'chatCompletion'`. A gateway / server-executed run
+ * builds its own chat payload and never sees that field, so the switch silently lost to
+ * the model default and every request landed on `/v1/chat/completions`. Resolving it from
+ * the provider row keeps both execution sites on the same wire protocol.
+ *
+ * `undefined` means the user never expressed a preference: the model-runtime decides
+ * (see `isResponsesAPIModel`), which is the pre-existing behaviour.
+ */
+export type ProviderResponseApiMode = 'responses' | 'chatCompletion';
+
+export const resolveProviderResponseApiMode = async (
+  db: LobeChatDatabase,
+  userId: string,
+  provider: string,
+  workspaceId?: string,
+): Promise<ProviderResponseApiMode | undefined> => {
+  try {
+    const providerConfig = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
+      provider,
+    );
+
+    const enableResponseApi = providerConfig?.config?.enableResponseApi;
+
+    if (typeof enableResponseApi !== 'boolean') return undefined;
+
+    return enableResponseApi ? 'responses' : 'chatCompletion';
+  } catch (error) {
+    // A provider-config read must never fail a run: fall back to the model default.
+    console.error('[ModelRuntime] Failed to resolve provider response api mode:', error);
+
+    return undefined;
+  }
 };
 
 export interface ServerDefaultHeterogeneousModelReference {

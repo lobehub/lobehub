@@ -1,4 +1,4 @@
-import { CLI_PRIMARY_BIN } from '../constants/identity';
+import { CLI_PRIMARY_BIN, isInsideAgentRun } from '../constants/identity';
 import { resolveServerUrl } from '../settings';
 import { loadCredentials, saveCredentials, type StoredCredentials } from './credentials';
 
@@ -17,6 +17,12 @@ export type TokenLookup =
   | { credentials: StoredCredentials; status: 'ok' }
   /** Nothing on disk to work with: no credentials file, or no refresh token to spend. */
   | { status: 'no-login' }
+  /**
+   * Inside an agent run that passed no sign-in of its own. The stored login is not read there:
+   * it belongs to whoever logged in on this machine, who on a shared device is not the user the
+   * run belongs to.
+   */
+  | { status: 'agent-run' }
   /** The server proved the stored refresh token is done. Signing in again is the fix. */
   | { detail: string; status: 'spent' }
   /**
@@ -40,9 +46,23 @@ const TRANSIENT_STATUSES = new Set([408, 425, 429]);
 const CREDENTIAL_SPENT_ERROR = 'invalid_grant';
 
 /**
+ * The refresh currently on the wire, shared by every caller.
+ *
+ * A WebSocket reconnect and the journal catch-up it triggers can both find the
+ * stored token inside the refresh window. The provider rotates refresh tokens,
+ * so the second request spends one that is already gone, comes back
+ * `invalid_grant`, and a transient disconnect is then reported as a dead login —
+ * which is exactly the case where the run still has recovery attempts left. One
+ * refresh at a time; concurrent callers ride the same result.
+ */
+let refreshInFlight: Promise<TokenLookup> | undefined;
+
+/**
  * Get a valid access token, refreshing if expired.
  */
 export async function getValidToken(bufferSeconds = 60): Promise<TokenLookup> {
+  if (isInsideAgentRun()) return { status: 'agent-run' };
+
   const credentials = loadCredentials();
   if (!credentials) return { status: 'no-login' };
 
@@ -54,8 +74,20 @@ export async function getValidToken(bufferSeconds = 60): Promise<TokenLookup> {
   // Token expired — try refresh
   if (!credentials.refreshToken) return { status: 'no-login' };
 
+  if (refreshInFlight) return refreshInFlight;
+
+  const pending = refreshStoredToken(credentials);
+  refreshInFlight = pending;
+  try {
+    return await pending;
+  } finally {
+    if (refreshInFlight === pending) refreshInFlight = undefined;
+  }
+}
+
+const refreshStoredToken = async (credentials: StoredCredentials): Promise<TokenLookup> => {
   const serverUrl = resolveServerUrl();
-  const refreshed = await refreshAccessToken(serverUrl, credentials.refreshToken);
+  const refreshed = await refreshAccessToken(serverUrl, credentials.refreshToken!);
   if (refreshed.status !== 'ok') return refreshed;
 
   const updated: StoredCredentials = {
@@ -68,7 +100,7 @@ export async function getValidToken(bufferSeconds = 60): Promise<TokenLookup> {
 
   saveCredentials(updated);
   return { credentials: updated, status: 'ok' };
-}
+};
 
 /**
  * What went wrong, and what the user can do about it.
@@ -84,12 +116,31 @@ export interface TokenLookupReport {
   fix: string;
 }
 
+export { isInsideAgentRun } from '../constants/identity';
+
+/**
+ * The report for a command run by an agent inside LobeHub without the run's own sign-in.
+ *
+ * Read by the agent, not by a person at a terminal. Inside a run `lh` uses only the sign-in the
+ * run passed it, never this machine's login or API key, so a bare "run `lh login`" would send the
+ * agent after exactly the credential it must not use. Spell out the cause and the one fix that
+ * works: a LobeHub that passes the run its sign-in.
+ */
+export const agentRunNoSignInReport = (): TokenLookupReport => ({
+  detail:
+    "This command runs inside a LobeHub agent run, but the run passed no LobeHub sign-in to the CLI. Inside an agent run the CLI uses only the run's own sign-in, never this machine's login or API key.",
+  fix: `Tell the user that LobeHub (Desktop, or '${CLI_PRIMARY_BIN} connect' on this machine) needs updating so its runs carry their sign-in. Do not run '${CLI_PRIMARY_BIN} login', set an API key, or clear the run's environment to get around this.`,
+});
+
 /**
  * How to explain a lookup that produced no token, or `undefined` when there is nothing to
  * diagnose and the caller's own "log in first" message fits.
  */
 export function describeTokenLookup(lookup: TokenLookup): TokenLookupReport | undefined {
   switch (lookup.status) {
+    case 'agent-run': {
+      return agentRunNoSignInReport();
+    }
     case 'spent': {
       return {
         detail: `The stored login is no longer valid (${lookup.detail}).`,

@@ -19,12 +19,14 @@ const mocks = vi.hoisted(() => ({
     taskDetailMap: {
       'T-parent': {
         agentId: 'agt_parent',
+        id: 'T-parent',
         identifier: 'T-parent',
         instruction: 'Parent instruction',
         status: 'running',
         subtasks: [
           {
             assignee: { avatar: null, backgroundColor: null, id: 'agt_child', title: 'Child' },
+            id: 'T-child',
             identifier: 'T-child',
             name: 'Child task',
             status: 'backlog',
@@ -34,6 +36,8 @@ const mocks = vi.hoisted(() => ({
     },
   } as any,
 }));
+
+const locationMock = vi.hoisted(() => ({ state: undefined as unknown }));
 
 vi.mock('@/libs/contextMenu', () => ({
   showContextMenu: mocks.showContextMenu,
@@ -102,6 +106,7 @@ vi.mock('antd', async (importOriginal) => ({
 }));
 
 vi.mock('react-router', () => ({
+  useLocation: () => ({ state: locationMock.state }),
   useNavigate: () => mocks.navigate,
 }));
 
@@ -182,6 +187,7 @@ vi.mock('./TopicStatusIcon', () => ({
 
 describe('TaskSubtasks', () => {
   beforeEach(() => {
+    locationMock.state = undefined;
     mocks.activeWorkspaceId = 'workspace-1';
     mocks.buildContextMenuItems.mockClear();
     mocks.installKeyboardHandlers.mockClear();
@@ -190,6 +196,7 @@ describe('TaskSubtasks', () => {
     mocks.taskState.taskDetailMap['T-parent'].subtasks = [
       {
         assignee: { avatar: null, backgroundColor: null, id: 'agt_child', title: 'Child' },
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Child task',
         status: 'backlog',
@@ -206,7 +213,9 @@ describe('TaskSubtasks', () => {
 
     fireEvent.click(screen.getByTestId('subtask-tree-node'));
 
-    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agt_child/task/T-child/child-task');
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agt_child/task/T-child/child-task', {
+      state: undefined,
+    });
   });
 
   it('routes right-click on a subtask through @/libs/contextMenu', () => {
@@ -221,6 +230,7 @@ describe('TaskSubtasks', () => {
     mocks.taskState.taskDetailMap['T-parent'].subtasks = [
       {
         assigneeUserId: 'member-1',
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Child task',
         status: 'backlog',
@@ -232,6 +242,7 @@ describe('TaskSubtasks', () => {
 
     const expectedTarget = expect.objectContaining({
       assigneeUserId: 'member-1',
+      id: 'T-child',
       identifier: 'T-child',
     });
     expect(mocks.buildContextMenuItems).toHaveBeenCalledWith(expectedTarget);
@@ -243,6 +254,7 @@ describe('TaskSubtasks', () => {
       {
         assigneeUserId: 'member-1',
         automationMode: 'schedule',
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Scheduled child task',
         status: 'scheduled',
@@ -259,6 +271,7 @@ describe('TaskSubtasks', () => {
     mocks.taskState.taskDetailMap['T-parent'].subtasks = [
       {
         assigneeUserId: 'member-1',
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Child task',
         status: 'backlog',
@@ -273,6 +286,7 @@ describe('TaskSubtasks', () => {
   it('falls back to the global task route when the selected subtask has no assignee', () => {
     mocks.taskState.taskDetailMap['T-parent'].subtasks = [
       {
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Child task',
         status: 'backlog',
@@ -283,13 +297,14 @@ describe('TaskSubtasks', () => {
 
     fireEvent.click(screen.getByTestId('subtask-tree-node'));
 
-    expect(mocks.navigate).toHaveBeenCalledWith('/task/T-child/child-task');
+    expect(mocks.navigate).toHaveBeenCalledWith('/task/T-child/child-task', { state: undefined });
   });
 
   it('uses the running topic status icon when a subtask has an active topic run', () => {
     mocks.taskState.taskDetailMap['T-parent'].subtasks = [
       {
         assignee: { avatar: null, backgroundColor: null, id: 'agt_child', title: 'Child' },
+        id: 'T-child',
         identifier: 'T-child',
         name: 'Child task',
         runningTopic: { id: 'topic-running', operationId: 'op-running' },
@@ -300,5 +315,16 @@ describe('TaskSubtasks', () => {
     render(<TaskSubtasks />);
 
     expect(screen.getByTestId('topic-status-icon')).toBeTruthy();
+  });
+
+  it('keeps carrying the source task list into a subtask', () => {
+    locationMock.state = { taskListOrigin: '/tasks?collection=mine' };
+    render(<TaskSubtasks />);
+
+    fireEvent.click(screen.getByTestId('subtask-tree-node'));
+
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agt_child/task/T-child/child-task', {
+      state: { taskListOrigin: '/tasks?collection=mine' },
+    });
   });
 });

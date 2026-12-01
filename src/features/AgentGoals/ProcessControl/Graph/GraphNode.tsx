@@ -10,12 +10,14 @@ import { useTranslation } from 'react-i18next';
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { shinyTextStyles } from '@/styles';
+import { densityVars } from '@/styles/densityVars';
 
 import type { GoalGraphNodeKind } from '../../Experiments/model';
 import AssigneeProfileAvatar from '../AssigneeProfileAvatar';
 import { coordinatorNodeTitleKey } from '../coordinatorCopy';
 import type { GoalNodeView } from '../goalGraphViewModel';
 import { KIND_COLOR, KIND_ICON } from '../shared';
+import { TASK_HOLD_VISUALS } from '../taskHold';
 import { useElapsed } from '../useElapsed';
 import { experimentStatusVisual } from './experimentStatus';
 
@@ -89,7 +91,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
 
     padding-block: 10px 0;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
 
     font-family: ${cssVar.fontFamilyCode};
     font-variant-numeric: tabular-nums;
@@ -157,7 +159,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: flex-start;
 
     padding-block: 10px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
   `,
   human: css`
     display: flex;
@@ -182,11 +184,11 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   metrics: css`
     display: flex;
-    gap: 12px;
+    gap: ${densityVars.contentGap};
     align-items: center;
 
     padding-block: 6px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-block-start: 1px dashed ${cssVar.colorBorderSecondary};
 
     font-family: ${cssVar.fontFamilyCode};
@@ -206,7 +208,7 @@ const styles = createStaticStyles(({ css }) => ({
     border-color: ${cssVar.colorPrimaryBorder};
   `,
   stale: css`
-    border-color: ${cssVar.colorErrorBorder};
+    border-color: ${cssVar.colorWarningBorder};
   `,
   subtitle: css`
     overflow: hidden;
@@ -259,12 +261,9 @@ const useStateChip = (data: GraphNodeData): StateChip | null => {
       icon: TASK_STATUS_VISUALS.paused.icon,
       text: t('goalProcess.tag.needsDecision'),
     };
-  if (stale)
-    return {
-      color: TASK_STATUS_VISUALS.failed.color,
-      icon: TASK_STATUS_VISUALS.failed.icon,
-      text: t('goalProcess.tag.lost'),
-    };
+  if (stale) return { ...TASK_HOLD_VISUALS.stalled, text: t('goalProcess.tag.stalled') };
+  if (view.quotaRetryAt)
+    return { ...TASK_HOLD_VISUALS.waitingQuota, text: t('goalProcess.tag.waitingQuota') };
   // Running renders the same animated ring the frontier and home surfaces use.
   if (running)
     return { color: TASK_STATUS_VISUALS.running.color, text: t('goalProcess.node.running') };

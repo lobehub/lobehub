@@ -3,10 +3,13 @@ import { type BuiltinToolManifest } from '@lobechat/types';
 import { systemPrompt } from './systemRole';
 import { LocalSystemApiName, LocalSystemIdentifier } from './types';
 
+/**
+ * Every runtime that can execute this tool — the desktop IPC path, a routed
+ * device (`lh connect` or the desktop gateway) and the cloud sandbox — uploads
+ * an image before returning it, so `readFile` can always hand the model a
+ * visual result. The description therefore has no environment-specific variant.
+ */
 export const READ_FILE_DESCRIPTION =
-  'Read the content of a text or document file (txt/md/json/source code/pdf/docx/etc.). Binary files (.bin/.exe/.zip/.b64/encoded blobs) are rejected with a structured error — use runCommand with file/hexdump/strings to inspect those instead. Output is capped at 500K chars total and 8K chars per line; for larger files, use a narrower line range or grepContent.';
-
-export const IMAGE_CAPABLE_READ_FILE_DESCRIPTION =
   'Read text and document files (txt/md/json/source code/pdf/docx/etc.) or local image files (PNG/JPEG/GIF/WebP). For a local image path, call readFile directly so the image is uploaded as a visual tool result. Never use shell commands to convert images to base64/data URI text or copy encoded image data between tools. Other binary files (.bin/.exe/.zip/.b64/encoded blobs) are rejected with a structured error — use runCommand with file/hexdump/strings to inspect those instead. Text output is capped at 500K chars total and 8K chars per line; for larger files, use a narrower line range or grepContent.';
 
 export const LocalSystemManifest: BuiltinToolManifest = {
@@ -244,6 +247,11 @@ export const LocalSystemManifest: BuiltinToolManifest = {
             description: 'The shell command to execute',
             type: 'string',
           },
+          credentialKey: {
+            description:
+              'An approved saved kv-env credential for this foreground command on the selected managed cloud computer. Pass its key, never its value. Omit for ordinary commands.',
+            type: 'string',
+          },
           description: {
             description:
               'Clear description of what this command does (5-10 words, in active voice). Use the same language as the user input.',
@@ -252,7 +260,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
           env: {
             additionalProperties: { type: 'string' },
             description:
-              'Optional environment variables to set for this command. Use this for securely passing credentials (e.g., API tokens) — do NOT embed secrets in the command string. Values are merged into the child process environment.',
+              'Optional non-secret environment variables. For saved secrets use credentialKey instead; never put secret values in tool arguments.',
             type: 'object',
           },
           run_in_background: {

@@ -1,4 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import type { CallSubAgentState } from '@lobechat/builtin-tool-lobe-agent';
 import { appendSubAgentReference, isCallSubAgentCall } from '@lobechat/builtin-tool-lobe-agent';
 import debug from 'debug';
 
@@ -7,7 +8,12 @@ import {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from '../CompletionLifecycle';
-import { type SubAgentBridgeParams } from '../types';
+import {
+  type AgentExecutionResult,
+  type SubAgentBridgeParams,
+  type SubAgentTimeoutParams,
+} from '../types';
+import { scheduleRunWatchdog } from './runWatchdog';
 import type { AgentRuntimeServiceContext } from './types';
 import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
 
@@ -16,10 +22,15 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type SubAgentBridgeDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'baseURL'
+  | 'completeSubAgentBridge'
   | 'controlCompletedToolResult'
   | 'coordinator'
+  | 'delegate'
+  | 'interruptOperation'
   | 'isCallSubAgentToolMessage'
   | 'messageModel'
+  | 'queueService'
   | 'resolveLastAssistantContentFromThread'
   | 'resolveLastAssistantMessageFromDB'
   | 'streamManager'
@@ -101,7 +112,8 @@ export async function completeSubAgentBridge(
   params: SubAgentBridgeParams,
 ): Promise<boolean> {
   const { operationId, parentOperationId, reason, threadId, toolMessageId } = params;
-  const failed = reason === 'error' || reason === 'interrupted';
+  const timedOut = reason === 'timeout';
+  const failed = timedOut || reason === 'error' || reason === 'interrupted';
 
   // Infra errors propagate; a null state (expired) degrades to a stub note.
   const finalState =
@@ -168,16 +180,97 @@ export async function completeSubAgentBridge(
   const errorReason = failed
     ? formatSubAgentErrorReason(finalState?.error ?? params.errorMessage)
     : undefined;
-  const resultContent = failed
+  // A child that hit its step or time limit still ends `done`: the runtime
+  // strips its tools and takes the summary it writes then. Without a note the
+  // parent cannot tell that summary from a finished task (lobehub#17284).
+  const limitNote = failed ? undefined : formatLimitNote(finalState);
+  // Either way the sub-agent ran out of time: the summary at its deadline, or
+  // the watchdog's stop when no summary came within the grace period.
+  const reachedTimeLimit =
+    timedOut || (!!limitNote && finalState?.forceFinishReason === 'time_limit');
+  // The watchdog stops a child mid-task, so what it said last is the only
+  // progress the parent can read without a follow-up. Best-effort: the thread
+  // read is the same fallback the success path uses for a state without messages.
+  let partialAnswer: string | undefined;
+  if (timedOut && threadId) {
+    try {
+      partialAnswer = await deps.resolveLastAssistantContentFromThread(threadId);
+    } catch (error) {
+      log('[%s] sub-agent bridge: failed to read progress before timeout: %O', operationId, error);
+    }
+  }
+  const answer = failed
     ? errorReason
       ? `Sub-agent did not complete (${reason}): ${errorReason}`
       : `Sub-agent did not complete (${reason}).`
     : lastAssistantContent || 'Sub-agent completed without a textual answer.';
+  const resultContent = timedOut
+    ? formatSubAgentTimeoutResult(params.errorMessage, partialAnswer)
+    : limitNote
+      ? `${answer}\n\n${limitNote}`
+      : answer;
+
+  // A background sub-agent's parent never parked on it: the placeholder holds
+  // the start receipt the parent already read, so the answer is kept for a
+  // delivery of its own instead of a backfill + resume.
+  const placeholderState = await readSubAgentPlaceholderState(deps, toolMessageId);
+  if (placeholderState?.background === true) {
+    // The timeout watchdog records its result first and interrupts the child,
+    // whose own completion then lands here as `interrupted`. Unlike the
+    // foreground backfill (`onlyIfEmpty`), nothing else stops that second
+    // write from replacing the timeout result before it is delivered.
+    if (reason === 'interrupted' && placeholderState.timedOut) {
+      log('[%s] sub-agent bridge: background result already recorded as timed out', operationId);
+      return false;
+    }
+    // The answer is published into the parent's conversation on a later turn,
+    // so the result controls must run here too: otherwise an `afterToolCall`
+    // policy sees the start receipt and never the finished output it could
+    // deny, and both the stored answer and the message the delivery writes
+    // would carry content the policy had replaced.
+    const controlled = await deps.controlCompletedToolResult({
+      operationId: parentOperationId,
+      preserveUsage: true,
+      result: {
+        content: resultContent,
+        error: failed
+          ? formatErrorForMetadata(finalState?.error ?? params.errorMessage)
+          : undefined,
+        state: {
+          model: finalState?.modelRuntimeConfig?.model,
+          status: failed ? 'error' : 'completed',
+          threadId,
+          totalCost: finalState?.cost?.total,
+          totalInputTokens: finalState?.usage?.llm?.tokens?.input,
+          totalOutputTokens: finalState?.usage?.llm?.tokens?.output,
+          totalToolCalls: finalState?.usage?.tools?.totalCalls,
+          totalTokens: finalState?.usage?.llm?.tokens?.total,
+        },
+        success: !failed,
+      },
+      toolMessageId,
+    });
+
+    await recordBackgroundSubAgentResult(deps, {
+      error: controlled.result.error,
+      finalState,
+      result: controlled.result.content,
+      status: failed || controlled.blocked || controlled.cancelled ? 'error' : 'completed',
+      threadId,
+      timedOut: reachedTimeLimit,
+      toolMessageId,
+    });
+    return false;
+  }
+
   // callSubAgent results carry the sub-agent id so the parent can later send
   // this same sub-agent a follow-up (`callSubAgent({ subAgentId })`) — e.g.
   // to hand over what it gathered before failing — instead of redoing it.
   const content = (await deps.isCallSubAgentToolMessage(toolMessageId, threadId))
-    ? appendSubAgentReference(resultContent, threadId)
+    ? appendSubAgentReference(
+        limitNote ? `${resultContent} ${LIMIT_CONTINUE_HINT}` : resultContent,
+        threadId,
+      )
     : resultContent;
 
   const { result: completed, blocked } = await deps.controlCompletedToolResult({
@@ -192,6 +285,7 @@ export async function completeSubAgentBridge(
         model: finalState?.modelRuntimeConfig?.model,
         status: failed ? 'error' : 'completed',
         threadId,
+        ...(reachedTimeLimit && { timedOut: true }),
         // The child's spend rides on this anchor row so the parent's usage tray can
         // account for it. The tray sums per-MESSAGE usage, and the child's own
         // assistant messages live in an isolation thread the parent never loads —
@@ -227,6 +321,94 @@ export async function completeSubAgentBridge(
   );
 }
 
+/** Added to a step- or time-capped `callSubAgent` result, the only kind that can be continued. */
+const LIMIT_CONTINUE_HINT =
+  'To finish the remaining work, call callSubAgent again with this subAgentId.';
+
+/** Names the limit a force-finished child stopped at; undefined when it finished on its own. */
+const formatLimitNote = (state: AgentState | undefined): string | undefined => {
+  if (state?.forceFinish !== true) return;
+  const limit =
+    state.forceFinishReason === 'time_limit' && state.timeLimit
+      ? `time limit (${formatTimeoutDuration(state.timeLimit.timeoutMs)})`
+      : `step limit${state.maxSteps ? ` (${state.maxSteps} steps)` : ''}`;
+  return `Note: the sub-agent stopped at its ${limit} before finishing, so the answer above may be incomplete.`;
+};
+
+/**
+ * The bridged placeholder's plugin state. `background` is set when the call
+ * was started with `runInBackground` (`callSubAgent` or `callAgent` — only
+ * their runner writes the flag).
+ */
+async function readSubAgentPlaceholderState(
+  deps: SubAgentBridgeDeps,
+  toolMessageId: string,
+): Promise<CallSubAgentState | undefined> {
+  const plugin = await deps.messageModel.findMessagePlugin(toolMessageId);
+  return plugin?.state as CallSubAgentState | undefined;
+}
+
+/**
+ * Store a finished background sub-agent's answer on its placeholder, then try
+ * to deliver it. The tool result (the start receipt) is left as the parent
+ * read it; the answer goes into `state.result` for the delivery to carry.
+ *
+ * Throws when the answer cannot be stored, so the queue-mode callback is
+ * redelivered. A failed delivery does not throw: the answer is stored, and
+ * the next settle of the topic picks it up.
+ */
+async function recordBackgroundSubAgentResult(
+  deps: SubAgentBridgeDeps,
+  params: {
+    error?: unknown;
+    finalState?: AgentState;
+    result: string;
+    status: 'completed' | 'error';
+    threadId: string;
+    timedOut?: boolean;
+    toolMessageId: string;
+  },
+): Promise<void> {
+  const { error, finalState, result, status, threadId, timedOut, toolMessageId } = params;
+  const state: Partial<CallSubAgentState> = {
+    model: finalState?.modelRuntimeConfig?.model,
+    result,
+    status,
+    threadId,
+    ...(timedOut && { timedOut: true }),
+    totalCost: finalState?.cost?.total,
+    totalInputTokens: finalState?.usage?.llm?.tokens?.input,
+    totalOutputTokens: finalState?.usage?.llm?.tokens?.output,
+    totalToolCalls: finalState?.usage?.tools?.totalCalls,
+    totalTokens: finalState?.usage?.llm?.tokens?.total,
+  };
+
+  const recorded = await deps.messageModel.updateToolMessage(toolMessageId, {
+    pluginError: error,
+    pluginState: state,
+  });
+  if (!recorded.success) {
+    throw new Error(
+      `Background sub-agent: failed to record the result on tool message ${toolMessageId}`,
+    );
+  }
+
+  // A `cancelSubAgent` that raced this run claims the placeholder before it
+  // interrupts, so the stop does not wake the parent. A run that still finished
+  // with an answer hands that claim back here, once the answer is stored, so
+  // the answer is delivered. A run the cancel did stop ends as an error and
+  // stays suppressed. The release is conditional, so a redelivered callback or
+  // the cancel's own check cannot hand back a real delivery's claim.
+  if (status === 'completed') {
+    await deps.messageModel.releaseCancelSuppressedDelivery([toolMessageId]);
+  }
+
+  const placeholder = await deps.messageModel.findById(toolMessageId);
+  if (!placeholder?.topicId || !deps.delegate.deliverBackgroundSubAgentResults) return;
+
+  await deps.delegate.deliverBackgroundSubAgentResults({ topicId: placeholder.topicId });
+}
+
 /**
  * Whether the bridged placeholder belongs to `lobe-agent.callSubAgent` (the
  * same bridge also serves `callAgent`, whose children cannot be continued).
@@ -244,4 +426,99 @@ export async function isCallSubAgentToolMessage(
     log('[%s] sub-agent bridge: failed to read tool plugin: %O', toolMessageId, error);
     return false;
   }
+}
+
+const formatTimeoutDuration = (timeoutMs: number): string => {
+  const minutes = Math.round(timeoutMs / 60_000);
+  if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+};
+
+/**
+ * The parent's tool result for a timed-out sub-agent: that it was stopped,
+ * its last reply as partial progress, and that its work is kept — the
+ * `<sub_agent id>` trailer the bridge appends lets the parent continue it.
+ */
+const formatSubAgentTimeoutResult = (
+  timeoutNote: string | undefined,
+  partialAnswer: string | undefined,
+): string => {
+  const head = `${timeoutNote ?? 'Sub-agent timed out'} and was stopped before it finished. Anything it already did is kept in its thread.`;
+  return partialAnswer ? `${head}\n\nIts last reply before the timeout:\n\n${partialAnswer}` : head;
+};
+
+/**
+ * How long past its deadline a `callSubAgent` child may take to write its
+ * wrap-up summary (`state.timeLimit`): finishing the step in flight plus one
+ * tool-less LLM call. Past it the watchdog stops the child instead.
+ */
+export const SUB_AGENT_TIMEOUT_GRACE_MS = 3 * 60_000;
+
+/**
+ * Schedule the fallback stop of a `callSubAgent` child — the sub-agent
+ * counterpart of `scheduleGroupMemberTimeout`, on the same delayed `/run`
+ * watchdog. It fires {@link SUB_AGENT_TIMEOUT_GRACE_MS} after the deadline:
+ * by then a child that could wrap up on its own has already reported back.
+ */
+export async function scheduleSubAgentTimeout(
+  deps: SubAgentBridgeDeps,
+  params: SubAgentTimeoutParams,
+): Promise<void> {
+  await scheduleRunWatchdog(deps, {
+    delayMs: params.timeoutMs + SUB_AGENT_TIMEOUT_GRACE_MS,
+    operationId: params.operationId,
+    payload: { subAgentTimeout: params },
+  });
+}
+
+/**
+ * Enforce a `callSubAgent` child's timeout once its wrap-up grace period is
+ * over. No-op once the child reached a terminal state — normally it did, with
+ * the summary it wrote at its deadline, and its own completion bridge reported
+ * it. A child still going (stuck in a long tool call, or parked waiting for
+ * approval or a client tool, where no step starts to notice the deadline) is
+ * interrupted — the run stops at its next step boundary — and the timeout is
+ * reported right away instead of waiting for that boundary, so a waiting
+ * parent resumes now and a background result is delivered now. The child's
+ * own `interrupted` completion that follows changes nothing: the foreground
+ * backfill only fills an empty placeholder and the resume is CAS-guarded; a
+ * background result recorded as timed out is skipped.
+ */
+export async function handleSubAgentTimeout(
+  deps: SubAgentBridgeDeps,
+  params: SubAgentTimeoutParams,
+): Promise<AgentExecutionResult> {
+  // Narrow status read first: most watchdogs fire after the child already
+  // finished, so the full state blob is loaded only when the bridge needs it.
+  const status = (await deps.coordinator.loadAgentStatus(params.operationId)) as
+    string | null | undefined;
+  const state =
+    !status || status === 'done' || status === 'error' || status === 'interrupted'
+      ? null
+      : await deps.coordinator.loadAgentState(params.operationId);
+  if (!state) {
+    log('[%s] sub-agent timeout: child already terminal (%s), no-op', params.operationId, status);
+    return { nextStepScheduled: false, state: {}, success: true };
+  }
+
+  log(
+    '[%s] sub-agent still running %dms past its deadline, interrupting + bridging timeout to parent %s',
+    params.operationId,
+    SUB_AGENT_TIMEOUT_GRACE_MS,
+    params.parentOperationId,
+  );
+  await deps.interruptOperation(params.operationId);
+
+  const resumed = await deps.completeSubAgentBridge({
+    errorMessage: `Sub-agent timed out after ${formatTimeoutDuration(params.timeoutMs)}`,
+    finalState: state,
+    operationId: params.operationId,
+    parentOperationId: params.parentOperationId,
+    reason: 'timeout',
+    threadId: params.threadId,
+    toolMessageId: params.toolMessageId,
+  });
+
+  return { nextStepScheduled: resumed, state: {}, success: true };
 }

@@ -1,40 +1,31 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { Select, Spin, Switch } from '@lobehub/ui';
-import { Form, type FormFieldProps, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import { Spin } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Navigate, useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
-import { SettingsSectionSkeleton } from '@/components/Skeleton';
+import AdvancedSkeleton from '@/components/Skeleton/Settings/tabs/Advanced';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import SettingHeader from '@/features/Settings/features/SettingHeader';
-import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
-import { autoUpdateService } from '@/services/electron/autoUpdate';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
 import { type UserGeneralConfig } from '@/types/user/settings';
 
-type UpdateChannelValue = 'canary' | 'stable';
+import { useDiagnosticsItems } from './useDiagnosticsItems';
+import { useRemoteDebuggingItem } from './useRemoteDebuggingItem';
 
-const Page = memo(() => {
+const Page = memo<{ showSettingHeader?: boolean }>(({ showSettingHeader = true }) => {
   const { t } = useTranslation('setting');
 
   const general = useUserStore((s) => settingsSelectors.currentSettings(s).general, isEqual);
-  const defaultAgentGatewayModeEnabled = useUserStore(
-    (s) => settingsSelectors.defaultAgentConfig(s).chatConfig?.disableGatewayMode !== true,
+  const [setSettings, isUserStateInit, isUserStateInitError, refreshUserState] = useUserStore(
+    (s) => [s.setSettings, s.isUserStateInit, s.isUserStateInitError, s.refreshUserState],
   );
-  const [setSettings, updateDefaultAgent, isUserStateInit, isUserStateInitError, refreshUserState] =
-    useUserStore((s) => [
-      s.setSettings,
-      s.updateDefaultAgent,
-      s.isUserStateInit,
-      s.isUserStateInitError,
-      s.refreshUserState,
-    ]);
   const [loading, setLoading] = useState(false);
   const form = useForm({
     initialValues: general,
@@ -46,31 +37,8 @@ const Page = memo(() => {
     },
   });
 
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
-
-  const [channel, setChannel] = useState<UpdateChannelValue>('stable');
-
-  useEffect(() => {
-    if (!isDesktop) return;
-    autoUpdateService
-      .getUpdateChannel()
-      .then(setChannel)
-      .catch(() => {});
-  }, []);
-
-  const handleChannelChange = useCallback((value: UpdateChannelValue) => {
-    setChannel(value);
-    autoUpdateService.setUpdateChannel(value);
-  }, []);
-
-  const handleGatewayModeChange = useCallback(
-    (checked: boolean) => {
-      updateDefaultAgent({
-        config: { chatConfig: { disableGatewayMode: checked ? false : true } },
-      });
-    },
-    [updateDefaultAgent],
-  );
+  const diagnosticsItems = useDiagnosticsItems<UserGeneralConfig>();
+  const remoteDebuggingItem = useRemoteDebuggingItem<UserGeneralConfig>();
 
   if (!isUserStateInit) {
     // A failed user-state init must show error + Retry, not a permanent skeleton
@@ -83,85 +51,27 @@ const Page = memo(() => {
           onRetry={() => refreshUserState()}
         />
       );
-    // Mirror the loaded page: header plus the tools group (dev mode + optional
-    // gateway mode) and, on desktop, the single-row update-channel group.
+    // The registered tab skeleton, so the chunk and data waits show one shape.
     return (
       <>
-        <SettingHeader title={t('tab.advanced')} />
-        <SettingsSectionSkeleton
-          groups={[
-            { rows: enableGatewayMode ? 2 : 1, titleWidth: 160 },
-            ...(isDesktop ? [{ rows: 1, titleWidth: 112 }] : []),
-          ]}
-        />
+        {showSettingHeader && <SettingHeader title={t('tab.diagnostics')} />}
+        <AdvancedSkeleton.Body />
       </>
     );
   }
 
   const advancedGroup: FormGroupItem<UserGeneralConfig> = {
-    children: [
-      {
-        children: <Switch />,
-        desc: t('settingCommon.devMode.desc'),
-        label: (
-          <SettingsSearchAnchor id={'advanced-dev-mode'}>
-            {t('settingCommon.devMode.title')}
-          </SettingsSearchAnchor>
-        ),
-        minWidth: undefined,
-        name: 'isDevMode',
-      },
-      ...(enableGatewayMode
-        ? [
-            {
-              children: (
-                <Switch
-                  checked={defaultAgentGatewayModeEnabled}
-                  onChange={handleGatewayModeChange}
-                />
-              ),
-              desc: t('tab.advanced.gatewayMode.desc'),
-              label: (
-                <SettingsSearchAnchor id={'advanced-gateway-mode'}>
-                  {t('tab.advanced.gatewayMode.title')}
-                </SettingsSearchAnchor>
-              ),
-              minWidth: undefined,
-            } satisfies FormFieldProps<UserGeneralConfig>,
-          ]
-        : []),
-    ],
+    children: [...diagnosticsItems, ...(remoteDebuggingItem ? [remoteDebuggingItem] : [])],
     extra: loading && <Spin size="small" style={{ opacity: 0.5 }} />,
     title: t('tab.advanced.toolsAndDiagnostics.title'),
   };
 
-  const channelOptions = [
-    { label: t('tab.advanced.updateChannel.stable'), value: 'stable' as const },
-    { label: t('tab.advanced.updateChannel.canary'), value: 'canary' as const },
-  ];
-
-  const updateChannelGroup: FormGroupItem<UserGeneralConfig> = {
-    children: [
-      {
-        children: (
-          <Select options={channelOptions} value={channel} onChange={handleChannelChange} />
-        ),
-        desc: t('tab.advanced.updateChannel.desc'),
-        label: (
-          <SettingsSearchAnchor id={'advanced-update-channel'}>
-            {t('tab.advanced.updateChannel.title')}
-          </SettingsSearchAnchor>
-        ),
-      },
-    ],
-    title: t('tab.advanced.appUpdates.title'),
-  };
-
-  const items = isDesktop ? [advancedGroup, updateChannelGroup] : [advancedGroup];
+  // The update channel lives in About, beside the version and update action.
+  const items = (advancedGroup.children as unknown[]).length > 0 ? [advancedGroup] : [];
 
   return (
     <>
-      <SettingHeader title={t('tab.advanced')} />
+      {showSettingHeader && <SettingHeader title={t('tab.diagnostics')} />}
       <Form
         collapsible={false}
         form={form}
@@ -174,4 +84,9 @@ const Page = memo(() => {
   );
 });
 
-export default Page;
+const WebSettingsRedirect = () => {
+  const { workspaceSlug } = useParams();
+  return <Navigate replace to={workspaceSlug ? `/${workspaceSlug}/settings` : '/settings'} />;
+};
+
+export default isDesktop ? Page : WebSettingsRedirect;

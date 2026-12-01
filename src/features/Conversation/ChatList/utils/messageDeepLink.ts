@@ -5,7 +5,14 @@ import { collectSteerChains } from '../../store/slices/data/steerChains';
 export interface MessageDeepLink {
   id: string;
   navigationKey: string;
-  onHandled?: () => void;
+  /** Called once the list has centered the target, with the row that renders it. */
+  onHandled?: (target: { displayMessageId: string; id: string }) => void;
+  /**
+   * Treat landing on the owning row as handled when the target never renders
+   * its own element (e.g. a task inside a task group). Without it the link
+   * stays pending so a later render can still reach the exact nested message.
+   */
+  settleOnOwningRow?: boolean;
 }
 
 export interface ResolvedMessageDeepLink extends MessageDeepLink {
@@ -29,8 +36,6 @@ function messageContainsMessage(message: UIChatMessage, messageId: string): bool
     message.id === messageId ||
     toolsContainMessage(message.tools, messageId) ||
     message.children?.some((block) => assistantBlockContainsMessage(block, messageId)) === true ||
-    message.taskCompletions?.some((block) => assistantBlockContainsMessage(block, messageId)) ===
-      true ||
     message.compressedMessages?.some((child) => messageContainsMessage(child, messageId)) ===
       true ||
     // Compression members the read path did not hydrate still belong to the group row.

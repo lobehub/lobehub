@@ -12,6 +12,7 @@ import {
   SHARE_VISITOR_LH_BLOCKED_MESSAGE,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 
+import { pageSandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
 import { type ServerRuntimeRegistration } from './types';
@@ -144,6 +145,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     // Persistence for this run: the entitlement that goes on the trust token,
     // and the topic's own preferences that go on each request.
     const sandbox = await resolveSandboxSessionConfig({
+      forExecution: true,
       isShareVisitorRun: Boolean(context.agentShareVisitor),
       serverDB: context.serverDB,
       topicId: context.topicId,
@@ -159,9 +161,16 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     );
     const fileService = new FileService(context.serverDB, context.userId, workspaceId);
     const sandboxService = createSandboxService({
+      agentShareVisitor: context.agentShareVisitor
+        ? {
+            shareId: context.agentShareVisitor.shareId,
+            visitorUserId: context.agentShareVisitor.visitorUserId,
+          }
+        : undefined,
       fileService,
       marketService,
       sandboxCwd: sandbox.cwd,
+      sandboxInitialization: sandbox.initialization,
       sandboxInstanceId: sandbox.environment,
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
@@ -171,15 +180,16 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       userId: context.userId,
     });
 
-    return new CloudSandboxExecutionRuntime(
-      withLhPreprocessing(sandboxService, {
-        isShareVisitor: Boolean(context.agentShareVisitor),
-        operationId: context.operationId,
-        userId: context.userId,
-        workspaceId: async () => workspaceId,
-        workspaceIdHint: workspaceId,
-      }),
-    );
+    const wrapPage = pageSandboxWrapper(context, workspaceId);
+    const preprocessed = withLhPreprocessing(sandboxService, {
+      isShareVisitor: Boolean(context.agentShareVisitor),
+      operationId: context.operationId,
+      userId: context.userId,
+      workspaceId: async () => workspaceId,
+      workspaceIdHint: workspaceId,
+    });
+
+    return new CloudSandboxExecutionRuntime(wrapPage ? wrapPage(preprocessed) : preprocessed);
   },
   identifier: CloudSandboxIdentifier,
 };

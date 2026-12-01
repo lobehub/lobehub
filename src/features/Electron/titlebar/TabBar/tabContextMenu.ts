@@ -1,5 +1,7 @@
 import type { DropdownItem } from '@lobehub/ui';
 
+import { isTabClosable } from './tabClose';
+
 type TabContextMenuLabelKey =
   | 'tab.closeCurrentTab'
   | 'tab.closeLeftTabs'
@@ -8,9 +10,11 @@ type TabContextMenuLabelKey =
   | 'tab.closeSplitView'
   | 'tab.openInSplitView'
   | 'tab.pin'
+  | 'tab.reopenClosedTab'
   | 'tab.unpin';
 
 interface TabContextMenuParams {
+  canReopenClosed: boolean;
   id: string;
   index: number;
   inSplitView: boolean;
@@ -20,6 +24,7 @@ interface TabContextMenuParams {
   onCloseRight: (id: string) => void;
   onCloseSplitView: () => void;
   onOpenInSplitView: (id: string) => void;
+  onReopenClosed: () => void;
   onTogglePin: (id: string) => void;
   pinned: boolean;
   pinnedCount: number;
@@ -32,6 +37,7 @@ interface TabContextMenuParams {
 // reach something. Pinned tabs occupy indices 0..pinnedCount-1, which is what lets the
 // reachable counts fall out of the target's index alone.
 export const buildTabContextMenuItems = ({
+  canReopenClosed,
   id,
   index,
   inSplitView,
@@ -41,6 +47,7 @@ export const buildTabContextMenuItems = ({
   onCloseRight,
   onCloseSplitView,
   onOpenInSplitView,
+  onReopenClosed,
   onTogglePin,
   pinned,
   pinnedCount,
@@ -52,7 +59,7 @@ export const buildTabContextMenuItems = ({
   const closableRight = Math.max(0, totalCount - Math.max(index + 1, pinnedCount));
   const closableOthers = totalCount - pinnedCount - (pinned ? 0 : 1);
 
-  return [
+  const tabEntries: DropdownItem[] = [
     {
       key: 'togglePin',
       label: pinned ? t('tab.unpin') : t('tab.pin'),
@@ -65,6 +72,25 @@ export const buildTabContextMenuItems = ({
           onClick: () => (inSplitView ? onCloseSplitView() : onOpenInSplitView(id)),
         }
       : null,
+  ];
+
+  // Undoing a close is about the strip, not this tab, so it stays offered even for a lone tab.
+  const reopenEntries: DropdownItem[] = [
+    { type: 'divider' },
+    {
+      disabled: !canReopenClosed,
+      key: 'reopenClosedTab',
+      label: t('tab.reopenClosedTab'),
+      onClick: onReopenClosed,
+    },
+  ];
+
+  // A lone tab has nothing to close (see tabClose), so the whole close group is left out
+  // rather than shown disabled.
+  if (!isTabClosable(totalCount)) return [...tabEntries, ...reopenEntries];
+
+  return [
+    ...tabEntries,
     { type: 'divider' },
     {
       key: 'closeCurrentTab',
@@ -90,5 +116,6 @@ export const buildTabContextMenuItems = ({
       label: t('tab.closeRightTabs'),
       onClick: () => onCloseRight(id),
     },
+    ...reopenEntries,
   ];
 };

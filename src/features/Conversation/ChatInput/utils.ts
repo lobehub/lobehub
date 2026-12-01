@@ -1,8 +1,12 @@
-import type { OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
+import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
+import { getSlicedMessages } from '@lobechat/context-engine';
+import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
 
 import type { PlaceholderVariant } from '@/features/ChatInput/InputEditor/Placeholder';
-import type { SendButtonProps } from '@/features/ChatInput/store/initialState';
-import { chatHelpers } from '@/store/chat/helpers';
+import type { ContextWindow, SendButtonProps } from '@/features/ChatInput/store/initialState';
+import { type QueuedMessage } from '@/store/chat/slices/operation/types';
+import type { FileStore } from '@/store/file/store';
+import type { UploadFileItem } from '@/types/files/upload';
 import { isMachineErrorMessage } from '@/utils/machineErrorMessage';
 
 type SupportedChatInputRole = Extract<OpenAIChatMessage['role'], 'assistant' | 'tool' | 'user'>;
@@ -54,6 +58,51 @@ export const createQueueSendNowGate = (): QueueSendNowGate => {
   };
 };
 
+/**
+ * Resolves the locale key that tells a queued follow-up when it will be sent.
+ *
+ * Use when:
+ * - Captioning a QueueTray row with the queue's send timing.
+ *
+ * Expects:
+ * - `count` is the number of queued items; more than one is merged into a single send.
+ * - `waitsForRunEnd` is true when the queue waits behind a heterogeneous CLI run (Claude Code,
+ *   Codex, …; see `operationSelectors.isQueueDrainedAtRunEnd`). That run cannot hand the turn
+ *   back at a step boundary, so the queue only drains once the whole run ends, whereas the
+ *   built-in runtime hands the turn back after the current tool step.
+ *
+ * Returns:
+ * - A `chat` namespace key under `inputQueue`.
+ */
+export const getQueuedHintKey = ({
+  count,
+  mode,
+  restartsRun,
+  waitsForRunEnd,
+}: {
+  count: number;
+  /** The user's Follow-up behavior. */
+  mode: FollowUpBehavior;
+  /**
+   * The run can't take a steer and "restart agents that can't steer" is on, so
+   * the queue stops it and starts the next turn instead of waiting.
+   */
+  restartsRun?: boolean;
+  waitsForRunEnd: boolean;
+}) => {
+  const merged = count > 1;
+
+  // Queue: every follow-up waits for the run end, then goes one per turn.
+  if (mode === 'queue')
+    return merged ? 'inputQueue.queuedOneByOneHint' : 'inputQueue.queuedRunEndHint';
+  // Steer: joins the running turn, unless this run cannot take one mid-run.
+  if (restartsRun)
+    return merged ? 'inputQueue.steerRestartMergeHint' : 'inputQueue.steerRestartHint';
+  if (waitsForRunEnd)
+    return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
+  return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
+};
+
 const isSupportedChatInputMessage = (
   message: UIChatMessage,
 ): message is UIChatMessage & { role: SupportedChatInputRole } =>
@@ -65,28 +114,137 @@ export const toChatInputMessages = (messages: UIChatMessage[]): ChatInputMessage
     role: m.role,
   }));
 
-export const getContextWindowMessages = (
+const getRecordedInputTokens = (message: UIChatMessage) =>
+  message.usage?.totalInputTokens ??
+  message.metadata?.usage?.totalInputTokens ??
+  message.metadata?.totalInputTokens;
+
+/**
+ * Resolves what the conversation's next request carries before the composer draft.
+ *
+ * Use when:
+ * - Feeding the composer's context breakdown.
+ *
+ * Expects:
+ * - `messages` are the conversation's flat DB messages in send order.
+ *
+ * Returns:
+ * - `history`: the window the next request includes, sliced with the context
+ *   engine's own group-aware history truncation.
+ * - `request`, when the latest assistant message carries
+ *   `metadata.contextAccounting`: that request's accounting and model. Without
+ *   a history count it also carries the messages sent since — the reply
+ *   itself, its tool results and later turns — which the next request appends
+ *   to the recorded one. With a history count every request re-truncates, so
+ *   those older messages may drop out and only `history` is reliable.
+ */
+export const getContextWindow = (
   messages: UIChatMessage[],
   options: {
     enableHistoryCount?: boolean;
     historyCount?: number;
   },
-) => toChatInputMessages(chatHelpers.getSlicedMessages(messages, options));
+): ContextWindow => {
+  const history = getSlicedMessages(messages, options) as UIChatMessage[];
+  const historyTruncated = !!options.enableHistoryCount && options.historyCount !== undefined;
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    const accounting = message.role === 'assistant' && message.metadata?.contextAccounting;
+    if (!accounting) continue;
+
+    const inputTokens = getRecordedInputTokens(message);
+    return {
+      history,
+      request: {
+        accounting,
+        ...(inputTokens ? { inputTokens } : {}),
+        ...(message.metadata?.usageEstimated ? { inputTokensEstimated: true } : {}),
+        ...(historyTruncated ? {} : { messages: messages.slice(index) }),
+        model: message.model ?? undefined,
+        provider: message.provider ?? undefined,
+      },
+    };
+  }
+
+  return { history };
+};
+
+/**
+ * Picks the recorded request that calibrates estimates for the selected model.
+ *
+ * Use when:
+ * - Building the `anchor` for `resolveInputTokenRatio`.
+ *
+ * Returns:
+ * - The request's provider-reported input against its estimate, only when it went to exactly
+ *   this model and provider (another one measured another tokenizer or relay prompt) and its
+ *   input tokens are not the runtime's own estimate. Otherwise `undefined`.
+ */
+export const getInputTokenRatioAnchor = (
+  request: ContextWindow['request'],
+  selection: { model?: string; provider?: string },
+): InputTokenRatioAnchor | undefined => {
+  if (!request || request.inputTokensEstimated) return;
+  if (request.model !== selection.model || request.provider !== selection.provider) return;
+
+  return {
+    actualTokens: request.inputTokens,
+    estimatedTokens: request.accounting.total,
+    media: request.accounting.media,
+  };
+};
 
 export const getConversationSendButtonProps = (
   defaults: SendButtonProps,
   overrides: Partial<SendButtonProps> | undefined,
-  isUploadingFiles: boolean,
 ): SendButtonProps => ({
   ...defaults,
   ...overrides,
-  // Uploads are a hard gate even when a host explicitly enables sending.
-  disabled: isUploadingFiles || (overrides?.disabled ?? defaults.disabled),
+  disabled: overrides?.disabled ?? defaults.disabled,
 });
+
+/**
+ * Split a composer's uploads into those the message can carry and those it cannot.
+ *
+ * Use when:
+ * - Sending from the composer: a failed or cancelled upload has no stored file, so
+ *   it is left out of the message instead of being sent as a dangling id.
+ *
+ * Returns:
+ * - `sendable` in composer order, which is the order image numbers
+ *   (`[Image #N]`) are counted in, and `failed`, which stays in the composer.
+ */
+export const partitionSendableUploads = <T extends Pick<UploadFileItem, 'status'>>(
+  files: T[],
+): { failed: T[]; sendable: T[] } => {
+  const failed: T[] = [];
+  const sendable: T[] = [];
+  for (const file of files) {
+    if (file.status === 'error' || file.status === 'cancelled') failed.push(file);
+    else sendable.push(file);
+  }
+  return { failed, sendable };
+};
+
+/**
+ * Empty the composer of what a send took: the sent attachments and the context
+ * selections. A failed or cancelled upload was not sent, so it stays to retry or remove.
+ */
+export const clearSentAttachments = (
+  fileStore: Pick<FileStore, 'clearChatContextSelections' | 'clearChatUploadFileList'>,
+  contextKey: string,
+  sentFiles: Pick<UploadFileItem, 'id'>[],
+) => {
+  fileStore.clearChatUploadFileList(
+    contextKey,
+    sentFiles.map((file) => file.id),
+  );
+  fileStore.clearChatContextSelections(contextKey);
+};
 
 export interface ConversationChatInputUiState {
   placeholderVariant: PlaceholderVariant;
-  showSendMenu: boolean;
   /** Show Send beside Stop so a typed follow-up can be queued by click. */
   showSendWhileGenerating: boolean;
   showStopButton: boolean;
@@ -117,7 +275,6 @@ export const getConversationChatInputUiState = ({
   const followUp = !disableFollowUpVariant && isInputLoading && isInputEmpty;
   return {
     placeholderVariant: followUp ? 'followUp' : 'default',
-    showSendMenu: !isInputLoading,
     showSendWhileGenerating: isInputLoading && !isInputEmpty && !disableQueue,
     showStopButton: isInputLoading,
   };
@@ -144,4 +301,17 @@ export const toDisplayableSendErrorMessage = (message?: string): string | undefi
   if (isMachineErrorMessage(trimmed)) return undefined;
 
   return trimmed;
+};
+
+/**
+ * Put a queued message back into the composer for editing. The structured
+ * document keeps its selected skills, tools and @-mentions, which the send
+ * reads back from it; markdown only when there is none.
+ */
+export const putQueuedMessageInEditor = (
+  editor: { setDocument: (type: string, content: any) => void },
+  msg: Pick<QueuedMessage, 'content' | 'editorData'>,
+) => {
+  if (msg.editorData) editor.setDocument('json', msg.editorData);
+  else editor.setDocument('markdown', msg.content);
 };

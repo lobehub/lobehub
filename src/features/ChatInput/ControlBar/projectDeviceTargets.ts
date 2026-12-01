@@ -6,6 +6,8 @@ export interface ProjectDeviceTarget {
   active: boolean;
   /** False when the agent is fixed to another device — the move would be refused. */
   allowed: boolean;
+  /** The registered device behind the directory, when the device list knows it. */
+  device?: DeviceListItem;
   directory: ProjectDirectory;
   label: string;
   online: boolean;
@@ -42,9 +44,19 @@ export const listProjectDeviceTargets = (
       return {
         active: directory.id === currentDirectoryId,
         allowed: !fixedDeviceId || directory.deviceId === fixedDeviceId,
+        device,
         directory,
         label: projectDirectoryDeviceName(directory, devices),
         online: !!device?.online,
         onlineUnknown: !!device?.onlineUnknown,
       };
     });
+
+/**
+ * Whether the cloud sandbox's row is drawn as unavailable. The row in use is
+ * the current pick, not an unavailable one, even when the conversation cannot
+ * leave it: clicking it only closes the picker. Only a sandbox the
+ * conversation can neither use nor move to is greyed out.
+ */
+export const isProjectSandboxRowDisabled = (sandbox: { active: boolean; onSelect?: () => void }) =>
+  !sandbox.active && !sandbox.onSelect;

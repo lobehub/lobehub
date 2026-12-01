@@ -97,9 +97,52 @@ export const createHarness = (params: {
     update: vi.fn(async (id: string, patch: Partial<FakeMessage>) => {
       const existing = messages.get(id);
       if (!existing) return { success: false };
-      messages.set(id, { ...existing, ...patch });
+      messages.set(id, {
+        ...existing,
+        ...patch,
+        // MessageModel.update merges metadata patches into the stored row.
+        metadata: patch.metadata ? { ...existing.metadata, ...patch.metadata } : existing.metadata,
+      });
       return { success: true };
     }),
+    // Mirrors `MessageModel.updateStreamedContent`: per channel, a stored seq newer
+    // than the write's leaves the column and its stamp alone.
+    updateStreamedContent: vi.fn(
+      async (
+        id: string,
+        input: {
+          content?: string;
+          metadata?: Record<string, any>;
+          reasoning?: { content?: string };
+          reasoningSeq?: number;
+          textSeq?: number;
+        },
+      ) => {
+        const existing = messages.get(id);
+        if (!existing) return { applied: false };
+        const storedSeq = (key: string) => Number(existing.metadata?.[key] ?? 0) || 0;
+        const textStale = !!input.textSeq && storedSeq('heteroTextSnapshotSeq') > input.textSeq;
+        const reasoningStale =
+          !!input.reasoningSeq && storedSeq('heteroReasoningSnapshotSeq') > input.reasoningSeq;
+        if (textStale && reasoningStale) return { applied: false };
+        messages.set(id, {
+          ...existing,
+          ...(input.content !== undefined && !textStale ? { content: input.content } : {}),
+          ...(input.reasoning !== undefined && !reasoningStale
+            ? { reasoning: input.reasoning }
+            : {}),
+          metadata: {
+            ...existing.metadata,
+            ...input.metadata,
+            ...(input.textSeq && !textStale ? { heteroTextSnapshotSeq: input.textSeq } : {}),
+            ...(input.reasoningSeq && !reasoningStale
+              ? { heteroReasoningSnapshotSeq: input.reasoningSeq }
+              : {}),
+          },
+        });
+        return { applied: true };
+      },
+    ),
     updateToolMessage: vi.fn(
       async (
         id: string,
@@ -119,17 +162,25 @@ export const createHarness = (params: {
     ),
     findById: vi.fn(async (id: string) => messages.get(id) ?? null),
     getLatestSpineMessageId: vi.fn(
-      async ({ threadId }: { threadId?: string | null; topicId: string }) => {
+      async ({
+        operationId,
+        threadId,
+      }: {
+        operationId?: string;
+        threadId?: string | null;
+        topicId: string;
+      }) => {
         const match = [...messages.values()].findLast(
           (m) =>
             m.role !== 'tool' &&
+            (!operationId || m.metadata?.operationId === operationId) &&
             (m.threadId ?? null) === (threadId ?? null) &&
             !(m as any).metadata?.signal,
         );
         return match?.id;
       },
     ),
-    listMessagePluginsByTopic: vi.fn(async (_topicId: string) => []),
+    listToolCallIndexByTopic: vi.fn(async (_topicId: string) => []),
   };
 
   const threadModel = {

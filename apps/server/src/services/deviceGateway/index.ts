@@ -1,4 +1,5 @@
 import { type DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
+import type { ManagedCredentialCommandResult } from '@lobechat/device-control';
 import {
   describeGatewayRequestFailure,
   type DeviceStatusResult,
@@ -11,6 +12,7 @@ import debug from 'debug';
 import { gatewayEnv } from '@/envs/gateway';
 import { redisService } from '@/server/services/redis';
 
+import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
@@ -24,6 +26,7 @@ import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
 
+export type { AgentCredentialRpcAddress, AgentCredentialRpcResult } from './agentCredentials';
 export { isPathWithinRoot, joinDevicePath } from './paths';
 export { isValidDirectoryName } from '@lobechat/utils/directoryName';
 
@@ -100,6 +103,17 @@ export class DeviceGateway {
       () => client.queryDeviceStatus(userId, workspaceId),
       { deviceCount: 0, online: false },
     );
+  }
+
+  async runManagedCredentialCommand(
+    address: { deviceId: string; userId: string; workspaceId?: string },
+    ticket: string,
+  ) {
+    const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
+      { ...address, clientKinds: ['cli'], timeout: 55_000 },
+      { method: 'runManagedCredentialCommand', params: { ticket } },
+    );
+    return response?.success ? response.data : undefined;
   }
 
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
@@ -303,6 +317,10 @@ export class DeviceGateway {
     return agents.claudeCodeQuota(this.clientGetter, ...args);
   }
 
+  antigravityQuota(...args: DeviceRpcArgs<typeof agents.antigravityQuota>) {
+    return agents.antigravityQuota(this.clientGetter, ...args);
+  }
+
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }
@@ -341,6 +359,14 @@ export class DeviceGateway {
 
   addGitWorktree(...args: DeviceRpcArgs<typeof gitWrite.addGitWorktree>) {
     return gitWrite.addGitWorktree(this.clientGetter, ...args);
+  }
+
+  cleanupOwnedWorktree(...args: DeviceRpcArgs<typeof gitWrite.cleanupOwnedWorktree>) {
+    return gitWrite.cleanupOwnedWorktree(this.clientGetter, ...args);
+  }
+
+  restoreOwnedWorktree(...args: DeviceRpcArgs<typeof gitWrite.restoreOwnedWorktree>) {
+    return gitWrite.restoreOwnedWorktree(this.clientGetter, ...args);
   }
 
   pullGitBranch(...args: DeviceRpcArgs<typeof gitWrite.pullGitBranch>) {
@@ -401,6 +427,10 @@ export class DeviceGateway {
     return projectFiles.listProjectSkills(this.clientGetter, ...args);
   }
 
+  listClaudeCodeMemory(...args: DeviceRpcArgs<typeof projectFiles.listClaudeCodeMemory>) {
+    return projectFiles.listClaudeCodeMemory(this.clientGetter, ...args);
+  }
+
   listGitRemoteBranches(...args: DeviceRpcArgs<typeof gitRead.listGitRemoteBranches>) {
     return gitRead.listGitRemoteBranches(this.clientGetter, ...args);
   }
@@ -459,6 +489,14 @@ export class DeviceGateway {
     return agents.executeMcpCall(this.clientGetter, ...args);
   }
 
+  listMcpTools(...args: DeviceRpcArgs<typeof agents.listMcpTools>) {
+    return agents.listMcpTools(this.clientGetter, ...args);
+  }
+
+  readMcpUiResource(...args: DeviceRpcArgs<typeof agents.readMcpUiResource>) {
+    return agents.readMcpUiResource(this.clientGetter, ...args);
+  }
+
   executeMessageApi(...args: DeviceRpcArgs<typeof agents.executeMessageApi>) {
     return agents.executeMessageApi(this.clientGetter, ...args);
   }
@@ -509,6 +547,18 @@ export class DeviceGateway {
 
   restartCli(...args: DeviceRpcArgs<typeof clientUpdate.restartCli>) {
     return clientUpdate.restartCli(this.clientGetter, ...args);
+  }
+
+  installAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.installAgentCredential>) {
+    return agentCredentials.installAgentCredential(this.clientGetter, ...args);
+  }
+
+  removeAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.removeAgentCredential>) {
+    return agentCredentials.removeAgentCredential(this.clientGetter, ...args);
+  }
+
+  checkAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.checkAgentCredential>) {
+    return agentCredentials.checkAgentCredential(this.clientGetter, ...args);
   }
 
   private getClient(): GatewayHttpClient | null {

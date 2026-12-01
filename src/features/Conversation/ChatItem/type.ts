@@ -15,6 +15,12 @@ export interface ChatItemProps extends Omit<FlexboxProps, 'children' | 'onChange
   actions?: ReactNode;
   actionsWrapWidth?: number;
   afterActions?: ReactNode;
+  /**
+   * Set on agent messages: the avatar becomes an agent avatar, drawing the
+   * agent's generated character when it has no avatar of its own. The id seeds
+   * that character; an empty id falls back to the conversation's agent.
+   */
+  agentId?: string | null;
   avatar: ChatItemAvatarMeta;
   avatarProps?: AvatarProps;
   belowMessage?: ReactNode;
@@ -47,6 +53,12 @@ export interface ChatItemProps extends Omit<FlexboxProps, 'children' | 'onChange
   message?: ReactNode;
   messageExtra?: ReactNode;
   /**
+   * Marker rendered beside the bubble, on the side facing the conversation
+   * (left of a user bubble), aligned with the message's first line. Used to
+   * label how the message was delivered, such as a steered instruction.
+   */
+  messageLeading?: ReactNode;
+  /**
    * Avatar click handler
    */
   onAvatarClick?: () => void;
@@ -61,10 +73,17 @@ export interface ChatItemProps extends Omit<FlexboxProps, 'children' | 'onChange
    */
   placement?: 'left' | 'right';
   /**
+   * Quiet header: name and time sit on one baseline, one colour step lighter than the message,
+   * like an IM author line. Off for the main chat, whose header stays as is.
+   */
+  quietHeader?: boolean;
+  /**
    * @description Whether to hide the avatar
    * @default false
    */
   showAvatar?: boolean;
+  /** Omit the identity row for a continuation in a grouped message feed. */
+  showHeader?: boolean;
   /**
    * @description Whether to show the title of the chat item
    */

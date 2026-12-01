@@ -1,8 +1,9 @@
-import { Avatar, Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
 import { ChevronRightIcon, FlagIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { homeType } from '@/features/Home/components/homeType';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -26,6 +27,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 7px;
     padding-inline: ${BARE_PADDING_INLINE}px;
     border-radius: ${cssVar.borderRadius};
+
+    html[data-density='compact'] & {
+      padding-block: 5px;
+    }
   `,
   glyph: css`
     display: flex;
@@ -57,6 +62,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: ${ROW_PADDING_INLINE}px;
     border: 0;
 
+    html[data-density='compact'] & {
+      padding-block: 6px;
+    }
+
     text-align: start;
 
     transition: background ${cssVar.motionDurationFast};
@@ -73,7 +82,8 @@ const GoalAgentAvatar = memo<{ agentId: string | null }>(({ agentId }) => {
   if (!agent) return null;
 
   return (
-    <Avatar
+    <AgentAvatar
+      agentId={agentId}
       avatar={agent.avatar}
       background={agent.backgroundColor}
       shape={'circle'}
@@ -98,7 +108,7 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
     <Button
       className={cx(styles.row, bare && styles.bareRow)}
       disabled={!href}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => href && navigate(href)}
     >
       <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -177,7 +187,7 @@ const GoalsRailCard = memo<GoalsRailCardProps>(({ bare, entries }) => {
       {collapsed && (
         <Button
           className={cx(styles.row, bare && styles.bareRow, homeType.supporting)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setExpanded(true)}
         >
           {t('inbox.goals.showAll', { count: entries.length })}

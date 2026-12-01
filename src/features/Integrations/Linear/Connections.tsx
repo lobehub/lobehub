@@ -12,17 +12,19 @@ import {
   Icon,
   Text,
   toast,
+  Tooltip,
 } from '@lobehub/ui';
 import { ChevronDownIcon, PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { linearService } from '@/services/linear';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   card: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -65,6 +67,11 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 interface ConnectionsProps {
+  /**
+   * Why this role cannot connect or disconnect here (a workspace Viewer);
+   * the controls stay visible but disabled, with the reason as a tooltip.
+   */
+  blockedReason?: string;
   /** False when the deployment has no Linear OAuth application; connecting is impossible. */
   configured: boolean;
   connections: LinearConnectionView[];
@@ -76,7 +83,7 @@ interface ConnectionsProps {
 
 /** Every Linear workspace connected in this scope. */
 const Connections = memo<ConnectionsProps>(
-  ({ configured, connections, installHref, onChanged, scope }) => {
+  ({ blockedReason, configured, connections, installHref, onChanged, scope }) => {
     const { t } = useTranslation('integration');
 
     const disconnect = (connection: LinearConnectionView) => {
@@ -104,20 +111,30 @@ const Connections = memo<ConnectionsProps>(
           <Text strong style={{ fontSize: 16 }}>
             {t('linear.connections.title')}
           </Text>
-          <Button
-            disabled={!installHref}
-            href={installHref}
-            icon={<Icon icon={PlusIcon} />}
-            size="small"
-            type={connections.length > 0 ? 'default' : 'primary'}
-          >
-            {t('linear.connections.connect')}
-          </Button>
+          <Tooltip title={blockedReason}>
+            <span>
+              <Button
+                disabled={!installHref}
+                href={installHref}
+                icon={<Icon icon={PlusIcon} />}
+                size="small"
+                variant={connections.length > 0 ? 'outline' : 'primary'}
+              >
+                {t('linear.connections.connect')}
+              </Button>
+            </span>
+          </Tooltip>
         </Flexbox>
 
         {configured ? null : (
           <Text style={{ fontSize: 13 }} type="secondary">
             {t('linear.connections.notConfigured')}
+          </Text>
+        )}
+
+        {connections.length > 0 && (
+          <Text style={{ fontSize: 13 }} type="secondary">
+            {t('linear.sync.projectHint')}
           </Text>
         )}
 
@@ -159,6 +176,7 @@ const Connections = memo<ConnectionsProps>(
                       },
                       {
                         danger: true,
+                        disabled: !!blockedReason,
                         key: 'disconnect',
                         label: t('linear.disconnect.confirm'),
                         onClick: () => disconnect(connection),

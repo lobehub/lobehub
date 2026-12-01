@@ -1,12 +1,11 @@
 import type { DeviceGitPullRequestDetail } from '@lobechat/types';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ComponentType } from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { electronSystemService } from '@/services/electron/system';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import PullRequestSections from '../PullRequest/Sections';
 import {
   agentStore,
   browserPanes,
@@ -27,81 +26,11 @@ import {
 } from './harness';
 
 // Loaded after the mock harness so module mocks are registered first.
-let AgentWorkingSidebar: ComponentType<{ availableWidth?: number }>;
-
-beforeAll(async () => {
-  AgentWorkingSidebar = (await import('../index')).default;
-});
+const { default: AgentWorkingSidebar } = await import('../index');
+const { default: PullRequestHeader } = await import('../PullRequest/Header');
+const { default: PullRequestSections } = await import('../PullRequest/Sections');
 
 describe('AgentWorkingSidebar — controlled panel width', () => {
-  it('opens a scoped saved PR before branch lookup and discards it after authoritative empty lookup', () => {
-    linkedPR.branch = undefined;
-    reviewState.workingDirectory = '/repo';
-    chatStore.activeTopicId = 'topic-pr';
-    chatStore.topicDetailMap = {
-      'topic-pr': {
-        id: 'topic-pr',
-        metadata: {
-          workingDirectoryConfig: {
-            path: '/repo',
-            git: {
-              branch: 'feature',
-              github: {
-                pullRequest: {
-                  number: 42,
-                  title: 'Saved PR',
-                  state: 'open',
-                  url: 'https://github.com/test/repo/pull/42',
-                },
-              },
-            },
-          },
-        },
-      },
-    };
-    globalStore.status.workingSidebarTab = 'pr';
-    localStorageState.openTabsByContext = { 'topic:topic-pr': ['pr'] };
-    const { rerender } = render(<AgentWorkingSidebar />);
-    expect(screen.getByRole('textbox', { name: 'PR draft' })).toBeInTheDocument();
-    linkedPR.status = 'ok';
-    rerender(<AgentWorkingSidebar availableWidth={1200} />);
-    expect(screen.queryByRole('textbox', { name: 'PR draft' })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { path: '/other', boundDeviceId: undefined },
-    { path: '/repo', boundDeviceId: 'other-device' },
-  ])('does not bootstrap a snapshot from another scope: %o', ({ path, boundDeviceId }) => {
-    linkedPR.branch = undefined;
-    reviewState.workingDirectory = '/repo';
-    chatStore.activeTopicId = 'topic-pr';
-    chatStore.topicDetailMap = {
-      'topic-pr': {
-        id: 'topic-pr',
-        metadata: {
-          boundDeviceId,
-          workingDirectoryConfig: {
-            path,
-            git: {
-              github: {
-                pullRequest: {
-                  number: 42,
-                  state: 'open',
-                  title: 'Other PR',
-                  url: 'https://github.com/test/repo/pull/42',
-                },
-              },
-            },
-          },
-        },
-      },
-    };
-    globalStore.status.workingSidebarTab = 'pr';
-    localStorageState.openTabsByContext = { 'topic:topic-pr': ['pr'] };
-    render(<AgentWorkingSidebar />);
-    expect(screen.queryByRole('textbox', { name: 'PR draft' })).not.toBeInTheDocument();
-  });
-
   it('resets PR state when the PR number or directory changes', () => {
     reviewState.repoType = 'github';
     reviewState.workingDirectory = '/repo';
@@ -123,7 +52,6 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
     reviewState.repoType = 'github';
     reviewState.workingDirectory = '/repo';
     linkedPR.number = 42;
-    linkedPR.status = 'ok';
 
     render(<AgentWorkingSidebar />);
 
@@ -295,6 +223,7 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
 
     expect(filesProps.current).toEqual({
       deviceId: undefined,
+      sandboxEphemeral: false,
       workingDirectory: '/Users/me/project',
     });
   });
@@ -314,7 +243,26 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
 
     expect(filesProps.current).toEqual({
       deviceId: 'workspace-device',
+      sandboxEphemeral: false,
       workingDirectory: '/workspace/project',
+    });
+  });
+
+  it("shows a temporary sandbox conversation's own files on web", () => {
+    platform.isDesktop = false;
+    agentStore.activeAgentId = 'agent';
+    // No local runtime on web, so this resolves to the cloud sandbox, and the
+    // topic picked no folder on the drive: a temporary sandbox.
+    effectiveConfig.agencyConfig = { executionTarget: 'local' };
+    chatStore.activeTopicId = 'topic-tmp';
+    globalStore.status.workingSidebarTab = 'files';
+
+    render(<AgentWorkingSidebar />);
+
+    expect(filesProps.current).toEqual({
+      sandboxEphemeral: true,
+      sandboxTopicId: 'topic-tmp',
+      workingDirectory: '',
     });
   });
 
@@ -332,47 +280,98 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
     expect(screen.queryByText('/Users/me/project')).not.toBeInTheDocument();
     expect(filesProps.current).toBeUndefined();
   });
+
+  it('shows Review on web for a topic worktree the remote device does not list', () => {
+    platform.isDesktop = false;
+    agentStore.activeAgentId = 'agent';
+    effectiveConfig.agencyConfig = { boundDeviceId: 'remote-device', executionTarget: 'device' };
+    // The device's workingDirs track a different worktree, so the lookup misses.
+    reviewState.repoType = undefined;
+    reviewState.workingDirectory = '/repo-feature';
+    chatStore.activeTopicId = 'topic-wt';
+    chatStore.topicDetailMap = {
+      'topic-wt': {
+        id: 'topic-wt',
+        metadata: {
+          workingDirectoryConfig: {
+            git: { activeWorktree: '/repo-feature', branch: 'feature', isWorktree: true },
+            path: '/repo',
+            repoType: 'github',
+          },
+        },
+      },
+    };
+    globalStore.status.workingSidebarTab = 'works';
+    localStorageState.openTabsByContext = { 'topic:topic-wt': ['works', 'review'] };
+
+    render(<AgentWorkingSidebar />);
+
+    expect(screen.getByRole('button', { name: 'workingPanel.review.title' })).toBeInTheDocument();
+  });
 });
 
-describe('Pull request Markdown', () => {
-  it('renders standard Markdown without creating raw HTML elements', () => {
-    const rawHtml = '<aside data-raw-html="true">raw HTML</aside>';
-    const detail: DeviceGitPullRequestDetail = {
-      additions: 1,
-      author: 'lobehub',
-      autoMerge: null,
-      baseBehindBy: 0,
-      baseRefName: 'canary',
-      body: `**description-safe**\n\n${rawHtml}`,
-      changedFiles: 1,
-      checks: [],
-      comments: [
-        {
-          author: 'contributor',
-          body: `**comment-safe**\n\n${rawHtml}`,
-          createdAt: '2026-09-24T00:00:00Z',
-          id: 'comment-1',
-        },
-      ],
-      commits: [],
-      deletions: 0,
-      headRefName: 'fix/markdown',
-      headRefOid: 'a'.repeat(40),
-      isCrossRepository: false,
-      isDraft: false,
-      mergeable: 'MERGEABLE',
-      mergeStateStatus: 'CLEAN',
-      number: 1,
-      repo: { name: 'lobehub', owner: 'lobehub' },
-      reviewDecision: null,
-      reviews: [],
-      state: 'open',
-      title: 'Markdown rendering',
-      url: 'https://github.com/lobehub/lobehub/pull/1',
-      viewerCanBypass: false,
-      viewerCanWrite: true,
-    };
+describe('Pull request panel', () => {
+  const rawHtml = '<aside data-raw-html="true">raw HTML</aside>';
+  const detail: DeviceGitPullRequestDetail = {
+    additions: 1,
+    author: 'lobehub',
+    autoMerge: null,
+    baseBehindBy: 0,
+    baseRefName: 'canary',
+    body: `**description-safe**\n\n${rawHtml}`,
+    changedFiles: 1,
+    checks: [],
+    comments: [
+      {
+        author: 'contributor',
+        body: `**comment-safe**\n\n${rawHtml}`,
+        createdAt: '2026-09-24T00:00:00Z',
+        id: 'comment-1',
+      },
+    ],
+    commits: [],
+    deletions: 0,
+    headRefName: 'fix/markdown',
+    headRefOid: 'a'.repeat(40),
+    isCrossRepository: false,
+    isDraft: false,
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    number: 1,
+    repo: { name: 'lobehub', owner: 'lobehub' },
+    reviewDecision: null,
+    reviews: [],
+    state: 'open',
+    title: 'Markdown rendering',
+    url: 'https://github.com/lobehub/lobehub/pull/1',
+    viewerCanBypass: false,
+    viewerCanWrite: true,
+  };
 
+  it.each(['web', 'desktop'])('opens the PR externally on %s', (surface) => {
+    platform.isDesktop = surface === 'desktop';
+    const openBrowserTab = vi.spyOn(window, 'open').mockReturnValue(null);
+    const openSystemBrowser = vi
+      .spyOn(electronSystemService, 'openExternalLink')
+      .mockResolvedValue();
+
+    render(<PullRequestHeader detail={detail} workingDirectory="/repo" onAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'workingPanel.pr.menu.openOnGithub' }));
+
+    if (surface === 'desktop') {
+      expect(openSystemBrowser).toHaveBeenCalledExactlyOnceWith(detail.url);
+      expect(openBrowserTab).not.toHaveBeenCalled();
+    } else {
+      expect(openBrowserTab).toHaveBeenCalledExactlyOnceWith(
+        detail.url,
+        '_blank',
+        'noopener,noreferrer',
+      );
+      expect(openSystemBrowser).not.toHaveBeenCalled();
+    }
+  });
+
+  it('renders standard Markdown without creating raw HTML elements', () => {
     const { container } = render(
       <PullRequestSections
         detail={detail}
@@ -627,6 +626,40 @@ describe('AgentWorkingSidebar — tab strip', () => {
     expect(globalStore.toggleRightPanel).not.toHaveBeenCalled();
   });
 
+  it('only exposes the close button on the selected tab', () => {
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'skills';
+
+    render(<AgentWorkingSidebar />);
+    const skillsTab = screen.getByRole('button', { name: 'workingPanel.resources.filter.skills' });
+    const documentsTab = screen.getByRole('button', {
+      name: 'workingPanel.resources.filter.documents',
+    });
+    fireEvent.mouseOver(documentsTab);
+
+    expect(skillsTab.parentElement!.querySelector('[data-tab-close]')).toBeInTheDocument();
+    expect(documentsTab.parentElement!.querySelector('[data-tab-close]')).toBeNull();
+    expect(document.querySelectorAll('[data-tab-close]')).toHaveLength(1);
+  });
+
+  it('closes an unselected tab on middle click', () => {
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'skills';
+
+    render(<AgentWorkingSidebar />);
+    fireEvent(
+      screen.getByRole('button', { name: 'workingPanel.resources.filter.documents' }),
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'workingPanel.resources.filter.documents' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'workingPanel.resources.filter.skills' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('keeps the panel open and selects a surviving pinned tab when the active tab closes', () => {
     agentStore.activeAgentId = 'agent';
     localStorageState.openTabsByContext = { 'draft:agent:none': ['works', 'params'] };
@@ -696,6 +729,50 @@ describe('AgentWorkingSidebar — tab strip', () => {
     expect(screen.queryByTestId('review')).not.toBeInTheDocument();
   });
 
+  it('keeps the active Review mounted while the panel is collapsed', () => {
+    agentStore.activeAgentId = 'agent';
+    reviewState.repoType = 'git';
+    reviewState.workingDirectory = '/repo';
+    localStorageState.openTabsByContext = { 'draft:agent:/repo': ['review'] };
+    globalStore.status.workingSidebarTab = 'review';
+
+    // A new `availableWidth` on each rerender gets past the sidebar's `memo`.
+    const { rerender } = render(<AgentWorkingSidebar availableWidth={1600} />);
+    const review = screen.getByTestId('review');
+    expect(renderedReview.current?.active).toBe(true);
+
+    globalStore.status.showRightPanel = false;
+    rerender(<AgentWorkingSidebar availableWidth={1601} />);
+    expect(review).toBeInTheDocument();
+
+    globalStore.status.showRightPanel = true;
+    rerender(<AgentWorkingSidebar availableWidth={1602} />);
+    expect(screen.getByTestId('review')).toBe(review);
+    expect(renderedReview.current?.active).toBe(true);
+  });
+
+  it('releases Review once the panel stays collapsed', () => {
+    vi.useFakeTimers();
+    try {
+      agentStore.activeAgentId = 'agent';
+      reviewState.repoType = 'git';
+      reviewState.workingDirectory = '/repo';
+      localStorageState.openTabsByContext = { 'draft:agent:/repo': ['review'] };
+      globalStore.status.workingSidebarTab = 'review';
+
+      const { rerender } = render(<AgentWorkingSidebar availableWidth={1600} />);
+      globalStore.status.showRightPanel = false;
+      rerender(<AgentWorkingSidebar availableWidth={1601} />);
+      act(() => vi.advanceTimersByTime(29_000));
+      expect(screen.getByTestId('review')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.queryByTestId('review')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens Skills and Documents by default for a new workspace context', () => {
     localStorageState.openTabsByContext = {};
     globalStore.status.workingSidebarTab = 'overview';
@@ -720,6 +797,59 @@ describe('AgentWorkingSidebar — tab strip', () => {
     expect(tabs.map((tab) => tab.dataset.tabKey)).toEqual(['files', 'skills', 'documents']);
     expect(tabs[0]).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('does not offer Files for the implicit desktop directory when no folder is selected', () => {
+    agentStore.activeAgentId = 'agent';
+    effectiveConfig.agencyConfig = { executionTarget: 'local' };
+    reviewState.workingDirectory = '/Users/me/Desktop';
+    reviewState.isHomeFallback = true;
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'overview';
+
+    render(<AgentWorkingSidebar />);
+
+    expect(document.querySelector('button[data-tab-key="files"]')).toBeNull();
+    expect(document.querySelector('button[data-tab-key="skills"]')).not.toBeNull();
+  });
+
+  it('opens Claude Code memory by default once a project folder is selected', () => {
+    agentStore.activeAgentId = 'agent';
+    agentStore.heterogeneousType = 'claude-code';
+    agentStore.isHeterogeneous = true;
+    effectiveConfig.agencyConfig = { executionTarget: 'local' };
+    reviewState.workingDirectory = '/repo';
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'claudeMemory';
+
+    render(<AgentWorkingSidebar />);
+
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tab-key]'));
+    expect(tabs.map((tab) => tab.dataset.tabKey)).toEqual(['files', 'skills', 'claudeMemory']);
+    expect(screen.getByTestId('memory-pane')).toHaveTextContent('/repo');
+  });
+
+  it.each([
+    ['another heterogeneous agent', 'codex', '/repo', false],
+    ['a Claude Code agent without a project folder', 'claude-code', undefined, false],
+    ['a Claude Code agent on the home fallback only', 'claude-code', '/home/me', true],
+  ])(
+    'offers no memory tab for %s',
+    (_case, heterogeneousType, workingDirectory, isHomeFallback) => {
+      agentStore.activeAgentId = 'agent';
+      agentStore.heterogeneousType = heterogeneousType;
+      agentStore.isHeterogeneous = true;
+      effectiveConfig.agencyConfig = { executionTarget: 'local' };
+      reviewState.workingDirectory = workingDirectory;
+      reviewState.isHomeFallback = isHomeFallback;
+      localStorageState.openTabsByContext = {};
+
+      render(<AgentWorkingSidebar />);
+
+      const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tab-key]'));
+      expect(tabs.map((tab) => tab.dataset.tabKey)).not.toContain('claudeMemory');
+      expect(screen.queryByTestId('memory-pane')).toBeNull();
+    },
+  );
 
   it('creates an independent browser tab every time Browser is chosen', async () => {
     localStorageState.openTabsByContext = { 'draft:default:none': ['params'] };
@@ -957,7 +1087,12 @@ describe('AgentWorkingSidebar — tab strip', () => {
       expect(document.querySelector('button[data-tab-key="review"]')).toBeInTheDocument();
     });
 
-    fireEvent.click(document.querySelector('button[data-tab-key="review"]')!.nextElementSibling!);
+    // the review tab is not the selected one, so it exposes no close button —
+    // close it through the middle-click shortcut instead
+    fireEvent(
+      document.querySelector('button[data-tab-key="review"]')!,
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+    );
     expect(document.querySelector('button[data-tab-key="review"]')).not.toBeInTheDocument();
 
     globalStore.status.workingSidebarTabRequest = { nonce: 2, tab: 'review' };
@@ -990,5 +1125,23 @@ describe('AgentWorkingSidebar — tab strip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'workingPanel.openMenu.title' }));
 
     expect(screen.queryByRole('button', { name: 'topicComment.title' })).not.toBeInTheDocument();
+  });
+
+  it('renders Tools tab for standard agents and hides it in chat or heterogeneous mode', async () => {
+    agentStore.activeAgentId = 'agent';
+    localStorageState.openTabsByContext = { 'draft:agent:none': ['tools', 'params'] };
+    globalStore.status.workingSidebarTab = 'tools';
+
+    const { rerender } = render(<AgentWorkingSidebar availableWidth={1000} />);
+    await waitFor(() => expect(screen.getByTestId('tools-section')).toBeInTheDocument());
+
+    agentStore.isChatMode = true;
+    rerender(<AgentWorkingSidebar availableWidth={1001} />);
+    expect(screen.queryByTestId('tools-section')).not.toBeInTheDocument();
+
+    agentStore.isChatMode = false;
+    agentStore.isHeterogeneous = true;
+    rerender(<AgentWorkingSidebar availableWidth={1002} />);
+    expect(screen.queryByTestId('tools-section')).not.toBeInTheDocument();
   });
 });

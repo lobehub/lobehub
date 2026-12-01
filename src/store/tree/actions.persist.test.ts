@@ -5,6 +5,7 @@ import type * as ReplicaModule from '@/libs/replica';
 import { createReplicaState } from '@/libs/replica';
 import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import type * as CacheScopeModule from '@/libs/swr/useCacheScope';
+import { SortType } from '@/types/files';
 
 import { TreeActionImpl } from './actions';
 import {
@@ -34,6 +35,8 @@ vi.mock('@/features/ResourceManager/store', () => ({
   useResourceManagerStore: { getState: () => ({ collapseHierarchySearch: vi.fn() }) },
 }));
 
+vi.mock('@/services/knowledgeBase', () => ({ knowledgeBaseService: {} }));
+
 vi.mock('@/services/file', () => ({
   fileService: { getKnowledgeItems: mockGetKnowledgeItems },
 }));
@@ -62,6 +65,8 @@ const file = (id: string, extra: Partial<TreeItem> = {}): TreeItem => ({
 
 const createState = (): TreeState =>
   ({
+    sorter: 'custom',
+    sortType: SortType.Asc,
     children: {},
     epoch: 0,
     errors: {},
@@ -445,4 +450,115 @@ describe('buildLibraryTreeSnapshot', () => {
   it('has nothing to persist before the root loads', () => {
     expect(buildLibraryTreeSnapshot({}, {})).toBeUndefined();
   });
+});
+
+describe('TreeActionImpl.revalidateLoaded — a delete only the server can enumerate', () => {
+  beforeEach(() => {
+    mockGetKnowledgeItems.mockReset();
+  });
+
+  /** Root holding two folders, both expanded and loaded, with one row each. */
+  const loadTwoFolders = async () => {
+    const { actions, state } = setup();
+    mockGetKnowledgeItems.mockResolvedValue({
+      items: [serverRow('folder-a', true), serverRow('folder-b', true)],
+    });
+    actions.init('kb-1');
+    await vi.waitFor(() => expect(state.children['']).toHaveLength(2));
+    state.expanded = { 'folder-a': true, 'folder-b': true };
+    state.children['folder-a'] = [file('doc-a')];
+    state.children['folder-b'] = [file('doc-b')];
+    return { actions, state };
+  };
+
+  it('refetches every loaded folder, not only the one behind the explorer', async () => {
+    const { actions, state } = await loadTwoFolders();
+
+    // The search-wide delete matched rows in both folders; the server's answer no
+    // longer lists them. The sidebar has to follow in each of them.
+    mockGetKnowledgeItems.mockReset().mockResolvedValue({ items: [] });
+    await actions.revalidateLoaded('');
+
+    const requested = mockGetKnowledgeItems.mock.calls.map(([args]) => args.parentId);
+    expect(new Set(requested)).toEqual(new Set([null, 'folder-a', 'folder-b']));
+    expect(state.children['folder-a']).toEqual([]);
+    expect(state.children['folder-b']).toEqual([]);
+
+    const stored = JSON.stringify(state.snapshotMap['kb-1'] ?? {});
+    expect(stored).not.toContain('doc-a');
+    expect(stored).not.toContain('doc-b');
+  });
+
+  it('writes the snapshot once, after every folder settled', async () => {
+    const { actions, state } = await loadTwoFolders();
+    actions.forgetSnapshot();
+
+    const pending = deferred();
+    mockGetKnowledgeItems
+      .mockReset()
+      .mockImplementation(({ parentId }) =>
+        parentId === 'folder-b' ? pending.promise : Promise.resolve({ items: [] }),
+      );
+
+    const batch = actions.revalidateLoaded('');
+    await vi.waitFor(() => expect(state.children['folder-a']).toEqual([]));
+    // folder-b still holds the deleted row: persisting now would store it again.
+    expect(state.snapshotMap['kb-1']).toBeUndefined();
+
+    pending.resolve({ items: [] });
+    await batch;
+
+    const stored = JSON.stringify(state.snapshotMap['kb-1'] ?? {});
+    expect(stored).not.toContain('doc-a');
+    expect(stored).not.toContain('doc-b');
+  });
+  // Regression: a failed folder refresh keeps its old rows on screen, and the
+  // batch's closing snapshot write used to persist them, so a reload repainted
+  // the rows the search-wide delete had just removed.
+  it('keeps a folder whose refresh failed out of the stored snapshot', async () => {
+    const { actions, state } = await loadTwoFolders();
+    const rootFolders = [serverRow('folder-a', true), serverRow('folder-b', true)];
+    actions.forgetSnapshot();
+
+    mockGetKnowledgeItems.mockReset().mockImplementation(({ parentId }) => {
+      if (parentId === 'folder-b') return Promise.reject(new Error('network'));
+      if (parentId === null) return Promise.resolve({ items: rootFolders });
+      return Promise.resolve({ items: [] });
+    });
+
+    await actions.revalidateLoaded('');
+
+    // The failed folder keeps its rows on screen; only the persisted copy drops them.
+    expect(state.children['folder-b']).toEqual([file('doc-b')]);
+    const stored = JSON.stringify(state.snapshotMap['kb-1'] ?? {});
+    expect(stored).not.toContain('doc-a');
+    expect(stored).not.toContain('doc-b');
+
+    // A later successful refresh confirms the folder and persists it again.
+    mockGetKnowledgeItems
+      .mockReset()
+      .mockImplementation(({ parentId }) =>
+        Promise.resolve({ items: parentId === 'folder-b' ? [serverRow('doc-c')] : rootFolders }),
+      );
+    await actions.revalidate('folder-b');
+    expect(JSON.stringify(state.snapshotMap['kb-1'] ?? {})).toContain('doc-c');
+  });
+});
+
+it('keeps finite custom order alongside emoji in compact persisted snapshots', () => {
+  const snapshot = buildLibraryTreeSnapshot(
+    {
+      '': [
+        file('ordered', { metadata: { emoji: '📚', sortOrder: 2000, secret: 'omit' } }),
+        file('zero', { metadata: { sortOrder: 0 } }),
+        file('invalid', { metadata: { sortOrder: Infinity } }),
+      ],
+    },
+    {},
+  );
+  expect(snapshot?.children[''].map((item) => item.metadata)).toEqual([
+    { emoji: '📚', sortOrder: 2000 },
+    { sortOrder: 0 },
+    undefined,
+  ]);
 });

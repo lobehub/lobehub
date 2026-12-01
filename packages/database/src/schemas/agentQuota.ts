@@ -2,11 +2,13 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -47,6 +49,20 @@ export const agentProviderAccounts = pgTable(
       .notNull(),
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
 
+    // Visibility WITHIN a workspace (same contract as devices / agents):
+    //   - 'public'  → every member sees the subscription (without its identity
+    //     fields) and agents can draw on it: a team account on a shared machine.
+    //   - 'private' → only its creator sees and uses it. Logins do not grant
+    //     access: the server cannot verify a reported login, so sharing is the
+    //     creator's call (publish).
+    //   Ignored for personal rows (`workspace_id IS NULL`).
+    // Ingestion creates workspace rows as 'private' (`upsertByIdentity`, which
+    // dedupes by identity across visibility); the column default only covers
+    // rows added by hand and the ones that pre-date that change.
+    visibility: text('visibility', { enum: ['private', 'public'] })
+      .default('public')
+      .notNull(),
+
     provider: text('provider').notNull(),
 
     // ── Identity (populated from provider once observed) ──────────────────────
@@ -83,6 +99,11 @@ export const agentProviderAccounts = pgTable(
   (t) => [
     index('agent_provider_accounts_user_id_idx').on(t.userId),
     index('agent_provider_accounts_workspace_id_idx').on(t.workspaceId),
+    index('agent_provider_accounts_workspace_visibility_idx').on(
+      t.workspaceId,
+      t.visibility,
+      t.userId,
+    ),
     index('agent_provider_accounts_token_expires_at_idx').on(t.tokenExpiresAt),
     /** One row per real external account per user (personal mode). */
     uniqueIndex('agent_provider_accounts_identity_unique')
@@ -148,6 +169,189 @@ export const agentAccountBindings = pgTable(
 
 export type NewAgentAccountBinding = typeof agentAccountBindings.$inferInsert;
 export type AgentAccountBindingItem = typeof agentAccountBindings.$inferSelect;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// agent_account_pools — a shared set of accounts an agent can be bound to
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A named set of provider accounts, usually a workspace's public subscriptions
+ * signed in on shared machines. An agent bound to a pool (its
+ * `agencyConfig.accountPoolId`) no longer names a device: each run picks the
+ * pool account with the most headroom, then a device that holds a login for
+ * it. Workspace admins manage the pool; members only bind agents to it.
+ */
+export const agentAccountPools = pgTable(
+  'agent_account_pools',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    /**
+     * The member who created the pool: attribution only. A workspace pool
+     * outlives its creator (the user cascade clears this column); a personal
+     * pool is deleted with its owner's account.
+     */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    /** Every account in the pool belongs to this provider, e.g. `claude-code`. */
+    provider: text('provider').notNull(),
+    name: varchar255('name').notNull(),
+    description: text('description'),
+
+    ...timestamps,
+  },
+  (t) => [
+    index('agent_account_pools_user_id_idx').on(t.userId),
+    index('agent_account_pools_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentAccountPool = typeof agentAccountPools.$inferInsert;
+export type AgentAccountPoolItem = typeof agentAccountPools.$inferSelect;
+
+/**
+ * One account in a pool. `priority` breaks ties between accounts with equal
+ * headroom (lower first); a `paused` account stays listed but is never picked.
+ */
+export const agentAccountPoolMembers = pgTable(
+  'agent_account_pool_members',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    poolId: uuid('pool_id')
+      .references(() => agentAccountPools.id, { onDelete: 'cascade' })
+      .notNull(),
+    accountId: uuid('account_id')
+      .references(() => agentProviderAccounts.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    /** The member who added the account: attribution only, cleared when they leave. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    /** Lower = preferred when two accounts have the same headroom. */
+    priority: integer('priority').notNull().default(0),
+    paused: boolean('paused').notNull().default(false),
+
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_account_pool_members_pool_account_unique').on(t.poolId, t.accountId),
+    index('agent_account_pool_members_account_id_idx').on(t.accountId),
+    index('agent_account_pool_members_user_id_idx').on(t.userId),
+    index('agent_account_pool_members_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentAccountPoolMember = typeof agentAccountPoolMembers.$inferInsert;
+export type AgentAccountPoolMemberItem = typeof agentAccountPoolMembers.$inferSelect;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// agent_provider_account_logins — which devices an account is signed in on
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * An account row is the real provider account (one per scope, so its quota is
+ * counted once); a login is that account signed in on one device. Several
+ * members can sign in to the same account, each on their own machine, and
+ * every login points at the same account row. Written by the desktop sampler
+ * whenever it reports a reading from a device it can resolve.
+ *
+ * Logins decide where an account can run (a login only exists on its machine).
+ * They do not decide who may see a `private` account — a login is reported by
+ * the device and cannot be verified, so only the account's creator sees it.
+ */
+export const agentProviderAccountLogins = pgTable(
+  'agent_provider_account_logins',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    accountId: uuid('account_id')
+      .references(() => agentProviderAccounts.id, { onDelete: 'cascade' })
+      .notNull(),
+    deviceId: uuid('device_id')
+      .references(() => devices.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    /** The member whose sampler last reported this login. */
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    firstSeenAt: timestamptz('first_seen_at').notNull().defaultNow(),
+    lastSeenAt: timestamptz('last_seen_at').notNull().defaultNow(),
+
+    ...timestamps,
+  },
+  (t) => [
+    /** One login per account per device; the target of the device-binding foreign key. */
+    unique('agent_provider_account_logins_account_device_unique').on(t.accountId, t.deviceId),
+    index('agent_provider_account_logins_device_id_idx').on(t.deviceId),
+    index('agent_provider_account_logins_user_id_idx').on(t.userId),
+    index('agent_provider_account_logins_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentProviderAccountLogin = typeof agentProviderAccountLogins.$inferInsert;
+export type AgentProviderAccountLoginItem = typeof agentProviderAccountLogins.$inferSelect;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// agent_device_account_bindings — per-device account choice for an agent
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Which account an agent uses on one device, overriding the agent-wide pool
+ * (`agent_account_bindings`). A login lives on one machine, so the choice has
+ * to be per device: an account signed in on device A must not make the same
+ * agent fail on device B. A device without a row here balances across the pool,
+ * restricted to the accounts it holds a login for.
+ *
+ * The (account, device) pair must be a login on that device, enforced by the
+ * composite foreign key: signing out (deleting the login) removes the binding.
+ */
+export const agentDeviceAccountBindings = pgTable(
+  'agent_device_account_bindings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    agentId: text('agent_id')
+      .references(() => agents.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    /** The member who chose the account. */
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    deviceId: uuid('device_id')
+      .references(() => devices.id, { onDelete: 'cascade' })
+      .notNull(),
+    accountId: uuid('account_id')
+      .references(() => agentProviderAccounts.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.accountId, t.deviceId],
+      foreignColumns: [agentProviderAccountLogins.accountId, agentProviderAccountLogins.deviceId],
+      name: 'agent_device_account_bindings_login_fk',
+    }).onDelete('cascade'),
+    /** At most one account per agent on each device. */
+    uniqueIndex('agent_device_account_bindings_agent_device_unique').on(t.agentId, t.deviceId),
+    index('agent_device_account_bindings_device_id_idx').on(t.deviceId),
+    index('agent_device_account_bindings_account_device_idx').on(t.accountId, t.deviceId),
+    index('agent_device_account_bindings_user_id_idx').on(t.userId),
+    index('agent_device_account_bindings_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentDeviceAccountBinding = typeof agentDeviceAccountBindings.$inferInsert;
+export type AgentDeviceAccountBindingItem = typeof agentDeviceAccountBindings.$inferSelect;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // agent_quota_snapshots — append-only provider observation (the instrument)

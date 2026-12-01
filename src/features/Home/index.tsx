@@ -1,13 +1,20 @@
 'use client';
 
 import { createStaticStyles, cx, Flexbox } from '@lobehub/ui';
-import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useState } from 'react';
 
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useHomePromoLine } from '@/business/client/features/useHomePromoLine';
-// Deep import, not the feature barrel: the inbox renderer loads lazily with
-// HomeInbox, and Home must not pull it into its own chunk for one provider.
+// Deep import, not the feature barrel: Home only needs the provider here.
 import { EntityLinkHostProvider } from '@/features/EntityLink/host';
+/**
+ * Static on purpose: HomeModeContent already imports the inbox statically, so a
+ * `lazy` wrapper saved no bytes and only suspended the rail for one frame on
+ * every refresh, painting it empty before the cards arrived.
+ */
+import HomeInbox from '@/features/HomeInbox';
+import type { RailContentState } from '@/features/HomeInbox/railContentState';
+import { useCacheScope } from '@/libs/swr/useCacheScope';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
@@ -16,9 +23,11 @@ import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/slices/auth/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import { HOME_ENTITY_PORTAL_SCOPE, isAcceptancePortalView } from './acceptancePortalView';
 import { isHomeMinimalLayout } from './CustomizeModal/config';
+import { useHomeSpacing } from './homeDensity';
 import HomeHeader from './HomeHeader';
 import HomeModeContent from './HomeModeContent';
 import HomePortrait from './HomePortrait';
@@ -31,29 +40,7 @@ import {
   HOME_PORTRAIT_INSET,
   HOME_PORTRAIT_WIDTH,
 } from './portraitFraming';
-import { RAIL_INBOX_PROPS, resolveRailVisibility } from './railVisibility';
-import type { HomeMode } from './types';
-
-export const DEFAULT_HOME_MODE: HomeMode = 'chat';
-export const ONBOARDING_HOME_MODE_PARAM = 'onboarding';
-export const ONBOARDING_HOME_MODE_TASK_VALUE = 'task';
-
-export const resolveInitialHomeMode = (search: string): HomeMode => {
-  const params = new URLSearchParams(search);
-  return params.get(ONBOARDING_HOME_MODE_PARAM) === ONBOARDING_HOME_MODE_TASK_VALUE
-    ? 'task'
-    : DEFAULT_HOME_MODE;
-};
-
-const clearOnboardingHomeModeParam = () => {
-  if (typeof window === 'undefined') return;
-
-  const url = new URL(window.location.href);
-  if (url.searchParams.get(ONBOARDING_HOME_MODE_PARAM) !== ONBOARDING_HOME_MODE_TASK_VALUE) return;
-
-  url.searchParams.delete(ONBOARDING_HOME_MODE_PARAM);
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-};
+import { RAIL_INBOX_PROPS, resolveRailEmpty, resolveRailVisibility } from './railVisibility';
 
 // The "View run" button on brief cards only writes drawer state to the task
 // store — some component must mount the drawer shell that reacts to it.
@@ -62,9 +49,6 @@ const clearOnboardingHomeModeParam = () => {
 // actually opened.
 const TopicChatDrawer = lazy(() => import('@/features/AgentTasks/AgentTaskDetail/TopicChatDrawer'));
 const AcceptancePortalDrawer = lazy(() => import('./AcceptancePortalDrawer'));
-// The inbox renders markdown, briefs and an editor; keeping it lazy leaves the
-// greeting and the input box as the only static content of the home route.
-const HomeInbox = lazy(() => import('@/features/HomeInbox'));
 
 /** Trailing gutter that keeps the rail's cards off the page's scroll lane. */
 const RAIL_GUTTER = 14;
@@ -89,6 +73,13 @@ const COMPACT_PORTRAIT_HEIGHT = 150;
 const COMPACT_PORTRAIT_WIDTH =
   HOME_PORTRAIT_WIDTH * (COMPACT_PORTRAIT_HEIGHT / HOME_PORTRAIT_HEIGHT);
 const COMPACT_PORTRAIT_OVERLAP = getHomePortraitOverlap(COMPACT_PORTRAIT_HEIGHT);
+/**
+ * Compact density tightens the hero-to-composer gap and always shows the small
+ * portrait; the overlap is recomputed so the card still cuts the artwork at the
+ * studio's visible ratio.
+ */
+const DENSE_ROW_GAP = 16;
+const DENSE_PORTRAIT_OVERLAP = getHomePortraitOverlap(COMPACT_PORTRAIT_HEIGHT, DENSE_ROW_GAP);
 const MINIMAL_STACK_GAP = 24;
 /**
  * The minimal header stacks the agent switcher (24px avatar + 2px paddings,
@@ -102,6 +93,8 @@ const MINIMAL_SWITCHER_ROW = 28;
 const MINIMAL_HEADER_GAP = 8;
 const MINIMAL_HEADER_HEIGHT = MINIMAL_SWITCHER_ROW + MINIMAL_HEADER_GAP + MINIMAL_GREETING_LINE;
 const MINIMAL_LIFT = MINIMAL_HEADER_HEIGHT + MINIMAL_STACK_GAP;
+/** The same stack in compact density: 20px greeting, 20px avatar switcher, 16px gap. */
+const DENSE_MINIMAL_LIFT = Math.round(20 * 1.4) + MINIMAL_HEADER_GAP + 24 + 16;
 
 const styles = createStaticStyles(({ css }) => ({
   // Both rows size to their content and the page scrolls around the whole grid
@@ -118,6 +111,10 @@ const styles = createStaticStyles(({ css }) => ({
     gap: ${HOME_PORTRAIT_CARD_GAP}px ${RAIL_COLUMN_GAP}px;
 
     width: 100%;
+
+    html[data-density='compact'] & {
+      row-gap: ${DENSE_ROW_GAP}px;
+    }
 
     @media (width <= 1100px) {
       grid-template-columns: 1fr;
@@ -139,11 +136,9 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   // Collapsed, the content takes part of the vacated rail track and re-centers
   // on what is left, so the page reads wider without going full-bleed.
-  // An enabled rail can render no cards; reclaim its space without changing preferences.
   contentCollapsed: css`
     @media (width > 1100px) {
-      &[data-rail-collapsed='true'],
-      div:has(> #home-rail:empty) > & {
+      &[data-rail-collapsed='true'] {
         transform: translateX(${COLLAPSED_CONTENT_OFFSET}px);
         width: calc(100% + ${COLLAPSED_CONTENT_GAIN}px);
 
@@ -157,7 +152,7 @@ const styles = createStaticStyles(({ css }) => ({
     display: grid;
     grid-area: 1 / 1 / 2 / -1;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     align-items: end;
 
     width: 100%;
@@ -175,8 +170,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   heroCollapsed: css`
     @media (width > 1100px) {
-      &[data-rail-collapsed='true'],
-      div:has(> #home-rail:empty) > & {
+      &[data-rail-collapsed='true'] {
         transform: translateX(${COLLAPSED_CONTENT_OFFSET}px);
 
         &:dir(rtl) {
@@ -202,7 +196,7 @@ const styles = createStaticStyles(({ css }) => ({
     --home-portrait-overlap: -${COMPACT_PORTRAIT_OVERLAP}px;
 
     display: flex;
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     align-items: flex-end;
     justify-self: end;
 
@@ -219,8 +213,7 @@ const styles = createStaticStyles(({ css }) => ({
         transform: translateX(-${COLLAPSED_CONTENT_OFFSET * 2}px);
       }
 
-      &[data-collapsed='true'],
-      div:has(> #home-rail:empty) > div > & {
+      &[data-collapsed='true'] {
         transform: none;
       }
     }
@@ -242,6 +235,20 @@ const styles = createStaticStyles(({ css }) => ({
         100cqw - ${COLLAPSED_CONTENT_OFFSET * 2 + SPEECH_GREETING_MIN + SPEECH_GREETING_GAP}px
       );
       min-height: 0;
+    }
+
+    html[data-density='compact'] & {
+      --home-portrait-overlap: -${DENSE_PORTRAIT_OVERLAP}px;
+
+      min-height: ${COMPACT_PORTRAIT_HEIGHT - DENSE_PORTRAIT_OVERLAP}px;
+
+      @container home (width >= ${SPEECH_INLINE_MIN}px) {
+        --home-portrait-width: ${COMPACT_PORTRAIT_WIDTH}px;
+        --home-portrait-height: ${COMPACT_PORTRAIT_HEIGHT}px;
+        --home-portrait-overlap: -${DENSE_PORTRAIT_OVERLAP}px;
+
+        min-height: 0;
+      }
     }
   `,
   bubbleSlot: css`
@@ -278,6 +285,10 @@ const styles = createStaticStyles(({ css }) => ({
     max-inline-size: 760px;
     margin-inline: auto;
     padding-block-end: ${MINIMAL_LIFT}px;
+
+    html[data-density='compact'] & {
+      padding-block-end: ${DENSE_MINIMAL_LIFT}px;
+    }
   `,
   railSurface: css`
     transform: translateX(0);
@@ -337,6 +348,7 @@ const styles = createStaticStyles(({ css }) => ({
 
 const Home = memo(() => {
   const isLogin = useUserStore(authSelectors.isLogin);
+  const { mainGap, minimalStackGap } = useHomeSpacing();
   const showHomeRail = useGlobalStore(systemStatusSelectors.showHomeRail);
   const showHomePortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
@@ -345,9 +357,6 @@ const Home = memo(() => {
   const minimal = isHomeMinimalLayout(
     { hiddenWidgets, showPortrait: showHomePortrait },
     usageActive,
-  );
-  const [mode, setMode] = useState<HomeMode>(() =>
-    resolveInitialHomeMode(typeof window === 'undefined' ? '' : window.location.search),
   );
   const [inputValue, setInputValue] = useState('');
 
@@ -362,11 +371,33 @@ const Home = memo(() => {
   if (acceptancePortalOpen && !acceptanceDrawerMounted) setAcceptanceDrawerMounted(true);
   const railVisible = resolveRailVisibility({ hiddenWidgets, isLogin, showHomeRail, usageActive });
   const railCollapsed = !railVisible;
+  /**
+   * An enabled rail can settle with no cards; the main column then reclaims its
+   * space without changing the preference. Only the loaded inbox may report it:
+   * judging by an empty DOM node also matched while the lazy inbox was
+   * suspended and while its feeds were still loading, so every refresh painted one column first and
+   * slid back once the cards arrived.
+   *
+   * While the feeds load, the last settled answer for this scope decides, so a
+   * rail that is usually empty does not show skeletons beside a narrowed page
+   * and slide it back on every reload.
+   */
+  const cacheScope = useCacheScope();
+  const railEmptyLastTime = useGlobalStore(systemStatusSelectors.homeRailEmpty(cacheScope));
+  const [railState, setRailState] = useState<RailContentState>('pending');
+  const railEmpty = resolveRailEmpty(railState, railEmptyLastTime);
+  const contentCollapsed = railCollapsed || (isLogin && railEmpty);
+  const handleRailStateChange = useCallback(
+    (state: RailContentState) => {
+      setRailState(state);
+      if (state === 'pending') return;
+      useGlobalStore
+        .getState()
+        .updateSystemStatus({ homeRailEmptyByScope: { [cacheScope]: state === 'empty' } });
+    },
+    [cacheScope],
+  );
   const portraitVisible = Boolean(isLogin && showHomePortrait);
-
-  useEffect(() => {
-    clearOnboardingHomeModeParam();
-  }, []);
 
   const handleInputValueChange = useCallback((value: string) => {
     setInputValue(value);
@@ -384,18 +415,32 @@ const Home = memo(() => {
     [handleInputValueChange],
   );
 
+  // FloatingPanel portals to the app element, so where this sits in the tree
+  // doesn't affect its viewport-anchored position. Mounted in both layouts: the
+  // team board opens runs here even when the personal page is minimal.
+  const drawers = (
+    <>
+      {drawerMounted && (
+        <Suspense fallback={null}>
+          <TopicChatDrawer />
+        </Suspense>
+      )}
+      {acceptanceDrawerMounted && (
+        <Suspense fallback={null}>
+          <AcceptancePortalDrawer />
+        </Suspense>
+      )}
+    </>
+  );
+
   if (minimal)
     return (
-      <Flexbox className={styles.minimal} gap={MINIMAL_STACK_GAP}>
+      <Flexbox className={styles.minimal} gap={minimalStackGap}>
         <HomeHeader centered />
         <div className={styles.inputArea}>
-          <InputArea
-            inputValue={inputValue}
-            mode={mode}
-            onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
-          />
+          <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </div>
+        {drawers}
       </Flexbox>
     );
 
@@ -403,13 +448,13 @@ const Home = memo(() => {
     <Flexbox className={styles.grid}>
       <div
         className={cx(styles.hero, portraitVisible && styles.heroWithSpeech, styles.heroCollapsed)}
-        data-rail-collapsed={railCollapsed}
+        data-rail-collapsed={contentCollapsed}
       >
         <div className={styles.header}>
           <HomeHeader />
         </div>
         {portraitVisible && (
-          <div className={styles.speech} data-collapsed={railCollapsed}>
+          <div className={styles.speech} data-collapsed={contentCollapsed}>
             {/* Keep the agent's line and artwork together in both header layouts. */}
             <div className={styles.bubbleSlot}>
               <PortraitBubble promo={promo} />
@@ -423,57 +468,49 @@ const Home = memo(() => {
 
       <Flexbox
         className={cx(styles.main, styles.content, styles.contentCollapsed)}
-        data-rail-collapsed={railCollapsed}
+        data-rail-collapsed={contentCollapsed}
         data-testid={'home-main'}
-        gap={24}
+        gap={mainGap}
       >
         <Flexbox className={styles.inputArea} gap={12}>
           <InputArea
             showNewModelShortcuts
             inputValue={inputValue}
-            mode={mode}
             onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
           />
         </Flexbox>
         <HomeModeContent
           inlineRail={railCollapsed && isLogin}
-          mode={mode}
           onSuggestionSelect={handleSuggestionSelect}
         />
       </Flexbox>
 
       {isLogin && (
+        // An empty rail collapses with the main column: the widened column runs
+        // under this aside, which would otherwise sit on top (z-index 1) as an
+        // invisible layer swallowing clicks on the column's right-hand buttons.
+        // The inbox stays mounted so it can report new cards and reopen the rail.
         <aside
-          aria-hidden={railCollapsed}
+          aria-hidden={contentCollapsed}
           className={cx(styles.rail, styles.railSurface)}
-          data-collapsed={railCollapsed}
+          data-collapsed={contentCollapsed}
           data-testid={'home-rail'}
           id={'home-rail'}
-          inert={railCollapsed}
+          inert={contentCollapsed}
         >
-          <Suspense fallback={null}>
-            {/* The inbox reads assistant replies, which carry internal entity
-                links; only the acceptance drawer can show a detail here. */}
-            <EntityLinkHostProvider portal={HOME_ENTITY_PORTAL_SCOPE}>
-              <HomeInbox {...RAIL_INBOX_PROPS} variant={'rail'} />
-            </EntityLinkHostProvider>
-          </Suspense>
+          {/* The inbox reads assistant replies, which carry internal entity
+              links; only the acceptance drawer can show a detail here. */}
+          <EntityLinkHostProvider portal={HOME_ENTITY_PORTAL_SCOPE}>
+            <HomeInbox
+              {...RAIL_INBOX_PROPS}
+              variant={'rail'}
+              onRailStateChange={handleRailStateChange}
+            />
+          </EntityLinkHostProvider>
         </aside>
       )}
 
-      {/* FloatingPanel portals to the app element, so where this sits in the
-          tree doesn't affect its viewport-anchored position. */}
-      {drawerMounted && (
-        <Suspense fallback={null}>
-          <TopicChatDrawer />
-        </Suspense>
-      )}
-      {acceptanceDrawerMounted && (
-        <Suspense fallback={null}>
-          <AcceptancePortalDrawer />
-        </Suspense>
-      )}
+      {drawers}
     </Flexbox>
   );
 });

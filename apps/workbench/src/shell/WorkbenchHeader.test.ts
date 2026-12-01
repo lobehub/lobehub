@@ -16,7 +16,7 @@ describe('WorkbenchHeader', () => {
   it('sends guests into the app with a single primary CTA', () => {
     expect(header).toContain("href={'/'}");
     expect(header).toContain("t('actions.goToApp'");
-    expect(header).toContain("type={'primary'}");
+    expect(header).toContain("variant={'primary'}");
     expect(header).not.toContain('/signin');
     expect(header).not.toContain('/signup');
   });

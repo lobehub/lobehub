@@ -3,13 +3,12 @@ import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import { type ChangeEventHandler, type CompositionEventHandler, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { HomeMode } from '../types';
-import {
-  HOME_INPUT_ACTION_BAR_HEIGHT,
-  HOME_INPUT_BOTTOM_PADDING,
-  HOME_INPUT_FRAME_HEIGHT,
-} from './constants';
-import ModeSelect from './ModeSelect';
+import { densityVars } from '@/styles/densityVars';
+
+import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
+import DeviceSelectSkeleton from './DeviceSelectSkeleton';
+
+const { compact, loose } = HOME_INPUT_METRICS;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actionBar: css`
@@ -17,9 +16,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     box-sizing: border-box;
     width: 100%;
-    height: ${HOME_INPUT_ACTION_BAR_HEIGHT}px;
+    height: ${loose.actionBarHeight}px;
     padding-block: 4px;
     padding-inline: 8px;
+
+    html[data-density='compact'] & {
+      height: ${compact.actionBarHeight}px;
+    }
   `,
   frame: css`
     overflow: hidden;
@@ -28,18 +31,27 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     box-sizing: border-box;
     width: 100%;
-    height: ${HOME_INPUT_FRAME_HEIGHT}px;
+    height: ${loose.frameHeight}px;
     border: 1px solid ${cssVar.colorFill};
-    border-radius: 20px;
+    border-radius: ${loose.radius}px;
 
     background: ${cssVar.colorBgElevated};
     box-shadow: 0 12px 32px rgb(0 0 0 / 4%);
+
+    html[data-density='compact'] & {
+      height: ${compact.frameHeight}px;
+      border-radius: ${compact.radius}px;
+    }
   `,
   root: css`
     box-sizing: border-box;
     width: 100%;
-    height: ${HOME_INPUT_FRAME_HEIGHT + HOME_INPUT_BOTTOM_PADDING}px;
+    height: ${loose.reservedHeight}px;
     padding-block-end: ${HOME_INPUT_BOTTOM_PADDING}px;
+
+    html[data-density='compact'] & {
+      height: ${compact.reservedHeight}px;
+    }
   `,
   textarea: css`
     resize: none;
@@ -51,11 +63,11 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     width: 100%;
     min-height: 0;
     padding-block: 8px 0;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 0;
 
     font-family: inherit;
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     line-height: 1.4;
     color: ${cssVar.colorText};
 
@@ -71,10 +83,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 interface InputFallbackProps {
   isAgentConfigLoading: boolean;
   loading: boolean;
-  mode: HomeMode;
   onCompositionEnd: CompositionEventHandler<HTMLTextAreaElement>;
   onCompositionStart: CompositionEventHandler<HTMLTextAreaElement>;
-  onModeChange: (mode: HomeMode) => void;
   onValueChange: (value: string) => void;
   placeholder?: string;
   value: string;
@@ -84,10 +94,8 @@ const InputFallback = memo<InputFallbackProps>(
   ({
     isAgentConfigLoading,
     loading,
-    mode,
     onCompositionEnd,
     onCompositionStart,
-    onModeChange,
     onValueChange,
     placeholder,
     value,
@@ -117,8 +125,8 @@ const InputFallback = memo<InputFallbackProps>(
             className={styles.actionBar}
             justify="space-between"
           >
-            <Flexbox horizontal align="center" gap={6}>
-              <ModeSelect value={mode} onChange={onModeChange} />
+            <Flexbox horizontal align="center" gap={4}>
+              <DeviceSelectSkeleton />
               <ActionIcon disabled icon={PlusIcon} size={'small'} title={t('loading')} />
             </Flexbox>
             <ActionIcon

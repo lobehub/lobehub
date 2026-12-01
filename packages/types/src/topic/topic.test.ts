@@ -10,15 +10,20 @@ describe.each([chatTopicCreateMetadataSchema, chatTopicMetadataUpdateSchema])(
   'reasoning metadata validation',
   (schema) => {
     it('rejects invalid known reasoning enum values', () => {
-      expect(
-        schema.safeParse({ reasoningConfig: { gpt5ReasoningEffort: 'invalid' } }).success,
-      ).toBe(false);
+      expect(schema.safeParse({ reasoningConfig: { reasoningEffort: 'invalid' } }).success).toBe(
+        false,
+      );
       expect(schema.safeParse({ reasoningConfig: { reasoningMode: 'fast' } }).success).toBe(false);
     });
     it('accepts valid values and an explicit default pin', () => {
-      for (const reasoningConfig of [{}, { gpt5ReasoningEffort: 'high', reasoningMode: 'pro' }]) {
+      for (const reasoningConfig of [{}, { reasoningEffort: 'high', reasoningMode: 'pro' }]) {
         expect(schema.parse({ reasoningConfig })).toEqual({ reasoningConfig });
       }
+    });
+    it("keeps a released client's legacy effort keys for the write path", () => {
+      expect(schema.parse({ reasoningConfig: { thinkingLevel: 'high' } })).toEqual({
+        reasoningConfig: { thinkingLevel: 'high' },
+      });
     });
   },
 );
@@ -121,7 +126,7 @@ describe('chatTopicMetadataUpdateSchema', () => {
       model: 'test-model',
       onboardingSession: { phase: 'summary', finishedAt: '2026-09-29T00:00:00.000Z' },
       provider: 'test-provider',
-      reasoningConfig: { gpt5ReasoningEffort: 'high' },
+      reasoningConfig: { reasoningEffort: 'high' },
       repos: ['owner/repo'],
       runningOperation: null,
       workingDirectory: '/repo',
@@ -168,12 +173,13 @@ describe('chatTopicMetadataUpdateSchema', () => {
     expect(chatTopicMetadataUpdateSchema.parse(metadata)).toEqual(metadata);
   });
 
-  it('carries the sandbox mode through, and rejects a mode outside the pair', () => {
-    for (const sandboxMode of ['ephemeral', 'persistent'] as const) {
-      expect(chatTopicMetadataUpdateSchema.parse({ sandboxMode })).toEqual({ sandboxMode });
-    }
-
-    expect(chatTopicMetadataUpdateSchema.safeParse({ sandboxMode: 'forever' }).success).toBe(false);
+  it('carries the drive folder through and drops the retired sandbox mode', () => {
+    expect(chatTopicMetadataUpdateSchema.parse({ sandboxWorkingDirectory: 'reports' })).toEqual({
+      sandboxWorkingDirectory: 'reports',
+    });
+    // Choosing a folder is the choice to persist, so a mode written by an old
+    // client is stripped rather than stored next to a choice it contradicts.
+    expect(chatTopicMetadataUpdateSchema.parse({ sandboxMode: 'persistent' })).toEqual({});
   });
 
   it('keeps the onboarding feedback comment limit at the shared contract boundary', () => {
@@ -209,6 +215,19 @@ describe('parseTopicScheduledRun', () => {
       runAt: '2026-07-12T03:00:00.000Z',
       updatedAt: '2026-07-12T00:00:00.000Z',
       userMessageId: 'user-1',
+    };
+
+    expect(parseTopicScheduledRun(run)).toEqual(run);
+  });
+
+  it('preserves the operation reservation for a first send awaiting a worktree', () => {
+    const run = {
+      createdAt: legacy.createdAt,
+      kind: 'worktree_start',
+      operationId: 'operation-1',
+      runAt: legacy.createdAt,
+      updatedAt: legacy.updatedAt,
+      userMessageId: legacy.userMessageId,
     };
 
     expect(parseTopicScheduledRun(run)).toEqual(run);

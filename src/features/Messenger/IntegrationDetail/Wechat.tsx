@@ -20,6 +20,7 @@ import AsyncError from '@/components/AsyncError';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerService } from '@/services/messenger';
+import { messengerActions } from '@/store/messenger';
 
 import { getMessengerErrorMessage } from '../i18n';
 import { MessengerPushSection } from './MessengerPush';
@@ -179,7 +180,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
             <Button
               disabled={disabled}
               icon={<Icon icon={QrCodeIcon} />}
-              type="primary"
+              variant="primary"
               onClick={start}
             >
               {t('messenger.wechat.connectCta')}
@@ -202,7 +203,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
               <Button
                 disabled={disabled}
                 icon={<Icon icon={RefreshCwIcon} />}
-                type="primary"
+                variant="primary"
                 onClick={start}
               >
                 {t('messenger.wechat.retry')}
@@ -223,7 +224,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
         </Text>
 
         {onCancel && state.stage !== 'idle' && (
-          <Button icon={<Icon icon={XIcon} />} type="text" onClick={onCancel}>
+          <Button icon={<Icon icon={XIcon} />} variant="ghost" onClick={onCancel}>
             {t('messenger.wechat.cancelRescan')}
           </Button>
         )}
@@ -242,7 +243,7 @@ interface WechatDetailProps {
     requiredPlan?: 'paid';
   };
   name: string;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 const WechatDetail = memo<WechatDetailProps>(({ access, name, onBack }) => {
@@ -254,15 +255,14 @@ const WechatDetail = memo<WechatDetailProps>(({ access, name, onBack }) => {
   const [rescanning, setRescanning] = useState(false);
   const data = useMessengerData('wechat');
   const { handleSetActive, handleUnlink } = useLinkActions({
-    installationsMutate: data.installationsMutate,
-    linksMutate: data.linksMutate,
     name,
     platform: 'wechat',
   });
 
   if (data.error && data.isInitialLoading)
     return <AsyncError error={data.error} variant="block" onRetry={data.mutate} />;
-  if (data.isInitialLoading) return <IntegrationDetailSkeleton withNestedContent />;
+  if (data.isInitialLoading)
+    return <IntegrationDetailSkeleton withNestedContent platform={'wechat'} />;
 
   const link = data.links[0];
   const installation = data.installations[0];
@@ -272,7 +272,7 @@ const WechatDetail = memo<WechatDetailProps>(({ access, name, onBack }) => {
   const sessionExpired = installation?.runtime?.errorCode === 'session_expired';
 
   const handleConfirmed = async () => {
-    await Promise.all([data.linksMutate(), data.installationsMutate()]);
+    await messengerActions.refreshAfterConnect();
     setRescanning(false);
     toast.success(t('messenger.wechat.connected'));
   };
@@ -316,7 +316,7 @@ const WechatDetail = memo<WechatDetailProps>(({ access, name, onBack }) => {
                 <Button
                   icon={<Icon icon={ExternalLinkIcon} />}
                   size="small"
-                  type="primary"
+                  variant="primary"
                   onClick={() => navigate('/settings/plans')}
                 >
                   {t('messenger.wechat.upgradeCta')}

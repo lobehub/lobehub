@@ -67,6 +67,31 @@ describe('builtin tool registry', () => {
     expect(builtinToolIdentifiers).toContain(WebOnboardingIdentifier);
   });
 
+  it('shows the exact device credential reference and blocks approval without a scope', () => {
+    const Review = getBuiltinIntervention('lobe-creds', 'authorizeDeviceCredential');
+    if (!Review) throw new Error('Device credential consent would use the collapsed fallback');
+
+    const args = { credentialId: 42, deviceId: 'test-computer', key: 'test-key' };
+    let blocked: boolean | undefined;
+    const props = {
+      messageId: 'tool-1',
+      onApprovalBlockedChange: (value: boolean) => {
+        blocked = value;
+      },
+    };
+    const view = render(createElement(Review, { ...props, args: { ...args, workspaceId: null } }));
+    expect(view.getByText('test-key')).toBeVisible();
+    expect(view.getByText(/#42/)).toBeVisible();
+    expect(view.getByText('test-computer')).toBeVisible();
+    expect(view.getByText('builtins.lobe-remote-device.render.scope.personal')).toBeVisible();
+    expect(view.getByText('builtins.lobe-creds.consent.limit')).toBeVisible();
+    expect(blocked).toBe(false);
+
+    view.rerender(createElement(Review, { ...props, args }));
+    expect(view.getByText('builtins.lobe-creds.consent.incomplete')).toBeVisible();
+    expect(blocked).toBe(true);
+  });
+
   it('includes AUV in builtin identifiers', () => {
     expect(AuvIdentifier).toBe('lobe-computer-use');
     expect(AuvManifest.meta.title).toBe('Computer Use');
@@ -170,12 +195,12 @@ describe('builtin tool registry', () => {
     ['input.clickPoint', 'operate'],
     ['input.typeText', 'input'],
     ['input.pasteText', 'input'],
-    ['input.key', 'keyboard'],
-    ['input.keyboard', 'keyboard'],
-    ['input.focusText', 'focus'],
+    ['input.pressKeys', 'keyboard'],
+    ['input.performKeyboardInputs', 'keyboard'],
+    ['accessibility.focusText', 'focus'],
     ['display.capture', 'capture'],
     ['window.capture', 'capture'],
-    ['screen.captureRegion', 'capture'],
+    ['display.captureRegion', 'capture'],
     ['window.list', 'inspect'],
     ['future.command', 'operate'],
   ])('describes %s while it executes', (command, activity) => {
@@ -298,7 +323,7 @@ describe('builtin tool registry', () => {
     const view = render(
       createElement(ToolInspector, {
         apiName: AuvApiName.runCommand,
-        arguments: JSON.stringify({ argv: ['invoke', 'input.key', 'return'] }),
+        arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
         identifier: 'lobe-auv',
         isExpanded: false,
         result: { content: null, error: { message: 'Input failed' } },
@@ -425,6 +450,11 @@ describe('builtin tool registry', () => {
       ClaudeCodeInterventions[UserInteractionApiName.askUserQuestion],
     );
     expect(getBuiltinIntervention('qoder', UserInteractionApiName.askUserQuestion)).toBeDefined();
+    expect(getBuiltinInspector('opencode', UserInteractionApiName.askUserQuestion)).toBeDefined();
+    expect(getBuiltinRender('opencode', UserInteractionApiName.askUserQuestion)).toBeDefined();
+    expect(getBuiltinIntervention('opencode', UserInteractionApiName.askUserQuestion)).toBe(
+      ClaudeCodeInterventions[UserInteractionApiName.askUserQuestion],
+    );
   });
 
   it('registers command and local-file surfaces for Devin ACP tool names', () => {

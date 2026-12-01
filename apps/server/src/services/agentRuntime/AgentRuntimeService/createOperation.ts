@@ -1,5 +1,4 @@
-import type { AgentState } from '@lobechat/agent-runtime';
-import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
+import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
 import {
@@ -15,6 +14,11 @@ import {
   type OperationCreationParams,
   type OperationCreationResult,
 } from '../types';
+import {
+  applyOperationInitSlots,
+  buildPreInitState,
+  pickOperationInitSlots,
+} from './operationInitSlots';
 import type { AgentRuntimeServiceContext } from './types';
 import { withoutFrozenModelFacts } from './utils';
 
@@ -23,6 +27,7 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type CreateOperationDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
   | 'agentOperationModel'
   | 'baseURL'
@@ -42,51 +47,30 @@ export async function createOperation(
   params: OperationCreationParams,
 ): Promise<OperationCreationResult> {
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
-    activeDeviceId,
-    activeDeviceScope,
     operationId,
     initialContext,
     agentConfig,
-    agentGroup,
     agentShareVisitor,
     modelRuntimeConfig,
-    operationCredentials,
     userId,
     autoStart = true,
-    stream,
     initialMessages = [],
     interventionResolution,
     onInterventionPrepared,
     appContext,
     toolSet,
     hooks,
-    userInterventionConfig,
     queueRetries,
     queueRetryDelay,
-    searchDecision,
-    botContext,
-    botPlatformContext,
-    deviceAccessPolicy,
-    connectorOwnershipNote,
-    discordContext,
-    evalContext,
-    evalRuntime,
-    enableExpertise,
-    expertise,
-    projectInstructions,
-    executionPlan,
     maxSteps,
     userMemory,
-    deviceSystemInfo,
-    disabledPluginIds,
-    operationSkillSet,
     parentOperationId,
+    reservedOperation,
     signal,
-    userTimezone,
     initialStepCount = 0,
-    workspaceId,
   } = params;
 
   // Persist initial agent_operations row. CompletionLifecycle owns both
@@ -112,11 +96,17 @@ export async function createOperation(
   );
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
+      requireReservation: reservedOperation,
       agentId: appContext?.agentId ?? null,
       appContext: {
         defaultTaskAssigneeAgentId: appContext?.defaultTaskAssigneeAgentId,
         documentId: appContext?.documentId,
         editingAgentId: appContext?.editingAgentId,
+        // The Group Agent Builder target must survive on the durable row: an
+        // intervention continuation rebuilds its app context from this row
+        // (never from client input), and a topic whose metadata predates the
+        // `editingGroupId` stamp has nothing else to recover it from.
+        editingGroupId: appContext?.editingGroupId,
         groupId: appContext?.groupId,
         scope: appContext?.scope,
         sessionId: appContext?.sessionId,
@@ -126,6 +116,7 @@ export async function createOperation(
       maxSteps,
       metadata: {
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
+        ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }
@@ -145,6 +136,9 @@ export async function createOperation(
   );
   if (requiresDurableResultControl && !operationStartPersisted) {
     throw new Error('Failed to durably persist afterToolCall control policy before dispatch');
+  }
+  if (reservedOperation && !operationStartPersisted) {
+    throw new Error(`Failed to durably start the reserved operation ${operationId}`);
   }
   if (interventionResolution && !operationStartPersisted) {
     throw new Error(
@@ -192,20 +186,6 @@ export async function createOperation(
         : 'none',
     );
 
-    // Initialize operation state - create state before saving
-    const activatableToolIds = new Set(operationToolSet.activatableToolIds ?? []);
-    const restoredActivatedToolIds = extractActivatedToolIdsFromMessages(initialMessages)?.filter(
-      (id) => activatableToolIds.has(id),
-    );
-    const activatedStepTools = restoredActivatedToolIds?.length
-      ? restoredActivatedToolIds.map((id) => ({
-          activatedAtStep: initialStepCount,
-          id,
-          manifest: operationToolSet.manifestMap[id],
-          source: 'discovery' as const,
-        }))
-      : undefined;
-
     const llmExecutor = await deps.resolveLlmExecutor(params.llmExecutor, parentOperationId);
     // A member's pushes reach the supervisor's client, so it renders what
     // that client declared.
@@ -215,127 +195,61 @@ export async function createOperation(
         ? await deps.acceptsFileWorks(parentOperationId)
         : undefined);
 
-    const initialState = {
-      activatedStepTools,
-      createdAt: new Date().toISOString(),
-      // Store initialContext for executeSync to use
-      initialContext,
-      lastModified: new Date().toISOString(),
-      // Use the passed initial messages
-      messages: initialMessages,
-      // Late-bound execution facts. The device may be unrouted here and get
-      // bound at a later step boundary (`computeDeviceContext`).
-      ...((activeDeviceId || deviceSystemInfo) && {
-        binding: {
-          device: {
-            ...(activeDeviceId && { id: activeDeviceId }),
-            ...(deviceSystemInfo && { systemInfo: deviceSystemInfo }),
-          },
-        },
-      }),
-      // What the host needs to deliver and retry the run. Hooks are stamped
-      // right after creation once the dispatcher has serialized them.
-      host: {
-        ...(fileWorksAccepted === true && { acceptsFileWorks: true }),
-        ...(params.clientProtocol === 2 && { clientProtocol: 2 as const }),
-        ...(params.includeFinalState === true && { includeFinalState: true }),
-        ...(llmExecutor && { llmExecutor }),
-        queue: { retries: queueRetries, retryDelay: queueRetryDelay },
-      },
-      // Run ledger — everything fixed at creation lives in the typed slots.
-      metadata: {},
-      // Where the run came from — frozen from here on. Mirrors the
-      // agent_operations row so the runtime can hang its output on the right
-      // conversation node without a lookup.
-      origin: {
-        agentId: appContext?.agentId,
-        continuation: interventionResolution,
-        defaultTaskAssigneeAgentId: appContext?.defaultTaskAssigneeAgentId,
-        documentId: appContext?.documentId ?? undefined,
-        editingAgentId: appContext?.editingAgentId,
-        editingGroupId: appContext?.editingGroupId,
-        groupId: appContext?.groupId ?? undefined,
-        lineage: {
-          isSubAgent: appContext?.isSubAgent,
-          orchestrationRole: appContext?.orchestrationRole,
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (parentOperationId && appContext?.orchestrationRole === 'member'
+        ? await deps.acceptsArtboardWorks(parentOperationId)
+        : undefined);
+
+    // A child inherits its parent's root so the whole run tree is attributed
+    // to the agent the user started (see `AgentRunLineage.rootAgentId`).
+    // `parentOperationId` can come from the client, so the root is taken only
+    // from a parent run by the same user on the same topic: a sub-agent or
+    // group member always runs on its spawner's topic. Otherwise, or when the
+    // parent's state is gone, the child has no root and its spend falls back
+    // to ordinary attribution.
+    const resolveInheritedRootAgentId = async () => {
+      const parentOrigin = (
+        await deps.coordinator.loadAgentState(parentOperationId!).catch((error) => {
+          log(
+            '[%s] parent %s state unavailable for root agent: %O',
+            operationId,
+            parentOperationId,
+            error,
+          );
+          return null;
+        })
+      )?.origin;
+      if (!parentOrigin) return undefined;
+      if (
+        parentOrigin.userId !== userId ||
+        parentOrigin.topicId !== (appContext?.topicId ?? undefined)
+      ) {
+        log(
+          "[%s] parent %s is not this run's spawner; no root agent inherited",
+          operationId,
           parentOperationId,
-          progressAnchor: appContext?.subAgentProgress,
-        },
-        scope: appContext?.scope ?? undefined,
-        sessionId: appContext?.sessionId,
-        signal: appContext?.agentSignal,
-        sourceMessageId: appContext?.sourceMessageId,
-        taskId: appContext?.taskId,
-        threadId: appContext?.threadId ?? undefined,
-        topicId: appContext?.topicId ?? undefined,
-        trigger: appContext?.trigger,
-        userId,
-        workspaceId,
-      },
-      maxSteps,
-      // modelRuntimeConfig at state level for executor fallback
-      modelRuntimeConfig,
-      // Read once during discovery; dropped again as soon as the run changes
-      // its own credentials (see the creds invalidation after a step).
-      operationCredentials,
-      operationId,
-      // The run's only copy of its tool set. The manifest map is the heaviest
-      // thing on the state and the state is re-serialized at every step, so the
-      // former top-level mirrors (`tools`, `toolManifestMap`, `toolSourceMap`,
-      // `toolExecutorMap`) are no longer written; readers go through
-      // `selectToolManifestMap` and friends.
-      operationToolSet,
-      status: 'idle',
-      stepCount: initialStepCount,
-      // How the run executes — frozen from here on.
-      plan: {
-        eval: evalRuntime,
-        execution: executionPlan,
-        skills: operationSkillSet,
-        stream,
-        workingDirectory: agentConfig?.chatConfig?.runtimeEnv?.workingDirectory,
-      },
-      // Under whose authority the run acts and what it may do — decided here,
-      // re-presented (never re-derived) at each dispatch boundary.
-      principal: {
-        actor: {
-          bot: botContext,
-          deviceScope: activeDeviceScope,
-          shareVisitor: agentShareVisitor,
-        },
-        audit: { clientIp: appContext?.clientIp, userAgent: appContext?.userAgent },
-        // What the run may do, decided once here: device access and the
-        // approval mode its tool calls answer to.
-        policy: { deviceAccess: deviceAccessPolicy, userIntervention: userInterventionConfig },
-      },
-      // Compat mirrors for a rolling deploy: a worker still running the
-      // pre-slot build reads only these, and a missing approval mode defaults
-      // to `manual` there — which parks a headless run on an approval nobody
-      // can give. Drop them (and the matching entries in
-      // `normalizeAgentState`'s COMPAT_MIRROR_PATHS) once no pre-slot worker
-      // can pick up a step.
-      enableExpertise,
-      expertise,
-      userInterventionConfig,
-      // What the model is told about the run's world — frozen from here on;
-      // the context engine reads it on every step.
-      world: {
-        agent: agentConfig,
-        ...((botPlatformContext || discordContext) && {
-          channel: { botPlatform: botPlatformContext, discord: discordContext },
-        }),
-        connectorOwnershipNote,
-        disabledPluginIds,
-        enableExpertise,
-        eval: evalContext,
-        expertise,
-        group: agentGroup,
-        projectInstructions,
-        searchDecision,
-        userMemory,
-        userTimezone,
-      },
-    } as Partial<AgentState>;
+        );
+        return undefined;
+      }
+      return resolveRunRootAgentId(parentOrigin);
+    };
+    const rootAgentId = parentOperationId
+      ? await resolveInheritedRootAgentId()
+      : appContext?.agentId;
+
+    const preInitState = buildPreInitState(params, {
+      artboardWorksAccepted,
+      fileWorksAccepted,
+      llmExecutor,
+      rootAgentId,
+    });
+    // A deferred init leaves the turn's request on the state: its presence is
+    // what tells the step-0 worker the init is still owed. The placeholder
+    // context is saved too, so the stale-run reaper can redrive step 0.
+    const initialState = params.pendingInitRequest
+      ? { ...preInitState, initialContext, messages: [], request: params.pendingInitRequest }
+      : applyOperationInitSlots(preInitState, pickOperationInitSlots(params));
 
     // Use coordinator to create operation, automatically sends initialization event.
     // For an in-group broadcast/speak member, mirror its Gateway stream events
@@ -345,26 +259,29 @@ export async function createOperation(
     const mirrorToOperationId =
       appContext?.orchestrationRole === 'member' ? (parentOperationId ?? undefined) : undefined;
     await traceStartStage('runtime_meta', () =>
-      deps.coordinator.createAgentOperation(operationId, {
-        acceptsMemberRuntimeEnd,
-        agentConfig,
-        // Persisted so a queue worker that never ran this op's init still
-        // applies the owner-configured visitor redaction policy instead of the
-        // fail-closed full strip. See `gatewayVisitorRedaction.ts`.
-        visitorRedaction: agentShareVisitor
-          ? {
-              showErrorDetails: agentShareVisitor.showErrorDetails,
-              showModelInfo: agentShareVisitor.showModelInfo,
-            }
-          : undefined,
-        mirrorToOperationId,
-        modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
-        // Share-visitor runs execute as the creator (`userId`) but stream only
-        // to the visitor — the gateway registers the WS channel under this id.
-        streamOwnerUserId: agentShareVisitor?.visitorUserId,
-        userId,
-        workspaceId: deps.workspaceId,
-      }),
+      deps.coordinator.createAgentOperation(
+        operationId,
+        {
+          acceptsMemberRuntimeEnd,
+          agentConfig,
+          mirrorToOperationId,
+          modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
+          // Share-visitor runs execute as the creator (`userId`) but stream only
+          // to the visitor — the gateway registers the WS channel under this id.
+          streamOwnerUserId: agentShareVisitor?.visitorUserId,
+          userId,
+          workspaceId: deps.workspaceId,
+        },
+        {
+          agentId: appContext?.agentId ?? undefined,
+          groupId: appContext?.groupId ?? undefined,
+          parentOperationId: parentOperationId ?? undefined,
+          scope: appContext?.scope ?? undefined,
+          taskId: appContext?.taskId ?? undefined,
+          threadId: appContext?.threadId ?? undefined,
+          topicId: appContext?.topicId ?? undefined,
+        },
+      ),
     );
     operationCreated = true;
 
@@ -443,7 +360,22 @@ export async function createOperation(
           retries: queueRetries,
           stepIndex: initialStepCount,
         }),
-      );
+      ).catch(async (error: unknown) => {
+        // An intervention continuation keeps its own recovery: the prepared
+        // continuation republishes this same deterministic operation, so it
+        // must stay running for that retry to execute.
+        if (!interventionResolution) {
+          // A publish timeout may still have delivered the message. The durable
+          // terminal guard makes a late delivery ACK without executing, and the
+          // reaper's running-only CAS excludes this user-visible failed request.
+          // Await persistence before returning the startup error to the caller.
+          await deps.agentOperationModel.recordDispatchFailure(
+            operationId,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        throw error;
+      });
       if (interventionResolution && deduplicationId) {
         await deps.persistInterventionDispatchAck({
           deduplicationId,

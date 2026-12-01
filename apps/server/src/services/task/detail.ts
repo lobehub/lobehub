@@ -1,23 +1,27 @@
-import type {
-  TaskAssignmentKind,
-  TaskAutomationSnapshot,
-  TaskDetailActivity,
-  TaskDetailActivityAuthor,
-  TaskDetailData,
-  TaskDetailSubtask,
-  TaskDetailWorkspaceNode,
-  TaskStatus,
-  TaskTopicHandoff,
-  WorkspaceData,
+import {
+  agentDisplayName,
+  type TaskAssignmentKind,
+  type TaskAutomationSnapshot,
+  type TaskDetailActivity,
+  type TaskDetailActivityAuthor,
+  type TaskDetailData,
+  type TaskDetailSubtask,
+  type TaskDetailWorkspaceNode,
+  type TaskItem,
+  type TaskStatus,
+  type TaskTopicHandoff,
+  type WorkspaceData,
 } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { AgentModel } from '@/database/models/agent';
 import { GoalGraphModel } from '@/database/models/goalGraph';
 import { TaskModel } from '@/database/models/task';
+import { TaskLabelModel } from '@/database/models/taskLabel';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { UserModel } from '@/database/models/user';
 import { VerifyRunModel } from '@/database/models/verifyRun';
+import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { extractFileIdsFromEditorData } from '../file/extractFileIdsFromEditorData';
@@ -72,8 +76,12 @@ export class TaskDetailService {
     this.taskTopicModel = new TaskTopicModel(db, userId, workspaceId);
   }
 
-  async getTaskDetail(taskIdOrIdentifier: string): Promise<TaskDetailData | null> {
-    let task = await this.taskModel.resolve(taskIdOrIdentifier);
+  /**
+   * @param preloaded The task row the caller already read for `taskId` (the
+   * router resolves the reference first), so assembly does not read it again.
+   */
+  async getTaskDetail(taskId: string, preloaded?: TaskItem): Promise<TaskDetailData | null> {
+    let task = preloaded?.id === taskId ? preloaded : await this.taskModel.findById(taskId);
     if (!task) return null;
 
     // Auto-detect heartbeat timeout for running tasks before assembling detail.
@@ -82,7 +90,7 @@ export class TaskDetailService {
       if (elapsed > task.heartbeatTimeout) {
         await this.taskModel.updateStatus(task.id, 'paused', { error: 'Heartbeat timeout' });
         await this.taskTopicModel.timeoutRunning(task.id);
-        task = await this.taskModel.resolve(taskIdOrIdentifier);
+        task = await this.taskModel.findById(taskId);
         if (!task) return null;
       }
     }
@@ -97,6 +105,19 @@ export class TaskDetailService {
     // brief-type activities — the UI converges on Task Run. Briefs are therefore
     // not fetched/enriched here (see the omitted brief spread below). The brief
     // lifecycle, model and data are untouched; revert this to bring them back.
+    //
+    // Every read below hangs off the task row itself or off one read that does
+    // (descendants, dependencies, comments), and each dependent read is chained
+    // onto the one it needs rather than waiting for the whole first batch. The
+    // detail page blocks its first paint on this request and polls it while a
+    // run is in flight, so a strictly staged waterfall here — one round trip
+    // per stage — is what the user waits for. One `Promise.all` awaits every
+    // chain, so none of them can reject unobserved.
+    const extractCtx = { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
+    const descendantsPromise = this.taskModel.findAllDescendants(task.id);
+    const dependenciesPromise = this.taskModel.getDependencies(task.id);
+    const commentsPromise = this.taskModel.getComments(task.id).catch(() => []);
+
     const [
       allDescendants,
       dependencies,
@@ -106,11 +127,17 @@ export class TaskDetailService {
       workspace,
       acceptance,
       goal,
+      labels,
+      descendantReads,
+      depTasks,
+      parentTask,
+      taskFileIds,
+      commentFileIdLists,
     ] = await Promise.all([
-      this.taskModel.findAllDescendants(task.id),
-      this.taskModel.getDependencies(task.id),
+      descendantsPromise,
+      dependenciesPromise,
       this.taskTopicModel.findWithHandoff(task.id, TASK_DETAIL_DIRECT_TOPIC_LIMIT).catch(() => []),
-      this.taskModel.getComments(task.id).catch(() => []),
+      commentsPromise,
       this.taskModel.getActivities(task.id, TASK_DETAIL_ACTIVITY_LIMIT).catch(() => []),
       this.taskModel.getTreePinnedDocuments(task.id).catch(() => emptyWorkspace),
       resolveTaskAcceptance(this.db, this.userId, task.id, this.workspaceId).catch(() => undefined),
@@ -118,7 +145,26 @@ export class TaskDetailService {
       new GoalGraphModel(this.db, this.userId, this.workspaceId)
         .findGoalByTaskId(task.id)
         .catch(() => undefined),
+      new TaskLabelModel(this.db, this.userId, this.workspaceId).getTaskLabels(task.id),
+      descendantsPromise.then((descendants) => this.loadDescendantReads(descendants)),
+      dependenciesPromise.then((deps) =>
+        this.taskModel.findByIds([...new Set(deps.map((d) => d.dependsOnId))]),
+      ),
+      task.parentTaskId ? this.taskModel.findById(task.parentTaskId) : null,
+      // Derive fileIds from persisted editor_data (single source of truth).
+      extractFileIdsFromEditorData(task.editorData, extractCtx),
+      commentsPromise.then((rows) =>
+        pMap(rows, (c) => extractFileIdsFromEditorData(c.editorData, extractCtx), {
+          concurrency: 10,
+        }),
+      ),
     ]);
+    const {
+      descendantDeps: allDescendantDeps,
+      descendantTopics,
+      runningTopics: allDescendantTopics,
+      subtaskAgents,
+    } = descendantReads;
 
     // What the reader is shown, not what was written: a burst of edits to one
     // property by one person folds into a single "from A to C", and a value
@@ -126,14 +172,7 @@ export class TaskDetailService {
     // stay append-only.
     const shownLogs = collapseActivityLog(activityLogs);
 
-    const allDescendantIds = allDescendants.map((s) => s.id);
     const descendantTaskMap = new Map(allDescendants.map((s) => [s.id, s]));
-    const descendantTopics =
-      allDescendantIds.length > 0
-        ? await this.taskTopicModel
-            .findWithHandoffByTaskIds(allDescendantIds, TASK_DETAIL_DESCENDANT_TOPIC_LIMIT)
-            .catch(() => [])
-        : [];
 
     const topics: TaskTopicActivityRow[] = [
       ...directTopics,
@@ -150,44 +189,19 @@ export class TaskDetailService {
       }),
     ];
 
-    // Derive fileIds from persisted editor_data (single source of truth).
-    const extractCtx = { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
-    const [taskFileIds, commentFileIdLists] = await Promise.all([
-      extractFileIdsFromEditorData(task.editorData, extractCtx),
-      pMap(comments, (c) => extractFileIdsFromEditorData(c.editorData, extractCtx), {
-        concurrency: 10,
-      }),
-    ]);
     const commentFileIdsMap: Record<string, string[]> = {};
     comments.forEach((c, i) => {
       const ids = commentFileIdLists[i];
       if (ids.length > 0) commentFileIdsMap[c.id] = ids;
     });
-
     const allFileIds = [...taskFileIds, ...Object.values(commentFileIdsMap).flat()];
-    const allFileMetadata = await resolveAttachmentMetadata({
-      db: this.db,
-      fileIds: allFileIds,
-      userId: this.userId,
-      workspaceId: this.workspaceId,
-    });
-    const fileById = new Map(allFileMetadata.map((f) => [f.id, f]));
-    const taskFiles = taskFileIds.map((id) => fileById.get(id)).filter((f) => !!f);
-
-    const [allDescendantDeps, allDescendantTopics] =
-      allDescendantIds.length > 0
-        ? await Promise.all([
-            this.taskModel.getDependenciesByTaskIds(allDescendantIds).catch(() => []),
-            this.taskTopicModel.findRunningByTaskIds(allDescendantIds).catch(() => []),
-          ])
-        : [[], []];
 
     // Build dependency map for all descendants
     const idToIdentifier = new Map(allDescendants.map((s) => [s.id, s.identifier]));
-    const depMap = new Map<string, string>();
+    const depMap = new Map<string, { id: string; identifier: string }>();
     for (const dep of allDescendantDeps) {
       const depId = idToIdentifier.get(dep.dependsOnId);
-      if (depId) depMap.set(dep.taskId, depId);
+      if (depId) depMap.set(dep.taskId, { id: dep.dependsOnId, identifier: depId });
     }
 
     const runningTopicByTaskId = new Map<string, (typeof allDescendantTopics)[number]>();
@@ -203,17 +217,6 @@ export class TaskDetailService {
       childrenMap.get(parentId)!.push(t);
     }
 
-    // Resolve subtask assignee agents in batch so the UI can render avatars
-    // without depending on client-side agent store state.
-    const subtaskAssigneeIds = [
-      ...new Set(
-        allDescendants.map((s) => s.assigneeAgentId).filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    const subtaskAgents =
-      subtaskAssigneeIds.length > 0
-        ? await this.agentModel.getAgentAvatarsByIds(subtaskAssigneeIds)
-        : [];
     const subtaskAgentMap = new Map(subtaskAgents.map((a) => [a.id, a]));
 
     const buildSubtaskTree = (parentId: string): TaskDetailSubtask[] | undefined => {
@@ -236,11 +239,13 @@ export class TaskDetailService {
           ...(s.archivedAt ? { archivedAt: new Date(s.archivedAt).toISOString() } : {}),
           assigneeUserId: s.assigneeUserId,
           automationMode: s.automationMode,
-          blockedBy: depMap.get(s.id),
+          blockedBy: depMap.get(s.id)?.identifier,
+          blockedById: depMap.get(s.id)?.id,
           createdByUserId: s.createdByUserId,
           visibility: s.visibility,
           children: buildSubtaskTree(s.id),
           ...(s.heartbeatInterval != null ? { heartbeat: { interval: s.heartbeatInterval } } : {}),
+          id: s.id,
           identifier: s.identifier,
           name: s.name,
           priority: s.priority,
@@ -265,23 +270,24 @@ export class TaskDetailService {
     const subtasks = buildSubtaskTree(task.id) ?? [];
 
     // Resolve dependency task identifiers
-    const depTaskIds = [...new Set(dependencies.map((d) => d.dependsOnId))];
-    const depTasks = await this.taskModel.findByIds(depTaskIds);
     const depIdToInfo = new Map(
       depTasks.map((t) => [t.id, { identifier: t.identifier, name: t.name }]),
     );
 
     // Resolve parent
-    let parent: { agentId: string | null; identifier: string; name: string | null } | null = null;
-    if (task.parentTaskId) {
-      const parentTask = await this.taskModel.findById(task.parentTaskId);
-      if (parentTask) {
-        parent = {
-          agentId: parentTask.assigneeAgentId,
-          identifier: parentTask.identifier,
-          name: parentTask.name,
-        };
-      }
+    let parent: {
+      id: string;
+      agentId: string | null;
+      identifier: string;
+      name: string | null;
+    } | null = null;
+    if (parentTask) {
+      parent = {
+        id: parentTask.id,
+        agentId: parentTask.assigneeAgentId,
+        identifier: parentTask.identifier,
+        name: parentTask.name,
+      };
     }
 
     // Build workspace tree (recursive)
@@ -338,14 +344,27 @@ export class TaskDetailService {
       for (const id of [log.payload?.fromId, log.payload?.toId]) if (id) target.add(id);
     }
 
-    const authorMap = await this.resolveAuthors(agentIds, userIds);
-
-    // Every run row answers "and did it pass?" on its own (with counts). Without this the
-    // activity feed lists rounds that all look alike, and the only way to learn
-    // a round's verdict is to leave for the acceptance page.
-    const verifyByOperation = await new VerifyRunModel(this.db, this.userId, this.workspaceId)
-      .findByOperations(topics.map((t) => t.operationId).filter((id): id is string => Boolean(id)))
-      .catch(() => new Map());
+    // Authors, attachments and run verdicts only need what was read above, so
+    // they share the last round trip instead of taking one each.
+    const [authorMap, allFileMetadata, verifyByOperation] = await Promise.all([
+      this.resolveAuthors(agentIds, userIds),
+      resolveAttachmentMetadata({
+        db: this.db,
+        fileIds: allFileIds,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      }),
+      // Every run row answers "and did it pass?" on its own (with counts). Without this the
+      // activity feed lists rounds that all look alike, and the only way to learn
+      // a round's verdict is to leave for the acceptance page.
+      new VerifyRunModel(this.db, this.userId, this.workspaceId)
+        .findByOperations(
+          topics.map((t) => t.operationId).filter((id): id is string => Boolean(id)),
+        )
+        .catch(() => new Map()),
+    ]);
+    const fileById = new Map(allFileMetadata.map((f) => [f.id, f]));
+    const taskFiles = taskFileIds.map((id) => fileById.get(id)).filter((f) => !!f);
 
     const creatorId = task.createdByAgentId ?? task.createdByUserId;
     const createdActivity: TaskDetailActivity | null =
@@ -501,6 +520,7 @@ export class TaskDetailService {
         const info = depIdToInfo.get(d.dependsOnId);
         return {
           dependsOn: info?.identifier ?? d.dependsOnId,
+          dependsOnId: d.dependsOnId,
           name: info?.name,
           type: d.type,
         };
@@ -513,9 +533,11 @@ export class TaskDetailService {
       id: task.id,
       identifier: task.identifier,
       instruction: task.instruction,
+      labels,
       name: task.name,
       parent,
       priority: task.priority,
+      projectId: task.projectId,
       startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : undefined,
       status: task.status,
       userId: task.assigneeUserId,
@@ -533,6 +555,40 @@ export class TaskDetailService {
   }
 
   /**
+   * Everything the subtask tree and the descendants' run rows need, read in
+   * one round trip once the descendants are known.
+   */
+  private async loadDescendantReads(descendants: TaskItem[]) {
+    if (descendants.length === 0) {
+      return {
+        descendantDeps: [] as Awaited<ReturnType<TaskModel['getDependenciesByTaskIds']>>,
+        descendantTopics: [] as DescendantTaskTopicActivityRow[],
+        runningTopics: [] as Awaited<ReturnType<TaskTopicModel['findRunningByTaskIds']>>,
+        subtaskAgents: [] as Awaited<ReturnType<AgentModel['getAgentAvatarsByIds']>>,
+      };
+    }
+
+    const ids = descendants.map((s) => s.id);
+    // Resolve subtask assignee agents in batch so the UI can render avatars
+    // without depending on client-side agent store state.
+    const assigneeIds = [
+      ...new Set(
+        descendants.map((s) => s.assigneeAgentId).filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const [descendantTopics, descendantDeps, runningTopics, subtaskAgents] = await Promise.all([
+      this.taskTopicModel
+        .findWithHandoffByTaskIds(ids, TASK_DETAIL_DESCENDANT_TOPIC_LIMIT)
+        .catch(() => []),
+      this.taskModel.getDependenciesByTaskIds(ids).catch(() => []),
+      this.taskTopicModel.findRunningByTaskIds(ids).catch(() => []),
+      assigneeIds.length > 0 ? this.agentModel.getAgentAvatarsByIds(assigneeIds) : [],
+    ]);
+
+    return { descendantDeps, descendantTopics, runningTopics, subtaskAgents };
+  }
+
+  /**
    * Batch-resolve agent and user IDs to author info (name + avatar).
    */
   private async resolveAuthors(
@@ -541,19 +597,31 @@ export class TaskDetailService {
   ): Promise<Map<string, TaskDetailActivityAuthor>> {
     const map = new Map<string, TaskDetailActivityAuthor>();
 
-    const [agentRows, userRows] = await Promise.all([
+    const [agentRows, userRows, nicknames] = await Promise.all([
       this.agentModel.getAgentAvatarsByIds([...agentIds]),
       UserModel.findByIds(this.db, [...userIds]),
+      // Inside a workspace, people go by the nickname they set there.
+      this.workspaceId
+        ? new WorkspaceMemberModel(this.db, this.userId).getNicknames(this.workspaceId, [
+            ...userIds,
+          ])
+        : new Map<string, string>(),
     ]);
 
-    // Both display columns are nullable, so fall back to the other one the
-    // query already returns rather than letting a live participant render as
-    // nameless — the UI reserves its nameless labels for absent identities.
+    // An agent is labelled by its name, with `title` (its role) as the
+    // fallback — see `agentDisplayName`. Both columns are nullable, so a live
+    // participant never renders as nameless; the UI reserves its nameless
+    // labels for absent identities.
     for (const a of agentRows) {
-      map.set(a.id, { avatar: a.avatar, id: a.id, name: a.title || a.name, type: 'agent' });
+      map.set(a.id, { avatar: a.avatar, id: a.id, name: agentDisplayName(a), type: 'agent' });
     }
     for (const u of userRows) {
-      map.set(u.id, { avatar: u.avatar, id: u.id, name: u.fullName || u.username, type: 'user' });
+      map.set(u.id, {
+        avatar: u.avatar,
+        id: u.id,
+        name: nicknames.get(u.id) || u.fullName || u.username,
+        type: 'user',
+      });
     }
 
     return map;

@@ -1,3 +1,4 @@
+import { WORK_TYPES_HEADER } from '@lobechat/const';
 import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
@@ -10,6 +11,7 @@ import { auth } from '@/auth';
 import { canUseWorkspaceApiKeys } from '@/business/server/workspaceApiKey';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { ApiKeyModel } from '@/database/models/apiKey';
+import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { normalizeWorkspaceId } from '@/database/utils/workspace';
 import { authEnv, LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
@@ -21,9 +23,11 @@ import {
   readLlmRelayRequest,
 } from '@/server/modules/AgentRuntime/llmRelay/requestScope';
 import { isApiKeyExpired, validateApiKeyFormat } from '@/utils/apiKey';
+import { getRequestClientGeo, type RequestClientGeo } from '@/utils/requestClientGeo';
 import { getRequestClientIP } from '@/utils/requestClientIP';
 
 import { describeOIDCAuthFailure, setAuthFailureHeader } from '../utils/authFailure';
+import type { HeteroOperationCapability } from '../utils/internalJwt';
 import { HETERO_OPERATION_JWT_PURPOSE } from '../utils/internalJwt';
 
 // Create context logger namespace
@@ -97,8 +101,27 @@ export interface AuthContext {
    * request used another auth method and scope enforcement does not apply.
    */
   apiKeyScopes?: string[] | null;
+  /**
+   * Where the request came from, located by an edge the server verifies (`getRequestClientGeo`);
+   * `undefined` when none did. Never taken from client input.
+   */
+  clientGeo?: RequestClientGeo | null;
   clientIp?: string | null;
   clientMetadata?: ClientMetadata;
+  /**
+   * Set with `heteroOperationScope`: what the operation token was minted for,
+   * so a route open to several capabilities can tell which of its writes this
+   * token may make (`file.createFile` files acceptance evidence only for a
+   * Task run).
+   */
+  heteroOperationCapabilities?: HeteroOperationCapability[];
+  /**
+   * Set only when a `hetero-operation` token was let through to one of its
+   * routes (acceptance evidence, or tool-result image upload): the operation
+   * it was minted for. Those routes must keep their writes and reads on this
+   * operation — see `authorizeHeteroOperationEvidence`.
+   */
+  heteroOperationScope?: string;
   jwtPayload?: ClientSecretPayload | null;
   /**
    * The browser tab this request came from, when it subscribed a one-shot
@@ -125,7 +148,18 @@ export interface AuthContext {
   userAgent?: string;
   userId?: string | null;
   workspaceId?: string | null;
+  workTypeOptIn?: WorkTypeOptIn;
 }
+
+const readWorkTypeOptIn = (headers: Headers): WorkTypeOptIn => {
+  const types = new Set(
+    (headers.get(WORK_TYPES_HEADER) ?? '').split(',').map((type) => type.trim()),
+  );
+  return {
+    ...(types.has('artboard') && { includeArtboardWorks: true }),
+    ...(types.has('file') && { includeFileWorks: true }),
+  };
+};
 
 /**
  * Inner function for `createContext` where we create the context.
@@ -136,6 +170,7 @@ export const createContextInner = async (params?: {
   actingAgentId?: string | null;
   apiKeyScopes?: string[] | null;
   authFailure?: string;
+  clientGeo?: RequestClientGeo | null;
   clientMetadata?: ClientMetadata;
   clientIp?: string | null;
   llmRelay?: LlmRelayRequest;
@@ -147,6 +182,7 @@ export const createContextInner = async (params?: {
   traceContext?: OtContext;
   userAgent?: string;
   userId?: string | null;
+  workTypeOptIn?: WorkTypeOptIn;
   workspaceId?: string | null;
 }): Promise<AuthContext> => {
   log('createContextInner called with params: %O', params);
@@ -158,6 +194,7 @@ export const createContextInner = async (params?: {
   return {
     actingAgentId: params?.actingAgentId,
     apiKeyScopes: params?.apiKeyScopes,
+    clientGeo: params?.clientGeo,
     clientMetadata: params?.clientMetadata || { type: 'unknown' },
     clientIp: params?.clientIp,
     llmRelay: params?.llmRelay,
@@ -169,6 +206,7 @@ export const createContextInner = async (params?: {
     traceContext: params?.traceContext,
     userAgent: params?.userAgent,
     userId: params?.userId,
+    workTypeOptIn: params?.workTypeOptIn ?? {},
     // A blank scope is not a workspace. Callers that "resolve" one (an empty
     // header, a blank env var, a `?? ''` on the way through) would otherwise
     // hand `''` to every model, and each write would fail on the `workspaces`
@@ -186,6 +224,7 @@ export type LambdaContext = Awaited<ReturnType<typeof createContextInner>>;
  */
 export const createLambdaContext = async (request: NextRequest): Promise<LambdaContext> => {
   const clientMetadata = parseClientMetadata(request.headers);
+  const workTypeOptIn = readWorkTypeOptIn(request.headers);
 
   // we have a special header to debug the api endpoint in development mode
   // IT WON'T GO INTO PRODUCTION ANYMORE
@@ -196,6 +235,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     return createContextInner({
       clientMetadata,
       userId: process.env.MOCK_DEV_USER_ID,
+      workTypeOptIn,
     });
   }
 
@@ -204,6 +244,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
 
   const userAgent = request.headers.get('user-agent') || undefined;
   const clientIp = getRequestClientIP(request.headers);
+  const clientGeo = getRequestClientGeo(request.headers);
 
   // get marketAccessToken from cookies
   const cookieHeader = request.headers.get('cookie');
@@ -221,11 +262,13 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
   const isBatch = request.nextUrl.searchParams.get('batch') === '1';
 
   const commonContext = {
+    clientGeo,
     clientMetadata,
     clientIp,
     llmRelay: isBatch ? undefined : readLlmRelayRequest(request.headers),
     marketAccessToken,
     userAgent,
+    workTypeOptIn,
     workspaceId,
   };
 

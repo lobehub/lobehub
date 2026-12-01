@@ -1,3 +1,4 @@
+import type { UserCredSummary } from '@lobechat/types';
 import { MarketAPIError, orgRefToPathSegment } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -8,6 +9,17 @@ import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspace
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, requireMarketAuth, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
+import {
+  getSandboxProviderKind,
+  MarketSandboxProvider,
+  resolveSandboxSessionConfig,
+} from '@/server/services/sandbox';
+import {
+  mergeCredsEnvListing,
+  resolveInjectedEnvVarsByKey,
+} from '@/server/services/sandbox/credsEnv';
+import { resolveCredKey } from '@/server/utils/credKey';
 
 const log = debug('lambda-router:market:creds');
 
@@ -15,6 +27,7 @@ const MARKET_STATUS_TO_TRPC_CODE: Record<number, TRPCError['code']> = {
   400: 'BAD_REQUEST',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
+  409: 'CONFLICT',
 };
 
 /**
@@ -40,9 +53,9 @@ const credsProcedure = publicProcedure
   // `ctx.workspaceId` from the raw `X-Workspace-Id` header is NOT trustworthy on
   // its own (createLambdaContext copies it verbatim, with no membership check).
   // `cloudWorkspaceAuth` verifies the caller is actually a member before letting
-  // `workspaceId` through — demoting it to `undefined` otherwise. `share` below
-  // is the only procedure here that reads `ctx.workspaceId`; this guarantees it
-  // can never target a workspace the caller doesn't belong to.
+  // `workspaceId` through — demoting it to `undefined` otherwise. `share`,
+  // `publish` and `unshare` below target `ctx.workspaceId`; this guarantees
+  // they can never reach a workspace the caller doesn't belong to.
   .use(cloudWorkspaceAuth)
   .use(marketUserInfo)
   .use(requireMarketAuth)
@@ -58,6 +71,14 @@ const credsProcedure = publicProcedure
   });
 const credsManageProcedure = credsProcedure.use(withRbacPermission('workspace:update:all'));
 
+/**
+ * The active workspace's organization, for share operations that act on one
+ * of a credential's shares. Outside a workspace no org is sent, which Market
+ * accepts while the credential has a single share.
+ */
+const shareTarget = (ctx: { workspaceId?: string | null }) =>
+  ctx.workspaceId ? { orgId: orgRefToPathSegment({ workspaceId: ctx.workspaceId }) } : {};
+
 export const credsRouter = router({
   // Create file credential
   createFile: credsManageProcedure
@@ -66,7 +87,8 @@ export const credsRouter = router({
         description: z.string().optional(),
         fileHashId: z.string().length(64),
         fileName: z.string().min(1),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
       }),
     )
@@ -74,7 +96,10 @@ export const credsRouter = router({
       log('createFile input: %O', { ...input, fileHashId: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createFile(input);
+        const result = await ctx.marketService.market.creds.createFile({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createFile success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -92,7 +117,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         type: z.enum(['kv-env', 'kv-header']),
         values: z.record(z.string(), z.string()),
@@ -102,7 +128,10 @@ export const credsRouter = router({
       log('createKV input: %O', { ...input, values: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createKV(input);
+        const result = await ctx.marketService.market.creds.createKV({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createKV success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -120,7 +149,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         oauthConnectionId: z.number(),
       }),
@@ -129,7 +159,10 @@ export const credsRouter = router({
       log('createOAuth input: %O', input);
 
       try {
-        const result = await ctx.marketService.market.creds.createOAuth(input);
+        const result = await ctx.marketService.market.creds.createOAuth({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createOAuth success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -271,13 +304,16 @@ export const credsRouter = router({
       }
     }),
 
-  // Publish a draft-linked credential (visibility 'private') so the rest of
-  // the workspace's organization can see it. Owner-only — no orgId needed,
-  // the credential is already linked from a prior `share` call.
+  // Publish a privately shared credential so every member of the active
+  // workspace can use it. Owner-only.
   publish: credsProcedure.input(z.object({ id: z.number() })).mutation(async ({ ctx, input }) => {
     log('publish input: id=%d', input.id);
     try {
-      const result = await ctx.marketService.market.creds.publish(input.id);
+      const result = await ctx.marketService.market.creds.publish(
+        input.id,
+        undefined,
+        shareTarget(ctx),
+      );
       log('publish success: id=%d', result.id);
       return result;
     } catch (error) {
@@ -290,8 +326,8 @@ export const credsRouter = router({
   // workspace's Market organization. Always targets `ctx.workspaceId` — never
   // accepts an org id from client input — so `cloudWorkspaceAuth`'s membership
   // check (above) guarantees a caller can never share into a workspace they
-  // don't belong to. Re-callable to change `visibility` on an already-shared
-  // credential (Market's `shareCred` unconditionally overwrites).
+  // don't belong to. A credential can be shared into several workspaces;
+  // calling again for the same one changes that share's `visibility`.
   share: credsProcedure
     .input(
       z.object({
@@ -320,12 +356,16 @@ export const credsRouter = router({
       }
     }),
 
-  // Unshare a credential from its organization (flips back to private,
-  // clears the link). Does not delete the credential.
+  // Remove a credential's share into the active workspace. Does not delete
+  // the credential. Its owner, or an admin of that workspace, may call it.
   unshare: credsProcedure.input(z.object({ id: z.number() })).mutation(async ({ ctx, input }) => {
     log('unshare input: id=%d', input.id);
     try {
-      const result = await ctx.marketService.market.creds.unshare(input.id);
+      const result = await ctx.marketService.market.creds.unshare(
+        input.id,
+        undefined,
+        shareTarget(ctx),
+      );
       log('unshare success: id=%d', result.id);
       return result;
     } catch (error) {
@@ -348,7 +388,9 @@ export const credsRouter = router({
       log('inject input: %O', input);
 
       try {
-        const userId = input.userId || ctx.userId;
+        // The authenticated caller wins: the session is keyed by this id, and
+        // the placement and claim below are resolved for it.
+        const userId = ctx.userId || input.userId;
         if (!userId) {
           throw new TRPCError({
             code: 'BAD_REQUEST',
@@ -356,9 +398,46 @@ export const credsRouter = router({
           });
         }
 
-        const result = await ctx.marketService.market.creds.inject({
+        // Injection often creates the topic's sandbox, so it has to land where
+        // the topic's tool calls run. Resolved here, as `execInSandbox` does,
+        // rather than taken from the client: the browser cannot see the
+        // topic's placement, and without the storage claim on the signed
+        // identity Market ignores the mode and uses the throwaway runtime.
+        // Read as the authenticated caller only, so a request cannot resolve
+        // someone else's topic placement.
+        const sandbox =
+          input.sandbox && ctx.userId
+            ? await resolveSandboxSessionConfig({
+                forExecution: true,
+                // Direct client call, so the caller is always acting as themselves.
+                isShareVisitorRun: false,
+                serverDB: ctx.serverDB,
+                topicId: input.topicId,
+                userId: ctx.userId,
+                workspaceId: ctx.workspaceId ?? undefined,
+              })
+            : undefined;
+
+        // The claim has to ride on the signed identity: Market reads the
+        // entitlement off the trusted-client token, and `ctx.marketService`
+        // was built before it was known.
+        const marketService =
+          sandbox?.claim && ctx.userId
+            ? new MarketService({
+                accessToken: ctx.marketAccessToken,
+                userInfo: {
+                  ...ctx.marketUserInfo,
+                  sandboxStorage: sandbox.claim,
+                  userId: ctx.userId,
+                },
+              })
+            : ctx.marketService;
+
+        const result = await marketService.market.creds.inject({
           keys: input.keys,
           sandbox: input.sandbox,
+          sandboxInstanceId: sandbox?.environment,
+          sandboxMode: sandbox?.mode,
           topicId: input.topicId,
           userId,
         });
@@ -366,7 +445,36 @@ export const credsRouter = router({
           notFound: result.notFound?.length,
           success: result.success,
         });
-        return result;
+
+        const envVarsByKey = await resolveInjectedEnvVarsByKey(input.keys, result, (key) =>
+          marketService.market.creds.inject({
+            keys: [key],
+            sandbox: false,
+            topicId: input.topicId,
+            userId,
+          }),
+        );
+
+        // Market rewrites ~/.creds/env per call; merge it so earlier
+        // injections stay listed. Addressed like the inject call above, so
+        // the merge runs in the sandbox the credentials were written into.
+        if (input.sandbox && getSandboxProviderKind() === 'market') {
+          await mergeCredsEnvListing(
+            new MarketSandboxProvider({
+              marketService,
+              sandboxCwd: sandbox?.cwd,
+              sandboxInstanceId: sandbox?.environment,
+              sandboxMode: sandbox?.mode,
+              sandboxSpecification: sandbox?.specification,
+              sandboxWorkingDir: sandbox?.workingDir,
+              serverDB: ctx.serverDB,
+              topicId: input.topicId,
+              userId,
+            }),
+          );
+        }
+
+        return { ...result, envVarsByKey };
       } catch (error) {
         log('inject error: %O', error);
         throw new TRPCError({
@@ -408,7 +516,7 @@ export const credsRouter = router({
     }),
 
   // List all credentials
-  list: credsProcedure.query(async ({ ctx }) => {
+  list: credsProcedure.query(async ({ ctx }): Promise<{ data?: UserCredSummary[] }> => {
     log('list called');
 
     try {
@@ -417,38 +525,15 @@ export const credsRouter = router({
 
       if (!ctx.workspaceId) return result;
 
-      // A personal credential carries at most one `organizationAccountId` link
-      // at a time (sharing again just overwrites it) — so `organizationAccountId
-      // != null` alone can't tell the frontend "shared to *this* workspace" from
-      // "shared to some other workspace I visited previously". Cross-reference
-      // against the active workspace's own merged view (which already lists the
-      // caller's shared/draft-linked credentials by id) to scope it correctly.
-      // Best-effort: if the workspace has no Market org yet (Community Profile
-      // not set up), don't fail the whole personal list over it — just skip
-      // the enrichment.
-      try {
-        const orgList = await ctx.marketService.market.organizations
-          .creds({ workspaceId: ctx.workspaceId })
-          .list();
-        // `ownerType` is a real field on the Market API response, but the
-        // installed @lobehub/market-sdk's UserCredSummary type hasn't caught
-        // up to it yet — same gap as `injectForSkill` below.
-        const activeWorkspaceCredIds = new Set(
-          (orgList.data as Array<{ id: number; ownerType?: string }> | undefined)
-            ?.filter((c) => c.ownerType === 'user')
-            .map((c) => c.id) ?? [],
-        );
-
-        return {
-          data: result.data?.map((cred) => ({
-            ...cred,
-            sharedToActiveWorkspace: activeWorkspaceCredIds.has(cred.id),
-          })),
-        };
-      } catch (orgListError) {
-        log('list: failed to resolve active-workspace share scope: %O', orgListError);
-        return result;
-      }
+      const workspaceId = ctx.workspaceId;
+      return {
+        data: result.data?.map((cred) => ({
+          ...cred,
+          sharedToActiveWorkspace: !!cred.shares?.some(
+            (share) => share.workspaceId === workspaceId,
+          ),
+        })),
+      };
     } catch (error) {
       log('list error: %O', error);
       throw new TRPCError({
@@ -469,28 +554,9 @@ export const credsRouter = router({
    * server-mode runs read the same list.
    */
   listForContext: credsProcedure.query(async ({ ctx }) => {
-    const result = ctx.workspaceId
-      ? await ctx.marketService.market.organizations.creds({ workspaceId: ctx.workspaceId }).list()
-      : await ctx.marketService.market.creds.list();
-    const creds = (result.data ?? []) as Array<{
-      description?: string;
-      key: string;
-      name: string;
-      ownerDisplayName?: string;
-      ownerType?: 'organization' | 'user';
-      type: string;
-    }>;
+    const creds = await listCredentialFacts(ctx.marketService.market, ctx.workspaceId);
     log('listForContext success: %d credentials (workspace=%s)', creds.length, ctx.workspaceId);
-    return {
-      data: creds.map((cred) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
-    };
+    return { data: creds };
   }),
 
   listOAuthConnections: credsManageProcedure.query(async ({ ctx }) => {

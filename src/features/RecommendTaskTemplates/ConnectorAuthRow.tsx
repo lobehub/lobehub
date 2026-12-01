@@ -54,7 +54,7 @@ export const ConnectorAuthRow = memo<ConnectorAuthRowProps>(({ disabled, spec, o
         disabled={disabled}
         loading={isConnecting}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={handleConnect}
       >
         {t('taskTemplate.action.connect.short')}

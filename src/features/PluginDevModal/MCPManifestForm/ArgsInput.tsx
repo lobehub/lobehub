@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon, Button, Input, type InputProps } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Input, type InputProps } from '@lobehub/ui';
 import { Plus, X } from 'lucide-react';
 import React, { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,7 +62,7 @@ const ArgsInput = memo<ArgsInputProps>(({ value = [], onChange, ...res }) => {
               res.onBlur?.(e);
             }}
           />
-          <Button icon={Plus} size="small" type="primary" onClick={handleAddArg} />
+          <Button icon={Plus} size="small" variant="primary" onClick={handleAddArg} />
         </Flexbox>
       ) : (
         <>
@@ -88,7 +87,7 @@ const ArgsInput = memo<ArgsInputProps>(({ value = [], onChange, ...res }) => {
             icon={Plus}
             size="small"
             style={{ alignSelf: 'flex-start' }}
-            type="dashed"
+            variant="dashed"
             onClick={handleAddArg}
           >
             {t('ArgsInput.addArgument')}

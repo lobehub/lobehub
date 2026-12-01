@@ -2,7 +2,6 @@ import type { TaskDetailSubtask } from '@lobechat/types';
 import type { TreeDataNode } from '@lobehub/ui';
 import {
   ActionIcon,
-  Block,
   Collapsible,
   confirmModal,
   cssVar,
@@ -12,6 +11,8 @@ import {
   toast,
   Tree,
 } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArchiveIcon, ListTodoIcon, PlayCircle, Plus } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
@@ -36,11 +37,14 @@ import TaskSubtaskProgressTag from '../features/TaskSubtaskProgressTag';
 import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
 import { useTaskContextMenuActions } from '../features/useTaskItemContextMenu';
-import AccordionArrowIcon from '../shared/AccordionArrowIcon';
 import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { styles } from '../shared/style';
 import { taskDetailPath } from '../shared/taskDetailPath';
+import { useTaskListOriginState } from '../shared/taskListOrigin';
+import { useTaskHoverPrefetch } from '../shared/useTaskHoverPrefetch';
 import RunSubtasksPreview from './RunSubtasksPreview';
+import TaskSectionHeader from './TaskSectionHeader';
+import TaskSubtaskStatusBar from './TaskSubtaskStatusBar';
 import TopicStatusIcon from './TopicStatusIcon';
 
 type TaskStatus = 'backlog' | 'canceled' | 'completed' | 'failed' | 'paused' | 'running';
@@ -56,6 +60,35 @@ const TASK_STATUS_SET = new Set<TaskStatus>([
 
 const toTaskStatus = (status: string): TaskStatus =>
   TASK_STATUS_SET.has(status as TaskStatus) ? (status as TaskStatus) : 'backlog';
+
+// The empty section's add target: a dashed full-width row under the heading,
+// so "no subtasks yet" and "add one" read as one place.
+const emptyStyles = stylex.create({
+  add: {
+    alignItems: 'center',
+    backgroundColor: { 'default': 'transparent', ':hover': sxVar.colorFillTertiary },
+    borderColor: sxVar.colorBorder,
+    borderRadius: sxVar.borderRadius,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    color: { 'default': sxVar.colorTextTertiary, ':hover': sxVar.colorTextSecondary },
+    cursor: 'pointer',
+    display: 'flex',
+    font: 'inherit',
+    gap: 6,
+    height: 36,
+    outlineColor: sxVar.colorPrimary,
+    outlineOffset: 2,
+    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
+    outlineWidth: 2,
+    paddingInline: 12,
+    width: '100%',
+  },
+  disabled: {
+    cursor: 'not-allowed',
+    opacity: 0.6,
+  },
+});
 
 interface TaskTreeNode {
   children: TaskTreeNode[];
@@ -74,6 +107,7 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
   const hasRunningTopic = Boolean(task.runningTopic);
   const hasName = !!task.name;
   const activeWorkspaceId = useActiveWorkspaceId();
+  const hoverPrefetch = useTaskHoverPrefetch(task.id);
 
   return (
     <Flexbox
@@ -82,18 +116,21 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
       gap={8}
       justify="space-between"
       style={{ minWidth: 0, width: '100%' }}
+      onMouseEnter={hoverPrefetch.onMouseEnter}
+      onMouseLeave={hoverPrefetch.onMouseLeave}
+      onPointerDown={hoverPrefetch.onPointerDown}
     >
       <span
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TaskPriorityTag priority={task.priority} size={14} taskIdentifier={task.identifier} />
+        <TaskPriorityTag priority={task.priority} size={14} taskIdentifier={task.id} />
       </span>
       <span
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TaskStatusTag size={14} status={status} taskIdentifier={task.identifier}>
+        <TaskStatusTag size={14} status={status} taskIdentifier={task.id}>
           {hasRunningTopic ? <TopicStatusIcon size={14} status="running" /> : undefined}
         </TaskStatusTag>
       </span>
@@ -123,15 +160,14 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
         {shouldShowMemberAssignee(activeWorkspaceId, task.assigneeUserId) && (
           <AssigneeMemberSelector
             currentUserId={task.assigneeUserId ?? null}
-            disabled={isRunning}
             taskCreatorId={task.createdByUserId}
-            taskIdentifier={task.identifier}
+            taskIdentifier={task.id}
             taskVisibility={task.visibility}
           >
             <span
               style={{
                 alignItems: 'center',
-                cursor: isRunning ? 'not-allowed' : 'pointer',
+                cursor: 'pointer',
                 display: 'inline-flex',
                 flex: 'none',
               }}
@@ -147,7 +183,8 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
         <AssigneeAgentSelector
           currentAgentId={task.assignee?.id ?? null}
           disabled={isRunning}
-          taskIdentifier={task.identifier}
+          taskCreatorId={task.createdByUserId}
+          taskIdentifier={task.id}
           taskVisibility={task.visibility}
         >
           <span
@@ -169,7 +206,7 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
 const toTreeData = (tree: TaskTreeNode[]): TreeDataNode[] => {
   return tree.map((node) => ({
     children: toTreeData(node.children),
-    key: node.task.identifier,
+    key: node.task.id!,
     title: <SubtaskTitle task={node.task} />,
   }));
 };
@@ -178,6 +215,7 @@ const TaskSubtasks = memo(() => {
   const { t } = useTranslation('chat');
 
   const navigate = useWorkspaceAwareNavigate();
+  const taskListOriginState = useTaskListOriginState();
   const { allowed: canEditTask, reason } = usePermission('create_content');
   const agentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
   // Subtask composers inherit the parent's visibility as their default — a
@@ -198,7 +236,7 @@ const TaskSubtasks = memo(() => {
     const map = new Map<string, TaskDetailSubtask>();
     const walk = (items: TaskDetailSubtask[]) => {
       for (const item of items) {
-        map.set(item.identifier, item);
+        if (item.id) map.set(item.id, item);
         if (item.children?.length) walk(item.children);
       }
     };
@@ -207,11 +245,15 @@ const TaskSubtasks = memo(() => {
   }, [subtasks]);
 
   const handleNavigate = useCallback(
-    (identifier: string) => {
-      const subtask = subtaskMap.get(identifier);
-      navigate(taskDetailPath(identifier, subtask?.assignee?.id ?? undefined, subtask?.name));
+    (id: string) => {
+      const subtask = subtaskMap.get(id);
+      if (!subtask?.id) return;
+      navigate(
+        taskDetailPath(subtask.identifier, subtask?.assignee?.id ?? undefined, subtask?.name),
+        { state: taskListOriginState },
+      );
     },
-    [navigate, subtaskMap],
+    [navigate, subtaskMap, taskListOriginState],
   );
 
   const treeData = useMemo(() => {
@@ -227,6 +269,7 @@ const TaskSubtasks = memo(() => {
       event.preventDefault();
       showContextMenu(
         buildItems({
+          id: subtask.id!,
           archivedAt: subtask.archivedAt ?? null,
           assigneeAgentId: subtask.assignee?.id,
           assigneeUserId: subtask.assigneeUserId,
@@ -239,6 +282,7 @@ const TaskSubtasks = memo(() => {
         }),
       );
       installKeyboardHandlers({
+        id: subtask.id!,
         archivedAt: subtask.archivedAt ?? null,
         assigneeAgentId: subtask.assignee?.id,
         assigneeUserId: subtask.assigneeUserId,
@@ -319,54 +363,41 @@ const TaskSubtasks = memo(() => {
     <Flexbox gap={8}>
       {hasSubtasks ? (
         <>
-          <Flexbox horizontal align="center" justify="space-between">
-            <Flexbox horizontal align="center" gap={8}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={8}
-                paddingBlock={4}
-                paddingInline={8}
-                style={{ cursor: 'pointer', width: 'fit-content' }}
-                variant="borderless"
-                onClick={() => setIsExpanded((prev) => !prev)}
-              >
-                <Icon color={cssVar.colorTextDescription} icon={ListTodoIcon} size={16} />
-                <Text color={cssVar.colorTextSecondary} fontSize={13} weight={500}>
-                  {t('taskDetail.subtasks')}
-                </Text>
-                <AccordionArrowIcon
-                  isOpen={isExpanded}
-                  style={{ color: cssVar.colorTextDescription }}
-                />
-              </Block>
+          <TaskSectionHeader
+            icon={ListTodoIcon}
+            isOpen={isExpanded}
+            title={t('taskDetail.subtasks')}
+            count={
               <TaskSubtaskProgressTag
                 currentIdentifier={taskId}
                 subtasks={subtasks}
                 onSubtaskClick={handleNavigate}
               />
-            </Flexbox>
-            <Flexbox horizontal align="center" gap={4}>
-              <ActionIcon
-                disabled={!canEditTask || isPlanning}
-                icon={PlayCircle}
-                loading={isPlanning}
-                size="small"
-                title={canEditTask ? t('taskDetail.runAll') : reason}
-                onClick={handleRunAll}
-              />
-              <ActionIcon
-                disabled={!canEditTask}
-                icon={Plus}
-                size="small"
-                title={canEditTask ? t('taskDetail.addSubtask') : reason}
-                onClick={toggleCreating}
-              />
-            </Flexbox>
-          </Flexbox>
+            }
+            extra={
+              <>
+                <ActionIcon
+                  disabled={!canEditTask || isPlanning}
+                  icon={PlayCircle}
+                  loading={isPlanning}
+                  size="small"
+                  title={canEditTask ? t('taskDetail.runAll') : reason}
+                  onClick={handleRunAll}
+                />
+                <ActionIcon
+                  disabled={!canEditTask}
+                  icon={Plus}
+                  size="small"
+                  title={canEditTask ? t('taskDetail.addSubtask') : reason}
+                  onClick={toggleCreating}
+                />
+              </>
+            }
+            onToggle={() => setIsExpanded((prev) => !prev)}
+          />
           <Collapsible open={isExpanded}>
             <Flexbox gap={8}>
+              <TaskSubtaskStatusBar subtasks={subtasks} />
               {isCreating && (
                 <CreateTaskInlineEntry
                   autoFocus
@@ -395,24 +426,20 @@ const TaskSubtasks = memo(() => {
         </>
       ) : (
         <>
-          <Block
-            clickable
-            horizontal
-            align="center"
-            gap={8}
-            paddingBlock={4}
-            paddingInline={8}
-            style={{ width: 'fit-content' }}
-            title={canEditTask ? undefined : reason}
-            variant="borderless"
-            onClick={toggleCreating}
-          >
-            <Icon color={cssVar.colorTextDescription} icon={Plus} size={16} />
-            <Text color={cssVar.colorTextSecondary} fontSize={13} weight={500}>
-              {t('taskDetail.addSubtask')}
-            </Text>
-          </Block>
-          {isCreating && (
+          <TaskSectionHeader
+            icon={ListTodoIcon}
+            title={t('taskDetail.subtasks')}
+            extra={
+              <ActionIcon
+                disabled={!canEditTask}
+                icon={Plus}
+                size="small"
+                title={canEditTask ? t('taskDetail.addSubtask') : reason}
+                onClick={toggleCreating}
+              />
+            }
+          />
+          {isCreating ? (
             <CreateTaskInlineEntry
               autoFocus
               agentId={agentId ?? undefined}
@@ -422,6 +449,19 @@ const TaskSubtasks = memo(() => {
               onCollapse={() => setIsCreating(false)}
               onCreated={() => setIsCreating(false)}
             />
+          ) : (
+            // aria-disabled rather than disabled: a disabled button swallows the
+            // hover that shows why it is unavailable.
+            <button
+              aria-disabled={!canEditTask}
+              title={canEditTask ? undefined : reason}
+              type={'button'}
+              onClick={toggleCreating}
+              {...stylex.props(emptyStyles.add, !canEditTask && emptyStyles.disabled)}
+            >
+              <Icon icon={Plus} size={14} />
+              {t('taskDetail.addSubtask')}
+            </button>
           )}
         </>
       )}

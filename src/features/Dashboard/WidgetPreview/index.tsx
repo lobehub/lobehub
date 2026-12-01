@@ -24,6 +24,7 @@ import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import { formatDuration } from '../utils/format';
 import { getDashboardPath } from '../utils/path';
@@ -41,7 +42,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   root: css`
     width: 100%;
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
   `,
@@ -133,7 +134,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
           data-widget-open-portal
           icon={PanelRightOpenIcon}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => openDashboardWidget(widget.id, run.id)}
         >
           {t('chat.openDetail')}
@@ -166,7 +167,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
             icon={RocketIcon}
             loading={publishing}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={handlePublish}
           >
             {t('chat.publish')}
@@ -191,7 +192,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
               icon={ArrowUpRightIcon}
               key={dashboard.id}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => navigate(getDashboardPath(dashboard))}
             >
               {t('chat.onDashboard', { title: dashboard.title })}
