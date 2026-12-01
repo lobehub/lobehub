@@ -85,7 +85,7 @@ const AccountPools = ({ accounts }: { accounts: QuotaAccount[] }) => {
   const create = canManage && (
     <Button
       icon={PlusIcon}
-      type={pools?.length ? 'default' : 'primary'}
+      variant={pools?.length ? 'outline' : 'primary'}
       onClick={() => openPoolFormModal()}
     >
       {t('subscriptionAccounts.pools.create')}
