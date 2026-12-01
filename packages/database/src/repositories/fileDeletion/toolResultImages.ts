@@ -76,12 +76,11 @@ export const findToolResultImageFileIds = async (
 };
 
 /**
- * Whether nothing shows a `files` row anymore: no tool call in the file's owner
- * scope (a copied conversation keeps its images, trashed ones may come back),
- * no Work version (a collection or file Work outlives its conversation), and no
- * message attachment or document.
+ * Whether no tool call in the file's owner scope shows a `files` row (a copied
+ * conversation keeps its images, trashed ones may come back) and no Work version
+ * names it (a collection or file Work outlives its conversation).
  */
-export const toolResultFileUnreferenced = (trx: Transaction) => {
+export const fileNotShownByToolCallOrWork = (trx: Pick<Transaction, 'select'>) => {
   const sameScope = (table: typeof messagePlugins | typeof works) =>
     or(
       eq(table.userId, files.userId),
@@ -121,6 +120,17 @@ export const toolResultFileUnreferenced = (trx: Transaction) => {
           ),
         ),
     ),
+  );
+};
+
+/**
+ * Whether nothing shows a tool-result `files` row anymore: no tool call or Work
+ * version (see {@link fileNotShownByToolCallOrWork}), and no message attachment
+ * or document.
+ */
+export const toolResultFileUnreferenced = (trx: Transaction) =>
+  and(
+    fileNotShownByToolCallOrWork(trx),
     notExists(
       trx
         .select({ id: messagesFiles.fileId })
@@ -131,4 +141,3 @@ export const toolResultFileUnreferenced = (trx: Transaction) => {
       trx.select({ id: documents.id }).from(documents).where(eq(documents.fileId, files.id)),
     ),
   );
-};

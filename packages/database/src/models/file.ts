@@ -30,25 +30,22 @@ import {
 } from '../repositories/fileDeletion';
 import type { FileItem, NewFile, NewGlobalFile } from '../schemas';
 import {
-  agentsFiles,
   asyncTasks,
   channelMessageFiles,
   documents,
   files,
   filesToSessions,
-  generations,
   globalFiles,
   knowledgeBaseFiles,
   knowledgeBases,
   meetings,
   messages,
   messagesFiles,
-  messageTTS,
   topics,
   users,
-  verifyEvidence,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { fileUnreferenced } from '../utils/fileReferences';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
@@ -314,68 +311,14 @@ export class FileModel {
         .for('update');
       if (!file) return;
 
-      const [messageReference] = await trx
-        .select({ id: messagesFiles.fileId })
-        .from(messagesFiles)
-        .where(eq(messagesFiles.fileId, id))
-        .limit(1);
-      if (messageReference) return;
-      const [channelReference] = await trx
-        .select({ id: channelMessageFiles.fileId })
-        .from(channelMessageFiles)
-        .where(eq(channelMessageFiles.fileId, id))
-        .limit(1);
-      if (channelReference) return;
-
-      const [sessionReference] = await trx
-        .select({ id: filesToSessions.fileId })
-        .from(filesToSessions)
-        .where(eq(filesToSessions.fileId, id))
-        .limit(1);
-      if (sessionReference) return;
-
       // Content references keep hidden uploads alive, including soft-deleted documents.
       // The file lock conflicts with FK inserts, so concurrent attachments cannot be lost.
-      // Upload sessions and derived chunks are bookkeeping, not surviving content owners.
-      const [contentReference] = await trx
-        .select({ id: documents.fileId })
-        .from(documents)
-        .where(eq(documents.fileId, id))
-        .unionAll(
-          trx
-            .select({ id: knowledgeBaseFiles.fileId })
-            .from(knowledgeBaseFiles)
-            .where(eq(knowledgeBaseFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: agentsFiles.fileId })
-            .from(agentsFiles)
-            .where(eq(agentsFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: generations.fileId })
-            .from(generations)
-            .where(eq(generations.fileId, id)),
-        )
-        .unionAll(
-          trx.select({ id: messageTTS.fileId }).from(messageTTS).where(eq(messageTTS.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: verifyEvidence.fileId })
-            .from(verifyEvidence)
-            .where(eq(verifyEvidence.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: meetings.audioFileId })
-            .from(meetings)
-            .where(eq(meetings.audioFileId, id)),
-        )
+      const [unreferenced] = await trx
+        .select({ id: files.id })
+        .from(files)
+        .where(and(eq(files.id, id), fileUnreferenced(trx)))
         .limit(1);
-      if (contentReference) return;
+      if (!unreferenced) return;
 
       return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
     });
