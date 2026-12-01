@@ -2,7 +2,7 @@ import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { Avatar, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { type FC, type KeyboardEvent } from 'react';
+import { type FC, type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
@@ -10,6 +10,7 @@ import { ProviderIcon } from '@/components/LobeIcons';
 import { isCustomBranding } from '@/const/version';
 
 import { type ProviderSummary } from '../types';
+import { getRevealScrollTop } from '../utils';
 
 // StyleX resolves `stylex.create` values at build time, so they must be declared in this file.
 const RAIL_WIDTH = 48;
@@ -118,6 +119,22 @@ export const ProviderRail: FC<ProviderRailProps> = ({
   providers,
 }) => {
   const { t } = useTranslation('components');
+  const railRef = useRef<HTMLDivElement>(null);
+
+  // The panel opens on the current model's provider, which sits below the rail's fold when many
+  // providers are enabled. Scroll only the rail, and leave an already-visible selection in place.
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const tab = rail?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!rail || !tab) return;
+
+    rail.scrollTop = getRevealScrollTop(
+      rail.getBoundingClientRect(),
+      tab.getBoundingClientRect(),
+      rail.scrollTop,
+    );
+  }, [activeProvider]);
+
   // Roving tab stop: Tab enters the rail on the selected provider (the first one while a search
   // spans them all), and the arrow keys move between providers, as a vertical tablist does.
   const focusIndex = Math.max(
@@ -152,6 +169,7 @@ export const ProviderRail: FC<ProviderRailProps> = ({
     <div
       aria-label={t('ModelSwitchPanel.providerRail')}
       aria-orientation="vertical"
+      ref={railRef}
       role="tablist"
       {...stylex.props(styles.root)}
       onKeyDown={handleKeyDown}

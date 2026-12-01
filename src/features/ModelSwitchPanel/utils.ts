@@ -59,6 +59,25 @@ export const getListItemKey = (item: ListItem): string => {
   }
 };
 
+interface VerticalEdges {
+  bottom: number;
+  top: number;
+}
+
+/**
+ * Scroll offset that brings `item` fully inside the scroll `container`, or the current offset when
+ * it is already visible. Edges are viewport coordinates, as `getBoundingClientRect` returns them.
+ */
+export const getRevealScrollTop = (
+  container: VerticalEdges,
+  item: VerticalEdges,
+  scrollTop: number,
+): number => {
+  if (item.top < container.top) return scrollTop - (container.top - item.top);
+  if (item.bottom > container.bottom) return scrollTop + (item.bottom - container.bottom);
+  return scrollTop;
+};
+
 /**
  * Input price relative to the $1 / 1M input tokens baseline, so the model list
  * can compare cost at a glance. Tiered pricing uses its first (cheapest) tier.

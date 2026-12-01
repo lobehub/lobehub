@@ -6,6 +6,7 @@ import {
   formatPriceMultiplier,
   getInputPriceMultiplier,
   getListItemKey,
+  getRevealScrollTop,
   resolveModelDisabledReason,
   resolvePanelHiddenPredicate,
 } from './utils';
@@ -139,5 +140,21 @@ describe('getListItemKey', () => {
 
   it('keys single-provider rows sharing a display name apart', () => {
     expect(getListItemKey(row('gpt-35-turbo'))).not.toBe(getListItemKey(row('gpt-35-turbo-16k')));
+  });
+});
+
+describe('getRevealScrollTop', () => {
+  const rail = { bottom: 400, top: 0 };
+
+  it('keeps the offset when the item is already visible', () => {
+    expect(getRevealScrollTop(rail, { bottom: 236, top: 200 }, 40)).toBe(40);
+  });
+
+  it('scrolls down just enough to show an item below the fold', () => {
+    expect(getRevealScrollTop(rail, { bottom: 476, top: 440 }, 0)).toBe(76);
+  });
+
+  it('scrolls up just enough to show an item above the visible area', () => {
+    expect(getRevealScrollTop(rail, { bottom: 16, top: -20 }, 120)).toBe(100);
   });
 });
