@@ -876,6 +876,27 @@ P1 只交付用户管理：`/admin` 用户列表、搜索、详情、禁用 / �
 
 例外是后续的「管理员共享到工作区」能力（独立任务）：写入只允许新增 / 撤销工作区行，并记录 `share_origin` 与操作者；个人侧（含工作区 owner）不得移除管理员共享的设备。
 
+### 17.1.1 例外：工作区本身可重命名 / 删除
+
+`/admin/workspaces` 的**工作区**（不是别人的设备归属）是管理员治理的对象，因此控制台可以对它写入：
+
+| 操作   | 接口                                     | 边界                                                                     |
+| ------ | ---------------------------------------- | ------------------------------------------------------------------------ |
+| 重命名 | `renameWorkspace({ workspaceId, name })` | 只改 `name`，**不改 `slug`**（slug 是既有链接的地址）；非 owner 也可改名 |
+| 删除   | `deleteWorkspace({ workspaceId })`       | **owner-only**，非 owner 返回 `BAD_REQUEST NOT_WORKSPACE_OWNER`          |
+
+删除的副作用必须被产品承认：成员立即失去访问、工作区设备解绑、**不可恢复**，所以前端必须二次确认。
+
+删除顺序（顺序本身是设计的一部分）：
+
+1. `assertWorkspace` → 不存在 `NOT_FOUND WORKSPACE_NOT_FOUND`；
+2. owner 校验 —— `WorkspaceModel.delete` 的 `DELETE` 带 `primaryOwnerId = 操作者`，管理员删别人的工作区会静默删 0 行，必须显式拒绝而不是静默成功；
+3. pending agent TRANSFER 检查 —— 命中即 `PRECONDITION_FAILED AGENT_TRANSFER_PENDING_OWNER_DELETE`，**此刻还没有任何写入**；
+4. 逐个工作区设备行 `deviceGateway.unenrollWorkspace`（尽力而为，离线视为成功：删行才是授权边界）→ 删行，`share_origin = 'admin'` 的共享行一并清掉；
+5. 删工作区 —— 成员行 / 团队行 /agents 等由 `workspaces.id` 外键级联。
+
+第 3 步放在设备处理**之前**是刻意的：否则一个被 transfer 拦下的删除会留下「设备已解绑、工作区还在」的半成品。
+
 ### 17.2 行身份必须用真实唯一键
 
 `devices` 的两个唯一键是 `(user_id, device_id)`（`devices_user_id_device_id_unique`）与 `(workspace_id, device_id)`。不能用 `(workspaceId, deviceId)` 一把梭：`lh connect --device-id` 可让两个 owner 用同一个 deviceId（`apps/cli/src/device/register.ts` 的 `resolveDeviceIdentity()` 在显式 id 时绕过哈希）。

@@ -1007,6 +1007,20 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
     });
   };
 
+  /**
+   * Every device row enrolled in one workspace, with the `userId` each row was
+   * enrolled under. Deleting the workspace needs that owner to close the
+   * matching `workspace:<id>` connection, so the pair travels together.
+   */
+  listWorkspaceDeviceRows = async (
+    workspaceId: string,
+  ): Promise<{ deviceId: string; userId: string }[]> => {
+    return this.db
+      .select({ deviceId: devices.deviceId, userId: devices.userId })
+      .from(devices)
+      .where(eq(devices.workspaceId, workspaceId));
+  };
+
   /** Shares created from the console for one owner's personal device. */
   listAdminDeviceShares = async (ownerId: string, personalDeviceId: string) => {
     return this.db
