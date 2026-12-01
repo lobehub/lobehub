@@ -589,6 +589,7 @@
   "devicePools.agents.title": "绑定的 Agent（{{count}}）",
   "devicePools.agents.untitled": "未命名 Agent",
   "devicePools.chip.account": "账号池 · {{name}}",
+  "devicePools.chip.accountMissing": "已删除的账号池",
   "devicePools.chip.accountTip": "每次运行会先在此 Agent 的账号池中挑选账号，再选择登录了该账号的设备。",
   "devicePools.chip.device": "设备池 · {{name}}",
   "devicePools.chip.deviceTip": "每次运行会在此 Agent 的设备池中挑选在线设备。可在 Agent 的环境设置中修改。",
