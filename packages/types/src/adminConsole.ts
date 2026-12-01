@@ -348,6 +348,15 @@ export const ADMIN_CONSOLE_ERROR = {
   memberNotFound: 'MEMBER_NOT_FOUND',
   /** The workspace itself does not exist. */
   workspaceNotFound: 'WORKSPACE_NOT_FOUND',
+  /** Deleting a workspace the acting admin does not own. */
+  notWorkspaceOwner: 'NOT_WORKSPACE_OWNER',
+  /**
+   * Deleting a workspace whose execution environments still reference it. The
+   * FK is `restrict`, so the row cannot go before its builds do.
+   */
+  workspaceHasEnvironments: 'WORKSPACE_HAS_ENVIRONMENTS',
+  /** Deleting a workspace that still owes a pending agent transfer. */
+  agentTransferPendingOwnerDelete: 'AGENT_TRANSFER_PENDING_OWNER_DELETE',
   /** The workspace owner is billing-bound and read-only in the console. */
   ownerImmutable: 'OWNER_ROLE_IMMUTABLE',
   ownerCannotBeRemoved: 'OWNER_CANNOT_BE_REMOVED',

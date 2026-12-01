@@ -17,12 +17,12 @@ import {
   Text,
   toast,
 } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
 import { useDebounce } from 'ahooks';
 import { PlusIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { openRenameModal } from '@/components/RenameModal';
 import NavHeader from '@/features/NavHeader';
 import SettingContainer from '@/features/Setting/SettingContainer';
 import { adminConsoleService } from '@/services/adminConsole';
@@ -32,10 +32,14 @@ import { useAdminWorkspaceMembers, useAdminWorkspaces } from '../hooks/useAdminW
 import AddMemberModal from './AddMemberModal';
 import { getWorkspaceErrorText } from './errorText';
 import MemberRow from './MemberRow';
-import { styles } from './style';
+import { pageAfterRemove } from './utils';
+import WorkspaceRow from './WorkspaceRow';
 
 /** How long typing settles before a keystroke becomes a workspace query. */
 const WORKSPACE_SEARCH_DEBOUNCE_MS = 300;
+
+/** Mirrors the server's `renameWorkspace` input bound, so the input stops before the request does. */
+const RENAME_MAX_LENGTH = 255;
 
 const CreateWorkspaceForm = memo<{ onCreated: () => void }>(({ onCreated }) => {
   const { t } = useTranslation('adminConsole');
@@ -197,6 +201,64 @@ const Workspaces = memo(() => {
 
   const items = data?.items ?? [];
 
+  const openRename = (workspace: AdminWorkspaceListItem) => {
+    openRenameModal({
+      defaultValue: workspace.name,
+      description: t('workspaces.renameHint'),
+      maxLength: RENAME_MAX_LENGTH,
+      title: t('workspaces.renameTitle'),
+      onSave: async (name) => {
+        try {
+          await adminConsoleService.renameWorkspace({ name, workspaceId: workspace.id });
+          // An open drawer titles itself with the name it was opened with.
+          setSelected((current) =>
+            current && current.id === workspace.id ? { ...current, name } : current,
+          );
+          await mutate();
+          toast.success(t('workspaces.renamed'));
+        } catch (error) {
+          // Rethrowing is what keeps the dialog open: a rejected save must not
+          // discard the name the admin just typed.
+          toast.error(getWorkspaceErrorText(error, t));
+          throw error;
+        }
+      },
+    });
+  };
+
+  const openDelete = (workspace: AdminWorkspaceListItem) => {
+    confirmModal({
+      cancelText: t('cancel', { ns: 'common' }),
+      content: t('workspaces.deleteContent'),
+      okButtonProps: { danger: true },
+      okText: t('workspaces.delete'),
+      title: t('workspaces.deleteTitle', { name: workspace.name }),
+      // The modal keeps its confirm button loading (and therefore inert) until
+      // this settles, so a second click cannot send a second delete.
+      onOk: async () => {
+        try {
+          await adminConsoleService.deleteWorkspace(workspace.id);
+        } catch (error) {
+          // A refused delete stays in the dialog with the reason as a toast:
+          // closing it would look like the workspace went away.
+          toast.error(getWorkspaceErrorText(error, t));
+          throw error;
+        }
+
+        // The drawer was showing members of a workspace that no longer exists.
+        if (selected?.id === workspace.id) setSelected(null);
+
+        toast.success(t('workspaces.deleted'));
+
+        // `items` still holds the page as it was before the delete: one row on
+        // a page past the first means the page is about to be empty.
+        const nextPage = pageAfterRemove({ page, rowsOnPage: items.length });
+        if (nextPage === page) await mutate();
+        else setPage(nextPage);
+      },
+    });
+  };
+
   return (
     <>
       <NavHeader>
@@ -247,40 +309,13 @@ const Workspaces = memo(() => {
             />
           ) : (
             items.map((workspace) => (
-              <div
+              <WorkspaceRow
                 key={workspace.id}
-                {...stylex.props(styles.listRow)}
-                role={'button'}
-                tabIndex={0}
-                onClick={() => setSelected(workspace)}
-                onKeyDown={(event) => {
-                  // Enter and Space are what a button answers to; Space would
-                  // otherwise scroll the page.
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault();
-                  setSelected(workspace);
-                }}
-              >
-                <div {...stylex.props(styles.listRowMain)}>
-                  <Text ellipsis weight={500}>
-                    {workspace.name}
-                  </Text>
-                  <Text ellipsis type={'secondary'}>
-                    {workspace.slug}
-                  </Text>
-                </div>
-                <div {...stylex.props(styles.listRowStats)}>
-                  <Text type={'secondary'}>
-                    {t('workspaces.members', { count: workspace.memberCount })}
-                  </Text>
-                  <Text type={'secondary'}>
-                    {t('workspaces.devices', { count: workspace.deviceCount })}
-                  </Text>
-                  <Text ellipsis style={{ maxWidth: 200 }} type={'secondary'}>
-                    {workspace.ownerUsername ?? workspace.ownerEmail}
-                  </Text>
-                </div>
-              </div>
+                workspace={workspace}
+                onDelete={openDelete}
+                onOpen={setSelected}
+                onRename={openRename}
+              />
             ))
           )}
 

@@ -28,6 +28,18 @@ describe('getWorkspaceErrorText', () => {
     expect(text({})).toBe('resolved:workspaces.error.generic');
   });
 
+  it('explains why a delete was refused instead of showing the code', () => {
+    expect(text(new Error('NOT_WORKSPACE_OWNER'))).toBe(
+      'resolved:workspaces.error.notWorkspaceOwner',
+    );
+    expect(text(new Error('WORKSPACE_HAS_ENVIRONMENTS'))).toBe(
+      'resolved:workspaces.error.workspaceHasEnvironments',
+    );
+    expect(text(new Error('AGENT_TRANSFER_PENDING_OWNER_DELETE'))).toBe(
+      'resolved:workspaces.error.agentTransferPendingDelete',
+    );
+  });
+
   it('handles a thrown non-Error value', () => {
     expect(text('boom')).toBe('resolved:workspaces.error.generic');
     expect(text(undefined)).toBe('resolved:workspaces.error.generic');

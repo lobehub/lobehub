@@ -11,6 +11,12 @@ import * as stylex from '@stylexjs/stylex';
  */
 export const styles = stylex.create({
   // ── Workspace list ──────────────────────────────────────────────────────
+  /**
+   * The card: border, radius and hover wash stay on the wrapper so hovering the
+   * trailing menu highlights the same surface. The click and the focus ring
+   * live on `listRowButton` inside it — a menu trigger cannot sit inside a
+   * `role="button"` element.
+   */
   listRow: {
     alignItems: 'center',
     backgroundColor: {
@@ -21,17 +27,33 @@ export const styles = stylex.create({
     borderRadius: 8,
     borderStyle: 'solid',
     borderWidth: 1,
-    cursor: 'pointer',
     display: 'flex',
-    gap: 16,
-    justifyContent: 'space-between',
-    outlineColor: cssVar.colorPrimaryBorder,
-    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
-    outlineWidth: { 'default': 0, ':focus-visible': 2 },
-    paddingBlock: 12,
+    gap: 8,
+    paddingBlock: 4,
     paddingInline: 16,
     transitionDuration: '0.15s',
     transitionProperty: 'background-color',
+  },
+  /** Only the content area is interactive; the ring hugs it, inset by the card padding. */
+  listRowButton: {
+    alignItems: 'center',
+    borderRadius: 6,
+    cursor: 'pointer',
+    display: 'flex',
+    flex: '1',
+    gap: 16,
+    justifyContent: 'space-between',
+    minWidth: 0,
+    outlineColor: cssVar.colorPrimaryBorder,
+    outlineOffset: 2,
+    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
+    outlineWidth: { 'default': 0, ':focus-visible': 2 },
+    paddingBlock: 8,
+  },
+  listRowActions: {
+    alignItems: 'center',
+    display: 'flex',
+    flexShrink: 0,
   },
   listRowMain: {
     display: 'flex',
