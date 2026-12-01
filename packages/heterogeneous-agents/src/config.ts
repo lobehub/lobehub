@@ -84,16 +84,13 @@ export const getHeterogeneousAgentConfigOrThrow = (
 export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
   !!getHarnessDefinition(type)?.sessionInitialModel;
 
-const SYSTEM_ROLE_TYPES = new Set<string>(['claude-code']);
-
 /**
  * Whether the agent's core instruction (`systemRole`) reaches this external
- * agent: Claude Code appends it to its own system prompt
- * (`SpawnAgentOptions.systemPrompt`). Every other agent runs on its own
- * system prompt alone, so settings neither offer nor promise the instruction.
+ * agent (`HarnessDefinition.appendsSystemPrompt`). Every other agent runs on its
+ * own system prompt alone, so settings neither offer nor promise the instruction.
  */
 export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
-  !!type && SYSTEM_ROLE_TYPES.has(type);
+  !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
 
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
+  usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from '../config';
 import { heteroAgentSupportsImageInput } from '../imageInput';
@@ -65,6 +66,7 @@ describe('harness definitions', () => {
       const def: HarnessDefinition = definition;
       expect(heteroAgentSupportsImageInput(type)).toBe(def.imageInput);
       expect(usesHeterogeneousSessionInitialModel(type)).toBe(def.sessionInitialModel);
+      expect(usesHeterogeneousAgentSystemRole(type)).toBe(!!def.appendsSystemPrompt);
       expect(getServerDefaultHeterogeneousAgentConfig(type)).toEqual(def.serverDefault);
       expect(getHeterogeneousProviderBindingCapability(type)?.protocols).toEqual(
         def.providerBinding?.protocols,
