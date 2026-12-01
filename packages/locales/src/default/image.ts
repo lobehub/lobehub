@@ -39,7 +39,6 @@ export default {
   'config.title': 'Configuration',
   'config.thinkingLevel.label': 'Thinking Level',
   'config.thinkingLevel.options.high': 'High',
-  'config.thinkingLevel.options.low': 'Low',
   'config.thinkingLevel.options.medium': 'Medium',
   'config.thinkingLevel.options.minimal': 'Minimal',
   'config.watermark.label': 'Watermark',

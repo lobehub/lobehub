@@ -38,7 +38,6 @@
   "config.steps.label": "步数",
   "config.thinkingLevel.label": "思考水平",
   "config.thinkingLevel.options.high": "高",
-  "config.thinkingLevel.options.low": "低",
   "config.thinkingLevel.options.medium": "中",
   "config.thinkingLevel.options.minimal": "最小",
   "config.title": "配置",
