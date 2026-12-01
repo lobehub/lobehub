@@ -37,6 +37,7 @@ export const resolveActivationSets = ({
   const optInIds = new Set(discoverBuiltins ? [] : connectorIdList);
 
   return {
+    connectedConnectorIds: connected,
     connectorIds,
     disabledIdSet: new Set([
       ...getLegacyDisabledBuiltinToolIds(uninstalled, getBuiltinOverrides(rawPlugins)),
