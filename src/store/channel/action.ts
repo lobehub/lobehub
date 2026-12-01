@@ -1,3 +1,4 @@
+import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
 import type {
   ChannelListItem,
   ChannelPublicThread,
@@ -44,7 +45,7 @@ import { initialState, useChannelStore } from './store';
  * listed reply is) refresh every few seconds, idle ones once a minute.
  */
 export const CHANNEL_ACTIVE_REFRESH_MS = 3000;
-export const CHANNEL_IDLE_REFRESH_MS = 60_000;
+export { CHANNEL_IDLE_REFRESH_MS };
 /**
  * While the gateway socket is live, the fetch hooks re-read on every `channel_changed`, so
  * polling is only a safety net. Work in progress keeps a shorter one: a reply that stalls

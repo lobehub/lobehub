@@ -1,6 +1,6 @@
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 
-import { channelRouteMeta, channelSettingsRouteMeta } from '@/features/Channels/routeMeta';
+import { BusinessProjectWorkspaceRoutes } from '@/business/client/BusinessDesktopRoutes';
 import { dashboardRouteMeta } from '@/features/Dashboard/routeMeta';
 import {
   projectConversationRouteMeta,
@@ -24,7 +24,7 @@ const LegacyProjectConversationRedirect = () => {
 };
 
 /**
- * One project's workspace under `/project/:projectId`: its home, channels, topics, tasks,
+ * One project's workspace under `/project/:projectId`: its home, topics, tasks,
  * settings, goals, dashboards and acceptance. Mounted under the workspace
  * layout in `desktopRouter.shared.tsx`.
  */
@@ -49,27 +49,7 @@ export const projectWorkspaceRoute: RouteObject = {
       path: 'topic/:topicId?',
     },
     { element: <LegacyProjectConversationRedirect />, path: 'conversation/:topicId?' },
-    {
-      // A thread opened as the page. The Channel page reads it from the path, so moving
-      // between the thread beside the Channel and the thread page keeps the page mounted.
-      children: [{ path: 'threads/:threadId' }],
-      element: dynamicElement(
-        () => import('@/routes/(main)/project/[projectId]/channels/[channelId]'),
-        'Desktop > Project Channel',
-        { preloadId: 'channels' },
-      ),
-      handle: { meta: channelRouteMeta },
-      path: 'channels/:channelId',
-    },
-    {
-      element: dynamicElement(
-        () => import('@/routes/(main)/project/[projectId]/channels/[channelId]/settings'),
-        'Desktop > Project Channel Settings',
-        { preloadId: 'channels' },
-      ),
-      handle: { meta: channelSettingsRouteMeta },
-      path: 'channels/:channelId/settings',
-    },
+    ...BusinessProjectWorkspaceRoutes,
     {
       element: dynamicElement(
         () => import('@/routes/(main)/project/[projectId]/tasks'),

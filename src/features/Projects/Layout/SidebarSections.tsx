@@ -1,8 +1,8 @@
 import { AccordionRoot } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 
+import { ChannelSection } from '@/business/client/channel/ChannelList';
 import { type TopicListScopeAgent } from '@/features/AgentSidebar/Topic/TopicListScope';
-import { ChannelSection } from '@/features/Channels/ChannelList';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 

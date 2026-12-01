@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { channelBasePath, matchChannel, matchChannelThread } from './paths';
+import { channelBasePath, matchChannel, matchChannelThread } from './channel';
 
 describe('matchChannel', () => {
   it.each([
