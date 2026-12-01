@@ -12,7 +12,9 @@ const state = vi.hoisted(() => ({
   isDesktop: false,
   localSandboxEntryEnabled: false,
   revalidateCapability: vi.fn(),
+  sandboxSelection: {} as Record<string, unknown>,
   selectTarget: vi.fn(),
+  toTemporary: vi.fn(),
   useLocalSandboxCapability: vi.fn(),
 }));
 
@@ -101,6 +103,9 @@ vi.mock('../DeviceGroupSubmenu', () => ({
   default: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 vi.mock('../useSandboxNetworkToggle', () => ({ useSandboxNetworkToggle: () => vi.fn() }));
+vi.mock('../useSandboxOptions', () => ({
+  useSandboxOptions: () => ({ selection: state.sandboxSelection, toTemporary: state.toTemporary }),
+}));
 vi.mock('../useTopicAwareTargetSelect', () => ({
   useTopicAwareTargetSelect: () => ({ selectTarget: state.selectTarget, topicDeviceId: undefined }),
 }));
@@ -115,7 +120,9 @@ beforeEach(() => {
   state.isDesktop = false;
   state.localSandboxEntryEnabled = false;
   state.revalidateCapability.mockReset();
+  state.sandboxSelection = {};
   state.selectTarget.mockReset().mockResolvedValue(undefined);
+  state.toTemporary.mockReset().mockResolvedValue(undefined);
   state.useLocalSandboxCapability.mockReset();
 });
 
@@ -149,6 +156,45 @@ describe('HeteroDeviceSwitcher — cloud sandbox', () => {
     await Promise.resolve();
 
     expect(state.selectTarget).toHaveBeenCalledWith('sandbox', undefined, undefined, undefined);
+  });
+
+  // A conversation bound to a folder on a retired drive is refused by the
+  // server until the placement is gone; the pick is the way out, as the old
+  // "Temporary" option was.
+  it('clears a drive placement the conversation still carries once the sandbox is saved', async () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    state.sandboxSelection = { workingDirectory: 'projects/demo' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).toHaveBeenCalledTimes(1);
+    const afterApply = state.selectTarget.mock.calls[0][3] as () => Promise<void>;
+    expect(state.toTemporary).not.toHaveBeenCalled();
+    await afterApply();
+    expect(state.toTemporary).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the drive placement in place when the conversation already runs in the sandbox', async () => {
+    state.sandboxSelection = { instanceId: 'inst-1' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).not.toHaveBeenCalled();
+    expect(state.toTemporary).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a temporary conversation alone when it is already in the sandbox', async () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).not.toHaveBeenCalled();
+    expect(state.toTemporary).not.toHaveBeenCalled();
   });
 });
 

@@ -60,6 +60,8 @@ import OptionRow from './OptionRow';
 import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
+import { useSandboxOptions } from './useSandboxOptions';
+import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
 
 /** Toast for each wake refusal the user can act on. */
@@ -195,7 +197,7 @@ interface HeteroDeviceSwitcherProps {
 }
 
 const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placement }) => {
-  const { t } = useTranslation(['chat', 'setting']);
+  const { t } = useTranslation(['chat', 'setting', 'device']);
   const [open, setOpen] = useState(false);
   const navigate = useWorkspaceAwareNavigate();
   const { canUseResource } = useChatInputResourceAccess();
@@ -388,6 +390,30 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     },
     [selectTarget],
   );
+
+  // The drive is gone, so the cloud sandbox is always temporary — but a
+  // conversation can still carry a folder or an environment directory it was
+  // bound to on a retired drive, and the server refuses to run it there. The
+  // pick clears that placement, as the old "Temporary" option did, so the
+  // conversation continues in a temporary sandbox. Only read while the menu
+  // could act on it.
+  const { selection: sandboxSelection, toTemporary } = useSandboxOptions(agentId, {
+    enabled: supportsSandbox && (open || executionTarget === 'sandbox'),
+    topicId,
+  });
+  const handleSelectSandbox = async () => {
+    const clearPlacement = isPersistentSelection(sandboxSelection) ? toTemporary : undefined;
+    try {
+      if (executionTarget === 'sandbox') {
+        setOpen(false);
+        await clearPlacement?.();
+        return;
+      }
+      await handleSelect('sandbox', undefined, undefined, clearPlacement);
+    } catch {
+      toast.error(t('workingDirectory.drive.pickFailed', { ns: 'device' }));
+    }
+  };
 
   // Setting up the backend raises an elevation prompt and creates a dedicated
   // OS account, so it only ever happens on this explicit click. The popover
@@ -706,8 +732,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         />
       )}
       {/* One cloud sandbox, picked directly: it always runs as a temporary
-          sandbox now that the drive is gone. A runtime that cannot use it gets
-          a disabled row saying why. */}
+          sandbox now that the drive is gone, and the pick drops any drive
+          placement the conversation still carries. A runtime that cannot use
+          it gets a disabled row saying why. */}
       {supportsSandbox ? (
         <OptionRow
           compact
@@ -720,7 +747,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               {t('heteroAgent.executionTarget.sandboxFreeTag')}
             </Tag>
           }
-          onClick={() => void handleSelect('sandbox')}
+          onClick={() => void handleSelectSandbox()}
         />
       ) : (
         <OptionRow
