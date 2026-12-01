@@ -11,7 +11,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import { normalizeDayjsLocale } from '@/utils/dayjsLocale';
 
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
-import { CalendarEntryCard } from './CalendarEntryCard';
+import { CalendarEntryCard, CalendarGroupRow } from './CalendarEntryCard';
 import {
   buildMonthGrid,
   collectScheduledEntries,
@@ -19,19 +19,19 @@ import {
   formatViewerTimezone,
   groupEntriesByDay,
   resolveWeekStart,
-  type TaskCalendarEntry,
   weeklySchedulePatternFor,
 } from './calendarModel';
+import { buildDayRows, type CalendarDayRow, classifyTaskCadence, dayRowKey } from './dayRows';
 import { useTaskCalendarTasks } from './useTaskCalendarTasks';
 
 /** How often the calendar's clock advances: today's highlight and which runs are still ahead. */
 const CLOCK_TICK_MS = 60_000;
 
-/** Entries the "+N" popover lists before naming how many more there are. */
-const POPOVER_MAX_ENTRIES = 100;
+/** Lines the "+N" popover lists before naming how many more there are. */
+const POPOVER_MAX_ROWS = 100;
 
-/** Entries a day cell shows before folding the rest behind "+N". */
-const VISIBLE_ENTRIES_PER_DAY = 3;
+/** Lines a day cell shows before folding the rest behind "+N". */
+const VISIBLE_ROWS_PER_DAY = 3;
 
 const styles = stylex.create({
   cell: {
@@ -43,7 +43,7 @@ const styles = stylex.create({
     borderInlineStartWidth: 1,
     display: 'flex',
     flexDirection: 'column',
-    gap: 4,
+    gap: 2,
     minHeight: 120,
     minWidth: 0,
     padding: 6,
@@ -81,13 +81,20 @@ const styles = stylex.create({
   more: {
     backgroundColor: 'transparent',
     borderStyle: 'none',
-    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
     cursor: 'pointer',
     font: 'inherit',
     fontSize: 12,
     paddingBlock: 0,
-    paddingInline: 6,
+    paddingInline: 4,
     textAlign: 'start',
+  },
+  month: {
+    color: cssVar.colorText,
+    fontSize: 15,
+    fontVariantNumeric: 'tabular-nums',
+    fontWeight: 500,
+    marginInline: 8,
   },
   outside: {
     backgroundColor: cssVar.colorFillQuaternary,
@@ -113,50 +120,54 @@ const styles = stylex.create({
 
 interface DayCellProps {
   day: Dayjs;
-  entries: TaskCalendarEntry[];
   inMonth: boolean;
   isToday: boolean;
   /** Set on today and later days: creates a task scheduled on this weekday. */
   onCreate?: (schedulePattern: string) => void;
   routeScope: TaskItemRouteScope;
+  rows: CalendarDayRow[];
 }
 
-interface DayEntriesListProps {
-  entries: TaskCalendarEntry[];
-  renderCard: (entry: TaskCalendarEntry) => ReactNode;
+interface DayRowsListProps {
+  renderRow: (row: CalendarDayRow) => ReactNode;
+  rows: CalendarDayRow[];
   title: string;
 }
 
-/** Every entry of one day, as the "+N" popover lists them. */
-const DayEntriesList = ({ entries, renderCard, title }: DayEntriesListProps) => {
+/** Every line of one day, as the "+N" popover lists them. */
+const DayRowsList = ({ renderRow, rows, title }: DayRowsListProps) => {
   const { t } = useTranslation('chat');
   return (
     <Flexbox gap={4} style={{ maxHeight: 360, overflowY: 'auto' }} width={240}>
       <Text fontSize={12} type={'secondary'} weight={500}>
         {title}
       </Text>
-      {entries.slice(0, POPOVER_MAX_ENTRIES).map(renderCard)}
-      {entries.length > POPOVER_MAX_ENTRIES && (
+      {rows.slice(0, POPOVER_MAX_ROWS).map(renderRow)}
+      {rows.length > POPOVER_MAX_ROWS && (
         <Text fontSize={12} type={'secondary'}>
-          {t('taskList.calendar.more', { count: entries.length - POPOVER_MAX_ENTRIES })}
+          {t('taskList.calendar.more', { count: rows.length - POPOVER_MAX_ROWS })}
         </Text>
       )}
     </Flexbox>
   );
 };
 
-const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, onCreate, routeScope }) => {
+const DayCell = memo<DayCellProps>(({ day, rows, inMonth, isToday, onCreate, routeScope }) => {
   const { t, i18n } = useTranslation('chat');
   const locale = normalizeDayjsLocale(i18n.language);
-  const visible = entries.slice(0, VISIBLE_ENTRIES_PER_DAY);
-  const hidden = entries.length - visible.length;
-  const renderCard = (entry: TaskCalendarEntry) => (
-    <CalendarEntryCard
-      entry={entry}
-      key={`${entry.kind}:${entry.task.id}:${entry.at.getTime()}`}
-      routeScope={routeScope}
-    />
-  );
+  const visible = rows.slice(0, VISIBLE_ROWS_PER_DAY);
+  const hidden = rows.length - visible.length;
+  const renderRow = (row: CalendarDayRow) =>
+    row.kind === 'group' ? (
+      <CalendarGroupRow key={dayRowKey(row)} routeScope={routeScope} row={row} />
+    ) : (
+      <CalendarEntryCard
+        cadence={row.cadence}
+        entry={row.entry}
+        key={dayRowKey(row)}
+        routeScope={routeScope}
+      />
+    );
 
   return (
     <div
@@ -176,7 +187,7 @@ const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, onCreate, 
           />
         )}
       </div>
-      {visible.map(renderCard)}
+      {visible.map(renderRow)}
       {hidden > 0 && (
         <Popover
           arrow={false}
@@ -185,9 +196,9 @@ const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, onCreate, 
           content={
             // One element per closed popover: the cards are built only when
             // the popover mounts its content.
-            <DayEntriesList
-              entries={entries}
-              renderCard={renderCard}
+            <DayRowsList
+              renderRow={renderRow}
+              rows={rows}
               title={day.locale(locale).format(t('taskList.calendar.dayFormat'))}
             />
           }
@@ -252,9 +263,14 @@ const TaskCalendar = memo<TaskCalendarProps>(
 
     // Normalized once: every read below goes through this list.
     const tasks = useMemo(() => data?.tasks ?? [], [data]);
-    const { entriesByDay, planTruncated } = useMemo(() => {
+    const { rowsByDay, planTruncated } = useMemo(() => {
       const { entries, truncated } = collectScheduledEntries(tasks, range, now);
-      return { entriesByDay: groupEntriesByDay(entries), planTruncated: truncated };
+      // Cadence is judged across the whole grid, so a task reads the same on every day.
+      const cadence = classifyTaskCadence(entries);
+      const byDay = new Map<string, CalendarDayRow[]>();
+      for (const [key, dayEntries] of groupEntriesByDay(entries))
+        byDay.set(key, buildDayRows(dayEntries, cadence));
+      return { planTruncated: truncated, rowsByDay: byDay };
     }, [now, range, tasks]);
 
     const todayKey = dayKey(now);
@@ -277,9 +293,9 @@ const TaskCalendar = memo<TaskCalendarProps>(
               title={t('taskList.calendar.nextMonth')}
               onClick={() => setMonth((current) => current.add(1, 'month'))}
             />
-            <Text as={'h2'} style={{ fontSize: 16, fontWeight: 600, margin: 0, marginInline: 8 }}>
+            <span aria-level={2} role={'heading'} {...stylex.props(styles.month)}>
               {month.locale(locale).format(t('taskList.calendar.monthFormat'))}
-            </Text>
+            </span>
             <Button size={'small'} onClick={() => setMonth(dayjs(now).startOf('month'))}>
               {t('taskList.calendar.today')}
             </Button>
@@ -332,11 +348,11 @@ const TaskCalendar = memo<TaskCalendarProps>(
               return (
                 <DayCell
                   day={day}
-                  entries={entriesByDay.get(key) ?? []}
                   inMonth={day.month() === month.month()}
                   isToday={key === todayKey}
                   key={key}
                   routeScope={routeScope}
+                  rows={rowsByDay.get(key) ?? []}
                   onCreate={
                     canCreate && onCreateScheduled && key >= todayKey
                       ? onCreateScheduled

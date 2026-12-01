@@ -3563,6 +3563,8 @@ export default {
   'taskList.calendar.empty.description':
     'Automated tasks run on a schedule. Each run shows up here with its result and a short note.',
   'taskList.calendar.empty.title': 'No automated tasks yet',
+  'taskList.calendar.groupLabel': '{{name}} · {{count}} runs this day',
+  'taskList.calendar.groupLabelFailed': '{{name}} · {{count}} runs this day, {{failed}} failed',
   'taskList.calendar.monthFormat': 'MMMM YYYY',
   'taskList.calendar.more': '+{{count}} more',
   'taskList.calendar.nextMonth': 'Next month',
