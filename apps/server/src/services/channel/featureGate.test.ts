@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelHistoryService } from './ChannelHistoryService';
-import { isChannelSidebarEnabled } from './featureGate';
+import { isAgentDirectChannelEnabled } from './featureGate';
 
 const getFlags = vi.hoisted(() => vi.fn());
 vi.mock('@/server/featureFlags', () => ({ getServerFeatureFlagsStateFromRuntimeConfig: getFlags }));
@@ -36,9 +36,9 @@ describe('the `channel` flag', () => {
     [true, true],
     [false, false],
     [undefined, false],
-  ])('shows the sidebar for %s as %s', async (flag, expected) => {
+  ])('opens direct Channels for %s: %s', async (flag, expected) => {
     getFlags.mockResolvedValue({ enableChannels: flag });
-    await expect(isChannelSidebarEnabled('user-1')).resolves.toBe(expected);
+    await expect(isAgentDirectChannelEnabled('user-1')).resolves.toBe(expected);
     expect(getFlags).toHaveBeenCalledWith('user-1');
   });
 });

@@ -5,7 +5,6 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { useChannelSidebarEnabled } from '@/features/Channels/useChannelSidebarEnabled';
 import { useFetchFavorites } from '@/features/Favorites';
 import { useNavLayout } from '@/hooks/useNavLayout';
 import { useGlobalStore } from '@/store/global';
@@ -21,7 +20,6 @@ import { openCustomizeSidebarModal } from './CustomizeSidebarModal';
 
 /** Whether a sidebar entry renders anything right now, mirroring the section components. */
 const useSectionRenders = (): ((key: string) => boolean) => {
-  const channelsEnabled = useChannelSidebarEnabled();
   const isLogin = useUserStore(authSelectors.isLogin);
   const favoriteCount = useHomeStore((s) => favoriteSelectors.favoriteList(s)?.length);
   // SWR dedupes this with the Favorites section's own request.
@@ -39,11 +37,9 @@ const useSectionRenders = (): ((key: string) => boolean) => {
 
     return (key: string) => {
       switch (key) {
-        case 'agent': {
-          return true;
-        }
+        case 'agent':
         case 'channels': {
-          return channelsEnabled;
+          return true;
         }
         // Mirrors the section: shown with items, or with a retry after a failed first load.
         case 'favorites': {
@@ -63,15 +59,7 @@ const useSectionRenders = (): ((key: string) => boolean) => {
         }
       }
     };
-  }, [
-    bottomMenuItems,
-    channelsEnabled,
-    favoriteCount,
-    favoritesError,
-    isLogin,
-    recentCount,
-    topNavItems,
-  ]);
+  }, [bottomMenuItems, favoriteCount, favoritesError, isLogin, recentCount, topNavItems]);
 };
 
 /**

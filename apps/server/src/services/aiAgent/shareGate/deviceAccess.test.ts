@@ -90,8 +90,8 @@ describe('resolveShareVisitorDeviceAccess', () => {
     expect(filterAddressBookPeople).not.toHaveBeenCalled();
   });
 
-  // The `channel` flag only hides the Channels sidebar; it no longer turns contacts off.
-  it('grants a listed contact while the Channels sidebar is off for the owner', async () => {
+  // The `channel` flag no longer turns contacts off.
+  it('grants a listed contact while the `channel` flag is off for the owner', async () => {
     const config = { deviceAccess: 'allowlist', deviceAllowUserIds: ['visitor-1'] } as const;
     filterAddressBookPeople.mockResolvedValue(['visitor-1']);
 

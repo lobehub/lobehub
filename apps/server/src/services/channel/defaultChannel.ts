@@ -4,7 +4,7 @@ import { onAgentCreated } from '@/business/server/channel/onAgentCreated';
 import { PROJECT_DEFAULT_CHANNEL_TITLE } from '@/database/repositories/channel/displayTitle';
 
 import { ChannelService } from './ChannelService';
-import { isChannelSidebarEnabled } from './featureGate';
+import { isAgentDirectChannelEnabled } from './featureGate';
 
 /**
  * Title of the Channel a new workspace or project starts with; members can rename it. Deleting
@@ -62,13 +62,13 @@ export interface AgentDirectChannelParams {
 /**
  * Opens the direct conversation between a person and the Agent they just created, named after the
  * Agent and bound to no device; see `ChannelService.createDirect`. Then hands the Agent to the
- * `onAgentCreated` slot, which may seed its documents. Both run only while the Channels sidebar is on for
+ * `onAgentCreated` slot, which may seed its documents. Both run only while the `channel` flag is on for
  * the creator, and each failure is reported on its own.
  */
 export const createAgentDirectChannel = async ({ db, ...context }: AgentDirectChannelParams) => {
   let enabled = false;
   await openForCreator('the direct channel of a new agent', context, async () => {
-    enabled = await isChannelSidebarEnabled(context.userId);
+    enabled = await isAgentDirectChannelEnabled(context.userId);
     if (!enabled) return;
     await new ChannelService(db, context.userId, context.workspaceId).createDirect(context.agentId);
   });

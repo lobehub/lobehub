@@ -34,7 +34,7 @@ describe('channelRouter feature flag', () => {
     list.mockResolvedValue([]);
   });
 
-  // The flag only hides the Channels sidebar; Agents and pages still call the API.
+  // The flag no longer gates the API: Agents and pages call it for everyone.
   it.each([false, undefined, true])('serves the call while `channel` is %s', async (value) => {
     flags.enableChannels = value;
     await expect(caller.list()).resolves.toEqual({ data: [], success: true });

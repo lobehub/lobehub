@@ -24,7 +24,7 @@ const webContext: SettingsSearchContext = {
 };
 
 describe('settings search index', () => {
-  // The `channel` flag only hides the Channels sidebar; Channels still route replies.
+  // Channels are available to everyone, so their reply routing setting is always listed.
   it('always exposes the channel decision setting', () => {
     const item = SETTINGS_SEARCH_ITEMS.find(
       (entry) => entry.labelKey === 'systemAgent.channelRouting.title',

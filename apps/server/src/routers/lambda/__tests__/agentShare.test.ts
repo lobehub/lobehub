@@ -541,7 +541,7 @@ describe('agentShareRouter', () => {
       );
     });
 
-    it('stores an open grant for every visitor while the Channels sidebar is off', async () => {
+    it('stores an open grant for every visitor while the `channel` flag is off', async () => {
       const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: false });
 
@@ -553,9 +553,9 @@ describe('agentShareRouter', () => {
       );
     });
 
-    // The `channel` flag only hides the Channels sidebar: contacts stay available, so a
+    // The `channel` flag no longer gates contacts: they stay available, so a
     // contact grant is stored and the address book is listed while it is off.
-    it('accepts a contact grant while the Channels sidebar is off for the Agent owner', async () => {
+    it('accepts a contact grant while the `channel` flag is off for the Agent owner', async () => {
       const caller = agentShareRouter.createCaller(await createContextInner({ userId: 'user-1' }));
       mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true, enableChannels: false });
       mockFilterAddressBookPeople.mockResolvedValue(['user-bob']);

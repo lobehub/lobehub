@@ -108,7 +108,7 @@ Source: user clarification during acceptance round 6 (2026-10-27).
 
 ## LOBE-UX-015 — Feature-gated settings follow the feature's availability
 
-An unreleased feature's settings, search results and settings summary counts use the same per-user feature flag as the feature itself; a default-on preference does not bypass that rollout gate. A flag gates only what it is documented to gate: the `channel` flag hides the Channels sidebar entry, not Channels themselves, so Channel decision settings are always shown.
+An unreleased feature's settings, search results and settings summary counts use the same per-user feature flag as the feature itself; a default-on preference does not bypass that rollout gate. A flag gates only what it is documented to gate: the `channel` flag only decides whether a new Agent gets a direct Channel, not whether Channels are available, so Channel decision settings are always shown.
 
 Platform visibility follows where the user can use the setting, not where its implementation process runs. A runtime available to Web conversations through a connected device belongs in General Labs; reserve `desktopOnly` for capabilities that require the Electron shell. Codex App Server dispatch reads the same user preference on Web and Desktop. Verify the Web toggle, persistence after refresh, and the selected runtime on the receiving device; a merged adapter or a successful native probe alone does not prove that conversations use it.
 

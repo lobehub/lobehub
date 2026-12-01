@@ -1,12 +1,11 @@
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
 /**
- * Whether the Channels sidebar is shown to this user (runtime flag `channel`, off by default).
- * The flag only decides what is surfaced: Channel APIs, pages and Agent history reads
- * (`lobe-channel`, `lh channel`) are open to everyone. The server reads it to skip the direct
- * Channel it would otherwise open for a new Agent, which only shows up in that sidebar.
+ * Whether a new Agent gets its creator's direct Channel (runtime flag `channel`, off by default).
+ * That is all the flag decides: Channel APIs, pages and Agent history reads (`lobe-channel`,
+ * `lh channel`) are open to everyone, and the sidebar entry is the user's own choice.
  */
-export const isChannelSidebarEnabled = async (userId?: string) =>
+export const isAgentDirectChannelEnabled = async (userId?: string) =>
   (await getServerFeatureFlagsStateFromRuntimeConfig(userId)).enableChannels === true;
 
 /**

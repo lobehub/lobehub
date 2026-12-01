@@ -21,14 +21,12 @@ describe('CustomizeSidebarModal', () => {
     });
   });
 
-  it('offers Channels, hideable, only while the Channels sidebar is enabled', () => {
-    expect(getSortableSidebarItemIds(false).has('channels')).toBe(false);
-    expect(getSortableSidebarItemIds(false, { channelsEnabled: true }).has('channels')).toBe(true);
-    expect(getSortableSidebarItemIds(true, { channelsEnabled: true }).has('channels')).toBe(true);
+  // Channels start hidden; the customizer is where the user turns them on.
+  it('always offers Channels, hideable', () => {
+    expect(getSortableSidebarItemIds(false).has('channels')).toBe(true);
+    expect(getSortableSidebarItemIds(true).has('channels')).toBe(true);
 
-    const channels = getAvailableSidebarItems(true, { channelsEnabled: true }).find(
-      (item) => item.id === 'channels',
-    );
+    const channels = getAvailableSidebarItems(true).find((item) => item.id === 'channels');
     expect(channels).toMatchObject({ labelKey: 'title', labelNs: 'channel' });
     expect(channels?.alwaysVisible).toBeUndefined();
   });

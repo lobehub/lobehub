@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANNELS_HIDDEN_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+
 import Body from './index';
 
 interface MockGlobalState {
@@ -141,7 +143,8 @@ beforeEach(() => {
   };
   mocks.globalState = {
     status: {
-      hiddenSidebarSections: [],
+      // Channels shown: the user turned them on after they became hidden by default.
+      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT],
       sidebarExpandedKeys: ['recents', 'agent'],
       sidebarItems: ['recents', 'agent'],
     },
@@ -259,6 +262,16 @@ describe('Home sidebar body', () => {
     expect(children[0]).toHaveAttribute('data-testid', 'sidebar-channels');
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-recents'));
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+  });
+
+  it('leaves Channels out by default', () => {
+    mocks.globalState.status.sidebarItems = ['recents', 'agent', 'channels'];
+    mocks.globalState.status.hiddenSidebarSections = [];
+
+    render(<Body />);
+
+    expect(screen.queryByTestId('sidebar-channels')).toBeNull();
+    expect(screen.getByTestId('sidebar-item-agent')).toBeInTheDocument();
   });
 
   it('leaves Channels out once they are hidden', () => {

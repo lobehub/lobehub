@@ -119,7 +119,7 @@ export const lifecycleRouter = router({
       return ctx.agentModel.countAgents(input);
     }),
   /**
-   * Create a standalone agent, with the creator's direct Channel to it while the Channels sidebar
+   * Create a standalone agent, with the creator's direct Channel to it while the `channel` flag
    * is on for them (none for a hidden `virtual` agent).
    * Returns the created agent ID.
    */

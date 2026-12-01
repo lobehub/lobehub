@@ -489,17 +489,14 @@ describe('project store replicas', () => {
       );
       expect(useProjectStore.getState().projectListMap.all[0].id).toBe('p3');
     });
-    it("refetches Channels for the new project's default Channel only while they are on", async () => {
+    // Anyone can turn the Channels sidebar on, so this no longer waits for the `channel` flag.
+    it("refetches Channels for the new project's default Channel", async () => {
       seed();
       await waitSeeded();
       vi.mocked(projectService.create).mockResolvedValue(ok(project('p3', 'Launch')) as any);
       vi.mocked(projectService.listAll).mockImplementation(pending);
       mocks.refreshChannelList.mockResolvedValue(undefined);
 
-      await act(() => useProjectStore.getState().createProject({ name: 'Launch' }));
-      expect(mocks.refreshChannelList).not.toHaveBeenCalled();
-
-      mocks.enableChannels = true;
       await act(() => useProjectStore.getState().createProject({ name: 'Launch' }));
       await waitFor(() => expect(mocks.refreshChannelList).toHaveBeenCalledTimes(1));
     });

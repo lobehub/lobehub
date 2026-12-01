@@ -42,7 +42,6 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { getRouteById } from '@/config/routes';
-import { useChannelSidebarEnabled } from '@/features/Channels/useChannelSidebarEnabled';
 import { useGlobalStore } from '@/store/global';
 import { DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -81,24 +80,11 @@ const ALL_SIDEBAR_ITEMS: SidebarItemConfig[] = [
   { id: 'resource', labelKey: 'tab.resource', routeId: 'resource' },
 ];
 
-interface SidebarItemAvailability {
-  channelsEnabled?: boolean;
-}
+export const getAvailableSidebarItems = (_isWorkspaceMode: boolean): SidebarItemConfig[] =>
+  ALL_SIDEBAR_ITEMS;
 
-export const getAvailableSidebarItems = (
-  isWorkspaceMode: boolean,
-  { channelsEnabled = false }: SidebarItemAvailability = {},
-): SidebarItemConfig[] =>
-  ALL_SIDEBAR_ITEMS.filter((item) => {
-    if (item.id === 'channels' && !channelsEnabled) return false;
-    return true;
-  });
-
-export const getSortableSidebarItemIds = (
-  isWorkspaceMode: boolean,
-  options?: SidebarItemAvailability,
-): Set<string> =>
-  new Set(getAvailableSidebarItems(isWorkspaceMode, options).map((item) => item.id));
+export const getSortableSidebarItemIds = (isWorkspaceMode: boolean): Set<string> =>
+  new Set(getAvailableSidebarItems(isWorkspaceMode).map((item) => item.id));
 
 const ITEM_MAP = new Map(ALL_SIDEBAR_ITEMS.map((item) => [item.id, item]));
 
@@ -307,10 +293,9 @@ const CustomizeSidebarContent = memo(() => {
   );
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const isWorkspaceMode = !!useActiveWorkspaceSlug();
-  const channelsEnabled = useChannelSidebarEnabled();
   const sortableItemIds = useMemo(
-    () => getSortableSidebarItemIds(isWorkspaceMode, { channelsEnabled }),
-    [isWorkspaceMode, channelsEnabled],
+    () => getSortableSidebarItemIds(isWorkspaceMode),
+    [isWorkspaceMode],
   );
   const filteredStoreItems = useMemo(
     () => storeItems.filter((id) => sortableItemIds.has(id)),

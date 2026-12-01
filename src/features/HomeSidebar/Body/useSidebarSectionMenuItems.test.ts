@@ -1,10 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANNELS_HIDDEN_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
 
 const mocks = vi.hoisted(() => ({
-  channelsEnabled: true,
   favorites: [{ id: 'f1' }] as unknown[] | undefined,
   favoritesError: undefined as Error | undefined,
   links: ['tasks', 'image'],
@@ -21,9 +22,6 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 vi.mock('@/store/global', () => ({
   useGlobalStore: (selector: (s: unknown) => unknown) =>
     selector({ status: mocks.status, updateSystemStatus: mocks.updateSystemStatus }),
-}));
-vi.mock('@/features/Channels/useChannelSidebarEnabled', () => ({
-  useChannelSidebarEnabled: () => mocks.channelsEnabled,
 }));
 vi.mock('@/features/Favorites', () => ({
   useFetchFavorites: () => ({ error: mocks.favoritesError }),
@@ -59,15 +57,15 @@ const find = (items: MenuItem[], key: string) => items.find((item) => item.key =
 
 describe('useSidebarSectionMenuItems', () => {
   beforeEach(() => {
-    mocks.channelsEnabled = true;
     mocks.favorites = [{ id: 'f1' }];
     mocks.favoritesError = undefined;
     mocks.links = ['tasks', 'image'];
     mocks.recents = [{ id: 'r1' }];
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
+    // Channels shown: the user turned them on after they became hidden by default.
     mocks.status = {
-      hiddenSidebarSections: [],
+      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT],
       sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
     };
   });
@@ -99,13 +97,13 @@ describe('useSidebarSectionMenuItems', () => {
   });
 
   it('hides the section', () => {
-    mocks.status.hiddenSidebarSections = ['recents'];
+    mocks.status.hiddenSidebarSections = ['recents', CHANNELS_HIDDEN_BY_DEFAULT];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
     act(() => hide.onClick!());
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({
-      hiddenSidebarSections: ['recents', 'favorites'],
+      hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT, 'favorites'],
     });
   });
 
@@ -131,7 +129,7 @@ describe('useSidebarSectionMenuItems', () => {
     expect(find(itemsFor('channels'), 'moveDown').disabled).toBe(true);
     expect(find(itemsFor('agent'), 'moveDown').disabled).toBe(false);
 
-    mocks.channelsEnabled = false;
+    mocks.status.hiddenSidebarSections = ['channels', CHANNELS_HIDDEN_BY_DEFAULT];
     expect(find(itemsFor('agent'), 'moveDown').disabled).toBe(true);
   });
 
@@ -153,8 +151,7 @@ describe('useSidebarSectionMenuItems', () => {
     ]);
   });
 
-  it('steps over hidden sections and Channels while they are off', () => {
-    mocks.channelsEnabled = false;
+  it('steps over hidden sections, Channels included by default', () => {
     mocks.status = {
       hiddenSidebarSections: ['recents'],
       sidebarItems: ['tasks', 'agent', 'recents', 'channels', 'favorites', '__spacer__', 'image'],
