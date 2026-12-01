@@ -1,6 +1,7 @@
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   arrayEntity,
@@ -17,7 +18,6 @@ import {
   type ProjectKnowledgeBaseBindingPatch,
   projectService,
 } from '@/services/project';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
 import { createDevtools } from '@/store/middleware/createDevtools';
 import { expose } from '@/store/middleware/expose';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
