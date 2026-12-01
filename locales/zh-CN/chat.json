@@ -2181,6 +2181,7 @@
   "operation.execServerAgentRuntime": "任务正在服务器运行，您可以放心离开此页面",
   "operation.heterogeneousAgentFallback": "外部助理",
   "operation.mcpStartup": "正在连接 MCP：{{names}}",
+  "operation.mcpStartup.discovering": "正在连接 MCP",
   "operation.mcpStartup.skip": "跳过",
   "operation.sendMessage": "消息发送中",
   "operation.streamRetry": "{{name}} 上游繁忙（{{status}}），正在重试",

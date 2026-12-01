@@ -108,6 +108,21 @@ describe('HeteroTraceRecorder', () => {
     expect(await disabled.finalize('op-1', { completionReason: 'done' })).toBeNull();
   });
 
+  it('does not turn the MCP startup wait into a model step', async () => {
+    await recorder.appendBatch('op-1', [
+      ev('step_complete', 0, 100, { phase: 'mcp_startup', servers: [], state: 'waiting' }),
+      ev('step_complete', 0, 5000, {
+        outcome: 'settled',
+        phase: 'mcp_startup',
+        servers: [],
+        state: 'done',
+      }),
+    ]);
+
+    const snapshot = await recorder.finalize('op-1', { completionReason: 'error' });
+    expect(snapshot?.steps ?? []).toHaveLength(0);
+  });
+
   it('folds events into per-stepIndex steps and finalizes an ExecutionSnapshot', async () => {
     // Batch 1: header + step 0 text + a tool call
     await recorder.appendBatch('op-1', [

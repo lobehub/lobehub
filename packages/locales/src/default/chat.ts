@@ -1879,6 +1879,7 @@ export default {
   'operation.execHeterogeneousAgent': '{{name}} is running',
   'operation.heterogeneousAgentFallback': 'External agent',
   'operation.mcpStartup': 'Connecting MCP servers: {{names}}',
+  'operation.mcpStartup.discovering': 'Connecting MCP servers',
   'operation.mcpStartup.skip': 'Skip',
   'operation.streamRetry': '{{name}} upstream is busy ({{status}}), retrying',
   'operation.streamRetry.unknownStatus': 'unknown status',

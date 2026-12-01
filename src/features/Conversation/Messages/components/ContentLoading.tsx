@@ -156,7 +156,7 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
   }
 
   const mcpStartup = runningOp.metadata?.mcpStartup;
-  if (mcpStartup && mcpStartup.pending.length > 0) {
+  if (mcpStartup) {
     return (
       <McpStartupWait
         elapsedSeconds={showElapsedTime ? elapsedSeconds : undefined}

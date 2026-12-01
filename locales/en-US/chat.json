@@ -2181,6 +2181,7 @@
   "operation.execServerAgentRuntime": "Task is running in the server. You are safe to leave this page",
   "operation.heterogeneousAgentFallback": "External agent",
   "operation.mcpStartup": "Connecting MCP servers: {{names}}",
+  "operation.mcpStartup.discovering": "Connecting MCP servers",
   "operation.mcpStartup.skip": "Skip",
   "operation.sendMessage": "Sending message",
   "operation.streamRetry": "{{name}} upstream is busy ({{status}}), retrying",

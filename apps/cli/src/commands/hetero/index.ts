@@ -1011,7 +1011,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // A conversation run waits for MCP servers itself: the chat shows progress and a skip.
     mcpStartupWait:
       options.type === 'claude-code' && serverIngest
-        ? await resolveMcpStartupWait({ ...process.env, ...commandEnv })
+        ? await resolveMcpStartupWait({
+            cwd: options.cwd || process.cwd(),
+            env: { ...process.env, ...commandEnv },
+          })
         : undefined,
     operationId,
     // Claude Code permission mode, Codex Plan switch.

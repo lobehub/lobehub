@@ -5,6 +5,7 @@ import {
   parseOperationId,
   type StepSnapshot,
 } from '@lobechat/agent-tracing';
+import { MCP_STARTUP_PHASE } from '@lobechat/heterogeneous-agents/mcpStartup';
 import { spliceGapAtLength } from '@lobechat/heterogeneous-agents/textSnapshot';
 import debug from 'debug';
 
@@ -612,6 +613,9 @@ export class HeteroTraceRecorder {
     event: AgentStreamEvent,
   ): void {
     const data = (event.data ?? {}) as Record<string, any>;
+    // The device's wait for MCP servers before the first message is not a
+    // model step: folding it in would open a phantom `call_llm` step 0.
+    if (event.type === 'step_complete' && data.phase === MCP_STARTUP_PHASE) return;
 
     // Header: capture model / provider from the first event that carries them
     // (stream_start, step_complete). Mirrors initPartialHeader in the built-in

@@ -12,7 +12,9 @@ import { resolveCliDirName } from '../../constants/identity';
 /**
  * What the last Claude Code run on this device saw while its first message
  * waited for MCP servers, keyed by Claude Code config directory (one per
- * signed-in account).
+ * signed-in account) and project directory: a project's settings can turn
+ * claude.ai connectors off, which `mcp_status` cannot tell apart from an
+ * account that has none.
  *
  * claude.ai connectors show up in `mcp_status` only after Claude Code fetched
  * their list (see `MCP_STARTUP_DISCOVERY_MS`). Remembering that an account has
@@ -20,14 +22,20 @@ import { resolveCliDirName } from '../../constants/identity';
  * without them skip the discovery wait.
  */
 interface McpStartupMemoryFile {
-  [configDir: string]: { claudeAiConnectors: boolean; updatedAt: number };
+  [scope: string]: { claudeAiConnectors: boolean; updatedAt: number };
 }
 
 const memoryFile = () =>
   path.join(os.homedir(), resolveCliDirName(), 'claude-code-mcp-startup.json');
 
-const configKey = (env: NodeJS.ProcessEnv) =>
-  env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : 'default';
+/** Where a run's connector setup comes from: its Claude Code config and project. */
+export interface McpStartupScope {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+}
+
+const scopeKey = ({ cwd, env }: McpStartupScope) =>
+  `${env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : 'default'}\n${path.resolve(cwd)}`;
 
 const readMemory = async (): Promise<McpStartupMemoryFile> => {
   try {
@@ -44,12 +52,12 @@ const readMemory = async (): Promise<McpStartupMemoryFile> => {
  */
 const NO_CONNECTORS_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Whether the last run under this config saw claude.ai connectors; undefined when unknown. */
+/** Whether the last run in this scope saw claude.ai connectors; undefined when unknown. */
 export const loadExpectClaudeAiConnectors = async (
-  env: NodeJS.ProcessEnv = process.env,
+  scope: McpStartupScope,
   now = Date.now(),
 ): Promise<boolean | undefined> => {
-  const entry = (await readMemory())[configKey(env)];
+  const entry = (await readMemory())[scopeKey(scope)];
   if (typeof entry?.claudeAiConnectors !== 'boolean') return;
   if (!entry.claudeAiConnectors && !(now - entry.updatedAt < NO_CONNECTORS_TTL_MS)) return;
   return entry.claudeAiConnectors;
@@ -63,11 +71,11 @@ export const loadExpectClaudeAiConnectors = async (
  */
 export const saveClaudeAiConnectorsSeen = async (
   claudeAiConnectors: boolean | undefined,
-  env: NodeJS.ProcessEnv = process.env,
+  scope: McpStartupScope,
 ): Promise<void> => {
   try {
     const memory = await readMemory();
-    const key = configKey(env);
+    const key = scopeKey(scope);
     // Rewrite even an unchanged value: it renews the "no connectors" expiry.
     if (claudeAiConnectors === undefined) delete memory[key];
     else memory[key] = { claudeAiConnectors, updatedAt: Date.now() };
@@ -84,23 +92,23 @@ export const saveClaudeAiConnectorsSeen = async (
 
 /** The `mcpStartupWait` of a conversation run: primed from, and teaching, this device's memory. */
 export const resolveMcpStartupWait = async (
-  env: NodeJS.ProcessEnv,
+  scope: McpStartupScope,
 ): Promise<SpawnAgentMcpStartupWait> => {
-  const expectClaudeAiConnectors = await loadExpectClaudeAiConnectors(env);
+  const expectClaudeAiConnectors = await loadExpectClaudeAiConnectors(scope);
   return {
     expectClaudeAiConnectors,
     onSettled: ({ outcome, servers }) => {
       const seen = hasClaudeAiConnectors(servers);
-      if (seen) return void saveClaudeAiConnectorsSeen(true, env);
+      if (seen) return void saveClaudeAiConnectorsSeen(true, scope);
       // Only a full discovery wait proves there are none: a wait cut short saw
       // part of the list, and a run that already expected none settled on the
       // first answer, so renewing from it would keep a stale "none" forever.
       if (outcome === 'settled' && expectClaudeAiConnectors !== false)
-        void saveClaudeAiConnectorsSeen(false, env);
+        void saveClaudeAiConnectorsSeen(false, scope);
       // Expected connectors never showed up (removed, or signed out): forget
       // them so the next run does not wait out the time limit again.
       else if (outcome === 'timeout' && expectClaudeAiConnectors)
-        void saveClaudeAiConnectorsSeen(undefined, env);
+        void saveClaudeAiConnectorsSeen(undefined, scope);
     },
   };
 };

@@ -122,6 +122,17 @@ describe('resolveStepSideEvent mcp_startup', () => {
     });
   });
 
+  it('keeps the row while the device holds the message with nothing pending', () => {
+    const updateOperationMetadata = vi.fn();
+    const get = () => ({ updateOperationMetadata }) as any;
+
+    resolveStepSideEvent(get, report('waiting', []), context, dispatchContext)?.apply?.();
+
+    expect(updateOperationMetadata).toHaveBeenCalledWith('local-op', {
+      mcpStartup: { pending: [], serverOperationId: 'server-op' },
+    });
+  });
+
   it('clears the row once the message went out', () => {
     const updateOperationMetadata = vi.fn();
     const get = () => ({ updateOperationMetadata }) as any;
