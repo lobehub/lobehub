@@ -1,5 +1,6 @@
 import { estimateChatCostFromTokens } from '@lobechat/model-runtime/estimateChatCost';
-import type { MessagePromptCache, UIChatMessage } from '@lobechat/types';
+import type { LobeAgentChatConfig, MessagePromptCache, UIChatMessage } from '@lobechat/types';
+import { resolveToolMode } from '@lobechat/types';
 import type { Pricing } from 'model-bank';
 
 /**
@@ -166,22 +167,25 @@ export const toToolsKey = (toolIds: readonly string[]) => [...toolIds].sort().jo
 
 /**
  * The chatConfig settings the server resolves a request's tools from, as entries of a tools key:
- * memory and web browsing are switched on and off here rather than in the plugin list.
+ * memory and web browsing are switched on and off here rather than in the plugin list. Each is
+ * normalized the way the runtime reads it, so choosing an option that is already in effect (an
+ * unset search mode is `auto`) is not a tool change.
  */
 export const toChatConfigToolsEntries = (
   chatConfig?: {
+    enableAgentMode?: boolean;
     memory?: { enabled?: boolean };
     searchMode?: string;
     skillActivateMode?: string;
-    toolMode?: string;
+    toolMode?: LobeAgentChatConfig['toolMode'];
     useModelBuiltinSearch?: boolean;
   } | null,
 ): string[] => [
-  `chatConfig.memory:${chatConfig?.memory?.enabled ?? ''}`,
-  `chatConfig.searchMode:${chatConfig?.searchMode ?? ''}`,
-  `chatConfig.skillActivateMode:${chatConfig?.skillActivateMode ?? ''}`,
-  `chatConfig.toolMode:${chatConfig?.toolMode ?? ''}`,
-  `chatConfig.useModelBuiltinSearch:${chatConfig?.useModelBuiltinSearch ?? ''}`,
+  `chatConfig.memory:${chatConfig?.memory?.enabled ?? false}`,
+  `chatConfig.searchMode:${chatConfig?.searchMode ?? 'auto'}`,
+  `chatConfig.skillActivateMode:${chatConfig?.skillActivateMode === 'manual' ? 'manual' : 'auto'}`,
+  `chatConfig.toolMode:${resolveToolMode(chatConfig)}`,
+  `chatConfig.useModelBuiltinSearch:${chatConfig?.useModelBuiltinSearch ?? false}`,
 ];
 
 /** Replies whose tools are remembered; older ones belong to conversations long left behind. */

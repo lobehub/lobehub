@@ -249,6 +249,12 @@ describe('toChatConfigToolsEntries', () => {
     expect(keyOf({ memory: { enabled: true }, searchMode: 'auto' })).toBe(before);
   });
 
+  it('treats an option already in effect as no change', () => {
+    expect(keyOf({ searchMode: 'auto' })).toBe(keyOf({}));
+    expect(keyOf({ memory: { enabled: false } })).toBe(keyOf({}));
+    expect(keyOf({ toolMode: 'agent' })).toBe(keyOf({}));
+  });
+
   it('changes the tools key when the tool mode changes', () => {
     expect(keyOf({ toolMode: 'chat' })).not.toBe(keyOf({}));
   });
