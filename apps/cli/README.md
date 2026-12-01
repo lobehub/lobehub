@@ -132,6 +132,32 @@ read the environment the CLI started with (for example `/proc/<pid>/environ`).
 The secret only gets tokens for this device, and it stops working when the
 device is deleted.
 
+**Commands using saved credentials.** Only `lh connect --managed` accepts a
+ticket for one of these foreground commands. It redeems the ticket with its
+current device JWT at the configured HTTPS origin, without following redirects.
+Even loopback HTTP is refused for redemption. The command inherits installed
+tools through `PATH`, `HOME` and the host's CA paths, not the connector's JWT,
+bootstrap secret or other platform environment variables. Credential names are
+validated individually; `DATABASE_URL`, `CLOUD_DATABASE_URL`,
+`MARKET_DATABASE_URL` and `LOBEHUB_DATABASE_URL` can be used together.
+
+The managed image needs x86-64 or arm64 Linux, `/bin/sh`, `/usr/bin/python3`
+with the standard library, procfs with `/proc/thread-self/children`, and a
+kernel and container policy permitting Landlock ABI 6 or later (normally Linux
+6.12+), child subreaping and `no_new_privs`. A missing prerequisite refuses
+execution. Landlock prevents the command from reading the connector through
+`/proc` or signalling its supervisor; shell descendants, including detached
+ones, are reclaimed on exit. If the ticket requires Local Sandbox, its normal
+filesystem and network fence must also be available. There is no unfenced retry.
+
+The connector runs one job at a time, for up to 20 seconds, with a 4 GiB
+per-process address-space limit (or the host's lower limit). It holds at most
+64 KiB of combined shell output in memory; output overflow discards both
+streams. It returns redacted output, not output files. Exact-value redaction
+does not stop an authorized program from encoding, saving or sending its own
+credential. Keep the managed image isolated and apply container-wide memory,
+process and storage quotas; unsandboxed commands can access ordinary files.
+
 **Token.** The CLI sends `POST {LOBEHUB_SERVER}/api/device/managed/token` with
 `{ "deviceId", "secret" }` and gets `{ "token", "expiresAt" }`, where
 `expiresAt` is an RFC 3339 time with `Z` or an offset. The token's
