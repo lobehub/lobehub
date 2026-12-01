@@ -5879,6 +5879,7 @@ When I am ___, I need ___
     'Create a device pool in Devices settings to spread runs across several devices.',
   'devicePools.chip.device': 'Pool · {{name}}',
   'devicePools.chip.account': 'Account pool · {{name}}',
+  'devicePools.chip.accountMissing': 'Deleted account pool',
   'devicePools.chip.unnamed': 'Unnamed',
   'devicePools.chip.deviceTip':
     "Each run picks an online device in this agent's device pool. Change it in the agent's environment settings.",

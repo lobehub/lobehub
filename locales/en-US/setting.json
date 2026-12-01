@@ -589,6 +589,7 @@
   "devicePools.agents.title": "Bound agents ({{count}})",
   "devicePools.agents.untitled": "Untitled agent",
   "devicePools.chip.account": "Account pool · {{name}}",
+  "devicePools.chip.accountMissing": "Deleted account pool",
   "devicePools.chip.accountTip": "Each run picks an account in this agent's account pool, then a device signed in to it.",
   "devicePools.chip.device": "Pool · {{name}}",
   "devicePools.chip.deviceTip": "Each run picks an online device in this agent's device pool. Change it in the agent's environment settings.",

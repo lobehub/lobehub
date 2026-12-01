@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
-import { isPoolRouted } from '@/features/AgentDevicePool/poolRouting';
 import { type ActionKeys } from '@/features/ChatInput';
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
@@ -24,6 +23,7 @@ import {
   isProjectDirectoryTargetDecided,
   resolveExecutionTarget,
 } from '@/helpers/executionTarget';
+import { isPoolRouted } from '@/helpers/poolRouting';
 import { resolveProviderBindingGuard } from '@/helpers/providerBinding';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';

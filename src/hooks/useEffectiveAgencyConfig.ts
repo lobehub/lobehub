@@ -12,6 +12,7 @@ import {
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
+import { applyPoolRunDevice, isPoolRouted } from '@/helpers/poolRouting';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -186,14 +187,25 @@ export const useEffectiveAgencyConfig = (
     ),
   );
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
-  const { agencyConfig: boundAgencyConfig, workspaceScoped } = applyTopicDeviceBinding(
-    {
-      agencyConfig: agentAgencyConfig,
-      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
-    },
-    topicDeviceId,
-    currentDeviceId,
-  );
+  // A conversation of a pool-bound agent runs where its topic ran, or on no
+  // device yet: the agent's own binding is not where the pool sends it.
+  // Agent-level reads (`topicId: null`, the profile editor) keep the binding,
+  // which share links and bot channels still use.
+  const poolRouted = topicId !== null && isPoolRouted(agentAgencyConfig);
+  const { agencyConfig: boundAgencyConfig, workspaceScoped } = poolRouted
+    ? {
+        agencyConfig: applyPoolRunDevice(agentAgencyConfig, topicDeviceId, currentDeviceId),
+        workspaceScoped:
+          !topicDeviceId && resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
+      }
+    : applyTopicDeviceBinding(
+        {
+          agencyConfig: agentAgencyConfig,
+          workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
+        },
+        topicDeviceId,
+        currentDeviceId,
+      );
   const agencyConfig = projectSandboxTopic
     ? { ...boundAgencyConfig, executionTarget: 'sandbox' as const }
     : boundAgencyConfig;
