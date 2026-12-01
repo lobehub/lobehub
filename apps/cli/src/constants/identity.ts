@@ -86,9 +86,13 @@ const firstEnvValue = (names: readonly string[]): string | undefined => firstEnv
  * Whether this process runs inside a LobeHub agent run: the app stamps the run's ids into the
  * environment of every agent it launches, and every shell that agent opens inherits them (Codex
  * included, through `shell_environment_policy.set`).
+ *
+ * A prewarmed agent counts from its spawn, before any run claims it: its env names
+ * `LOBEHUB_RUN_CONTEXT_FILE` while the ids are still unknown. A hook that runs `lh`
+ * then fails for lack of a sign-in instead of acting as this machine's login.
  */
 export const isInsideAgentRun = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  !!(env.LOBEHUB_TOPIC_ID || env.LOBEHUB_OPERATION_ID);
+  !!(env.LOBEHUB_TOPIC_ID || env.LOBEHUB_OPERATION_ID || env.LOBEHUB_RUN_CONTEXT_FILE);
 
 /**
  * API key from the environment, honouring every accepted variable name.

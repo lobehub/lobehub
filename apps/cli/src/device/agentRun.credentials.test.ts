@@ -23,6 +23,11 @@ vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
   readClaudeCodeIdentity: identityMock,
 }));
+// No prewarmed Claude Code here: every run starts cold.
+vi.mock('./heteroPrewarm', () => ({
+  claimPrewarmedAgentRun: vi.fn(async () => undefined),
+  rememberAgentRunLaunch: vi.fn(),
+}));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: vi.fn(),
   removeTask: vi.fn(),

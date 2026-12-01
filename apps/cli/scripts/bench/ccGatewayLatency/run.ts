@@ -4,10 +4,13 @@
  * for a local setup with the Claude Code shim and the ingest proxy.
  *
  *   bun run bench:cc-gateway --agent <agentId> [--runs 3] [--scenarios hello,image,approve,reject,followUp,long]
+ *                            [--device <deviceId> --scenarios prewarmHello,prewarmFollowUp] [--prewarm-lead 10]
  *                            [--image <path>] [--out <dir>] [--verbose]
  *                            [--cc-trace-dir <dir>] [--ingest-log <file>] [--trace-redis-prefix lobechat]
  *
- * `long` is not run by default. The CLI calls into its current workspace:
+ * `long` and the `prewarm*` scenarios are not run by default; `prewarm*` ask
+ * the agent's device (`--device`) to prewarm Claude Code `--prewarm-lead`
+ * seconds before sending, as the Web composer does while the user types. The CLI calls into its current workspace:
  * prefix `LOBEHUB_WORKSPACE_ID=<id>` (`personal` for a personal agent) when the
  * agent lives elsewhere.
  */
@@ -42,15 +45,22 @@ import { uploadBenchImage } from './upload';
 
 const DEFAULT_SCENARIOS: ScenarioName[] = ['hello', 'followUp', 'image', 'approve', 'reject'];
 /** `long` costs a minute or two of model output per run, so it is opt-in. */
-const ALL_SCENARIOS: ScenarioName[] = [...DEFAULT_SCENARIOS, 'long'];
+const ALL_SCENARIOS: ScenarioName[] = [
+  ...DEFAULT_SCENARIOS,
+  'long',
+  'prewarmHello',
+  'prewarmFollowUp',
+];
 
 const { values } = parseArgs({
   options: {
     'agent': { type: 'string' },
     'cc-trace-dir': { default: defaultCcTraceDir(), type: 'string' },
+    'device': { type: 'string' },
     'image': { type: 'string' },
     'ingest-log': { type: 'string' },
     'out': { type: 'string' },
+    'prewarm-lead': { default: '10', type: 'string' },
     'runs': { default: '3', type: 'string' },
     'scenarios': { default: DEFAULT_SCENARIOS.join(','), type: 'string' },
     'timeout': { default: '180', type: 'string' },
@@ -75,12 +85,24 @@ if (!(timeoutMs > 0)) {
   console.error(`--timeout must be a positive number of seconds, got "${values.timeout}"`);
   process.exit(1);
 }
+const prewarmLeadMs = Number(values['prewarm-lead']) * 1000;
 const scenarios = values.scenarios!.split(',').map((s) => s.trim()) as ScenarioName[];
 for (const scenario of scenarios) {
   if (!ALL_SCENARIOS.includes(scenario)) {
     console.error(`Unknown scenario "${scenario}". Known: ${ALL_SCENARIOS.join(', ')}`);
     process.exit(1);
   }
+}
+
+if (scenarios.some((s) => s.startsWith('prewarm')) && !values.device) {
+  console.error(
+    'The prewarm scenarios need --device <deviceId> (the device the agent is bound to)',
+  );
+  process.exit(1);
+}
+if (!(prewarmLeadMs >= 0)) {
+  console.error(`--prewarm-lead must be a number of seconds, got "${values['prewarm-lead']}"`);
+  process.exit(1);
 }
 
 /**
@@ -104,10 +126,12 @@ const LONG_TIMEOUT_MS = 600_000;
 const buildTurns = async (scenario: ScenarioName, topicId?: string): Promise<TurnInput[]> => {
   const base = { agentId, scenario, timeoutMs };
   switch (scenario) {
-    case 'hello': {
+    case 'hello':
+    case 'prewarmHello': {
       return [{ ...base, prompt: HELLO_PROMPT }];
     }
-    case 'followUp': {
+    case 'followUp':
+    case 'prewarmFollowUp': {
       return [{ ...base, prompt: 'and one more short sentence, please', topicId }];
     }
     case 'image': {
@@ -209,6 +233,28 @@ const measureLong = async (
   return { problems: checkLongAnswer(stats, LONG_ANSWER_BUDGET), stats };
 };
 
+/**
+ * Prewarm the device for the next send and give it `--prewarm-lead` to start.
+ * Right after a turn its wrapper may still be exiting, and the device skips a
+ * topic that is running, so a skip for that reason is retried.
+ */
+const prewarmBeforeSend = async (session: BenchSession, topicId: string | undefined) => {
+  let result: { reason?: string; status: string } | undefined;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    result = await session.prewarm({ agentId, deviceId: values.device!, topicId });
+    if (result.reason !== 'the topic is running') break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  console.log(`  prewarm  ${result?.status}${result?.reason ? ` (${result.reason})` : ''}`);
+  // A skipped prewarm (no run on the device yet, an old device) would time a cold start.
+  if (result?.status !== 'started' && result?.status !== 'kept') {
+    throw new Error(
+      `prewarm did not start a spare (${result?.reason ?? result?.status}); a prewarm scenario would measure a cold start`,
+    );
+  }
+  await new Promise((resolve) => setTimeout(resolve, prewarmLeadMs));
+};
+
 const main = async () => {
   const session = await BenchSession.open({ ccTraceDir: values['cc-trace-dir'] });
   const records: TurnRecord[] = [];
@@ -222,10 +268,13 @@ const main = async () => {
       let helloTopicId: string | undefined;
       for (const scenario of scenarios) {
         // A follow-up continues the hello turn's topic so Claude Code resumes.
-        if (scenario === 'followUp' && !helloTopicId) {
+        const followsUp = scenario === 'followUp' || scenario === 'prewarmFollowUp';
+        if (followsUp && !helloTopicId) {
           const [hello] = await buildTurns('hello');
           helloTopicId = (await session.runTurn({ ...hello, scenario: 'hello' })).topicId;
         }
+        if (scenario.startsWith('prewarm'))
+          await prewarmBeforeSend(session, followsUp ? helloTopicId : undefined);
         for (const input of await buildTurns(scenario, helloTopicId)) {
           let traceProbe: Promise<TraceLogProbe> | undefined;
           let traceLog: TraceLogPeak | undefined;
@@ -245,7 +294,7 @@ const main = async () => {
             // Also when the turn failed or timed out: a probe left polling keeps the bench alive.
             traceLog = await stopTraceProbe(traceProbe);
           }
-          if (scenario === 'hello') helloTopicId = turn.topicId;
+          if (scenario === 'hello' || scenario === 'prewarmHello') helloTopicId = turn.topicId;
           const metrics = deriveTurnMetrics(turn);
           records.push(turn);
           (metricsByScenario[scenario] ??= []).push(metrics);

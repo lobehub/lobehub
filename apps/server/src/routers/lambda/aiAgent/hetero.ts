@@ -19,7 +19,9 @@ import { router } from '@/libs/trpc/lambda';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { prewarmHeteroAgent } from '@/server/services/aiAgent/heteroPrewarm';
 import { readFollowUpMode } from '@/server/services/aiAgent/steerQueue/followUpMode';
 import {
   renewHeteroSteers,
@@ -43,7 +45,11 @@ import {
 import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
 import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
 
-import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
+import {
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+  resolveHeteroTopicWorkspace,
+} from './guards';
 import {
   publishClaimedHeteroIntervention,
   submitHeteroInterventionAs,
@@ -183,6 +189,15 @@ const WaitHeteroSteerSchema = z.object({
 const StopHeteroBackgroundTaskSchema = z.object({
   operationId: z.string().min(1),
   taskId: z.string().min(1).max(256),
+});
+
+/** Schema for `aiAgent.prewarmHeteroAgent` — start Claude Code on the device before a send. */
+const PrewarmHeteroAgentSchema = z.object({
+  agentId: z.string().min(1),
+  deviceId: z.string().min(1),
+  /** The mode the new-topic chip shows; ignored for an existing topic, whose metadata has it. */
+  permissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  topicId: z.string().min(1).optional(),
 });
 
 /** Schema for `aiAgent.skipHeteroMcpStartup` — stop waiting for Claude Code's MCP servers. */
@@ -889,6 +904,23 @@ export const heteroRouter = router({
    * now, instead of waiting for its remaining MCP servers (the chat's
    * "skip" on the startup wait). Rides the run's control channel.
    */
+  /**
+   * The composer of a device-run Claude Code agent opened or is being typed
+   * in: have the device start a Claude Code the next send can claim, so the
+   * run skips Claude Code's start-up. Best-effort; a skip means a cold start.
+   */
+  prewarmHeteroAgent: aiAgentWriteProcedure
+    .input(PrewarmHeteroAgentSchema)
+    .mutation(async ({ input, ctx }) => {
+      const scope = {
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      };
+      await assertCanUseWorkspaceAgent({ ...scope, agentId: input.agentId });
+      await assertCanUseAgentRunConversation({ ...scope, topicId: input.topicId });
+      return prewarmHeteroAgent(scope, input);
+    }),
   skipHeteroMcpStartup: aiAgentWriteProcedure
     .input(SkipHeteroMcpStartupSchema)
     .mutation(async ({ input, ctx }) => {

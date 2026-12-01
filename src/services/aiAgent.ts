@@ -494,6 +494,19 @@ class AiAgentService {
   }
 
   /**
+   * Have a device start the Claude Code a next send to `agentId` can claim
+   * (the composer opened or is being typed in). Best-effort.
+   */
+  async prewarmHeteroAgent(params: {
+    agentId: string;
+    deviceId: string;
+    permissionMode?: HeteroPermissionMode;
+    topicId?: string;
+  }) {
+    return await lambdaClient.aiAgent.prewarmHeteroAgent.mutate(params);
+  }
+
+  /**
    * Send the held first message of a Claude Code run hosted by `lh hetero exec`
    * now, without waiting for its remaining MCP servers.
    */

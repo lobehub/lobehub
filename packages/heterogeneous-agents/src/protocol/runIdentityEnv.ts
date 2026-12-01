@@ -14,6 +14,8 @@ export const INHERITED_RUN_IDENTITY_ENV_KEYS = [
   'LOBEHUB_AGENT_ID',
   'LOBEHUB_ASSISTANT_MESSAGE_ID',
   'LOBEHUB_JWT_FILE',
+  // A prewarmed run's identity file (`./prewarm`): it names the ancestor's run.
+  'LOBEHUB_RUN_CONTEXT_FILE',
   'LOBEHUB_TASK_ID',
   'LOBEHUB_WORKSPACE_ID',
 ] as const;
@@ -24,5 +26,23 @@ export const stripInheritedRunIdentity = <T extends Record<string, string | unde
 ): T => {
   const next = { ...env };
   for (const key of INHERITED_RUN_IDENTITY_ENV_KEYS) delete next[key];
+  return next;
+};
+
+/**
+ * Every run-identity key, the operation's own included: a prewarmed wrapper
+ * has no run yet, so nothing an ancestor set may reach it (`LOBEHUB_JWT`
+ * especially). `stripInheritedRunIdentity` keeps these because a cold spawn
+ * overwrites them; a prewarmed spawn has nothing to overwrite them with.
+ */
+export const stripAllRunIdentity = <T extends Record<string, string | undefined>>(env: T): T => {
+  const next = stripInheritedRunIdentity(env);
+  for (const key of [
+    'LOBEHUB_JWT',
+    'LOBEHUB_OPERATION_ID',
+    'LOBEHUB_SERVER',
+    'LOBEHUB_TOPIC_ID',
+  ] as const)
+    delete next[key];
   return next;
 };

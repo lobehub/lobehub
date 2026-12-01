@@ -35,9 +35,12 @@ export interface HarnessLaunchArgsParams {
 }
 
 /** The `lh` guide and prompt a run answering a LobeHub conversation starts with. */
-export interface HarnessConversationInput {
+/** `P` is the prompt as given: a prewarmed run passes one it does not have yet. */
+export interface HarnessConversationInput<
+  P extends AgentPromptInput | Promise<AgentPromptInput> = AgentPromptInput,
+> {
   args: string[];
-  prompt: AgentPromptInput;
+  prompt: P;
 }
 
 export interface HarnessConversationInputParams {
@@ -114,10 +117,10 @@ export interface HarnessRuntime {
   /** One-shot CLI argv; absent for harnesses that run only over a session transport (ACP, RPC). */
   buildArgs?: (params: HarnessLaunchArgsParams) => string[];
   /** Folds the `lh` guide into a run that answers a LobeHub conversation. */
-  prepareConversationInput?: (
-    prompt: AgentPromptInput,
+  prepareConversationInput?: <P extends AgentPromptInput | Promise<AgentPromptInput>>(
+    prompt: P,
     params: HarnessConversationInputParams,
-  ) => Promise<HarnessConversationInput>;
+  ) => Promise<HarnessConversationInput<P>>;
   /** Runs the CLI on a LobeHub provider the user selected. */
   prepareProviderBinding?: (
     context: PrepareProviderBindingContext,

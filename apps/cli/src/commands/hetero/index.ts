@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createWriteStream } from 'node:fs';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
@@ -10,12 +9,10 @@ import {
   isLocalHeterogeneousType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   type LocalHeterogeneousAgentType,
-  usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
 import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
-import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
   createPiRpcAgentHandle,
   type PiRpcStartupControl,
@@ -28,13 +25,12 @@ import type {
 import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
-  createFileStoreImageUploader,
   isHeteroStatusGuideErrorData,
   resolveDshSpawnCommand,
   spawnAgent,
   spawnDshAcpSession,
 } from '@lobechat/heterogeneous-agents/spawn';
-import type { Command } from 'commander';
+import { type Command, Option } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
@@ -48,13 +44,14 @@ import { createLocalTraceStore } from '../../utils/traceStore';
 import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import { buildAgentProcessEnv } from './agentProcessEnv';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
-import { buildExtraArgs } from './buildExtraArgs';
 import { startLobeCcMcpServer } from './builtinMcp';
-import { dispatchedModeSpawnOptions } from './dispatchedModes';
-import { resolveMcpStartupWait } from './mcpStartupMemory';
-import { type ResolvedPrompt, resolvePrompt } from './prompt';
+import { createLambdaImageUploader } from './lambdaImageUploader';
+import { waitForPrewarmClaim } from './prewarm';
+import { type ResolvedPrompt, resolvePrompt, resolvePromptFromInput } from './prompt';
+import { RawStreamDump } from './rawStreamDump';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
 import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
+import { buildHeteroSpawnOptions } from './spawnOptions';
 
 const DSH_AGENT_TYPE = 'deepseek-harness';
 export const SUPPORTED_AGENT_TYPES = new Set<string>([
@@ -142,6 +139,10 @@ interface ExecOptions extends HeteroCliArgumentOptions {
   image?: string[];
   inputJson?: string;
   operationId?: string;
+  /** Start Claude Code now and wait on stdin for the run (`waitForPrewarmClaim`). */
+  prewarm?: boolean;
+  prewarmPermissionMode?: string;
+  prewarmTtlMs?: string;
   prompt?: string;
   /**
    * When set, persist the agent process's RAW stdout/stderr (pre-adapter
@@ -170,77 +171,6 @@ interface ExecOptions extends HeteroCliArgumentOptions {
 const collectImage = (value: string, previous: string[] = []): string[] => [...previous, value];
 const collectAgentArg = (value: string, previous: string[] = []): string[] => [...previous, value];
 
-interface RawStreamDumpAttempt {
-  /** Flush + close both file streams. Resolves once the bytes are on disk. */
-  close: () => Promise<void>;
-  writeStderr: (chunk: Buffer) => void;
-  writeStdout: (chunk: Buffer) => void;
-}
-
-/**
- * Persists the agent process's RAW stdout/stderr — the untouched stream-json,
- * BEFORE the adapter — to disk for post-hoc debugging. The adapted/ingested
- * view can't tell a CC-side empty `tool_result` apart from an adapter
- * extraction bug; the raw dump can.
- *
- * Enabled via `lh hetero exec --raw-dump <dir>`. Each exec gets its own
- * `<dir>/<timestamp>-<operationId>/` session folder; each spawn attempt (the
- * resume retry is a second attempt) writes `<label>.stdout.jsonl` /
- * `<label>.stderr.log`. Fully best-effort: any dump failure is logged and
- * swallowed so it never affects the run or its exit code.
- *
- * Future: the server-side sandbox runner (`spawnHeteroSandbox`) and the
- * desktop device path (`spawnLhHeteroExec`) can pass `--raw-dump` pointing at
- * a collectable location to capture remote runs the same way.
- */
-class RawStreamDump {
-  private constructor(private readonly dir: string) {}
-
-  static async create(
-    root: string,
-    operationId: string,
-    meta: Record<string, unknown>,
-  ): Promise<RawStreamDump | undefined> {
-    try {
-      const safeTs = new Date().toISOString().replaceAll(/[.:]/g, '-');
-      const dir = path.join(path.resolve(root), `${safeTs}-${operationId}`);
-      await mkdir(dir, { recursive: true });
-      await writeFile(
-        path.join(dir, 'meta.json'),
-        `${JSON.stringify({ ...meta, operationId, startedAt: new Date().toISOString() }, null, 2)}\n`,
-      );
-      log.info(`Raw stream dump enabled → ${dir}`);
-      return new RawStreamDump(dir);
-    } catch (err) {
-      log.warn(
-        `Failed to initialize raw stream dump: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return undefined;
-    }
-  }
-
-  openAttempt(label: string): RawStreamDumpAttempt {
-    const stdout = createWriteStream(path.join(this.dir, `${label}.stdout.jsonl`));
-    const stderr = createWriteStream(path.join(this.dir, `${label}.stderr.log`));
-    // A failed dump write must never crash the run — drop write errors.
-    stdout.on('error', () => {});
-    stderr.on('error', () => {});
-    return {
-      close: () =>
-        Promise.all([
-          new Promise<void>((resolve) => stdout.end(() => resolve())),
-          new Promise<void>((resolve) => stderr.end(() => resolve())),
-        ]).then(() => undefined),
-      writeStderr: (chunk: Buffer) => {
-        stderr.write(chunk);
-      },
-      writeStdout: (chunk: Buffer) => {
-        stdout.write(chunk);
-      },
-    };
-  }
-}
-
 const exec = async (options: ExecOptions): Promise<void> => {
   if (!SUPPORTED_AGENT_TYPES.has(options.type)) {
     log.error(
@@ -252,9 +182,15 @@ const exec = async (options: ExecOptions): Promise<void> => {
   if (options.codexAppServer && options.type !== 'codex') {
     throw new Error('Native Codex options require --type codex');
   }
+  // A prewarmed wrapper learns its run (ids, prompt) only from the claim.
+  const prewarmed = options.prewarm ? await waitForPrewarmClaim(options) : undefined;
+  if (prewarmed) {
+    options.operationId = prewarmed.identity.operationId;
+    options.topic = prewarmed.identity.topicId;
+  }
   let resolved: ResolvedPrompt;
   try {
-    resolved = await resolvePrompt(options);
+    resolved = prewarmed ? resolvePromptFromInput(prewarmed.input) : await resolvePrompt(options);
   } catch (err) {
     log.error(err instanceof Error ? err.message : String(err));
     process.exit(2);
@@ -345,15 +281,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       abortForIngestLoss?.(error);
     });
 
-    uploadImage = createFileStoreImageUploader(async () => {
-      const lambda = await getTrpcClient();
-      return {
-        abortS3Upload: (input) => lambda.upload.abortS3Upload.mutate(input),
-        checkFileHash: (input) => lambda.file.checkFileHash.mutate(input),
-        createFile: (input) => lambda.file.createFile.mutate(input),
-        createS3PreSignedUrl: (input) => lambda.upload.createS3PreSignedUrl.mutate(input),
-      };
-    });
+    uploadImage = createLambdaImageUploader();
   }
 
   const operationHeartbeat =
@@ -518,7 +446,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
       ? agentType
       : undefined;
   if (serverIngest && serverIngester && (mcpAskUserProvider || nativeAskUserProvider)) {
-    if (nativeAskUserProvider) {
+    if (prewarmed) {
+      // Mounted before the claim, and already in the running agent's MCP config.
+      ({ askBridge, askMcpConfigPath, askServer } = prewarmed);
+    } else if (nativeAskUserProvider) {
       askBridge = new AskUserBridge(operationId, {
         identifier: nativeAskUserProvider === 'cursor' ? 'claude-code' : nativeAskUserProvider,
         provider: nativeAskUserProvider,
@@ -538,7 +469,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // Cloud from `resolving` to terminal. Persistence de-dupes transitions by
     // (operationId, toolCallId, transition).
     void (async () => {
-      for await (const event of askBridge!.events()) {
+      for await (const event of prewarmed ? prewarmed.bridgeEvents() : askBridge!.events()) {
         serverIngester!.push(event as AgentStreamEvent);
       }
     })();
@@ -651,6 +582,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     spawnOpts: Parameters<typeof spawnAgent>[0],
     interceptResumeErrors: boolean,
     runLabel: string,
+    /** The prewarmed agent to hand this prompt to instead of spawning one. */
+    startPrewarmed?: NonNullable<typeof prewarmed>['start'],
   ): Promise<{
     cancelled: boolean;
     code: number | null;
@@ -760,18 +693,23 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // missing --image paths, decode errors, a start-up cancel). pi runs over
     // RPC, everything else one-shot; same handle shape.
     try {
-      handle = await spawnAgentOrRuntime(
-        { ...spawnOpts, signal: startupAbort.signal },
-        dumpAttempt?.writeStdout,
-        (control) => {
-          startupControl = control;
-          // `control.cancel` is protocol-level (session abort), not an OS signal
-          // — replay any cancellation received before the control bound, even
-          // when the process group already delivered the signal itself.
-          if (cancellationSignal) cancelStartup(control, cancellationSignal);
-        },
-        options.codexAppServer && { onProcessGroupChange: credentialRun.setProcessGroup },
-      );
+      handle = startPrewarmed
+        ? await startPrewarmed(spawnOpts.prompt, {
+            onRawStdout: dumpAttempt?.writeStdout,
+            signal: startupAbort.signal,
+          })
+        : await spawnAgentOrRuntime(
+            { ...spawnOpts, signal: startupAbort.signal },
+            dumpAttempt?.writeStdout,
+            (control) => {
+              startupControl = control;
+              // `control.cancel` is protocol-level (session abort), not an OS signal
+              // — replay any cancellation received before the control bound, even
+              // when the process group already delivered the signal itself.
+              if (cancellationSignal) cancelStartup(control, cancellationSignal);
+            },
+            options.codexAppServer && { onProcessGroupChange: credentialRun.setProcessGroup },
+          );
       if (cancellationSignal && !startupControl) {
         // Same split as `applyCancellation`: when the wrapper does not own
         // signal delivery the process group already signaled the agent, but
@@ -975,52 +913,20 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // ─── First run (with --resume if provided) ───────────────────────────────
 
   const interceptResume = !!options.resume;
-  const extraArgs = [
-    ...(buildExtraArgs(options) ?? []),
-    // Point the supported CLI at the lobe_cc AskUserQuestion MCP server we just mounted.
-    ...(askMcpConfigPath ? ['--mcp-config', askMcpConfigPath] : []),
-  ];
-  // Resolve the CLI binary once, up front, and reuse it for both the initial
-  // run and the resume-retry. For each provider's default bare command
-  // this finds the validated binary — including an app-bundled Codex CLI when
-  // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
-  // ENOENT on a stale global install. Custom commands are used verbatim.
-  const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  const commandEnv = buildAgentProcessEnv({
-    operationId: serverIngest ? operationId : undefined,
-    pathEnv: resolvedCommand.pathEnv,
-    topicId: options.topic,
-  });
-  const spawnOptions = {
-    agentType: options.type,
-    askUserBridge: askBridge,
-    command: resolvedCommand.command,
-    commandVersion: resolvedCommand.version,
-    cwd: options.cwd || process.cwd(),
-    detached: process.env[HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV] !== '1',
-    env: commandEnv,
-    extraArgs,
-    // Device and sandbox executions are observed through the same gateway stream as native
-    // server agents. Ask Claude Code for content-block deltas so the current conversation
-    // receives text while the process is running, not only the terminal assistant snapshot.
-    includePartialMessages: options.type === 'claude-code',
-    initialModel: usesHeterogeneousSessionInitialModel(options.type) ? options.model : undefined,
-    // Keep Claude Code's stdin open while it can still use input: closing it
-    // early makes print mode kill background tasks after 10 minutes.
-    liveInput: options.type === 'claude-code',
-    // A conversation run waits for MCP servers itself: the chat shows progress and a skip.
-    mcpStartupWait:
-      options.type === 'claude-code' && serverIngest
-        ? await resolveMcpStartupWait({
-            cwd: options.cwd || process.cwd(),
-            env: { ...process.env, ...commandEnv },
-          })
-        : undefined,
+  const { spawnOptions } = await buildHeteroSpawnOptions({
+    askBridge,
+    askMcpConfigPath,
+    conversation: serverIngest,
+    identityEnv: buildAgentProcessEnv({
+      operationId: serverIngest ? operationId : undefined,
+      topicId: options.topic,
+    }),
+    modes: resolved,
     operationId,
-    // Claude Code permission mode, Codex Plan switch.
-    ...dispatchedModeSpawnOptions(options.type, resolved),
+    options,
+    resolvedCommand: prewarmed?.resolvedCommand,
     uploadImage,
-  };
+  });
 
   // Before the agent reads the credential, so a replacement can see this run.
   const credentialRun = trackAgentCredentialRun({
@@ -1046,6 +952,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     { ...spawnOptions, prompt: resolved.prompt, resumeSessionId: options.resume },
     interceptResume,
     'attempt-1',
+    prewarmed?.start,
   );
 
   // ─── Auto-retry without --resume when the session cannot be used ─────────
@@ -1155,7 +1062,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // config. Best-effort — the process is about to exit anyway.
   askPollAbort.abort();
   if (askServer) {
-    askServer.unregisterOperation(operationId);
+    askServer.unregisterOperation(prewarmed?.askOperationId ?? operationId);
     await askServer.stop().catch(() => {});
   } else askBridge?.cancelAll('session_ended');
   if (askMcpConfigPath) await unlink(askMcpConfigPath).catch(() => {});
@@ -1198,6 +1105,9 @@ export function registerHeteroCommand(program: Command) {
       'Read full multimodal prompt as JSON content blocks from a file. Use `-` for stdin.',
     )
     .option('--codex-app-server', 'Run Codex through its native app-server protocol')
+    .addOption(new Option('--prewarm').hideHelp())
+    .addOption(new Option('--prewarm-permission-mode <mode>').hideHelp())
+    .addOption(new Option('--prewarm-ttl-ms <ms>').hideHelp())
     .option('-r, --resume <sessionId>', 'Resume an existing agent session by its native id')
     .option('-d, --cwd <path>', 'Working directory for the spawned agent (default: process.cwd())')
     .option('--mode <mode>', 'Forward a resolved Amp agent mode selection to the agent CLI')

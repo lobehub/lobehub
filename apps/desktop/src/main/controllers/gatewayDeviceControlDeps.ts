@@ -59,6 +59,9 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
     getProjectFileIndex: (params) => localFileCtr().getProjectFileIndex(params),
     listHeterogeneousAgentModels: (params) =>
       app.getController(HeterogeneousAgentCtr).listModels(params),
+    // Start Claude Code before a gateway dispatch the user is about to send
+    prewarmHeteroAgent: (params) =>
+      app.getController(HeterogeneousAgentCtr).prewarmLhHeteroExec(params),
     // A server that can't reach an MCP server itself lists its tools here
     listMcpTools: (params) => app.getController(McpCtr).listToolsForGateway(params),
     // ...and reads the MCP Apps view of a result its call produced here

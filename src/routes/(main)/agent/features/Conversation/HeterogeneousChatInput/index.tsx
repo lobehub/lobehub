@@ -17,6 +17,7 @@ import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
+import { useHeteroPrewarm } from '@/features/HeterogeneousAgent/hooks/useHeteroPrewarm';
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -259,6 +260,14 @@ const HeterogeneousChatInput = memo(() => {
   // not yet known to be asleep: Send waits for that answer, silently, rather than dispatching
   // before the wake can start.
   const deviceWakeChecking = wakeEnabled && wake.status === 'checking';
+  // A thread resumes its own session, which the device cannot prewarm.
+  const isThread = useConversationStore(contextSelectors.isThread);
+  useHeteroPrewarm({
+    agentId,
+    deviceId: agencyConfig?.boundDeviceId,
+    enabled: providerType === 'claude-code' && isDeviceExecution && status === 'ok' && !isThread,
+    topicId: scopeTopicId,
+  });
 
   const goToAgentProfile = () => {
     if (agentId) navigate(`/agent/${agentId}/profile`);

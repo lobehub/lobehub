@@ -11,6 +11,10 @@ import {
 } from '@lobechat/device-gateway-client';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
+  PrewarmHeteroAgentParams,
+  PrewarmHeteroAgentResult,
+} from '@lobechat/heterogeneous-agents/protocol';
+import type {
   AntigravityQuotaParams,
   AntigravityQuotaSnapshot,
   ClaudeCodeAccountRouting,
@@ -58,6 +62,24 @@ export function claudeCodeQuota(
     env: params.env,
     force: params.force,
   });
+}
+
+/**
+ * Ask a device to start a Claude Code its next run of `params.agentId` can
+ * claim. Best-effort: `undefined` when the device is offline, too old to know
+ * the RPC, or failed — the next run then starts cold, as before.
+ */
+export function prewarmHeteroAgent(
+  getClient: DeviceClientGetter,
+  params: { deviceId: string; userId: string; workspaceId?: string },
+  rpcParams: PrewarmHeteroAgentParams,
+) {
+  return invokeDeviceRead<PrewarmHeteroAgentResult>(
+    getClient,
+    'prewarmHeteroAgent',
+    { ...params, timeout: 5000 },
+    { ...rpcParams },
+  );
 }
 
 /** Codex subscription quota sampled from the login on a remote device. */

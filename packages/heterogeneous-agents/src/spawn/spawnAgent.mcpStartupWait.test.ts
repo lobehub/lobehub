@@ -129,11 +129,11 @@ describe('spawnAgent MCP startup wait (Claude Code)', () => {
     ]);
     expect(onSettled).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'settled' }));
     const reports = events.filter((event) => event.data?.phase === 'mcp_startup');
-    expect(reports.map((event) => event.data.state)).toEqual([
-      'waiting',
-      'waiting',
-      'waiting',
-      'done',
+    // The first report carries what the wait saw before the message was ready.
+    expect(reports.map((event) => [event.data.state, event.data.servers?.[0]?.status])).toEqual([
+      ['waiting', 'pending'],
+      ['waiting', 'connected'],
+      ['done', 'connected'],
     ]);
     expect(JSON.stringify(reports)).not.toContain('secret');
     const dump = Buffer.concat(raw).toString();

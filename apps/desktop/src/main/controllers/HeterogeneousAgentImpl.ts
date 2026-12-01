@@ -8,6 +8,10 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { finished as streamFinished } from 'node:stream/promises';
 
+import {
+  defaultAgentCredentialRootDir,
+  resolveAgentCredentialSpawnEnv,
+} from '@lobechat/device-control/agent-credentials';
 import type {
   ClaudeCodeQuotaSnapshot,
   CodexQuotaSnapshot,
@@ -40,9 +44,10 @@ import type {
 } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import type {
-  HeteroExecImageRef,
   HeterogeneousAgentCancellationResult,
   HeterogeneousAgentCancellationSignal,
+  PrewarmHeteroAgentParams,
+  PrewarmHeteroAgentResult,
 } from '@lobechat/heterogeneous-agents/protocol';
 import {
   buildHeteroExecStdinPayload,
@@ -78,6 +83,7 @@ import {
   findClaudeCodeTranscriptPath,
   getHarnessRuntime,
   getHeterogeneousAgentSpawnEnv,
+  HeteroPrewarmHost,
   prepareClaudeCodeSystemPrompt,
   readClaudeCodeSessionCost,
   readCodexSessionModel,
@@ -95,9 +101,7 @@ import {
   resolveHeteroSpawnCwd,
 } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
-  CodexCollaborationMode,
   HeterogeneousAgentModelCatalog,
-  HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
 import {
@@ -127,6 +131,13 @@ import {
   HeteroInflightRunRegistry,
 } from '@/modules/heterogeneousAgent/inflightRunRegistry';
 import { fetchKimiCodeQuota } from '@/modules/heterogeneousAgent/kimiCodeQuota';
+import {
+  type LhHeteroExecAck,
+  type LhHeteroExecParams,
+  prewarmLaunchOf,
+  settleLhHeteroExecStart,
+  spawnLhHeteroExecSpare,
+} from '@/modules/heterogeneousAgent/lhHeteroExec';
 import { buildLhHeteroExecEnv } from '@/modules/heterogeneousAgent/lhHeteroExecEnv';
 import { PiRpcPool } from '@/modules/heterogeneousAgent/piRpcPool';
 import type { HostedProviderBinding } from '@/modules/heterogeneousAgent/providerBindingHost';
@@ -343,6 +354,7 @@ interface LhHeteroExecTask {
   cancellation?: Promise<LhHeteroExecCancellationResult>;
   exit: Promise<void>;
   process: ChildProcess;
+  topicId: string;
 }
 
 /**
@@ -530,6 +542,25 @@ export default class HeterogeneousAgentCtr {
 
   /** Device-gateway CLI wrappers keyed by their server operation id. */
   private lhHeteroExecTasks = new Map<string, LhHeteroExecTask>();
+  /** Claude Code started before its gateway dispatch (`HeteroPrewarmHost`). */
+  private readonly heteroPrewarm = new HeteroPrewarmHost({
+    defaultCwd: () => process.cwd(),
+    hasInstalledCredential: async () =>
+      (
+        await resolveAgentCredentialSpawnEnv('claude-code', {
+          rootDir: defaultAgentCredentialRootDir(electronApp.getPath('home')),
+        })
+      ).kind !== 'none',
+    isTopicRunning: (topicId) =>
+      [...this.lhHeteroExecTasks.values()].some((task) => task.topicId === topicId),
+    log: (message) => logger.debug(message),
+    spawnSpare: (spec) =>
+      spawnLhHeteroExecSpare(spec, {
+        cliScript: resolveCliScript(),
+        proxyEnv: buildProxyEnv(this.app.storeManager.get('networkProxy')),
+        rawDumpDir: this.lhHeteroExecRawDumpDir(spec.cwd),
+      }),
+  });
   /**
    * Per-operation AskUserQuestion bridge state. Keyed by `operationId` so the
    * `submitIntervention` IPC can route an answer to the right pending MCP
@@ -3129,6 +3160,7 @@ export default class HeterogeneousAgentCtr {
       event.preventDefault();
       if (this.shuttingDown) return;
       this.shuttingDown = true;
+      this.heteroPrewarm.dispose();
       const piClosing: Promise<void>[] = [shutdownManagedProcesses()];
       this.unlinkPendingInterventionConfigsSync();
       for (const [, session] of this.sessions) {
@@ -3202,52 +3234,19 @@ export default class HeterogeneousAgentCtr {
    * Spawn the embedded CLI's `hetero exec` for gateway-driven agent runs.
    * The bundled CLI handles everything downstream — no local
    * AgentStreamPipeline or IPC broadcast needed. Mirrors
-   * `spawnHeteroSandbox()` on the server side.
+   * `spawnHeteroSandbox()` on the server side. A Claude Code run on the
+   * desktop's own login goes to a prewarmed spare when one matches.
    *
-   * Resolves only after the child either starts or fails to start. Node reports
-   * failures such as an inaccessible cwd asynchronously through `error`, so an
-   * eager accepted ack would strand the server operation without a producer.
+   * Resolves only after the child either starts or fails to start
+   * (`settleLhHeteroExecStart`).
    */
-  spawnLhHeteroExec(params: {
-    accountEnv?: Record<string, string>; // documented on `LhHeteroExecEnvParams`
-    accountUnsetEnv?: string[];
-    agentId?: string;
-    agentType: string;
-    assistantMessageId?: string;
-    /** Resolved `lh hetero exec` wrapper args. */
-    args?: string[];
-    cwd?: string;
-    /** Image attachments (signed URLs) appended as image content blocks. */
-    imageList?: HeteroExecImageRef[];
-    jwt: string;
-    operationId: string;
-    permissionMode?: HeteroPermissionMode;
-    /** Codex Plan switch, forwarded into the `--input-json` envelope. */
-    collaborationMode?: CodexCollaborationMode;
-    prompt: string;
-    resumeFallbackSystemContext?: string;
-    resumeSessionId?: string;
-    serverUrl: string;
-    systemContext?: string;
-    /** See `AgentRunRequestMessage.systemPrompt`. */
-    systemPrompt?: string;
-    topicId: string;
-    /** Topic/run workspace — forwarded as `LOBEHUB_WORKSPACE_ID` for ingest. */
-    workspaceId?: string;
-    /**
-     * Called once the child process has spawned (pid available). The caller
-     * (gateway dispatcher) uses this to register the process so a later
-     * `cancelHeteroTask` can kill it by operationId.
-     */
-    onChildSpawned?: (child: ChildProcess) => void;
-  }): Promise<{ reason?: string; status: 'accepted' | 'rejected' }> {
+  async spawnLhHeteroExec(params: LhHeteroExecParams): Promise<LhHeteroExecAck> {
     const {
       agentType,
       args: extraArgs,
       cwd,
       imageList,
       operationId,
-      onChildSpawned,
       prompt,
       resumeFallbackSystemContext,
       resumeSessionId,
@@ -3255,22 +3254,13 @@ export default class HeterogeneousAgentCtr {
       topicId,
     } = params;
     const workDir = cwd ?? process.cwd();
-    // Let the embedded CLI classify a stale project path and finish the
-    // operation through heteroFinish instead of failing this wrapper spawn as
-    // the misleading `spawn LobeHub.exe ENOENT`.
-    const workDirUsable = isSpawnableDirectory(workDir);
-    const spawnCwd = resolveHeteroSpawnCwd(workDir);
+    this.heteroPrewarm.remember(prewarmLaunchOf(params));
 
     // When CLI tracing is enabled (dev builds, or the Help-menu toggle in
     // packaged builds), have `lh hetero exec` persist the agent process's RAW
-    // stream-json (pre-adapter) on this device. The remote-device path
-    // otherwise leaves no local record — the CLI consumes stdout internally and
-    // only POSTs adapted events to the server — so without this there's nothing
-    // to inspect when a remote run misbehaves. Do not pass a cwd-relative dump
-    // path for a missing workDir: RawStreamDump would recreate the deleted
-    // directory before spawnAgent can report it.
-    const rawDumpDir =
-      this.shouldTraceCliOutput && workDirUsable ? this.resolveTraceRootDir(workDir) : undefined;
+    // stream-json (pre-adapter) on this device; the remote-device path leaves
+    // no other local record.
+    const rawDumpDir = this.lhHeteroExecRawDumpDir(workDir);
 
     const args = [
       'hetero',
@@ -3304,10 +3294,29 @@ export default class HeterogeneousAgentCtr {
     });
     const cliScript = resolveCliScript();
     if (!existsSync(cliScript)) {
-      return Promise.resolve({
-        reason: `Embedded CLI not found at ${cliScript}`,
-        status: 'rejected',
-      });
+      return { reason: `Embedded CLI not found at ${cliScript}`, status: 'rejected' };
+    }
+
+    // Only await when a spare could match: a cold start stays synchronous.
+    const launch = prewarmLaunchOf(params);
+    const claimed = this.heteroPrewarm.canClaim(launch)
+      ? await this.heteroPrewarm.claim(launch, {
+          identity: {
+            agentId: params.agentId,
+            assistantMessageId: params.assistantMessageId,
+            jwt: params.jwt,
+            operationId,
+            serverUrl: params.serverUrl,
+            topicId,
+            workspaceId: params.workspaceId,
+          },
+          input: JSON.parse(stdinPayload),
+        })
+      : undefined;
+    if (claimed) {
+      logger.info('spawnLhHeteroExec: claimed a prewarmed agent — op=%s', operationId);
+      this.trackLhHeteroExec(operationId, topicId, claimed);
+      return settleLhHeteroExecStart(claimed, params);
     }
 
     const env = buildLhHeteroExecEnv({
@@ -3325,7 +3334,10 @@ export default class HeterogeneousAgentCtr {
     // the inherited-group env contract prevents the inner agent from detaching
     // into a second, unreachable group.
     const child = spawnManaged(process.execPath, [cliScript, ...args], {
-      cwd: spawnCwd,
+      // Let the embedded CLI classify a stale project path and finish the
+      // operation through heteroFinish instead of failing this wrapper spawn as
+      // the misleading `spawn LobeHub.exe ENOENT`.
+      cwd: resolveHeteroSpawnCwd(workDir),
       detached: true,
       env: {
         ...env,
@@ -3334,74 +3346,46 @@ export default class HeterogeneousAgentCtr {
       stdio: ['pipe', 'inherit', 'inherit'],
       windowsHide: true,
     });
+    this.trackLhHeteroExec(operationId, topicId, child);
+    return settleLhHeteroExecStart(child, params, stdinPayload);
+  }
 
-    // Keep the wrapper reachable by the gateway cancellation tool. Its pid is
-    // also the inherited process-group id shared by the native agent and tool
-    // descendants, so the gateway can confirm the complete writer tree exited
-    // before a replacement turn starts.
+  /** Device RPC `prewarmHeteroAgent`: start Claude Code before the next dispatch. */
+  prewarmLhHeteroExec(params: PrewarmHeteroAgentParams): Promise<PrewarmHeteroAgentResult> {
+    return this.heteroPrewarm.prewarm(params);
+  }
+
+  /**
+   * Do not pass a cwd-relative dump path for a missing workDir: RawStreamDump
+   * would recreate the deleted directory before spawnAgent can report it.
+   */
+  private lhHeteroExecRawDumpDir(workDir: string) {
+    return this.shouldTraceCliOutput && isSpawnableDirectory(workDir)
+      ? this.resolveTraceRootDir(workDir)
+      : undefined;
+  }
+
+  /**
+   * Keep the wrapper reachable by the gateway cancellation tool. Its pid is
+   * also the inherited process-group id shared by the native agent and tool
+   * descendants, so the gateway can confirm the complete writer tree exited
+   * before a replacement turn starts.
+   */
+  private trackLhHeteroExec(operationId: string, topicId: string, child: ChildProcess) {
     const exit = new Promise<void>((resolve) => {
       child.once('exit', () => resolve());
       child.once('error', () => resolve());
     });
-    this.lhHeteroExecTasks.set(operationId, { exit, process: child });
-
+    this.lhHeteroExecTasks.set(operationId, { exit, process: child, topicId });
+    const forget = () => {
+      if (this.lhHeteroExecTasks.get(operationId)?.process === child)
+        this.lhHeteroExecTasks.delete(operationId);
+    };
     child.on('exit', (code, signal) => {
       logger.info('spawnLhHeteroExec: exited — op=%s code=%s signal=%s', operationId, code, signal);
-      if (this.lhHeteroExecTasks.get(operationId)?.process === child) {
-        this.lhHeteroExecTasks.delete(operationId);
-      }
+      forget();
     });
-
-    child.on('error', () => {
-      if (this.lhHeteroExecTasks.get(operationId)?.process === child) {
-        this.lhHeteroExecTasks.delete(operationId);
-      }
-    });
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const settle = (result: { reason?: string; status: 'accepted' | 'rejected' }) => {
-        if (settled) return;
-        settled = true;
-        resolve(result);
-      };
-
-      child.stdin.once('error', (err) => {
-        logger.error(
-          'spawnLhHeteroExec: stdin write failed — op=%s error=%s',
-          operationId,
-          err.message,
-        );
-        settle({ reason: err.message, status: 'rejected' });
-      });
-
-      child.once('spawn', () => {
-        // Register the child with the gateway's platform task registry so a
-        // later `cancelHeteroTask` (triggered by the user clicking Stop in the
-        // web UI) can find and kill this process by operationId. Without this
-        // the CLI keeps running after the user cancels — the server only marks
-        // its own operation state as interrupted, never signalling the device.
-        onChildSpawned?.(child);
-        try {
-          child.stdin.write(stdinPayload);
-          child.stdin.end();
-          settle({ status: 'accepted' });
-        } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
-          logger.error(
-            'spawnLhHeteroExec: stdin write threw — op=%s error=%s',
-            operationId,
-            reason,
-          );
-          settle({ reason, status: 'rejected' });
-        }
-      });
-
-      child.once('error', (err) => {
-        logger.error('spawnLhHeteroExec: spawn failed — %s', err.message);
-        settle({ reason: err.message, status: 'rejected' });
-      });
-    });
+    child.on('error', forget);
   }
 
   /**

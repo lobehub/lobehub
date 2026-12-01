@@ -11,6 +11,7 @@ describe('pickAuthSource', () => {
     vi.stubEnv('LOBEHUB_CLI_API_KEY', 'machine-api-key');
     vi.stubEnv('LOBEHUB_OPERATION_ID', '');
     vi.stubEnv('LOBEHUB_TOPIC_ID', '');
+    vi.stubEnv('LOBEHUB_RUN_CONTEXT_FILE', '');
     vi.mocked(loadCredentials).mockReturnValue({ accessToken: 'machine-login' });
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -25,6 +26,20 @@ describe('pickAuthSource', () => {
    */
   it('offers no machine credential inside an agent run', () => {
     vi.stubEnv('LOBEHUB_TOPIC_ID', 'tpc_1');
+
+    const source = pickAuthSource();
+
+    expect(source.kind).toBe('stored');
+    expect(source.token).toBeUndefined();
+    expect(loadCredentials).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Regression: a prewarmed Claude Code runs its SessionStart hooks before any run claims it,
+   * when its run-context file is still empty. An `lh` there must not act as the machine.
+   */
+  it('offers no machine credential to a prewarmed agent before its claim', () => {
+    vi.stubEnv('LOBEHUB_RUN_CONTEXT_FILE', '/tmp/prewarm/context.json');
 
     const source = pickAuthSource();
 

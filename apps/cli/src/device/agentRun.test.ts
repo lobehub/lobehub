@@ -18,6 +18,10 @@ const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
   removeTaskMock: vi.fn(),
   saveTaskMock: vi.fn(),
 }));
+const { claimPrewarmedMock, rememberLaunchMock } = vi.hoisted(() => ({
+  claimPrewarmedMock: vi.fn(),
+  rememberLaunchMock: vi.fn(),
+}));
 const { codexIdentityMock, identityMock, hasLoginMock } = vi.hoisted(() => ({
   codexIdentityMock: vi.fn(),
   hasLoginMock: vi.fn(),
@@ -34,6 +38,10 @@ vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
   readClaudeCodeIdentity: identityMock,
   readCodexAccountIdentity: codexIdentityMock,
+}));
+vi.mock('./heteroPrewarm', () => ({
+  claimPrewarmedAgentRun: claimPrewarmedMock,
+  rememberAgentRunLaunch: rememberLaunchMock,
 }));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: getTaskMock,
@@ -77,6 +85,8 @@ describe('spawnHeteroAgentRun', () => {
     saveTaskMock.mockReset();
     getTaskMock.mockReset();
     removeTaskMock.mockReset();
+    claimPrewarmedMock.mockReset().mockResolvedValue(undefined);
+    rememberLaunchMock.mockReset();
   });
 
   afterEach(() => {
@@ -258,6 +268,59 @@ describe('spawnHeteroAgentRun', () => {
 
     expect(await ack).toEqual({ status: 'accepted' });
     expect(spawnMock.mock.calls[0][2].env.CLAUDE_CODE_ENTRYPOINT).toBe('');
+  });
+
+  it('hands a Claude Code run to a prewarmed agent instead of spawning one', async () => {
+    const prewarmed = Object.assign(makeFakeChild(), { pid: 4242 });
+    claimPrewarmedMock.mockResolvedValue(prewarmed);
+
+    const ack = await spawnHeteroAgentRun({
+      ...baseParams,
+      agentId: 'agt',
+      agentType: 'claude-code',
+      prompt: 'do it',
+    });
+
+    expect(ack).toEqual({ status: 'accepted' });
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(rememberLaunchMock).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agt' }));
+    const [claimedParams, input] = claimPrewarmedMock.mock.calls[0];
+    expect(claimedParams).toMatchObject({ operationId: 'op', topicId: 'tpc' });
+    expect(JSON.stringify(input)).toContain('do it');
+    // Tracked like a cold run, so Stop finds it by operation id.
+    expect(saveTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op', pid: 4242, topicId: 'tpc' }),
+    );
+  });
+
+  it('spawns cold when no prewarmed agent takes the run', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ack = spawnHeteroAgentRun({ ...baseParams, agentType: 'claude-code' });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await ack).toEqual({ status: 'accepted' });
+    expect(claimPrewarmedMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never offers an account-routed run to a prewarmed agent', async () => {
+    hasLoginMock.mockResolvedValue(true);
+    identityMock.mockResolvedValue({ externalAccountId: 'acc-default' });
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      claudeAccountRouting: { candidates: [{ externalAccountId: 'acc-default' }], mode: 'pinned' },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    await ack;
+
+    expect(claimPrewarmedMock).not.toHaveBeenCalled();
   });
 
   it('appends --resume when resuming a session', () => {

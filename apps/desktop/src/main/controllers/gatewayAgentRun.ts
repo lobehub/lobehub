@@ -171,6 +171,7 @@ export const executeGatewayAgentRun = async (
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,
       args: request.args,
+      claudeCodeEntrypoint: request.claudeCodeEntrypoint,
       collaborationMode: request.collaborationMode,
       cwd: request.cwd,
       imageList: request.imageList,
@@ -184,6 +185,8 @@ export const executeGatewayAgentRun = async (
       systemContext: request.systemContext,
       systemPrompt: request.systemPrompt,
       topicId: request.topicId,
+      // A credential or routed account is never prewarmed: only the desktop's own login is.
+      usesCredential: credential.kind === 'spawn' || !!request.claudeAccountRouting,
       workspaceId: request.ingestWorkspaceId ?? request.workspaceId,
       // Register the spawned CLI process so `cancelHeteroTask` (sent by the
       // server's `interruptTask` when the user clicks Stop) can find and kill
