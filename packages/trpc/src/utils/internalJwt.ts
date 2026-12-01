@@ -356,6 +356,43 @@ export const signManagedDeviceToken = async (params: {
   return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
 };
 
+/** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
+export interface ManagedDevicePrincipal {
+  deviceId: string;
+  expiresAt: number;
+  sub: string;
+  workspaceId?: string;
+}
+
+export const validateManagedDeviceJWT = async (
+  token: string,
+): Promise<ManagedDevicePrincipal | null> => {
+  try {
+    const { payload } = await verifyJwt(token, {
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'sub', 'purpose', 'device_id'],
+    });
+    const { device_id: deviceId, exp, sub, workspace_id: workspaceId } = payload;
+    if (
+      payload.purpose !== MANAGED_DEVICE_JWT_PURPOSE ||
+      typeof exp !== 'number' ||
+      !Number.isFinite(exp) ||
+      typeof deviceId !== 'string' ||
+      !deviceId.trim() ||
+      deviceId.length > 64 ||
+      typeof sub !== 'string' ||
+      !sub.trim() ||
+      (workspaceId !== undefined && workspaceId !== sub)
+    )
+      return null;
+
+    return { deviceId, expiresAt: exp * 1000, sub, workspaceId };
+  } catch {
+    // JOSE/configuration errors may contain the received token or key material.
+    return null;
+  }
+};
+
 /**
  * Sign the one-shot token that opens a tunnel link.
  *

@@ -18,6 +18,7 @@ import { heteroControl } from './heteroControl';
 import { heteroTraceLog } from './heteroTraceLog';
 import { inboundWebhook } from './inboundWebhook';
 import { linear } from './linear';
+import { managedCredentialCommand } from './managedCredentialCommand';
 import { mcpDeviceRelay } from './mcpDeviceRelay';
 import { openapi } from './openapi';
 import { pageCollab } from './pageCollab';
@@ -51,6 +52,7 @@ export const redisService = {
   heteroTraceLog,
   inboundWebhook,
   linear,
+  managedCredentialCommand,
   mcpDeviceRelay,
   openapi,
   pageCollab,

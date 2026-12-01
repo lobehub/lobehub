@@ -56,6 +56,7 @@ export const assertCurrentToolDispatch = async (
     apiName: string;
     expectedBinding?: ContextReplayExecutionBinding;
     expectedDeviceId?: string;
+    grantedToolIds?: string[];
     identifier: string;
   },
 ) => {

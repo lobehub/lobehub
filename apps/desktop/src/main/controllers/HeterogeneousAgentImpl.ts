@@ -2792,7 +2792,7 @@ export default class HeterogeneousAgentCtr {
 
     return this.claudeCodeQuotaCache.get(
       sourceKey,
-      () => fetchClaudeCodeQuota({ env: params.env }),
+      () => fetchClaudeCodeQuota({ env: params.env, force: params.force }),
       { force: params.force },
     );
   }

@@ -62,7 +62,12 @@ allowBuilds:
   node-mac-permissions: true
   protobufjs: false
 
+# Standalone installs relink the SDK used by the server's shared MCP client.
+patchedDependencies:
+  '@modelcontextprotocol/client@2.4.0': ../../patches/@modelcontextprotocol__client@2.4.0.patch
+
 overrides:
+  '@modelcontextprotocol/client@~2.4.0': 2.4.0
   node-gyp: ^12.4.0
   react: 19.2.7
   react-dom: 19.2.7

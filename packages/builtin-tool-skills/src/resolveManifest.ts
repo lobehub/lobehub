@@ -76,7 +76,7 @@ const EXEC_ENV_FACTS: Partial<
   Record<NonNullable<BuiltinToolResolveContext['executionEnv']>, string>
 > = {
   'device':
-    'A local device is routed: `execScript` runs skill scripts on the device (archive auto-extracted, cwd = skill directory); use `lobe-local-system` runCommand for other shell commands. LobeHub-managed credentials are not available on the device.',
+    'A local device is routed: `execScript` runs skill scripts on the device without injecting credentials. Use `lobe-local-system` runCommand for other commands. For a selected managed cloud computer, check credential eligibility with `checkDeviceCredential`.',
   'device-unrouted':
     'No local device is routed; shell commands execute in the cloud sandbox this run.',
 };

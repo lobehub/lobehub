@@ -363,6 +363,17 @@ describe('connect command', () => {
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('LobeHub CLI'));
   });
 
+  it('refuses managed credential commands on an ordinary CLI connection', async () => {
+    await createProgram().parseAsync(['node', 'test', 'connect']);
+    await clientEventHandlers.rpc_request({
+      method: 'runManagedCredentialCommand',
+      params: { ticket: 'synthetic-ticket' },
+      requestId: 'r1',
+    });
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('This is not a managed device'));
+    expect(JSON.stringify(vi.mocked(log.error).mock.calls)).not.toContain('synthetic-ticket');
+  });
+
   describe('device gateway address', () => {
     const connect = (...args: string[]) =>
       createProgram().parseAsync(['node', 'test', 'connect', ...args]);

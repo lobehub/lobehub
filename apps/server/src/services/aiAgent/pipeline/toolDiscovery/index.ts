@@ -927,6 +927,7 @@ export const discoverTools = async (
     agentPlugins,
     builtinModels,
     composioManifests,
+    configuredPluginIds,
     connectorManifests,
     connectorOwnershipNote,
     executionPlan,

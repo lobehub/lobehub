@@ -28,6 +28,7 @@ import {
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import type { ExecRunContext } from '../../types';
@@ -97,19 +98,8 @@ export const readCredentialFacts = async (
 ): Promise<FrozenCredentialFacts | undefined> => {
   try {
     const marketService = await deps.getMarketService();
-    const result = deps.workspaceId
-      ? await marketService.market.organizations.creds({ workspaceId: deps.workspaceId }).list()
-      : await marketService.market.creds.list();
-    const creds = (result as any)?.data ?? [];
     return {
-      credentials: creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
+      credentials: await listCredentialFacts(marketService.market, deps.workspaceId),
       workspaceId: deps.workspaceId,
     };
   } catch (error) {

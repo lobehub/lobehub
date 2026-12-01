@@ -15,6 +15,16 @@ const GOALS_AND_TASKS_TABS_WITH_MINE: readonly GoalsAndTasksView[] = [
   'mine',
   ...GOALS_AND_TASKS_TABS,
 ];
+/** An agent's scheduled tasks have their own sidebar entry, so its strip stops at goals. */
+const AGENT_GOALS_AND_TASKS_TABS: readonly GoalsAndTasksView[] = ['tasks', 'goals'];
+
+/** The tabs a strip offers for its scope. */
+export const goalsAndTasksTabs = (
+  options: { agentId?: string; showMine?: boolean } = {},
+): readonly GoalsAndTasksView[] => {
+  if (options.showMine) return GOALS_AND_TASKS_TABS_WITH_MINE;
+  return options.agentId ? AGENT_GOALS_AND_TASKS_TABS : GOALS_AND_TASKS_TABS;
+};
 
 const TAB_LABEL_KEYS = {
   goals: 'goalList.title',
@@ -91,7 +101,7 @@ export const AgentGoalsAndTasksTabs = memo<AgentGoalsAndTasksTabsProps>(
       <TabsRoot size={'small'} value={view} variant={'square'} onValueChange={handleChange}>
         <TabsList aria-label={t('tab.goalsAndTasks')}>
           <TabsIndicator />
-          {(showMine ? GOALS_AND_TASKS_TABS_WITH_MINE : GOALS_AND_TASKS_TABS).map((tab) => (
+          {goalsAndTasksTabs({ agentId, showMine }).map((tab) => (
             <TabsTab key={tab} value={tab}>
               {t(showMine && tab === 'tasks' ? 'taskList.all' : TAB_LABEL_KEYS[tab])}
             </TabsTab>

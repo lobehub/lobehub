@@ -7,6 +7,7 @@ import {
   TabsList,
   TabsRoot,
   TabsTab,
+  Text,
 } from '@lobehub/ui';
 import { Plus } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
@@ -596,7 +597,11 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
 
   // Only a project's task list stays on its own: it has no goals tab to switch to.
   const showGoalsAndTasksTabs = !!agentId || !projectId;
-  const headerLeft = showGoalsAndTasksTabs ? (
+  // An agent's scheduled tasks are their own sidebar entry, not a tab beside goals.
+  const isAgentScheduledPage = !!agentId && isScheduledCollection;
+  const headerLeft = isAgentScheduledPage ? (
+    <Text weight={600}>{t('taskList.scheduled.title')}</Text>
+  ) : showGoalsAndTasksTabs ? (
     <Flexbox horizontal align={'center'} gap={8}>
       <AgentGoalsAndTasksTabs
         agentId={agentId}

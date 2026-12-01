@@ -26,6 +26,7 @@ export * from './meta';
 export * from './officialMcp';
 export * from './plugin';
 export * from './protocol';
+export * from './realtime';
 export * from './recommendedSkill';
 export * from './session';
 export * from './settings';
