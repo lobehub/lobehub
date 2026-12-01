@@ -125,6 +125,8 @@ export class ProjectRepository {
 
       // Also releases the project's environment (see `ProjectModel.delete`).
       const deleted = await projectModel.delete(id);
+      // A concurrent delete won the row; that delete retires the coordinator.
+      if (!deleted) return null;
       // Asked after the delete, so this project no longer counts as one still using it.
       const agentId = project.coordinatorAgentId;
       let releasedFiles: FileItem[] = [];
