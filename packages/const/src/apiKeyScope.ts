@@ -322,6 +322,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // the namespace stays closed; only `device.listDevices` is granted below
   device: rw(null, null),
   deviceMetric: 'blocked',
+  // device pools name devices and route agent runs onto them: reads follow the
+  // agent's own pool binding like `agentQuota`, writes stay key-less
+  devicePool: rw('agent:read', null),
   document: rw('knowledge:read', 'knowledge:write'),
   documentComment: rw('knowledge:read', 'knowledge:write'),
   documentLike: rw('knowledge:read', 'knowledge:write'),
