@@ -574,6 +574,35 @@ export class ActionImpl {
     ]);
   };
 
+  /**
+   * Save a pool's priority order (the dragged account order). The pool list
+   * takes the new order at once, so the dropped row stays where it landed.
+   */
+  reorderQuotaPoolMembers = async (poolId: string, accountIds: string[]) => {
+    const rank = new Map(accountIds.map((id, index) => [id, index]));
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) =>
+        pools.map((pool) => {
+          if (pool.id !== poolId) return pool;
+          const members = pool.members
+            .map((member, index) => ({ index, member }))
+            .sort(
+              (a, b) =>
+                (rank.get(a.member.accountId) ?? accountIds.length + a.index) -
+                (rank.get(b.member.accountId) ?? accountIds.length + b.index),
+            )
+            .map(({ member }, priority) => ({ ...member, priority }));
+          return { ...pool, members };
+        }),
+      () => agentQuotaService.reorderPoolMembers(poolId, accountIds),
+    );
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, poolId),
+    ]);
+  };
+
   removeQuotaPoolMember = async (poolId: string, accountId: string) => {
     await agentQuotaService.removePoolMember(poolId, accountId);
     await Promise.all([

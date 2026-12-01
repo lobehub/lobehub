@@ -1,10 +1,10 @@
 'use client';
 
 import type { AccountPoolAccountStatus } from '@lobechat/types';
-import { ActionIcon, Flexbox, InputNumber, Switch, Tag, Text, toast, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Switch, Tag, Text, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { XIcon } from 'lucide-react';
-import { type CSSProperties } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAgentQuotaStore } from '@/store/agentQuota';
@@ -18,7 +18,8 @@ export const POOL_COLUMN = {
   account: 160,
   actions: 28,
   device: 160,
-  priority: 72,
+  /** The drag handle that sets the pool's priority order. */
+  handle: 24,
   quota: 220,
   state: 110,
   toggle: 64,
@@ -41,6 +42,7 @@ export const PoolMemberHeader = ({ canManage }: { canManage: boolean }) => {
   );
   return (
     <Flexbox horizontal align={'center'} gap={16} paddingInline={12} style={{ paddingBlock: 4 }}>
+      {canManage && <span style={{ flex: 'none', width: POOL_COLUMN.handle }} />}
       {label(t('subscriptionAccounts.columns.account'), { flex: 1, minWidth: POOL_COLUMN.account })}
       {label(t('subscriptionAccounts.pools.columns.state'), {
         flex: 'none',
@@ -51,10 +53,6 @@ export const PoolMemberHeader = ({ canManage }: { canManage: boolean }) => {
         minWidth: POOL_COLUMN.device,
       })}
       {label(t('subscriptionAccounts.columns.quota'), { flex: 'none', width: POOL_COLUMN.quota })}
-      {label(t('subscriptionAccounts.pools.columns.priority'), {
-        flex: 'none',
-        width: POOL_COLUMN.priority,
-      })}
       {label(t('subscriptionAccounts.pools.columns.active'), {
         flex: 'none',
         textAlign: 'center',
@@ -105,26 +103,27 @@ interface PoolMemberRowProps {
   canManage: boolean;
   /** Display name from the account list, used until the status read answers. */
   fallbackName: string;
+  /** The drag handle that moves the account in the priority order, for an admin. */
+  handle?: ReactNode;
   now: number;
   paused: boolean;
   poolId: string;
-  priority: number;
   status?: AccountPoolAccountStatus;
 }
 
 /**
  * One account of a pool: where the scheduler would put it for the next run,
  * the devices it is signed in on, its two windows with their resets, and —
- * for an admin — its priority, pause switch and removal.
+ * for an admin — a drag handle for its priority, its pause switch and removal.
  */
 const PoolMemberRow = ({
   accountId,
   canManage,
   fallbackName,
+  handle,
   now,
   paused,
   poolId,
-  priority,
   status,
 }: PoolMemberRowProps) => {
   const { t } = useTranslation('setting');
@@ -133,7 +132,7 @@ const PoolMemberRow = ({
     s.removeQuotaPoolMember,
   ]);
 
-  const update = async (value: { paused?: boolean; priority?: number }) => {
+  const update = async (value: { paused: boolean }) => {
     try {
       await setQuotaPoolMember({ accountId, poolId, ...value });
     } catch {
@@ -162,8 +161,13 @@ const PoolMemberRow = ({
       align={'center'}
       gap={16}
       paddingInline={12}
-      style={{ borderRadius: cssVar.borderRadius, paddingBlock: 8 }}
+      style={{ borderRadius: cssVar.borderRadius, flex: 1, minWidth: 0, paddingBlock: 8 }}
     >
+      {canManage && (
+        <Flexbox align={'center'} style={{ flex: 'none', width: POOL_COLUMN.handle }}>
+          {handle}
+        </Flexbox>
+      )}
       <Text ellipsis style={{ flex: 1, minWidth: POOL_COLUMN.account }} weight={500}>
         {status?.name || fallbackName}
       </Text>
@@ -200,28 +204,6 @@ const PoolMemberRow = ({
           <Text fontSize={11} type={'secondary'}>
             {resetNote(status.sessionResetsAt)}
           </Text>
-        )}
-      </Flexbox>
-      <Flexbox style={{ flex: 'none', width: POOL_COLUMN.priority }}>
-        {canManage ? (
-          <InputNumber
-            max={1000}
-            min={0}
-            precision={0}
-            size={'small'}
-            style={{ width: POOL_COLUMN.priority }}
-            value={priority}
-            variant={'filled'}
-            onBlur={(e) => {
-              const raw = (e.target as HTMLInputElement).value.trim();
-              // A cleared field keeps the priority rather than saving 0.
-              const next = Number(raw);
-              if (raw && Number.isInteger(next) && next !== priority)
-                void update({ priority: next });
-            }}
-          />
-        ) : (
-          <Text>{priority}</Text>
         )}
       </Flexbox>
       <Flexbox align={'center'} style={{ flex: 'none', width: POOL_COLUMN.toggle }}>

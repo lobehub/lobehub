@@ -570,6 +570,18 @@ export const agentQuotaRouter = router({
       );
     }),
 
+  /** Set a pool's priority order: the accounts named take priorities 0, 1, 2… in order. */
+  reorderPoolMembers: poolAdminProcedure
+    .input(
+      z.object({
+        accountIds: z.array(z.string().uuid()).max(1000),
+        poolId: z.string().uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) =>
+      requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds)),
+    ),
+
   removePoolMember: poolAdminProcedure
     .input(z.object({ accountId: z.string().uuid(), poolId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {

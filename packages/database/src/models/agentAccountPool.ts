@@ -221,6 +221,55 @@ export class AgentAccountPoolModel {
     return row;
   };
 
+  /**
+   * Set the pool's priority order: the members named in `accountIds` take
+   * priorities 0, 1, 2… in that order, and members left out follow in their
+   * current order. Ids that are not members of the pool are ignored. Returns
+   * the members in their new order, or `undefined` when the pool is outside
+   * this scope.
+   */
+  reorderMembers = async (
+    poolId: string,
+    accountIds: string[],
+  ): Promise<AccountPoolMember[] | undefined> => {
+    const pool = await this.db.query.agentAccountPools.findFirst({
+      where: and(eq(agentAccountPools.id, poolId), this.pools()),
+    });
+    if (!pool) return;
+
+    return this.db.transaction(async (tx) => {
+      const members = await tx
+        .select()
+        .from(agentAccountPoolMembers)
+        .where(and(this.members(), eq(agentAccountPoolMembers.poolId, poolId)))
+        .orderBy(asc(agentAccountPoolMembers.priority), asc(agentAccountPoolMembers.createdAt));
+      const byAccount = new Map(members.map((m) => [m.accountId, m]));
+      const named = [...new Set(accountIds)].filter((id) => byAccount.has(id));
+      const namedSet = new Set(named);
+      const order = [
+        ...named,
+        ...members.map((m) => m.accountId).filter((id) => !namedSet.has(id)),
+      ];
+
+      const now = new Date();
+      const result: AccountPoolMember[] = [];
+      for (const [priority, accountId] of order.entries()) {
+        const member = byAccount.get(accountId)!;
+        if (member.priority === priority) {
+          result.push(member);
+          continue;
+        }
+        const [row] = await tx
+          .update(agentAccountPoolMembers)
+          .set({ priority, updatedAt: now })
+          .where(eq(agentAccountPoolMembers.id, member.id))
+          .returning();
+        result.push(row);
+      }
+      return result;
+    });
+  };
+
   removeMember = async (poolId: string, accountId: string): Promise<boolean> => {
     const rows = await this.db
       .delete(agentAccountPoolMembers)

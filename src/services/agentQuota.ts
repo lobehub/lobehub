@@ -187,6 +187,9 @@ class AgentQuotaService {
     priority?: number;
   }): Promise<AccountPoolMember> => lambdaClient.agentQuota.setPoolMember.mutate(params);
 
+  reorderPoolMembers = async (poolId: string, accountIds: string[]): Promise<AccountPoolMember[]> =>
+    lambdaClient.agentQuota.reorderPoolMembers.mutate({ accountIds, poolId });
+
   removePoolMember = async (poolId: string, accountId: string) =>
     lambdaClient.agentQuota.removePoolMember.mutate({ accountId, poolId });
 }
