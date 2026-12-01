@@ -581,7 +581,7 @@
   "devicePools.agent.mode.pool": "设备池",
   "devicePools.agent.noPools": "在设备设置中创建设备池后，即可把运行分散到多台设备。",
   "devicePools.agent.option": "{{name}}（{{count}} 台设备）",
-  "devicePools.agent.poolHint": "每次运行会在池内挑选在线设备。分享链接和 Bot 频道仍使用上方选择的设备。",
+  "devicePools.agent.poolHint": "每次运行都会在池内挑选在线设备，与上方选择的运行目标无关。上方的目标和设备只用于分享链接和 Bot 频道。",
   "devicePools.agent.title": "运行位置",
   "devicePools.agents.hidden": "另有 {{count}} 个私有",
   "devicePools.agents.hiddenTip": "其他成员绑定到此池的私有 Agent",

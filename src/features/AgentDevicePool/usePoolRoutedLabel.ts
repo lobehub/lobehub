@@ -20,6 +20,8 @@ export const usePoolRoutedLabel = (agencyConfig: LobeAgentAgencyConfig | null | 
   useDevicePoolStore((s) => s.useFetchDevicePools)(!!devicePoolId);
   const devicePool = useDevicePoolStore(devicePoolSelectors.pool(devicePoolId));
   const accountPoolId = routed && !devicePoolId ? agencyConfig?.accountPoolId : undefined;
+  // The composer, task and project surfaces may mount before any settings page loaded the list.
+  useAgentQuotaStore((s) => s.useFetchQuotaPools)(!!accountPoolId);
   const accountPool = useAgentQuotaStore((s) =>
     accountPoolId
       ? agentQuotaSelectors.pools(s)?.find((pool) => pool.id === accountPoolId)
