@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
 
+import { channelRoutes } from '@/business/client/channel/routes';
 import { agentsRouteMeta } from '@/features/AgentViewAll/routeMeta';
 import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
 import { projectsRouteMeta } from '@/features/Projects/routeMeta';
@@ -68,4 +69,6 @@ export const collaborationRoutes: RouteObject[] = [
     errorElement: <ErrorBoundary resetPath=".." />,
     path: 'dashboard',
   },
+
+  ...channelRoutes,
 ];

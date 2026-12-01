@@ -1,6 +1,6 @@
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 
-import { BusinessProjectWorkspaceRoutes } from '@/business/client/BusinessDesktopRoutes';
+import { projectChannelRoutes } from '@/business/client/channel/routes';
 import { dashboardRouteMeta } from '@/features/Dashboard/routeMeta';
 import {
   projectConversationRouteMeta,
@@ -24,7 +24,7 @@ const LegacyProjectConversationRedirect = () => {
 };
 
 /**
- * One project's workspace under `/project/:projectId`: its home, topics, tasks,
+ * One project's workspace under `/project/:projectId`: its home, channels, topics, tasks,
  * settings, goals, dashboards and acceptance. Mounted under the workspace
  * layout in `desktopRouter.shared.tsx`.
  */
@@ -49,7 +49,7 @@ export const projectWorkspaceRoute: RouteObject = {
       path: 'topic/:topicId?',
     },
     { element: <LegacyProjectConversationRedirect />, path: 'conversation/:topicId?' },
-    ...BusinessProjectWorkspaceRoutes,
+    ...projectChannelRoutes,
     {
       element: dynamicElement(
         () => import('@/routes/(main)/project/[projectId]/tasks'),
