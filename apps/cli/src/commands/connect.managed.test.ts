@@ -347,6 +347,49 @@ describe('connect --managed', () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it('redeems only a ticket at the configured server path with the current managed token', async () => {
+    process.env.LOBEHUB_SERVER = 'https://app.example.com/lobehub/';
+    const refreshed = jwt({ sub: 'user-1', v: 3 });
+    fetchMock
+      .mockResolvedValueOnce(tokenResponse(PERSONAL_TOKEN))
+      .mockResolvedValueOnce(tokenResponse(refreshed));
+    await run();
+    await handlers.auth_expired();
+    process.env.LOBEHUB_SERVER = 'https://ignored.example';
+    const rpc = { method: 'runManagedCredentialCommand', requestId: 'r1' };
+    await handlers.rpc_request({
+      ...rpc,
+      params: { ticket: 'fixture-ticket', command: 'ignored' },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r1',
+      result: { success: false, error: 'Invalid managed command request' },
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response('private-fixture', { status: 403 }));
+    await handlers.rpc_request({ ...rpc, params: { ticket: 'fixture-ticket' } });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://app.example.com/lobehub/api/device/managed/credential-command',
+      expect.objectContaining({
+        body: JSON.stringify({ ticket: 'fixture-ticket' }),
+        headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },
+        method: 'POST',
+        redirect: 'error',
+      }),
+    );
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r1',
+      result: {
+        data: { error: 'Managed credential command unavailable', success: false },
+        success: true,
+      },
+    });
+    expect(
+      JSON.stringify([vi.mocked(log.info).mock.calls, vi.mocked(log.error).mock.calls]),
+    ).not.toMatch(/fixture-ticket|private-fixture/);
+  });
+
   it('gets a new token and reconnects when the gateway expires the token', async () => {
     const refreshed = jwt({ sub: 'user-1', v: 2 });
     fetchMock

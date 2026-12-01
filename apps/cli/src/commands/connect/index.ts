@@ -50,6 +50,7 @@ import {
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
+import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
@@ -607,6 +608,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
+    ...(managed && createManagedCommandDeps(managed.config.serverUrl, () => auth.token)),
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
@@ -647,7 +649,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     error,
     // Read at dispatch time — `auth` may be refreshed mid-session.
     getAuth: () => auth,
-    // The managed token authenticates with the gateway only, never the server API.
+    // Never hand a managed-device token to a general-purpose tool.
     getToolAuth: () => (managed ? undefined : auth),
     info,
     isDaemonChild,
