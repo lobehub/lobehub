@@ -53,6 +53,10 @@ export const withoutClosedAccountPool = async <
   return { ...agentConfig, agencyConfig: { ...agentConfig.agencyConfig, accountPoolId: null } };
 };
 
+/** Whether a caller may reach a pool's machines rather than only the agent's own device. */
+export const isPoolCaller = (reason: DeviceAccessReason | undefined): boolean =>
+  !!reason && POOL_CALLERS.has(reason);
+
 /** A pool schedule that found no account and device for the run. */
 export type PoolScheduleFailure = Extract<PoolScheduleResult, { ok: false }>;
 
@@ -71,6 +75,8 @@ export const scheduleAccountPoolRun = async (
   deps: Pick<HeteroDispatchDeps, 'db' | 'userId' | 'workspaceId'>,
   params: {
     agencyConfig?: LobeAgentAgencyConfig;
+    /** Gateway ids of the only devices the run may go to (the agent's device pool), best first. */
+    allowedDeviceIds?: string[];
     deviceAccessReason?: DeviceAccessReason;
     heteroType: HeterogeneousAgentType;
     /** The device the conversation already runs on; read only for a pool-bound run. */
@@ -87,8 +93,7 @@ export const scheduleAccountPoolRun = async (
   )
     return;
   // A caller whose access reason is unknown is not trusted with the pool.
-  if (params.shared || !params.deviceAccessReason || !POOL_CALLERS.has(params.deviceAccessReason))
-    return;
+  if (params.shared || !isPoolCaller(params.deviceAccessReason)) return;
 
   try {
     const result = await new AgentAccountPoolService(
@@ -96,6 +101,7 @@ export const scheduleAccountPoolRun = async (
       deps.userId,
       deps.workspaceId,
     ).schedule(poolId, {
+      allowedDeviceIds: params.allowedDeviceIds,
       preferDeviceId: await params.preferDeviceId?.(),
       provider: params.heteroType,
     });

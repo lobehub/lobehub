@@ -1,5 +1,6 @@
 import type {
   AccountPoolUnavailableErrorData,
+  DevicePoolUnavailableErrorData,
   DeviceUnavailableErrorData,
   ErrorType,
   ExecAgentResult,
@@ -42,7 +43,8 @@ export const failHeteroDispatch = async (
   finalize: {
     detail: string;
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    errorData?:
+      AccountPoolUnavailableErrorData | DevicePoolUnavailableErrorData | DeviceUnavailableErrorData;
     errorType?: ErrorType;
     message: string;
   },

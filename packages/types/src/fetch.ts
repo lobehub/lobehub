@@ -43,6 +43,7 @@ export const ChatErrorType = {
   DeviceRejected: 'DeviceRejected', // The device refused to start the run and said why (account mismatch, bad credential)
   DeviceResponseTimeout: 'DeviceResponseTimeout', // Run reached the device, which did not answer in time
   AccountPoolUnavailable: 'AccountPoolUnavailable', // The agent's subscription account pool has no account with quota on an online device for this run
+  DevicePoolUnavailable: 'DevicePoolUnavailable', // The agent's device pool has no online, unpaused device for this run
 
   // ******* Desktop Backend-Proxy Network Errors ******* //
   // Emitted by the Electron backend proxy when the upstream fetch fails at the
