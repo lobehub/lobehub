@@ -90,7 +90,7 @@ const IntegrationCard: FC<IntegrationCardProps> = ({ applicationType, clientId, 
           <Button
             icon={<CopyIcon size={14} />}
             style={{ flex: 'none' }}
-            type={'primary'}
+            variant={'primary'}
             onClick={copyPrompt}
           >
             {t('oauthApp.integration.copyPrompt')}

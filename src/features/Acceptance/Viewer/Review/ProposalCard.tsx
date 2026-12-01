@@ -142,7 +142,7 @@ const ProposalCard = memo<ProposalCardProps>(
                 block
                 disabled={pending || Boolean(busy)}
                 size={'small'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={onConfirm}
               >
                 {t('acceptance.proposal.confirm')}
@@ -161,7 +161,7 @@ const ProposalCard = memo<ProposalCardProps>(
                 disabled={pending || Boolean(busy)}
                 loading={busy === 'misidentified'}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => respond('misidentified')}
               >
                 {t('acceptance.proposal.misidentified')}

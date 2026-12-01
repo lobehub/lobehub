@@ -203,7 +203,7 @@ const DecisionBar = memo<DecisionBarProps>(
                 icon={<Icon icon={ListTodo} />}
                 size={'small'}
                 style={{ flex: 'none' }}
-                type={'text'}
+                variant={'ghost'}
                 onClick={onOpenFeedback}
               >
                 {t('acceptance.bar.feedback', { count: feedbackCount })}

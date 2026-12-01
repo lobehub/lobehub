@@ -85,7 +85,7 @@ const AcceptContent = memo<AcceptContentProps>(({ exceptions, onConfirm, subject
         <Button disabled={loading} onClick={close}>
           {translate('acceptance.actions.cancel')}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={handleConfirm}>
+        <Button loading={loading} variant={'primary'} onClick={handleConfirm}>
           {translate('acceptance.actions.confirmAccept')}
         </Button>
       </Flexbox>
@@ -153,7 +153,7 @@ const RejectContent = memo<RejectContentProps>(({ acceptanceId, dispatchAvailabl
         <Button disabled={loading} onClick={close}>
           {translate('acceptance.actions.cancel')}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={handleConfirm}>
+        <Button loading={loading} variant={'primary'} onClick={handleConfirm}>
           {translate(
             dispatchAvailable
               ? 'acceptance.actions.confirmReject'
@@ -237,7 +237,7 @@ const GroupFeedbackContent = memo<GroupFeedbackContentProps>(
           <Button
             disabled={!comment.trim() || uploading}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleConfirm}
           >
             {translate('acceptance.group.feedbackSubmit')}

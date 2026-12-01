@@ -145,7 +145,7 @@ const PermissionModeSelector = memo<PermissionModeSelectorProps>(({ agentId, top
       icon={ChevronDown}
       iconPosition="end"
       size="small"
-      type={'text'}
+      variant={'ghost'}
     >
       <Flexbox horizontal align={'center'} gap={6}>
         <Icon

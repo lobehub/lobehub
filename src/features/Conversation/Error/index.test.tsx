@@ -523,6 +523,44 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
+  it('renders the account pool card, not the generic JSON error, when a pool has no account', () => {
+    serverConfigMock.enableBusinessFeatures = true;
+    const body = {
+      code: 'ACCOUNT_POOL_UNAVAILABLE',
+      detail: 'Every account in the pool is out of quota.',
+      poolId: 'pool-1',
+      reason: 'exhausted',
+      resetsAt: 1_800_000_000_000,
+    };
+
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.AccountPoolUnavailable' }}
+        data={{
+          error: {
+            body,
+            message: 'No account available in the account pool',
+            type: ChatErrorType.AccountPoolUnavailable,
+          },
+          id: 'msg-pool',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('dynamic')).toBeInTheDocument();
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          code: 'ACCOUNT_POOL_UNAVAILABLE',
+          poolId: 'pool-1',
+          reason: 'exhausted',
+          resetsAt: 1_800_000_000_000,
+        },
+      }),
+    );
+    expect(screen.queryByText(/out of quota/)).not.toBeInTheDocument();
+  });
+
   it('offers context compaction for an oversized request body', () => {
     render(
       <ErrorMessageExtra

@@ -30,7 +30,7 @@ const ChannelErrorDetail = memo<{ detail?: string; summary: string }>(({ detail,
         <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={14} />
         <Text type={'danger'}>{summary}</Text>
         {detail && (
-          <Button size={'small'} type={'link'} onClick={() => setExpanded((value) => !value)}>
+          <Button size={'small'} variant={'link'} onClick={() => setExpanded((value) => !value)}>
             {t(
               expanded
                 ? 'builtins.lobe-channel.errorDetailHide'

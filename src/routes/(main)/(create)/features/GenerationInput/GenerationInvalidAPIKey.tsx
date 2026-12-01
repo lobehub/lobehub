@@ -28,7 +28,7 @@ const GenerationInvalidAPIKey = memo<GenerationInvalidAPIKeyProps>(({ provider, 
       title={t(`unlock.apiKey.title`, { name: providerName, ns: 'error' })}
       action={
         <Button
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             navigate(urlJoin('/settings/provider', provider || 'all'));
             onNavigate?.();

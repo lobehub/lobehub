@@ -95,7 +95,7 @@ const Composer = ({ action, autoFocus, hint, nowAction, onSend, placeholder }: C
               disabled={empty || !!sending}
               loading={sending === 'now'}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={() => send(true)}
               {...stylex.props(styles.now)}
             >
@@ -110,7 +110,7 @@ const Composer = ({ action, autoFocus, hint, nowAction, onSend, placeholder }: C
             shape="circle"
             size="small"
             title={action}
-            type="primary"
+            variant="primary"
             onClick={() => send(false)}
           />
         </div>

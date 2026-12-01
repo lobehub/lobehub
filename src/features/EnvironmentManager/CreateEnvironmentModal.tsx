@@ -241,7 +241,7 @@ const CreateEnvironmentContent = memo<CreateEnvironmentContentProps>(
           <Button
             disabled={!trimmed}
             loading={creating}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void submit()}
           >
             {t('environments.create')}

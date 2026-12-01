@@ -135,7 +135,7 @@ const MCPConfigForm = memo<MCPConfigFormProps>(({ configSchema, identifier, onCa
         <Button size="small" onClick={handleCancel}>
           {t('common:cancel')}
         </Button>
-        <Button loading={loading} size="small" type="primary" onClick={() => form.submit()}>
+        <Button loading={loading} size="small" variant="primary" onClick={() => form.submit()}>
           {t('mcpInstall.continueInstall')}
         </Button>
       </m.div>

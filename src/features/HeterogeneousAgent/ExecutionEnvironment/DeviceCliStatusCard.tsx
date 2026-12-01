@@ -170,7 +170,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
                   </Text>
                 }
               >
-                <Button size={'small'} type={'text'}>
+                <Button size={'small'} variant={'ghost'}>
                   {t('heterogeneousStatus.device.showDetails')}
                 </Button>
               </Popover>

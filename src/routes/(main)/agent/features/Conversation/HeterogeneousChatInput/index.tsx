@@ -1,6 +1,7 @@
 'use client';
 
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
+import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { isHeteroSelectorAvailable } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
@@ -154,7 +155,12 @@ const HeterogeneousChatInput = memo(() => {
     !!providerType &&
     isExecutionTargetUnselected(agencyConfig, executionTarget) &&
     !isProjectDirectoryTargetDecided(agencyConfig, stagedProjectDirectoryDeviceId);
-  const deviceSelectionRequired = deviceOnlyTargetMissing || executionTargetUnselected;
+  // A pool-bound agent's run picks its own device: no device pick to ask for and
+  // no bound device to wait on. A pool with nothing runnable fails the run with
+  // its reason instead.
+  const poolRouted = isAccountPoolRouted(agencyConfig);
+  const deviceSelectionRequired =
+    !poolRouted && (deviceOnlyTargetMissing || executionTargetUnselected);
 
   const showHeteroModel =
     !isApiAuth &&
@@ -206,7 +212,8 @@ const HeterogeneousChatInput = memo(() => {
   // bound device (including desktop "local" opened from web). The
   // bound device must be online before we let the user send — guard it here
   // instead of failing at dispatch time.
-  const isDeviceExecution = executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
+  const isDeviceExecution =
+    !poolRouted && executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
 
   const { status, refresh } = useRemoteAgentDeviceGuard({
     agentId,
@@ -248,10 +255,10 @@ const HeterogeneousChatInput = memo(() => {
         title={title}
         action={
           <Flexbox horizontal gap={4}>
-            <Button size={'small'} type={'fill'} onClick={refresh}>
+            <Button size={'small'} variant={'secondary'} onClick={refresh}>
               {t('platformAgent.deviceGuard.refresh')}
             </Button>
-            <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+            <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
               {t('platformAgent.deviceGuard.configure')}
             </Button>
           </Flexbox>
@@ -278,7 +285,7 @@ const HeterogeneousChatInput = memo(() => {
         hint={t('heteroAgent.cloudNotConfigured.desc')}
         title={t('heteroAgent.cloudNotConfigured.title')}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToConfig}>
+          <Button size={'small'} variant={'primary'} onClick={goToConfig}>
             {t('heteroAgent.cloudNotConfigured.action')}
           </Button>
         }
@@ -294,7 +301,7 @@ const HeterogeneousChatInput = memo(() => {
         hint={t('heteroAgent.apiMode.localOnly.desc')}
         title={t('heteroAgent.apiMode.localOnly.title')}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+          <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
             {t('platformAgent.deviceGuard.configure')}
           </Button>
         }
@@ -316,7 +323,7 @@ const HeterogeneousChatInput = memo(() => {
       <GuardBanner
         title={title}
         action={
-          <Button size={'small'} type={'primary'} onClick={goToAgentProfile}>
+          <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
             {t('platformAgent.deviceGuard.configure')}
           </Button>
         }
@@ -354,14 +361,14 @@ const HeterogeneousChatInput = memo(() => {
     apiModeBindingBlocked ||
     isPreferenceLoading ||
     deviceSelectionRequired ||
-    (!isConfigured && !isDeviceExecution) ||
+    (!isConfigured && !isDeviceExecution && !poolRouted) ||
     deviceBlocked;
   const hasGuard =
     apiModeTargetUnsupported ||
     !!apiModeBindingError ||
     deviceSelectionRequired ||
     deviceBlocked ||
-    (!isConfigured && !isDeviceExecution);
+    (!isConfigured && !isDeviceExecution && !poolRouted);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
   // the running-status / queue trays float above this column, so a sibling

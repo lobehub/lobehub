@@ -205,7 +205,7 @@ const DeliveryLog = memo<{ agentId: string; webhookId: string }>(({ agentId, web
           tableLayout={'fixed'}
         />
         {nextCursor && (
-          <Button loading={loadingMore} size={'small'} type={'text'} onClick={loadMore}>
+          <Button loading={loadingMore} size={'small'} variant={'ghost'} onClick={loadMore}>
             {t('webhook.deliveries.loadMore')}
           </Button>
         )}

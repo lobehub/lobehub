@@ -32,7 +32,7 @@ const EmptyState = memo<EmptyStateProps>(({ agentId, hasFilters, onClearFilters 
       {hasFilters ? (
         <Button onClick={onClearFilters}>{t('management.empty.filtered.action')}</Button>
       ) : (
-        <Button type={'primary'} onClick={() => navigate(AGENT_CHAT_URL(agentId))}>
+        <Button variant={'primary'} onClick={() => navigate(AGENT_CHAT_URL(agentId))}>
           {t('management.empty.noTopics.action')}
         </Button>
       )}

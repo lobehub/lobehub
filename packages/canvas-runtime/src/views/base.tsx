@@ -31,6 +31,24 @@ import { formatValue } from '../format';
 import type { CanvasChildItem } from '../props';
 import { toTableColumns } from './tableColumns';
 
+// Canvas markup keeps its `type` attribute; it maps onto the Button variant.
+const canvasButtonVariant = (type: unknown) => {
+  switch (type) {
+    case 'primary': {
+      return 'primary';
+    }
+    case 'text': {
+      return 'ghost';
+    }
+    case 'link': {
+      return 'link';
+    }
+    default: {
+      return 'outline';
+    }
+  }
+};
+
 const Slot = ({ slot }: Pick<CanvasViewContext, 'slot'>) => (
   <span data-lobe-canvas-slot="" ref={slot} />
 );
@@ -140,7 +158,7 @@ export const baseViews: Record<string, CanvasView> = {
       block={context.props.block}
       disabled={context.props.disabled}
       size={context.props.size}
-      type={context.props.type ?? 'default'}
+      variant={canvasButtonVariant(context.props.type)}
       onClick={() => context.change(context.props.value ?? true)}
     >
       <Slot slot={context.slot} />

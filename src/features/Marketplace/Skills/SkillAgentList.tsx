@@ -60,7 +60,7 @@ const SkillAgentList = memo<SkillAgentListProps>(
         <Flexbox horizontal align={'center'} justify={'space-between'}>
           <Text weight={600}>{t('market.skills.agents.title', { count: agents.length })}</Text>
           {agents.length > 0 && (
-            <Button loading={removingAll} type={'fill'} onClick={onRemoveAll}>
+            <Button loading={removingAll} variant={'secondary'} onClick={onRemoveAll}>
               {t('market.skills.agents.removeAll')}
             </Button>
           )}
@@ -108,7 +108,7 @@ const SkillAgentList = memo<SkillAgentListProps>(
                   size={'small'}
                   onChange={(on) => onToggle(agent.id, on)}
                 />
-                <Button disabled={pending} type={'fill'} onClick={() => onRemove(agent.id)}>
+                <Button disabled={pending} variant={'secondary'} onClick={() => onRemove(agent.id)}>
                   {t('market.skills.agents.remove')}
                 </Button>
               </div>

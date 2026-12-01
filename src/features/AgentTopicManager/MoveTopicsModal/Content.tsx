@@ -237,7 +237,7 @@ const MoveTopicsContent = memo<MoveTopicsContentProps>(({ onMoved, sourceAgentId
         )}
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button onClick={() => setStep('pick')}>{t('management.moveModal.back')}</Button>
-          <Button type={'primary'} onClick={handleConfirm}>
+          <Button variant={'primary'} onClick={handleConfirm}>
             {t('management.moveModal.confirmOk')}
           </Button>
         </Flexbox>
@@ -265,7 +265,7 @@ const MoveTopicsContent = memo<MoveTopicsContentProps>(({ onMoved, sourceAgentId
         <Button onClick={close}>{t('management.moveModal.doneOk')}</Button>
         {target && (
           <Button
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               navigate(AGENT_CHAT_URL(target.id));
               close();

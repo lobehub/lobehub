@@ -181,7 +181,7 @@ const ThreadBody = memo(() => {
             <Center paddingBlock={12}>
               <Button
                 loading={replies.isLoadingMore}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => void replies.loadMore()}
               >
                 {t('topicComment.loadMore')}

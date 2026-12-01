@@ -22,7 +22,7 @@ const ConfirmBody = ({
         <Button onClick={close}>{cancelText}</Button>
         <Button
           autoFocus
-          type="primary"
+          variant="primary"
           onClick={() => {
             onConfirm();
             close();

@@ -259,7 +259,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleAuthorize}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.authorize')}
@@ -343,7 +343,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
         icon={PlusIcon}
         loading={isConnecting}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={(event) => {
           event.stopPropagation();
           void handleAuthorize();
@@ -408,7 +408,7 @@ const MarketToolAuthItem = memo<MarketToolAuthItemProps>(({ tool }) => {
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleSignIn}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.signIn')}

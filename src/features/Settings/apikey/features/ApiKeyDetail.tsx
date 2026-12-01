@@ -76,7 +76,7 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
         />
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button
-            type="text"
+            variant="ghost"
             onClick={() => {
               setFullAccess(initialFullAccess);
               setSelected(initialFullAccess ? [] : (apiKey.scopes as ApiKeyScope[]));
@@ -88,7 +88,7 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
           <Button
             disabled={scopeMissing}
             loading={saving}
-            type="primary"
+            variant="primary"
             onClick={async () => {
               setSaving(true);
               try {
@@ -125,7 +125,7 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
       )}
       {canEdit && (
         <Flexbox horizontal justify={'flex-end'}>
-          <Button icon={Pencil} type="text" onClick={() => setEditing(true)}>
+          <Button icon={Pencil} variant="ghost" onClick={() => setEditing(true)}>
             {t('apikey.detail.permissions.edit')}
           </Button>
         </Flexbox>
@@ -265,7 +265,7 @@ const ApiKeyDetail: FC<ApiKeyDetailProps> = ({
               disabled={!canDelete}
               icon={Trash}
               title={canDelete ? t('apikey.list.actions.delete') : manageTooltip}
-              type="text"
+              variant="ghost"
               onClick={() =>
                 confirmModal({
                   cancelText: t('apikey.list.actions.deleteConfirm.actions.cancel'),

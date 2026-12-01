@@ -256,7 +256,7 @@ const CommentCard = memo<CommentCardProps>(
               <Button disabled={mutating} size={'small'} onClick={() => setEditing(false)}>
                 {t('topicComment.cancel')}
               </Button>
-              <Button loading={mutating} size={'small'} type={'primary'} onClick={handleUpdate}>
+              <Button loading={mutating} size={'small'} variant={'primary'} onClick={handleUpdate}>
                 {t('topicComment.save')}
               </Button>
             </Flexbox>
@@ -271,7 +271,7 @@ const CommentCard = memo<CommentCardProps>(
               className={styles.cardFooter}
               icon={<Icon icon={MessageCircle} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={onOpenThread}
             >
               {replyCount

@@ -188,7 +188,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
                 {analysis.kindReason || t('taskIntent.goalCallout.desc')}
               </Text>
             </Flexbox>
-            <Button size={'small'} type={'fill'} onClick={onSwitchToGoal}>
+            <Button size={'small'} variant={'secondary'} onClick={onSwitchToGoal}>
               {t('taskIntent.goalCallout.action')}
             </Button>
           </Flexbox>
@@ -212,7 +212,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
       </Flexbox>
 
       <Flexbox horizontal align={'center'} className={styles.footer} justify={'space-between'}>
-        <Button icon={ArrowLeft} size={'small'} type={'text'} onClick={onBack}>
+        <Button icon={ArrowLeft} size={'small'} variant={'ghost'} onClick={onBack}>
           {t('taskIntent.back')}
         </Button>
         {hasQuestions ? (
@@ -224,7 +224,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
             loading={isCreating}
             shape={'round'}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => onConfirm()}
           >
             {t('taskIntent.create')}

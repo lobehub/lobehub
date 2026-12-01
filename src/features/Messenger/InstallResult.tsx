@@ -65,7 +65,7 @@ export default function InstallResult({ platform }: { platform: MessengerOAuthIn
               {t(`messenger.${platform}.installBlocked.nextSteps` as const)}
             </Text>
           </Flexbox>
-          <Button block size="large" type="primary" onClick={dismiss}>
+          <Button block size="large" variant="primary" onClick={dismiss}>
             {t(`messenger.${platform}.installBlocked.dismiss` as const)}
           </Button>
         </Flexbox>

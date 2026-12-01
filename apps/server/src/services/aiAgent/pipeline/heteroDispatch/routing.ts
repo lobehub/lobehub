@@ -1,10 +1,15 @@
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
 
-import { resolveExecutionPlan, resolveWorkspaceScoped } from '@/helpers/executionTarget';
+import {
+  type ExecutionPlan,
+  resolveExecutionPlan,
+  resolveWorkspaceScoped,
+} from '@/helpers/executionTarget';
 import { findWakeableManagedDevices } from '@/server/services/deviceGateway/managedDeviceWake';
 
 import { supportsCloudHeterogeneousSandbox } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
+import { scheduleAccountPoolRun } from './accountPool';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
 /**
@@ -15,7 +20,8 @@ import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
  */
 export const resolveHeteroRouting = async (
   deps: HeteroDispatchDeps,
-  ctx: Pick<ExecRunContext, 'agentConfig' | 'canUseDevice' | 'shareGate'>,
+  ctx: Pick<ExecRunContext, 'agentConfig' | 'canUseDevice' | 'shareGate'> &
+    Partial<Pick<ExecRunContext, 'deviceAccessReason' | 'topicId'>>,
   input: Pick<
     HeteroDispatchInput,
     | 'canManageAgent'
@@ -28,7 +34,7 @@ export const resolveHeteroRouting = async (
     | 'requestedDeviceId'
   >,
 ) => {
-  const { agentConfig, canUseDevice, shareGate } = ctx;
+  const { agentConfig, canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
   const {
     canManageAgent,
     effectiveRequestedDeviceId,
@@ -71,6 +77,52 @@ export const resolveHeteroRouting = async (
   const remoteDeviceUserId = usesCallersPersonalDevice
     ? deps.userId
     : (agentConfig.userId ?? deps.userId);
+
+  // An agent bound to an account pool names no device: the pool picks the
+  // account first, then a device signed in to it. The pick replaces the
+  // device binding for this run; with no account and device available the run
+  // stays unrouted and fails with the pool's reason. A sender denied device
+  // access never reaches the pool's machines, and one granted only the
+  // agent's device (a share visitor, a bot channel) keeps that device.
+  const poolSchedule =
+    !isRemoteHetero && canUseDevice
+      ? await scheduleAccountPoolRun(deps, {
+          agencyConfig: agentConfig.agencyConfig,
+          deviceAccessReason,
+          heteroType,
+          // The conversation's own machine, so it keeps its cwd and session. Read
+          // from the topic itself: `turnSetup` only routes to the topic's device
+          // for some targets (not `auto`, not a fixed policy).
+          preferDeviceId: async () =>
+            effectiveRequestedDeviceId ??
+            requestedDeviceId ??
+            (topicId
+              ? (await deps.topicModel.findById(topicId))?.metadata?.boundDeviceId
+              : undefined) ??
+            undefined,
+          shared: !!shareGate,
+        })
+      : undefined;
+  if (poolSchedule) {
+    const poolAssignment = poolSchedule.ok ? poolSchedule.assignment : undefined;
+    const deviceHeteroPlan: ExecutionPlan = poolAssignment
+      ? { deviceId: poolAssignment.deviceId, kind: 'device', target: 'device' }
+      : { kind: 'device-unrouted', reason: 'no-bound-device', target: 'device' };
+    return {
+      cliDeviceId: poolAssignment?.deviceId,
+      cliDeviceWorkspaceId: poolAssignment
+        ? await deps.resolveDeviceWorkspaceId(poolAssignment.deviceId)
+        : undefined,
+      deviceAccessDenied: false,
+      deviceHeteroPlan,
+      poolAssignment,
+      poolFailure: poolSchedule.ok ? undefined : poolSchedule,
+      remoteDeviceId,
+      remoteDeviceUserId,
+      remoteDeviceWorkspaceId,
+      wakeableCliDevices: [],
+    };
+  }
 
   // Resolve CLI-device routing before persisting the marker. Cancellation
   // must address the same device even though local CLI agents use a different
@@ -120,6 +172,8 @@ export const resolveHeteroRouting = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
+    poolAssignment: undefined,
+    poolFailure: undefined,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,

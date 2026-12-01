@@ -186,7 +186,7 @@ const SocialShare = memo<SocialShareProps>(
             </Text>
             <div className={styles.socialPreview}>{actions.instagram.copy.textWithUrl}</div>
             <Flexbox horizontal gap={6}>
-              <Button block icon={CopyIcon} size={'small'} type={'primary'} onClick={copyText}>
+              <Button block icon={CopyIcon} size={'small'} variant={'primary'} onClick={copyText}>
                 {t('shareModal.social.copyText')}
               </Button>
               <Button

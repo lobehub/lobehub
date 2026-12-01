@@ -291,7 +291,7 @@ const TransferRequestItem = memo<TransferRequestItemProps>(
                   disabled={acting || !isRequestConfirmed || !manifestReady}
                   loading={acting}
                   size="small"
-                  type="primary"
+                  variant="primary"
                   onClick={() =>
                     run(
                       () => resourceTransferRequestService.accept(request.id),

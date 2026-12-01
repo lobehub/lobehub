@@ -289,7 +289,12 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   return (
     <Flexbox gap={24}>
       <Flexbox horizontal>
-        <Button icon={<Icon icon={ArrowLeftIcon} />} size={'small'} type={'text'} onClick={onBack}>
+        <Button
+          icon={<Icon icon={ArrowLeftIcon} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={onBack}
+        >
           {t('devices.detail.back')}
         </Button>
       </Flexbox>

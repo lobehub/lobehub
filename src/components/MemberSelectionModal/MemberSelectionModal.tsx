@@ -409,7 +409,7 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
             <Button
               disabled={isConfirmDisabled}
               loading={isAdding}
-              type="primary"
+              variant="primary"
               onClick={handleConfirm}
             >
               {confirmButtonText} ({totalMemberCount})

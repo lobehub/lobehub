@@ -140,7 +140,7 @@ const AddWorkingDirContent = ({
         <Button
           disabled={!value.trim()}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => handleSubmit(value)}
         >
           {tPlugin('workingDirectory.useFolder')}

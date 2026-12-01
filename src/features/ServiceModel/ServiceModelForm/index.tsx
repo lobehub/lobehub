@@ -317,7 +317,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
               <Button
                 disabled={!canManage}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => restoreTier(key, rows)}
               >
                 {t('serviceModel.advanced.restoreAll')}
@@ -328,7 +328,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
               icon={<Icon icon={open ? ChevronUp : ChevronDown} />}
               iconPosition={'end'}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={toggle}
             >
               {open ? t('serviceModel.advanced.collapse') : t('serviceModel.advanced.expand')}

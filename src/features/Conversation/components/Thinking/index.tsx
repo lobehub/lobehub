@@ -107,7 +107,7 @@ const Thinking = memo<ThinkingProps>((props) => {
               ) : error && !content && onRetry ? (
                 <Flexbox horizontal align={'center'} gap={4} paddingBlock={4}>
                   <Text type={'secondary'}>{t('reasoningLoadFailed')}</Text>
-                  <Button size={'small'} type={'link'} onClick={onRetry}>
+                  <Button size={'small'} variant={'link'} onClick={onRetry}>
                     {t('retry')}
                   </Button>
                 </Flexbox>

@@ -116,7 +116,7 @@ const Agent = memo<BuiltinRenderProps<AgentArgs, unknown, string>>(
                   className={stylex.props(styles.openThread).className}
                   icon={ListTree}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={handleToggleThread}
                 >
                   {isOpenInPortal

@@ -255,7 +255,7 @@ const CreateFromGithubContent = ({ provider = 'github' }: { provider?: 'github' 
         <Button
           disabled={!createInput}
           loading={form.loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleCreate}
         >
           {t('create.action')}

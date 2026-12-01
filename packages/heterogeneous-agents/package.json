@@ -10,6 +10,7 @@
     "./claudeCodePermission": "./src/adapters/claudeCode/permission/index.ts",
     "./claudeCodePermission/shared": "./src/adapters/claudeCode/permission/shared.ts",
     "./errors": "./src/errors/index.ts",
+    "./heteroExecProcess": "./src/spawn/heteroExecProcess.ts",
     "./codexAppServerArgs": "./src/adapters/codex/appServer/args.ts",
     "./codexAppServerParams": "./src/adapters/codex/appServer/params.ts",
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",

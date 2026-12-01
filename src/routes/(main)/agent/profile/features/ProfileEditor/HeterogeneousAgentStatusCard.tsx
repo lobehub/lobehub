@@ -730,7 +730,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               <>
                 <Text className={styles.unavailableText}>{serverDefaultUnavailableReason}</Text>
                 {onServerDefaultRetry && (
-                  <Button size="small" type="text" onClick={onServerDefaultRetry}>
+                  <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
                     {t('heterogeneousStatus.apiMode.serverDefault.retry')}
                   </Button>
                 )}
@@ -839,7 +839,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                       t('heterogeneousStatus.apiMode.serverDefault.noModels')}
                   </Text>
                   {onServerDefaultRetry && (
-                    <Button size="small" type="text" onClick={onServerDefaultRetry}>
+                    <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
                       {t('heterogeneousStatus.apiMode.serverDefault.retry')}
                     </Button>
                   )}

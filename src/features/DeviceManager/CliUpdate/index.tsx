@@ -39,7 +39,12 @@ export const CliUpdate = ({
   const actions = (
     <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
       {(update.error || !live || update.ambiguous || view === 'failed' || view === 'timedOut') && (
-        <Button loading={update.refreshing} size={'small'} type={'text'} onClick={update.retryRead}>
+        <Button
+          loading={update.refreshing}
+          size={'small'}
+          variant={'ghost'}
+          onClick={update.retryRead}
+        >
           {t('devices.cliUpdate.retryRead')}
         </Button>
       )}
@@ -86,7 +91,7 @@ export const CliUpdate = ({
           disabled={!update.allowed || update.requesting}
           loading={update.requesting}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => confirm(update.operation?.kind === 'update', true)}
         >
           {t('devices.cliUpdate.retryCommand')}
@@ -134,7 +139,7 @@ export const CliUpdate = ({
               </Text>
             }
           >
-            <Button size={'small'} style={{ alignSelf: 'flex-start' }} type={'text'}>
+            <Button size={'small'} style={{ alignSelf: 'flex-start' }} variant={'ghost'}>
               {t('devices.cliUpdate.showDetails')}
             </Button>
           </Popover>

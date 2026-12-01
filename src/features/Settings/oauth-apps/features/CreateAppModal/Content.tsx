@@ -234,7 +234,12 @@ const CreateAppModalContent: FC<CreateAppModalContentProps> = ({ onSubmit }) => 
 
         <Flexbox horizontal gap={8} justify={'flex-end'} style={{ marginTop: 8 }}>
           <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-          <Button disabled={logoUploading} htmlType={'submit'} loading={loading} type={'primary'}>
+          <Button
+            disabled={logoUploading}
+            htmlType={'submit'}
+            loading={loading}
+            variant={'primary'}
+          >
             {t('oauthApp.form.submit')}
           </Button>
         </Flexbox>

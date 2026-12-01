@@ -117,7 +117,7 @@ const ConnectButton = memo<{
       disabled={!allowed}
       icon={<Icon icon={PlusIcon} />}
       loading={isConnecting}
-      type={'fill'}
+      variant={'secondary'}
       onClick={() => void handleConnect()}
     >
       {t('apps.connect')}

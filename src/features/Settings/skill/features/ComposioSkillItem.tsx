@@ -277,7 +277,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const renderAction = () => {
       if (isConnecting || isWaitingAuth) {
         return (
-          <Button disabled loading type="default">
+          <Button disabled loading>
             {t('tools.composio.connect', { defaultValue: 'Connect' })}
           </Button>
         );
@@ -298,7 +298,6 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
             <Button
               disabled={!canCreate || !canEdit || !canManage}
               icon={<Icon icon={SquareArrowOutUpRight} />}
-              type="default"
               onClick={handleConnect}
             >
               {t('tools.composio.connect', { defaultValue: 'Connect' })}
@@ -436,7 +435,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const renderNavExtra = () => {
       if (isPage) return renderPageExtra();
       if (isConnecting || isWaitingAuth) {
-        return <Button disabled loading size="small" type="text" />;
+        return <Button disabled loading size="small" variant="ghost" />;
       }
       if (isConnected) {
         if (hideConnectedStatus) return null;
@@ -452,7 +451,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
               disabled={!canCreate || !canEdit || !canManage}
               icon={<Icon icon={SquareArrowOutUpRight} />}
               size="small"
-              type={'text'}
+              variant={'ghost'}
               onClick={handleReauthorize}
             >
               {t('tools.composio.reauthorize', { defaultValue: 'Re-authorize' })}
@@ -466,7 +465,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
             disabled={!canCreate || !canEdit || !canManage}
             icon={<Icon icon={SquareArrowOutUpRight} />}
             size="small"
-            type={'text'}
+            variant={'ghost'}
             onClick={handleConnect}
           >
             {t('tools.composio.connect', { defaultValue: 'Connect' })}

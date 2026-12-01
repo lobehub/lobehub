@@ -177,7 +177,7 @@ const CheckList = () => {
       </div>
       {count > 0 && (
         <div {...stylex.props(styles.foot)}>
-          <Button loading={saving} type={'primary'} onClick={acceptAll}>
+          <Button loading={saving} variant={'primary'} onClick={acceptAll}>
             {t('artboard.verify.acceptAll', { count })}
           </Button>
           <Text style={{ fontSize: 12 }} type="secondary">
