@@ -1,13 +1,16 @@
-import { agentDisplayName } from '@lobechat/types';
+import { agentDisplayName, FileSource } from '@lobechat/types';
 import { chunk } from 'es-toolkit/compat';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { TopicModel } from '@/database/models/topic';
 import { TrashModel } from '@/database/models/trash';
-import type { AgentItem } from '@/database/schemas';
+import type { AgentItem, FileItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
 
@@ -91,19 +94,22 @@ export const softDeleteAgent = async (
 export const agentHandler: TrashHandler = {
   /**
    * One transaction across the agent, its legacy session shells, stale
-   * descendant roots and its sharing grants: a failure leaves the whole unit
-   * in place for the next retry, and a restore that won the race (nothing
-   * left stamped) keeps all of it.
+   * descendant roots, its sharing grants and the storage only it held (its
+   * documents' uploads):
+   * a failure leaves the whole unit in place for the next retry, and a restore
+   * that won the race (nothing left stamped) keeps all of it. Storage objects
+   * go only after the rows are committed.
    */
   purge: async (ctx, root) => {
-    await ctx.db.transaction(async (tx) => {
+    const removedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
       const db = tx as unknown as LobeChatDatabase;
       const agentModel = new AgentModel(db, ctx.userId, ctx.workspaceId);
 
       const agentIds = await agentModel.lockTrashedForPurge([root.resourceId]);
-      if (agentIds.length === 0) return;
+      if (agentIds.length === 0) return [];
       const topicModel = new TopicModel(db, ctx.userId, ctx.workspaceId);
       const trashModel = new TrashModel(db, ctx.userId, ctx.workspaceId);
+      const fileModel = new FileModel(db, ctx.userId, ctx.workspaceId);
       const sessionIds = await agentModel.findSessionIdsByAgentIds(agentIds);
       // Bin entries from before the cascade went agent-only can list rows that
       // only carry `session_id`. The FK below no longer reaches those.
@@ -118,6 +124,14 @@ export const agentHandler: TrashHandler = {
       });
       if (hasWaitingWorktreeCleanup(waiting))
         throw new TrashPurgeBlockedError(WORKTREE_CLEANUP_WAITING_MESSAGE);
+
+      // The agent FK cascade drops its document bindings but would strand the
+      // documents and their hidden uploads, so remove them explicitly first.
+      const documentFileIds = await new AgentDocumentModel(
+        db,
+        ctx.userId,
+        ctx.workspaceId,
+      ).permanentlyDeleteByAgents(agentIds);
 
       // Topics outside the cascade keep their messages and threads. Runs before
       // the root cleanup so a message trashed on its own there keeps its entry.
@@ -136,7 +150,22 @@ export const agentHandler: TrashHandler = {
       if (ctx.workspaceId) {
         await new ResourcePermissionModel(db, ctx.workspaceId).removeAll('agent', root.resourceId);
       }
+
+      const documentFiles: FileItem[] = [];
+      for (const fileId of documentFileIds) {
+        const file = await fileModel.deleteUnreferenced(fileId, {
+          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+          source: FileSource.AgentDocument,
+        });
+        if (file) documentFiles.push(file);
+      }
+
+      return documentFiles;
     });
+
+    if (removedFiles.length > 0) {
+      await ctx.fileService.deleteFiles(removedFiles.map((file) => file.url));
+    }
   },
   restore: async (ctx, root, children) => {
     const agentModel = new AgentModel(ctx.db, ctx.userId, ctx.workspaceId);
