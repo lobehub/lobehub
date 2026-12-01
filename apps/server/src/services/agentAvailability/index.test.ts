@@ -96,7 +96,10 @@ vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
   getScopedOnlineDevices: async () => mocks.online,
 }));
 vi.mock('@/business/server/managedDevice', () => ({
-  managedDeviceProvider: { isAvailable: async () => false, listStates: async () => ({}) },
+  managedDeviceProvider: {
+    isAvailable: async () => Object.keys(mocks.managedPhases).length > 0,
+    listStates: async () => mocks.managedPhases,
+  },
 }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
@@ -132,6 +135,7 @@ beforeEach(() => {
   mocks.devicePooled = [];
   mocks.bothPooled = [];
   mocks.devicePoolStatus = undefined;
+  mocks.managedPhases = {};
   mocks.quota = {};
   mocks.quotaCalls = [];
   mocks.routed = [];
@@ -303,6 +307,23 @@ describe('AgentAvailabilityService', () => {
     mocks.devicePoolStatus = { devices: [{ deviceId: 'box-off', skipReason: 'offline' }] };
     expect((await service().getAvailability(['dp'], now)).dp).toMatchObject({
       status: 'offline',
+    });
+  });
+
+  it('reads a device pool whose only device is a sleeping managed one as sleeping', async () => {
+    mocks.visible = ['dp'];
+    mocks.devicePooled = ['dp'];
+    mocks.devicePoolStatus = {
+      devices: [
+        { deviceId: 'box-off', skipReason: 'offline' },
+        { deviceId: 'cloud-box', skipReason: 'offline' },
+      ],
+    };
+    mocks.managedPhases = { 'cloud-box': 'suspended' };
+
+    expect((await service().getAvailability(['dp'], now)).dp).toMatchObject({
+      dispatchable: true,
+      status: 'sleeping',
     });
   });
 

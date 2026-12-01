@@ -276,6 +276,21 @@ export class AgentDevicePoolModel {
     });
   };
 
+  /** Remove a member by its own row id, whatever device it names. */
+  removeMemberById = async (poolId: string, memberId: string): Promise<boolean> => {
+    const rows = await this.db
+      .delete(agentDevicePoolMembers)
+      .where(
+        and(
+          this.members(),
+          eq(agentDevicePoolMembers.poolId, poolId),
+          eq(agentDevicePoolMembers.id, memberId),
+        ),
+      )
+      .returning({ id: agentDevicePoolMembers.id });
+    return rows.length > 0;
+  };
+
   removeMember = async (poolId: string, deviceId: string): Promise<boolean> => {
     const rows = await this.db
       .delete(agentDevicePoolMembers)

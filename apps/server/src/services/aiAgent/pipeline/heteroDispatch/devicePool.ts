@@ -1,5 +1,6 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { isDevicePoolRouted } from '@lobechat/heterogeneous-agents';
+import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import type { DevicePoolUnavailableErrorData, LobeAgentAgencyConfig } from '@lobechat/types';
 import debug from 'debug';
 
@@ -72,6 +73,12 @@ export const scheduleDevicePoolRun = async (
     return;
   if (params.shared || !isPoolCaller(params.deviceAccessReason)) return;
 
+  // Whether the account pool takes part in the run, by the request's runtime.
+  const accountPoolRouted = isAccountPoolRouted({
+    ...agencyConfig,
+    heterogeneousProvider: { ...agencyConfig?.heterogeneousProvider, type: params.heteroType },
+  });
+
   try {
     const preferDeviceId = await params.preferDeviceId?.();
     const service = new AgentDevicePoolService(deps.db, deps.userId, deps.workspaceId);
@@ -117,11 +124,7 @@ export const scheduleDevicePoolRun = async (
     const failure = devicePoolFailureOf(poolId, status);
     // An offline managed cloud device can be woken; with an account pool the
     // woken device would still need a login, so only a device-only pool wakes.
-    if (
-      failure.reason === 'offline' &&
-      failure.offlineDeviceIds?.length &&
-      !agencyConfig?.accountPoolId
-    ) {
+    if (failure.reason === 'offline' && failure.offlineDeviceIds?.length && !accountPoolRouted) {
       const [target] = await findWakeableManagedDevices(
         { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
         failure.offlineDeviceIds,

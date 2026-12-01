@@ -33,6 +33,7 @@ const pool = {
   list: vi.fn(),
   listBindings: vi.fn(),
   removeMember: vi.fn(),
+  removeMemberById: vi.fn(),
   reorderMembers: vi.fn(),
   setMember: vi.fn(),
   update: vi.fn(),
@@ -81,21 +82,38 @@ beforeEach(() => {
 });
 
 describe('devicePoolRouter', () => {
-  it('lists pools with their visible member devices by gateway id', async () => {
+  it('lists pools with members, marking the ones the scheduler cannot use', async () => {
     pool.list.mockResolvedValue([
       {
         id: POOL_ID,
         members: [
           { deviceId: 'row-a', id: 'm1', priority: 0 },
-          // A member device the caller can no longer see stays out.
-          { deviceId: 'row-gone', id: 'm2', priority: 1 },
+          // Made private by its enroller (the caller): visible, never scheduled.
+          { deviceId: 'row-own-private', id: 'm2', priority: 1 },
+          // Made private by another member: the caller cannot see it.
+          { deviceId: 'row-gone', id: 'm3', priority: 2 },
         ],
         name: 'Team',
       },
     ]);
     pool.listBindings.mockResolvedValue({ [POOL_ID]: { agents: [], hiddenCount: 2 } });
     devices.queryWorkspaceDevices.mockResolvedValue([
-      { deviceId: 'gw-a', friendlyName: null, hostname: 'box-a', id: 'row-a', platform: 'linux' },
+      {
+        deviceId: 'gw-a',
+        friendlyName: null,
+        hostname: 'box-a',
+        id: 'row-a',
+        platform: 'linux',
+        visibility: 'public',
+      },
+      {
+        deviceId: 'gw-p',
+        friendlyName: 'Mine',
+        hostname: null,
+        id: 'row-own-private',
+        platform: 'darwin',
+        visibility: 'private',
+      },
     ]);
 
     const [listed] = await caller('member').list();
@@ -103,6 +121,7 @@ describe('devicePoolRouter', () => {
     expect(listed.bindings).toEqual({ agents: [], hiddenCount: 2 });
     expect(listed.members).toEqual([
       {
+        available: true,
         deviceId: 'row-a',
         gatewayDeviceId: 'gw-a',
         id: 'm1',
@@ -110,6 +129,8 @@ describe('devicePoolRouter', () => {
         platform: 'linux',
         priority: 0,
       },
+      expect.objectContaining({ available: false, gatewayDeviceId: 'gw-p', id: 'm2' }),
+      expect.objectContaining({ available: false, gatewayDeviceId: null, id: 'm3', name: null }),
     ]);
     expect(devices.queryPersonal).not.toHaveBeenCalled();
   });
@@ -156,15 +177,27 @@ describe('devicePoolRouter', () => {
     );
   });
 
-  it('reorders and removes members by gateway id, skipping unknown devices', async () => {
+  it('reorders by gateway id in one device read, and removes by device or member', async () => {
+    devices.queryWorkspaceDevices.mockResolvedValue([
+      { deviceId: 'gw-a', id: 'row-a' },
+      { deviceId: 'gw-b', id: 'row-b' },
+    ]);
     pool.reorderMembers.mockResolvedValue([]);
     await caller('admin').reorderMembers({
       deviceIds: ['gw-b', 'unknown', 'gw-a'],
       poolId: POOL_ID,
     });
-    expect(pool.reorderMembers).toHaveBeenCalledWith(POOL_ID, ['row-gw-b', 'row-gw-a']);
+    expect(pool.reorderMembers).toHaveBeenCalledWith(POOL_ID, ['row-b', 'row-a']);
+    expect(devices.queryWorkspaceDevices).toHaveBeenCalledTimes(1);
+    expect(resolveDeviceRowId).not.toHaveBeenCalled();
 
     await caller('admin').removeMember({ deviceId: 'gw-a', poolId: POOL_ID });
     expect(pool.removeMember).toHaveBeenCalledWith(POOL_ID, 'row-gw-a');
+
+    const memberId = '1d7c6a1e-2b3c-4d5e-8f90-a1b2c3d4e5f6';
+    await caller('admin').removeMember({ memberId, poolId: POOL_ID });
+    expect(pool.removeMemberById).toHaveBeenCalledWith(POOL_ID, memberId);
+
+    await expect(caller('admin').removeMember({ poolId: POOL_ID })).rejects.toThrow();
   });
 });
