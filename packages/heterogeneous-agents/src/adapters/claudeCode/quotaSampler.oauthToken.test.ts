@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchClaudeCodeQuota, hasClaudeCodeLogin } from './quotaSampler';
+import {
+  clearClaudeCodeTokenProbeCache,
+  fetchClaudeCodeQuota,
+  hasClaudeCodeLogin,
+} from './quotaSampler';
 
 vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
@@ -65,6 +69,7 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
     vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
     vi.mocked(readFile).mockReset();
     mockFiles({});
+    clearClaudeCodeTokenProbeCache();
   });
 
   afterEach(() => {
@@ -302,6 +307,7 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
         vi.mocked(fetch).mockResolvedValueOnce(outcome);
         const snapshot = await fetchClaudeCodeQuota({
           env: { CLAUDE_CODE_OAUTH_TOKEN: AGENT_TOKEN },
+          force: true,
         });
         expect(JSON.stringify(snapshot)).not.toContain(AGENT_TOKEN);
       }
@@ -309,15 +315,68 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
   });
 
   describe('account identity', () => {
-    const claudeJson = (organizationUuid: string) =>
+    const claudeJson = (organizationUuid: string, organizationType = 'claude_max') =>
       JSON.stringify({
         oauthAccount: {
           accountUuid: 'acc-a',
           emailAddress: 'a@example.com',
-          organizationType: 'claude_max',
+          organizationType,
           organizationUuid,
         },
       });
+
+    it('drops the identity in a shared team organization, which names no account', async () => {
+      mockFiles({
+        '/profile/.claude.json': claudeJson('org-a', 'claude_team'),
+        '/profile/settings.json': settingsWithToken(SETTINGS_TOKEN),
+      });
+      vi.mocked(fetch).mockResolvedValue(
+        response(200, quotaHeaders({ 'anthropic-organization-id': 'org-a' })),
+      );
+
+      const snapshot = await fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/profile' } });
+
+      expect(snapshot.status).toBe('ok');
+      expect(snapshot.identity).toBeNull();
+    });
+
+    it('probes a token shared by several profiles once, attributing it per profile', async () => {
+      mockFiles({
+        '/a/.claude.json': claudeJson('org-a'),
+        '/a/settings.json': settingsWithToken(SETTINGS_TOKEN),
+        '/b/.claude.json': JSON.stringify({
+          oauthAccount: {
+            accountUuid: 'acc-b',
+            organizationType: 'claude_max',
+            organizationUuid: 'org-b',
+          },
+        }),
+        '/b/settings.json': settingsWithToken(SETTINGS_TOKEN),
+      });
+      vi.mocked(fetch).mockResolvedValue(
+        response(200, quotaHeaders({ 'anthropic-organization-id': 'org-a' })),
+      );
+
+      const [a, b] = await Promise.all([
+        fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/a' } }),
+        fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/b' } }),
+      ]);
+      const again = await fetchClaudeCodeQuota({ env: { CLAUDE_CONFIG_DIR: '/b' } });
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(a.identity).toMatchObject({ externalAccountId: 'acc-a' });
+      expect(b.identity).toBeNull();
+      expect(again.session?.usedPercent).toBe(4);
+    });
+
+    it('re-probes a cached token on a forced refresh', async () => {
+      vi.mocked(fetch).mockImplementation(async () => response(200, quotaHeaders()));
+
+      await fetchClaudeCodeQuota({ env: { CLAUDE_CODE_OAUTH_TOKEN: AGENT_TOKEN } });
+      await fetchClaudeCodeQuota({ env: { CLAUDE_CODE_OAUTH_TOKEN: AGENT_TOKEN }, force: true });
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
 
     it('keeps the profile identity when the token answers for the same organization', async () => {
       mockFiles({

@@ -5,8 +5,10 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import { buildClaudeQuotaWindows } from '../../quota/readings';
+import type { QuotaLimitReading } from '../../quota/types';
 import { parseClaudeAccountIdentity } from '../../quota-sampler/identity';
 import { mapClaudeRateLimitHeadersToReadings } from '../../quota-sampler/rateLimitHeaders';
+import { createQuotaCacheKey, QuotaSnapshotCache } from '../../quota-sampler/snapshotCache';
 import type { ClaudeUsagePayload } from '../../quota-sampler/usageApi';
 import { mapClaudeUsageToReadings } from '../../quota-sampler/usageApi';
 import type { ClaudeCodeQuotaSnapshot, ClaudeCodeQuotaUnavailableReason } from './quota';
@@ -92,6 +94,8 @@ export interface FetchClaudeCodeQuotaOptions {
    * keys, which would make callers' partial env objects unassignable.
    */
   env?: Record<string, string | undefined>;
+  /** Bypass the fresh window of the shared setup-token probe cache. */
+  force?: boolean;
 }
 
 interface ClaudeOAuthCredentials {
@@ -303,16 +307,37 @@ const readAccountIdentity = async (options: FetchClaudeCodeQuotaOptions) => {
   return null;
 };
 
+/** What one setup-token probe tells about the token, before any profile is involved. */
+interface TokenQuotaProbe {
+  error: string | null;
+  /** `anthropic-organization-id` of the response: the org the token answered for. */
+  organizationId: string | null;
+  readings: QuotaLimitReading[];
+  reason?: ClaudeCodeQuotaUnavailableReason;
+  status: 'error' | 'ok' | 'unavailable';
+  updatedAt: number;
+}
+
+const probeError = (error: string): TokenQuotaProbe => ({
+  error,
+  organizationId: null,
+  readings: [],
+  status: 'error',
+  updatedAt: Date.now(),
+});
+
+const probeUnavailable = (
+  reason: ClaudeCodeQuotaUnavailableReason,
+  error: string,
+): TokenQuotaProbe => ({ ...probeError(error), reason, status: 'unavailable' });
+
 /**
- * Sample the quota of a `CLAUDE_CODE_OAUTH_TOKEN` login from the rate-limit
+ * Probe the quota of a `CLAUDE_CODE_OAUTH_TOKEN` login from the rate-limit
  * headers of one minimal Messages request. A 429 still carries the headers —
  * an exhausted window is a valid reading, not an error. The token never enters
  * a message: every error here names only the HTTP status.
  */
-const fetchQuotaFromRateLimitHeaders = async (
-  token: string,
-  options: FetchClaudeCodeQuotaOptions,
-): Promise<ClaudeCodeQuotaSnapshot> => {
+const probeTokenQuota = async (token: string): Promise<TokenQuotaProbe> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), USAGE_TIMEOUT_MS);
 
@@ -337,21 +362,21 @@ const fetchQuotaFromRateLimitHeaders = async (
     });
 
     if (response.status === 403 && (await isRequestBlocked(response))) {
-      return unavailableSnapshot(
+      return probeUnavailable(
         'request-blocked',
         'Anthropic API blocked the request from this network (403)',
       );
     }
 
     if (response.status === 401 || response.status === 403) {
-      return unavailableSnapshot(
+      return probeUnavailable(
         'credentials-expired',
         `Anthropic API rejected the Claude Code OAuth token (${response.status})`,
       );
     }
 
     if (!response.ok && response.status !== 429) {
-      return errorSnapshot(`Anthropic API returned ${response.status}`);
+      return probeError(`Anthropic API returned ${response.status}`);
     }
 
     const capturedAt = Date.now();
@@ -361,41 +386,80 @@ const fetchQuotaFromRateLimitHeaders = async (
     await response.body?.cancel().catch(() => {});
 
     if (readings.length === 0) {
-      return errorSnapshot(
+      return probeError(
         response.status === 429
           ? 'Anthropic API rate-limited the quota probe (429) without reporting quota'
           : 'Anthropic API response carried no quota headers',
       );
     }
 
-    const windows = buildClaudeQuotaWindows(readings, capturedAt);
-    // `.claude.json` names the profile's interactive login, which the token may
-    // not belong to. Attribute the reading to it only when the organization the
-    // token answered for is provably that login's own; unverifiable → no identity.
-    const identity = await readAccountIdentity(options);
-    const identityMatchesToken =
-      !!identity?.organizationId && !!organizationId && identity.organizationId === organizationId;
-
-    return {
-      error: null,
-      identity: identityMatchesToken ? identity : null,
-      provider: 'claude-code',
-      readings,
-      scopedWeekly: windows.scopedWeekly,
-      session: windows.session,
-      status: 'ok',
-      updatedAt: capturedAt,
-      weekly: windows.weekly,
-    };
+    return { error: null, organizationId, readings, status: 'ok', updatedAt: capturedAt };
   } catch (error) {
     if (controller.signal.aborted) {
-      return errorSnapshot('Anthropic API request timed out');
+      return probeError('Anthropic API request timed out');
     }
 
-    return errorSnapshot(error instanceof Error ? error.message : String(error));
+    return probeError(error instanceof Error ? error.message : String(error));
   } finally {
     clearTimeout(timeout);
   }
+};
+
+// Desktop account profiles symlink one shared `settings.json`, so every profile
+// can resolve the same token. Probe each token once per fresh window, keyed by
+// its hash (never the plaintext), and attribute the result per profile below.
+const createTokenProbeCache = () =>
+  new QuotaSnapshotCache<TokenQuotaProbe>({ freshMs: CLAUDE_CODE_QUOTA_FRESH_MS });
+let tokenProbeCache = createTokenProbeCache();
+
+/** Forget every cached setup-token probe (tests; a host resetting its state). */
+export const clearClaudeCodeTokenProbeCache = () => {
+  tokenProbeCache = createTokenProbeCache();
+};
+
+// An individual plan's organization has exactly one member, so the org the
+// token answered for identifies the account. A team / enterprise org is shared
+// by its members and the response names no account, so it proves nothing.
+const INDIVIDUAL_PLAN_TIERS = new Set(['max', 'pro']);
+
+const fetchQuotaFromRateLimitHeaders = async (
+  token: string,
+  options: FetchClaudeCodeQuotaOptions,
+): Promise<ClaudeCodeQuotaSnapshot> => {
+  const probe = await tokenProbeCache.get(
+    createQuotaCacheKey('claude-code-setup-token', token),
+    () => probeTokenQuota(token),
+    { force: options.force },
+  );
+
+  if (probe.status === 'unavailable') {
+    return unavailableSnapshot(probe.reason ?? 'credentials-expired', probe.error ?? '');
+  }
+  if (probe.status === 'error') {
+    return errorSnapshot(probe.error ?? 'Anthropic API quota probe failed');
+  }
+
+  const windows = buildClaudeQuotaWindows(probe.readings, Date.now());
+  // `.claude.json` names the profile's interactive login, which the token may
+  // not belong to. Attribute the reading to it only when the token provably
+  // answered for that login's own account; unverifiable → no identity.
+  const identity = await readAccountIdentity(options);
+  const identityMatchesToken =
+    !!identity?.organizationId &&
+    identity.organizationId === probe.organizationId &&
+    INDIVIDUAL_PLAN_TIERS.has(identity.planTier ?? '');
+
+  return {
+    error: null,
+    identity: identityMatchesToken ? identity : null,
+    provider: 'claude-code',
+    readings: probe.readings,
+    scopedWeekly: windows.scopedWeekly,
+    session: windows.session,
+    status: 'ok',
+    updatedAt: probe.updatedAt,
+    weekly: windows.weekly,
+  };
 };
 
 export const fetchClaudeCodeQuota = async (
