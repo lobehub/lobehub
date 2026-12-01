@@ -124,6 +124,18 @@ describe('AgentDevicePoolModel', () => {
       priority: 0,
     });
 
+    // By member row: refused for another pool's id, then removed.
+    const [secondMember] = (await model.listMembers(pool.id)).filter(
+      (m) => m.deviceId === second.id,
+    );
+    const other = await model.create({ name: 'Other' });
+    expect(await model.removeMemberById(other.id, secondMember.id)).toBe(false);
+    expect(
+      await new AgentDevicePoolModel(serverDB, userId).removeMemberById(pool.id, secondMember.id),
+    ).toBe(false);
+    expect(await model.removeMemberById(pool.id, secondMember.id)).toBe(true);
+    await model.setMember(pool.id, second.id, { priority: 1 });
+
     expect(await model.removeMember(pool.id, first.id)).toBe(true);
     expect(await model.removeMember(pool.id, first.id)).toBe(false);
     expect((await model.listMembers(pool.id)).map((m) => m.deviceId)).toEqual([second.id]);

@@ -156,7 +156,7 @@ export class AgentAvailabilityService {
         poolId
           ? {
               activeJobs: activeJobs.get(agentId) ?? 0,
-              device: { online: !!pool?.online },
+              device: { managedPhase: pool?.managedPhase, online: !!pool?.online },
               deviceId,
               quota: pool?.quota,
             }
@@ -225,7 +225,13 @@ export class AgentAvailabilityService {
   private readPools = async (poolKeys: string[], now: number) => {
     const result = new Map<
       string,
-      { deviceId?: string; online: boolean; quota?: { exhausted: boolean; resetsAt?: number } }
+      {
+        deviceId?: string;
+        /** A device-only pool with nothing online: the phase of a managed device it can wake. */
+        managedPhase?: ManagedDevicePhase;
+        online: boolean;
+        quota?: { exhausted: boolean; resetsAt?: number };
+      }
     >();
     if (poolKeys.length === 0) return result;
     const service = new AgentAccountPoolService(this.db, this.userId, this.workspaceId);
@@ -236,18 +242,31 @@ export class AgentAvailabilityService {
         try {
           const { accountPoolId, devicePoolId } = parsePoolKey(poolId);
           // A device pool narrows the devices to its online, unpaused members.
+          const deviceStatus = devicePoolId
+            ? await deviceService.getStatus(devicePoolId)
+            : undefined;
           const allowedDeviceIds = devicePoolId
-            ? ((await deviceService.getStatus(devicePoolId))?.devices
-                .filter((d) => d.rank !== undefined)
-                .map((d) => d.deviceId) ?? [])
+            ? (deviceStatus?.devices.filter((d) => d.rank !== undefined).map((d) => d.deviceId) ??
+              [])
             : undefined;
           if (!accountPoolId) {
-            result.set(
-              poolId,
-              allowedDeviceIds?.[0]
-                ? { deviceId: allowedDeviceIds[0], online: true }
-                : { online: false },
+            if (allowedDeviceIds?.[0]) {
+              result.set(poolId, { deviceId: allowedDeviceIds[0], online: true });
+              return;
+            }
+            // Nothing online: a sleeping managed device of the pool is woken by the
+            // run, so the agent reads sleeping, as one bound to that device would.
+            const phases = await this.readManagedPhases();
+            const managed = deviceStatus?.devices.find(
+              (d) => d.skipReason === 'offline' && phases[d.deviceId],
             );
+            result.set(poolId, {
+              ...(managed && {
+                deviceId: managed.deviceId,
+                managedPhase: phases[managed.deviceId],
+              }),
+              online: false,
+            });
             return;
           }
           if (allowedDeviceIds?.length === 0) {
