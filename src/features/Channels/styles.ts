@@ -285,23 +285,25 @@ export const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
   },
   /** Covers the composer, at its height, while the reader has not joined the Channel. */
+  /** Mirrors ChatInput's raised card in the composer (radius, border, elevated fill, soft shadow). */
   joinNotice: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: densityTokens['--lobe-density-content-gap'],
+    // Same 50px as a single-line composer, so joining does not shift the feed.
     minHeight: 50,
-    marginBlockEnd: 12,
     paddingBlock: 8,
     paddingInlineStart: 16,
-    paddingInlineEnd: 9,
+    paddingInlineEnd: 8,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
+    borderColor: cssVar.colorFill,
+    borderRadius: 12,
     fontSize: 14,
     color: cssVar.colorTextSecondary,
-    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundColor: cssVar.colorBgElevated,
+    boxShadow: '0 4px 4px color-mix(in srgb, #000 4%, transparent)',
   },
   /** Overlapping member avatars; the one leaving is popped out of the row as it fades. */
   avatarStack: {

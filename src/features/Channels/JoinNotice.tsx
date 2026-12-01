@@ -26,14 +26,17 @@ export function JoinNotice({
 
   return (
     <WideScreenContainer fullWidth paddingInline={8} style={{ maxWidth }}>
-      <div role="status" {...stylex.props(styles.joinNotice)}>
-        <Flexbox horizontal align="center" gap={8} style={{ minWidth: 0 }}>
-          <Icon icon={LogIn} size={16} />
-          <span>{t('joinNotice.title')}</span>
-        </Flexbox>
-        <Button loading={joining} type="primary" onClick={() => void join()}>
-          {t('joinNotice.join')}
-        </Button>
+      {/* Same wrapper as the composer: identical bottom spacing and the feed fading into it. */}
+      <div {...stylex.props(styles.composer)}>
+        <div role="status" {...stylex.props(styles.joinNotice)}>
+          <Flexbox horizontal align="center" gap={8} style={{ minWidth: 0 }}>
+            <Icon icon={LogIn} size={16} />
+            <span>{t('joinNotice.title')}</span>
+          </Flexbox>
+          <Button loading={joining} shape="round" type="primary" onClick={() => void join()}>
+            {t('joinNotice.join')}
+          </Button>
+        </div>
       </div>
     </WideScreenContainer>
   );
