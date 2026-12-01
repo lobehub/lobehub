@@ -1,9 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import { TRACING_SCENARIOS } from '@lobechat/const';
+import type { DecisionPayload, DecisionQuestions } from '@lobechat/model-runtime';
 import { getErrorCodeSpec, StructuredOutputError } from '@lobechat/model-runtime';
 import type { CreateMessageParams, SendMessageServerResponse } from '@lobechat/types';
-import { AiSendMessageServerSchema, RequestTrigger, StructureOutputSchema } from '@lobechat/types';
+import {
+  AiSendMessageServerSchema,
+  DecisionOutputSchema,
+  omitServerSpendOrigin,
+  RequestTrigger,
+  StructureOutputSchema,
+} from '@lobechat/types';
 import { createTimingHelpers, createTimingRequestId } from '@lobechat/utils';
 import { pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
@@ -16,13 +23,22 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { LOADING_FLAT } from '@/const/message';
 import { AgentModel } from '@/database/models/agent';
 import { MessageModel } from '@/database/models/message';
+import { ProjectModel } from '@/database/models/project';
 import { ThreadModel } from '@/database/models/thread';
+import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
+import {
+  assertCanUseConversationTargets,
+  assertCanUseTopicTargets,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext';
+import { toRuntimeErrorCause } from '@/server/routers/lambda/_helpers/runtimeErrorCause';
+import { resolveAgentReference } from '@/server/services/agent/resolveReference';
+import { agentDefaultConversationMode } from '@/server/services/aiAgent/pipeline/agentDefaultConversationMode';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
@@ -49,6 +65,8 @@ const rethrowIdConflict = (error: unknown): never => {
       message: 'This message has already been created.',
     });
   }
+  const runtimeError = createRuntimeTRPCError(error);
+  if (runtimeError) throw runtimeError;
   throw error;
 };
 const { createPrefixedTimingContext, logTiming, runTimedStage } = createTimingHelpers(
@@ -97,7 +115,7 @@ const createRuntimeTRPCError = (
     if (options?.silentHandlerLog && runtimeStatus < 500) markSilentTRPCErrorLog(error);
 
     return new TRPCError({
-      cause: error,
+      cause: toRuntimeErrorCause(error),
       code: getTRPCErrorCodeFromStatus(runtimeStatus),
       message:
         typeof errorType === 'string'
@@ -132,7 +150,9 @@ const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =
   return opts.next({
     ctx: {
       agentModel: new AgentModel(ctx.serverDB, ctx.userId, wsId),
-      aiChatService: new AiChatService(ctx.serverDB, ctx.userId, wsId),
+      aiChatService: new AiChatService(ctx.serverDB, ctx.userId, wsId, {
+        workTypeOptIn: ctx.workTypeOptIn,
+      }),
       aiGenerationService: new AiGenerationService(ctx.serverDB, ctx.userId, wsId),
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       messageModel: new MessageModel(ctx.serverDB, ctx.userId, wsId),
@@ -145,6 +165,58 @@ const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =
 const aiChatWriteProcedure = aiChatProcedure.use(withScopedPermission('message:create'));
 
 export const aiChatRouter = router({
+  resolveConversationMode: aiChatWriteProcedure
+    .input(z.object({ topicId: z.string(), fallback: z.enum(['agent', 'chat']) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertCanUseTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
+      return new TopicModel(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).resolveConversationMode(input.topicId, input.fallback);
+    }),
+  /**
+   * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
+   * its answers with probabilities: `lh generate decide`. The same `runtime.decide` call bot wake
+   * and channel routing make, so a prompt can be replayed on the model production uses.
+   */
+  decide: aiChatWriteProcedure.input(DecisionOutputSchema).mutation(async ({ input, ctx }) => {
+    log('decide called with provider: %s, model: %s', input.provider, input.model);
+
+    const tracingId = input.tracing?.tracingId ?? randomUUID();
+
+    try {
+      const data = await ctx.aiGenerationService.decide(
+        {
+          model: input.model,
+          provider: input.provider,
+          // Validated by `DecisionOutputSchema`, which mirrors the runtime's decision types.
+          questions: input.questions as DecisionQuestions,
+          state: input.state as DecisionPayload['state'],
+        },
+        {
+          metadata: {
+            trigger: RequestTrigger.Chat,
+            // Billing attribution is server-only; a client must not choose who pays.
+            ...omitServerSpendOrigin(input.metadata),
+            userAgent: ctx.userAgent,
+          },
+          tracing: { ...input.tracing, tracingId },
+        },
+      );
+
+      return { data, tracingId };
+    } catch (error) {
+      const runtimeTRPCError = createRuntimeTRPCError(error);
+      if (runtimeTRPCError) throw runtimeTRPCError;
+
+      throw error;
+    }
+  }),
+
   outputJSON: aiChatWriteProcedure.input(StructureOutputSchema).mutation(async ({ input, ctx }) => {
     log('outputJSON called with provider: %s, model: %s', input.provider, input.model);
     log('messages count: %d', input.messages.length);
@@ -174,7 +246,8 @@ export const aiChatRouter = router({
         {
           metadata: {
             trigger: RequestTrigger.Chat,
-            ...input.metadata,
+            // Billing attribution is server-only; a client must not choose who pays.
+            ...omitServerSpendOrigin(input.metadata),
             // Preserve extensible metadata while using the originating request's UA.
             userAgent: ctx.userAgent,
           },
@@ -204,7 +277,34 @@ export const aiChatRouter = router({
 
   sendMessageInServer: aiChatWriteProcedure
     .input(AiSendMessageServerSchema)
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input: rawInput, ctx }) => {
+      const context = await resolveContext(
+        rawInput,
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      await assertCanUseConversationTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [context],
+      );
+      const replyId = rawInput.newAssistantMessage.agentId;
+      const replyAgentId =
+        replyId && (replyId.startsWith('ssn_') || replyId === 'inbox')
+          ? (
+              await resolveAgentReference(
+                replyId,
+                ctx.serverDB,
+                ctx.userId,
+                ctx.workspaceId ?? undefined,
+              )
+            ).agentId
+          : replyId;
+      const input = {
+        ...rawInput,
+        agentId: context.agentId ?? undefined,
+        sessionId: context.sessionId ?? undefined,
+      };
       const timingContext =
         input.newAssistantMessage.provider === 'lobehub'
           ? { requestId: createTimingRequestId(), startedAt: Date.now() }
@@ -223,16 +323,7 @@ export const aiChatRouter = router({
         input.newTopic,
         input.newThread,
       );
-      let sessionId = input.sessionId;
-      if (!sessionId) {
-        const context = await runTimedStage(
-          timingContext,
-          'lambda.aiChat.resolveContext',
-          () => resolveContext(input, ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
-          { hasAgentId: !!input.agentId },
-        );
-        if (!!context.sessionId) sessionId = context.sessionId;
-      }
+      const sessionId = input.sessionId;
 
       let topicId = input.topicId!;
       let threadId = input.threadId;
@@ -244,6 +335,14 @@ export const aiChatRouter = router({
       // create topic if there should be a new topic
       if (input.newTopic) {
         log('creating new topic with title: %s', input.newTopic.title);
+        const { projectId } = input.newTopic;
+        if (
+          projectId &&
+          !(await new ProjectModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).findById(
+            projectId,
+          ))
+        )
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
         const topicItem = await runTimedStage(
           timingContext,
           'lambda.aiChat.topic.create',
@@ -254,6 +353,7 @@ export const aiChatRouter = router({
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
               model: input.newTopic!.model,
+              projectId,
               provider: input.newTopic!.provider,
               sessionId,
               title: input.newTopic!.title,
@@ -294,6 +394,25 @@ export const aiChatRouter = router({
           log('agent updatedAt touch scheduled for agentId: %s', input.agentId);
         }
       }
+
+      const requestedMode = input.conversationMode;
+      const conversationMode = await new TopicModel(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).resolveConversationMode(
+        topicId,
+        requestedMode ??
+          (await agentDefaultConversationMode(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+            input.agentId,
+          )),
+      );
+      if (requestedMode && conversationMode !== requestedMode)
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Conversation mode is locked. Reload the conversation before sending.',
+        });
 
       // create thread if there should be a new thread
       if (input.newThread) {
@@ -441,7 +560,7 @@ export const aiChatRouter = router({
             editorData: input.newUserMessage.editorData,
             files: input.newUserMessage.files,
             groupId: input.groupId,
-            metadata: userMessageMetadata,
+            metadata: { ...userMessageMetadata, conversationMode },
             parentId,
             role: 'user',
             sessionId,
@@ -449,7 +568,7 @@ export const aiChatRouter = router({
             topicId,
           } satisfies CreateMessageParams;
           const assistantMessage = {
-            agentId: input.newAssistantMessage.agentId ?? input.agentId,
+            agentId: replyAgentId ?? input.agentId,
             content: LOADING_FLAT,
             groupId: input.groupId,
             metadata: input.newAssistantMessage.metadata,
@@ -528,6 +647,7 @@ export const aiChatRouter = router({
       });
 
       return {
+        conversationMode,
         assistantMessageId: assistantMessageItem.id,
         createdThreadId,
         isCreateNewTopic,

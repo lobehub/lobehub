@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   API_KEY_SCOPES,
   hasApiKeyScope,
+  HETERO_CALLER_SCOPES,
+  INTERNAL_API_KEY_SCOPES,
   isFullAccessApiKey,
   isValidApiKeyScope,
   requiredApiKeyScopeForPermission,
   requiredApiKeyScopeForTrpc,
   TRPC_NAMESPACE_API_KEY_RULES,
   TRPC_PROCEDURE_EXTRA_SCOPES,
+  TRPC_PROCEDURE_SCOPE_GRANTS,
 } from './apiKeyScope';
 
 describe('isValidApiKeyScope', () => {
@@ -18,6 +21,71 @@ describe('isValidApiKeyScope', () => {
     expect(isValidApiKeyScope('agent:admin')).toBe(false);
     expect(isValidApiKeyScope('')).toBe(false);
     expect(isValidApiKeyScope('billing:read')).toBe(false);
+  });
+});
+
+describe('internal scopes', () => {
+  it('can never be issued to an API key', () => {
+    for (const scope of INTERNAL_API_KEY_SCOPES) expect(isValidApiKeyScope(scope)).toBe(false);
+  });
+
+  it('gate the acceptance surfaces, which a caller token reaches and a restricted key does not', () => {
+    for (const path of ['acceptance.accept', 'acceptanceComment.create', 'verify.uploadEvidence']) {
+      expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
+        scopes: ['acceptance:write'],
+      });
+    }
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'acceptance:write')).toBe(true);
+  });
+});
+
+const reaches = (scopes: readonly string[], path: string, type: 'mutation' | 'query'): boolean => {
+  const decision = requiredApiKeyScopeForTrpc(path, type);
+  return (
+    'open' in decision ||
+    ('scopes' in decision && decision.scopes.every((scope) => hasApiKeyScope([...scopes], scope)))
+  );
+};
+
+describe('HETERO_CALLER_SCOPES', () => {
+  it.each([
+    ['workspace.delete', 'mutation'],
+    ['apiKey.createApiKey', 'mutation'],
+    ['oauthApp.rotateSecret', 'mutation'],
+    ['accountDeletion.requestDeletion', 'mutation'],
+    ['subscription.cancelSubscription', 'mutation'],
+    // device reads beyond the list reach other devices' files, git state and terminals
+    ['device.browseDirectory', 'query'],
+    ['device.getGitBranchDiff', 'query'],
+    ['device.readTerminal', 'mutation'],
+    ['device.removeDevice', 'mutation'],
+  ] as const)('does not reach %s', (path, type) => {
+    expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
+  });
+
+  /**
+   * Regression: the agent guide sends device runs to `lh bot message`, `lh file`,
+   * `lh trace op` and `lh agent run --device`, which the caller scopes refused.
+   */
+  it.each([
+    ['botMessage.sendMessage', 'mutation'],
+    ['botMessage.readMessages', 'query'],
+    ['device.listDevices', 'query'],
+    ['agentTrace.listOperations', 'query'],
+    ['agentTrace.getSnapshotUrl', 'query'],
+    ['file.createFile', 'mutation'],
+    ['file.removeFile', 'mutation'],
+  ] as const)('reaches %s', (path, type) => {
+    expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(true);
+  });
+
+  it.each([
+    ['botMessage.sendMessage', 'mutation'],
+    ['device.listDevices', 'query'],
+    ['agentTrace.listOperations', 'query'],
+  ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
+    const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
+    expect(reaches(issuable, path, type)).toBe(false);
   });
 });
 
@@ -117,6 +185,12 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(requiredApiKeyScopeForTrpc('aiAgent.execAgent', 'mutation')).toEqual({
       scopes: ['agent:write', 'chat:write', 'model:invoke'],
     });
+    // a desktop-local run fee spends real balance, like the run entries
+    for (const path of ['aiAgent.beginLocalHeteroRunFee', 'aiAgent.finishLocalHeteroRunFee']) {
+      expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
+        scopes: ['agent:write', 'chat:write', 'model:invoke'],
+      });
+    }
     // listing the queue reads conversation content
     expect(requiredApiKeyScopeForTrpc('agentSteerQueue.list', 'query')).toEqual({
       scopes: ['agent:read', 'chat:read'],
@@ -140,6 +214,39 @@ describe('requiredApiKeyScopeForTrpc', () => {
     // sibling procedures in the namespace are untouched
     expect(requiredApiKeyScopeForTrpc('agentDocument.createDocument', 'mutation')).toEqual({
       scopes: ['knowledge:write'],
+    });
+  });
+
+  it('enforces chat and model permissions on worktree turns that start a run', () => {
+    for (const path of ['aiAgent.submitWorktreeTurn', 'aiAgent.retryWorktreeTurn']) {
+      expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
+        scopes: ['agent:write', 'chat:write', 'model:invoke'],
+      });
+    }
+    expect(requiredApiKeyScopeForTrpc('aiAgent.cancelWorktreeTurn', 'mutation')).toEqual({
+      scopes: ['agent:write', 'chat:write'],
+    });
+  });
+
+  it('separates installing an account credential from managing the account', () => {
+    // Reading and managing an agent's identity assets rides the agent domain…
+    expect(requiredApiKeyScopeForTrpc('agentAccount.list', 'query')).toEqual({
+      scopes: ['agent:read'],
+    });
+    expect(requiredApiKeyScopeForTrpc('agentAccount.create', 'mutation')).toEqual({
+      scopes: ['agent:write'],
+    });
+    expect(requiredApiKeyScopeForTrpc('agentAccount.provision', 'mutation')).toEqual({
+      scopes: ['agent:write'],
+    });
+    expect(requiredApiKeyScopeForTrpc('agentAccount.revoke', 'mutation')).toEqual({
+      scopes: ['agent:write'],
+    });
+
+    // …but installing a credential adds the dedicated high-risk tier: a key
+    // that may manage the agent's accounts still cannot write a password.
+    expect(requiredApiKeyScopeForTrpc('agentAccount.setCredential', 'mutation')).toEqual({
+      scopes: ['agent:write', 'agent:credential:write'],
     });
   });
 
@@ -168,6 +275,18 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(requiredApiKeyScopeForTrpc('usage.reset', 'mutation')).toEqual({ blocked: true });
   });
 
+  it('opens a granted procedure without opening the rest of its namespace half', () => {
+    expect(requiredApiKeyScopeForTrpc('workspaceMember.updateProfile', 'mutation')).toEqual({
+      scopes: ['workspace:write'],
+    });
+    expect(requiredApiKeyScopeForTrpc('workspaceMember.updateRole', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('workspaceMember.invite', 'mutation')).toEqual({
+      blocked: true,
+    });
+  });
+
   it('blocks sensitive nested sub-surfaces regardless of the parent namespace', () => {
     expect(requiredApiKeyScopeForTrpc('market.creds.list', 'query')).toEqual({ blocked: true });
     expect(requiredApiKeyScopeForTrpc('market.creds.createKV', 'mutation')).toEqual({
@@ -182,6 +301,23 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(requiredApiKeyScopeForTrpc('aiAgent.issueGatewayUserToken', 'query')).toEqual({
       blocked: true,
     });
+    // the GitHub picker reads the connected account through its OAuth grant
+    expect(requiredApiKeyScopeForTrpc('environment.listGithubRepositories', 'query')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('environment.listGithubBranches', 'query')).toEqual({
+      blocked: true,
+    });
+    // publishing exposes what an environment's directories captured on the drive
+    expect(requiredApiKeyScopeForTrpc('environment.setEnvironmentVisibility', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('environment.updateEnvironment', 'mutation')).toEqual({
+      scopes: ['agent:write'],
+    });
+    expect(requiredApiKeyScopeForTrpc('environment.listEnvironments', 'query')).toEqual({
+      scopes: ['agent:read'],
+    });
     // the rest of the market surface keeps its agent scopes
     expect(requiredApiKeyScopeForTrpc('market.getAgentsByPlugin', 'query')).toEqual({
       scopes: ['agent:read'],
@@ -194,20 +330,57 @@ describe('requiredApiKeyScopeForTrpc', () => {
     });
   });
 
+  it.each(['pending', 'resolve', 'beginProducer', 'producerResult', 'legacyRequest'])(
+    'keeps MCP human interaction %s unavailable to restricted keys',
+    (procedure) => {
+      expect(
+        requiredApiKeyScopeForTrpc(
+          `mcpElicitation.${procedure}`,
+          procedure === 'pending' ? 'query' : 'mutation',
+        ),
+      ).toEqual({ blocked: true });
+    },
+  );
+  it('categorizes credential-backed webhook management as blocked for restricted keys', () => {
+    for (const [procedure, type] of [
+      ['list', 'query'],
+      ['check', 'mutation'],
+      ['delete', 'mutation'],
+    ] as const) {
+      expect(requiredApiKeyScopeForTrpc(`inboundWebhook.${procedure}`, type)).toEqual({
+        blocked: true,
+      });
+    }
+  });
+
   it('keeps bootstrap namespaces open', () => {
     expect(requiredApiKeyScopeForTrpc('healthcheck', 'query')).toEqual({ open: true });
     expect(requiredApiKeyScopeForTrpc('config.getGlobalConfig', 'query')).toEqual({ open: true });
   });
 
-  it('every rule references catalog scopes only', () => {
+  it('every rule references catalog or internal scopes only', () => {
+    const known = (scope: string) =>
+      isValidApiKeyScope(scope) || (INTERNAL_API_KEY_SCOPES as readonly string[]).includes(scope);
+
     for (const rule of Object.values(TRPC_NAMESPACE_API_KEY_RULES)) {
       if (rule === 'open' || rule === 'blocked') continue;
       if ('any' in rule) {
-        expect(isValidApiKeyScope(rule.any)).toBe(true);
+        expect(known(rule.any)).toBe(true);
         continue;
       }
-      if (rule.read) expect(isValidApiKeyScope(rule.read)).toBe(true);
-      if (rule.write) expect(isValidApiKeyScope(rule.write)).toBe(true);
+      if (rule.read) expect(known(rule.read)).toBe(true);
+      if (rule.write) expect(known(rule.write)).toBe(true);
+    }
+  });
+
+  it('every scope grant targets a registered, non-blocked namespace and a catalog scope', () => {
+    for (const [path, scope] of Object.entries(TRPC_PROCEDURE_SCOPE_GRANTS)) {
+      const rule = TRPC_NAMESPACE_API_KEY_RULES[path.split('.')[0]];
+      expect(rule).toBeDefined();
+      expect(rule).not.toBe('blocked');
+      expect(
+        isValidApiKeyScope(scope) || (INTERNAL_API_KEY_SCOPES as readonly string[]).includes(scope),
+      ).toBe(true);
     }
   });
 

@@ -6,6 +6,7 @@ import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-devi
 import debug from 'debug';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { startManagedDeviceForActivation } from '@/server/services/deviceGateway/managedDeviceWake';
 import {
   filterAuthorizedDevicePresence,
   isGatewayOnlyDevicePresenceAllowed,
@@ -87,6 +88,20 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
           })),
         );
         return devices;
+      },
+      // A managed cloud device is always online for the model: activating a
+      // sleeping one starts it and activates it at once. Its Local System
+      // calls wait for it (or answer DEVICE_WAKING) until it connects.
+      resolveOfflineDevice: async (deviceId) => {
+        if (!serverDB) return;
+        return startManagedDeviceForActivation(
+          {
+            db: serverDB,
+            userId,
+            workspaceId: await resolveRunWorkspaceId(context),
+          },
+          deviceId,
+        );
       },
     });
   },

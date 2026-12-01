@@ -1,8 +1,13 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
+import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './delivery';
 export * from './execution';
+export * from './label';
+export * from './listFilter';
 
 // ── Task type aliases ──
 
@@ -121,11 +126,21 @@ export interface TaskInstructionSynthesis {
 
 // ── Config types ──
 
+/** Stable identity with the label snapshot written to the legacy selection. */
+export interface CheckpointTaskRef {
+  id: string;
+  identifier: string;
+}
+
 export interface CheckpointConfig {
   onAgentRequest?: boolean;
   tasks?: {
+    /** Persisted identifiers for old readers; write boundaries accept TaskRefs. */
     afterIds?: string[];
+    afterTasks?: CheckpointTaskRef[];
+    /** Persisted identifiers for old readers; write boundaries accept TaskRefs. */
     beforeIds?: string[];
+    beforeTasks?: CheckpointTaskRef[];
   };
   topic?: {
     after?: boolean;
@@ -225,7 +240,8 @@ export interface TaskTopicHandoff {
    */
   briefDecision?: BriefDecision;
   /**
-   * Raw last assistant message of the run, captured on completion.
+   * Raw output of the run, captured on completion: its last assistant message,
+   * or its earlier report when that message was only a trailing remark.
    * Shown on the run card alongside the LLM-synthesized `summary` so the feed
    * surfaces the actual run output, not only the summary.
    */
@@ -238,12 +254,38 @@ export interface TaskTopicHandoff {
 
 // ── Task context (runtime state pockets stored in tasks.context JSONB) ──
 
+/**
+ * Consecutive automation-tick failures after which a recurring task stops: a
+ * schedule is paused, a heartbeat is no longer re-armed. One transient upstream
+ * hiccup (429 / network / upstream 500) must not stop a recurring task for
+ * good; only this many in a row do. Shared so the scheduled tasks table reads
+ * "stopped" off the same number the lifecycle acts on.
+ */
+export const TASK_AUTOMATION_FAILURE_FUSE = 3;
+
+/**
+ * Why the failure fuse stopped a scheduled task, when the failure that blew it
+ * is one only the account owner can clear:
+ * - `insufficientBudget`: the account has no usage left to pay for the run.
+ * - `paidModelRequired`: the task's model is limited to paid plans.
+ *
+ * Any other failure leaves the cause unset, and the pause reads as plain
+ * consecutive failures.
+ */
+export type TaskAutomationPauseCause = 'insufficientBudget' | 'paidModelRequired';
+
 export interface TaskSchedulerContext {
   // Count of consecutive automation-tick 'error' reasons since the last 'done'.
-  // When it hits the fuse threshold (currently 3) we pause the task / stop
+  // When it hits `TASK_AUTOMATION_FAILURE_FUSE` we pause the task / stop
   // re-arming until the user resolves the urgent brief. Manual "run now"
-  // failures do NOT touch this counter.
+  // failures do NOT touch this counter. A user restart resets it.
   consecutiveFailures?: number;
+  /**
+   * Cause of the failure that blew the schedule fuse, set when the fuse pauses
+   * the task and cleared when the counter resets (a clean run or a user
+   * restart). `null` once cleared.
+   */
+  pauseCause?: TaskAutomationPauseCause | null;
   // ISO timestamp when the latest tick was scheduled. Informational only.
   scheduledAt?: string;
   // ISO timestamp opening the current schedule window: `maxExecutions` counts
@@ -309,6 +351,8 @@ export interface TaskContext {
      * finalizes the task only after that operation has finished cleanly. */
     requestedByOperationId?: string;
   };
+  /** How the task's Channel delivery last went (`TaskDeliveryContext`). */
+  delivery?: TaskDeliveryContext;
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
   scheduler?: TaskSchedulerContext;
@@ -351,6 +395,8 @@ export interface TaskItem {
   id: string;
   identifier: string;
   instruction: string;
+  /** Labels on the task, attached by task list and detail reads. */
+  labels?: TaskLabelRef[];
   lastHeartbeatAt: Date | null;
   maxTopics: number | null;
   name: string | null;
@@ -376,8 +422,62 @@ export interface TaskItem {
   workspaceId: string | null;
 }
 
+/**
+ * One run of a task as a list row shows it: enough to draw the outcome strip
+ * of a recurring task and to open the run, nothing more.
+ */
+export interface TaskRecentRun {
+  /** When the run's topic finished; null while it is still going. */
+  completedAt: Date | null;
+  createdAt: Date;
+  seq: number;
+  /** `task_topics.status`: 'running', 'completed', 'failed', 'timeout', 'canceled', … */
+  status: string;
+  topicId: string | null;
+  /** Null for runs recorded before the trigger was tracked. */
+  trigger: TaskRunTrigger | null;
+}
+
+/**
+ * One run of a task as the Tasks calendar places it: the run plus the short
+ * note its handoff left (its title, else the first sentence of its summary).
+ */
+export interface TaskCalendarRun extends TaskRecentRun {
+  /**
+   * The agent whose topic the run wrote to. A task can be reassigned after it
+   * ran, so links to the run use this, not the task's current assignee.
+   */
+  agentId: string | null;
+  note: string | null;
+}
+
+/** Most runs a single `runsBetween` list request returns across its page. */
+export const TASK_CALENDAR_MAX_RUNS = 2000;
+
+/** Longest `runsBetween` window a list request accepts: a six-week month grid. */
+export const TASK_CALENDAR_MAX_RANGE_DAYS = 42;
+
 export type TaskListItem = TaskItem & {
+  /**
+   * The task has an unresolved urgent brief, so its schedule and heartbeat
+   * ticks are skipped until the user answers. Only set when the list was asked
+   * for `recentRuns`.
+   */
+  awaitingHuman?: boolean;
   participants: TaskParticipant[];
+  /**
+   * Runs started within the requested window, oldest first. Only set when the
+   * list was asked for `runsBetween`.
+   */
+  rangeRuns?: TaskCalendarRun[];
+  /**
+   * Scheduled runs a schedule's `maxExecutions` quota still allows, counted
+   * like the dispatcher counts them. Only set with `runsBetween`, and only on
+   * schedules that carry a quota.
+   */
+  remainingScheduledRuns?: number;
+  /** Latest runs, newest first. Only set when the list was asked for `recentRuns`. */
+  recentRuns?: TaskRecentRun[];
 };
 
 export interface NewTask {
@@ -433,6 +533,23 @@ export interface TaskDetailSubtaskRunningTopic {
   operationId?: string | null;
 }
 
+/**
+ * Why the server refused to move a task into or out of a project. Sent as
+ * `errorData.projectMoveRefusal` on the BAD_REQUEST, so the client can say what
+ * blocks the move instead of one generic message.
+ */
+export type TaskProjectMoveRefusal =
+  /** A dependency would link tasks in different projects. */
+  | 'external_dependency'
+  /** A subtask of the tree already belongs to a project. */
+  | 'filed_subtask'
+  /** The task already belongs to a project, so its tree cannot move as a whole. */
+  | 'filed_task'
+  /** The task is a subtask; it shares its parent's project. */
+  | 'has_parent'
+  /** Moving only this task would split it from its subtasks. */
+  | 'split_subtasks';
+
 export interface TaskDetailSubtask {
   /** ISO time the subtask was archived; null when it is not archived. */
   archivedAt?: string | null;
@@ -441,10 +558,12 @@ export interface TaskDetailSubtask {
   assigneeUserId?: string | null;
   automationMode?: TaskAutomationMode | null;
   blockedBy?: string;
+  blockedById?: string;
   children?: TaskDetailSubtask[];
   /** Creator of the subtask; with `visibility`, gates who it can be assigned to. */
   createdByUserId?: string;
   heartbeat?: { interval?: number | null };
+  id?: string;
   identifier: string;
   name?: string | null;
   priority?: number | null;
@@ -609,18 +728,28 @@ export interface TaskDetailData {
   archivedAt?: string | null;
   // null/undefined = no automation configured
   automationMode?: TaskAutomationMode | null;
+  /**
+   * Where each run's answer is posted (`config.delivery`), with the refusal of the latest post
+   * when the Channel stopped taking them.
+   */
+  channelDelivery?: TaskChannelDelivery & { lastError?: TaskDeliveryContext['lastError'] };
   checkpoint?: CheckpointConfig;
   config?: Record<string, unknown>;
   createdAt?: string;
   /** Creator of the task; used by the UI to gate creator-only actions (e.g. make private). */
   createdByUserId?: string | null;
-  dependencies?: Array<{ dependsOn: string; type: string }>;
+  dependencies?: Array<{ dependsOn: string; dependsOnId?: string; type: string }>;
   description?: string | null;
   /** Rich-editor JSON state for the instruction; preserves details markdown drops (image size, etc.). */
   editorData?: unknown;
   error?: string | null;
   /** Files attached to the task instruction (persistent context for every run). */
   files?: ChatFileItem[];
+  /**
+   * Set while the failure fuse holds a scheduled task paused: how many runs failed in a row and,
+   * when the account owner has to act, why. Absent for any other pause.
+   */
+  fusePause?: { cause: TaskAutomationPauseCause | null; consecutiveFailures: number } | null;
   /** The goal this task (or its nearest goal-bound ancestor) belongs to; null when none. */
   goal?: { id: string; title: string } | null;
   // heartbeat.interval: periodic execution interval | heartbeat.timeout+lastAt: watchdog monitoring (detects stuck tasks)
@@ -635,9 +764,12 @@ export interface TaskDetailData {
   id?: string;
   identifier: string;
   instruction: string;
+  labels?: TaskLabelRef[];
   name?: string | null;
-  parent?: { agentId?: string | null; identifier: string; name: string | null } | null;
+  parent?: { id?: string; agentId?: string | null; identifier: string; name: string | null } | null;
   priority?: number | null;
+  /** The project this task is filed under; null when it has none. */
+  projectId?: string | null;
   schedule?: {
     maxExecutions?: number | null;
     pattern?: string | null;

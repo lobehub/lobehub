@@ -16,13 +16,14 @@ import {
   DropdownMenuTrigger,
   renderDropdownMenuItems,
 } from '@lobehub/ui';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buildSelectorSubmenu } from '../../components/buildSelectorSubmenu';
 import Trigger from '../../components/SelectorTrigger';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
 import { buildSelectorView, resolveModelSwitchSelection } from './selectorView';
+import { useTargetModelCatalog } from './useTargetModelCatalog';
 
 interface SelectorMenuProps {
   agentId?: string;
@@ -37,45 +38,58 @@ interface SelectorMenuProps {
 const SelectorMenu = memo<SelectorMenuProps>(
   ({ agentId, capability, patch, permissionReason, provider, topicPin, topicScoped }) => {
     const { t } = useTranslation('chat');
+    const [open, setOpen] = useState(false);
+    const { data } = useTargetModelCatalog({
+      agentId,
+      enabled: !!capability.speed || provider.type === 'antigravity',
+      open,
+      type: provider.type as ListHeterogeneousAgentModelsParams['type'],
+    });
+    const models = data?.models;
 
     const view = useMemo(
-      () => buildSelectorView({ capability, provider, t, topicPin, topicScoped }),
-      [capability, provider, t, topicPin, topicScoped],
+      () => buildSelectorView({ capability, models, provider, t, topicPin, topicScoped }),
+      [capability, models, provider, t, topicPin, topicScoped],
     );
 
     const select = useCallback(
       (key: string, value: string) => {
-        if (key === 'model' && capability.model)
+        if (key === 'model' && capability.model) {
+          const selection = resolveModelSwitchSelection({
+            capability: { ...capability, model: capability.model },
+            effort: view.legacyEffort ?? capability.effort?.resolve(provider),
+            models: models ?? [],
+            speed: view.speed,
+            value,
+          });
           return void patch(
-            resolveModelSwitchSelection({
-              capability: { ...capability, model: capability.model },
-              effort: capability.effort?.resolve(provider),
-              isFastSpeed: view.isFastSpeed,
-              value,
-            }),
+            view.legacyEffort ? { effort: view.legacyEffort, ...selection } : selection,
           );
+        }
 
         if (key === 'mode') return void patch({ mode: value as HeterogeneousAgentMode });
         if (key === 'speed') return void patch({ speed: value as HeterogeneousSpeedMode });
 
-        void patch({ effort: value as HeterogeneousReasoningEffort });
+        void patch({
+          effort: value as HeterogeneousReasoningEffort,
+          ...(view.legacyEffort ? { model: view.model } : {}),
+        });
       },
-      [capability, patch, provider, view.isFastSpeed],
+      [capability, models, patch, provider, view.legacyEffort, view.model, view.speed],
     );
 
-    const items = view.dimensions.map((dimension) => ({
-      ...buildSelectorSubmenu({
+    const items = view.dimensions.map((dimension) =>
+      buildSelectorSubmenu({
         current: dimension.current,
         label: dimension.label,
         onSelect: (value: string) => select(dimension.key, value),
         options: dimension.options,
         valueLabel: dimension.valueLabel,
       }),
-      desc: dimension.source,
-    }));
+    );
 
     return (
-      <DropdownMenuRoot>
+      <DropdownMenuRoot open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger nativeButton={false}>
           <Trigger
             ariaLabel={view.ariaLabel}
@@ -93,7 +107,6 @@ const SelectorMenu = memo<SelectorMenuProps>(
               {view.isCatalogModel && (
                 <ModelCatalogSelector
                   agentId={agentId}
-                  desc={view.modelSource}
                   disabled={false}
                   model={view.model}
                   permissionReason={permissionReason}

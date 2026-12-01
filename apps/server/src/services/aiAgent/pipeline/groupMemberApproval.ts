@@ -12,8 +12,9 @@ import type {
 import {
   createGroupActionMemberBridgeHook,
   createThreadHooks,
-  pickThreadUsageBaseline,
+  pickThreadCarryOver,
 } from '../hooks/threadRunHooks';
+import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../subAgentStepBudget';
 import type { InternalExecAgentParams } from '../types';
 
 /** Bridge params persisted on a group member run's serialized `group-member-bridge` hook. */
@@ -74,7 +75,7 @@ export const createGroupMemberApprovalDeps = (models: {
       // The recovered group-member bridge owns result publication.
       undefined,
       'execVirtualSubAgent',
-      pickThreadUsageBaseline(thread.metadata),
+      pickThreadCarryOver(thread.metadata),
     );
   },
   findMessagePlugin: (messageId) => models.messageModel.findMessagePlugin(messageId),
@@ -82,7 +83,7 @@ export const createGroupMemberApprovalDeps = (models: {
 });
 
 /**
- * Route an approval decision on a group MEMBER's tool back to that member.
+ * Route an approval or human answer on a group MEMBER's tool back to that member.
  *
  * Members answer to the supervisor's approval mode, so a member can park on a
  * tool that needs approval. The client resolves it from the group conversation,
@@ -106,7 +107,9 @@ export const resolveGroupMemberApprovalContinuation = async (
   if (params.hooks?.length) return undefined;
 
   const targetMessageId =
-    params.resumeApproval?.parentMessageId ?? params.resumeApprovals?.[0]?.parentMessageId;
+    params.resumeApproval?.parentMessageId ??
+    params.resumeApprovals?.[0]?.parentMessageId ??
+    params.resumeToolResult?.parentMessageId;
   if (!targetMessageId) return undefined;
 
   const sourceOperationId =
@@ -144,6 +147,9 @@ export const resolveGroupMemberApprovalContinuation = async (
       topicId: member.topicId ?? params.appContext?.topicId,
     },
     hooks: [...threadHooks, deps.createBridgeHook(bridge)],
+    // The continuation is a fresh op; without this the resumed member would run
+    // unbounded again (lobehub#17284).
+    maxSteps: params.maxSteps ?? DEFAULT_SUB_AGENT_MAX_STEPS,
     parentOperationId: bridge.parentOperationId,
     slug: undefined,
     topicStartOwnerOperationId: bridge.parentOperationId,

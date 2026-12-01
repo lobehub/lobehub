@@ -9,12 +9,14 @@ import type {
 } from '@lobechat/types';
 import { MessageGroupType } from '@lobechat/types';
 import { logTimingSink as logTiming, runTimedSinkStage as runTimedStage } from '@lobechat/utils';
-import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import {
   documents,
   files,
+  type MessageGroupItem,
   messageGroups,
   messagePlugins,
   messageQueries,
@@ -34,13 +36,31 @@ import {
   FILE_URL_POST_PROCESS_CONCURRENCY,
   fileDocumentColumns,
   fileDocumentsOrder,
+  groupMessageFilesByKind,
   materializeChatAudioItem,
   toFileDocumentsMap,
 } from './attachments';
+import { createdAtIso, messageStrictlyBefore } from './cursorWindow';
+import {
+  buildMessageGroupNode,
+  compressedBranchMarkerColumns,
+  compressedStateMarkerColumns,
+  filterGroupsByMemberScope,
+  loadCompressedStateRows,
+  MAX_COMPRESSED_GROUP_MEMBERS,
+  planMessageGroupHydration,
+  selectCompressedGroupMembers,
+} from './groupNodes';
 import type { MessageRelationQueries } from './relations';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
-import type { MessageGroupNodeWindow, ModelTimingContext } from './types';
+import type {
+  CompressedGroupMembersPage,
+  MessageGroupNodeWindow,
+  ModelTimingContext,
+} from './types';
+import { viewModelPluginState } from './viewModelPluginState';
+import { viewModelReasoning } from './viewModelReasoning';
 
 export class MessageByIdsQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -72,10 +92,14 @@ export class MessageByIdsQueries extends MessageScope {
        * itself has been classified. External callers must leave this false.
        */
       allowShareVisitor?: boolean;
+      /** See `QueryMessageParams.omitReasoningContent`. */
+      omitReasoningContent?: boolean;
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** See `QueryMessageParams.viewModelPluginState`. */
+      viewModelPluginState?: boolean;
     } = {},
   ): Promise<UIChatMessage[]> => {
     if (messageIds.length === 0) return [];
@@ -93,7 +117,7 @@ export class MessageByIdsQueries extends MessageScope {
         role: messages.role,
         content: messages.content,
         editorData: messages.editorData,
-        reasoning: messages.reasoning,
+        reasoning: options.omitReasoningContent ? viewModelReasoning : messages.reasoning,
         search: messages.search,
         metadata: messages.metadata,
         usage: messages.usage,
@@ -135,7 +159,7 @@ export class MessageByIdsQueries extends MessageScope {
         },
         pluginError: messagePlugins.error,
         pluginIntervention: messagePlugins.intervention,
-        pluginState: messagePlugins.state,
+        pluginState: options.viewModelPluginState ? viewModelPluginState : messagePlugins.state,
 
         translate: {
           content: messageTranslates.content,
@@ -260,15 +284,7 @@ export class MessageByIdsQueries extends MessageScope {
       documentsMap = toFileDocumentsMap(documentsList);
     }
 
-    const imageList = relatedFileList.filter((i) => (i.fileType || '').startsWith('image'));
-    const videoList = relatedFileList.filter((i) => (i.fileType || '').startsWith('video'));
-    const audioList = relatedFileList.filter((i) => (i.fileType || '').startsWith('audio'));
-    const fileList = relatedFileList.filter(
-      (i) =>
-        !(i.fileType || '').startsWith('image') &&
-        !(i.fileType || '').startsWith('video') &&
-        !(i.fileType || '').startsWith('audio'),
-    );
+    const { audioList, fileList, imageList, videoList } = groupMessageFilesByKind(relatedFileList);
 
     // 4. Build thread map
     const threadMap = new Map(
@@ -391,7 +407,21 @@ export class MessageByIdsQueries extends MessageScope {
       file: { fileType: string; id?: string | null },
     ) => Promise<string>,
     timing?: ModelTimingContext,
-    options: { allowShareVisitor?: boolean; window?: MessageGroupNodeWindow } = {},
+    options: {
+      allowShareVisitor?: boolean;
+      /** See `QueryMessagesOptions.groupMemberScope`. */
+      memberScope?: SQL;
+      /** See `QueryMessageParams.omitReasoningContent`. */
+      omitReasoningContent?: boolean;
+      /** See `QueryMessageParams.skipCompressedMembers`. */
+      skipCompressedMembers?: boolean;
+      /**
+       * See `QueryMessageParams.viewModelPluginState`. Applies to the hydrated
+       * members only: the runtime state of omitted members is read whole.
+       */
+      viewModelPluginState?: boolean;
+      window?: MessageGroupNodeWindow;
+    } = {},
   ): Promise<UIChatMessage[]> => {
     // Effective visitor gate — see `queryMessageGroupNodesForPage`. Absent
     // this predicate, a creator's default `query({ topicId })` on a visitor
@@ -424,7 +454,7 @@ export class MessageByIdsQueries extends MessageScope {
       whereConditions.push(sql`${messageGroups.createdAt} < ${options.window.before}::timestamptz`);
     }
 
-    const groups = await runTimedStage(
+    const groups: MessageGroupItem[] = await runTimedStage(
       timing,
       'db.message.messageGroups.groups.select',
       () =>
@@ -451,8 +481,16 @@ export class MessageByIdsQueries extends MessageScope {
             favorite: messages.favorite,
             id: messages.id,
             messageGroupId: messages.messageGroupId,
+            ...compressedStateMarkerColumns,
+            ...(options.memberScope && {
+              inScope: sql<boolean>`coalesce((${options.memberScope}), false)`,
+            }),
+            ...(options.skipCompressedMembers && compressedBranchMarkerColumns),
+            role: messages.role,
+            threadId: messages.threadId,
           })
           .from(messages)
+          .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
           .where(
             and(
               // The parent topic has already been classified by the caller
@@ -464,96 +502,141 @@ export class MessageByIdsQueries extends MessageScope {
               inArray(messages.messageGroupId, groupIds),
             ),
           )
-          .orderBy(asc(messages.createdAt)),
+          // `id` breaks `createdAt` ties so `compressedOmittedIds` and
+          // `queryCompressedGroupMembers` page through the same order.
+          .orderBy(asc(messages.createdAt), asc(messages.id)),
       { groupCount: groupIds.length },
     );
     logTiming(timing, 'db.message.messageGroups.messages.select:rows', {
       rowCount: groupMessageRecords.length,
     });
 
-    // 3. Query full message data using queryByIds (reuses all transformation logic)
-    const allMessageIds = groupMessageRecords.map((m) => m.id as string);
-    const fullMessages = await runTimedStage(
-      timing,
-      'db.message.messageGroups.queryByIds',
-      () => this.queryByIds(allMessageIds, { allowShareVisitor: includeVisitor, postProcessUrl }),
-      { messageCount: allMessageIds.length },
+    // MessageGroups are stored per topic, but the main conversation and each
+    // thread are separate conversations inside it: keep only the groups whose
+    // members belong to this page.
+    const scopedGroups = options.memberScope
+      ? filterGroupsByMemberScope(groups, groupMessageRecords)
+      : groups;
+    if (scopedGroups.length === 0) return [];
+
+    // A compression group only hydrates its newest members (see
+    // `MAX_COMPRESSED_GROUP_MEMBERS`) plus the pinned ones, or none at all
+    // with `skipCompressedMembers`.
+    const plan = planMessageGroupHydration(
+      scopedGroups,
+      groupMessageRecords,
+      options.skipCompressedMembers,
     );
 
-    // Create a map for quick lookup
-    const messageMap = new Map(fullMessages.map((m) => [m.id, m]));
-    const favoriteMap = new Map(groupMessageRecords.map((m) => [m.id, m.favorite]));
+    // 3. Query full message data using queryByIds (reuses all transformation logic),
+    // and only the plugin state of omitted members that carry runtime state
+    const [fullMessages, stateRows] = await Promise.all([
+      runTimedStage(
+        timing,
+        'db.message.messageGroups.queryByIds',
+        () =>
+          this.queryByIds(plan.idsToHydrate, {
+            allowShareVisitor: includeVisitor,
+            omitReasoningContent: options.omitReasoningContent,
+            postProcessUrl,
+            viewModelPluginState: options.viewModelPluginState,
+          }),
+        { messageCount: plan.idsToHydrate.length, totalMemberCount: groupMessageRecords.length },
+      ),
+      loadCompressedStateRows(this.db, plan.stateIds),
+    ]);
 
     // 4. Build MessageGroup nodes
-    return groups.map((group) => {
-      // Get messages for this group
-      const groupMsgIds = groupMessageRecords
-        .filter((m) => m.messageGroupId === group.id)
-        .map((m) => m.id as string);
+    const messageMap = new Map(fullMessages.map((m) => [m.id, m]));
+    return scopedGroups.map((group) => buildMessageGroupNode(group, plan, messageMap, stateRows));
+  };
 
-      const groupMsgs = groupMsgIds
-        .map((id) => messageMap.get(id))
-        .filter(Boolean) as UIChatMessage[];
+  /**
+   * Page backwards through a compression group's members that its node left
+   * out (`compressedOmittedIds`), so a reader scrolling up the transcript can
+   * keep going past the newest `MAX_COMPRESSED_GROUP_MEMBERS`.
+   *
+   * The page ends at `untilId` (inclusive, normally the newest omitted id the
+   * client holds) and uses the same newest-slice + round-start trim as the node
+   * itself, so consecutive pages parse as whole turns. A group outside the
+   * caller's scope or topic, or an `untilId` that is not one of its members,
+   * yields an empty page rather than an error: the client simply stops paging.
+   * Pass the returned `nextUntilId` to read the page before this one.
+   */
+  queryCompressedGroupMembers = async (
+    params: { groupId: string; topicId: string; untilId: string },
+    options: {
+      postProcessUrl?: (
+        path: string | null,
+        file: { fileType: string; id?: string | null },
+      ) => Promise<string>;
+    } = {},
+  ): Promise<CompressedGroupMembersPage> => {
+    const empty: CompressedGroupMembersPage = { messages: [] };
+    const [group] = await this.db
+      .select({ id: messageGroups.id })
+      .from(messageGroups)
+      .where(
+        and(
+          buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            messageGroups,
+          ),
+          eq(messageGroups.id, params.groupId),
+          eq(messageGroups.topicId, params.topicId),
+          eq(messageGroups.type, MessageGroupType.Compression),
+          notShareVisitorTopicRef(messageGroups.topicId),
+        ),
+      )
+      .limit(1);
+    if (!group) return empty;
 
-      if (group.type === MessageGroupType.Compression) {
-        // compressedGroup: extract pinnedMessages (favorite=true)
-        const pinnedMessages = groupMsgIds
-          .filter((id) => favoriteMap.get(id) === true)
-          .map((id) => {
-            const m = messageMap.get(id);
-            return m
-              ? {
-                  content: m.content,
-                  createdAt: m.createdAt,
-                  id: m.id,
-                  model: m.model,
-                  provider: m.provider,
-                  role: m.role,
-                }
-              : null;
-          })
-          .filter(Boolean);
+    const [until] = await this.db
+      .select({ createdAt: createdAtIso })
+      .from(messages)
+      .where(
+        and(
+          this.ownership(),
+          eq(messages.messageGroupId, group.id),
+          eq(messages.id, params.untilId),
+        ),
+      )
+      .limit(1);
+    if (!until) return empty;
 
-        // compressedMessages: parse messages through conversation-flow for proper grouping
-        // This transforms raw messages into displayMessages format (e.g., assistantGroup)
-        const { flatList } = parse(groupMsgs);
-        const compressedMessages = flatList;
+    // Read only the newest members up to `untilId` (keyset on `(createdAt, id)`,
+    // the same order the node uses), one more than a page so the next
+    // `untilId` is known, instead of every member of a large group per page.
+    const newestFirst = await this.db
+      .select({ id: messages.id, role: messages.role })
+      .from(messages)
+      .where(
+        and(
+          this.ownership(),
+          eq(messages.messageGroupId, group.id),
+          or(
+            eq(messages.id, params.untilId),
+            messageStrictlyBefore({ createdAt: until.createdAt, id: params.untilId }),
+          ),
+        ),
+      )
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(MAX_COMPRESSED_GROUP_MEMBERS + 1);
 
-        // Get the last message ID for parent-child linking in conversation-flow
-        const lastMessageId = groupMsgIds.at(-1);
+    const candidates = newestFirst.reverse();
+    const page = selectCompressedGroupMembers(candidates);
+    const fullMessages = await this.queryByIds(
+      page.map((record) => record.id),
+      { postProcessUrl: options.postProcessUrl },
+    );
+    const messageMap = new Map(fullMessages.map((m) => [m.id, m]));
+    const ordered = page
+      .map((record) => messageMap.get(record.id))
+      .filter(Boolean) as UIChatMessage[];
 
-        return {
-          compressedMessages,
-          content: group.content,
-          createdAt: group.createdAt,
-          id: group.id,
-          lastMessageId,
-          metadata: group.metadata,
-          pinnedMessages,
-          role: 'compressedGroup',
-          topicId: group.topicId,
-          updatedAt: group.updatedAt,
-        } as unknown as UIChatMessage;
-      } else {
-        // compareGroup (parallel): include children with basic info
-        const children = groupMsgs.map((m) => ({
-          content: m.content,
-          createdAt: m.createdAt,
-          id: m.id,
-          model: m.model,
-          provider: m.provider,
-          role: m.role,
-        }));
-
-        return {
-          children,
-          createdAt: group.createdAt,
-          id: group.id,
-          role: 'compareGroup',
-          topicId: group.topicId,
-          updatedAt: group.updatedAt,
-        } as unknown as UIChatMessage;
-      }
-    });
+    return {
+      messages: parse(ordered).flatList,
+      nextUntilId: candidates.at(-page.length - 1)?.id,
+    };
   };
 }

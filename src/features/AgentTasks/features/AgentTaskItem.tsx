@@ -4,28 +4,31 @@ import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useTaskStore } from '@/store/task';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
+import { useDensityTokens } from '@/styles/density';
 
-import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { taskDetailPath } from '../shared/taskDetailPath';
-import AssigneeAgentSelector from './AssigneeAgentSelector';
-import AssigneeAvatar from './AssigneeAvatar';
-import AssigneeMemberSelector from './AssigneeMemberSelector';
-import AssigneeUserAvatar from './AssigneeUserAvatar';
+import { useTaskListOriginState } from '../shared/taskListOrigin';
+import { useTaskHoverPrefetch } from '../shared/useTaskHoverPrefetch';
 import { formatTaskItemDate } from './formatTaskItemDate';
+import { TaskAssigneeCell } from './TaskAssigneeCell';
 import TaskPriorityTag from './TaskPriorityTag';
+import TaskProjectChip from './TaskProjectChip';
 import TaskStatusTag from './TaskStatusTag';
 import TaskSubtaskProgressTag from './TaskSubtaskProgressTag';
 import TaskTriggerTag from './TaskTriggerTag';
-import { UnassignedAssigneeIcon } from './UnassignedAssigneeIcon';
 import { useTaskItemContextMenu } from './useTaskItemContextMenu';
 
 export type TaskItemRouteScope = 'agent' | 'global';
 
 interface TaskItemProps {
+  /** Extra class on the row's surface, e.g. to hand its hover fill to a wrapper. */
+  className?: string;
+  /** The surface already belongs to one project, so its rows do not repeat it. */
+  hideProject?: boolean;
   routeScope?: TaskItemRouteScope;
   task: TaskListItem;
   variant?: 'compact' | 'default';
@@ -46,17 +49,20 @@ const TASK_STATUS_SET = new Set<TaskStatus>([
 const toTaskStatus = (status: string): TaskStatus =>
   TASK_STATUS_SET.has(status as TaskStatus) ? (status as TaskStatus) : 'backlog';
 
-const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant = 'default' }) => {
+const AgentTaskItem = memo<TaskItemProps>((props) => {
+  const { cardPadding, fontSize: rowFontSize, listRowHeight } = useDensityTokens();
+  const { className, hideProject, task, routeScope = 'agent', variant = 'default' } = props;
   const { t, i18n } = useTranslation('common');
   const { t: tChat } = useTranslation('chat');
   const fetchTaskDetail = useTaskStore((s) => s.fetchTaskDetail);
-  const taskDetail = useTaskStore((s) => s.taskDetailMap[task.identifier]);
+  const taskDetail = useTaskStore((s) => s.taskDetailMap[task.id]);
   const { items: contextMenuItems, onContextMenu: handleContextMenuOpen } = useTaskItemContextMenu(
     task,
     routeScope,
   );
   const navigate = useWorkspaceAwareNavigate();
-  const activeWorkspaceId = useActiveWorkspaceId();
+  const taskListOriginState = useTaskListOriginState();
+  const hoverPrefetch = useTaskHoverPrefetch(task.id);
 
   const time = formatTaskItemDate(task.updatedAt || task.createdAt, {
     formatOtherYear: t('time.formatOtherYear'),
@@ -73,21 +79,23 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
         routeScope === 'agent' ? (task.assigneeAgentId ?? undefined) : undefined,
         task.name,
       ),
+      { state: taskListOriginState },
     );
-  }, [navigate, routeScope, task.assigneeAgentId, task.identifier, task.name]);
+  }, [navigate, routeScope, task.assigneeAgentId, task.identifier, task.name, taskListOriginState]);
 
   const handleRequestSubtasks = useCallback(async () => {
-    const detail = await fetchTaskDetail(task.identifier);
+    const detail = await fetchTaskDetail(task.id);
     return detail.subtasks ?? [];
-  }, [fetchTaskDetail, task.identifier]);
+  }, [fetchTaskDetail, task.id]);
 
   const handleSubtaskClick = useCallback(
     (identifier: string, assigneeAgentId?: string, name?: string) => {
       navigate(
         taskDetailPath(identifier, routeScope === 'agent' ? assigneeAgentId : undefined, name),
+        { state: taskListOriginState },
       );
     },
-    [navigate, routeScope],
+    [navigate, routeScope, taskListOriginState],
   );
 
   const scheduledBadge =
@@ -122,21 +130,21 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
 
   const titleRow = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-      <TaskPriorityTag priority={task.priority} taskIdentifier={task.identifier} />
-      <TaskStatusTag status={status} taskIdentifier={task.identifier} />
+      <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
+      <TaskStatusTag status={status} taskIdentifier={task.id} />
       {privacyBadge}
       {archivedBadge}
       {hasName ? (
         <>
-          <Text style={{ flex: 'none' }} type={'secondary'}>
+          <Text fontSize={rowFontSize} style={{ flex: 'none' }} type={'secondary'}>
             {task.identifier}
           </Text>
-          <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+          <Text ellipsis fontSize={rowFontSize} style={{ minWidth: 0 }} weight={500}>
             {task.name}
           </Text>
         </>
       ) : (
-        <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+        <Text ellipsis fontSize={rowFontSize} style={{ minWidth: 0 }} weight={500}>
           {task.identifier}
         </Text>
       )}
@@ -148,44 +156,13 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
         onRequestSubtasks={handleRequestSubtasks}
         onSubtaskClick={handleSubtaskClick}
       />
+      <TaskLabelChips labels={task.labels} />
     </Flexbox>
   );
 
-  const assigneeNode = (
-    <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
-      {shouldShowMemberAssignee(activeWorkspaceId, task.assigneeUserId) && (
-        <AssigneeMemberSelector
-          currentUserId={task.assigneeUserId}
-          disabled={status === 'running'}
-          taskCreatorId={task.createdByUserId}
-          taskIdentifier={task.identifier}
-          taskVisibility={task.visibility}
-        >
-          {task.assigneeUserId ? (
-            <AssigneeUserAvatar tooltip={status !== 'running'} userId={task.assigneeUserId} />
-          ) : (
-            <Tooltip title={status === 'running' ? undefined : tChat('taskList.assignTo')}>
-              <UnassignedAssigneeIcon kind={'human'} />
-            </Tooltip>
-          )}
-        </AssigneeMemberSelector>
-      )}
-      <AssigneeAgentSelector
-        currentAgentId={task.assigneeAgentId}
-        disabled={status === 'running'}
-        taskIdentifier={task.identifier}
-        taskVisibility={task.visibility}
-      >
-        {task.assigneeAgentId ? (
-          <AssigneeAvatar agentId={task.assigneeAgentId} tooltip={status !== 'running'} />
-        ) : (
-          <Tooltip title={status === 'running' ? undefined : tChat('taskList.assignTo')}>
-            <AssigneeAvatar agentId={task.assigneeAgentId} />
-          </Tooltip>
-        )}
-      </AssigneeAgentSelector>
-    </Flexbox>
-  );
+  const assigneeNode = <TaskAssigneeCell status={status} task={task} />;
+
+  const projectNode = hideProject ? null : <TaskProjectChip projectId={task.projectId} />;
 
   const scheduleNode = task.automationMode ? (
     <TaskTriggerTag
@@ -210,7 +187,17 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
   if (variant === 'compact') {
     return (
       <ContextMenuTrigger items={contextMenuItems} onContextMenu={handleContextMenuOpen}>
-        <Block clickable gap={8} padding={12} variant={'borderless'} onClick={handleClick}>
+        <Block
+          clickable
+          className={className}
+          gap={8}
+          padding={cardPadding}
+          variant={'borderless'}
+          onClick={handleClick}
+          onMouseEnter={hoverPrefetch.onMouseEnter}
+          onMouseLeave={hoverPrefetch.onMouseLeave}
+          onPointerDown={hoverPrefetch.onPointerDown}
+        >
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
             <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
               <Text fontSize={12} type={'secondary'}>
@@ -221,7 +208,7 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
             {assigneeNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-            <TaskStatusTag status={status} taskIdentifier={task.identifier} />
+            <TaskStatusTag status={status} taskIdentifier={task.id} />
             <Text ellipsis style={{ minWidth: 0 }} weight={500}>
               {hasName ? task.name : task.identifier}
             </Text>
@@ -235,7 +222,9 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
             />
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
-            <TaskPriorityTag priority={task.priority} taskIdentifier={task.identifier} />
+            <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
+            <TaskLabelChips labels={task.labels} max={2} />
+            {projectNode}
             {scheduleNode}
             {timeNode}
           </Flexbox>
@@ -246,10 +235,22 @@ const AgentTaskItem = memo<TaskItemProps>(({ task, routeScope = 'agent', variant
 
   return (
     <ContextMenuTrigger items={contextMenuItems} onContextMenu={handleContextMenuOpen}>
-      <Block clickable gap={4} padding={12} variant={'borderless'} onClick={handleClick}>
+      <Block
+        clickable
+        className={className}
+        gap={4}
+        paddingBlock={(listRowHeight - 24) / 2}
+        paddingInline={12}
+        variant={'borderless'}
+        onClick={handleClick}
+        onMouseEnter={hoverPrefetch.onMouseEnter}
+        onMouseLeave={hoverPrefetch.onMouseLeave}
+        onPointerDown={hoverPrefetch.onPointerDown}
+      >
         <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
           {titleRow}
           <Flexbox horizontal align={'center'} flex={'none'} gap={8}>
+            {projectNode}
             {scheduleNode}
             {assigneeNode}
             {timeNode}

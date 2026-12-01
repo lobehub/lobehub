@@ -94,7 +94,7 @@ const Field = ({ editable, label, muted, onSave, placeholder, value }: FieldProp
             </Button>
             <Button
               size={'small'}
-              type={'primary'}
+              variant={'primary'}
               onClick={async () => {
                 if (!onSave) return setEditing(false);
                 if (await onSave(draft.trim())) setEditing(false);

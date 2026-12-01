@@ -73,13 +73,11 @@ describe('message action defaults', () => {
 });
 
 describe('GroupActionsBar — hetero (assistantGroup) forward/select gating', () => {
-  it('still generating with no text block → only delete', () => {
+  it('still generating with no text block → no action bar', () => {
     storeMock.isGenerating = true;
     renderBar({ contentId: undefined });
 
-    const bar = screen.getByTestId('action-bar');
-    expect(bar).toHaveAttribute('data-bar', 'del');
-    expect(bar).toHaveAttribute('data-menu', '');
+    expect(screen.queryByTestId('action-bar')).toBeNull();
   });
 
   it('finished but last block is a tool call → exposes share, select, and delete', () => {

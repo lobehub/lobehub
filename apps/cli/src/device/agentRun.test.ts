@@ -4,10 +4,11 @@ import os from 'node:os';
 
 import {
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
-  lobeHubCliGuide,
+  lobeHubCliGuideBlock,
 } from '@lobechat/heterogeneous-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
@@ -16,8 +17,21 @@ const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
   removeTaskMock: vi.fn(),
   saveTaskMock: vi.fn(),
 }));
+const { identityMock, hasLoginMock } = vi.hoisted(() => ({
+  hasLoginMock: vi.fn(),
+  identityMock: vi.fn(),
+}));
 
 vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+// Never read the developer's real `~/.lobehub/agent-credentials`.
+vi.mock('./agentCredentials', () => ({
+  agentCredentialRootDir: () => '/nonexistent/lobehub-test/agent-credentials',
+}));
+// The device's own Claude Code login, read for account routing.
+vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
+  hasClaudeCodeLogin: hasLoginMock,
+  readClaudeCodeIdentity: identityMock,
+}));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: getTaskMock,
   removeTask: removeTaskMock,
@@ -65,6 +79,7 @@ describe('spawnHeteroAgentRun', () => {
   afterEach(() => {
     spawnMock.mockReset();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it('does not hand the dispatched run an ancestor agent run identity or JWT file', () => {
@@ -80,6 +95,17 @@ describe('spawnHeteroAgentRun', () => {
     expect(env.LOBEHUB_JWT).toBe('fresh-token');
     expect(env).not.toHaveProperty('LOBEHUB_JWT_FILE');
     expect(env).not.toHaveProperty('LOBEHUB_TASK_ID');
+  });
+
+  it('lets the wrapper reuse the compiled CLI bundle, unless the device chose its own cache', () => {
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[0][2].env.NODE_COMPILE_CACHE).toBe(resolveCompileCacheDir());
+
+    vi.stubEnv('NODE_COMPILE_CACHE', '/my/cache');
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[1][2].env.NODE_COMPILE_CACHE).toBe('/my/cache');
   });
 
   it('spawns `lh hetero exec` in server-ingest mode via the current CLI entry', async () => {
@@ -135,10 +161,7 @@ describe('spawnHeteroAgentRun', () => {
 
     await expect(ackPromise).resolves.toEqual({ status: 'accepted' });
     expect(child.stdin.write).toHaveBeenCalledWith(
-      JSON.stringify([
-        { text: lobeHubCliGuide, type: 'text' },
-        { text: 'hi', type: 'text' },
-      ]),
+      JSON.stringify([lobeHubCliGuideBlock, { text: 'hi', type: 'text' }]),
     );
     expect(child.stdin.end).toHaveBeenCalledTimes(1);
   });
@@ -181,10 +204,7 @@ describe('spawnHeteroAgentRun', () => {
 
     await expect(ackPromise).resolves.toEqual({ status: 'accepted' });
     expect(child.stdin.write).toHaveBeenCalledWith(
-      JSON.stringify([
-        { text: lobeHubCliGuide, type: 'text' },
-        { text: 'hi', type: 'text' },
-      ]),
+      JSON.stringify([lobeHubCliGuideBlock, { text: 'hi', type: 'text' }]),
     );
   });
 
@@ -218,6 +238,23 @@ describe('spawnHeteroAgentRun', () => {
         LOBEHUB_WORKSPACE_ID: 'ws-lobehub',
       }),
     );
+  });
+
+  it('forwards a Claude Code launch source opt-out to the wrapper', async () => {
+    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'lobehub');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      claudeCodeEntrypoint: '',
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await ack).toEqual({ status: 'accepted' });
+    expect(spawnMock.mock.calls[0][2].env.CLAUDE_CODE_ENTRYPOINT).toBe('');
   });
 
   it('appends --resume when resuming a session', () => {
@@ -259,7 +296,7 @@ describe('spawnHeteroAgentRun', () => {
     expect(child.stdin.write).toHaveBeenCalledWith(
       JSON.stringify([
         { text: 'workspace rules', type: 'text' },
-        { text: lobeHubCliGuide, type: 'text' },
+        lobeHubCliGuideBlock,
         { text: 'do it', type: 'text' },
       ]),
     );
@@ -290,7 +327,7 @@ describe('spawnHeteroAgentRun', () => {
           // Resuming, so the primary prompt above skips the CLI introduction the
           // first turn already delivered — but the fallback starts a fresh
           // session, which has to be told again.
-          { text: lobeHubCliGuide, type: 'text' },
+          lobeHubCliGuideBlock,
           { text: 'continue', type: 'text' },
         ],
       }),
@@ -322,7 +359,7 @@ describe('spawnHeteroAgentRun', () => {
 
     expect(child.stdin.write).toHaveBeenCalledWith(
       JSON.stringify([
-        { text: lobeHubCliGuide, type: 'text' },
+        lobeHubCliGuideBlock,
         { text: 'look at this', type: 'text' },
         { source: { id: 'file-1', type: 'url', url: 'https://signed/a.png' }, type: 'image' },
       ]),
@@ -362,6 +399,9 @@ describe('spawnHeteroAgentRun', () => {
   });
 
   it('removes the task registry entry on child exit when the PID still matches', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
     const child = makeFakeChild();
     Object.defineProperty(child, 'pid', { value: 9988 });
     spawnMock.mockReturnValue(child);
@@ -382,6 +422,18 @@ describe('spawnHeteroAgentRun', () => {
     expect(removeTaskMock).toHaveBeenCalledWith('op-exit-cleanup');
   });
 
+  it('retains cancellation identity when descendants outlive the wrapper', async () => {
+    vi.spyOn(process, 'kill').mockReturnValue(true);
+    const child = Object.assign(makeFakeChild(), { pid: 9988 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9988 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-live-descendant' });
+    child.emit('spawn');
+    await ack;
+    child.emit('exit', 0, null);
+    expect(removeTaskMock).not.toHaveBeenCalled();
+  });
+
   it('does not remove the registry entry on exit when a newer PID replaced it', async () => {
     const child = makeFakeChild();
     Object.defineProperty(child, 'pid', { value: 7777 });
@@ -399,5 +451,45 @@ describe('spawnHeteroAgentRun', () => {
     child.emit('exit', 0, null);
 
     expect(removeTaskMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('spawnHeteroAgentRun Claude Code account routing', () => {
+  beforeEach(() => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    identityMock.mockResolvedValue({ externalAccountId: 'acc-default' });
+    hasLoginMock.mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    spawnMock.mockReset();
+  });
+
+  it('rejects a run pinned to an account this device is not signed in to', async () => {
+    const result = await spawnHeteroAgentRun({
+      ...baseParams,
+      claudeAccountRouting: {
+        candidates: [{ externalAccountId: 'acc-other', name: 'other@example.com' }],
+        mode: 'pinned',
+      },
+    });
+
+    expect(result.status).toBe('rejected');
+    expect(result.reason).toContain('other@example.com');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('runs a run pinned to the account this device is signed in to', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      claudeAccountRouting: { candidates: [{ externalAccountId: 'acc-default' }], mode: 'pinned' },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await pending).toEqual({ status: 'accepted' });
   });
 });

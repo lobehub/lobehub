@@ -32,10 +32,12 @@ const styles = createStaticStyles(({ css }) => ({
 }));
 
 interface EmptyStateProps {
+  /** The button text; a Lobe Bench benchmark starts an experiment rather than a run. */
+  createLabel?: string;
   onCreate: () => void;
 }
 
-const EmptyState = memo<EmptyStateProps>(({ onCreate }) => {
+const EmptyState = memo<EmptyStateProps>(({ createLabel, onCreate }) => {
   const { t } = useTranslation('eval');
 
   return (
@@ -49,8 +51,8 @@ const EmptyState = memo<EmptyStateProps>(({ onCreate }) => {
           {t('run.empty.descriptionBenchmark')}
         </Text>
       </Flexbox>
-      <Button icon={Plus} type="primary" onClick={onCreate}>
-        {t('run.actions.create')}
+      <Button icon={Plus} variant="primary" onClick={onCreate}>
+        {createLabel ?? t('run.actions.create')}
       </Button>
     </Flexbox>
   );

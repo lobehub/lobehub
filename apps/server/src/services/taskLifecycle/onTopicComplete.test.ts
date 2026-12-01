@@ -54,6 +54,15 @@ const notifyRunFailed = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/business/server/task/notifyTaskRunFailed', () => ({
   notifyTaskRunFailed: (...args: unknown[]) => notifyRunFailed(...args),
 }));
+const runCompleted = vi.fn().mockResolvedValue(undefined);
+vi.mock('@/business/server/task/onTaskRunCompleted', () => ({
+  onTaskRunCompleted: (...args: unknown[]) => runCompleted(...args),
+}));
+
+const postToChannel = vi.fn().mockResolvedValue('posted');
+vi.mock('@/server/services/task/channelDelivery', () => ({
+  postTaskRunToChannel: (...args: unknown[]) => postToChannel(...args),
+}));
 
 const baseTask = (overrides: Partial<TaskItem> = {}): TaskItem =>
   ({
@@ -71,10 +80,31 @@ const baseTask = (overrides: Partial<TaskItem> = {}): TaskItem =>
     ...overrides,
   }) as unknown as TaskItem;
 
+const createDoneParams = () => ({
+  operationId: 'op-1',
+  reason: 'done',
+  taskId: 'task-1',
+  taskIdentifier: 'TASK-1',
+  topicId: 'topic-1',
+});
+
+const createErrorParams = (
+  runTrigger: NonNullable<Parameters<TaskLifecycleService['onTopicComplete']>[0]['runTrigger']>,
+) => ({
+  errorMessage: 'boom',
+  operationId: 'op-1',
+  reason: 'error',
+  runTrigger,
+  taskId: 'task-1',
+  taskIdentifier: 'TASK-1',
+  topicId: 'topic-1',
+});
+
 describe('TaskLifecycleService.onTopicComplete', () => {
   let service: TaskLifecycleService;
   let updateStatus: ReturnType<typeof vi.fn>;
   let updateStatusIfCurrent: ReturnType<typeof vi.fn>;
+  let completeIfCompletionRequested: ReturnType<typeof vi.fn>;
   let updateContext: ReturnType<typeof vi.fn>;
   let findById: ReturnType<typeof vi.fn>;
   let updateHeartbeat: ReturnType<typeof vi.fn>;
@@ -87,12 +117,15 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     notifyCompleted.mockReset().mockResolvedValue(undefined);
     notifyFailed.mockReset().mockResolvedValue(undefined);
     notifyRunFailed.mockReset().mockResolvedValue(undefined);
+    runCompleted.mockReset().mockResolvedValue(undefined);
+    postToChannel.mockReset().mockResolvedValue('posted');
     cascadeOnCompletion.mockReset().mockResolvedValue({ failed: [], paused: [], started: [] });
 
     service = new TaskLifecycleService({} as any, 'user-1');
 
     updateStatus = vi.fn().mockResolvedValue(null);
     updateStatusIfCurrent = vi.fn();
+    completeIfCompletionRequested = vi.fn();
     updateContext = vi.fn().mockResolvedValue(null);
     findById = vi.fn();
     updateHeartbeat = vi.fn().mockResolvedValue(undefined);
@@ -104,6 +137,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     const taskModel = (service as any).taskModel;
     taskModel.updateStatus = updateStatus;
     taskModel.updateStatusIfCurrent = updateStatusIfCurrent;
+    taskModel.completeIfCompletionRequested = completeIfCompletionRequested;
     taskModel.updateContext = updateContext;
     taskModel.findById = findById;
     taskModel.updateHeartbeat = updateHeartbeat;
@@ -129,13 +163,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       const task = baseTask({ automationMode: 'heartbeat' });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: null });
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
@@ -169,13 +197,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       const task = baseTask({ automationMode: 'schedule' });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: null });
     });
@@ -191,13 +213,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       findById.mockResolvedValue(task);
       (service as any).taskTopicModel.countByTask = vi.fn().mockResolvedValue(3);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: null });
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'completed', expect.anything());
@@ -217,13 +233,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       findById.mockResolvedValue(task);
       (service as any).taskTopicModel.countByTask = vi.fn().mockResolvedValue(1);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'completed', {
         completedAt: expect.any(Date),
@@ -241,13 +251,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       const countByTask = vi.fn().mockResolvedValue(99);
       (service as any).taskTopicModel.countByTask = countByTask;
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       // Without scheduleStartedAt the helper short-circuits before querying,
       // and the task falls through to the normal scheduled-park branch.
@@ -259,13 +263,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       const task = baseTask({ automationMode: null });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: null });
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'scheduled', expect.anything());
@@ -276,23 +274,32 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         automationMode: null,
         context: { completion: { requestedByOperationId: 'op-1' } },
       });
-      updateStatusIfCurrent.mockResolvedValue({ ...task, status: 'completed' });
+      completeIfCompletionRequested.mockResolvedValue({ ...task, status: 'completed' });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
-      expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'completed', {
-        completedAt: expect.any(Date),
-        error: null,
-      });
+      // The request is consumed by the same write that completes the task.
+      expect(completeIfCompletionRequested).toHaveBeenCalledWith('task-1', 'op-1');
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
       expect(cascadeOnCompletion).toHaveBeenCalledWith('task-1');
+    });
+
+    it('pauses for review when the request was withdrawn while the topic was settling', async () => {
+      // A rejected acceptance delivery withdrew the request after the task was first read.
+      const task = baseTask({
+        automationMode: null,
+        context: { completion: { requestedByOperationId: 'op-1' } },
+      });
+      findById.mockResolvedValue(task);
+      completeIfCompletionRequested.mockResolvedValue(null);
+
+      await service.onTopicComplete(createDoneParams());
+
+      expect(cascadeOnCompletion).not.toHaveBeenCalled();
+      expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'paused', {
+        error: null,
+      });
     });
 
     it.each(['schedule', 'heartbeat'] as const)(
@@ -354,13 +361,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         .mockResolvedValue(task);
       (service as any).taskModel.shouldPauseAfterComplete = vi.fn().mockReturnValue(false);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'completed', {
         completedAt: expect.any(Date),
@@ -386,13 +387,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
           .mockResolvedValue(task);
         (service as any).taskModel.shouldPauseAfterComplete = vi.fn().mockReturnValue(true);
 
-        await service.onTopicComplete({
-          operationId: 'op-1',
-          reason: 'done',
-          taskId: 'task-1',
-          taskIdentifier: 'TASK-1',
-          topicId: 'topic-1',
-        });
+        await service.onTopicComplete(createDoneParams());
 
         expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'completed', {
           completedAt: expect.any(Date),
@@ -410,13 +405,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         .fn()
         .mockReturnValue({ topic: { after: true } });
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'paused', {
         error: null,
@@ -435,13 +424,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         findById.mockResolvedValue(task);
         updateStatusIfCurrent.mockResolvedValue(null);
 
-        await service.onTopicComplete({
-          operationId: 'op-1',
-          reason: 'done',
-          taskId: 'task-1',
-          taskIdentifier: 'TASK-1',
-          topicId: 'topic-1',
-        });
+        await service.onTopicComplete(createDoneParams());
 
         expect(updateStatusIfCurrent).toHaveBeenCalledWith('task-1', 'running', 'completed', {
           completedAt: expect.any(Date),
@@ -456,13 +439,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       findById.mockResolvedValue(task);
       (service as any).taskModel.shouldPauseOnTopicComplete = vi.fn().mockReturnValue(false);
 
-      await service.onTopicComplete({
-        operationId: 'op-1',
-        reason: 'done',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createDoneParams());
 
       expect(updateStatus).not.toHaveBeenCalled();
     });
@@ -600,15 +577,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       const task = baseTask({ automationMode: 'schedule', status: 'running' });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'manual',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('manual'));
 
       // Restored to the resting scheduled state so the next cron tick still
       // fires — never paused off the schedule.
@@ -618,6 +587,29 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       expect(updateContext).not.toHaveBeenCalledWith(
         'task-1',
         expect.objectContaining({ scheduler: expect.anything() }),
+      );
+    });
+
+    it('manual run of a fuse-paused schedule task fails → stays paused with the latest cause', async () => {
+      const task = baseTask({
+        automationMode: 'schedule',
+        context: { scheduler: { consecutiveFailures: 3, pauseCause: 'insufficientBudget' } },
+        status: 'running',
+      });
+      findById.mockResolvedValue(task);
+
+      await service.onTopicComplete({
+        ...createErrorParams('manual'),
+        errorCategory: 'quota',
+        errorCode: '403',
+      });
+
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: 'boom' });
+      expect(updateContext).toHaveBeenCalledWith(
+        'task-1',
+        expect.objectContaining({
+          scheduler: { consecutiveFailures: 3, pauseCause: 'paidModelRequired' },
+        }),
       );
     });
 
@@ -645,15 +637,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'schedule',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('schedule'));
 
       // 1 prior + this one = 2, below the fuse of 3 → retryable, stays scheduled.
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: 'boom' });
@@ -671,15 +655,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'schedule',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('schedule'));
 
       // 2 prior + this one = 3 = fuse → pause.
       expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: 'boom' });
@@ -688,8 +664,72 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         'task-1',
         expect.objectContaining({
           lifecycle: expect.objectContaining({ lastPausedAt: expect.any(String) }),
-          scheduler: { consecutiveFailures: 3 },
+          scheduler: { consecutiveFailures: 3, pauseCause: null },
         }),
+      );
+    });
+
+    it.each([
+      [{ errorCode: 'FreePlanLimit' }, 'insufficientBudget'],
+      [{ errorCode: 'InsufficientBudgetForModel' }, 'insufficientBudget'],
+      [{ errorCategory: 'quota', errorCode: '403' }, 'paidModelRequired'],
+    ])('fuse pause by %o keeps the cause %s on the task', async (error, cause) => {
+      findById.mockResolvedValue(
+        baseTask({
+          automationMode: 'schedule',
+          context: { scheduler: { consecutiveFailures: 2 } } as any,
+        }),
+      );
+
+      await service.onTopicComplete({ ...createErrorParams('schedule'), ...error });
+
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: 'boom' });
+      expect(updateContext).toHaveBeenCalledWith(
+        'task-1',
+        expect.objectContaining({ scheduler: { consecutiveFailures: 3, pauseCause: cause } }),
+      );
+      expect(notifyFailed).toHaveBeenCalledWith(
+        expect.objectContaining({ failureCause: cause, paused: true }),
+      );
+    });
+
+    it('a budget failure below the fuse names the cause but keeps the task scheduled', async () => {
+      findById.mockResolvedValue(
+        baseTask({
+          automationMode: 'schedule',
+          context: { scheduler: { consecutiveFailures: 0 } } as any,
+        }),
+      );
+
+      await service.onTopicComplete({
+        ...createErrorParams('schedule'),
+        errorCode: 'InsufficientBudgetForModel',
+      });
+
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: 'boom' });
+      // Only a fuse pause stores the cause: the task is not stopped yet.
+      expect(updateContext).toHaveBeenCalledWith(
+        'task-1',
+        expect.objectContaining({ scheduler: { consecutiveFailures: 1 } }),
+      );
+      expect(notifyFailed).toHaveBeenCalledWith(
+        expect.objectContaining({ failureCause: 'insufficientBudget', paused: false }),
+      );
+    });
+
+    it('a Forbidden refusal outside the quota category is no pause cause', async () => {
+      findById.mockResolvedValue(
+        baseTask({
+          automationMode: 'schedule',
+          context: { scheduler: { consecutiveFailures: 2 } } as any,
+        }),
+      );
+
+      await service.onTopicComplete({ ...createErrorParams('schedule'), errorCode: '403' });
+
+      expect(updateContext).toHaveBeenCalledWith(
+        'task-1',
+        expect.objectContaining({ scheduler: { consecutiveFailures: 3, pauseCause: null } }),
       );
     });
 
@@ -700,15 +740,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'schedule',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('schedule'));
 
       expect(updateContext).toHaveBeenCalledWith(
         'task-1',
@@ -759,15 +791,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     it('leaves a Goal Task failure to the coordinator', async () => {
       findById.mockResolvedValue(baseTask({ automationMode: null }));
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'goal',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('goal'));
 
       expect(createBrief).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
       expect(notifyRunFailed).not.toHaveBeenCalled();
@@ -779,15 +803,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     it('still notifies for a manual rerun of a Goal Task', async () => {
       findById.mockResolvedValue(baseTask({ automationMode: null }));
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'manual',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('manual'));
 
       expect(notifyRunFailed).toHaveBeenCalledOnce();
     });
@@ -795,15 +811,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     it('does not notify for a task deleted mid-run', async () => {
       findById.mockResolvedValue(null);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'manual',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('manual'));
 
       expect(notifyRunFailed).not.toHaveBeenCalled();
     });
@@ -832,7 +840,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         'task-1',
         expect.objectContaining({
           lifecycle: expect.objectContaining({ lastRecoveredAt: expect.any(String) }),
-          scheduler: { consecutiveFailures: 0 },
+          scheduler: { consecutiveFailures: 0, pauseCause: null },
         }),
       );
       // Live error still cleared so the UI shows a clean current state.
@@ -856,6 +864,98 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         'task-1',
         expect.objectContaining({ lifecycle: expect.anything() }),
       );
+    });
+  });
+
+  describe('run-completed follow-up', () => {
+    it('runs after the status has settled, with the run identity', async () => {
+      findById.mockResolvedValue(
+        baseTask({ assigneeAgentId: 'agent-1', automationMode: null } as Partial<TaskItem>),
+      );
+
+      await service.onTopicComplete({
+        lastAssistantContent: 'final reply',
+        operationId: 'op-1',
+        reason: 'done',
+        taskId: 'task-1',
+        taskIdentifier: 'TASK-1',
+        topicId: 'topic-1',
+      });
+
+      expect(runCompleted).toHaveBeenCalledWith({
+        agentId: 'agent-1',
+        lastAssistantContent: 'final reply',
+        operationId: 'op-1',
+        taskId: 'task-1',
+        taskIdentifier: 'TASK-1',
+        topicId: 'topic-1',
+        userId: 'user-1',
+        workspaceId: undefined,
+      });
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: null });
+      expect(updateStatus.mock.invocationCallOrder[0]).toBeLessThan(
+        runCompleted.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('a failing follow-up does not fail the lifecycle', async () => {
+      findById.mockResolvedValue(baseTask({ automationMode: null } as Partial<TaskItem>));
+      runCompleted.mockRejectedValue(new Error('boom'));
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(service.onTopicComplete(createDoneParams())).resolves.toBeUndefined();
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: null });
+      // Logged where production sees it: the follow-up can change task state.
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    it('is not called when the run failed', async () => {
+      findById.mockResolvedValue(baseTask({ automationMode: null } as Partial<TaskItem>));
+
+      await service.onTopicComplete({
+        errorMessage: 'upstream 500',
+        operationId: 'op-1',
+        reason: 'error',
+        taskId: 'task-1',
+        taskIdentifier: 'TASK-1',
+        topicId: 'topic-1',
+      });
+
+      expect(runCompleted).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Channel delivery', () => {
+    it('posts a finished run to the task Channel, and a failed post does not fail the lifecycle', async () => {
+      const task = baseTask({ config: { delivery: { channelId: 'chn_1' } } } as Partial<TaskItem>);
+      findById.mockResolvedValue(task);
+      postToChannel.mockRejectedValueOnce(new Error('boom'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(service.onTopicComplete(createDoneParams())).resolves.toBeUndefined();
+
+      expect(postToChannel).toHaveBeenCalledWith(expect.anything(), {
+        operationId: 'op-1',
+        scope: { userId: 'user-1', workspaceId: undefined },
+        task,
+      });
+    });
+
+    it('defers a verify-bound run to the verify settle path', async () => {
+      findById.mockResolvedValue(
+        baseTask({ config: { delivery: { channelId: 'chn_1' } } } as Partial<TaskItem>),
+      );
+      verifyFindByOperation.mockResolvedValueOnce({ planConfirmedAt: new Date() });
+
+      await service.onTopicComplete(createDoneParams());
+
+      expect(postToChannel).not.toHaveBeenCalled();
+    });
+
+    it('posts nothing for a failed run', async () => {
+      findById.mockResolvedValue(baseTask());
+      await service.onTopicComplete(createErrorParams('schedule'));
+      expect(postToChannel).not.toHaveBeenCalled();
     });
   });
 
@@ -951,15 +1051,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       });
       findById.mockResolvedValue(task);
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'schedule',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('schedule'));
 
       expect(notifyFailed).toHaveBeenCalledWith(
         expect.objectContaining({ consecutiveFailures: 3, paused: true }),
@@ -969,15 +1061,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     it('manual failure of an automation task → run-failed notification, not an automation one', async () => {
       findById.mockResolvedValue(baseTask({ automationMode: 'schedule' }));
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'manual',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('manual'));
 
       expect(notifyFailed).not.toHaveBeenCalled();
       expect(notifyRunFailed).toHaveBeenCalledWith(
@@ -988,15 +1072,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     it('transient heartbeat tick failure → NO notification (high-frequency ticks)', async () => {
       findById.mockResolvedValue(baseTask({ automationMode: 'heartbeat' }));
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'heartbeat',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('heartbeat'));
 
       expect(notifyFailed).not.toHaveBeenCalled();
     });
@@ -1009,15 +1085,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         }),
       );
 
-      await service.onTopicComplete({
-        errorMessage: 'boom',
-        operationId: 'op-1',
-        reason: 'error',
-        runTrigger: 'heartbeat',
-        taskId: 'task-1',
-        taskIdentifier: 'TASK-1',
-        topicId: 'topic-1',
-      });
+      await service.onTopicComplete(createErrorParams('heartbeat'));
 
       expect(notifyFailed).toHaveBeenCalledWith(
         expect.objectContaining({ consecutiveFailures: 3, paused: true, runTrigger: 'heartbeat' }),

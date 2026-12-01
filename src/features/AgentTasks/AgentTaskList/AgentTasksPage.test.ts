@@ -3,21 +3,26 @@ import { describe, expect, it } from 'vitest';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 
 import {
+  resolveMyTaskScope,
+  resolveTaskCollection,
+  taskCollectionParam,
+} from '../shared/taskCollection';
+import {
   clampCollectionPage,
+  collectionGroupsByProject,
   getMyTaskViewOptions,
   getScheduledTaskViewOptions,
   getTaskCreateActionBehavior,
   getTaskPageHeaderVisibility,
   PAGINATED_COLLECTION_PINNED_OPTIONS,
   resolveHeaderEmptyHero,
-  resolveMyTaskScope,
-  resolveTaskCollection,
   resolveTaskCollectionView,
 } from './AgentTasksPage';
 import {
   collapseSubTasks,
   compareTaskItems,
   DEFAULT_TASK_LIST_VIEW_OPTIONS,
+  isTaskHiddenByCompletedFilter,
 } from './listViewOptions';
 import { shouldRenderTaskAgentPanelToggle } from './taskAgentPanelToggle';
 
@@ -79,12 +84,23 @@ describe('AgentTasksPage', () => {
         }),
       ).toEqual({
         ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
-        groupBy: 'automationMode',
-        hideCompleted: false,
+        groupBy: 'none',
+        subGroupBy: 'none',
+        completedTasks: 'all',
         orderBy: 'updatedAt',
         orderDirection: 'asc',
         showSubTasks: true,
       });
+    });
+
+    it('lists scheduled tasks without group headers, whatever grouping is stored', () => {
+      const options = getScheduledTaskViewOptions({
+        ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
+        groupBy: 'status',
+        subGroupBy: 'priority',
+      });
+      expect(options.groupBy).toBe('none');
+      expect(options.subGroupBy).toBe('none');
     });
 
     it('renders a page newest-first, like the server paginates it', () => {
@@ -95,13 +111,33 @@ describe('AgentTasksPage', () => {
     });
   });
 
+  describe('collectionGroupsByProject', () => {
+    const project = { ...DEFAULT_TASK_LIST_VIEW_OPTIONS, groupBy: 'project' as const };
+
+    it('ignores a stored project grouping on the scheduled tab, which is ungrouped', () => {
+      expect(collectionGroupsByProject('scheduled', project)).toBe(false);
+      expect(
+        collectionGroupsByProject('scheduled', {
+          ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
+          subGroupBy: 'project',
+        }),
+      ).toBe(false);
+    });
+
+    it('counts it on the tabs that render the stored grouping', () => {
+      expect(collectionGroupsByProject('tasks', project)).toBe(true);
+      expect(collectionGroupsByProject('mine', project)).toBe(true);
+      expect(collectionGroupsByProject('tasks', DEFAULT_TASK_LIST_VIEW_OPTIONS)).toBe(false);
+    });
+  });
+
   describe('getMyTaskViewOptions', () => {
     it('pins ordering to the updatedAt-desc server page, renders every fetched row, keeps the rest', () => {
       expect(
         getMyTaskViewOptions({
           ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
           groupBy: 'priority',
-          hideCompleted: false,
+          completedTasks: 'week',
           orderBy: 'title',
           orderDirection: 'asc',
           showSubTasks: false,
@@ -109,7 +145,7 @@ describe('AgentTasksPage', () => {
       ).toEqual({
         ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
         groupBy: 'priority',
-        hideCompleted: false,
+        completedTasks: 'all',
         orderBy: 'updatedAt',
         orderDirection: 'asc',
         showSubTasks: true,
@@ -127,6 +163,22 @@ describe('AgentTasksPage', () => {
       // pinning `showSubTasks` keeps it out of the paginated path.
       expect(options.showSubTasks).toBe(true);
       expect(collapseSubTasks([parent, child]).map((t) => t.id)).toEqual(['p']);
+    });
+
+    it('never re-applies the completed window to a page the server already cut', () => {
+      // The server counted this row inside the window; a browser clock that is
+      // ahead (or a cutoff crossed since the fetch) must not drop it again.
+      const options = getMyTaskViewOptions({
+        ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
+        completedTasks: 'day',
+      });
+      const justOutside = {
+        ...taskUpdatedAt('done', '2026-01-01'),
+        completedAt: new Date('2026-01-01T00:00:00Z'),
+        status: 'completed',
+      } as TaskListItem;
+      const now = new Date('2026-01-02T00:00:01Z').getTime();
+      expect(isTaskHiddenByCompletedFilter(justOutside, options.completedTasks, now)).toBe(false);
     });
 
     it('renders a page newest-first, like the server paginates it', () => {
@@ -150,9 +202,24 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('tasks', 'list')).toBe('list');
     });
 
-    it('keeps the scheduled roll-up a list — it is offered no switch', () => {
-      expect(resolveTaskCollectionView('scheduled', 'kanban')).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
+    it('keeps the scheduled tab off the board, which it does not offer', () => {
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'list')).toBe('list');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('opens the scheduled tab on its calendar unless the table was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {
+      expect(resolveTaskCollectionView('tasks', 'list', 'calendar')).toBe('list');
+      expect(resolveTaskCollectionView('mine', 'kanban', 'calendar')).toBe('board');
+    });
+
+    it('falls back to the table on a narrow screen', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list', 'calendar', false)).toBe('list');
     });
   });
 
@@ -170,9 +237,12 @@ describe('AgentTasksPage', () => {
       expect(pinned.orderBy).toBe('updatedAt');
       expect(pinned.orderDirection).toBe('asc');
       expect(pinned.showSubTasks).toBe(true);
+      // `completedTasks` stays offered: it takes effect server-side
+      // (`getVisibleTaskStatuses` / `getCompletedWithin`), so only the
+      // rendered page is told not to cut again.
+      expect(pinned.completedTasks).toBe('all');
       // Not pinned: the panel keeps offering these, and they still take effect.
       expect(pinned.groupBy).toBe(DEFAULT_TASK_LIST_VIEW_OPTIONS.groupBy);
-      expect(pinned.hideCompleted).toBe(DEFAULT_TASK_LIST_VIEW_OPTIONS.hideCompleted);
       expect(pinned.nestedSubTasks).toBe(DEFAULT_TASK_LIST_VIEW_OPTIONS.nestedSubTasks);
     });
   });
@@ -185,6 +255,33 @@ describe('AgentTasksPage', () => {
     it('falls back to ordinary tasks for absent or unknown values', () => {
       expect(resolveTaskCollection(new URLSearchParams())).toBe('tasks');
       expect(resolveTaskCollection(new URLSearchParams('collection=unknown'))).toBe('tasks');
+    });
+
+    it('lands on "My tasks" where the tab is offered', () => {
+      expect(resolveTaskCollection(new URLSearchParams(), { allowMine: true })).toBe('mine');
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=all'), { allowMine: true }),
+      ).toBe('tasks');
+      // Links written before "My tasks" became the default still open the ordinary list.
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=tasks'), { allowMine: true }),
+      ).toBe('tasks');
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=scheduled'), { allowMine: true }),
+      ).toBe('scheduled');
+    });
+
+    it('round-trips every tab through its URL param', () => {
+      for (const allowMine of [true, false]) {
+        const tabs = allowMine
+          ? (['mine', 'tasks', 'scheduled'] as const)
+          : (['tasks', 'scheduled'] as const);
+        for (const tab of tabs) {
+          const param = taskCollectionParam(tab, { allowMine });
+          const params = new URLSearchParams(param ? { collection: param } : {});
+          expect(resolveTaskCollection(params, { allowMine })).toBe(tab);
+        }
+      }
     });
 
     it('opens "My tasks" only where the tab is offered', () => {
@@ -259,6 +356,32 @@ describe('AgentTasksPage', () => {
         showTaskAgentPanelToggle: true,
         showViewOptions: true,
       });
+    });
+
+    it('drops the scoped breadcrumb on the mobile surface, where back and the drawer lead to the scope', () => {
+      expect(
+        getTaskPageHeaderVisibility({
+          agentId: 'agent-1',
+          isEmptyHero: false,
+          isMobile: true,
+          mobileSurface: true,
+        }).showBreadcrumb,
+      ).toBe(false);
+      expect(
+        getTaskPageHeaderVisibility({
+          isEmptyHero: false,
+          isMobile: true,
+          mobileSurface: true,
+          projectId: 'p-1',
+        }).showBreadcrumb,
+      ).toBe(false);
+    });
+
+    it('keeps the scoped breadcrumb in a narrow desktop window, which has no mobile back button', () => {
+      expect(
+        getTaskPageHeaderVisibility({ agentId: 'agent-1', isEmptyHero: false, isMobile: true })
+          .showBreadcrumb,
+      ).toBe(true);
     });
 
     it('keeps the breadcrumb for a project scope and drops it for the global list', () => {

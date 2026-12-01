@@ -8,8 +8,6 @@ import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
-export { agentDocumentSWRKeys } from '@/services/document/swrKeys';
-
 const revalidateAgentDocuments = async (agentId: string) => {
   await invalidateDocumentMutation({ agentId, cause: 'agent-document' });
 };
@@ -81,6 +79,11 @@ class AgentDocumentService {
     return lambdaClient.agentDocument.getReaderDocument.query(params);
   };
 
+  /** A managed skill and its `SKILL.md`; `null` once it no longer exists. */
+  getSkill = async (params: { agentDocumentId: string; agentId: string }) => {
+    return lambdaClient.agentDocument.getSkill.query(params);
+  };
+
   associateDocument = async (params: { agentId: string; documentId: string }) => {
     const result = await lambdaClient.agentDocument.associateDocument.mutate(params);
     await invalidateDocumentMutation({
@@ -141,6 +144,10 @@ class AgentDocumentService {
     });
 
     return result;
+  };
+
+  listRevokedDocumentReads = async (params: { agentId: string; documentIds: string[] }) => {
+    return lambdaClient.agentDocument.listRevokedDocumentReads.query(params);
   };
 
   readDocument = async (params: {

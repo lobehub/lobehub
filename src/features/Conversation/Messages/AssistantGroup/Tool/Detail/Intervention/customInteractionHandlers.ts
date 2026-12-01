@@ -16,9 +16,11 @@ import { pickString } from '@lobechat/utils';
 import { installMarketplaceAgents } from '@/services/installMarketplaceAgents';
 import { topicService } from '@/services/topic';
 
+const COPILOT_IDENTIFIER = 'copilot';
 const CURSOR_IDENTIFIER = 'cursor';
 const DEVIN_IDENTIFIER = 'devin';
 const DROID_IDENTIFIER = 'droid';
+const OPENCODE_IDENTIFIER = 'opencode';
 const QODER_IDENTIFIER = 'qoder';
 
 interface SubmitToolInteractionOptions {
@@ -168,10 +170,14 @@ const findCustomInteractionSubmitHandler = (identifier: string, apiName?: string
  * turn.
  */
 const HETERO_CUSTOM_INTERACTION_IDENTIFIERS = new Set<string>([
+  'antigravity',
   ClaudeCodeIdentifier,
+  'codex',
+  COPILOT_IDENTIFIER,
   CURSOR_IDENTIFIER,
   DEVIN_IDENTIFIER,
   DROID_IDENTIFIER,
+  OPENCODE_IDENTIFIER,
   QODER_IDENTIFIER,
 ]);
 

@@ -64,7 +64,7 @@ const SourceFilter = memo(() => {
             className={cx(styles.option, isActive && styles.optionActive)}
             key={option.key}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setSourceFilter(option.key)}
           >
             {t(option.labelKey as never)}

@@ -6,12 +6,20 @@ import type { RuntimeExecutorContext } from '../context';
 import { buildServerCallLlmContext } from './serverCallLlmContextBuilder';
 import type { ServerCallLlmTooling } from './serverCallLlmTooling';
 
+const queryAgentsMock = vi.hoisted(() => vi.fn());
 const getInfoForAIGenerationMock = vi.hoisted(() => vi.fn());
 const getUserSettingsMock = vi.hoisted(() => vi.fn());
 const resolveServerCallLlmContextHintsMock = vi.hoisted(() => vi.fn());
 const serverMessagesEngineMock = vi.hoisted(() => vi.fn());
 const marketCredsListMock = vi.hoisted(() => vi.fn());
 const workspaceFindByIdMock = vi.hoisted(() => vi.fn());
+const runContextGetMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    queryAgents = queryAgentsMock;
+  },
+}));
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
@@ -41,6 +49,10 @@ vi.mock('@/server/services/market', () => ({
 
 vi.mock('@/config/composio', () => ({
   composioEnv: { COMPOSIO_API_KEY: undefined },
+}));
+
+vi.mock('@/server/services/redis', () => ({
+  redisService: { agentRunContext: { get: runContextGetMock } },
 }));
 
 vi.mock('./serverCallLlmContextHints', () => ({
@@ -84,14 +96,16 @@ const tooling = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryAgentsMock.mockResolvedValue([{ id: 'other-agent', name: 'Coder', title: 'Coding helper' }]);
 
   getInfoForAIGenerationMock.mockResolvedValue({
-    responseLanguage: 'en-US',
+    preferredReplyLanguage: 'en-US',
     userName: 'Some Name',
   });
   getUserSettingsMock.mockResolvedValue({});
   marketCredsListMock.mockResolvedValue({ data: [] });
   workspaceFindByIdMock.mockResolvedValue(undefined);
+  runContextGetMock.mockResolvedValue(undefined);
   serverMessagesEngineMock.mockResolvedValue({ messages: [], metadata: {} });
   resolveServerCallLlmContextHintsMock.mockResolvedValue({
     capabilities: {
@@ -112,6 +126,31 @@ beforeEach(() => {
  * received anything. So each link gets an assertion of its own.
  */
 describe('buildServerCallLlmContext - system-message context reaches the engine', () => {
+  it.each(['channel', 'user'])(
+    'scopes unsolicited agent inventory for %s runs',
+    async (trigger) => {
+      await buildServerCallLlmContext({
+        ctx: createCtx(),
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+        state: createState({ origin: { agentId: 'self-agent', trigger } }),
+        tooling,
+      });
+
+      const context = serverMessagesEngineMock.mock.calls[0][0].agentManagementContext;
+      expect(context.currentAgent.id).toBe('self-agent');
+      if (trigger === 'channel') {
+        expect(queryAgentsMock).not.toHaveBeenCalled();
+        expect(context.availableAgents).toBeUndefined();
+      } else {
+        expect(context.availableAgents).toEqual([
+          { id: 'other-agent', name: 'Coder', title: 'Coding helper', description: undefined },
+        ]);
+      }
+    },
+  );
+
   it('forwards the project instructions off the world snapshot', async () => {
     const projectInstructions = [{ content: 'Use bun.', source: 'AGENTS.md' }];
 
@@ -302,5 +341,110 @@ describe('buildServerCallLlmContext - workspace context', () => {
     expect(serverMessagesEngineMock).toHaveBeenCalledWith(
       expect.not.objectContaining({ workspaceContext: expect.anything() }),
     );
+  });
+});
+
+describe('buildServerCallLlmContext - skill index snapshot', () => {
+  it('passes snapshot rows as skillsConfig and delta notes as skillChanges into serverMessagesEngine', async () => {
+    const pinnedSkillIndex = {
+      notes: [
+        {
+          changes: [
+            {
+              description: 'Formats executive memos.',
+              identifier: 'url-memo',
+              kind: 'added' as const,
+              name: 'q4-helper',
+            },
+          ],
+          messageId: 'u2',
+        },
+      ],
+      rows: [],
+      takenAt: '2026-11-25T10:00:00.000Z',
+    };
+
+    await buildServerCallLlmContext({
+      ctx: createCtx({ topicId: 'topic-1' }),
+      llmPayload,
+      model: 'claude-haiku-4-5',
+      provider: 'anthropic',
+      state: createState({
+        binding: { skillIndex: pinnedSkillIndex },
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+      }),
+      tooling: {
+        ...tooling,
+        resolvedSkills: {
+          enabledSkills: [
+            {
+              description: 'Formats executive memos.',
+              identifier: 'url-memo',
+              name: 'q4-helper',
+            },
+          ],
+        },
+      },
+    });
+
+    const engineInput = serverMessagesEngineMock.mock.calls[0][0];
+    expect(engineInput.skillsConfig).toBeUndefined();
+    expect(engineInput.skillChanges).toEqual({
+      u2: [
+        {
+          description: 'Formats executive memos.',
+          identifier: 'url-memo',
+          kind: 'added',
+          name: 'q4-helper',
+        },
+      ],
+    });
+  });
+});
+
+describe('buildServerCallLlmContext - run additional contexts', () => {
+  const fragment = (tag: string) =>
+    ({
+      content: { text: tag, type: 'text' },
+      placement: 'virtual_tail',
+      presentation: 'tool_result',
+      wrapper: { tag },
+    }) as const;
+  const build = (stateOverrides: Partial<AgentState>, payload = llmPayload) =>
+    buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload: payload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState(stateOverrides),
+      tooling,
+    });
+  const engineContexts = () => serverMessagesEngineMock.mock.calls[0][0].additionalContexts;
+
+  it('never reads the context store for a run no caller can hand a context', async () => {
+    await build({ origin: { trigger: 'user' } });
+    expect(runContextGetMock).not.toHaveBeenCalled();
+    expect(engineContexts()).toBeUndefined();
+  });
+
+  it('uses the context the run started with until a replacement arrives', async () => {
+    await build({ additionalContexts: [fragment('canvas')] });
+    expect(runContextGetMock).toHaveBeenCalledWith('operation-1');
+    expect(engineContexts()).toEqual([fragment('canvas')]);
+  });
+
+  it('prefers the latest replacement, and appends what the step itself carries', async () => {
+    runContextGetMock.mockResolvedValue([fragment('canvas_v2')]);
+    await build({ additionalContexts: [fragment('canvas')] }, {
+      ...llmPayload,
+      additionalContexts: [fragment('graph_node')],
+    } as CallLLMPayload);
+    expect(engineContexts()).toEqual([fragment('canvas_v2'), fragment('graph_node')]);
+  });
+
+  it('reads a replacement on an API continuation that started without one', async () => {
+    runContextGetMock.mockResolvedValue([fragment('canvas')]);
+    await build({ origin: { trigger: 'api' } });
+    expect(engineContexts()).toEqual([fragment('canvas')]);
   });
 });

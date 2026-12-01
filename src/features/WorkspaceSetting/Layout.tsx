@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Outlet, useMatch } from 'react-router';
 
 import NavHeader from '@/features/NavHeader';
+import { useSettingsAnchorScroll } from '@/features/SettingsSearch/anchor';
 import { RouteSkeletonChromeProvider } from '@/spa/router/routeSkeletonChrome';
 import { WorkspaceSettingsTabs } from '@/types/workspaceSettings';
 
@@ -17,34 +18,38 @@ const COMPACT_HEADER_TABS = new Set<string>([
   WorkspaceSettingsTabs.About,
   WorkspaceSettingsTabs.APIKey,
   WorkspaceSettingsTabs.Appearance,
+  WorkspaceSettingsTabs.Automations,
+  WorkspaceSettingsTabs.Webhooks,
   WorkspaceSettingsTabs.Billing,
   WorkspaceSettingsTabs.Budget,
+  WorkspaceSettingsTabs.CodingPlans,
+  WorkspaceSettingsTabs.Conversation,
   WorkspaceSettingsTabs.Creds,
   WorkspaceSettingsTabs.Credits,
   WorkspaceSettingsTabs.Devices,
   WorkspaceSettingsTabs.Environments,
   WorkspaceSettingsTabs.General,
   WorkspaceSettingsTabs.Hotkey,
-  WorkspaceSettingsTabs.Integrations,
   WorkspaceSettingsTabs.Labels,
   WorkspaceSettingsTabs.Labs,
   WorkspaceSettingsTabs.Members,
-  WorkspaceSettingsTabs.Messenger,
   WorkspaceSettingsTabs.Notification,
   WorkspaceSettingsTabs.Plans,
   WorkspaceSettingsTabs.Profile,
   WorkspaceSettingsTabs.ServiceModel,
   WorkspaceSettingsTabs.Stats,
   WorkspaceSettingsTabs.Storage,
+  WorkspaceSettingsTabs.SubscriptionAccounts,
   WorkspaceSettingsTabs.Teams,
+  WorkspaceSettingsTabs.Trash,
   WorkspaceSettingsTabs.Usage,
 ]);
 
 /**
- * Tabs whose content spans the full pane instead of the centered 1024 column —
- * card grids that add columns as the pane widens (Devices).
+ * Tabs whose content spans the full pane instead of the centered 1024 column:
+ * the subscription account list, whose usage columns need the room.
  */
-const FULL_WIDTH_TABS = new Set<string>([WorkspaceSettingsTabs.Devices]);
+const FULL_WIDTH_TABS = new Set<string>([WorkspaceSettingsTabs.SubscriptionAccounts]);
 
 const outletContainerStyle: CSSProperties = { overflow: 'hidden', position: 'relative' };
 
@@ -80,6 +85,8 @@ const WorkspaceSettingsContentLayout: FC = memo(() => {
   const categories = useWorkspaceSettingCategory();
   const match = useMatch('/:workspaceSlug/settings/:tab/*');
   const activeTab = match?.params.tab;
+  // Settings-search results deep-link to `#anchor` rows on these pages.
+  useSettingsAnchorScroll();
   // The Profile nav item is labelled with the user's name (like the personal
   // sidebar); the page header keeps the generic title instead.
   const title =

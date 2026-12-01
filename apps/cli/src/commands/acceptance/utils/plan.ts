@@ -41,6 +41,7 @@ export interface ProgrammaticTestScreen {
  */
 export function screenProgrammaticTestChecks(
   result: Record<string, unknown>,
+  options: { quiet?: boolean } = {},
 ): ProgrammaticTestScreen {
   const droppedIds = new Set<string>();
   const droppedLabels: string[] = [];
@@ -75,7 +76,7 @@ export function screenProgrammaticTestChecks(
     );
   }
 
-  if (droppedLabels.length > 0) {
+  if (droppedLabels.length > 0 && !options.quiet) {
     log.warn(
       `dropping ${droppedLabels.length} programmatic-test check(s) from this acceptance round:`,
     );
@@ -152,9 +153,15 @@ export function planFromResult(result: Record<string, unknown>, droppedIds?: Set
           const raw = typeof spec === 'string' ? spec : firstString(record?.type);
           if (!raw) return [];
 
+          const provenance = record?.provenance;
+          if (provenance !== undefined && provenance !== 'execution')
+            log.warn(
+              `plan item "${id}": requiredEvidence provenance "${String(provenance)}" is not "execution" — ignoring it`,
+            );
           return [
             {
               hint: firstString(record?.hint),
+              ...(provenance === 'execution' ? { provenance: 'execution' as const } : {}),
               type: assertPlanEnum(raw, EVIDENCE_TYPES, 'requiredEvidence', id),
             },
           ];

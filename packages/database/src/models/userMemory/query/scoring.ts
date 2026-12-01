@@ -13,13 +13,13 @@ const SHORT_TERM_ASSOCIATION_WINDOW_MS = 1000 * 60 * 60 * 24 * 3;
 
 const normalizeSimilarityTerm = (value: string) => value.trim().toLowerCase();
 
-const normalizeSearchTerms = (values?: string[]) => [
-  ...new Set((values ?? []).map((value) => normalizeSimilarityTerm(value)).filter(Boolean)),
+const normalizeSearchTerms = (values: string[]) => [
+  ...new Set(values.map((value) => normalizeSimilarityTerm(value)).filter(Boolean)),
 ];
 
 const clampScore = (value: number) => Math.max(0, Math.min(1, value));
 
-const reciprocalRankScore = (rank?: number) => (rank === undefined ? 0 : 1 / (rank + 1));
+const reciprocalRankScore = (rank: number) => 1 / (rank + 1);
 
 const tokenizeSimilarityTerm = (value: string) =>
   normalizeSimilarityTerm(value)
@@ -34,7 +34,7 @@ const computeTokenJaccard = (left: string[], right: string[]) => {
   const intersection = [...leftSet].filter((token) => rightSet.has(token)).length;
   const union = new Set([...leftSet, ...rightSet]).size;
 
-  return union === 0 ? 0 : intersection / union;
+  return intersection / union;
 };
 
 const computeTermSimilarity = (left: string, right: string) => {

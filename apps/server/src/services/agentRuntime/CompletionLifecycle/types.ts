@@ -7,6 +7,18 @@ import type { SerializedHook } from '../hooks';
 export type SignalEvent = { [key: string]: unknown; type: string };
 
 /**
+ * Runs after a topic's own run settles — not a child run (sub-agent, group
+ * member, `callAgent` target), not a park for approval, not a user stop. The
+ * topic is free for the next turn at that point, which is when work that was
+ * waiting on it (background sub-agent results) can be handed over. Scheduled
+ * after the response; the handler owns its errors.
+ */
+export type TopicRunSettledHandler = (params: {
+  operationId: string;
+  topicId: string;
+}) => Promise<void>;
+
+/**
  * Normalized terminal-completion input for {@link CompletionLifecycle.completeOperation}.
  *
  * This is the single typed shape every NON-in-process terminal path passes in —
@@ -20,6 +32,17 @@ export type SignalEvent = { [key: string]: unknown; type: string };
  * The in-process runtime keeps calling `dispatchHooks` with its real, rich
  * `state` directly (full message array, interruption, …) — it needs no synthesis.
  */
+/**
+ * The share visitor a run completed for, mirrored onto the synthetic state's
+ * `principal.actor.shareVisitor` so completion treats it as a share run
+ * (no creator recall, share-scoped Works). In-process runs carry the full
+ * context on their own state instead.
+ */
+export interface OperationCompletionShareVisitor {
+  shareId: string;
+  visitorUserId: string;
+}
+
 export interface OperationCompletionInput {
   /** Owning agent id — trace snapshot key + the lifecycle event's `agentId`. */
   agentId?: string;
@@ -37,6 +60,8 @@ export interface OperationCompletionInput {
    * in-process path's user turn.
    */
   goal?: unknown;
+  /** User-facing LLM-call count for the run (derived from `usage` when omitted). */
+  llmCalls?: number | null;
   /** Executed model — the verify gate keys off `op.model`, so hetero backfills it. */
   model?: string | null;
   operationId: string;
@@ -46,6 +71,8 @@ export interface OperationCompletionInput {
   provider?: string | null;
   /** Serialized webhook hooks (queue mode); ignored in local in-memory mode. */
   serializedHooks?: SerializedHook[];
+  /** Set for a share visitor run settled outside its in-process state (hetero). */
+  shareVisitor?: OperationCompletionShareVisitor;
   /** When the run started, so the terminal row keeps its processing time. */
   startedAt?: Date | string;
   stepCount?: number | null;
@@ -53,6 +80,7 @@ export interface OperationCompletionInput {
   /** Trace / usage aggregates (llm calls, tokens, tool calls). */
   usage?: unknown;
   userId?: string;
+  worksRegistered?: boolean;
 }
 
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
@@ -71,6 +99,12 @@ export interface CompleteOperationOptions {
    * dispatch-failure path, which surfaces a device-specific `detail`).
    */
   skipErrorMessageWrite?: boolean;
+  /**
+   * The caller already moved the row to its terminal status with a compare-and-set it won (an
+   * abandonment claim), so this completion is the run's end even though the row already holds
+   * that status. Without it, the write reads as a replay of a settled run.
+   */
+  terminalClaimed?: boolean;
 }
 
 /** What the extracted completion steps read off a `CompletionLifecycle` instance. */

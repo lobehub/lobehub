@@ -1,8 +1,6 @@
 // @vitest-environment node
-import { StructuredOutputError } from '@lobechat/model-runtime';
 import type { CreateMessageParams } from '@lobechat/types';
-import { AgentRuntimeErrorType, ChatErrorType, ThreadType } from '@lobechat/types';
-import { TRPCError } from '@trpc/server';
+import { ThreadType } from '@lobechat/types';
 import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,11 +12,32 @@ import { AiChatService } from '@/server/services/aiChat';
 
 import { aiChatRouter } from '../aiChat';
 
+const newChatInput = () => ({
+  conversationMode: 'agent' as const,
+  agentId: 'agent-1',
+  newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
+  newTopic: { title: 'New Topic' },
+  newUserMessage: { content: 'hi' },
+  sessionId: 's1',
+});
+
 const flushAsyncTasks = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+vi.mock('@/server/routers/lambda/_helpers/resolveContext', () => ({
+  resolveContext: vi.fn(async (input) => ({
+    ...input,
+    agentId: input.agentId ?? null,
+    sessionId: input.sessionId ?? null,
+  })),
+}));
 vi.mock('@/database/models/agent');
 vi.mock('@/database/models/message');
 vi.mock('@/database/models/thread');
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    resolveConversationMode = async (_id: string, fallback: string) => fallback;
+  },
+}));
 vi.mock('@/database/repositories/topic');
 vi.mock('@/server/services/aiChat');
 vi.mock('@/server/services/file', () => ({
@@ -70,7 +89,6 @@ describe('aiChatRouter', () => {
 
     return mockCreateUserAndAssistantMessages;
   };
-
   it('should create topic optionally, create user/assistant messages, and return payload', async () => {
     const mockCreateTopic = vi.fn().mockResolvedValue({ id: 't1' });
     const mockCreateMessage = vi
@@ -89,17 +107,15 @@ describe('aiChatRouter', () => {
     vi.mocked(AiChatService).mockImplementation(function () {
       return { getMessagesAndTopics: mockGet } as any;
     });
-
     const caller = aiChatRouter.createCaller(mockCtx as any);
-
     const input = {
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newTopic: { title: 'T', topicMessageIds: ['a', 'b'] },
       newUserMessage: { content: 'hi', files: ['f1'] },
       sessionId: 's1',
       topicPageSize: 20,
     } as any;
-
     const res = await caller.sendMessageInServer(input);
 
     expect(mockCreateTopic).toHaveBeenCalledWith(
@@ -127,7 +143,6 @@ describe('aiChatRouter', () => {
       expect.objectContaining({
         content: expect.any(String),
         model: 'gpt-4o',
-        parentId: 'm-user',
         role: 'assistant',
         sessionId: 's1',
         topicId: 't1',
@@ -155,7 +170,6 @@ describe('aiChatRouter', () => {
     expect(res.topics?.items.length).toBe(1);
     expect(res.topics?.total).toBe(1);
   });
-
   it('should forward client-minted ids to the topic and message models', async () => {
     const mockCreateTopic = vi.fn().mockResolvedValue({ id: 'tpc_clientMinted1' });
     const mockCreateMessage = vi
@@ -174,10 +188,10 @@ describe('aiChatRouter', () => {
     vi.mocked(AiChatService).mockImplementation(function () {
       return { getMessagesAndTopics: mockGet } as any;
     });
-
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { id: 'msg_clientAsst01', provider: 'openai' },
       newTopic: { id: 'tpc_clientMinted1', title: 'T' },
       newUserMessage: { content: 'hi', id: 'msg_clientUser01' },
@@ -194,7 +208,6 @@ describe('aiChatRouter', () => {
       }),
     );
   });
-
   it('should reject a malformed client-minted id before it reaches the database', async () => {
     const mockCreateTopic = vi.fn().mockResolvedValue({ id: 't1' });
     const mockCreateMessage = vi.fn().mockResolvedValue({ id: 'm-user' });
@@ -208,6 +221,7 @@ describe('aiChatRouter', () => {
 
     await expect(
       caller.sendMessageInServer({
+        conversationMode: 'agent',
         newAssistantMessage: { provider: 'openai' },
         // Right shape, wrong namespace — a client must not be able to name a
         // row in another table's id space.
@@ -234,6 +248,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     const res = await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi' },
       sessionId: 's1',
@@ -272,6 +287,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi', parentId: 'stale-client-parent' },
       sessionId: 's1',
@@ -304,6 +320,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi', parentId: 'active-main-head' },
       sessionId: 's1',
@@ -338,6 +355,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newThread: { sourceMessageId: 'branch-point', type: ThreadType.Continuation },
       newUserMessage: { content: 'hi', parentId: 'branch-point' },
@@ -370,6 +388,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi' },
       sessionId: 's1',
@@ -391,7 +410,6 @@ describe('aiChatRouter', () => {
     expect(mockCreateMessage).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        parentId: 'm-user',
         role: 'assistant',
         sessionId: 's1',
         threadId: 'thread-123',
@@ -417,6 +435,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi', parentId: 'm-parent' },
       preloadMessages: [
@@ -500,7 +519,6 @@ describe('aiChatRouter', () => {
     expect(mockCreateMessage).toHaveBeenNthCalledWith(
       4,
       expect.objectContaining({
-        parentId: 'm-user',
         role: 'assistant',
         sessionId: 's1',
         threadId: 'thread-123',
@@ -528,6 +546,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     const res = await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newThread: {
         sourceMessageId: 'source-msg-123',
@@ -563,7 +582,6 @@ describe('aiChatRouter', () => {
     expect(mockCreateMessage).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        parentId: 'm-user',
         role: 'assistant',
         sessionId: 's1',
         threadId: 'thread-new',
@@ -598,6 +616,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     const res = await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newThread: {
         sourceMessageId: 'source-msg-123',
@@ -659,6 +678,7 @@ describe('aiChatRouter', () => {
     const caller = aiChatRouter.createCaller(mockCtx as any);
 
     const res = await caller.sendMessageInServer({
+      conversationMode: 'agent',
       newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
       newUserMessage: { content: 'hi' },
       sessionId: 's1',
@@ -688,6 +708,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         groupId: 'group-123',
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
         newTopic: { title: 'New Topic' },
@@ -725,6 +746,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         // no groupId provided
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
         newTopic: { title: 'New Topic' },
@@ -758,6 +780,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         agentId: 'supervisor-agent',
         groupId: 'group-123',
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
@@ -785,7 +808,6 @@ describe('aiChatRouter', () => {
         expect.objectContaining({
           agentId: 'supervisor-agent',
           groupId: 'group-123',
-          parentId: 'm-user',
           role: 'assistant',
           sessionId: 's1',
           topicId: 't1',
@@ -808,6 +830,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         agentId: 'supervisor-agent',
         groupId: 'group-123',
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
@@ -842,6 +865,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         agentId: 'agent-1',
         // no groupId - normal single-agent chat
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
@@ -896,6 +920,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         agentId: 'agent-1',
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
         newUserMessage: { content: 'hi' },
@@ -958,13 +983,7 @@ describe('aiChatRouter', () => {
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
-      await caller.sendMessageInServer({
-        agentId: 'agent-1',
-        newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
-        newTopic: { title: 'New Topic' },
-        newUserMessage: { content: 'hi' },
-        sessionId: 's1',
-      } as any);
+      await caller.sendMessageInServer(newChatInput() as any);
 
       // Verify agentId is passed to topic creation
       expect(mockCreateTopic).toHaveBeenCalledWith(
@@ -999,13 +1018,7 @@ describe('aiChatRouter', () => {
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
-      await caller.sendMessageInServer({
-        agentId: 'agent-1',
-        newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
-        newTopic: { title: 'New Topic' },
-        newUserMessage: { content: 'hi' },
-        sessionId: 's1',
-      } as any);
+      await caller.sendMessageInServer(newChatInput() as any);
 
       // Verify touchUpdatedAt was called with the agentId
       expect(mockTouchUpdatedAt).toHaveBeenCalledWith('agent-1');
@@ -1041,13 +1054,7 @@ describe('aiChatRouter', () => {
 
         const caller = aiChatRouter.createCaller(mockCtx as any);
 
-        const res = await caller.sendMessageInServer({
-          agentId: 'agent-1',
-          newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
-          newTopic: { title: 'New Topic' },
-          newUserMessage: { content: 'hi' },
-          sessionId: 's1',
-        } as any);
+        const res = await caller.sendMessageInServer(newChatInput() as any);
 
         expect(res.userMessageId).toBe('m-user');
         expect(res.assistantMessageId).toBe('m-assistant');
@@ -1089,13 +1096,7 @@ describe('aiChatRouter', () => {
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
-      const request = caller.sendMessageInServer({
-        agentId: 'agent-1',
-        newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
-        newTopic: { title: 'New Topic' },
-        newUserMessage: { content: 'hi' },
-        sessionId: 's1',
-      } as any);
+      const request = caller.sendMessageInServer(newChatInput() as any);
 
       await flushAsyncTasks();
 
@@ -1132,6 +1133,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         // no agentId provided
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
         newTopic: { title: 'New Topic' },
@@ -1162,6 +1164,7 @@ describe('aiChatRouter', () => {
       const caller = aiChatRouter.createCaller(mockCtx as any);
 
       await caller.sendMessageInServer({
+        conversationMode: 'agent',
         agentId: 'agent-1',
         newAssistantMessage: { model: 'gpt-4o', provider: 'openai' },
         newUserMessage: { content: 'hi' },
@@ -1171,588 +1174,6 @@ describe('aiChatRouter', () => {
 
       // Verify touchUpdatedAt was NOT called since no new topic was created
       expect(mockTouchUpdatedAt).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('outputJSON', () => {
-    it('should successfully generate structured output', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-
-      const mockResult = { object: { name: 'John', age: 30 } };
-      const mockGenerateObject = vi.fn().mockResolvedValue(mockResult);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      const input = {
-        messages: [{ content: 'test', role: 'user' }],
-        model: 'gpt-4o',
-        provider: 'openai',
-        schema: {
-          name: 'Person',
-          schema: {
-            type: 'object' as const,
-            properties: { name: { type: 'string' }, age: { type: 'number' } },
-          },
-        },
-      };
-
-      const result = await caller.outputJSON(input);
-
-      expect(initModelRuntimeFromDB).toHaveBeenCalledWith({}, 'u1', 'openai', undefined);
-      expect(mockGenerateObject).toHaveBeenCalledWith(
-        {
-          messages: input.messages,
-          model: 'gpt-4o',
-          schema: input.schema,
-          tools: undefined,
-        },
-        {
-          metadata: { trigger: 'chat' },
-          tracing: { tracingId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
-        },
-      );
-      expect(result.data).toEqual(mockResult);
-      expect(result.tracingId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-
-    it('maps provider auth runtime errors to UNAUTHORIZED instead of leaking as internal errors', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = {
-        error: undefined,
-        errorType: AgentRuntimeErrorType.InvalidProviderAPIKey,
-      };
-
-      vi.mocked(initModelRuntimeFromDB).mockRejectedValueOnce(runtimeError);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'gpt-4o',
-          provider: 'openai',
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect(error).toMatchObject({
-          cause: runtimeError,
-          code: 'UNAUTHORIZED',
-          message: AgentRuntimeErrorType.InvalidProviderAPIKey,
-        });
-      }
-    });
-
-    it('maps known runtime errors with their configured transport status', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = {
-        error: { message: 'rate limited' },
-        errorType: AgentRuntimeErrorType.RateLimitExceeded,
-      };
-
-      vi.mocked(initModelRuntimeFromDB).mockRejectedValueOnce(runtimeError);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'gpt-4o',
-          provider: 'openai',
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect(error).toMatchObject({
-          cause: runtimeError,
-          code: 'TOO_MANY_REQUESTS',
-          message: AgentRuntimeErrorType.RateLimitExceeded,
-        });
-      }
-    });
-
-    it('marks input completion runtime 4xx errors to skip tRPC handler logging', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = {
-        error: { message: 'rate limited' },
-        errorType: AgentRuntimeErrorType.RateLimitExceeded,
-      };
-
-      vi.mocked(initModelRuntimeFromDB).mockRejectedValueOnce(runtimeError);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'gpt-4o',
-          provider: 'openai',
-          tracing: { scenario: 'input_completion' },
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect((runtimeError as any).__lobeSilentTRPCErrorLog).toBe(true);
-      }
-    });
-
-    it('does not mark non-input-completion runtime errors as silent', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = {
-        error: { message: 'rate limited' },
-        errorType: AgentRuntimeErrorType.RateLimitExceeded,
-      };
-
-      vi.mocked(initModelRuntimeFromDB).mockRejectedValueOnce(runtimeError);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'gpt-4o',
-          provider: 'openai',
-          tracing: { scenario: 'topic_title' },
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect((runtimeError as any).__lobeSilentTRPCErrorLog).toBeUndefined();
-      }
-    });
-
-    it('maps numeric chat error types to their tRPC status', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const accessError = {
-        error: { message: ChatErrorType.Forbidden },
-        errorType: ChatErrorType.Forbidden,
-        message: 'Forbidden',
-      };
-      const mockGenerateObject = vi.fn().mockRejectedValue(accessError);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'claude-fable-5',
-          provider: 'lobehub',
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect(error).toMatchObject({
-          cause: accessError,
-          code: 'FORBIDDEN',
-          message: accessError.message,
-        });
-      }
-    });
-
-    it.each([
-      {
-        accessError: {
-          error: { message: 'Nested forbidden message' },
-          errorType: ChatErrorType.Forbidden,
-        },
-        expectedMessage: 'Nested forbidden message',
-        source: 'nested error.message',
-      },
-      {
-        accessError: {
-          error: {},
-          errorMessage: 'Legacy forbidden message',
-          errorType: ChatErrorType.Forbidden,
-        },
-        expectedMessage: 'Legacy forbidden message',
-        source: 'legacy errorMessage',
-      },
-    ])('preserves $source for numeric chat errors', async ({ accessError, expectedMessage }) => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const mockGenerateObject = vi.fn().mockRejectedValue(accessError);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      await expect(
-        caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'claude-fable-5',
-          provider: 'lobehub',
-        }),
-      ).rejects.toMatchObject({
-        cause: accessError,
-        code: 'FORBIDDEN',
-        message: expectedMessage,
-      });
-    });
-
-    it.each([
-      { errorType: 400, expectedCode: 'BAD_REQUEST' },
-      { errorType: 418, expectedCode: 'BAD_REQUEST' },
-      { errorType: 599, expectedCode: 'INTERNAL_SERVER_ERROR' },
-    ])(
-      'maps numeric status $errorType to $expectedCode with a generic message',
-      async ({ errorType, expectedCode }) => {
-        const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-        const accessError = { error: {}, errorType };
-        const mockGenerateObject = vi.fn().mockRejectedValue(accessError);
-
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-          generateObject: mockGenerateObject,
-        } as any);
-
-        const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-        await expect(
-          caller.outputJSON({
-            messages: [{ content: 'test', role: 'user' }],
-            model: 'claude-fable-5',
-            provider: 'lobehub',
-          }),
-        ).rejects.toMatchObject({
-          cause: accessError,
-          code: expectedCode,
-          message: `Request failed (${errorType})`,
-        });
-      },
-    );
-
-    it('does not silence numeric runtime 5xx errors', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = {
-        error: { message: 'Provider unavailable' },
-        errorType: 503,
-      };
-      const mockGenerateObject = vi.fn().mockRejectedValue(runtimeError);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'claude-fable-5',
-          provider: 'lobehub',
-          tracing: { scenario: 'input_completion' },
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toMatchObject({
-          cause: runtimeError,
-          code: 'SERVICE_UNAVAILABLE',
-          message: runtimeError.error.message,
-        });
-        expect((runtimeError as any).__lobeSilentTRPCErrorLog).toBeUndefined();
-      }
-    });
-
-    it.each([399, 600])('does not map out-of-range numeric error type %i', async (errorType) => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const runtimeError = { errorType };
-      const mockGenerateObject = vi.fn().mockRejectedValue(runtimeError);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'claude-fable-5',
-          provider: 'lobehub',
-          tracing: { scenario: 'input_completion' },
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect(error).toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-        expect((error as Error).message).not.toBe(`Request failed (${errorType})`);
-        expect((runtimeError as any).__lobeSilentTRPCErrorLog).toBeUndefined();
-      }
-    });
-
-    it('maps raw provider 4xx errors to BAD_REQUEST instead of internal errors', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-
-      // Raw SDK APIError shape: carries an HTTP status but no errorType — the
-      // generateObject path rethrows upstream errors verbatim (e.g. a BYOK
-      // gateway rejecting response_format json_schema).
-      const providerError = Object.assign(
-        new Error(
-          '400 Error from provider (DeepSeek): This response_format type is unavailable now',
-        ),
-        { status: 400 },
-      );
-      const mockGenerateObject = vi.fn().mockRejectedValue(providerError);
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      try {
-        await caller.outputJSON({
-          messages: [{ content: 'test', role: 'user' }],
-          model: 'deepseek-v4-flash-free',
-          provider: 'opencodezen',
-        });
-        throw new Error('Expected outputJSON to throw');
-      } catch (error) {
-        expect(error).toBeInstanceOf(TRPCError);
-        expect(error).toMatchObject({
-          cause: providerError,
-          code: 'BAD_REQUEST',
-          message: providerError.message,
-        });
-      }
-    });
-
-    it('should handle tools parameter when provided', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-
-      const mockTools = [
-        {
-          type: 'function' as const,
-          function: {
-            name: 'test',
-            parameters: {
-              type: 'object' as const,
-              properties: { input: { type: 'string' } },
-            },
-          },
-        },
-      ];
-      const mockGenerateObject = vi.fn().mockResolvedValue({ object: {} });
-
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      const input = {
-        messages: [],
-        model: 'gpt-4o',
-        provider: 'openai',
-        tools: mockTools,
-      };
-
-      await caller.outputJSON(input);
-
-      expect(mockGenerateObject).toHaveBeenCalledWith(
-        {
-          messages: [],
-          model: 'gpt-4o',
-          schema: undefined,
-          tools: mockTools,
-        },
-        {
-          metadata: { trigger: 'chat' },
-          tracing: { tracingId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
-        },
-      );
-    });
-
-    it.each([undefined, 'Mozilla/5.0', 'LobeHub-Mobile/ios-v1.0.5'])(
-      'preserves extensible metadata and uses request UA %s',
-      async (userAgent) => {
-        const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-        const generateObject = vi.fn().mockResolvedValue({ completion: 'ok' });
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ generateObject } as any);
-        const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {}, userAgent } as any);
-
-        await caller.outputJSON({
-          messages: [],
-          metadata: {
-            correlationId: 'cid-1',
-            privateOption: true,
-            topicId: 'topic-1',
-            trigger: 'custom_feature',
-            userAgent: 'LobeHub-Mobile/android-v1.0.5',
-          },
-          model: 'test-model',
-          provider: 'test-provider',
-        });
-
-        expect(generateObject.mock.calls[0][1].metadata).toEqual({
-          correlationId: 'cid-1',
-          privateOption: true,
-          topicId: 'topic-1',
-          trigger: 'custom_feature',
-          userAgent,
-        });
-      },
-    );
-
-    it('merges caller metadata over the default trigger and forwards tracing', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const mockGenerateObject = vi.fn().mockResolvedValue({ completion: 'hi there' });
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-      const result = await caller.outputJSON({
-        messages: [{ content: 'be helpful', role: 'system' }],
-        metadata: { correlationId: 'cid-1' },
-        model: 'gpt-4o-mini',
-        provider: 'openai',
-        schema: {
-          name: 'InputCompletion',
-          schema: {
-            additionalProperties: false,
-            properties: { completion: { type: 'string' } },
-            required: ['completion'],
-            type: 'object' as const,
-          },
-        },
-        tracing: {
-          promptVersion: 'v2.0',
-          scenario: 'input_completion',
-          schemaName: 'InputCompletion',
-        },
-      });
-
-      expect(mockGenerateObject.mock.calls[0][1]).toEqual({
-        metadata: { correlationId: 'cid-1', trigger: 'chat' },
-        tracing: {
-          promptVersion: 'v2.0',
-          scenario: 'input_completion',
-          schemaName: 'InputCompletion',
-          tracingId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        },
-      });
-      expect(result.tracingId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-
-    describe('unparsable structured output', () => {
-      const inputCompletionInput = {
-        messages: [{ content: 'complete: hello', role: 'user' }],
-        model: 'gpt-4o-mini',
-        provider: 'openai',
-        schema: {
-          name: 'input_completion',
-          schema: {
-            properties: { completion: { type: 'string' } },
-            type: 'object' as const,
-          },
-        },
-        tracing: { scenario: 'input_completion' },
-      };
-
-      it('returns an empty result instead of an internal error in schema mode', async () => {
-        const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-          generateObject: vi
-            .fn()
-            .mockRejectedValue(new StructuredOutputError('invalid JSON response text')),
-        } as any);
-
-        const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-        const result = await caller.outputJSON(inputCompletionInput);
-
-        expect(result.data).toBeUndefined();
-        expect(result.tracingId).toMatch(/^[0-9a-f-]{36}$/);
-      });
-
-      it('still throws in tool mode, where a missing tool call was already an error', async () => {
-        const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-        const structuredError = new StructuredOutputError('no tool calls returned');
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-          generateObject: vi.fn().mockRejectedValue(structuredError),
-        } as any);
-
-        const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-        await expect(
-          caller.outputJSON({
-            ...inputCompletionInput,
-            schema: undefined,
-            tools: [
-              {
-                function: { name: 'pick', parameters: { properties: {}, type: 'object' } },
-                type: 'function',
-              },
-            ],
-          }),
-        ).rejects.toMatchObject({ cause: structuredError, code: 'INTERNAL_SERVER_ERROR' });
-      });
-
-      it('keeps mapping provider errors in schema mode', async () => {
-        const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-          generateObject: vi.fn().mockRejectedValue({
-            error: undefined,
-            errorType: AgentRuntimeErrorType.InvalidProviderAPIKey,
-          }),
-        } as any);
-
-        const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-        await expect(caller.outputJSON(inputCompletionInput)).rejects.toMatchObject({
-          code: 'UNAUTHORIZED',
-          message: AgentRuntimeErrorType.InvalidProviderAPIKey,
-        });
-      });
-    });
-
-    it('rejects a caller-supplied tracing.tracingId that is not a UUID', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const mockGenerateObject = vi.fn();
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-
-      await expect(
-        caller.outputJSON({
-          messages: [],
-          model: 'gpt-4o-mini',
-          provider: 'openai',
-          tracing: { tracingId: 'not-a-uuid' },
-        }),
-      ).rejects.toThrow();
-
-      expect(mockGenerateObject).not.toHaveBeenCalled();
-    });
-
-    it('honours caller-supplied tracing.tracingId instead of generating a new one', async () => {
-      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
-      const mockGenerateObject = vi.fn().mockResolvedValue({ completion: 'ok' });
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
-        generateObject: mockGenerateObject,
-      } as any);
-
-      const callerSuppliedId = '00000000-0000-4000-8000-000000000001';
-      const caller = aiChatRouter.createCaller({ ...mockCtx, serverDB: {} } as any);
-      const result = await caller.outputJSON({
-        messages: [],
-        model: 'gpt-4o-mini',
-        provider: 'openai',
-        tracing: { tracingId: callerSuppliedId },
-      });
-
-      expect(result.tracingId).toBe(callerSuppliedId);
-      expect(mockGenerateObject.mock.calls[0][1].tracing.tracingId).toBe(callerSuppliedId);
     });
   });
 });

@@ -6,10 +6,19 @@ export default {
   'agent_cron_job_failed':
     'Your scheduled task "{{jobName}}" failed. Open the task to see the full error.',
   'agent_cron_job_failed_insufficient_budget':
-    'Your scheduled task "{{jobName}}" couldn\'t run because your account is out of credits. Top up or upgrade your plan to resume future runs.',
-  'agent_cron_job_failed_insufficient_budget_title': 'Scheduled task paused: insufficient credits',
+    'Your scheduled task "{{jobName}}" couldn\'t run because your account is out of usage. Top up or upgrade your plan to resume future runs.',
+  'agent_cron_job_failed_insufficient_budget_title': 'Scheduled task paused: insufficient usage',
+  'agent_cron_job_failed_paid_model':
+    'Your scheduled task "{{jobName}}" couldn\'t run because its model is available on paid plans only. Upgrade your plan or switch the task to an available model.',
+  'agent_cron_job_failed_paid_model_title': 'Scheduled task failed: model needs a paid plan',
   'agent_cron_job_failed_paused':
     'Your scheduled task "{{jobName}}" was paused after {{count}} consecutive failures. Review the error and resume it when ready.',
+  'agent_cron_job_failed_paused_insufficient_budget':
+    'Your scheduled task "{{jobName}}" was paused because your account is out of usage. Upgrade your plan or top up, or wait for your usage to reset, then run it again.',
+  'agent_cron_job_failed_paused_insufficient_budget_title': 'Scheduled task paused: out of usage',
+  'agent_cron_job_failed_paused_paid_model':
+    'Your scheduled task "{{jobName}}" was paused because its model is available on paid plans only. Upgrade your plan or switch the task to an available model, then run it again.',
+  'agent_cron_job_failed_paused_paid_model_title': 'Scheduled task paused: model needs a paid plan',
   'agent_cron_job_failed_paused_title': 'Scheduled task paused',
   'agent_cron_job_failed_title': 'Scheduled task failed',
   'agent_intervention_required': '{{agent}} needs your input: {{summary}}',
@@ -21,11 +30,36 @@ export default {
     'Your task "{{jobName}}" stopped responding and was marked as failed. Open the task to run it again.',
   'agent_task_run_failed_heartbeat_timeout_title': 'Task timed out',
   'agent_task_run_failed_insufficient_budget':
-    'Your task "{{jobName}}" couldn\'t run because your account is out of credits. Top up or upgrade your plan to continue.',
-  'agent_task_run_failed_insufficient_budget_title': 'Task failed: insufficient credits',
+    'Your task "{{jobName}}" couldn\'t run because your account is out of usage. Top up or upgrade your plan to continue.',
+  'agent_task_run_failed_insufficient_budget_title': 'Task failed: insufficient usage',
   'agent_task_run_failed_title': 'Task failed',
   'agent_transfer_reassigned':
     'A workspace owner transferred your agent "{{agentTitle}}" to {{recipientLabel}}.',
+  'bot_idle_warning':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 12 days. Free plan bots go to sleep after two weeks without use and stop receiving messages.\n\nTo keep it running, use it before then, or upgrade to a paid plan, where bots sleep only after a month without use.',
+  'bot_idle_warning_webhook':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 12 days. Free plan bots go to sleep after two weeks without use and stop receiving messages.\n\nTo keep it running, use it before then, upgrade to a paid plan (bots sleep only after a month without use), or switch it to Webhook mode, which never sleeps.',
+  'bot_idle_warning_title': 'Your {{platform}} bot will go to sleep in 2 days',
+  'bot_idle_warning_action': 'Upgrade plan',
+  'bot_sleeping':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after two weeks without use and no longer receives messages.\n\nOpen the bot to wake it up. On a paid plan, bots sleep only after a month without use.',
+  'bot_sleeping_webhook':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after two weeks without use and no longer receives messages.\n\nOpen the bot to wake it up. On a paid plan, bots sleep only after a month without use; in Webhook mode they never sleep.',
+  'bot_idle_warning_paid':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 28 days. Bots go to sleep after a month without use and stop receiving messages.\n\nTo keep it running, use it before then.',
+  'bot_idle_warning_paid_webhook':
+    'Your {{platform}} bot for "{{agent}}" hasn\'t been used for 28 days. Bots go to sleep after a month without use and stop receiving messages.\n\nTo keep it running, use it before then or switch it to Webhook mode, which never sleeps.',
+  'bot_idle_warning_paid_title': 'Your {{platform}} bot will go to sleep in 2 days',
+  'bot_idle_warning_paid_action': 'Open bot',
+  'bot_sleeping_paid':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after a month without use and no longer receives messages.\n\nOpen the bot to wake it up.',
+  'bot_sleeping_paid_webhook':
+    'Your {{platform}} bot for "{{agent}}" went to sleep after a month without use and no longer receives messages.\n\nOpen the bot to wake it up. To keep it from sleeping again, switch it to Webhook mode, which never sleeps.',
+  'bot_sleeping_paid_title': 'Your {{platform}} bot is asleep',
+  'bot_sleeping_paid_action': 'Wake up bot',
+  'bot_sleeping_title': 'Your {{platform}} bot is asleep',
+  'bot_sleeping_action': 'Wake up bot',
+  'bot_sleeping_secondaryAction': 'Upgrade plan',
   'agent_transfer_reassigned_title': 'Agent reassigned',
   'agent_transfer_requested':
     '{{actorLabel}} wants to transfer the agent "{{agentTitle}}" to you. Accept or decline it from Notifications.',
@@ -42,6 +76,7 @@ export default {
   'billboard.menuLabel': 'Announcements',
   'category.agent': 'Agent',
   'category.billing': 'Billing',
+  'category.contact': 'Contacts',
   'category.generation': 'Generation',
   'category.mention': 'Mentions',
   'category.pending': 'Pending',
@@ -53,13 +88,21 @@ export default {
   'checkout_abandoned_subscription_action': 'Finish upgrade',
   'checkout_abandoned_subscription_title': 'Your upgrade is unfinished',
   'checkout_abandoned_topup':
-    'Your credit top-up was not completed, so no credits were added. You can finish it anytime from the credits page.',
-  'checkout_abandoned_topup_action': 'Top up credits',
-  'checkout_abandoned_topup_title': 'Your credit top-up is unfinished',
+    'Your top-up was not completed, so no balance was added. You can finish it anytime from the balance page.',
+  'checkout_abandoned_topup_action': 'Top up',
+  'checkout_abandoned_topup_title': 'Your top-up is unfinished',
+  'contact_request_accepted': '{{actorLabel}} accepted your contact request.',
+  'contact_request_accepted_title': 'Contact request accepted',
+  'contact_request_received': '{{actorLabel}} wants to add you as a contact.',
+  'contact_request_received_title': 'New contact request',
   'credit_balance_low':
-    'Your credit balance is running low — about {{balance}} in credits remaining. Turn on auto top-up so your balance refills automatically and your work is never interrupted.',
+    'Your balance is running low — about {{balance}} remaining. Turn on auto top-up so your balance refills automatically and your work is never interrupted.',
   'credit_balance_low_action': 'Set up auto top-up',
-  'credit_balance_low_title': 'Your credit balance is running low',
+  'credit_balance_low_title': 'Your balance is running low',
+  'data_export_completed': 'Your data export is ready. Open storage settings to download it.',
+  'data_export_completed_title': 'Data export ready',
+  'data_export_failed': 'Your data export failed. Please try again from storage settings.',
+  'data_export_failed_title': 'Data export failed',
   'email.footer.contactSupport': 'Contact support',
   'email.footer.joinDiscord': 'Join Discord',
   'email.footer.manage': 'Manage notifications',
@@ -95,14 +138,18 @@ export default {
   'inbox.title': 'Notifications',
   'inbox.unread': 'Unread',
   'inbox.viewDetail': 'View details',
-  'promotion_gift_granted': '{{credits}} bonus credits have been added to your account.',
+  'managed_device_funds_exhausted':
+    'Your cloud device time is used up, so {{suspended}} running cloud device(s) were paused. Their disks are kept. Upgrade your plan or add balance to keep using them.',
+  'managed_device_funds_exhausted_action': 'View usage',
+  'managed_device_funds_exhausted_title': 'Cloud device time used up',
+  'promotion_gift_granted': '${{credits}} in bonus balance has been added to your account.',
   'promotion_gift_granted_card_binding':
-    'Thanks for adding a payment method — {{credits}} bonus credits have been added to your account.',
-  'promotion_gift_granted_card_binding_title': 'Bonus credits for adding a payment method',
+    'Thanks for adding a payment method — ${{credits}} in bonus balance has been added to your account.',
+  'promotion_gift_granted_card_binding_title': 'Bonus balance for adding a payment method',
   'promotion_gift_granted_first_top_up':
-    'Thanks for your first top-up — {{credits}} bonus credits have been added to your account.',
-  'promotion_gift_granted_first_top_up_title': 'First top-up bonus credits',
-  'promotion_gift_granted_title': 'Bonus credits added',
+    'Thanks for your first top-up — ${{credits}} in bonus balance has been added to your account.',
+  'promotion_gift_granted_first_top_up_title': 'First top-up bonus balance',
+  'promotion_gift_granted_title': 'Bonus balance added',
   'storage_overage_cap_reached':
     'Your storage pay-as-you-go monthly cap of ${{monthlyCap}} has been reached. Estimated charges this cycle are ${{estimatedCycleCharge}}. New uploads beyond your included storage will be blocked until the next billing cycle or until you increase the cap.',
   'storage_overage_cap_reached_title': 'Storage pay-as-you-go cap reached',
@@ -116,14 +163,36 @@ export default {
   'document_comment_activity_thread_title': 'New reply in your comment thread',
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
+  'channel_direct_message': '{{actorLabel}} sent you a message.',
+  'channel_direct_message_title': 'New message',
+  'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
+  'channel_mentioned_title': 'You were mentioned in a channel',
   'document_mentioned': '{{actorLabel}} mentioned you in "{{documentTitle}}".',
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
-  'subscription_one_time_expired':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan. Renew {{plan}} to get your benefits back.',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
+  'subscription_one_time_expired_detail':
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} to get your benefits back.',
+  'subscription_one_time_expired_discontinued':
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; see the plans page for the plans on sale.',
+  'subscription_one_time_expired_discontinued_action': 'View plans',
+  'subscription_one_time_expired_discontinued_title': 'Your {{plan}} plan has ended',
+  'subscription_one_time_expiring_discontinued':
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, see the plans page for the plans on sale.',
+  'subscription_one_time_expired_legacy':
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; {{successor}} is the plan that replaces it.',
+  'subscription_one_time_expired_legacy_action': 'View {{successor}}',
+  'subscription_one_time_expired_legacy_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expired_title': 'Your {{plan}} plan has ended',
+  'subscription_one_time_expiring':
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} on the plans page once it ends to get these benefits back.',
+  'subscription_one_time_expiring_action': 'View plans',
+  'subscription_one_time_expiring_final_action': 'View plans',
+  'subscription_one_time_expiring_final_title': 'Your {{plan}} plan ends within 24 hours',
+  'subscription_one_time_expiring_legacy':
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, {{successor}} is the plan that replaces it.',
+  'subscription_one_time_expiring_title': 'Your {{plan}} plan ends in {{days}} days',
   'subscription_payment_failed':
     'Your subscription renewal payment failed. Please update your payment method to keep your subscription active.',
   'subscription_payment_failed_action': 'Update payment method',
@@ -137,7 +206,8 @@ export default {
     'Your subscription was upgraded from {{oldPlan}} to {{newPlan}}. Your new benefits are available now.',
   'subscription_plan_changed_upgraded_title': 'Subscription upgraded',
   'subscription_renewed':
-    'Your {{plan}} subscription has renewed and your subscription credits were reset for the new billing cycle.',
+    'Your {{plan}} subscription has renewed and your subscription usage was reset for the new billing cycle.',
+  'subscription_renewed_rolling': 'Your {{plan}} subscription has renewed.',
   'subscription_renewed_title': 'Subscription renewed',
   'task_assigned': '{{actorLabel}} assigned you the task "{{taskTitle}}".',
   'task_assigned_title': "You've been assigned a task",
@@ -161,9 +231,13 @@ export default {
   'video_generation_completed': 'Your video "{{prompt}}" is ready.',
   'video_generation_completed_title': 'Video generation completed',
   'workspace_credit_balance_low':
-    'Workspace "{{workspaceName}}" is running low on credits — about {{balance}} remaining in the shared pool. Top up or turn on auto top-up to keep your team working.',
-  'workspace_credit_balance_low_action': 'Top up credits',
-  'workspace_credit_balance_low_title': 'Workspace credits running low',
+    'Workspace "{{workspaceName}}" is running low on balance — about {{balance}} remaining in the shared pool. Top up or turn on auto top-up to keep your team working.',
+  'workspace_credit_balance_low_action': 'Top up',
+  'workspace_credit_balance_low_title': 'Workspace balance running low',
+  'workspace_member_budget_exceeded':
+    '{{memberLabel}} has used up their member budget in "{{workspaceName}}" and asked you to raise it.',
+  'workspace_member_budget_exceeded_action': 'Adjust budget',
+  'workspace_member_budget_exceeded_title': 'Member budget used up',
   'workspace_member_invited':
     '{{inviterLabel}} invited you to join workspace "{{workspaceName}}" as a {{role}}.',
   'workspace_member_invited_title': 'Invitation to join {{workspaceName}}',

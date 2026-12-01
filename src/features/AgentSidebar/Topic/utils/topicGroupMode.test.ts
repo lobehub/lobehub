@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveAgentTopicGroupMode } from './topicGroupMode';
+import { resolveAgentTopicGroupMode, resolveProjectTopicGroupMode } from './topicGroupMode';
 
 describe('resolveAgentTopicGroupMode', () => {
   it('defaults Claude Code agents to project grouping', () => {
@@ -92,18 +92,22 @@ describe('resolveAgentTopicGroupMode', () => {
     },
   );
 
-  /** @example byDevice picked in a project sidebar must not leak into a single agent's own sidebar. */
-  it.each([{ agentTopicGroupMode: undefined }, { agentTopicGroupMode: 'byDevice' as const }])(
-    'normalizes byDevice to byTime for unscoped agent sidebars (config %o)',
-    ({ agentTopicGroupMode }) => {
-      // Same leak as byAgent: device attribution only exists on project feeds,
-      // so an unscoped sidebar would bucket every topic under `no-device`.
-      expect(
-        resolveAgentTopicGroupMode({
-          agentTopicGroupMode,
-          globalMode: 'byDevice',
-        }),
-      ).toBe('byTime');
-    },
-  );
+  /** @example an agent's own sidebar groups by device too: its topics place by bound device or project directory. */
+  it.each([
+    { agentTopicGroupMode: undefined, globalMode: 'byDevice' as const },
+    { agentTopicGroupMode: 'byDevice' as const, globalMode: 'byTime' as const },
+  ])('keeps byDevice for unscoped agent sidebars (%o)', ({ agentTopicGroupMode, globalMode }) => {
+    expect(resolveAgentTopicGroupMode({ agentTopicGroupMode, globalMode })).toBe('byDevice');
+  });
+});
+
+describe('resolveProjectTopicGroupMode', () => {
+  /** @example a stale byProject must not turn a project's own list into one bucket. */
+  it('normalizes byProject to byAgent', () => {
+    expect(resolveProjectTopicGroupMode('byProject')).toBe('byAgent');
+  });
+
+  it.each(['byStatus', 'byTime', 'byAgent', 'byDevice', 'flat'] as const)('keeps %s', (mode) => {
+    expect(resolveProjectTopicGroupMode(mode)).toBe(mode);
+  });
 });

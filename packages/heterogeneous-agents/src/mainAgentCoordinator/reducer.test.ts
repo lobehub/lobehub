@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CursorAdapter } from '../adapters/cursor';
+import { CursorAdapter } from '../adapters/cursor/adapter';
 import type { SubagentIntent } from '../subagentCoordinator';
 import { createMainAgentRunState, reduceMainAgent } from './index';
 import type { MainAgentIntent, MainAgentReduceCtx, MainAgentRunState } from './types';
@@ -194,6 +194,80 @@ describe('main agent reducer', () => {
     expect(state.accReasoning).toBe('thinking done');
     expect(state.lastReasoningSnapshotSeq).toBe(2);
     expect(state.turnMetadata.heteroReasoningSnapshotSeq).toBe(2);
+  });
+
+  it('splice text snapshots rebuild the text, and a redelivered one is a no-op', () => {
+    const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+      textEvent(content, { snapshotMode: 'splice', snapshotOffset, snapshotSeq });
+    const { state, steps } = run([
+      textEvent('Hello ', { snapshotMode: 'replace', snapshotSeq: 1 }),
+      splice('world', 6, 2),
+      splice('world, again', 6, 3),
+      // A batch retry on a cold replica replays seq 3 and an older one: both
+      // are stale, so neither may append again.
+      splice('world', 6, 2),
+      splice('world, again', 6, 3),
+    ]);
+
+    expect(steps[1]).toEqual([{ content: 'Hello world', kind: 'streamContent', messageId: 'A0' }]);
+    expect(steps[2]).toEqual([
+      { content: 'Hello world, again', kind: 'streamContent', messageId: 'A0' },
+    ]);
+    expect(steps[3]).toEqual([]);
+    expect(steps[4]).toEqual([]);
+    expect(state.accContent).toBe('Hello world, again');
+    expect(state.lastTextSnapshotSeq).toBe(3);
+    expect(state.turnMetadata.heteroTextSnapshotSeq).toBe(3);
+  });
+
+  it('applies a splice on a cold replica from the persisted text and seq', () => {
+    // `refreshMainStateFromDb` restores exactly these two fields from the row.
+    const cold = { ...createMainAgentRunState('A0'), accContent: 'Hello ', lastTextSnapshotSeq: 1 };
+    const event = textEvent('world', { snapshotMode: 'splice', snapshotOffset: 6, snapshotSeq: 2 });
+    const once = reduceMainAgent(cold, event, makeCtx());
+    expect(once.state.accContent).toBe('Hello world');
+    // The same batch landing on yet another cold replica restored from the
+    // already-updated row is dropped by the seq guard.
+    const again = reduceMainAgent(once.state, event, makeCtx());
+    expect(again.intents).toEqual([]);
+    expect(again.state.accContent).toBe('Hello world');
+  });
+
+  it('splice reasoning snapshots rebuild the reasoning and drop redelivered seqs', () => {
+    const splice = (reasoning: string, snapshotOffset: number, snapshotSeq: number) => ({
+      data: {
+        chunkType: 'reasoning',
+        reasoning,
+        snapshotMode: 'splice',
+        snapshotOffset,
+        snapshotSeq,
+      },
+      type: 'stream_chunk',
+    });
+    const { state } = run([
+      {
+        data: {
+          chunkType: 'reasoning',
+          reasoning: 'think ',
+          snapshotMode: 'replace',
+          snapshotSeq: 1,
+        },
+        type: 'stream_chunk',
+      },
+      splice('more', 6, 2),
+      splice('more', 6, 2),
+    ]);
+    expect(state.accReasoning).toBe('think more');
+    expect(state.lastReasoningSnapshotSeq).toBe(2);
+  });
+
+  it('treats a splice without a valid offset or seq as a plain delta', () => {
+    const { state } = run([
+      textEvent('a'),
+      textEvent('b', { snapshotMode: 'splice', snapshotSeq: 1 }),
+      textEvent('c', { snapshotMode: 'splice', snapshotOffset: -1, snapshotSeq: 2 }),
+    ]);
+    expect(state.accContent).toBe('abc');
   });
 
   it('accumulates reasoning separately', () => {
@@ -619,6 +693,65 @@ describe('reduceMainAgent — heterogeneous intervention ACK boundary', () => {
     expect(state.interventionsByCallId.get('permission-1')?.transition).toBe('pending');
   });
 
+  it('keeps an existing subagent question out of the main tool batch and applies its ACK', () => {
+    const ctx = makeCtx({ toolMessageIds: new Map([['permission-1', 'child-tool']]) });
+    const ack = {
+      data: { producerAck: true, result: { answer: 'allow' }, toolCallId: 'permission-1' },
+      type: 'agent_intervention_response',
+    };
+    const { state, steps } = run([request, ack], 'A0', ctx);
+
+    expect(ofKind(steps[0], 'persistToolBatch')).toEqual([]);
+    expect(state.toolState.toolMsgIdByCallId.size).toBe(0);
+    expect(ofKind(steps[1], 'setToolIntervention')).toEqual([
+      expect.objectContaining({ intervention: { status: 'approved' }, toolCallId: 'permission-1' }),
+    ]);
+  });
+
+  it('closes a scoped child result and keeps a late unscoped request on the original tool', () => {
+    const ctx = makeCtx({ toolMessageIds: new Map([['permission-1', 'child-tool']]) });
+    const result = {
+      data: {
+        content: 'done',
+        subagent: { parentToolCallId: 'task-1', subagentMessageId: 'child-turn' },
+        toolCallId: 'permission-1',
+      },
+      type: 'tool_result',
+    };
+    const { state, steps } = run([request, result, request], 'A0', ctx);
+
+    expect(ofKind(steps[1], 'setToolIntervention')).toEqual([
+      expect.objectContaining({ toolCallId: 'permission-1', transition: 'session_ended' }),
+    ]);
+    expect(ofKind(steps[1], 'resolveToolResult')).toHaveLength(0);
+    expect(ofKind(steps[2], 'persistToolBatch')).toEqual([]);
+    expect(state.interventionsByCallId.get('permission-1')?.intervention.status).toBe('aborted');
+  });
+
+  it('closes a child question when its parent finishes and keeps late requests out of main', () => {
+    const ctx = makeCtx({ toolMessageIds: new Map([['permission-1', 'child-tool']]) });
+    const childTools = {
+      data: {
+        chunkType: 'tools_calling',
+        subagent: { parentToolCallId: 'task-1', subagentMessageId: 'child-turn' },
+        toolsCalling: [{ ...tool('permission-1'), apiName: 'askUserQuestion' }],
+      },
+      type: 'stream_chunk',
+    };
+    const { state, steps } = run(
+      [childTools, request, toolResultEvent('task-1', 'child finished'), request],
+      'A0',
+      ctx,
+    );
+
+    expect(state.subagents.runs.size).toBe(0);
+    expect(ofKind(steps[2], 'setToolIntervention')).toEqual([
+      expect.objectContaining({ toolCallId: 'permission-1', transition: 'session_ended' }),
+    ]);
+    expect(ofKind(steps[3], 'persistToolBatch')).toEqual([]);
+    expect(ofKind(steps[3], 'setToolIntervention')[0].transition).toBe('session_ended');
+  });
+
   it('keeps the XADD publish leg non-terminal and resolves only on producer ACK', () => {
     const requestId = '018fbd8e-7baf-7c6d-8000-000000000001';
     const publishLeg = {
@@ -670,4 +803,52 @@ describe('reduceMainAgent — heterogeneous intervention ACK boundary', () => {
     });
     expect(state.interventionsByCallId.get('permission-1')?.transition).toBe('resolved');
   });
+
+  it('closes only the question whose upstream tool has returned, without a user response', () => {
+    const other = { ...request, data: { ...request.data, toolCallId: 'question-2' } };
+    const { state, steps } = run([request, other, toolResultEvent('permission-1', 'done')]);
+
+    expect(ofKind(steps[2], 'setToolIntervention')).toEqual([
+      expect.objectContaining({
+        intervention: { rejectedReason: 'session_ended', resolving: false, status: 'aborted' },
+        toolCallId: 'permission-1',
+        transition: 'session_ended',
+      }),
+    ]);
+    expect(state.interventionsByCallId.get('question-2')?.transition).toBe('pending');
+  });
+
+  it.each(['agent_runtime_end', 'error'])('closes unanswered questions on %s', (type) => {
+    const { state, steps } = run([request, { data: {}, type }]);
+    expect(ofKind(steps[1], 'setToolIntervention')).toEqual([
+      expect.objectContaining({ toolCallId: 'permission-1', transition: 'session_ended' }),
+    ]);
+    expect(state.interventionsByCallId.get('permission-1')?.intervention.status).toBe('aborted');
+  });
+
+  it('preserves an acknowledged answer after the tool and runtime finish', () => {
+    const ack = {
+      data: { producerAck: true, result: { 'Run command?': 'allow' }, toolCallId: 'permission-1' },
+      type: 'agent_intervention_response',
+    };
+    const { state, steps } = run([
+      request,
+      ack,
+      toolResultEvent('permission-1', 'done'),
+      { type: 'agent_runtime_end' },
+    ]);
+    expect(ofKind(steps[2], 'setToolIntervention')).toEqual([]);
+    expect(ofKind(steps[3], 'setToolIntervention')).toEqual([]);
+    expect(state.interventionsByCallId.get('permission-1')?.intervention.status).toBe('approved');
+  });
+
+  it.each(['tool_result', 'agent_runtime_end'])(
+    'does not reopen a late request after %s',
+    (type) => {
+      const end = { data: { toolCallId: 'permission-1', content: 'done' }, type };
+      const { state, steps } = run([end, request]);
+      expect(state.interventionsByCallId.get('permission-1')?.intervention.status).toBe('aborted');
+      expect(ofKind(steps[1], 'setToolIntervention')[0]?.transition).toBe('session_ended');
+    },
+  );
 });

@@ -17,6 +17,22 @@ export class HumanApprovalAlreadyResolvedError extends Error {
   }
 }
 
+type InterventionStatus = NonNullable<MessagePluginItem['intervention']>['status'];
+
+/** One row of `listToolCallIndexByTopic`. */
+export interface ToolCallIndexItem extends Pick<
+  MessagePluginItem,
+  'apiName' | 'arguments' | 'id' | 'identifier' | 'intervention' | 'toolCallId'
+> {
+  /** Only the operation and tool-state sequence keys of the tool message metadata. */
+  metadata: Pick<
+    MessageMetadata,
+    'heterogeneousToolStateOperationId' | 'heterogeneousToolStateSeq' | 'operationId'
+  >;
+  /** Only the requested intervention key of the plugin state. */
+  state?: Record<string, unknown>;
+}
+
 export class MessagePluginStore extends MessageScope {
   private readonly lookups: MessageLookupQueries;
 
@@ -165,6 +181,116 @@ export class MessagePluginStore extends MessageScope {
   };
 
   /**
+   * A topic's tool-call index in the same first-seen order as
+   * `listMessagePluginsByTopic`, without the payloads the index never reads.
+   *
+   * The heterogeneous persistence handler rebuilds its toolCallId → message id
+   * map and pending-intervention state from this on every event batch, so it
+   * runs once per batch over the whole topic. Full plugin rows there returned
+   * every tool's arguments and state each time (≈3.6 MB per call on busy
+   * topics). This projection keeps only:
+   * - `state`: just `interventionStateKey`, absent when the row has none;
+   * - `arguments`: only on rows carrying that key, the only rows rebuilt into
+   *   intervention requests;
+   * - `metadata`: just the operation and tool-state sequence keys.
+   */
+  listToolCallIndexByTopic = async (
+    topicId: string,
+    { interventionStateKey }: { interventionStateKey: string },
+  ): Promise<ToolCallIndexItem[]> => {
+    // `jsonb_exists` instead of `state -> key IS NOT NULL`: see the serverless
+    // engine note in `spine.ts`.
+    const hasInterventionState = sql`COALESCE(jsonb_exists(${messagePlugins.state}, ${interventionStateKey}::text), false)`;
+
+    const rows = await this.db
+      .select({
+        apiName: messagePlugins.apiName,
+        arguments: sql<
+          string | null
+        >`CASE WHEN ${hasInterventionState} THEN ${messagePlugins.arguments} END`,
+        id: messagePlugins.id,
+        identifier: messagePlugins.identifier,
+        intervention: messagePlugins.intervention,
+        interventionState: sql<unknown>`${messagePlugins.state} -> ${interventionStateKey}::text`,
+        operationId: sql<unknown>`${messages.metadata} -> 'operationId'`,
+        toolCallId: messagePlugins.toolCallId,
+        toolStateOperationId: sql<unknown>`${messages.metadata} -> 'heterogeneousToolStateOperationId'`,
+        toolStateSeq: sql<unknown>`${messages.metadata} -> 'heterogeneousToolStateSeq'`,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messagePlugins.id, messages.id))
+      .where(and(eq(messages.topicId, topicId), this.ownership(), this.pluginsOwnership()))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+
+    return rows.map((row) => {
+      const metadata: ToolCallIndexItem['metadata'] = {};
+      if (typeof row.operationId === 'string') metadata.operationId = row.operationId;
+      if (typeof row.toolStateOperationId === 'string')
+        metadata.heterogeneousToolStateOperationId = row.toolStateOperationId;
+      if (typeof row.toolStateSeq === 'number')
+        metadata.heterogeneousToolStateSeq = row.toolStateSeq;
+
+      return {
+        apiName: row.apiName ?? undefined,
+        arguments: row.arguments ?? undefined,
+        id: row.id,
+        identifier: row.identifier ?? undefined,
+        intervention: row.intervention ?? undefined,
+        metadata,
+        state:
+          row.interventionState === null || row.interventionState === undefined
+            ? undefined
+            : { [interventionStateKey]: row.interventionState },
+        toolCallId: row.toolCallId ?? undefined,
+      };
+    });
+  };
+
+  /**
+   * The newest calls to one tool API across several topics, oldest first, with
+   * the tool message's text — where a CLI adapter records the call's result.
+   * Lets a later run read what earlier runs of the same Task asked and got
+   * back, e.g. the owner's answers to `askUserQuestion`.
+   */
+  listToolCallsInTopics = async (params: {
+    apiName: string;
+    limit?: number;
+    topicIds: string[];
+  }): Promise<
+    Array<{ arguments?: string; content?: string; createdAt: Date; topicId: string | null }>
+  > => {
+    if (params.topicIds.length === 0) return [];
+
+    const rows = await this.db
+      .select({
+        arguments: messagePlugins.arguments,
+        content: messages.content,
+        createdAt: messages.createdAt,
+        id: messages.id,
+        topicId: messages.topicId,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messagePlugins.id, messages.id))
+      .where(
+        and(
+          inArray(messages.topicId, params.topicIds),
+          eq(messagePlugins.apiName, params.apiName),
+          this.ownership(),
+          this.pluginsOwnership(),
+        ),
+      )
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(params.limit ?? 20);
+
+    return rows.reverse().map((row) => ({
+      arguments: row.arguments ?? undefined,
+      content: row.content ?? undefined,
+      createdAt: row.createdAt,
+      topicId: row.topicId,
+    }));
+  };
+
+  /**
    * The `state` of the most recent call to one tool API in a topic that
    * produced any — a failed or aborted call leaves no state. Lets a tool read
    * back what an earlier call in the same conversation produced, e.g. the group
@@ -214,7 +340,7 @@ export class MessagePluginStore extends MessageScope {
    * 1. Time window — same `topicId` + `threadId`, with the owning message's
    *    `createdAt` inside `[startedAt, completedAt]` (`completedAt` falls back to
    *    now for an op still finalizing). The primary path for in-process runs.
-   * 2. Heterogeneous match — the message carries
+   * 2. Heterogeneous match — a message in the same `topicId` carries
    *    `metadata.heterogeneousToolStateOperationId === operationId` directly,
    *    which a CLI-backed run stamps regardless of when the row lands. Mirrors
    *    the jsonb predicate in {@link findVerifyMessageByOperationId}.
@@ -254,10 +380,13 @@ export class MessagePluginStore extends MessageScope {
     //   every time, since most ops never stamp the key). Looking up the few
     //   matching message ids in a JOIN-free query first, then fetching those rows
     //   by primary key, leaves the planner no join to mis-order: the lookup is
-    //   single-table (index-served once the metadata expression is indexed; a
-    //   bounded scan otherwise) and the fetch is a pure PK access. Kept
-    //   topic-agnostic to preserve the prior behaviour exactly — a late CLI row
-    //   can land outside the op's window (and, rarely, its topic).
+    //   single-table and the fetch is a pure PK access.
+    //   The lookup is bounded by the op's topic, not its window: a late CLI row
+    //   can land after `completedAt`, but the tool message it stamps is always
+    //   one the run wrote into its own topic. The metadata expression has no
+    //   index, so a user-wide lookup filtered every message the user owns
+    //   (1.6M rows, 40s–300s per `heteroFinish` for a heavy user); the topic
+    //   index keeps it to the topic's few thousand rows at most.
     const projection = {
       apiName: messagePlugins.apiName,
       arguments: messagePlugins.arguments,
@@ -292,6 +421,7 @@ export class MessagePluginStore extends MessageScope {
         .where(
           and(
             this.ownership(),
+            eq(messages.topicId, params.topicId),
             sql`${messages.metadata}->>'heterogeneousToolStateOperationId' = ${params.operationId}`,
           ),
         );
@@ -397,6 +527,59 @@ export class MessagePluginStore extends MessageScope {
       type: row.type ?? 'default',
       userId: row.userId,
     }));
+  };
+
+  /**
+   * Cheap change probe for a topic that is waiting on approval cards: each
+   * card's intervention status plus a revision that moves whenever the topic
+   * gains, loses or edits a message, or a card's arguments change (plugin rows
+   * do not bump the parent message's `updatedAt`). Lets a waiting client skip
+   * re-reading the whole transcript page while nothing changed.
+   */
+  getInterventionSnapshot = async (params: {
+    ids: string[];
+    topicId: string;
+  }): Promise<{
+    revision: string;
+    statuses: Record<string, InterventionStatus | null>;
+  }> => {
+    const [cards, [topicRow]] = await Promise.all([
+      params.ids.length === 0
+        ? Promise.resolve([])
+        : this.db
+            .select({
+              argsHash: sql<string>`md5(coalesce(${messagePlugins.arguments}, ''))`,
+              id: messagePlugins.id,
+              status: sql<InterventionStatus | null>`${messagePlugins.intervention}->>'status'`,
+            })
+            .from(messagePlugins)
+            .innerJoin(messages, eq(messagePlugins.id, messages.id))
+            .where(
+              and(
+                inArray(messagePlugins.id, params.ids),
+                eq(messages.topicId, params.topicId),
+                this.ownership(),
+                this.pluginsOwnership(),
+                notShareVisitorMessage(),
+              ),
+            ),
+      this.db
+        .select({
+          count: sql<number>`count(*)::int`,
+          updatedAt: sql<string | null>`max(${messages.updatedAt})::text`,
+        })
+        .from(messages)
+        .where(and(eq(messages.topicId, params.topicId), this.ownership())),
+    ]);
+
+    const byId = new Map(cards.map((card) => [card.id, card]));
+    const statuses = Object.fromEntries(params.ids.map((id) => [id, byId.get(id)?.status ?? null]));
+    const argsHashes = params.ids.map((id) => byId.get(id)?.argsHash ?? '-').join(',');
+
+    return {
+      revision: `${topicRow?.count ?? 0}|${topicRow?.updatedAt ?? ''}|${argsHashes}`,
+      statuses,
+    };
   };
 
   /**

@@ -1,13 +1,30 @@
 import { ModelProvider } from 'model-bank';
+import {
+  type AiModelReasoningEffortSettings,
+  createReasoningEffortSettings,
+} from 'model-bank/aiModel';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
-import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
+import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import type { OpenRouterModelCard, OpenRouterReasoning } from './type';
 
 const formatPrice = (price?: string) => {
   if (price === undefined || price === '-1') return undefined;
   return Number((Number(price) * 1e6).toPrecision(5));
+};
+
+const fetchOpenRouterModels = async (outputModality?: string) => {
+  const url = new URL('https://openrouter.ai/api/v1/models');
+  if (outputModality) url.searchParams.set('output_modalities', outputModality);
+
+  const response = await fetch(url.toString());
+  if (!response.ok) {
+    throw new Error(`OpenRouter models API request failed with status ${response.status}`);
+  }
+
+  const data = (await response.json()) as { data: OpenRouterModelCard[] };
+  return data.data;
 };
 
 export const params = {
@@ -84,22 +101,39 @@ export const params = {
     },
   },
   constructorOptions: {
+    // App attribution for OpenRouter rankings: https://openrouter.ai/docs/app-attribution
+    // Categories accept at most 2 recognized values per request and cannot be removed once merged.
     defaultHeaders: {
       'HTTP-Referer': 'https://lobehub.com',
-      'X-Title': 'LobeHub',
+      'X-OpenRouter-Categories': 'personal-agent,general-chat',
+      'X-OpenRouter-Title': 'LobeHub',
     },
   },
   debug: {
     chatCompletion: () => process.env.DEBUG_OPENROUTER_CHAT_COMPLETION === '1',
   },
+  decide: { path: '/systemone', protocol: 'systemone' },
   models: async () => {
-    const response = await fetch('https://openrouter.ai/api/v1/models');
-    if (!response.ok) {
-      throw new Error(`OpenRouter models API request failed with status ${response.status}`);
-    }
+    // The default listing omits decision models; they are only returned when filtering by
+    // their output modality, so fetch both lists.
+    const [modelList, decisionModelList] = await Promise.all([
+      fetchOpenRouterModels(),
+      fetchOpenRouterModels('decisions').catch((error) => {
+        console.error('[OpenRouter] Failed to fetch decision models:', error);
+        return [];
+      }),
+    ]);
 
-    const data = (await response.json()) as { data: OpenRouterModelCard[] };
-    const modelList = data.data;
+    const decisionModels = decisionModelList.map((model) => ({
+      contextWindowTokens: model.top_provider?.context_length || model.context_length,
+      description: model.description,
+      displayName: model.name,
+      id: model.id,
+      // Decision models bill input tokens only.
+      pricing: { input: formatPrice(model.pricing.prompt) },
+      releasedAt: new Date(model.created * 1000).toISOString().split('T')[0],
+      type: 'decision' as const,
+    }));
 
     // Process the model info fetched from the frontend and convert to standard format
     const formattedModels = modelList.map((model) => {
@@ -160,6 +194,7 @@ export const params = {
         // Merge all applicable extendParams for settings
         ...(() => {
           const extendParams: string[] = [];
+          let reasoningEffort: AiModelReasoningEffortSettings | undefined;
           if (model.description && model.description.includes('`reasoning` `enabled`')) {
             extendParams.push('enableReasoning');
           }
@@ -169,13 +204,23 @@ export const params = {
               model.id.includes('gpt-5.4') ||
               model.id.includes('gpt-5.5'))
           ) {
-            extendParams.push('gpt5_2ReasoningEffort', 'textVerbosity');
+            reasoningEffort = createReasoningEffortSettings([
+              'none',
+              'low',
+              'medium',
+              'high',
+              'xhigh',
+            ]);
+            extendParams.push('textVerbosity');
           } else if (hasReasoning && model.id.includes('gpt-5.1')) {
-            extendParams.push('gpt5_1ReasoningEffort', 'textVerbosity');
+            reasoningEffort = createReasoningEffortSettings(['none', 'low', 'medium', 'high']);
+            extendParams.push('textVerbosity');
           } else if (hasReasoning && model.id.includes('gpt-5')) {
-            extendParams.push('gpt5ReasoningEffort', 'textVerbosity');
+            reasoningEffort = createReasoningEffortSettings(['minimal', 'low', 'medium', 'high']);
+            extendParams.push('textVerbosity');
           } else if (hasReasoning && model.id.includes('openai')) {
-            extendParams.push('reasoningEffort', 'textVerbosity');
+            reasoningEffort = createReasoningEffortSettings(['low', 'medium', 'high']);
+            extendParams.push('textVerbosity');
           }
           if (hasReasoning && model.id.includes('claude')) {
             extendParams.push('enableReasoning', 'reasoningBudgetToken');
@@ -187,17 +232,29 @@ export const params = {
             extendParams.push('reasoningBudgetToken');
           }
           if (hasReasoning && model.id.includes('gemini-3-pro')) {
-            extendParams.push('thinkingLevel2');
+            reasoningEffort = createReasoningEffortSettings(['low', 'high']);
           }
           if (hasReasoning && model.id.includes('gemini-3-flash')) {
-            extendParams.push('thinkingLevel');
+            // Keeps the `high` level these models ran at before the card declared it.
+            reasoningEffort = createReasoningEffortSettings(['minimal', 'low', 'medium', 'high'], {
+              default: 'high',
+            });
           }
-          return extendParams.length > 0 ? { settings: { extendParams } } : {};
+          if (extendParams.length === 0 && !reasoningEffort) return {};
+          return {
+            settings: {
+              ...(extendParams.length > 0 && { extendParams }),
+              ...(reasoningEffort && { reasoningEffort }),
+            },
+          };
         })(),
       };
     });
 
-    return await processMultiProviderModelList(formattedModels, 'openrouter');
+    return await processMultiProviderModelList(
+      [...formattedModels, ...decisionModels],
+      'openrouter',
+    );
   },
   provider: ModelProvider.OpenRouter,
 } satisfies OpenAICompatibleFactoryOptions;

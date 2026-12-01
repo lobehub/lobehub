@@ -34,6 +34,7 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import {
   getProjectAcceptancePath,
   getProjectGoalsPath,
+  getProjectSettingsPath,
   getProjectTasksPath,
 } from '@/features/Projects/Layout/navigation';
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
@@ -42,6 +43,8 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { goalSelectors, useGoalStore } from '@/store/goal';
 import type { ProjectDetail } from '@/store/project';
 import { useWorkStore, workActions, workSelectors } from '@/store/work';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   attention: css`
@@ -65,7 +68,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   goal: css`
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 14px;
     border-radius: 12px;
     background: ${cssVar.colorFillQuaternary};
@@ -94,10 +97,31 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
   `,
   railCard: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 16px;
     background: color-mix(in srgb, ${cssVar.colorBgContainer} 78%, transparent);
+  `,
+  summaryLink: css`
+    cursor: pointer;
+
+    display: flex;
+    justify-content: space-between;
+
+    margin-inline: -6px;
+    padding-block: 2px;
+    padding-inline: 6px;
+    border: none;
+    border-radius: 6px;
+
+    font: inherit;
+
+    background: transparent;
+
+    &:hover,
+    &:focus-visible {
+      background: ${cssVar.colorFillTertiary};
+    }
   `,
   section: css`
     padding-block: 18px;
@@ -127,21 +151,24 @@ const SectionTitle = memo<{
   count?: number;
   onAction?: () => void;
   title: string;
-}>(({ action, count, onAction, title }) => (
-  <Flexbox horizontal align={'center'} justify={'space-between'}>
-    <Flexbox horizontal align={'center'} gap={7}>
-      <Text fontSize={16} weight={600}>
-        {title}
-      </Text>
-      {count !== undefined && <Tag>{count}</Tag>}
+}>(({ action, count, onAction, title }) => {
+  const { pageTitleFontSize } = useDensityTokens();
+  return (
+    <Flexbox horizontal align={'center'} justify={'space-between'}>
+      <Flexbox horizontal align={'center'} gap={7}>
+        <Text fontSize={pageTitleFontSize} weight={600}>
+          {title}
+        </Text>
+        {count !== undefined && <Tag>{count}</Tag>}
+      </Flexbox>
+      {action && (
+        <Button size={'small'} variant={'ghost'} onClick={onAction}>
+          {action}
+        </Button>
+      )}
     </Flexbox>
-    {action && (
-      <Button size={'small'} type={'text'} onClick={onAction}>
-        {action}
-      </Button>
-    )}
-  </Flexbox>
-));
+  );
+});
 
 const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => {
   const { t } = useTranslation('project');
@@ -254,7 +281,7 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
                     {t(`goals.status.${task.status}`, { defaultValue: task.status })}
                   </Tag>
                 }
-                onClick={() => navigate(taskDetailPath(task.id, undefined, task.name))}
+                onClick={() => navigate(taskDetailPath(task.identifier, undefined, task.name))}
               />
             ))
           )}
@@ -328,14 +355,22 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
             <Text type={'secondary'}>{t('sections.tasks')}</Text>
             <Text>{tasks.length}</Text>
           </Flexbox>
-          <Flexbox horizontal justify={'space-between'}>
+          <button
+            className={styles.summaryLink}
+            type={'button'}
+            onClick={() => navigate(getProjectSettingsPath(projectReference, 'members'))}
+          >
             <Text type={'secondary'}>{t('sections.agents')}</Text>
             <Text>{detail.agents?.length ?? 0}</Text>
-          </Flexbox>
-          <Flexbox horizontal justify={'space-between'}>
+          </button>
+          <button
+            className={styles.summaryLink}
+            type={'button'}
+            onClick={() => navigate(getProjectSettingsPath(projectReference, 'knowledge'))}
+          >
             <Text type={'secondary'}>{t('sections.knowledgeBases')}</Text>
             <Text>{detail.knowledgeBases?.length ?? 0}</Text>
-          </Flexbox>
+          </button>
         </Flexbox>
       </Flexbox>
     </div>

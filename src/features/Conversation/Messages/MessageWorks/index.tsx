@@ -1,8 +1,10 @@
 'use client';
 
 import type { WorkSummaryItem } from '@lobechat/types';
-import { createStaticStyles, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import type { ComponentProps } from 'react';
 import { memo } from 'react';
 
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
@@ -10,11 +12,27 @@ import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
 import { dataSelectors, useConversationStore } from '../../store';
 import { useVisitorWorkOpen } from './useVisitorWorkOpen';
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    width: 100%;
-  `,
-}));
+const styles = stylex.create({ container: { width: '100%' } });
+
+interface MessageWorkListProps {
+  items: WorkSummaryItem[];
+  onOpen?: ComponentProps<typeof WorkSummaryCard>['onOpen'];
+  showActions?: boolean;
+}
+
+export const MessageWorkList = memo<MessageWorkListProps>(({ items, onOpen, showActions }) => {
+  if (items.length === 0) return null;
+
+  return (
+    <Flexbox className={stylex.props(styles.container).className} gap={8}>
+      {items.map((item) => (
+        <WorkSummaryCard item={item} key={item.id} showActions={showActions} onOpen={onOpen} />
+      ))}
+    </Flexbox>
+  );
+});
+
+MessageWorkList.displayName = 'MessageWorkList';
 
 interface MessageWorksProps {
   rootOperationId?: string | null;
@@ -33,18 +51,13 @@ const MessageWorks = memo<MessageWorksProps>(({ rootOperationId }) => {
   const agentShareId = useConversationStore((s) => s.context.agentShareId);
   const handleVisitorOpen = useVisitorWorkOpen();
 
-  if (data.length === 0) return null;
-
+  // A share visitor reads the creator's Works; card actions belong to the creator.
   return (
-    <Flexbox className={styles.container} gap={8}>
-      {data.map((item) => (
-        <WorkSummaryCard
-          item={item}
-          key={item.id}
-          onOpen={agentShareId ? handleVisitorOpen : undefined}
-        />
-      ))}
-    </Flexbox>
+    <MessageWorkList
+      items={data}
+      showActions={!agentShareId}
+      onOpen={agentShareId ? handleVisitorOpen : undefined}
+    />
   );
 }, isEqual);
 

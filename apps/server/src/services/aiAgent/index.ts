@@ -1,9 +1,13 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
+import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
+  AgentRunInitRequest,
   AgentSenderMetadata,
+  CancelVirtualSubAgentParams,
+  CancelVirtualSubAgentResult,
   ExecAgentResult,
   ExecGroupAgentParams,
   ExecGroupAgentResult,
@@ -13,9 +17,14 @@ import type {
   ScheduleAgentRunParams,
   ScheduleAgentRunResult,
 } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  RequestTrigger,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
+import { sql } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -39,21 +48,35 @@ import type {
   AgentExecutionResult,
   AgentRuntimeServiceOptions,
   AgentStepContinuation,
+  DeferredMessagePatch,
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import {
+  completeDeferredShell,
+  type CompleteDeferredShellOutcome,
+  type CompleteDeferredShellParams,
+} from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import type {
   ExecGroupMemberParams,
   ExecGroupMemberResult,
   GroupActionMemberBridgeParams,
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
+import { DocumentService } from '@/server/services/document';
 import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
+import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
+import {
+  type BackgroundSubAgentResult,
+  deliverBackgroundSubAgentResults,
+} from './backgroundSubAgentDelivery';
+import { resolveForegroundInterventionConfig } from './foregroundIntervention';
 import { createGraphAwareAgentFactory } from './helpers/agentFactory';
 import { InterventionController } from './intervention/InterventionController';
 import type { ApprovalClaimState } from './pipeline/approvalResume';
+import { runDeferredOperationInit } from './pipeline/deferredInit';
 import { execAgentTurn, type ExecAgentTurnDeps } from './pipeline/execTurn';
 import {
   createGroupMemberApprovalDeps,
@@ -62,17 +85,27 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
+import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
+import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
 import { runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
+import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
 import type { RunFacts } from './runFacts';
 import { resolveAgentSenderFromOperation } from './sourceAttribution';
 import { startQueuedFollowUp } from './steerQueue';
 import { injectQueuedFollowUp } from './steerQueue/inject';
 import { findOwnLiveRuns } from './steerQueue/liveRuns';
+import { queueSubAgentSteer } from './steerQueue/subAgent';
 import type { SubAgentLlmRelayRequest } from './subAgentLlmRelay';
 import { closeSubAgentLlmRelay, openSubAgentLlmRelay } from './subAgentLlmRelay';
 import type { SubAgentRunDeps } from './subAgentRuns';
-import { execAgentMember, execAgentThreadRun, execIsolatedAgentMember } from './subAgentRuns';
+import {
+  armSubAgentTimeout,
+  cancelSubAgentThreadRun,
+  execAgentMember,
+  execAgentThreadRun,
+  execIsolatedAgentMember,
+} from './subAgentRuns';
 import type { InternalExecAgentParams } from './types';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -145,7 +178,7 @@ export class AiAgentService {
     this.agentService = new AgentService(db, userId, wsId);
     this.messageModel = new MessageModel(db, userId, wsId, undefined, messageModelOptions);
     this.connectorModel = new ConnectorModel(db, userId, wsId);
-    this.connectorToolModel = new ConnectorToolModel(db, userId, wsId);
+    this.connectorToolModel = new ConnectorToolModel(db, userId, wsId, { agentRun: true });
     this.pluginModel = new PluginModel(db, userId, wsId);
     this.taskModel = new TaskModel(db, userId, wsId);
     this.threadModel = new ThreadModel(db, userId, wsId);
@@ -163,10 +196,13 @@ export class AiAgentService {
       //
       // Arrow fields are auto-bound, so no `.bind(this)`.
       delegate: {
+        cancelVirtualSubAgent: this.cancelVirtualSubAgent,
+        deliverBackgroundSubAgentResults: this.deliverBackgroundSubAgentResults,
         execSubAgent: this.execSubAgent,
         execVirtualSubAgent: this.execVirtualSubAgent,
         execGroupMember: this.execGroupMember,
         injectQueuedFollowUp: this.injectQueuedFollowUp,
+        runDeferredInit: this.runDeferredInit,
         startQueuedFollowUp: this.startQueuedFollowUp,
         verifyShareRunStillAuthorized: this.verifyShareRunStillAuthorized,
       },
@@ -201,6 +237,8 @@ export class AiAgentService {
       agentRuntimeService: this.agentRuntimeService,
       execAgent: (p) => this.execAgent(p),
       messageModel: this.messageModel,
+      queueSubAgentSteer: (p) =>
+        queueSubAgentSteer({ db: this.db, userId: this.userId, workspaceId: this.workspaceId }, p),
       threadModel: this.threadModel,
       userId: this.userId,
     };
@@ -326,6 +364,14 @@ export class AiAgentService {
     return this.agentRuntimeService.executeStep(params);
   }
 
+  /**
+   * Whether someone already asked this run to stop. The run may still be
+   * finishing its current step, so its row can read `running` for a moment.
+   */
+  isOperationInterrupted(operationId: string): Promise<boolean> {
+    return this.agentRuntimeService.isOperationInterrupted(operationId);
+  }
+
   /** Continue a run parked in `waiting_for_client` (see AgentRuntimeService). */
   resumeFromClientLlmWait(
     params: Parameters<AgentRuntimeService['resumeFromClientLlmWait']>[0],
@@ -343,9 +389,15 @@ export class AiAgentService {
     return this.agentRuntimeService.createOperationLockOwner(operationId);
   }
 
-  /** Publish a step that an inline loop deferred instead of running. */
-  scheduleContinuation(continuation: AgentStepContinuation): Promise<void> {
-    return this.agentRuntimeService.scheduleContinuation(continuation);
+  /**
+   * Publish a step that an inline loop deferred instead of running, after the
+   * message patch its previous step left unpublished.
+   */
+  scheduleContinuation(
+    continuation: AgentStepContinuation,
+    deferredMessagePatch?: DeferredMessagePatch,
+  ): Promise<void> {
+    return this.agentRuntimeService.scheduleContinuation(continuation, deferredMessagePatch);
   }
 
   /** Release a lock retained across an inline step loop. */
@@ -364,6 +416,42 @@ export class AiAgentService {
    */
   completeSubAgentBridge(params: SubAgentBridgeParams): Promise<boolean> {
     return this.agentRuntimeService.completeSubAgentBridge(params);
+  }
+
+  /**
+   * Finish a shell command that outlived its tool call.
+   *
+   * Driven by `/api/agent/tool-result` when the gateway forwards a device's
+   * late `deferred` result. Routed through the AiAgentService like the other
+   * bridges so the placeholder backfill and the resume barrier stay
+   * workspace-scoped.
+   */
+  completeDeferredShell(
+    params: CompleteDeferredShellParams,
+  ): Promise<CompleteDeferredShellOutcome> {
+    return completeDeferredShell(
+      {
+        archiveResult: async ({ maxLength, ...input }) =>
+          (
+            await archiveToolResultIfNeeded({
+              ...input,
+              identifier: LocalSystemIdentifier,
+              limit: maxLength,
+              serverDB: this.db,
+              userId: this.userId,
+            })
+          ).content,
+        // The parked step never returned through `ServerToolTransport`, so this
+        // is the only place an `afterToolCall` policy can see its answer.
+        controlCompletedToolResult: (input) =>
+          this.agentRuntimeService.controlCompletedToolResult(input),
+        messageModel: this.messageModel,
+        serverDB: this.db,
+        tryResumeParentFromAsyncTool: (resumeParams, options) =>
+          this.agentRuntimeService.tryResumeParentFromAsyncTool(resumeParams, options),
+      },
+      params,
+    );
   }
 
   /**
@@ -503,9 +591,14 @@ export class AiAgentService {
       rollbackSnapshot: [],
     };
 
+    const runSlot: RunSlotClaim = {};
+    const runFee: RunFeeClaim = {};
+
     try {
-      return await execAgentTurn(this.execAgentTurnDeps, params, approvalClaim);
+      return await execAgentTurn(this.execAgentTurnDeps, params, approvalClaim, runSlot, runFee);
     } finally {
+      await releaseUnstartedRunSlot(runSlot, this.userId);
+      await releaseUnstartedRunFee(runFee, this.userId);
       if (
         !approvalClaim.continuationPrepared &&
         !approvalClaim.continuationStarted &&
@@ -530,8 +623,20 @@ export class AiAgentService {
    * 1. Create topic with groupId (if needed)
    * 2. Delegate to execAgent for the rest
    */
-  async execGroupAgent(params: ExecGroupAgentParams): Promise<ExecGroupAgentResult> {
-    const { agentId, groupId, message, topicId: inputTopicId, newTopic } = params;
+  async execGroupAgent(
+    params: ExecGroupAgentParams &
+      Pick<InternalExecAgentParams, 'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart'>,
+  ): Promise<ExecGroupAgentResult> {
+    const {
+      agentId,
+      clientIds,
+      fileIds,
+      groupId,
+      interactiveStart,
+      message,
+      topicId: inputTopicId,
+      newTopic,
+    } = params;
 
     log(
       'execGroupAgent: agentId=%s, groupId=%s, message=%s',
@@ -565,8 +670,12 @@ export class AiAgentService {
     // metadata and drives supervisor-flavored UI rendering.
     const result = await this.execAgent({
       agentId,
+      apiKeyId: params.apiKeyId,
       appContext: { groupId, orchestrationRole: 'supervisor', topicId },
       autoStart: true,
+      clientIds,
+      fileIds,
+      interactiveStart,
       prompt: message,
       trigger: RequestTrigger.Chat,
     });
@@ -606,9 +715,49 @@ export class AiAgentService {
           ?.visibility ?? null,
       findOperation: (operationId) => this.agentOperationModel.findById(operationId),
       findTopic: (topicId) => this.topicModel.findById(topicId),
+      findTriggerHop: (params) => this.messageModel.findLatestUserTurnHop(params),
       userId: this.userId,
       workspaceId: this.workspaceId,
     });
+
+  /**
+   * `AgentRuntimeDelegate.runDeferredInit` implementation — see
+   * `runDeferredOperationInit` in `./pipeline/deferredInit`.
+   *
+   * Arrow field (not a method) so it stays bound when handed to
+   * AgentRuntimeService.
+   */
+  runDeferredInit = async (params: {
+    operationId: string;
+    request: AgentRunInitRequest;
+    state: AgentState;
+  }) =>
+    runDeferredOperationInit(
+      {
+        agentDocumentsService: this.agentDocumentsService,
+        agentModel: this.agentModel,
+        bindTopicWorkingDirectory: (p) =>
+          bindTopicWorkingDirectory({ topicModel: this.topicModel }, p),
+        composioService: this.composioService,
+        connectorModel: this.connectorModel,
+        connectorToolModel: this.connectorToolModel,
+        db: this.db,
+        getMarketService: (runFacts) => this.getMarketService(runFacts),
+        messageModel: this.messageModel,
+        pluginModel: this.pluginModel,
+        readFileContent: async (fileId, shareGate) =>
+          (
+            await new DocumentService(this.db, this.userId, this.workspaceId).parseFile(
+              fileId,
+              shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
+            )
+          ).content ?? undefined,
+        topicModel: this.topicModel,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      },
+      params,
+    );
 
   /**
    * `AgentRuntimeDelegate.verifyShareRunStillAuthorized` implementation — see
@@ -629,6 +778,7 @@ export class AiAgentService {
   verifyShareRunStillAuthorized = async (params: {
     agentId: string;
     shareId: string;
+    visitorUserId?: string;
   }): Promise<boolean> => AgentShareModel.isRunStillAuthorized(this.db, params);
 
   /**
@@ -700,8 +850,9 @@ export class AiAgentService {
    * sub-agent so it cannot recursively spawn more sub-agents, and it registers
    * the bridge that backfills the parent's placeholder tool message.
    */
-  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> =>
-    execAgentThreadRun(this.subAgentRunDeps, params, {
+  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> => {
+    const result = await execAgentThreadRun(this.subAgentRunDeps, params, {
+      background: params.background,
       chatConfig: params.chatConfig,
       deviceId: params.deviceId,
       isSubAgent: true,
@@ -713,7 +864,97 @@ export class AiAgentService {
       model: params.model,
       provider: params.provider,
       resumeParentOnComplete: true,
+      timeLimitMs: params.timeout,
     });
+    await armSubAgentTimeout(this.subAgentRunDeps, params, result);
+    return result;
+  };
+
+  /**
+   * Stop a running `lobe-agent.callSubAgent` child for the agent that
+   * dispatched it — see `cancelSubAgentThreadRun`. Runtime delegate entry.
+   */
+  cancelVirtualSubAgent = (
+    params: CancelVirtualSubAgentParams,
+  ): Promise<CancelVirtualSubAgentResult> =>
+    cancelSubAgentThreadRun(
+      {
+        agentOperationModel: this.agentOperationModel,
+        interruptTask: (p) => this.interruptTask(p),
+        isOperationInterrupted: (operationId) => this.isOperationInterrupted(operationId),
+        messageModel: this.messageModel,
+        threadModel: this.threadModel,
+      },
+      params,
+    );
+
+  /**
+   * Hand a topic's finished background sub-agent results to their parent agent
+   * as a new turn — see `backgroundSubAgentDelivery`. Runtime delegate entry.
+   */
+  deliverBackgroundSubAgentResults = (params: {
+    settledOperationId?: string;
+    topicId: string;
+  }): Promise<void> =>
+    deliverBackgroundSubAgentResults(
+      {
+        agentOperationModel: this.agentOperationModel,
+        appendResultMessages: this.appendBackgroundResultMessages,
+        execAgent: (execParams) => this.execAgent(execParams),
+        messageModel: this.messageModel,
+        resolveInterventionConfig: () => resolveForegroundInterventionConfig(this.db, this.userId),
+        topicModel: this.topicModel,
+      },
+      params,
+    );
+
+  /**
+   * Land background sub-agent answers on the topic's main line as user
+   * messages whose sender is each sub-agent. Serialized per topic
+   * (with task callbacks too) so concurrent deliveries cannot anchor on the
+   * same leaf and fork the line; ids derive from the call, so a retried
+   * delivery skips what it already wrote. Returns the line's new leaf.
+   */
+  private appendBackgroundResultMessages = async (params: {
+    agentId: string;
+    results: BackgroundSubAgentResult[];
+    topicId: string;
+  }): Promise<string | undefined> => {
+    const { agentId, results, topicId } = params;
+
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${topicId}))`);
+      const messageModel = new MessageModel(tx, this.userId, this.workspaceId);
+      let leafId = await messageModel.getLastMainThreadSpineMessageId(topicId);
+
+      for (const item of results) {
+        const messageId = `subagent-cb-${item.callId}`;
+        if (await messageModel.findById(messageId)) continue;
+
+        await messageModel.create(
+          {
+            agentId,
+            content: item.result,
+            metadata: {
+              subAgentCallback: {
+                agentId: item.sender.agentId,
+                name: item.sender.name,
+                status: item.status,
+                threadId: item.threadId,
+              },
+            },
+            parentId: leafId,
+            role: 'user',
+            topicId,
+          },
+          messageId,
+        );
+        leafId = messageId;
+      }
+
+      return leafId;
+    });
+  };
 
   /**
    * Fork a single group member ("call agent member") under a `lobe-group-management`

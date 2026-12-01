@@ -1,3 +1,4 @@
+import { RequestTrigger } from '@lobechat/types';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,6 +92,7 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 const topicMock = {
+  resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
   create: vi.fn().mockResolvedValue({ id: 'topic-1', metadata: undefined }),
   findById: vi.fn().mockResolvedValue(undefined),
   releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
@@ -113,6 +115,15 @@ vi.mock('@/database/models/projectWorkingDirectory', () => ({
       resolve: mockResolveProjectDirectory,
       resolveForTopic: mockResolveProjectDirectoryForTopic,
     };
+  }),
+}));
+
+const { mockApplyPendingTopicMove } = vi.hoisted(() => ({
+  mockApplyPendingTopicMove: vi.fn(),
+}));
+vi.mock('@/database/repositories/projectDirectory', () => ({
+  ProjectDirectoryRepository: vi.fn().mockImplementation(function () {
+    return { applyPendingTopicMove: mockApplyPendingTopicMove };
   }),
 }));
 
@@ -189,6 +200,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     topicMock.create.mockResolvedValue({ id: 'topic-1', metadata: undefined });
+    topicMock.resolveConversationMode.mockImplementation(
+      async (_topicId: string, fallback: string) => fallback,
+    );
     topicMock.findById.mockResolvedValue(undefined);
     topicMock.updateMetadata.mockResolvedValue(undefined);
     mockMessageCreate.mockResolvedValue({ id: 'msg-1' });
@@ -226,6 +240,26 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
     platform: 'darwin' as const,
   };
 
+  const createAgentConfig = (agencyConfig: Record<string, unknown>) => ({
+    agencyConfig,
+    chatConfig: {},
+    files: [],
+    id: 'agent-1',
+    knowledgeBases: [],
+    model: 'gpt-4',
+    plugins: [],
+    provider: 'openai',
+    systemRole: 'You are a helpful assistant',
+  });
+
+  const createOwnerBotContext = () => ({
+    applicationId: 'app-1',
+    isOwner: true,
+    platform: 'discord',
+    platformThreadId: 'discord:guild-1:channel-1',
+    senderExternalUserId: 'owner-id',
+  });
+
   // Override the agent's agencyConfig and rebuild the service. Auto-activation
   // is now exclusive to `executionTarget: 'auto'` — the default (`local`) never
   // grabs a device — so the auto-activation specs opt in explicitly.
@@ -233,17 +267,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
     const { AgentService } = await import('@/server/services/agent');
     vi.mocked(AgentService).mockImplementation(function () {
       return {
-        getAgentConfig: vi.fn().mockResolvedValue({
-          agencyConfig,
-          chatConfig: {},
-          files: [],
-          id: 'agent-1',
-          knowledgeBases: [],
-          model: 'gpt-4',
-          plugins: [],
-          provider: 'openai',
-          systemRole: 'You are a helpful assistant',
-        }),
+        getAgentConfig: vi.fn().mockResolvedValue(createAgentConfig(agencyConfig)),
       } as any;
     });
     service = new AiAgentService(mockDb, userId);
@@ -257,13 +281,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -279,13 +297,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -301,13 +313,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -316,26 +322,22 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBeUndefined();
     });
 
-    it('should NOT auto-activate the single online device by default (executionTarget unset → local)', async () => {
-      // The default mode never grabs a device — only explicit `auto` does.
+    // A bot has no picker, so its unset target keeps the `local` → `auto`
+    // upgrade (keyed on the trigger bot callers always send).
+    it('should auto-activate the single online device by default (executionTarget unset → auto)', async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
-      await useAgencyConfig({}); // unset executionTarget → default `local`
+      await useAgencyConfig({});
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
+        trigger: RequestTrigger.Bot,
       });
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
-      expect(createOpArgs.activeDeviceId).toBeUndefined();
+      expect(createOpArgs.activeDeviceId).toBe('device-001');
     });
   });
 
@@ -362,7 +364,8 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
     // local-system system prompt's {{workingDirectory}} / {{hostname}}
     // placeholders resolve instead of reaching the LLM as literals. Multi-device
     // users still pick explicitly (the model selects via the remote-device
-    // tool). The default mode never auto-activates.
+    // tool). An unset target defaults to no device here; an explicit `local`
+    // never auto-activates.
     it('should auto-activate the only online device (executionTarget: auto)', async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
@@ -406,10 +409,57 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBeUndefined();
     });
 
-    it('should NOT auto-activate the single online device by default (unset → local)', async () => {
+    // The web default for an unset target: the user's only own device …
+    it("should run on the user's only own device by default from the web", async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
-      await useAgencyConfig({}); // unset executionTarget → default `local`
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'List my files',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBe('device-001');
+    });
+
+    // … and no device with several, so the user picks one.
+    it('should NOT activate a device by default from the web with several devices', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'List my files',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBeUndefined();
+    });
+
+    // A desktop request carries its own machine, which is the desktop default.
+    it('should run on the sending desktop by default (unset → local)', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        deviceId: 'device-002',
+        localDeviceId: 'device-002',
+        prompt: 'List my files',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBe('device-002');
+    });
+
+    it('should NOT auto-activate the single online device for an explicit local target', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
+      await useAgencyConfig({ executionTarget: 'local' });
 
       await service.execAgent({
         agentId: 'agent-1',
@@ -426,17 +476,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
         return {
-          getAgentConfig: vi.fn().mockResolvedValue({
-            agencyConfig,
-            chatConfig: {},
-            files: [],
-            id: 'agent-1',
-            knowledgeBases: [],
-            model: 'gpt-4',
-            plugins: [],
-            provider: 'openai',
-            systemRole: 'You are a helpful assistant',
-          }),
+          getAgentConfig: vi.fn().mockResolvedValue(createAgentConfig(agencyConfig)),
         } as any;
       });
       service = new AiAgentService(mockDb, userId);
@@ -486,17 +526,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
         return {
-          getAgentConfig: vi.fn().mockResolvedValue({
-            agencyConfig: { boundDeviceId: 'device-001' },
-            chatConfig: {},
-            files: [],
-            id: 'agent-1',
-            knowledgeBases: [],
-            model: 'gpt-4',
-            plugins: [],
-            provider: 'openai',
-            systemRole: 'You are a helpful assistant',
-          }),
+          getAgentConfig: vi
+            .fn()
+            .mockResolvedValue(createAgentConfig({ boundDeviceId: 'device-001' })),
         } as any;
       });
 
@@ -519,17 +551,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
         return {
-          getAgentConfig: vi.fn().mockResolvedValue({
-            agencyConfig: { boundDeviceId: 'device-001' },
-            chatConfig: {},
-            files: [],
-            id: 'agent-1',
-            knowledgeBases: [],
-            model: 'gpt-4',
-            plugins: [],
-            provider: 'openai',
-            systemRole: 'You are a helpful assistant',
-          }),
+          getAgentConfig: vi
+            .fn()
+            .mockResolvedValue(createAgentConfig({ boundDeviceId: 'device-001' })),
         } as any;
       });
 
@@ -636,17 +660,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
         return {
-          getAgentConfig: vi.fn().mockResolvedValue({
-            agencyConfig: { boundDeviceId: 'device-002' },
-            chatConfig: {},
-            files: [],
-            id: 'agent-1',
-            knowledgeBases: [],
-            model: 'gpt-4',
-            plugins: [],
-            provider: 'openai',
-            systemRole: 'You are a helpful assistant',
-          }),
+          getAgentConfig: vi
+            .fn()
+            .mockResolvedValue(createAgentConfig({ boundDeviceId: 'device-002' })),
         } as any;
       });
 
@@ -689,6 +705,70 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
       expect(createOpArgs.activeDeviceId).not.toBe('device-002');
       expect(createOpArgs.activeDeviceId).toBe('device-001');
+    });
+
+    // An unset target is a concrete platform default, not `auto`: a conversation
+    // that already ran on a machine stays there on later turns.
+    it('should reuse topic boundDeviceId for an unset target', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      topicMock.findById.mockResolvedValue({ metadata: { boundDeviceId: 'device-002' } });
+      await useAgencyConfig({});
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        appContext: { topicId: 'topic-existing' },
+        prompt: 'Run a command',
+      });
+
+      const createOpArgs = mockCreateOperation.mock.calls[0][0];
+      expect(createOpArgs.activeDeviceId).toBe('device-002');
+    });
+
+    // An explicit device on the request is a promise to the caller, so the new
+    // topic records that the binding was pinned rather than auto-picked — a
+    // later turn on an `auto` agent then stays on it instead of choosing
+    // whichever machine happens to be online.
+    it('should pin an explicitly requested device on the new topic metadata', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
+      await useAgencyConfig({ executionTarget: 'auto' });
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        deviceId: 'device-001',
+        prompt: 'Run a command',
+      });
+
+      expect(topicMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            boundDeviceId: 'device-001',
+            deviceBindingPinned: true,
+          }),
+        }),
+        undefined,
+      );
+    });
+
+    // Same setup as the "not silently reused" spec above, except the topic
+    // records that the device was chosen explicitly. An `auto` agent must now
+    // honour it even though both machines are online.
+    it('should keep a pinned topic device on later turns for an auto agent', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      topicMock.findById.mockResolvedValue({
+        metadata: { boundDeviceId: 'device-002', deviceBindingPinned: true },
+      });
+      await useAgencyConfig({ executionTarget: 'auto' });
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        appContext: { topicId: 'topic-existing' },
+        prompt: 'Run a command',
+      });
+
+      expect(mockCreateOperation.mock.calls[0][0].activeDeviceId).toBe('device-002');
     });
 
     it('should keep explicit topic binding when the bound device is offline', async () => {
@@ -786,6 +866,60 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(mockCreateOperation).toHaveBeenCalled();
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
       expect(createOpArgs.activeDeviceId).toBe('device-001');
+    });
+
+    // The Project tool's switchRunner records a folder mid-turn; the next turn
+    // a user message opens moves there before resolving where it runs.
+    it('moves to a pending project folder before routing the next turn', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
+      topicMock.findById.mockResolvedValue({
+        id: 'topic-1',
+        metadata: { boundDeviceId: 'device-001', pendingProjectWorkingDirectoryId: 'dir-2' },
+        projectId: 'project-1',
+        projectWorkingDirectoryId: 'dir-1',
+      });
+      mockApplyPendingTopicMove.mockResolvedValueOnce({
+        id: 'topic-1',
+        metadata: { boundDeviceId: 'device-002', workingDirectory: '/other' },
+        projectId: 'project-1',
+        projectWorkingDirectoryId: 'dir-2',
+      });
+      mockResolveProjectDirectoryForTopic.mockResolvedValueOnce({
+        deviceId: 'device-002',
+        path: '/other',
+        permission: 'readWrite',
+        platform: 'darwin',
+      });
+
+      await service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'Keep working',
+        appContext: { topicId: 'topic-1' },
+      });
+
+      expect(mockApplyPendingTopicMove).toHaveBeenCalledWith('topic-1');
+      expect(mockCreateOperation.mock.calls[0][0].activeDeviceId).toBe('device-002');
+    });
+
+    it('leaves a pending move alone on a resume of the same turn', async () => {
+      topicMock.findById.mockResolvedValue({
+        id: 'topic-1',
+        metadata: { pendingProjectWorkingDirectoryId: 'dir-2' },
+        projectId: 'project-1',
+      });
+
+      await service
+        .execAgent({
+          agentId: 'agent-1',
+          appContext: { topicId: 'topic-1' },
+          parentMessageId: 'msg-1',
+          prompt: '',
+          resume: true,
+        } as any)
+        .catch(() => undefined);
+
+      expect(mockApplyPendingTopicMove).not.toHaveBeenCalled();
     });
 
     // Regression: the directory lives on one device, so an offline device has to
@@ -888,13 +1022,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -982,13 +1110,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -1006,17 +1128,9 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
         return {
-          getAgentConfig: vi.fn().mockResolvedValue({
-            agencyConfig: { boundDeviceId: 'device-001' },
-            chatConfig: {},
-            files: [],
-            id: 'agent-1',
-            knowledgeBases: [],
-            model: 'gpt-4',
-            plugins: [],
-            provider: 'openai',
-            systemRole: 'You are a helpful assistant',
-          }),
+          getAgentConfig: vi
+            .fn()
+            .mockResolvedValue(createAgentConfig({ boundDeviceId: 'device-001' })),
         } as any;
       });
 
@@ -1054,13 +1168,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 
@@ -1074,13 +1182,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
 
       await service.execAgent({
         agentId: 'agent-1',
-        botContext: {
-          applicationId: 'app-1',
-          isOwner: true,
-          platform: 'discord',
-          platformThreadId: 'discord:guild-1:channel-1',
-          senderExternalUserId: 'owner-id',
-        } as any,
+        botContext: createOwnerBotContext() as any,
         prompt: 'List my files',
       });
 

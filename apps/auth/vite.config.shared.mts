@@ -9,9 +9,11 @@ import { viteMarkdownImport } from '../../plugins/vite/markdownImport';
 import { viteNodeModuleStub } from '../../plugins/vite/nodeModuleStub';
 import { vitePlatformResolve } from '../../plugins/vite/platformResolve';
 import {
+  sharedRendererClientBuild,
   sharedRendererDedupe,
   sharedRendererDefine,
 } from '../../plugins/vite/sharedRendererConfig';
+import { stylexPlugin, stylexTokenModules } from '../../plugins/vite/stylex';
 import { DEFAULT_PRERENDER_LOCALE } from './app/lib/prerender';
 
 export interface AuthRrConfigOptions {
@@ -147,15 +149,17 @@ export const createAuthRrConfig = ({ appRoot, repoRoot, resolvePlugins }: AuthRr
   return defineConfig(({ command }) => ({
     base: command === 'serve' ? '/' : process.env.VITE_CDN_BASE || '/',
     environments: {
-      client: { define },
+      client: { build: sharedRendererClientBuild, define },
       ssr: {
         define: prerenderDefine,
         // The prerender pass runs the built server bundle through plain Node,
         // which rejects the extensionless directory imports some published `es/`
         // bundles still ship — bundle every dependency instead of externalizing.
         resolve: { noExternal: command === 'build' ? true : [] },
+        optimizeDeps: { exclude: [...stylexTokenModules] },
       },
     },
+    optimizeDeps: { exclude: [...stylexTokenModules] },
     plugins: [
       process.env.AUTH_TRACE_MODULE ? moduleTrace(process.env.AUTH_TRACE_MODULE) : undefined,
       authClientStubs(),
@@ -164,6 +168,8 @@ export const createAuthRrConfig = ({ appRoot, repoRoot, resolvePlugins }: AuthRr
       viteMarkdownImport(),
       viteNodeModuleStub(),
       vitePlatformResolve('web'),
+      // Both environments render StyleX components; the client build emits the CSS.
+      stylexPlugin(),
       reactRouter(),
       ...lobeIconImports(),
       ...(resolvePlugins ?? []),

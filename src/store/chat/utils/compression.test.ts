@@ -25,6 +25,21 @@ describe('compression utils', () => {
     ).toEqual(['user-1', 'tool-1']);
   });
 
+  it('should keep the given message and later ones out of compression candidates', () => {
+    const messages = [
+      { id: 'user-1', role: 'user' },
+      { id: 'assistant-1', role: 'assistant' },
+      { id: 'user-2', role: 'user' },
+      { id: 'assistant-2', role: 'assistant' },
+    ] as any[];
+
+    expect(getCompressionCandidateMessageIds(messages, { beforeMessageId: 'user-2' })).toEqual([
+      'user-1',
+      'assistant-1',
+    ]);
+    expect(getCompressionCandidateMessageIds(messages, { beforeMessageId: 'missing' })).toEqual([]);
+  });
+
   it('should detect running compression operations in the same conversation context', () => {
     const operations: Operation[] = [
       {
@@ -76,5 +91,15 @@ describe('compression utils', () => {
     expect(message.id).toBe('temp-group-1');
     expect(message.metadata).toEqual({ expanded: true });
     expect(message.compressedMessages).toEqual([]);
+  });
+
+  it('marks a pending group that already sits after the history it folds', () => {
+    const message = createPendingCompressedGroup({
+      agentId: 'agent-1',
+      id: 't',
+      keepPosition: true,
+    });
+
+    expect(message.metadata).toEqual({ expanded: true, keepPosition: true });
   });
 });

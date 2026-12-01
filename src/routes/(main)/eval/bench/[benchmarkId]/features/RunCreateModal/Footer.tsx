@@ -1,7 +1,14 @@
 'use client';
 
-import { type DropdownItem, DropdownMenu, Flexbox } from '@lobehub/ui';
-import { Button, createStaticStyles, ModalFooter, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createStaticStyles,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  ModalFooter,
+  useModalContext,
+} from '@lobehub/ui';
 import { ChevronDown } from 'lucide-react';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,11 +58,11 @@ const RunCreateFooter: FC<FooterProps> = ({ loading, onCreateAndStart, onCreateO
         {t('common.cancel')}
       </Button>
       <Flexbox horizontal className={styles.splitButton}>
-        <Button loading={loading} type="primary" onClick={onCreateOnly}>
+        <Button loading={loading} variant="primary" onClick={onCreateOnly}>
           {t('run.create.createOnly')}
         </Button>
         <DropdownMenu items={menuItems}>
-          <Button icon={<ChevronDown size={14} />} loading={loading} type="primary" />
+          <Button icon={<ChevronDown size={14} />} loading={loading} variant="primary" />
         </DropdownMenu>
       </Flexbox>
     </ModalFooter>

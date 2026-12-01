@@ -173,7 +173,11 @@ export const settleRunningOperation = async (
       .update(topics)
       .set({
         metadata,
-        ...(isRoot && existing.status === 'running' ? { status } : {}),
+        ...(isRoot &&
+        (existing.status === 'running' ||
+          (options.settleWaitingForHuman && existing.status === 'waitingForHuman'))
+          ? { status }
+          : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
@@ -437,6 +441,6 @@ export const isRunningOperationAlive = async (
 
   // Claims `running`/`idle`, but a killed process never writes a terminal
   // status — age it out so the topic is not held forever.
-  const startedAt = operation.createdAt ? new Date(operation.createdAt).getTime() : Number.NaN;
-  return !Number.isFinite(startedAt) || Date.now() - startedAt < ABANDONED_OPERATION_TTL_MS;
+  // agent_operations.created_at is NOT NULL DEFAULT now().
+  return Date.now() - operation.createdAt.getTime() < ABANDONED_OPERATION_TTL_MS;
 };

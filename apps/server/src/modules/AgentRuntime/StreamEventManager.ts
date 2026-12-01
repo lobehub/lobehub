@@ -87,8 +87,8 @@ const stripStateForStream = <T extends Record<string, any>>(
 
 /**
  * Chokepoint helper applied inside every stream-event publish site.
- * Step completion events omit finalState unless the persisted run host opts in.
- * For other events carrying a `finalState`, strip `expertise`, `messages`,
+ * Step completion events omit finalState unless the persisted run host opts in,
+ * and step start events omit their `uiMessages` snapshot. For other events carrying a `finalState`, strip `expertise`, `messages`,
  * and the tool-set group off it (see `stripStateForStream` for the rationale).
  *
  * Centralizing the strip here means new callers — including direct
@@ -109,6 +109,15 @@ export const stripFinalStateInEventData = (data: unknown, eventType?: unknown): 
     const { finalState: _finalState, ...rest } = record;
     return rest;
   }
+  // A step_start snapshot is the whole message list (megabytes on a long topic),
+  // one per step. Clients take it from the gateway push, which publishes the
+  // event before this strip; nothing reads it back from the stream (the SSE
+  // route serves the CLI, which ignores it), so a stored copy per step only
+  // grew the stream and every replay of it.
+  if (eventType === 'step_start' && 'uiMessages' in record) {
+    const { uiMessages: _uiMessages, ...rest } = record;
+    return rest;
+  }
   const finalState = record.finalState;
   if (!finalState || typeof finalState !== 'object') return data;
   return { ...record, finalState: stripStateForStream(finalState as Record<string, any>) };
@@ -127,6 +136,13 @@ export interface StreamEvent {
   stepIndex: number;
   timestamp: number;
   type: AgentStreamEventType;
+}
+
+export interface StreamHistoryPage {
+  available: boolean;
+  events: StreamEvent[];
+  hasMore: boolean;
+  nextCursor: string;
 }
 
 export interface StreamChunkData {
@@ -154,6 +170,40 @@ export interface StreamChunkData {
   relayCallId?: string;
   toolsCalling?: ChatToolPayload[];
 }
+
+const STREAM_ID = /^(\d+)(?:-(\d+))?$/;
+
+/**
+ * Order two Redis stream ids (`<ms>-<seq>`): negative when `a` is older,
+ * positive when newer, `NaN` when either is not a stream id (client-supplied
+ * cursors are untrusted), so every `< 0` / `> 0` check fails closed.
+ */
+export const compareStreamIds = (a: string, b: string): number => {
+  const ma = STREAM_ID.exec(a);
+  const mb = STREAM_ID.exec(b);
+  if (!ma || !mb) return Number.NaN;
+  const ms = BigInt(ma[1]) - BigInt(mb[1]);
+  if (ms !== 0n) return ms < 0n ? -1 : 1;
+  const seq = BigInt(ma[2] ?? '0') - BigInt(mb[2] ?? '0');
+  return seq === 0n ? 0 : seq < 0n ? -1 : 1;
+};
+
+/** Decode one Redis stream entry (`[id, [field, value, ...]]`) into a `StreamEvent`. */
+const parseStreamEntry = (id: string, fields: string[]): StreamEvent => {
+  const eventData: any = {};
+  for (let i = 0; i < fields.length; i += 2) {
+    const key = fields[i];
+    const value = fields[i + 1];
+    if (key === 'data') {
+      eventData[key] = JSON.parse(value);
+    } else if (key === 'stepIndex' || key === 'timestamp') {
+      eventData[key] = parseInt(value);
+    } else {
+      eventData[key] = value;
+    }
+  }
+  return { ...eventData, id } as StreamEvent;
+};
 
 export class StreamEventManager {
   private redis: Redis;
@@ -193,33 +243,23 @@ export class StreamEventManager {
   }
 
   /**
-   * Publish stream event to Redis Stream
+   * Fields of one stream entry, in the order XADD takes them. The chokepoint
+   * strip removes `data.finalState` from `step_complete` (and trims it
+   * elsewhere) before serialization, so a single xadd cannot blow past
+   * Upstash's 10 MB request limit on long topics.
    */
-  async publishStreamEvent(
+  private buildEntry(
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
-  ): Promise<string> {
-    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
-
+  ): { args: string[]; eventData: StreamEvent } {
     const eventData: StreamEvent = {
       ...event,
-      // Chokepoint strip — every event passing through here gets its
-      // `data.finalState` removed for step_complete, otherwise trimmed, before
-      // serialization so a single xadd can't blow past Upstash's 10 MB
-      // request limit on long topics.
       data: stripFinalStateInEventData(event.data, event.type),
       operationId,
       timestamp: Date.now(),
     };
-
-    try {
-      const xaddStart = Date.now();
-      const eventId = await this.redis.xadd(
-        streamKey,
-        'MAXLEN',
-        '~',
-        '1000', // Limit stream length to prevent memory overflow
-        '*', // Auto-generate ID
+    return {
+      args: [
         'type',
         eventData.type,
         'stepIndex',
@@ -230,6 +270,40 @@ export class StreamEventManager {
         JSON.stringify(eventData.data),
         'timestamp',
         eventData.timestamp.toString(),
+      ],
+      eventData,
+    };
+  }
+
+  /**
+   * Rethrows with the message only. An ioredis `ReplyError` carries
+   * `command.args`, which holds the event payload (user conversation content),
+   * and a caller that logs the thrown error or its `cause` would write it out.
+   */
+  private scrubPublishError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[StreamEventManager] Failed to publish stream event:', message);
+    return new Error(message);
+  }
+
+  /**
+   * Publish stream event to Redis Stream
+   */
+  async publishStreamEvent(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): Promise<string> {
+    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
+    const { args, eventData } = this.buildEntry(operationId, event);
+
+    try {
+      const xaddStart = Date.now();
+      const eventId = await this.redis.xadd(
+        streamKey,
+        // Retain every event until the stream's inactivity TTL expires.
+        // Count trimming makes a reconnect silently lose earlier output.
+        '*', // Auto-generate ID
+        ...args,
       );
       const xaddEnd = Date.now();
 
@@ -254,9 +328,78 @@ export class StreamEventManager {
 
       return eventId as string;
     } catch (error) {
-      console.error('[StreamEventManager] Failed to publish stream event:', error);
-      throw error;
+      throw this.scrubPublishError(error);
     }
+  }
+
+  /**
+   * Publish several events of one operation in one round trip: every XADD in
+   * order, then a single EXPIRE. `publishStreamEvent` per event costs two serial
+   * round trips each, 16 for an 8-event ingest batch.
+   *
+   * A plain pipeline, not MULTI: nothing here needs the batch to be atomic. An
+   * ingest batch has one writer per operation, and a stream entry that landed
+   * is valid on its own. Without MULTI a failing command does not abort the
+   * rest, and the reply says per command which XADD was stored. `onStored` is
+   * called with the index of each event of the contiguous successful prefix
+   * (stopping at the first failed XADD), before this rejects, so the caller
+   * latches exactly those as published. Entries stored after the failure are
+   * not reported: a retry republishes them after the failed event, keeping the
+   * stream in batch order (a chunk never lands before its stream_start). That
+   * may duplicate those entries, which is cheaper than reordering.
+   *
+   * Resolves once every XADD succeeded. A failed EXPIRE only logs: the stream's
+   * TTL was set by an earlier publish and the next one sets it again.
+   *
+   * @returns the stream ids, in the order of `events`
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    if (events.length === 0) return [];
+    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
+
+    try {
+      const pipeline = this.redis.pipeline();
+      for (const event of events) {
+        pipeline.xadd(streamKey, '*', ...this.buildEntry(operationId, event).args);
+      }
+      pipeline.expire(streamKey, this.STREAM_RETENTION);
+
+      // Per-command failures are in the reply, not a rejection.
+      const results = await pipeline.exec();
+      if (!results) throw new Error('Stream publish pipeline returned no reply');
+
+      const ids: string[] = [];
+      let firstFailure: Error | undefined;
+      for (let index = 0; index < events.length; index += 1) {
+        const [err, id] = results[index] ?? [new Error('Stream publish reply missing'), undefined];
+        if (err) {
+          firstFailure ??= err;
+          continue;
+        }
+        ids[index] = id as string;
+        // Only the contiguous prefix is reported: past a failure, a retry
+        // republishes the failed event, which must not land after later ones.
+        if (!firstFailure) onStored?.(index);
+      }
+      if (firstFailure) throw firstFailure;
+
+      const expireError = results[events.length]?.[0];
+      if (expireError) log('Failed to refresh stream retention: %s', expireError.message);
+
+      log('Published %d events for operation %s', events.length, operationId);
+      return ids;
+    } catch (error) {
+      throw this.scrubPublishError(error);
+    }
+  }
+
+  async deleteStreamEvents(operationId: string, eventIds: string[]): Promise<void> {
+    if (eventIds.length === 0) return;
+    await this.redis.xdel(`${this.STREAM_PREFIX}:${operationId}`, ...eventIds);
   }
 
   /**
@@ -350,26 +493,7 @@ export class StreamEventManager {
             const events: StreamEvent[] = [];
 
             for (const [id, fields] of messages) {
-              const eventData: any = {};
-
-              // Parse Redis Stream fields
-              for (let i = 0; i < fields.length; i += 2) {
-                const key = fields[i];
-                const value = fields[i + 1];
-
-                if (key === 'data') {
-                  eventData[key] = JSON.parse(value);
-                } else if (key === 'stepIndex' || key === 'timestamp') {
-                  eventData[key] = parseInt(value);
-                } else {
-                  eventData[key] = value;
-                }
-              }
-
-              events.push({
-                ...eventData,
-                id, // Redis Stream event ID
-              } as StreamEvent);
+              events.push(parseStreamEntry(id, fields));
 
               currentLastId = id;
             }
@@ -452,19 +576,7 @@ export class StreamEventManager {
     let currentLastId = fromId;
 
     for (const [id, fields] of messages) {
-      const eventData: any = {};
-      for (let i = 0; i < fields.length; i += 2) {
-        const key = fields[i];
-        const value = fields[i + 1];
-        if (key === 'data') {
-          eventData[key] = JSON.parse(value);
-        } else if (key === 'stepIndex' || key === 'timestamp') {
-          eventData[key] = parseInt(value);
-        } else {
-          eventData[key] = value;
-        }
-      }
-      events.push({ ...eventData, id } as StreamEvent);
+      events.push(parseStreamEntry(id, fields));
       currentLastId = id;
     }
 
@@ -480,28 +592,55 @@ export class StreamEventManager {
     try {
       const results = await this.redis.xrevrange(streamKey, '+', '-', 'COUNT', count);
 
-      return results.map(([id, fields]) => {
-        const eventData: any = { id };
-
-        for (let i = 0; i < fields.length; i += 2) {
-          const key = fields[i];
-          const value = fields[i + 1];
-
-          if (key === 'data') {
-            eventData[key] = JSON.parse(value);
-          } else if (key === 'stepIndex' || key === 'timestamp') {
-            eventData[key] = parseInt(value);
-          } else {
-            eventData[key] = value;
-          }
-        }
-
-        return eventData as StreamEvent;
-      });
+      return results.map(([id, fields]) => parseStreamEntry(id, fields));
     } catch (error) {
       console.error('[StreamEventManager] Failed to get stream history:', error);
       return [];
     }
+  }
+
+  /** Forward, exclusive-cursor replay; never substitute a truncated suffix for full history. */
+  async getStreamHistoryPage(
+    operationId: string,
+    cursor = '0',
+    limit = 200,
+  ): Promise<StreamHistoryPage> {
+    const key = `${this.STREAM_PREFIX}:${operationId}`;
+    const unavailable = { available: false, events: [], hasMore: false, nextCursor: cursor };
+    let cursorRemoved = false;
+    if (cursor !== '0') {
+      const previous = await this.redis.xrange(key, cursor, cursor, 'COUNT', 1);
+      if (previous.length === 0) {
+        // A missing cursor is either lost history (expired stream, legacy
+        // trimmed prefix) or a superseded snapshot removed by
+        // `deleteStreamEvents`. Removal only happens mid-stream: the stream
+        // still starts at its init and a newer entry follows the cursor.
+        const [first] = await this.redis.xrange(key, '-', '+', 'COUNT', 1);
+        const anchored =
+          !!first &&
+          parseStreamEntry(first[0], first[1]).type === 'agent_runtime_init' &&
+          compareStreamIds(first[0], cursor) < 0;
+        if (!anchored) return unavailable;
+        cursorRemoved = true;
+      }
+    }
+    const rows = await this.redis.xrange(
+      key,
+      cursor === '0' ? '-' : `(${cursor}`,
+      '+',
+      'COUNT',
+      limit + 1,
+    );
+    if (cursorRemoved && rows.length === 0) return unavailable;
+    const events = rows.slice(0, limit).map(([id, fields]) => parseStreamEntry(id, fields));
+    // Legacy streams may already have been trimmed before this deployment.
+    if (cursor === '0' && events[0]?.type !== 'agent_runtime_init') return unavailable;
+    return {
+      available: true,
+      events,
+      hasMore: rows.length > limit,
+      nextCursor: events.at(-1)?.id ?? cursor,
+    };
   }
 
   /**

@@ -86,6 +86,22 @@ export const createHarness = (
       messages.set(id, { ...existing, ...patch });
       return { success: true };
     }),
+    updateStreamedContent: vi.fn(
+      async (
+        id: string,
+        input: { content?: string; metadata?: Record<string, any>; reasoning?: any },
+      ) => {
+        const existing = messages.get(id);
+        if (!existing) return { applied: false };
+        messages.set(id, {
+          ...existing,
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
+          metadata: { ...existing.metadata, ...input.metadata },
+        });
+        return { applied: true };
+      },
+    ),
     updateToolMessage: vi.fn(
       async (
         id: string,
@@ -141,7 +157,7 @@ export const createHarness = (
         return match?.id;
       },
     ),
-    listMessagePluginsByTopic: vi.fn(async (_topicId: string) => []),
+    listToolCallIndexByTopic: vi.fn(async (_topicId: string) => []),
     updateMessagePlugin: vi.fn(async (id: string, patch: Record<string, unknown>) => {
       const existing = messages.get(id);
       if (existing) messages.set(id, { ...existing, plugin: { ...existing.plugin, ...patch } });

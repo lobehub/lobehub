@@ -2,6 +2,7 @@ import type { UIChatMessage } from '@lobechat/types';
 
 import { type MessageListQueryContext, normalizeMessageListQueryContext } from '@/libs/swr/keys';
 import { lambdaClient } from '@/libs/trpc/client';
+import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import type { MessageListPage, MessageRoundCursor } from './cache';
 
@@ -10,6 +11,9 @@ import type { MessageListPage, MessageRoundCursor } from './cache';
  * matching the newest-first window `getMessages` serves.
  */
 export const MESSAGE_PAGE_ROW_BUDGET = 1000;
+
+// Client-mode reads keep the full budget: the client runtime replays the loaded rows as model history.
+export const GATEWAY_PAGE_ROW_BUDGET = 500;
 
 /** Page sizes for reading a topic forward from its first round. */
 export interface ForwardPageSize {
@@ -24,6 +28,7 @@ export const SHARED_TOPIC_FIRST_PAGE: ForwardPageSize = { countBudget: 200, roun
 export const FORWARD_PAGE: ForwardPageSize = { countBudget: 1000, roundLimit: 5 };
 
 export interface RoundCursorReadParams extends MessageListQueryContext {
+  omitReasoningContent?: boolean;
   projectToolPayloads?: boolean;
   skipWorks?: boolean;
 }
@@ -34,10 +39,11 @@ export const toRoundCursorQueryInput = (
   cursor: MessageRoundCursor | null,
 ) => ({
   agentId: params.agentId,
-  countBudget: MESSAGE_PAGE_ROW_BUDGET,
+  countBudget: params.projectToolPayloads ? GATEWAY_PAGE_ROW_BUDGET : MESSAGE_PAGE_ROW_BUDGET,
   cursor,
   groupId: params.groupId,
-  includeFileWorks: true,
+  ...workTypeOptIn(),
+  omitReasoningContent: params.omitReasoningContent,
   projectToolPayloads: params.projectToolPayloads,
   // The row budget is the real bound; ask for as many whole rounds as it holds.
   roundLimit: MESSAGE_PAGE_ROW_BUDGET,
@@ -59,10 +65,25 @@ export const toMessageListPage = (page: RoundCursorQueryResult): MessageListPage
 export const readMessagesByRoundCursor = async (
   params: RoundCursorReadParams,
   cursor: MessageRoundCursor | null,
-): Promise<MessageListPage> =>
-  toMessageListPage(
-    await lambdaClient.message.getMessagesByCursor.query(toRoundCursorQueryInput(params, cursor)),
-  );
+): Promise<MessageListPage> => {
+  const input = toRoundCursorQueryInput(params, cursor);
+  const page = toMessageListPage(await lambdaClient.message.getMessagesByCursor.query(input));
+
+  if (cursor === null) {
+    const key = primeKey(params);
+    if (input.countBudget < MESSAGE_PAGE_ROW_BUDGET && page.olderCursor)
+      partialHeadWindows.add(key);
+    else partialHeadWindows.delete(key);
+  }
+
+  return page;
+};
+
+const partialHeadWindows = new Set<string>();
+
+// A head page smaller than the client runtime's history window: a client-side run must reload it first.
+export const isPartialHeadWindow = (context: MessageListQueryContext): boolean =>
+  partialHeadWindows.has(primeKey(context));
 
 /** The `getMessagesByCursor` input for one forward page, starting after `cursor`. */
 export const toForwardRoundCursorQueryInput = (
@@ -75,7 +96,7 @@ export const toForwardRoundCursorQueryInput = (
   cursor,
   direction: 'forward' as const,
   groupId: params.groupId,
-  includeFileWorks: true,
+  ...workTypeOptIn(),
   roundLimit: size.roundLimit,
   topicId: params.topicId,
   topicShareId: params.topicShareId,

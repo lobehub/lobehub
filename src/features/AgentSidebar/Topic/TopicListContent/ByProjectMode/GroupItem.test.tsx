@@ -28,6 +28,9 @@ const directoryRows = vi.hoisted(
       deviceId?: string;
       deviceName?: string;
       path?: string;
+      environmentId?: string;
+      instanceId?: string;
+      permission?: string;
     }>,
 );
 const subGroupModeMock = vi.hoisted(() => ({ value: 'none' as string }));
@@ -45,12 +48,19 @@ vi.mock('@/store/global', () => ({
     }),
 }));
 
+const useFetchDevicesMock = vi.hoisted(() => vi.fn(() => ({})));
+const deviceRows = vi.hoisted(() => [
+  { deviceId: 'device-2', friendlyName: 'Studio Linux', scope: 'personal' },
+  // This desktop (`device-1`) as a workspace device: same machine, own id.
+  { deviceId: 'device-1-ws', hostname: 'mocha-laptop', scope: 'workspace' },
+  { deviceId: 'device-1', hostname: 'mocha-laptop', scope: 'personal' },
+]);
 vi.mock('@/store/device', () => ({
   deviceSelectors: { deviceList: (s: { devices: unknown[] }) => s.devices },
   useDeviceStore: (selector: (state: object) => unknown) =>
     selector({
-      devices: [{ deviceId: 'device-2', friendlyName: 'Studio Linux' }],
-      useFetchDevices: () => ({}),
+      devices: deviceRows,
+      useFetchDevices: useFetchDevicesMock,
     }),
 }));
 
@@ -85,11 +95,6 @@ vi.mock('@/helpers/agentWorkingDirectory', () => ({
 const openBindDirectoryModalMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/Projects/WorkingDirectories/BindDirectoryModal', () => ({
   openBindDirectoryModal: openBindDirectoryModalMock,
-}));
-
-const openProjectTopicModalMock = vi.hoisted(() => vi.fn());
-vi.mock('@/features/Projects/WorkingDirectories/StartDirectoryModal', () => ({
-  openProjectTopicModal: openProjectTopicModalMock,
 }));
 
 vi.mock('react-router', () => ({
@@ -166,6 +171,7 @@ vi.mock('@/store/user', () => ({
 }));
 vi.mock('@/store/user/selectors', () => ({
   preferenceSelectors: { topicSortBy: () => 'updatedAt' },
+  userGeneralSettingsSelectors: { interfaceDensity: () => 'loose' },
   userProfileSelectors: { userId: () => 'user-1' },
 }));
 
@@ -179,6 +185,23 @@ vi.mock('@/store/chat', () => {
   });
   return { useChatStore };
 });
+
+const pullRequestsByTopicMock = vi.hoisted(() => ({ value: {} as Record<string, unknown[]> }));
+const listTopicsPullRequestsMock = vi.hoisted(() =>
+  vi.fn(async (ids: string[]) =>
+    Object.fromEntries(
+      ids.flatMap((id) =>
+        pullRequestsByTopicMock.value[id] ? [[id, pullRequestsByTopicMock.value[id]]] : [],
+      ),
+    ),
+  ),
+);
+vi.mock('@/services/work', () => ({
+  workService: { listTopicsPullRequests: listTopicsPullRequestsMock },
+}));
+vi.mock('@/store/device/gitReview/store', () => ({
+  useGitReviewStore: { getState: () => ({ gitPullRequestDetailMap: {} }) },
+}));
 
 vi.mock('@/store/chat/selectors', () => ({
   operationSelectors: {
@@ -326,24 +349,147 @@ describe('Project topic group item', () => {
     expect(document.body.textContent).not.toContain('groupTitle.byDevice.unknown');
   });
 
-  it('archives only this group\'s merged-PR topics from the group "more" menu', async () => {
-    const merged = { github: { pullRequest: { mergedAt: '2026-10-01', state: 'closed' } } };
+  /** @example a single directory lives on one device; device sections would nest the device under its own folder. */
+  it('offers no device grouping for a single project-directory group', async () => {
+    render(
+      <AccordionRoot defaultValue={['project-directory:dir-1']}>
+        <GroupItem
+          expanded
+          group={{
+            children: [
+              {
+                id: 't1',
+                metadata: { boundDeviceId: 'device-2' },
+                projectWorkingDirectoryId: 'dir-1',
+                title: 'Directory topic',
+              },
+            ] as any,
+            id: 'project-directory:dir-1',
+          }}
+        />
+      </AccordionRoot>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'topics.subGroup.title' }));
+    expect(await screen.findByText('topics.subGroup.byTime')).toBeTruthy();
+    expect(screen.queryByText('topics.subGroup.byDevice')).toBeNull();
+  });
+
+  it("sections a folder by device once it merges this machine's two device identities", () => {
+    subGroupModeMock.value = 'byDevice';
+    const folder = (id: string, boundDeviceId: string) => ({
+      id,
+      metadata: { boundDeviceId, workingDirectory: '/tmp/x' },
+      title: id,
+    });
+    render(
+      <AccordionRoot defaultValue={['project:/tmp/x']}>
+        <GroupItem
+          expanded
+          group={{
+            children: [
+              folder('Desktop topic', 'device-1'),
+              folder('Shared topic', 'device-1-ws'),
+            ] as any,
+            id: 'project:/tmp/x',
+            title: 'x',
+          }}
+        />
+      </AccordionRoot>,
+    );
+
+    const text = document.body.textContent ?? '';
+    // Both sections are "mocha-laptop"; the category tells them apart.
+    expect(text.match(/mocha-laptop/g)).toHaveLength(2);
+    expect(text.indexOf('heteroAgent.executionTarget.local')).toBeLessThan(
+      text.indexOf('Desktop topic'),
+    );
+    expect(text.indexOf('Desktop topic')).toBeLessThan(
+      text.indexOf('heteroAgent.executionTarget.workspaceGroup'),
+    );
+    expect(text.indexOf('heteroAgent.executionTarget.workspaceGroup')).toBeLessThan(
+      text.indexOf('Shared topic'),
+    );
+  });
+
+  it('names the device of a folder that another machine also has', () => {
     render(
       <AccordionRoot>
         <GroupItem
           expanded
           group={{
             children: [
-              {
-                id: 't-merged',
-                metadata: { workingDirectory: '/tmp/x', workingDirectoryConfig: { git: merged } },
-                title: 'Merged',
-              },
+              { id: 't1', metadata: { boundDeviceId: 'device-2', workingDirectory: '/tmp/x' } },
+            ] as any,
+            deviceId: 'device-2',
+            id: 'project:device-2:/tmp/x',
+            title: 'x',
+          }}
+        />
+      </AccordionRoot>,
+    );
+
+    expect(document.body.textContent).toContain(
+      'Studio Linux · heteroAgent.executionTarget.personalGroup',
+    );
+    expect(useFetchDevicesMock).toHaveBeenCalledWith(true);
+  });
+
+  it('skips the device list fetch for a group without a device', () => {
+    useFetchDevicesMock.mockClear();
+    render(
+      <AccordionRoot>
+        <GroupItem
+          expanded
+          group={{
+            children: [{ id: 't1', metadata: { workingDirectory: '/tmp/x' } }] as any,
+            id: 'project:/tmp/x',
+            title: 'x',
+          }}
+        />
+      </AccordionRoot>,
+    );
+
+    expect(useFetchDevicesMock).not.toHaveBeenCalled();
+  });
+
+  it('archives only this group\'s merged-PR topics from the group "more" menu', async () => {
+    const pullRequest = (number: number, status: string) => ({
+      identifier: `lobehub/lobehub#${number}`,
+      linkedAt: new Date('2026-11-20T00:00:00Z'),
+      number,
+      repoFullName: 'lobehub/lobehub',
+      scm: null,
+      source: 'created',
+      status,
+      title: null,
+      url: null,
+      vouched: true,
+      workId: `work-${number}`,
+    });
+    // The PRs come from the topics' Work rows, not a branch snapshot.
+    pullRequestsByTopicMock.value = {
+      't-done': [pullRequest(2, 'merged')],
+      't-merged': [pullRequest(1, 'merged')],
+      't-still-open': [pullRequest(4, 'open'), pullRequest(3, 'merged')],
+    };
+    render(
+      <AccordionRoot>
+        <GroupItem
+          expanded
+          group={{
+            children: [
+              { id: 't-merged', metadata: { workingDirectory: '/tmp/x' }, title: 'Merged' },
               {
                 id: 't-done',
-                metadata: { workingDirectory: '/tmp/x', workingDirectoryConfig: { git: merged } },
+                metadata: { workingDirectory: '/tmp/x' },
                 status: 'completed',
                 title: 'Already done',
+              },
+              {
+                id: 't-still-open',
+                metadata: { workingDirectory: '/tmp/x' },
+                title: 'One PR still open',
               },
               { id: 't-open', metadata: { workingDirectory: '/tmp/x' }, title: 'Open' },
             ] as any,
@@ -358,6 +504,8 @@ describe('Project topic group item', () => {
     fireEvent.click(await screen.findByText('actions.archiveMergedPullRequests'));
 
     await waitFor(() => expect(refreshTopicMock).toHaveBeenCalled());
+    // Completed topics are not even asked about.
+    expect(listTopicsPullRequestsMock).toHaveBeenCalledWith(['t-merged', 't-still-open', 't-open']);
     expect(updateTopicStatusMock).toHaveBeenCalledTimes(1);
     expect(updateTopicStatusMock).toHaveBeenCalledWith({
       status: 'completed',
@@ -406,8 +554,12 @@ describe('Project topic group item', () => {
       {
         deviceId: 'device-1',
         deviceName: 'MacBook',
+        environmentId: 'env-1',
         id: 'binding-mac',
+        instanceId: 'ins-mac',
         path: '/Users/me/project',
+        permission: 'readWrite',
+        runnable: true,
         projectAvatar: '',
         projectId: 'prj-1',
         projectName: 'LobeHub',
@@ -415,8 +567,27 @@ describe('Project topic group item', () => {
       },
       {
         deviceId: 'device-2',
+        environmentId: 'env-1',
         id: 'binding-linux',
+        instanceId: 'ins-linux',
         path: '/home/me/project',
+        permission: 'readWrite',
+        runnable: true,
+        projectAvatar: '',
+        projectId: 'prj-1',
+        projectName: 'LobeHub',
+        projectSlug: 'lobehub',
+      },
+      // A read-only directory on a third device cannot start a run, so it must
+      // not seed an empty device section with a "+".
+      {
+        deviceId: 'device-3',
+        environmentId: 'env-1',
+        id: 'binding-readonly',
+        instanceId: 'ins-readonly',
+        path: '/srv/project',
+        permission: 'readOnly',
+        runnable: false,
         projectAvatar: '',
         projectId: 'prj-1',
         projectName: 'LobeHub',
@@ -440,10 +611,13 @@ describe('Project topic group item', () => {
       </AccordionRoot>,
     );
 
-    // Only the Linux section gets a "+" — the unknown section has no directory
-    // to start in (and the group header has no path, so it renders none).
+    // Both runnable device sections get a "+" — the MacBook one is listed
+    // empty so a topic can start there — while the read-only device gets no
+    // section and the unknown section has no directory to start in (and the
+    // group header has no path, so it renders none). The Linux section comes
+    // first because it has the newest topic.
     const starts = screen.getAllByRole('button', { name: 'directories.start' });
-    expect(starts).toHaveLength(1);
+    expect(starts).toHaveLength(2);
     fireEvent.click(starts[0]);
 
     expect(commitAgentDefaultMock).not.toHaveBeenCalled();
@@ -746,9 +920,8 @@ it('opens the plain new-topic composer when a merged project group spans multipl
   // ROOT CAUSE: the first fix opened a chooser modal here, but the expected
   // habit is the plain new-topic composer — the user picks the machine in the
   // composer control bar, so no modal may pop and no directory default may be
-  // pre-committed for a multi-machine merged group.
+  // committed to the agent for a multi-machine merged group.
   directoryRows.length = 0;
-  openProjectTopicModalMock.mockClear();
   commitAgentDefaultMock.mockClear();
   switchTopicMock.mockClear();
   setPendingNewTopicDirectoryMock.mockClear();
@@ -760,6 +933,10 @@ it('opens the plain new-topic composer when a merged project group spans multipl
       projectSlug: 'multi-project',
       projectId: 'prj-multi',
       projectAvatar: '📦',
+      deviceId: 'device-2',
+      environmentId: 'env-a',
+      instanceId: 'inst-a',
+      permission: 'readWrite',
     },
     {
       id: 'binding-multi-b',
@@ -767,6 +944,10 @@ it('opens the plain new-topic composer when a merged project group spans multipl
       projectSlug: 'multi-project',
       projectId: 'prj-multi',
       projectAvatar: '📦',
+      deviceId: 'device-1',
+      environmentId: 'env-b',
+      instanceId: 'inst-b',
+      permission: 'readWrite',
     },
   );
   render(
@@ -801,18 +982,20 @@ it('opens the plain new-topic composer when a merged project group spans multipl
     </AccordionRoot>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'directories.start' }));
-  expect(openProjectTopicModalMock).not.toHaveBeenCalled();
   expect(commitAgentDefaultMock).not.toHaveBeenCalled();
   expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
   expect(routerPushMock).toHaveBeenCalledWith('/agent/agent-1');
-  // A multi-directory group has no single directory to stage — the user picks
-  // the machine in the composer.
-  expect(setPendingNewTopicDirectoryMock).not.toHaveBeenCalled();
+  // ROOT CAUSE of the detached topic: nothing was staged, so the first send
+  // created a path-only conversation outside the project. The agent's current
+  // device (device-1) wins; the composer's device switcher can move it.
+  expect(setPendingNewTopicDirectoryMock).toHaveBeenCalledWith({
+    agentId: 'agent-1',
+    projectWorkingDirectoryId: 'binding-multi-b',
+  });
 });
 
 it('keeps the legacy directory start when a project group has a single directory', async () => {
   directoryRows.length = 0;
-  openProjectTopicModalMock.mockClear();
   commitAgentDefaultMock.mockClear();
   commitAgentDefaultMock.mockResolvedValue(undefined);
   startTopicMock.mockClear();
@@ -851,7 +1034,6 @@ it('keeps the legacy directory start when a project group has a single directory
   await expect.poll(() => commitAgentDefaultMock.mock.calls.length).toBe(1);
   expect(commitAgentDefaultMock).toHaveBeenCalledWith('/repo');
   expect(startTopicMock).not.toHaveBeenCalled();
-  expect(openProjectTopicModalMock).not.toHaveBeenCalled();
   expect(setPendingNewTopicDirectoryMock).toHaveBeenCalledWith({
     agentId: 'agent-1',
     projectWorkingDirectoryId: 'binding-single',

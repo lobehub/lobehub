@@ -1,5 +1,6 @@
 import type {
   ChatErrorBudgetContext,
+  ChatErrorDispatchContext,
   ChatErrorHeterogeneousContext,
   ExecutionPlan,
   ToolExecutor,
@@ -86,8 +87,20 @@ export interface AgentHookEvent {
    * billed allowance, which is not necessarily the recipient's own.
    */
   errorBudget?: ChatErrorBudgetContext;
+  /**
+   * Error category from the model-runtime error taxonomy (`quota`, `network`, …).
+   * Together with `errorType` it tells apart refusals that share one type, such as
+   * a plan that does not include the model and other `Forbidden` admission gates.
+   */
+  errorCategory?: string;
   // Content
   errorDetail?: string;
+  /**
+   * Allowlisted cause of a run that failed before its agent started (e.g. the
+   * cloud sandbox is missing a credential), so consumers can say what went
+   * wrong without forwarding the free-form dispatch detail.
+   */
+  errorDispatch?: ChatErrorDispatchContext;
   errorHeterogeneous?: ChatErrorHeterogeneousContext;
 
   errorMessage?: string;

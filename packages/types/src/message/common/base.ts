@@ -42,6 +42,20 @@ export interface ChatErrorBudgetContext {
   shortfallCredits?: number;
 }
 
+/**
+ * Safe context for a run that failed before its agent started (fail-fast
+ * dispatch), for completion hooks and IM replies. Only allowlisted fields:
+ * the free-form dispatch detail stays on the message row.
+ */
+export interface ChatErrorDispatchContext {
+  agentType: string;
+  /** The sender may not use the agent's device, so the run fell back to the cloud sandbox. */
+  deviceAccessDenied?: boolean;
+  /** Environment-variable name of a credential the sandbox reported missing — never its value. */
+  missingCredential?: string;
+  stage: 'sandbox_spawn';
+}
+
 /** Safe external-agent error context for completion hooks and IM replies. */
 export interface ChatErrorHeterogeneousContext {
   agentType: string;
@@ -142,11 +156,23 @@ export interface ModelReasoning {
    * Reasoning content, can be plain string or serialized JSON array of MessageContentPart[]
    */
   content?: string;
+  /**
+   * True when the read path projected `content` (and protocol replay fields)
+   * away to save database egress; the UI fetches the stored reasoning on expand.
+   */
+  contentOmitted?: boolean;
   duration?: number;
   /**
    * Flag indicating if content is multimodal (serialized MessageContentPart[])
    */
   isMultimodal?: boolean;
+  /**
+   * True when a protocol-only reasoning row (`signature` / `responseItems` with
+   * no renderable `content`) had its fields projected away in SQL. Keeps UI
+   * cards hidden while telling export and browser-execution hydration to fetch
+   * the full stored reasoning when lossless replay is required.
+   */
+  protocolOmitted?: boolean;
   /**
    * Complete OpenAI Responses reasoning items in original stream order; preferred
    * over the scalar `signature` when replaying to the Responses API

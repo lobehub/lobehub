@@ -6,8 +6,8 @@ import {
   Avatar,
   Block,
   Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Highlighter renders its pre without a slot
   createStaticStyles,
-  cx,
   Divider,
   Flexbox,
   Highlighter,
@@ -25,10 +25,19 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { useDetailActionContext } from '../../DetailProvider';
 import { getSkillInstructionsUrl } from './getSkillInstructionsUrl';
 import VsCodeIcon from './VsCodeIcon';
+
+const fallback = createStaticStyles(({ css }) => ({
+  lite: css`
+    pre {
+      padding: ${densityVars.contentGap} !important;
+    }
+  `,
+}));
 
 const Title = ({ children }: { children?: React.ReactNode }) => (
   <Text as={'h3'} fontSize={16} style={{ margin: 0, paddingInline: 8 }} weight={600}>
@@ -46,14 +55,6 @@ enum PlatformType {
   LobeHub = 'lobehub',
   VsCode = 'vscode',
 }
-
-export const styles = createStaticStyles(({ css }) => ({
-  lite: css`
-    pre {
-      padding: 12px !important;
-    }
-  `,
-}));
 
 interface PlatformProps {
   downloadUrl?: string;
@@ -255,7 +256,7 @@ const Platform = memo<PlatformProps>(
             <Highlighter
               fullFeatured
               wrap
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={expandCodeByDefault ?? false}
               fileName={'Agent prompt'}
               language={'bash'}
@@ -269,7 +270,7 @@ const Platform = memo<PlatformProps>(
                 block
                 icon={<Avatar avatar={DEFAULT_INBOX_AVATAR} size={18} />}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleUseOnLobeAI}
               >
                 {t('skills.details.sidebar.agent.useOnLobeAI')}
@@ -314,7 +315,7 @@ const Platform = memo<PlatformProps>(
             {lite && <Divider dashed />}
             <Highlighter
               fullFeatured
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={expandCodeByDefault ?? false}
               fileName={t('skills.details.sidebar.installCommand')}
               language={'bash'}
@@ -326,7 +327,7 @@ const Platform = memo<PlatformProps>(
             {lite && <Divider dashed />}
             <Highlighter
               fullFeatured
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={false}
               fileName={t('skills.details.sidebar.directoryLayout')}
               language={'text'}
@@ -347,7 +348,7 @@ const Platform = memo<PlatformProps>(
                     href={downloadUrl}
                     size={'large'}
                     target={'_blank'}
-                    type={'primary'}
+                    variant={'primary'}
                   >
                     {t('skills.details.sidebar.downloadSkill')}
                   </Button>

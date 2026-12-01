@@ -1,11 +1,19 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { fileChatSelectors, useFileStore } from '@/store/file';
+import type { UploadFileItem } from '@/types/files/upload';
+
 import {
+  clearSentAttachments,
   createQueueSendNowGate,
-  getContextWindowMessages,
+  getContextWindow,
   getConversationChatInputUiState,
   getConversationSendButtonProps,
+  getInputTokenRatioAnchor,
+  getQueuedHintKey,
+  partitionSendableUploads,
+  putQueuedMessageInEditor,
   toChatInputMessages,
   toDisplayableSendErrorMessage,
 } from './utils';
@@ -53,6 +61,44 @@ describe('createQueueSendNowGate', () => {
   });
 });
 
+describe('getQueuedHintKey by Follow-up behavior', () => {
+  it('says Queue sends one message per turn once the run ends', () => {
+    expect(getQueuedHintKey({ count: 1, mode: 'queue', waitsForRunEnd: false })).toBe(
+      'inputQueue.queuedRunEndHint',
+    );
+    expect(getQueuedHintKey({ count: 2, mode: 'queue', waitsForRunEnd: false })).toBe(
+      'inputQueue.queuedOneByOneHint',
+    );
+  });
+
+  it('says Steer joins the current run, merged', () => {
+    expect(getQueuedHintKey({ count: 1, mode: 'steer', waitsForRunEnd: false })).toBe(
+      'inputQueue.steerHint',
+    );
+    expect(getQueuedHintKey({ count: 3, mode: 'steer', waitsForRunEnd: false })).toBe(
+      'inputQueue.steerMergeHint',
+    );
+  });
+
+  it('says a run that cannot take a steer queues it until the end', () => {
+    expect(getQueuedHintKey({ count: 1, mode: 'steer', waitsForRunEnd: true })).toBe(
+      'inputQueue.steerUnsupportedHint',
+    );
+    expect(getQueuedHintKey({ count: 2, mode: 'steer', waitsForRunEnd: true })).toBe(
+      'inputQueue.steerUnsupportedMergeHint',
+    );
+  });
+
+  it('says a run that cannot take a steer is stopped and restarted, when that is on', () => {
+    expect(
+      getQueuedHintKey({ count: 1, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerRestartHint');
+    expect(
+      getQueuedHintKey({ count: 2, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerRestartMergeHint');
+  });
+});
+
 describe('toChatInputMessages', () => {
   it('preserves user, assistant, and tool messages with their real roles', () => {
     expect(toChatInputMessages(tokenMessages).map((message) => message.role)).toEqual([
@@ -95,73 +141,205 @@ describe('toChatInputMessages', () => {
   });
 });
 
-describe('getContextWindowMessages', () => {
+describe('getContextWindow', () => {
+  const accounting = {
+    bySource: {
+      content: 500,
+      fileContext: 0,
+      reasoning: 0,
+      thoughtSignature: 0,
+      toolCallId: 2,
+      toolCalls: 30,
+      toolDefinition: 4000,
+    },
+    estimator: 'tokenx' as const,
+    messageCount: 3,
+    system: 2000,
+    total: 6532,
+  };
+
   it('uses the full conversation when history count is disabled', () => {
-    expect(
-      getContextWindowMessages(tokenMessages, {
-        enableHistoryCount: false,
-        historyCount: 2,
-      }).map((message) => message.content),
-    ).toEqual(['old user', 'old assistant', 'latest tool', 'latest user']);
+    const window = getContextWindow(tokenMessages, { enableHistoryCount: false, historyCount: 2 });
+
+    expect(window.request).toBeUndefined();
+    expect(window.history.map((message) => message.content)).toEqual([
+      'old user',
+      'old assistant',
+      'latest tool',
+      'latest user',
+    ]);
   });
 
   it('slices chat messages according to history count', () => {
     expect(
-      getContextWindowMessages(tokenMessages, {
+      getContextWindow(tokenMessages, {
         enableHistoryCount: true,
         historyCount: 2,
-      }).map((message) => message.content),
+      }).history.map((message) => message.content),
     ).toEqual(['latest tool', 'latest user']);
   });
 
   it('returns no historical chat messages when history count is zero', () => {
     expect(
-      getContextWindowMessages(tokenMessages, {
-        enableHistoryCount: true,
-        historyCount: 0,
-      }),
+      getContextWindow(tokenMessages, { enableHistoryCount: true, historyCount: 0 }).history,
     ).toEqual([]);
+  });
+
+  it('starts from the latest recorded request and keeps every message after it', () => {
+    const messages = [
+      { content: 'first', id: 'u1', role: 'user' },
+      {
+        content: 'older reply',
+        id: 'a1',
+        metadata: { contextAccounting: { ...accounting, total: 1 } },
+        role: 'assistant',
+      },
+      { content: 'read the file', id: 'u2', role: 'user' },
+      {
+        content: '',
+        id: 'a2',
+        metadata: { contextAccounting: accounting },
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        role: 'assistant',
+        usage: { totalInputTokens: 7000 },
+      },
+      { content: 'file body', id: 't1', role: 'tool', tool_call_id: 'call_1' },
+    ] as UIChatMessage[];
+
+    const window = getContextWindow(messages, { enableHistoryCount: false });
+
+    expect(window.request).toMatchObject({
+      accounting,
+      inputTokens: 7000,
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+    });
+    expect(window.request?.messages?.map((message) => message.id)).toEqual(['a2', 't1']);
+
+    // ROOT CAUSE: with a history count every request re-truncates history, so
+    // messages the recorded request covered can drop out of the next one;
+    // adding everything after the recorded reply on top overstated usage.
+    const truncated = getContextWindow(messages, { enableHistoryCount: true, historyCount: 1 });
+
+    expect(truncated.request).toMatchObject({ accounting, model: 'deepseek-v4-flash' });
+    expect(truncated.request?.messages).toBeUndefined();
+    expect(truncated.history.map((message) => message.id)).toEqual(['t1']);
+  });
+
+  it('ignores accounting on non-assistant messages', () => {
+    const messages = [
+      { content: 'hi', id: 'u1', metadata: { contextAccounting: accounting }, role: 'user' },
+    ] as UIChatMessage[];
+
+    expect(getContextWindow(messages, {}).request).toBeUndefined();
+  });
+});
+
+describe('getInputTokenRatioAnchor', () => {
+  const media = { audio: 0, image: 0, video: 0 };
+  const request = {
+    accounting: { bySource: {}, estimator: 'tokenx', media, system: 0, total: 8000 },
+    inputTokens: 12_000,
+    model: 'claude-sonnet-4-5',
+    provider: 'lobehub',
+  } as NonNullable<ReturnType<typeof getContextWindow>['request']>;
+  const selection = { model: 'claude-sonnet-4-5', provider: 'lobehub' };
+
+  it('anchors on a request to the selected model and provider', () => {
+    expect(getInputTokenRatioAnchor(request, selection)).toEqual({
+      actualTokens: 12_000,
+      estimatedTokens: 8000,
+      media,
+    });
+  });
+
+  it.each([
+    ['another provider', { ...request, provider: 'anthropic' }],
+    ['an unknown provider', { ...request, provider: undefined }],
+    ['an unknown model', { ...request, model: undefined }],
+    ['runtime-estimated input tokens', { ...request, inputTokensEstimated: true }],
+  ])('has no anchor for %s', (_, candidate) => {
+    expect(getInputTokenRatioAnchor(candidate, selection)).toBeUndefined();
+  });
+
+  it('marks input tokens the runtime estimated without provider usage', () => {
+    const messages = [
+      {
+        content: 'reply',
+        id: 'a1',
+        metadata: { contextAccounting: request.accounting, usageEstimated: true },
+        model: 'claude-sonnet-4-5',
+        provider: 'lobehub',
+        role: 'assistant',
+        usage: { totalInputTokens: 8100 },
+      },
+    ] as UIChatMessage[];
+
+    const window = getContextWindow(messages, {});
+
+    expect(window.request).toMatchObject({ inputTokens: 8100, inputTokensEstimated: true });
+    expect(getInputTokenRatioAnchor(window.request, selection)).toBeUndefined();
   });
 });
 
 describe('getConversationSendButtonProps', () => {
-  it.each([false, true])(
-    'keeps uploads disabled with generating=%s despite a host override',
-    (generating) => {
-      const defaults = {
-        disabled: true,
-        generating,
-        onStop: vi.fn(),
-        showSendWhileGenerating: generating,
-      };
-      const overrides = { disabled: false, shape: 'round' as const };
-
-      expect(getConversationSendButtonProps(defaults, overrides, true)).toEqual({
-        ...defaults,
-        disabled: true,
-        shape: 'round',
-      });
-      expect(getConversationSendButtonProps(defaults, overrides, false).disabled).toBe(false);
-    },
-  );
-
   it.each([
     { customDisabled: undefined, disabled: true, expected: true },
     { customDisabled: undefined, disabled: false, expected: false },
     { customDisabled: true, disabled: false, expected: true },
     { customDisabled: false, disabled: true, expected: false },
   ])(
-    'preserves non-upload disabled overrides: $customDisabled / $disabled',
+    'lets a host override disabled: $customDisabled / $disabled',
     ({ customDisabled, disabled, expected }) => {
       expect(
         getConversationSendButtonProps(
           { disabled, generating: false, onStop: vi.fn() },
           customDisabled === undefined ? undefined : { disabled: customDisabled },
-          false,
         ).disabled,
       ).toBe(expected);
     },
   );
+});
+
+describe('partitionSendableUploads', () => {
+  it('leaves failed and cancelled uploads out, keeping the rest in composer order', () => {
+    const files = [
+      { id: 'a', status: 'success' as const },
+      { id: 'b', status: 'error' as const },
+      { id: 'c', status: 'success' as const },
+      { id: 'd', status: 'cancelled' as const },
+    ];
+
+    expect(partitionSendableUploads(files)).toEqual({
+      failed: [files[1], files[3]],
+      sendable: [files[0], files[2]],
+    });
+  });
+});
+
+describe('clearSentAttachments', () => {
+  it('keeps a failed upload in the composer and clears only what was sent', () => {
+    const contextKey = 'main_agent-1';
+    const chip = (id: string, status: UploadFileItem['status']) =>
+      ({ file: new File([], `${id}.zip`), id, status }) as UploadFileItem;
+    const uploads = [chip('sent', 'success'), chip('failed', 'error')];
+    useFileStore.setState({
+      chatContextSelectionsByContext: { [contextKey]: [{ id: 'sel' } as any] },
+      chatUploadFileListByContext: { [contextKey]: uploads },
+    });
+
+    const { sendable } = partitionSendableUploads(uploads);
+    clearSentAttachments(useFileStore.getState(), contextKey, sendable);
+
+    const state = useFileStore.getState();
+    expect(
+      fileChatSelectors
+        .chatUploadFileList(contextKey)(state)
+        .map((f) => f.id),
+    ).toEqual(['failed']);
+    expect(fileChatSelectors.chatContextSelections(contextKey)(state)).toEqual([]);
+  });
 });
 
 describe('getConversationChatInputUiState', () => {
@@ -173,7 +351,6 @@ describe('getConversationChatInputUiState', () => {
       }),
     ).toEqual({
       placeholderVariant: 'followUp',
-      showSendMenu: false,
       showSendWhileGenerating: false,
       showStopButton: true,
     });
@@ -191,7 +368,6 @@ describe('getConversationChatInputUiState', () => {
       }),
     ).toEqual({
       placeholderVariant: 'default',
-      showSendMenu: false,
       showSendWhileGenerating: true,
       showStopButton: true,
     });
@@ -218,7 +394,6 @@ describe('getConversationChatInputUiState', () => {
       }),
     ).toEqual({
       placeholderVariant: 'default',
-      showSendMenu: true,
       showSendWhileGenerating: false,
       showStopButton: false,
     });
@@ -233,7 +408,6 @@ describe('getConversationChatInputUiState', () => {
       }),
     ).toEqual({
       placeholderVariant: 'default',
-      showSendMenu: false,
       showSendWhileGenerating: false,
       showStopButton: true,
     });
@@ -272,5 +446,32 @@ describe('toDisplayableSendErrorMessage', () => {
     expect(toDisplayableSendErrorMessage('  Network error  ')).toBe('Network error');
     expect(toDisplayableSendErrorMessage('   ')).toBeUndefined();
     expect(toDisplayableSendErrorMessage()).toBeUndefined();
+  });
+});
+
+describe('putQueuedMessageInEditor', () => {
+  // ROOT CAUSE:
+  //
+  // Edit rebuilt the composer from the message text as markdown, dropping the
+  // selected skills, tools and @-mentions the send reads from the structured
+  // document — so an edited follow-up silently lost them.
+  //
+  // Before: always markdown.
+  // After: the structured document when there is one.
+  it('restores the structured document, so selections survive an edit', () => {
+    const editor = { setDocument: vi.fn() };
+    const editorData = { root: { type: 'root' } };
+
+    putQueuedMessageInEditor(editor, { content: 'text', editorData });
+
+    expect(editor.setDocument).toHaveBeenCalledWith('json', editorData);
+  });
+
+  it('falls back to markdown for a message without one', () => {
+    const editor = { setDocument: vi.fn() };
+
+    putQueuedMessageInEditor(editor, { content: 'text' });
+
+    expect(editor.setDocument).toHaveBeenCalledWith('markdown', 'text');
   });
 });

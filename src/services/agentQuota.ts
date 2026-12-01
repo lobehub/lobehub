@@ -9,6 +9,14 @@ import type {
   QuotaAccountIdentity,
   QuotaLimitReading,
 } from '@lobechat/heterogeneous-agents/quota';
+import type {
+  AccountPool,
+  AccountPoolListItem,
+  AccountPoolMember,
+  AccountPoolProvider,
+  AccountPoolStatus,
+  QuotaDeviceAccount,
+} from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
@@ -79,6 +87,10 @@ class AgentQuotaService {
   listUsageTurns = async (accountId: string, sinceDays?: number) =>
     lambdaClient.agentQuota.listUsageTurns.query({ accountId, sinceDays });
 
+  /** Agent runs in flight on an account, newest turn first. */
+  listActiveRuns = async (accountId: string) =>
+    lambdaClient.agentQuota.listActiveRuns.query({ accountId });
+
   listBindings = async (agentId: string) => lambdaClient.agentQuota.listBindings.query({ agentId });
 
   /** UI "switch account": pin one account for an agent (Manual mode). */
@@ -96,13 +108,36 @@ class AgentQuotaService {
     lambdaClient.agentQuota.unbindAccount.mutate({ id: bindingId });
 
   /** Edit account info (display label, enabled flag). */
-  updateAccount = async (id: string, value: { enabled?: boolean; label?: string }) =>
-    lambdaClient.agentQuota.updateAccount.mutate({ id, value });
+  updateAccount = async (
+    id: string,
+    value: { enabled?: boolean; label?: string; visibility?: 'private' | 'public' },
+  ) => lambdaClient.agentQuota.updateAccount.mutate({ id, value });
+
+  /** The account an agent uses on one device (gateway id); `null` = Auto there. */
+  getDeviceAccount = async (agentId: string, deviceId: string): Promise<QuotaDeviceAccount> =>
+    lambdaClient.agentQuota.getDeviceAccount.query({ agentId, deviceId });
+
+  /** Pin an account for an agent on one device, or return it to Auto (`null`). */
+  setDeviceAccount = async (agentId: string, deviceId: string, accountId: string | null) =>
+    lambdaClient.agentQuota.setDeviceAccount.mutate({ accountId, agentId, deviceId });
+
+  /** Report every login a device holds for a provider; the rest are forgotten there. */
+  syncDeviceLogins = async (
+    deviceId: string,
+    provider: 'claude-code' | 'codex' | 'kimi-code',
+    externalAccountIds: string[],
+  ) => lambdaClient.agentQuota.syncDeviceLogins.mutate({ deviceId, externalAccountIds, provider });
 
   /** Who the load balancer would pick right now (Auto mode preview + reason). */
   selectAccountForAgent = async (
     agentId: string,
-    options?: { modelScope?: string; provider?: string },
+    options?: {
+      /** Gateway id of the device the run spawns on. */
+      deviceId?: string;
+      modelScope?: string;
+      provider?: string;
+      runnableExternalAccountIds?: string[];
+    },
   ) => lambdaClient.agentQuota.selectAccountForAgent.query({ agentId, ...options });
 
   /** One assistant turn's consumption → usage ledger (idempotent by message id). */
@@ -123,6 +158,37 @@ class AgentQuotaService {
       reasoning?: number;
     };
   }) => lambdaClient.agentQuota.recordUsage.mutate(params);
+
+  // ---- account pools ----
+
+  listPools = async (): Promise<AccountPoolListItem[]> => lambdaClient.agentQuota.listPools.query();
+
+  getPoolStatus = async (poolId: string): Promise<AccountPoolStatus> =>
+    lambdaClient.agentQuota.getPoolStatus.query({ poolId });
+
+  createPool = async (params: {
+    description?: string | null;
+    name: string;
+    provider: AccountPoolProvider;
+  }): Promise<AccountPool> => lambdaClient.agentQuota.createPool.mutate(params);
+
+  updatePool = async (params: {
+    description?: string | null;
+    id: string;
+    name?: string;
+  }): Promise<AccountPool> => lambdaClient.agentQuota.updatePool.mutate(params);
+
+  deletePool = async (id: string) => lambdaClient.agentQuota.deletePool.mutate({ id });
+
+  setPoolMember = async (params: {
+    accountId: string;
+    paused?: boolean;
+    poolId: string;
+    priority?: number;
+  }): Promise<AccountPoolMember> => lambdaClient.agentQuota.setPoolMember.mutate(params);
+
+  removePoolMember = async (poolId: string, accountId: string) =>
+    lambdaClient.agentQuota.removePoolMember.mutate({ accountId, poolId });
 }
 
 export const agentQuotaService = new AgentQuotaService();

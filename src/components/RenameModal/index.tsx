@@ -1,7 +1,14 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button, createModal, Input, type ModalInstance, Text, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createModal,
+  Flexbox,
+  Input,
+  type ModalInstance,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -66,7 +73,7 @@ const RenameModalContent = memo<RenameModalContentProps>(
           <Button disabled={loading} onClick={close}>
             {tCommon('cancel')}
           </Button>
-          <Button loading={loading} type={'primary'} onClick={handleSave}>
+          <Button loading={loading} variant={'primary'} onClick={handleSave}>
             {tCommon('save')}
           </Button>
         </Flexbox>

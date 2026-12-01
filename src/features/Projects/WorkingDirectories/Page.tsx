@@ -7,14 +7,17 @@ import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useCurrentProjectDetail, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
 
+import { ProjectKnowledgeBaseSettings } from '../KnowledgeBases';
+import { resolveProjectSettingsSection } from '../Layout/navigation';
+import { ProjectMemberSettings } from '../Members';
+import { MembersSettings } from '../Review/MembersSettings';
+import { useCanManageProject } from '../useCanManageProject';
 import { AdvancedSettings } from './AdvancedSettings';
 import { GeneralSettings } from './GeneralSettings';
-import { ProjectWorkingDirectories } from './index';
-import { WorkingDirectorySettings } from './WorkingDirectorySettings';
+import { ProjectEnvironment, ProjectRunners } from './index';
 
 interface SectionItem {
   key: string;
@@ -28,12 +31,12 @@ export function ProjectDirectoriesPage() {
   const navigate = useWorkspaceAwareNavigate();
   const { projectId } = useActiveRouteParams<{ projectId: string }>();
   const { error, revalidate } = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
-  const currentUserId = useUserStore(userProfileSelectors.userId);
+  const canManage = useCanManageProject();
   const detail = useCurrentProjectDetail(projectId);
+  const isMobile = useIsMobile();
   if (error && !detail) return <AsyncError error={error} variant="page" onRetry={revalidate} />;
   if (!detail) return <RouteLoading />;
 
-  const canManage = currentUserId === detail.project.userId;
   const sections: SectionItem[] = [
     {
       key: 'general',
@@ -41,30 +44,42 @@ export function ProjectDirectoriesPage() {
       render: () => <GeneralSettings key={detail.project.id} project={detail.project} />,
     },
     {
-      key: 'environments',
-      label: t('settings.environments'),
-      render: () => <ProjectWorkingDirectories projectId={detail.project.id} />,
+      key: 'members',
+      label: t('settings.members'),
+      render: () => (
+        <Flexbox gap={32}>
+          <ProjectMemberSettings detail={detail} />
+          <MembersSettings project={detail.project} />
+        </Flexbox>
+      ),
     },
     {
-      key: 'directories',
-      label: t('settings.workLocations'),
-      render: () => <WorkingDirectorySettings projectId={detail.project.id} />,
+      key: 'knowledge',
+      label: t('settings.knowledgeBases'),
+      render: () => <ProjectKnowledgeBaseSettings detail={detail} />,
     },
-    // Destructive settings are owner-only, so the tab is hidden for everyone else.
-    ...(canManage
-      ? [
-          {
-            key: 'advanced',
-            label: t('settings.advanced'),
-            render: () => <AdvancedSettings project={detail.project} />,
-          },
-        ]
-      : []),
+    {
+      key: 'environments',
+      label: t('settings.runners'),
+      render: () => <ProjectRunners canManage={canManage} projectId={detail.project.id} />,
+    },
+    {
+      key: 'environment',
+      label: t('settings.environment'),
+      render: () => <ProjectEnvironment canManage={canManage} projectId={detail.project.id} />,
+    },
+    // Everyone sees Advanced for Sites; it hides its management settings from viewers.
+    {
+      key: 'advanced',
+      label: t('settings.advanced'),
+      render: () => <AdvancedSettings project={detail.project} />,
+    },
   ];
-  const activeSection = sections.find((item) => item.key === section) ?? sections[0];
+  const sectionKey = resolveProjectSettingsSection(section);
+  const activeSection = sections.find((item) => item.key === sectionKey) ?? sections[0];
 
   return (
-    <Flexbox flex={1} padding={32} style={{ overflow: 'auto' }}>
+    <Flexbox flex={1} padding={isMobile ? 16 : 32} style={{ overflow: 'auto' }}>
       <Flexbox gap={28} style={{ width: '100%', maxWidth: 800, marginInline: 'auto' }}>
         <Text fontSize={24} weight={600}>
           {t('settings.title')}

@@ -161,8 +161,7 @@ export const FeishuUserIdExtras = ({
       icon={<Download size={14} />}
       loading={loading}
       size="small"
-      style={{ alignSelf: 'flex-start', marginBlockEnd: 12, marginInlineStart: 32 }}
-      type="default"
+      style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
       onClick={handleClick}
     >
       {t('channel.feishu.fetchOwnerId')}

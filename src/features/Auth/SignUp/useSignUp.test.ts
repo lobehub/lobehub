@@ -9,6 +9,7 @@ const mockMessageError = vi.hoisted(() => vi.fn());
 const mockSignUpEmail = vi.hoisted(() => vi.fn());
 const mockGetCaptchaTokenOnError = vi.hoisted(() => vi.fn());
 const mockPreSocialSignupCheck = vi.hoisted(() => vi.fn(async () => true));
+const mockTranslate = vi.hoisted(() => vi.fn());
 
 vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
@@ -38,6 +39,12 @@ vi.mock('@/business/client/hooks/useBusinessSignup', () => ({
   }),
 }));
 
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: mockTranslate,
+  }),
+}));
+
 let mockEnableEmailVerification = false;
 let mockEnableBusinessFeatures = false;
 vi.mock('@/features/AuthShell/AuthServerConfigProvider', () => ({
@@ -58,6 +65,14 @@ describe('useSignUp', () => {
     mockSearchParamsGet.mockReturnValue(null);
     mockGetCaptchaTokenOnError.mockResolvedValue(undefined);
     mockPreSocialSignupCheck.mockResolvedValue(true);
+    mockTranslate.mockImplementation((key: string, options?: Record<string, unknown>) => {
+      if (key === 'authError:codes.DELETED_ACCOUNT_EMAIL_WITH_RETRY_AFTER_DAYS') {
+        return `Retry within ${options?.count} days`;
+      }
+      if (key === 'authError:codes.DELETED_ACCOUNT_EMAIL') return 'Static cooldown';
+
+      return typeof options?.defaultValue === 'string' ? options.defaultValue : key;
+    });
     mockEnableBusinessFeatures = false;
     mockEnableEmailVerification = false;
     Object.defineProperty(window, 'location', {
@@ -192,12 +207,14 @@ describe('useSignUp', () => {
       });
 
       const { result } = renderHook(() => useSignUp());
+      const setErrors = vi.spyOn(result.current.form, 'setErrors');
 
       await act(async () => {
         await result.current.onSubmit(validValues);
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(setErrors).toHaveBeenCalledWith({ email: 'betterAuth.errors.emailRegistered' });
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(window.location.href).toBe('');
     });
@@ -208,19 +225,22 @@ describe('useSignUp', () => {
       });
 
       const { result } = renderHook(() => useSignUp());
+      const setErrors = vi.spyOn(result.current.form, 'setErrors');
 
       await act(async () => {
         await result.current.onSubmit(validValues);
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(setErrors).toHaveBeenCalledWith({ email: 'betterAuth.errors.signupEmailInvalid' });
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(window.location.href).toBe('');
     });
 
-    it('should show translated error for known error codes', async () => {
+    it('should show actionable copy next to submit for unknown codes, never the raw message', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       mockSignUpEmail.mockResolvedValue({
-        error: { code: 'SOME_KNOWN_CODE', message: 'fallback msg' },
+        error: { code: 'SOME_UNKNOWN_CODE', message: 'SOME_UNKNOWN_CODE' },
       });
 
       const { result } = renderHook(() => useSignUp());
@@ -229,9 +249,94 @@ describe('useSignUp', () => {
         await result.current.onSubmit(validValues);
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(result.current.formError).toBe('betterAuth.signup.failed');
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(window.location.href).toBe('');
+    });
+
+    it('should show a translated non-field error next to the submit button', async () => {
+      mockTranslate.mockImplementation((key: string, options?: Record<string, unknown>) => {
+        if (key === 'authError:codes.SIGNUP_IP_BURST') return 'Too many sign-ups, wait a while';
+        return typeof options?.defaultValue === 'string' ? options.defaultValue : key;
+      });
+      mockSignUpEmail.mockResolvedValue({
+        error: { code: 'SIGNUP_IP_BURST', message: 'Please try again later.' },
+      });
+
+      const { result } = renderHook(() => useSignUp());
+
+      await act(async () => {
+        await result.current.onSubmit(validValues);
+      });
+
+      expect(result.current.formError).toBe('Too many sign-ups, wait a while');
+      expect(mockMessageError).not.toHaveBeenCalled();
+    });
+
+    it('should show the rounded remaining cooldown in days under the email field', async () => {
+      mockSignUpEmail.mockResolvedValue({
+        error: {
+          code: 'DELETED_ACCOUNT_EMAIL',
+          message: 'DELETED_ACCOUNT_EMAIL',
+          retryAfterDays: 4,
+        },
+      });
+
+      const { result } = renderHook(() => useSignUp());
+      const setErrors = vi.spyOn(result.current.form, 'setErrors');
+
+      await act(async () => {
+        await result.current.onSubmit(validValues);
+      });
+
+      expect(setErrors).toHaveBeenCalledWith({ email: 'Retry within 4 days' });
+      expect(mockMessageError).not.toHaveBeenCalled();
+    });
+
+    it.each([0, -1, 1.5, '4', Number.POSITIVE_INFINITY])(
+      'should ignore an invalid retry-after day value: %s',
+      async (retryAfterDays) => {
+        mockSignUpEmail.mockResolvedValue({
+          error: {
+            code: 'DELETED_ACCOUNT_EMAIL',
+            message: 'DELETED_ACCOUNT_EMAIL',
+            retryAfterDays,
+          },
+        });
+
+        const { result } = renderHook(() => useSignUp());
+        const setErrors = vi.spyOn(result.current.form, 'setErrors');
+
+        await act(async () => {
+          await result.current.onSubmit(validValues);
+        });
+
+        expect(setErrors).toHaveBeenCalledWith({ email: 'Static cooldown' });
+      },
+    );
+
+    it('should fall back to the static error copy when the dynamic key is unavailable', async () => {
+      mockTranslate.mockImplementation((key: string, options?: Record<string, unknown>) => {
+        if (key === 'authError:codes.DELETED_ACCOUNT_EMAIL') return 'Static cooldown';
+        return typeof options?.defaultValue === 'string' ? options.defaultValue : key;
+      });
+      mockSignUpEmail.mockResolvedValue({
+        error: {
+          code: 'DELETED_ACCOUNT_EMAIL',
+          message: 'DELETED_ACCOUNT_EMAIL',
+          retryAfterDays: 4,
+        },
+      });
+
+      const { result } = renderHook(() => useSignUp());
+      const setErrors = vi.spyOn(result.current.form, 'setErrors');
+
+      await act(async () => {
+        await result.current.onSubmit(validValues);
+      });
+
+      expect(setErrors).toHaveBeenCalledWith({ email: 'Static cooldown' });
     });
 
     it('should retry sign up with captcha token when captcha is required', async () => {
@@ -276,7 +381,8 @@ describe('useSignUp', () => {
       expect(window.location.href).toBe('');
     });
 
-    it('should show generic error on unexpected exception', async () => {
+    it('should show a network hint next to submit on unexpected exception', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       mockSignUpEmail.mockRejectedValue(new Error('network error'));
 
       const { result } = renderHook(() => useSignUp());
@@ -285,7 +391,8 @@ describe('useSignUp', () => {
         await result.current.onSubmit(validValues);
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(result.current.formError).toBe('betterAuth.errors.requestFailed');
+      expect(mockMessageError).not.toHaveBeenCalled();
     });
 
     it('should set loading during sign up and reset after', async () => {

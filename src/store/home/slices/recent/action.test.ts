@@ -18,13 +18,11 @@ import { setScopedMutate } from '@/libs/swr/mutate';
 import { fileService } from '@/services/file';
 import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
+import { topicService } from '@/services/topic';
 import { useHomeStore } from '@/store/home';
+import { HOME_TOPIC_RECENTS_PARAMS, TRAY_RECENTS_PARAMS } from '@/store/home/slices/recent/action';
 import { createRecentQueryKey, initialRecentState } from '@/store/home/slices/recent/initialState';
-import {
-  recentFileListResource,
-  recentListResource,
-  recentPageListResource,
-} from '@/store/home/slices/recent/projection';
+import { docsHomeListResource, recentListResource } from '@/store/home/slices/recent/projection';
 import { homeRecentSelectors } from '@/store/home/slices/recent/selectors';
 
 const item = (id: string, title: string, type: RecentItem['type'] = 'task'): RecentItem => ({
@@ -97,8 +95,7 @@ const load = async (sidebar: RecentItem[], drawer?: RecentItem[]) => {
 beforeEach(() => {
   useScope(`recent-user-${randomUUID()}:personal`);
   act(() => useHomeStore.setState({ ...initialRecentState }));
-  vi.spyOn(fileService, 'getRecentFiles').mockImplementation(() => new Promise(() => {}));
-  vi.spyOn(fileService, 'getRecentPages').mockImplementation(() => new Promise(() => {}));
+  vi.spyOn(fileService, 'getDocsHomeItems').mockImplementation(() => new Promise(() => {}));
 });
 
 afterEach(() => {
@@ -224,148 +221,332 @@ describe('recents replica', () => {
   });
 });
 
-type RecentFileRow = Awaited<ReturnType<typeof fileService.getRecentFiles>>[number];
-type RecentPageRow = Awaited<ReturnType<typeof fileService.getRecentPages>>[number];
+const HOME_TOPICS = createRecentQueryKey(HOME_TOPIC_RECENTS_PARAMS.limit, {
+  types: HOME_TOPIC_RECENTS_PARAMS.types,
+  view: HOME_TOPIC_RECENTS_PARAMS.view,
+});
+const TRAY = createRecentQueryKey(TRAY_RECENTS_PARAMS.limit, {
+  types: TRAY_RECENTS_PARAMS.types,
+  view: TRAY_RECENTS_PARAMS.view,
+});
+const rowsOf = (queryKey: string) => homeRecentSelectors.query(queryKey)(useHomeStore.getState());
+const seed = (
+  params: typeof HOME_TOPIC_RECENTS_PARAMS | typeof TRAY_RECENTS_PARAMS,
+  rows: RecentItem[],
+  at = scope,
+) =>
+  recentListResource.storage!.set(
+    { queryKey: recentListResource.storageKey(params), scope: at },
+    { data: rows, updatedAt: 1 },
+  );
 
-const fileRow = (id: string, url: string): RecentFileRow =>
+describe('Home topic and tray recents on the recentList replica', () => {
+  it('keeps each query in its own entry, apart from the sidebar', () => {
+    expect(new Set([SIDEBAR, DRAWER, HOME_TOPICS, TRAY]).size).toBe(4);
+    // Sidebar entries keep their original key, so persisted rows still hydrate.
+    expect(SIDEBAR).toBe('limit:11');
+  });
+
+  it('asks the server for the same rows as before', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([]);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchHomeTopicRecents)(true);
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(2));
+    // Home: own topics with previews; tray: own recents of every type.
+    expect(getAll).toHaveBeenCalledWith(15, ['topic'], true, true, false);
+    expect(getAll).toHaveBeenCalledWith(10, undefined, false, true, false);
+  });
+
+  it('paints persisted Home topics and tray rows before the network, then replaces them', async () => {
+    await seed(HOME_TOPIC_RECENTS_PARAMS, [item('t1', 'Cached topic', 'topic')]);
+    await seed(TRAY_RECENTS_PARAMS, [item('d1', 'Cached doc', 'document')]);
+    const response = deferred<RecentItem[]>();
+    vi.spyOn(recentService, 'getAll').mockReturnValue(response.promise);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchHomeTopicRecents)(true);
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(rowsOf(HOME_TOPICS)?.[0].title).toBe('Cached topic');
+      expect(rowsOf(TRAY)?.[0].title).toBe('Cached doc');
+    });
+    expect(homeRecentSelectors.isQueryConfirmed(HOME_TOPICS)(useHomeStore.getState())).toBe(false);
+
+    await act(async () => response.resolve([item('t2', 'Fresh', 'topic')]));
+
+    await waitFor(() => {
+      expect(rowsOf(HOME_TOPICS)?.map((row) => row.title)).toEqual(['Fresh']);
+      expect(rowsOf(TRAY)?.map((row) => row.title)).toEqual(['Fresh']);
+    });
+    expect(homeRecentSelectors.isQueryConfirmed(HOME_TOPICS)(useHomeStore.getState())).toBe(true);
+  });
+
+  it('treats a hydrated empty snapshot as unconfirmed until the server answers', async () => {
+    await seed(HOME_TOPIC_RECENTS_PARAMS, []);
+    const response = deferred<RecentItem[]>();
+    vi.spyOn(recentService, 'getAll').mockReturnValue(response.promise);
+
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchHomeTopicRecents)(true), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isHydrated).toBe(true));
+    expect(rowsOf(HOME_TOPICS)).toEqual([]);
+    expect(homeRecentSelectors.isQueryConfirmed(HOME_TOPICS)(useHomeStore.getState())).toBe(false);
+
+    await act(async () => response.resolve([]));
+    await waitFor(() =>
+      expect(homeRecentSelectors.isQueryConfirmed(HOME_TOPICS)(useHomeStore.getState())).toBe(true),
+    );
+  });
+
+  it("never paints another identity's rows", async () => {
+    await seed(HOME_TOPIC_RECENTS_PARAMS, [item('t1', 'Theirs', 'topic')], `${scope}-other`);
+    vi.spyOn(recentService, 'getAll').mockImplementation(() => new Promise(() => {}));
+
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchHomeTopicRecents)(true), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isHydrated).toBe(true));
+    expect(rowsOf(HOME_TOPICS)).toBeUndefined();
+  });
+
+  it('keeps the last rows when a background refresh fails', async () => {
+    const getAll = vi
+      .spyOn(recentService, 'getAll')
+      .mockResolvedValueOnce([item('t1', 'Kept', 'topic')]);
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchTrayRecents)(true), {
+      wrapper,
+    });
+    await waitFor(() => expect(rowsOf(TRAY)?.[0].title).toBe('Kept'));
+
+    getAll.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      await result.current.revalidate().catch(() => undefined);
+    });
+
+    expect(rowsOf(TRAY)?.map((row) => row.title)).toEqual(['Kept']);
+  });
+
+  it('sends one request when several surfaces mount the same query', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([]);
+
+    const { rerender } = renderHook(
+      ({ late }: { late: boolean }) => {
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+        // A surface that mounts after the first answer (e.g. the titlebar remounting).
+        useHomeStore((s) => s.useFetchTrayRecents)(late);
+      },
+      { initialProps: { late: false }, wrapper },
+    );
+    await waitFor(() => expect(rowsOf(TRAY)).toEqual([]));
+    rerender({ late: true });
+    await act(async () => {});
+
+    expect(getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the tray on demand even inside the dedupe window', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([]);
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchTrayRecents)(true), {
+      wrapper,
+    });
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(1));
+
+    getAll.mockResolvedValueOnce([item('t1', 'Now running', 'topic')]);
+    await act(() => result.current.revalidate());
+
+    expect(getAll).toHaveBeenCalledTimes(2);
+    expect(rowsOf(TRAY)?.[0].title).toBe('Now running');
+  });
+
+  it('carries a rename into the Home topics and the tray, and persists it', async () => {
+    vi.spyOn(recentService, 'getAll').mockResolvedValue([item('t1', 'Old', 'topic')]);
+    vi.spyOn(topicService, 'updateTopic').mockResolvedValue(undefined as never);
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchHomeTopicRecents)(true);
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(rowsOf(TRAY)).toHaveLength(1));
+    await waitFor(() => expect(rowsOf(HOME_TOPICS)).toHaveLength(1));
+
+    await act(() =>
+      useHomeStore.getState().renameRecent({ id: 't1', title: 'New', type: 'topic' }),
+    );
+
+    expect(rowsOf(HOME_TOPICS)?.[0].title).toBe('New');
+    expect(rowsOf(TRAY)?.[0].title).toBe('New');
+    await waitFor(async () =>
+      expect(
+        (
+          await recentListResource.storage!.get({
+            queryKey: recentListResource.storageKey(TRAY_RECENTS_PARAMS),
+            scope,
+          })
+        )?.data[0].title,
+      ).toBe('New'),
+    );
+  });
+
+  it('refetches the Home topics and the tray with the other recents', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([]);
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchHomeTopicRecents)(true);
+        useHomeStore((s) => s.useFetchTrayRecents)(true);
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(2));
+
+    await act(() => useHomeStore.getState().refreshRecents());
+
+    expect(getAll).toHaveBeenCalledTimes(4);
+  });
+});
+
+type DocsHomeItem = Awaited<ReturnType<typeof fileService.getDocsHomeItems>>[number];
+
+const homeItem = (id: string, sourceType: 'document' | 'file' = 'document'): DocsHomeItem =>
   ({
-    chunkCount: 3,
     createdAt: new Date(0),
-    fileType: 'image/png',
+    fileType: sourceType === 'document' ? 'custom/document' : 'image/png',
     id,
-    name: `${id}.png`,
-    url,
-  }) as unknown as RecentFileRow;
-
-const pageRow = (id: string): RecentPageRow =>
-  ({
-    content: 'the whole page body',
-    editorData: { root: {} },
-    id,
-    metadata: { emoji: '📄' },
+    knowledgeBaseIds: ['kb-1'],
+    metadata: { emoji: '📄', heavy: 'x'.repeat(10) },
     name: id,
+    sourceType,
     updatedAt: new Date(0),
-  }) as unknown as RecentPageRow;
+    uploader: { avatar: null, fullName: 'Ada', id: 'user-1', username: 'ada' },
+    userId: 'user-1',
+  }) as unknown as DocsHomeItem;
 
 const storedRow = <T>(
   resource: { storage?: { get: (key: { queryKey: string; scope: string }) => Promise<T> } },
   queryKey: string,
 ) => resource.storage!.get({ queryKey, scope });
 
-describe('resource home recents replica', () => {
-  it('paints the persisted file and page cards before the network answers', async () => {
-    await recentFileListResource.storage!.set(
-      { queryKey: 'private', scope },
+describe('docs home list replica', () => {
+  it('paints the persisted rows before the network answers', async () => {
+    await docsHomeListResource.storage!.set(
+      { queryKey: 'recent', scope },
       {
-        data: [{ createdAt: new Date(0), fileType: 'image/png', id: 'f1', name: 'Cached file' }],
+        data: [
+          {
+            createdAt: new Date(0),
+            fileType: 'custom/document',
+            id: 'p1',
+            knowledgeBaseIds: [],
+            kind: 'page',
+            name: 'Cached page',
+            updatedAt: new Date(0),
+          },
+        ],
         updatedAt: 1,
       },
     );
-    await recentPageListResource.storage!.set(
-      { queryKey: 'private', scope },
-      { data: [{ id: 'p1', name: 'Cached page', updatedAt: new Date(0) }], updatedAt: 1 },
-    );
 
-    const { result } = renderHook(
-      () => ({
-        files: useHomeStore((s) => s.useFetchResourceRecentFiles)({ visibility: 'private' }),
-        pages: useHomeStore((s) => s.useFetchResourceRecentPages)({ visibility: 'private' }),
-      }),
-      { wrapper },
-    );
-
-    await waitFor(() => {
-      const state = useHomeStore.getState();
-      expect(homeRecentSelectors.resourceFiles({ visibility: 'private' })(state)?.[0].name).toBe(
-        'Cached file',
-      );
-      expect(homeRecentSelectors.resourcePages({ visibility: 'private' })(state)?.[0].name).toBe(
-        'Cached page',
-      );
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchDocsHome)('recent'), {
+      wrapper,
     });
-    expect(result.current.files.isValidating).toBe(true);
-    expect(result.current.pages.isValidating).toBe(true);
+
+    await waitFor(() =>
+      expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())?.[0].name).toBe(
+        'Cached page',
+      ),
+    );
+    expect(result.current.isValidating).toBe(true);
   });
 
-  it('keeps each visibility in its own entry', async () => {
-    vi.mocked(fileService.getRecentPages).mockImplementation(async (_limit, visibility) => [
-      pageRow(`page-${visibility}`),
+  it('keeps each tab in its own entry', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockImplementation(async (tab) => [
+      homeItem(`row-${tab}`),
     ]);
 
     renderHook(
       () => {
-        useHomeStore((s) => s.useFetchResourceRecentPages)({ visibility: 'private' });
-        useHomeStore((s) => s.useFetchResourceRecentPages)({ visibility: 'public' });
+        useHomeStore((s) => s.useFetchDocsHome)('mine');
+        useHomeStore((s) => s.useFetchDocsHome)('shared');
       },
       { wrapper },
     );
 
     await waitFor(() => {
       const state = useHomeStore.getState();
-      expect(homeRecentSelectors.resourcePages({ visibility: 'private' })(state)?.[0].id).toBe(
-        'page-private',
-      );
-      expect(homeRecentSelectors.resourcePages({ visibility: 'public' })(state)?.[0].id).toBe(
-        'page-public',
-      );
+      expect(homeRecentSelectors.docsHome('mine')(state)?.[0].id).toBe('row-mine');
+      expect(homeRecentSelectors.docsHome('shared')(state)?.[0].id).toBe('row-shared');
     });
   });
 
-  it('persists slim page cards, never the page body', async () => {
-    vi.mocked(fileService.getRecentPages).mockResolvedValue([pageRow('p1')]);
+  it('persists slim rows with kind, location and owner', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockResolvedValue([
+      homeItem('p1'),
+      homeItem('f1', 'file'),
+    ]);
 
-    renderHook(() => useHomeStore((s) => s.useFetchResourceRecentPages)({}), { wrapper });
+    renderHook(() => useHomeStore((s) => s.useFetchDocsHome)('recent'), { wrapper });
 
     await waitFor(async () =>
-      expect((await storedRow(recentPageListResource, 'all'))?.data).toEqual([
-        { emoji: '📄', id: 'p1', name: 'p1', updatedAt: new Date(0) },
+      expect((await storedRow(docsHomeListResource, 'recent'))?.data).toEqual([
+        {
+          createdAt: new Date(0),
+          emoji: '📄',
+          fileType: 'custom/document',
+          id: 'p1',
+          knowledgeBaseIds: ['kb-1'],
+          kind: 'page',
+          name: 'p1',
+          owner: { avatar: null, id: 'user-1', name: 'Ada' },
+          updatedAt: new Date(0),
+          userId: 'user-1',
+        },
+        expect.objectContaining({ id: 'f1', kind: 'file' }),
       ]),
     );
+    expect(JSON.stringify(localStorage)).not.toContain('heavy');
   });
 
-  it('drops credential-bearing file URLs from the persisted copy only', async () => {
-    vi.mocked(fileService.getRecentFiles).mockResolvedValue([
-      fileRow('signed', 'https://s3.example.com/a.png?X-Amz-Signature=secret'),
-      fileRow('proxy', 'https://app.example.com/f/proxy'),
-    ]);
-
-    renderHook(() => useHomeStore((s) => s.useFetchResourceRecentFiles)({}), { wrapper });
-
-    await waitFor(async () =>
-      expect((await storedRow(recentFileListResource, 'all'))?.data).toBeDefined(),
-    );
-    const persisted = (await storedRow(recentFileListResource, 'all'))!.data;
-    expect(persisted.map((card) => card.url)).toEqual([
-      undefined,
-      'https://app.example.com/f/proxy',
-    ]);
-    expect(persisted[0]).not.toHaveProperty('chunkCount');
-    expect(JSON.stringify(localStorage)).not.toContain('X-Amz-Signature');
-    // The session still shows the thumbnail it was handed.
-    expect(
-      homeRecentSelectors
-        .resourceFiles({})(useHomeStore.getState())
-        ?.map((card) => card.url),
-    ).toEqual([
-      'https://s3.example.com/a.png?X-Amz-Signature=secret',
-      'https://app.example.com/f/proxy',
-    ]);
-  });
-
-  it("never paints another workspace's cards", async () => {
-    await recentFileListResource.storage!.set(
-      { queryKey: 'all', scope: `${scope}-other-workspace` },
+  it("never paints another workspace's rows", async () => {
+    await docsHomeListResource.storage!.set(
+      { queryKey: 'recent', scope: `${scope}-other-workspace` },
       {
-        data: [{ createdAt: new Date(0), fileType: 'image/png', id: 'x', name: 'Theirs' }],
+        data: [
+          {
+            createdAt: new Date(0),
+            fileType: 'image/png',
+            id: 'x',
+            knowledgeBaseIds: [],
+            kind: 'file',
+            name: 'Theirs',
+            updatedAt: new Date(0),
+          },
+        ],
         updatedAt: 1,
       },
     );
 
-    const { result } = renderHook(() => useHomeStore((s) => s.useFetchResourceRecentFiles)({}), {
+    const { result } = renderHook(() => useHomeStore((s) => s.useFetchDocsHome)('recent'), {
       wrapper,
     });
 
     await waitFor(() => expect(result.current.isHydrated).toBe(true));
-    expect(homeRecentSelectors.resourceFiles({})(useHomeStore.getState())).toBeUndefined();
+    expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())).toBeUndefined();
   });
 });
