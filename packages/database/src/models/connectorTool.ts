@@ -22,7 +22,7 @@ import { connectorAccessScope } from './connectorScope';
 
 // Missing keys on pre-refresh rows mean the tool is still available.
 const availableTool = () =>
-  sql`(${userConnectorTools.metadata} ->> 'unavailable') IS DISTINCT FROM 'true'`;
+  sql`COALESCE(${userConnectorTools.metadata} ->> 'unavailable', '') <> 'true'`;
 
 export interface SyncToolInput {
   crudType: ToolCRUDType;
@@ -217,7 +217,7 @@ export class ConnectorToolModel {
             eq(userConnectorTools.isWorkArtifact, false),
             isNull(userConnectorTools.workArtifactConfig),
             isNull(userConnectorTools.limitConfig),
-            sql`(${userConnectorTools.metadata} ->> ${MANDATORY_APPROVAL_KEY}) IS DISTINCT FROM 'true'`,
+            sql`COALESCE(${userConnectorTools.metadata} ->> ${MANDATORY_APPROVAL_KEY}, '') <> 'true'`,
           ),
         );
       // Keep local settings for a future reappearance. The normal manifest upsert replaces metadata.

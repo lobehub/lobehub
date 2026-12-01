@@ -107,7 +107,7 @@ describe('ConnectorToolModel', () => {
     }
     expect(await model.findByToolName('approved')).toBeUndefined();
     const retained = await model.queryByConnector(connectorId, { includeUnavailable: true });
-    expect(retained.map((r) => r.toolName)).toEqual([
+    expect(retained.map((r) => r.toolName).sort()).toEqual([
       'B',
       'C',
       'approved',
