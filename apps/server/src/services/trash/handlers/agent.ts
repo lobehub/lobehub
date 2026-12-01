@@ -95,7 +95,7 @@ export const agentHandler: TrashHandler = {
   /**
    * One transaction across the agent, its legacy session shells, stale
    * descendant roots, its sharing grants and the storage only it held (its
-   * documents' uploads):
+   * documents' uploads, its share visitors' uploads):
    * a failure leaves the whole unit in place for the next retry, and a restore
    * that won the race (nothing left stamped) keeps all of it. Storage objects
    * go only after the rows are committed.
@@ -132,6 +132,12 @@ export const agentHandler: TrashHandler = {
         ctx.userId,
         ctx.workspaceId,
       ).permanentlyDeleteByAgents(agentIds);
+      // Visitor uploads count toward the owner but no library delete reaches
+      // them; the share rows naming them cascade away with the agent.
+      const shareFiles = await fileModel.deleteAgentShareFilesByAgents(
+        agentIds,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
 
       // Topics outside the cascade keep their messages and threads. Runs before
       // the root cleanup so a message trashed on its own there keeps its entry.
@@ -160,7 +166,7 @@ export const agentHandler: TrashHandler = {
         if (file) documentFiles.push(file);
       }
 
-      return documentFiles;
+      return [...documentFiles, ...shareFiles];
     });
 
     if (removedFiles.length > 0) {

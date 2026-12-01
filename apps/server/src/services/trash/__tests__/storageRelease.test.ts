@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentModel } from '@/database/models/agent';
 import { FileModel } from '@/database/models/file';
-import { agentDocuments, documents, files, globalFiles, users } from '@/database/schemas';
+import {
+  agentDocuments,
+  agentShares,
+  documents,
+  files,
+  globalFiles,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TrashService } from '../index';
@@ -146,6 +153,33 @@ describe('storage release on permanent delete', () => {
 
       expect(await fileIds(['file-shared-doc'])).toEqual(['file-shared-doc']);
       expect(deletedKeys).toEqual([]);
+    });
+
+    it("removes the files visitors uploaded through the agent's public share", async () => {
+      const agent = await agentModel.create({ title: 'Public' });
+      const other = await agentModel.create({ title: 'Other' });
+      const [share] = await serverDB
+        .insert(agentShares)
+        .values({ agentId: agent.id, visibility: 'link' })
+        .returning();
+      const [otherShare] = await serverDB
+        .insert(agentShares)
+        .values({ agentId: other.id, visibility: 'link' })
+        .returning();
+      await addFile('file-visitor', {
+        metadata: { agentShare: { shareId: share.id, visitorUserId: 'visitor' } },
+      });
+      await addFile('file-other-visitor', {
+        metadata: { agentShare: { shareId: otherShare.id, visitorUserId: 'visitor' } },
+      });
+      expect(await fileModel.countUsage()).toBe(200);
+
+      const root = await service.trashAgent(agent.id);
+      await service.purge([root!.id]);
+
+      expect(await fileIds(['file-visitor', 'file-other-visitor'])).toEqual(['file-other-visitor']);
+      expect(await fileModel.countUsage()).toBe(100);
+      expect(deletedKeys).toEqual(['files/file-visitor.png']);
     });
   });
 });
