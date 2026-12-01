@@ -14,7 +14,12 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
   const rank = { admin: 3, member: 2, owner: 4, viewer: 1 } as const;
   return {
-    cloudWorkspaceAuth: trpc.middleware(async (opts) => opts.next()),
+    // A non-member's workspace header is dropped: personal scope.
+    cloudWorkspaceAuth: trpc.middleware(async ({ ctx, next }) =>
+      (ctx as any).workspaceRole === 'outsider'
+        ? next({ ctx: { workspaceId: undefined, workspaceRole: undefined } })
+        : next(),
+    ),
     requireWorkspaceRoleWhenScoped: (minRole: keyof typeof rank) =>
       trpc.middleware(async ({ ctx, next }) => {
         const { workspaceId, workspaceRole } = ctx as any;
@@ -199,5 +204,15 @@ describe('devicePoolRouter', () => {
     expect(pool.removeMemberById).toHaveBeenCalledWith(POOL_ID, memberId);
 
     await expect(caller('admin').removeMember({ poolId: POOL_ID })).rejects.toThrow();
+  });
+
+  it('scopes a non-member of the requested workspace to their personal pools', async () => {
+    const { AgentDevicePoolModel } = await import('@/database/models/agentDevicePool');
+    pool.list.mockResolvedValue([]);
+
+    await caller('outsider').list();
+
+    expect(AgentDevicePoolModel).toHaveBeenCalledWith({}, 'user-1', undefined);
+    expect(AgentDevicePoolModel).not.toHaveBeenCalledWith({}, 'user-1', 'ws-1');
   });
 });
