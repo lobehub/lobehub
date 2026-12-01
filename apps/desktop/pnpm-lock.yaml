@@ -5,11 +5,15 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@modelcontextprotocol/client@~2.4.0': 2.4.0
   node-gyp: ^12.4.0
   react: 19.2.7
   react-dom: 19.2.7
   vitest: 5.0.3
   zod@^4: 4.6.5
+
+patchedDependencies:
+  '@modelcontextprotocol/client@2.4.0': 30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401
 
 importers:
 
@@ -125,8 +129,8 @@ importers:
         specifier: ^1.27.0
         version: 1.27.0(@types/react@19.3.0)(immer@11.1.18)(supports-color@9.4.0)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.2.7))(ws@8.22.0)(zod@4.6.5)
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
       '@sentry/electron':
         specifier: 7.20.0
         version: 7.20.0(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(supports-color@9.4.0)
@@ -418,8 +422,8 @@ importers:
         specifier: workspace:*
         version: link:../utils
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
     devDependencies:
       vitest:
         specifier: 5.0.3
@@ -593,8 +597,8 @@ importers:
         version: 4.6.5
     devDependencies:
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
 
   ../../packages/html-artifact:
     dependencies:
@@ -651,8 +655,8 @@ importers:
         specifier: workspace:*
         version: link:../utils
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
 
   ../../packages/model-bank:
     dependencies:
@@ -750,8 +754,8 @@ importers:
         specifier: ^6.0.4
         version: 6.0.4(@lobehub/fluent-emoji@5.0.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/icons@6.0.0)(@shikijs/themes@4.5.0)(@types/mdast@4.0.4)(@types/react@19.3.0)(date-fns@4.4.0)(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@9.4.0))(motion@14.2.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@9.4.0)
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -929,8 +933,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/utils
       '@modelcontextprotocol/client':
-        specifier: ~2.4.0
-        version: 2.4.0
+        specifier: 2.4.0
+        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
       '@trpc/client':
         specifier: ^11.18.0
         version: 11.19.0(@trpc/server@11.19.0(typescript@6.0.3))(typescript@6.0.3)
@@ -10164,7 +10168,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/client@2.4.0':
+  '@modelcontextprotocol/client@2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)':
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
       cross-spawn: 7.0.6
