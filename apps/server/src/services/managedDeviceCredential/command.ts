@@ -2,7 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { isManagedCloudDevice } from '@lobechat/types';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
-import { getServerDB } from '@/database/core/db-adaptor';
+import { getServerDB } from '@/database/core/web-server';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';

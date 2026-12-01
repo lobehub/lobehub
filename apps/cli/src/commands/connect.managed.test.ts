@@ -347,7 +347,8 @@ describe('connect --managed', () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it('redeems only a ticket, at the fixed server origin with the current managed token', async () => {
+  it('redeems only a ticket at the configured server path with the current managed token', async () => {
+    process.env.LOBEHUB_SERVER = 'https://app.example.com/lobehub/';
     const refreshed = jwt({ sub: 'user-1', v: 3 });
     fetchMock
       .mockResolvedValueOnce(tokenResponse(PERSONAL_TOKEN))
@@ -369,7 +370,7 @@ describe('connect --managed', () => {
     fetchMock.mockResolvedValueOnce(new Response('private-fixture', { status: 403 }));
     await handlers.rpc_request({ ...rpc, params: { ticket: 'fixture-ticket' } });
     expect(fetchMock).toHaveBeenLastCalledWith(
-      'https://app.example.com/api/device/managed/credential-command',
+      'https://app.example.com/lobehub/api/device/managed/credential-command',
       expect.objectContaining({
         body: JSON.stringify({ ticket: 'fixture-ticket' }),
         headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },

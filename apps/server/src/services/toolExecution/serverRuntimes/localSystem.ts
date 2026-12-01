@@ -10,6 +10,7 @@ import {
   isDeviceUnreachableResult,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
+import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
 import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
 
 import {
@@ -107,8 +108,6 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           args &&
           Object.hasOwn(args, 'credentialKey')
         ) {
-          const { runWithDeviceCredential } =
-            await import('@/server/services/managedDeviceCredential/tools');
           return runWithDeviceCredential(context, args);
         }
         // Inject the device-bound cwd/scope when the model didn't supply one

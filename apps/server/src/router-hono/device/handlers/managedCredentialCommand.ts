@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import { validateManagedDeviceJWT } from '@/libs/trpc/utils/internalJwt';
+import { redeemManagedCredentialCommand } from '@/server/services/managedDeviceCredential/command';
 
 import { NO_STORE } from './managedDeviceToken';
 
@@ -16,8 +17,6 @@ export async function managedCredentialCommand(c: Context): Promise<Response> {
   const body = requestSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: 'Invalid request body' }, 400, NO_STORE);
   try {
-    const { redeemManagedCredentialCommand } =
-      await import('@/server/services/managedDeviceCredential/command');
     const result = await redeemManagedCredentialCommand(body.data.ticket, principal);
     if (result) return c.json(result, 200, NO_STORE);
   } catch {

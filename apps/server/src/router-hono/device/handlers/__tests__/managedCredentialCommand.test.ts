@@ -48,7 +48,10 @@ vi.mock('@/server/services/managedDeviceCredential/market', () => ({
   resolveManagedCredentialEnv: mock.env,
 }));
 vi.mock('@/server/services/redis/client', () => ({ getRedisServiceClient: mock.redis }));
-vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => db }));
+vi.mock('@/database/core/web-server', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getServerDB: async () => db,
+}));
 
 const post = (token: string | null, body: unknown) =>
   app.request('/api/device/managed/credential-command', {

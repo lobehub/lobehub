@@ -21,7 +21,7 @@ export function createManagedCommandDeps(
   // Managed bootstrap allows loopback HTTP for development. Credential redemption never does.
   const url =
     origin?.protocol === 'https:' && !origin.username && !origin.password
-      ? new URL('/api/device/managed/credential-command', origin).href
+      ? new URL('api/device/managed/credential-command', `${serverUrl}/`).href
       : undefined;
   let busy = false;
   return {
