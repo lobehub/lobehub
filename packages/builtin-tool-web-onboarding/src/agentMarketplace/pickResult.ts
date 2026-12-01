@@ -47,10 +47,10 @@ export const buildAgentMarketplaceToolResult = (params: {
     );
   }
   lines.push(
-    'THIS TURN — required actions to wrap up onboarding:',
-    '1) Briefly acknowledge the picks in 1–2 sentences (you may reference assistants by title/category from the list above).',
-    '2) Call updateDocument(type="persona") to append a short note about the assistants the user picked (their categories/use cases) so future sessions remember.',
-    '3) Call finishOnboarding to complete onboarding.',
+    'THIS TURN — required actions to wrap up onboarding (tool calls first, with no leading text):',
+    '1) Call updateDocument(type="persona") to append a short note about the assistants the user picked (their categories/use cases) so future sessions remember.',
+    '2) Call finishOnboarding to complete onboarding.',
+    '3) After both return, briefly acknowledge the picks in 1–2 sentences (you may reference assistants by title/category from the list above) as your only visible reply.',
     'Do NOT call showAgentMarketplace again. Do NOT ask the user to pick anything else.',
   );
   return lines.join('\n');

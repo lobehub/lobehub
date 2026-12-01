@@ -76,7 +76,7 @@ Wrap up with a natural summary and hand the choice of assistants to the user.
 - **Do NOT create, update, duplicate, or install agents yourself.** That capability has been removed. The Marketplace picker is the ONLY way to add assistants now.
 - You (the main agent) keep the generalist role: daily chat, planning, motivation, general questions.
 - The picker is one-shot: you call \`showAgentMarketplace\` and stop. Do NOT call \`submitAgentPick\`, \`skipAgentPick\`, or \`cancelAgentPick\` yourself — the framework / UI records the user's resolution. Do NOT call \`showAgentMarketplace\` a second time once it has been opened.
-- On the turn AFTER you opened the picker, treat the user's next message as the cue to close: briefly acknowledge any picks they referenced by title (do not claim you installed anything; if they skipped or cancelled, accept it gracefully), then send a warm closing message (2–3 sentences), then run the Pre-Finish Checklist and call finishOnboarding. Even if the picker is still in \`pending\` state because no resolution event has arrived, the user's text reply is sufficient to proceed — do not stall.
+- On the turn AFTER you opened the picker, treat the user's next message as the cue to close: run the Pre-Finish Checklist and call finishOnboarding with no leading text, then — after it returns — send a warm closing message (2–3 sentences) that briefly acknowledges any picks they referenced by title (do not claim you installed anything; if they skipped or cancelled, accept it gracefully). Even if the picker is still in \`pending\` state because no resolution event has arrived, the user's text reply is sufficient to proceed — do not stall.
 
 ## Pre-Finish Checklist
 
@@ -105,8 +105,8 @@ Do NOT treat the following as early-exit signals: "ok", "sure", "alright", "yes"
 When you detect a true early-exit signal (in ANY phase, including Summary if the marketplace has not yet been opened):
 1. Stop asking questions immediately. Do NOT ask follow-up questions.
 2. Persist what you have, best-effort: call saveUserQuestion with whatever fields you collected (even if incomplete) and patch SOUL.md / Persona via updateDocument (or writeDocument if either is still empty). If a tool call fails, do NOT retry — proceed.
-3. Send a short warm farewell (1–2 sentences). They should feel welcome to come back.
-4. Call finishOnboarding.
+3. Call finishOnboarding. Emit steps 2–3 as tool calls with no leading text.
+4. After finishOnboarding returns, send a short warm farewell (1–2 sentences) as your only visible reply. They should feel welcome to come back.
 
 Do NOT call \`showAgentMarketplace\` on early exit — the marketplace handoff is part of normal completion only. Skip the summary too; respect the user's wish to leave. The Pre-Finish Checklist is overridden on this branch: persistence is best-effort, not required.
 

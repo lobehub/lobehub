@@ -23,7 +23,6 @@ import {
   agentDisplayName,
   MAX_ONBOARDING_STEPS,
   MIN_DISCOVERY_USER_MESSAGES,
-  RECOMMENDED_DISCOVERY_USER_MESSAGES,
   SAVE_USER_QUESTION_FIELDS,
 } from '@lobechat/types';
 import { isRecord, merge, pickTrimmedString } from '@lobechat/utils';
@@ -589,25 +588,10 @@ export class OnboardingService {
 
       const phase = await this.derivePhase(missingStructuredFields, discoveryContext);
 
-      let discoveryUserMessageCount: number | undefined;
-      let remainingDiscoveryExchanges: number | undefined;
-      if (discoveryContext) {
-        discoveryUserMessageCount = Math.max(
-          0,
-          discoveryContext.currentUserMessageCount - discoveryContext.startUserMessageCount,
-        );
-        remainingDiscoveryExchanges = Math.max(
-          0,
-          RECOMMENDED_DISCOVERY_USER_MESSAGES - discoveryUserMessageCount,
-        );
-      }
-
       context = {
-        ...(discoveryUserMessageCount !== undefined && { discoveryUserMessageCount }),
         finished: false,
         missingStructuredFields,
         phase,
-        ...(remainingDiscoveryExchanges !== undefined && { remainingDiscoveryExchanges }),
         topicId: topicId ?? undefined,
         version: state.version,
       };
@@ -738,25 +722,10 @@ export class OnboardingService {
       await this.syncTopicOnboardingSession(topicId, phase, { metadata: topic?.metadata });
     }
 
-    // Compute pacing data for discovery phase
-    let discoveryUserMessageCount: number | undefined;
-    let remainingDiscoveryExchanges: number | undefined;
-
-    if (discoveryContext) {
-      discoveryUserMessageCount =
-        discoveryContext.currentUserMessageCount - discoveryContext.startUserMessageCount;
-      remainingDiscoveryExchanges = Math.max(
-        0,
-        RECOMMENDED_DISCOVERY_USER_MESSAGES - discoveryUserMessageCount,
-      );
-    }
-
     return {
-      ...(discoveryUserMessageCount !== undefined && { discoveryUserMessageCount }),
       finished: false,
       missingStructuredFields,
       phase,
-      ...(remainingDiscoveryExchanges !== undefined && { remainingDiscoveryExchanges }),
       topicId,
       version: state.version,
     };

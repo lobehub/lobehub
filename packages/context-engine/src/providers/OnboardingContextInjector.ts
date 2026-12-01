@@ -6,14 +6,10 @@ import type { PipelineContext, ProcessorOptions } from '../types';
 const log = debug('context-engine:provider:OnboardingContextInjector');
 
 export interface OnboardingContext {
-  /** User messages observed after discovery began */
-  discoveryUserMessageCount?: number;
   /** User persona document content (markdown) */
   personaContent?: string | null;
   /** Formatted phase guidance from getOnboardingState */
   phaseGuidance: string;
-  /** Recommended discovery exchanges still remaining */
-  remainingDiscoveryExchanges?: number;
   /** SOUL.md document content */
   soulContent?: string | null;
   /** Initial account profile fields, usually sourced from OAuth or profile sync */
@@ -36,8 +32,10 @@ export interface OnboardingContextInjectorConfig {
 
 /**
  * Onboarding Context Injector (FirstUser position)
- * Injects onboarding phase guidance and document contents before the first user message.
- * Stable content that benefits from KV cache hits.
+ * Injects the account-profile `<user_info>` hints before the first user message.
+ * Only stable facts belong here so the prefix keeps its KV cache hits; per-turn
+ * state (phase guidance, SOUL.md, persona) is owned by the synthetic
+ * getOnboardingState result (see OnboardingSyntheticStateInjector).
  */
 export class OnboardingContextInjector extends BaseFirstUserContentProvider {
   readonly name = 'OnboardingContextInjector';
@@ -65,27 +63,13 @@ export class OnboardingContextInjector extends BaseFirstUserContentProvider {
       return null;
     }
 
-    const { onboardingContext } = this.config;
-    const parts: string[] = [onboardingContext.phaseGuidance];
-
-    if (onboardingContext.soulContent) {
-      parts.push(
-        `<current_soul_document>\n${numberLines(onboardingContext.soulContent)}\n</current_soul_document>`,
-      );
+    const userInfo = formatOnboardingUserInfo(this.config.onboardingContext.userInfo);
+    if (!userInfo) {
+      log('No account user info, skipping injection');
+      return null;
     }
 
-    if (onboardingContext.personaContent) {
-      parts.push(
-        `<current_user_persona>\n${numberLines(onboardingContext.personaContent)}\n</current_user_persona>`,
-      );
-    }
-
-    const userInfo = formatOnboardingUserInfo(onboardingContext.userInfo);
-    if (userInfo) {
-      parts.push(userInfo);
-    }
-
-    return `<onboarding_context>\n${parts.join('\n\n')}\n</onboarding_context>`;
+    return `<onboarding_context>\n${userInfo}\n</onboarding_context>`;
   }
 }
 
@@ -115,17 +99,4 @@ const normalizeUserInfoField = (value?: string): string | undefined => {
   const trimmed = value?.trim();
 
   return trimmed || undefined;
-};
-
-/**
- * Prefix each line with a 1-based line number and `→` separator, mirroring the
- * format the updateDocument tool's line-based hunks (`deleteLines`, `insertAt`,
- * `replaceLines`) expect. A trailing newline is treated as a terminator, not as
- * a phantom empty line.
- */
-const numberLines = (source: string): string => {
-  const normalized = source.endsWith('\n') ? source.slice(0, -1) : source;
-  const lines = normalized === '' ? [''] : normalized.split('\n');
-  const width = Math.max(String(lines.length).length, 2);
-  return lines.map((line, i) => `${String(i + 1).padStart(width, ' ')}→${line}`).join('\n');
 };

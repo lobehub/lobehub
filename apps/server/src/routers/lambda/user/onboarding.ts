@@ -56,10 +56,8 @@ export const onboardingRouter = router({
     ]);
 
     return {
-      discoveryUserMessageCount: state.discoveryUserMessageCount,
       personaContent: persona?.persona || null,
       phaseGuidance: formatWebOnboardingStateMessage(state),
-      remainingDiscoveryExchanges: state.remainingDiscoveryExchanges,
       soulContent: soulDoc?.content || null,
       userInfo,
     };

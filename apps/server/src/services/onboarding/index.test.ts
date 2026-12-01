@@ -847,9 +847,6 @@ describe('OnboardingService', () => {
     const context = await service.getState();
 
     expect(context.phase).toBe('discovery');
-    expect(context.discoveryUserMessageCount).toBe(0);
-    // remaining = RECOMMENDED_DISCOVERY_USER_MESSAGES(1) - 0 = 1
-    expect(context.remainingDiscoveryExchanges).toBe(1);
   });
 
   it('advances to summary when discovery exchanges reach minimum threshold', async () => {

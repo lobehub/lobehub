@@ -2,11 +2,7 @@ import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
-import type {
-  OnboardingContextInjectorConfig,
-  OnboardingUserInfo,
-} from './OnboardingContextInjector';
-import { formatOnboardingUserInfo } from './OnboardingContextInjector';
+import type { OnboardingContextInjectorConfig } from './OnboardingContextInjector';
 
 const log = debug('context-engine:provider:OnboardingSyntheticStateInjector');
 
@@ -23,6 +19,10 @@ const makeSyntheticToolCallId = () => `synthetic-getOnboardingState-${Date.now()
  * persistence tools. Simply injecting the same info as user-role content does
  * not trigger this chain. By faking the tool call pair, the model sees the
  * same message topology as V1 and resumes the action loop.
+ *
+ * This result is the single owner of per-turn onboarding state: phase guidance
+ * and the SOUL.md / persona documents, rendered with the line numbers that
+ * updateDocument's line-based hunks address.
  */
 export class OnboardingSyntheticStateInjector extends BaseProcessor {
   readonly name = 'OnboardingSyntheticStateInjector';
@@ -43,11 +43,10 @@ export class OnboardingSyntheticStateInjector extends BaseProcessor {
     const ctx = this.config.onboardingContext;
 
     // Build the synthetic tool result content (mimics getOnboardingState response)
-    const stateResult = this.buildStateResult(
+    const stateResult = buildOnboardingStateResult(
       ctx.phaseGuidance,
       ctx.soulContent,
       ctx.personaContent,
-      ctx.userInfo,
     );
 
     const clonedContext = this.cloneContext(context);
@@ -99,27 +98,34 @@ export class OnboardingSyntheticStateInjector extends BaseProcessor {
     log('Injected synthetic getOnboardingState pair at index %d', insertIdx);
     return this.markAsExecuted(clonedContext);
   }
-
-  private buildStateResult(
-    phaseGuidance: string,
-    soulContent?: string | null,
-    personaContent?: string | null,
-    userInfo?: OnboardingUserInfo | null,
-  ): string {
-    const parts: string[] = [phaseGuidance];
-
-    if (soulContent) {
-      parts.push(`<current_soul_document>\n${soulContent}\n</current_soul_document>`);
-    }
-    if (personaContent) {
-      parts.push(`<current_user_persona>\n${personaContent}\n</current_user_persona>`);
-    }
-
-    const formattedUserInfo = formatOnboardingUserInfo(userInfo);
-    if (formattedUserInfo) {
-      parts.push(formattedUserInfo);
-    }
-
-    return parts.join('\n\n');
-  }
 }
+
+const buildOnboardingStateResult = (
+  phaseGuidance: string,
+  soulContent?: string | null,
+  personaContent?: string | null,
+): string => {
+  const parts: string[] = [phaseGuidance];
+
+  if (soulContent) {
+    parts.push(`<current_soul_document>\n${numberLines(soulContent)}\n</current_soul_document>`);
+  }
+  if (personaContent) {
+    parts.push(`<current_user_persona>\n${numberLines(personaContent)}\n</current_user_persona>`);
+  }
+
+  return parts.join('\n\n');
+};
+
+/**
+ * Prefix each line with a 1-based line number and `→` separator, mirroring the
+ * format the updateDocument tool's line-based hunks (`deleteLines`, `insertAt`,
+ * `replaceLines`) expect. A trailing newline is treated as a terminator, not as
+ * a phantom empty line.
+ */
+const numberLines = (source: string): string => {
+  const normalized = source.endsWith('\n') ? source.slice(0, -1) : source;
+  const lines = normalized === '' ? [''] : normalized.split('\n');
+  const width = Math.max(String(lines.length).length, 2);
+  return lines.map((line, i) => `${String(i + 1).padStart(width, ' ')}→${line}`).join('\n');
+};

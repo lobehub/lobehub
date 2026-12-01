@@ -8,11 +8,7 @@ export const SAVE_USER_QUESTION_FIELDS = [
   'customInterests',
 ] as const;
 
-export const AGENT_ONBOARDING_STRUCTURED_FIELDS = [
-  'agentEmoji',
-  'agentName',
-  'fullName',
-] as const;
+export const AGENT_ONBOARDING_STRUCTURED_FIELDS = ['agentEmoji', 'agentName', 'fullName'] as const;
 
 export type SaveUserQuestionField = (typeof SAVE_USER_QUESTION_FIELDS)[number];
 export type AgentOnboardingStructuredField = (typeof AGENT_ONBOARDING_STRUCTURED_FIELDS)[number];
@@ -138,16 +134,13 @@ export const ONBOARDING_PHASES = [
 ] as const;
 
 export const MIN_DISCOVERY_USER_MESSAGES = 1;
-export const RECOMMENDED_DISCOVERY_USER_MESSAGES = 1;
 
 export type OnboardingPhase = (typeof ONBOARDING_PHASES)[number];
 
 export interface UserAgentOnboardingContext {
-  discoveryUserMessageCount?: number;
   finished: boolean;
   missingStructuredFields: AgentOnboardingStructuredField[];
   phase: OnboardingPhase;
-  remainingDiscoveryExchanges?: number;
   topicId?: string;
   version: number;
 }
@@ -210,11 +203,9 @@ export const OnboardingPhaseSchema = z.enum(ONBOARDING_PHASES);
 
 export const UserAgentOnboardingContextSchema = z
   .object({
-    discoveryUserMessageCount: z.number().optional(),
     finished: z.boolean(),
     missingStructuredFields: z.array(AgentOnboardingStructuredFieldSchema),
     phase: OnboardingPhaseSchema,
-    remainingDiscoveryExchanges: z.number().optional(),
     topicId: z.string().optional(),
     version: z.number(),
   })

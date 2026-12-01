@@ -88,7 +88,7 @@ export class AgentMarketplaceExecutionRuntime {
       content: [
         'Marketplace picker is now visible to the user.',
         'End this turn now: do NOT call any further tools (no finishOnboarding, no askUserQuestion, no other tools) and do NOT write any wrap-up text. The user has not picked yet — anything you say here is premature.',
-        'When the user submits in the picker UI, this very tool result will be rewritten in place with the user’s selection (`selectedTemplateIds`, `installedAgentIds`) and your runtime will resume reading the updated content. The rewritten result carries the full wrap-up checklist (acknowledge → updateDocument(persona) → finishOnboarding); follow it then.',
+        'When the user submits in the picker UI, this very tool result will be rewritten in place with the user’s selection (`selectedTemplateIds`, `installedAgentIds`) and your runtime will resume reading the updated content. The rewritten result carries the full wrap-up checklist (updateDocument(persona) → finishOnboarding → acknowledge); follow it then.',
       ].join(' '),
       state,
       success: true,

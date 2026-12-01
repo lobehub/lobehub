@@ -498,7 +498,8 @@ export class MessagesEngine {
         enabled: isGroupAgentBuilderEnabled,
         groupContext: groupAgentBuilderContext,
       }),
-      // Onboarding context (phase guidance + document contents — stable, cacheable)
+      // Onboarding account info (<user_info> only — stable, cacheable; phase and documents
+      // live in the synthetic getOnboardingState result)
       new OnboardingContextInjector({
         enabled: !!onboardingContext?.phaseGuidance,
         onboardingContext,

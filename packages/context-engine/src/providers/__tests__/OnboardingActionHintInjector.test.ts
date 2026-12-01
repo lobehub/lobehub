@@ -44,46 +44,6 @@ describe('OnboardingActionHintInjector', () => {
     });
   });
 
-  describe('discovery turn reminder', () => {
-    const phaseGuidance = 'Phase: Discovery. Explore the user world.';
-
-    it('injects current discovery progress when more discovery turns are recommended', async () => {
-      const provider = buildProvider(phaseGuidance, {
-        discoveryUserMessageCount: 1,
-        remainingDiscoveryExchanges: 2,
-      });
-      const result = await provider.process(
-        createContext([
-          { content: 'sys', role: 'system' },
-          { content: 'I mostly write docs', role: 'user' },
-        ]),
-      );
-
-      const last = result.messages.at(-1);
-      expect(last?.content).toContain('SYSTEM REMINDER: Current Discovery turn status');
-      expect(last?.content).toContain('User discovery exchanges observed: 1');
-      expect(last?.content).toContain('Recommended target before Summary: 3');
-      expect(last?.content).toContain('Continue Discovery for about 2 more user exchange(s)');
-    });
-
-    it('reminds the model to move toward summary after the recommended target is reached', async () => {
-      const provider = buildProvider(phaseGuidance, {
-        discoveryUserMessageCount: 3,
-        remainingDiscoveryExchanges: 0,
-      });
-      const result = await provider.process(
-        createContext([
-          { content: 'sys', role: 'system' },
-          { content: 'I need help with planning and writing', role: 'user' },
-        ]),
-      );
-
-      const last = result.messages.at(-1);
-      expect(last?.content).toContain('Recommended Discovery target has been reached');
-      expect(last?.content).toContain('transition to Summary');
-    });
-  });
-
   describe('turn order reminder', () => {
     it('always warns against bundling a question into a tool-call message', async () => {
       const provider = buildProvider('Phase: User Identity. Learn who the user is.');
@@ -104,6 +64,83 @@ describe('OnboardingActionHintInjector', () => {
 
   describe('marketplace detection (Summary phase)', () => {
     const phaseGuidance = 'Phase: Summary. Wrap-up.';
+    const PICKED_CLAIM = 'The user has picked assistants';
+    const showCall = {
+      content: '',
+      role: 'assistant',
+      tools: [
+        {
+          apiName: 'showAgentMarketplace',
+          arguments: '{}',
+          id: 'call_1',
+          identifier: 'lobe-web-onboarding',
+          type: 'default',
+        },
+      ],
+    };
+    const pendingResult = {
+      content: 'Marketplace picker is now visible to the user.',
+      plugin: { apiName: 'showAgentMarketplace', identifier: 'lobe-web-onboarding' },
+      role: 'tool',
+      tool_call_id: 'call_1',
+    };
+
+    const buildHint = async (messages: object[]) => {
+      const result = await buildProvider(phaseGuidance).process(
+        createContext([
+          { content: 'sys', role: 'system' },
+          { content: 'looks good', role: 'user' },
+          ...messages,
+        ]),
+      );
+      return result.messages.at(-1)?.content as string;
+    };
+
+    it('claims a pick when the picker result carries selectedAgentIds plugin state', async () => {
+      const hint = await buildHint([
+        showCall,
+        { ...pendingResult, pluginState: { selectedAgentIds: ['agent-template-copywriter'] } },
+      ]);
+      expect(hint).toContain(PICKED_CLAIM);
+    });
+
+    it('claims a pick when the rewritten result content lists selectedTemplateIds', async () => {
+      const hint = await buildHint([
+        showCall,
+        {
+          ...pendingResult,
+          content: 'User has finished picking.\nselectedTemplateIds: ["agent-template-copywriter"]',
+        },
+      ]);
+      expect(hint).toContain(PICKED_CLAIM);
+    });
+
+    it('does not claim a pick while the picker is still pending', async () => {
+      const hint = await buildHint([showCall, pendingResult]);
+      expect(hint).not.toContain(PICKED_CLAIM);
+      expect(hint).toContain('End this turn');
+      expect(hint).not.toContain('call `finishOnboarding`');
+    });
+
+    it('does not claim a pick when the user replies after the picker without picking', async () => {
+      const hint = await buildHint([
+        showCall,
+        pendingResult,
+        { content: 'thanks, bye', role: 'assistant' },
+        { content: 'all good', role: 'user' },
+      ]);
+      expect(hint).not.toContain(PICKED_CLAIM);
+      expect(hint).toContain('call `finishOnboarding`');
+    });
+
+    it('does not claim a pick when the picker intervention was rejected', async () => {
+      const hint = await buildHint([
+        showCall,
+        { ...pendingResult, content: '', pluginIntervention: { status: 'rejected' } },
+      ]);
+      expect(hint).not.toContain(PICKED_CLAIM);
+      expect(hint).toContain('call `finishOnboarding`');
+    });
 
     it('uses the not-opened branch when no prior showAgentMarketplace tool call exists', async () => {
       const provider = buildProvider(phaseGuidance);
