@@ -2,7 +2,7 @@ import { type ProviderConfig } from '@lobechat/types';
 import * as AiModels from 'model-bank';
 import { type AiFullModelCard, type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import { getLLMConfig } from '@/envs/llm';
 import { extractEnabledModels, transformToAiModelList } from '@/utils/server/parseModels';
 
@@ -28,7 +28,7 @@ export const genServerAiProvidersConfig = async (
   models?: LobeDefaultAiModelListItem[],
 ) => {
   const llmConfig = getLLMConfig() as Record<string, any>;
-  const allModels = models ?? (await loadModels());
+  const allModels = models ?? (await loadServerModelsWithCompanyCatalog());
   const builtinModels = groupModelsByProvider(allModels);
   const staticModels = AiModels as unknown as Record<string, AiFullModelCard[] | undefined>;
 

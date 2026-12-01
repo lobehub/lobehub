@@ -16,7 +16,7 @@ import type {
 } from '@lobechat/types';
 import type { ModelAbilities } from 'model-bank';
 
-import type { loadModels } from '@/business/client/model-bank/loadModels';
+import type { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import type { ConnectorModel } from '@/database/models/connector';
 import type { ConnectorToolModel } from '@/database/models/connectorTool';
 import type { MessageModel } from '@/database/models/message';
@@ -82,7 +82,7 @@ export interface ToolDiscoveryResult {
   activeDeviceId?: string;
   activeDeviceScope?: 'personal' | 'workspace';
   agentPlugins: string[];
-  builtinModels: Awaited<ReturnType<typeof loadModels>>;
+  builtinModels: Awaited<ReturnType<typeof loadServerModelsWithCompanyCatalog>>;
   composioManifests: LobeToolManifest[];
   connectorManifests: ReturnType<typeof buildConnectorManifests>;
   /**

@@ -7,12 +7,15 @@ import { type ServiceModelTier } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 import urlJoin from 'url-join';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
 import {
   type CompanyServiceDefaults,
   getCompanyServiceDefaults,
 } from '@/business/server/adminConsole/serviceDefaults';
-import { COMPANY_PROVIDER_ID, withCompanyProviderCatalog } from '@/business/server/companyProvider';
+import {
+  COMPANY_PROVIDER_ID,
+  loadServerModelsWithCompanyCatalog,
+  withCompanyProviderCatalog,
+} from '@/business/server/companyProvider';
 import { composioEnv } from '@/config/composio';
 import { isDesktop } from '@/const/version';
 import { agentIdentityEnv } from '@/envs/agentIdentity';
@@ -162,7 +165,7 @@ const getAiProviderSpecificConfig = () => {
 
 /** Resolve one provider without rebuilding the global config or reloading its catalog. */
 export const getServerAiProviderConfig = async (provider: ModelProvider) => {
-  const models = await loadModels();
+  const models = await loadServerModelsWithCompanyCatalog();
   const configs = await genServerAiProvidersConfig(
     getAiProviderSpecificConfig(),
     [provider],

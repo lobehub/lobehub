@@ -153,8 +153,8 @@ const toManifestRecord = (manifestMap: Map<string, LobeToolManifest>) => {
 };
 
 const createFunctionCallSupportChecker = async () => {
-  const { loadModels } = await import('@/business/client/model-bank/loadModels');
-  const builtinModels = await loadModels();
+  const { loadServerModelsWithCompanyCatalog } = await import('@/business/server/companyProvider');
+  const builtinModels = await loadServerModelsWithCompanyCatalog();
 
   return (model: string, provider: string) => {
     const info = builtinModels.find((item) => item.id === model && item.providerId === provider);

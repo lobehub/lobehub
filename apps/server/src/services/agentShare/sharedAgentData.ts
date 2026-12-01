@@ -13,7 +13,7 @@ import {
 import debug from 'debug';
 import type { ModelAbilities } from 'model-bank';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import type { AgentShareModel } from '@/database/models/agentShare';
 import { AgentShareProfileModel } from '@/database/models/agentShareProfile';
 import { AiModelModel } from '@/database/models/aiModel';
@@ -61,7 +61,7 @@ const resolveVisitorUploadAbility = async (
 ): Promise<SharedAgentUploadAbility> => {
   try {
     const [builtinModels, { model, provider }] = await Promise.all([
-      loadModels(),
+      loadServerModelsWithCompanyCatalog(),
       new AgentService(db, share.ownerId, share.workspaceId ?? undefined).resolveModelSelection({
         model: share.agentModel,
         provider: share.agentProvider,

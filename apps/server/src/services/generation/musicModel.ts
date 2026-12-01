@@ -1,7 +1,7 @@
-import { loadModels } from '@lobechat/business-model-bank/model-config';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { MusicModelParamsSchema, Pricing } from 'model-bank';
 
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import { AiModelModel } from '@/database/models/aiModel';
 
 /** Upper bound on songs per request; guards against a malformed model card. */
@@ -50,7 +50,7 @@ export const resolveMusicModelCard = async ({
   userId: string;
   workspaceId?: string;
 }): Promise<MusicModelCard | undefined> => {
-  const builtinModels = (await loadModels()) as BuiltinModelLike[];
+  const builtinModels: BuiltinModelLike[] = await loadServerModelsWithCompanyCatalog();
   const builtin =
     builtinModels.find((item) => item.id === model && item.providerId === provider) ??
     // A custom provider (its own id) can serve a built-in model id

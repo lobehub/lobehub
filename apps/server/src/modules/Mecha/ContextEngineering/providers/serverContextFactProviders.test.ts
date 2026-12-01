@@ -95,7 +95,9 @@ vi.mock('@/database/models/aiModel', () => ({
     getAllModels = getAllModels;
   },
 }));
-vi.mock('@/business/client/model-bank/loadModels', () => ({ loadModels }));
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: loadModels,
+}));
 
 const source = (state: Record<string, unknown> = {}) => ({
   ctx: { serverDB: {}, userId: 'owner-1', workspaceId: 'ws-1' } as never,

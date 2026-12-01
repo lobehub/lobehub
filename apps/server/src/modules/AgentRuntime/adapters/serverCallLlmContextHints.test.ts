@@ -30,8 +30,8 @@ const loadModelsMock = vi.hoisted(() => vi.fn());
 const findByIdAndProviderMock = vi.hoisted(() => vi.fn());
 const getModelReasoningConfigMock = vi.hoisted(() => vi.fn());
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: loadModelsMock,
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: loadModelsMock,
 }));
 
 vi.mock('@/database/models/aiModel', () => ({

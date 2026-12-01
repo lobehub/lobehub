@@ -4,10 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { extractEnabledModels, parseModelString, transformToAiModelList } from './parseModels';
 
-vi.mock('@lobechat/business-model-bank/model-config', async () => {
+// `transformToAiModelList` resolves its catalog through the server provider layer
+// (bundled bank + admin console catalog). The console read is a database round
+// trip, so these tests pin it to the bundled list; the merge itself is covered
+// by companyProvider's own tests.
+vi.mock('@/business/server/companyProvider', async () => {
   const { LOBE_DEFAULT_MODEL_LIST } = await import('model-bank');
   return {
-    loadModels: vi.fn().mockResolvedValue(LOBE_DEFAULT_MODEL_LIST),
+    loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue(LOBE_DEFAULT_MODEL_LIST),
   };
 });
 

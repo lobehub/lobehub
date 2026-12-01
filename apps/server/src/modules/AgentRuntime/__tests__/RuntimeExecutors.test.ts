@@ -149,8 +149,8 @@ vi.mock('@lobechat/model-runtime', async () => {
   };
 });
 
-vi.mock('@/business/client/model-bank/loadModels', () => ({
-  loadModels: vi.fn().mockResolvedValue(mockBuiltinModels),
+vi.mock('@/business/server/companyProvider', () => ({
+  loadServerModelsWithCompanyCatalog: vi.fn().mockResolvedValue(mockBuiltinModels),
 }));
 
 // model-bank is a TypeScript source file that cannot be dynamically imported in vitest

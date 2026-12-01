@@ -2,7 +2,7 @@ import type * as BusinessConst from '@lobechat/business-const';
 import { type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadModels } from '@/business/client/model-bank/loadModels';
+import { loadServerModelsWithCompanyCatalog } from '@/business/server/companyProvider';
 import type * as AppEnv from '@/envs/app';
 import { getAppConfig } from '@/envs/app';
 import { type SystemEmbeddingConfig } from '@/types/knowledgeBase';
@@ -21,7 +21,10 @@ vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ENABLE_BUSINESS_FEATURES: true,
 }));
 
-vi.mock('@lobechat/business-model-bank/model-config', () => ({ loadModels: vi.fn() }));
+vi.mock('@/business/server/companyProvider', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadServerModelsWithCompanyCatalog: vi.fn(),
+}));
 
 vi.mock('@/envs/app', async (importOriginal) => ({
   ...(await importOriginal<typeof AppEnv>()),
@@ -65,7 +68,7 @@ describe('getServerAiProviderConfig', () => {
 
   beforeEach(() => {
     vi.stubEnv('LOBEHUB_MODEL_LIST', '');
-    vi.mocked(loadModels).mockResolvedValue(catalog);
+    vi.mocked(loadServerModelsWithCompanyCatalog).mockResolvedValue(catalog);
   });
 
   afterEach(() => {
@@ -80,7 +83,7 @@ describe('getServerAiProviderConfig', () => {
       serverModelLists: [catalog[1]],
     });
 
-    vi.mocked(loadModels).mockResolvedValue([catalog[0]]);
+    vi.mocked(loadServerModelsWithCompanyCatalog).mockResolvedValue([catalog[0]]);
     expect((await getServerAiProviderConfig(ModelProvider.LobeHub)).serverModelLists).toEqual([]);
     expect((await getServerAiProviderConfig(ModelProvider.Anthropic)).enabled).toBe(false);
   });
@@ -97,7 +100,10 @@ describe('getServerAiProviderConfig', () => {
 
   it('loads one catalog snapshot for all model-list type and metadata lookups', async () => {
     vi.stubEnv('LOBEHUB_MODEL_LIST', '-all,+claude-sonnet-4-6,+bge-custom');
-    vi.mocked(loadModels).mockResolvedValue([{ ...catalog[0], type: 'image' }, catalog[1]]);
+    vi.mocked(loadServerModelsWithCompanyCatalog).mockResolvedValue([
+      { ...catalog[0], type: 'image' },
+      catalog[1],
+    ]);
 
     const result = await getServerAiProviderConfig(ModelProvider.LobeHub);
 
@@ -106,7 +112,7 @@ describe('getServerAiProviderConfig', () => {
       { id: 'claude-sonnet-4-6', maxOutput: 4096, type: 'chat' },
       { id: 'bge-custom', type: 'embedding' },
     ]);
-    expect(loadModels).toHaveBeenCalledTimes(1);
+    expect(loadServerModelsWithCompanyCatalog).toHaveBeenCalledTimes(1);
   });
 
   it('preserves adaptive thinking when resolving a model from the default catalog', async () => {

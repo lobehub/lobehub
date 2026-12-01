@@ -144,8 +144,9 @@ export const transformToAiModelList = async ({
 
   // Use the same snapshot for type inference and metadata merging.
   if (!builtinModels) {
-    const { loadModels } = await import('@/business/client/model-bank/loadModels');
-    builtinModels = await loadModels();
+    const { loadServerModelsWithCompanyCatalog } =
+      await import('@/business/server/companyProvider');
+    builtinModels = await loadServerModelsWithCompanyCatalog();
   }
 
   const modelConfig = await parseModelString(

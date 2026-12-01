@@ -1,5 +1,6 @@
 import net from 'node:net';
 
+import { loadModels } from '@lobechat/business-model-bank/model-config';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { AgentRuntimeError } from '@lobechat/model-runtime';
 import { type SSRFOptions, ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
@@ -10,7 +11,7 @@ import type {
   ProviderConfig,
 } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
-import type { AiFullModelCard } from 'model-bank';
+import type { LobeDefaultAiModelListItem } from 'model-bank';
 import { ModelProvider } from 'model-bank';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -291,12 +292,13 @@ export const ensureCompanyProviderReady = async (
 };
 
 /** Catalog row → server model card. `enabled` is what makes it selectable. */
-export const toCompanyModelCard = (
-  model: CompanyModel,
-): AiFullModelCard & { providerId: string } => {
+export const toCompanyModelCard = (model: CompanyModel): LobeDefaultAiModelListItem => {
   const capabilities = new Set(model.capabilities ?? []);
 
   return {
+    // Always an object: the model bank's list items carry a non-optional
+    // `abilities`, and `resolveModelMediaCapabilities` reads `vision` off it to
+    // decide whether native image input survives context assembly.
     abilities: {
       ...(capabilities.has('functionCall') ? { functionCall: true } : {}),
       ...(capabilities.has('reasoning') ? { reasoning: true } : {}),
@@ -370,6 +372,40 @@ export const withCompanyProviderCatalog = async <T extends Record<string, Provid
       };
 
   return { ...providerConfigs, [COMPANY_PROVIDER_ID]: companyConfig };
+};
+
+/**
+ * The server-side model bank, with the console catalog merged in.
+ *
+ * `loadModels()` only knows the bundled static catalog, which has no entry for
+ * {@link COMPANY_PROVIDER_ID}: its models are created by an administrator at
+ * runtime and live in `admin_console_settings.config.ai`. Server call sites
+ * that resolve model facts — media capabilities above all — look the active
+ * model up in that list, so without this merge a tellhow model resolves to
+ * "no card" and native vision is treated as unsupported even though the
+ * catalog declares `vision` (CUST-008 §5.3).
+ *
+ * Company rows win over a same-key bundled row: the catalog is the
+ * administrator's decision, and it is the only source that knows the model
+ * exists at all.
+ */
+export const loadServerModelsWithCompanyCatalog = async (
+  options: CompanyProviderOptions & { db?: LobeChatDatabase } = {},
+): Promise<LobeDefaultAiModelListItem[]> => {
+  const [baseModels, runtime] = await Promise.all([
+    loadModels(),
+    getCompanyProviderRuntimeFromServer(options),
+  ]);
+
+  if (!runtime) return baseModels;
+
+  const companyModels = runtime.models.map(toCompanyModelCard);
+  const companyKeys = new Set(companyModels.map((model) => `${model.providerId}/${model.id}`));
+
+  return [
+    ...baseModels.filter((model) => !companyKeys.has(`${model.providerId}/${model.id}`)),
+    ...companyModels,
+  ];
 };
 
 /**
