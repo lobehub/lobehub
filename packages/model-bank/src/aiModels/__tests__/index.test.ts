@@ -525,8 +525,8 @@ describe('Gemini 4 standard pricing after the introductory period', () => {
 });
 
 /**
- * Upstream cost accounting prices a call from the `isOfficial` card with the same id; without one
- * it falls back to the LobeHub selling price and reports zero profit for the call.
+ * The `isOfficial` card carries the vendor's own list price for a model id, so every Gemini 4 model
+ * served by Google needs one.
  */
 describe('Gemini 4 Hydrogen cards', () => {
   it('has an official Google card at $1.50 for every input, $0.075 cached input and $7.50 output', () => {
