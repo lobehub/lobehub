@@ -1,10 +1,12 @@
 import type { AiModelForSelect } from 'model-bank';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 import {
   buildListItems,
+  buildListView,
+  buildProviderCatalog,
   MAX_PINNED_NEW_MODELS,
   type ModelListView,
   resolveListGuardOptions,
@@ -277,6 +279,37 @@ describe('buildListItems featured models', () => {
     const view = buildListItems([provider('lobehub', [model('gpt-6-sol')])], { featuredModels });
 
     expect(view.items.some((item) => item.type === 'featured-model-item')).toBe(false);
+  });
+});
+
+describe('buildListView', () => {
+  const catalog = [
+    provider('lobehub', [model('claude-sonnet-5', 'Claude Sonnet 5')]),
+    provider('openai', [model('gpt-6-sol', 'GPT-6 Sol'), model('gpt-6-terra', 'GPT-6 Terra')]),
+  ];
+
+  it('switches providers without sorting their models again', () => {
+    const sortModelLast = vi.fn(() => false);
+    const built = buildProviderCatalog(catalog, { sortModelLast })!;
+    sortModelLast.mockClear();
+
+    const lobehub = buildListView(built, { provider: 'lobehub' });
+    const openai = buildListView(built, { provider: 'openai' });
+
+    expect(sortModelLast).not.toHaveBeenCalled();
+    expect(lobehub.items).toBe(built.lists.get('lobehub'));
+    expect(openai.items).toBe(built.lists.get('openai'));
+  });
+
+  it('searches with the sink rule the catalog was built with', () => {
+    const built = buildProviderCatalog(catalog, {
+      sortModelLast: (modelId) => modelId === 'gpt-6-sol',
+    });
+
+    expect(listedIds(buildListView(built, { searchKeyword: 'gpt' }))).toEqual([
+      'gpt-6-terra',
+      'gpt-6-sol',
+    ]);
   });
 });
 

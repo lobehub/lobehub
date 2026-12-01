@@ -1,13 +1,10 @@
-import { BRANDING_PROVIDER } from '@lobechat/business-const';
-import { Avatar, Tooltip } from '@lobehub/ui';
+import { Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type FC, type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProductLogo } from '@/components/Branding/ProductLogo';
-import { ProviderIcon } from '@/components/LobeIcons';
-import { isCustomBranding } from '@/const/version';
+import { ProviderLogo } from '@/components/ProviderLogo';
 
 import { type ProviderSummary } from '../types';
 import { getRevealScrollTop } from '../utils';
@@ -15,7 +12,6 @@ import { getRevealScrollTop } from '../utils';
 // StyleX resolves `stylex.create` values at build time, so they must be declared in this file.
 const RAIL_WIDTH = 48;
 const ITEM_SIZE = 36;
-const ICON_SIZE = 22;
 
 const styles = stylex.create({
   indicator: {
@@ -83,33 +79,6 @@ interface ProviderRailProps {
 }
 
 const NAVIGATION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home']);
-
-/** Same logo as the provider's entry in the settings sidebar. */
-const ProviderLogo: FC<{ provider: ProviderSummary }> = ({
-  provider: { id, logo, name, source },
-}) => {
-  if (source === 'custom' && logo)
-    return (
-      <Avatar
-        alt={name || id}
-        avatar={logo}
-        shape={'square'}
-        size={ICON_SIZE}
-        style={{ borderRadius: 4 }}
-      />
-    );
-  if (isCustomBranding && id === BRANDING_PROVIDER) return <ProductLogo size={24} type={'flat'} />;
-
-  return (
-    <ProviderIcon
-      provider={id}
-      shape={'square'}
-      size={ICON_SIZE}
-      style={{ borderRadius: 4 }}
-      type={'avatar'}
-    />
-  );
-};
 
 /** Left rail of the model switch panel: one icon per provider, like an app's tab bar. */
 export const ProviderRail: FC<ProviderRailProps> = ({
@@ -189,7 +158,7 @@ export const ProviderRail: FC<ProviderRailProps> = ({
               {...stylex.props(styles.item, active && styles.itemActive)}
               onClick={() => onProviderChange(provider.id)}
             >
-              <ProviderLogo provider={provider} />
+              <ProviderLogo {...provider} />
               {active && <span {...stylex.props(styles.indicator)} />}
             </button>
           </Tooltip>

@@ -88,16 +88,23 @@ const sortWithPinnedNewModels = <T>(
   ];
 };
 
-export interface BuildListItemsOptions {
-  /** Provider of the current model, which opens when the caller has not picked one. */
-  currentProvider?: string;
+type SortModelLast = (modelId: string, providerId: string) => boolean;
+
+interface ProviderCatalogOptions {
   /** Models listed first in their provider's list, ahead of the pinned new models. */
   featuredModels?: FeaturedModel[];
+  sortModelLast?: SortModelLast;
+}
+
+interface ListViewOptions {
+  /** Provider of the current model, which opens when the caller has not picked one. */
+  currentProvider?: string;
   /** Rail provider the caller picked. Ignored while searching, which spans every provider. */
   provider?: string;
   searchKeyword?: string;
-  sortModelLast?: (modelId: string, providerId: string) => boolean;
 }
+
+export type BuildListItemsOptions = ProviderCatalogOptions & ListViewOptions;
 
 export interface ModelListView {
   /** The provider whose models `items` lists; `undefined` while searching. */
@@ -105,6 +112,24 @@ export interface ModelListView {
   items: ListItem[];
   /** Rail entries: every provider with at least one listed model, lobehub first. */
   providers: ProviderSummary[];
+}
+
+type FeaturedListItem = Extract<ListItem, { type: 'featured-model-item' }>;
+
+/**
+ * Everything the list needs that does not depend on the search keyword or the picked provider.
+ * Built once per catalog, so typing and switching providers only filter or look it up.
+ */
+export interface ProviderCatalog {
+  featuredItems: FeaturedListItem[];
+  isFeatured: (modelId: string, providerId: string) => boolean;
+  /** Each rail provider's list, keyed by provider id. */
+  lists: Map<string, ListItem[]>;
+  /** Rail entries: every provider with at least one listed model, lobehub first. */
+  providers: ProviderSummary[];
+  /** Every provider: lobehub first, then the user's provider order. */
+  sortedProviders: EnabledProviderWithModels[];
+  sortModelLast?: SortModelLast;
 }
 
 const toListItem = (data: ModelWithProviders): ListItem => ({
@@ -119,33 +144,23 @@ const toProviderSummary = ({
   source,
 }: EnabledProviderWithModels): ProviderSummary => ({ id, logo, name, source });
 
-export const buildListItems = (
+/** Returns `undefined` when no provider has a model to list. */
+export const buildProviderCatalog = (
   sourceList: EnabledProviderWithModels[],
-  {
-    currentProvider,
-    featuredModels = [],
-    provider: pickedProvider,
-    searchKeyword = '',
-    sortModelLast,
-  }: BuildListItemsOptions = {},
-): ModelListView => {
+  { featuredModels = [], sortModelLast }: ProviderCatalogOptions = {},
+): ProviderCatalog | undefined => {
   // The enabled lists already drop providers without models of the list's type; a host passing
   // its own list may not, and a rail of empty providers would leave a blank panel.
-  if (!sourceList.some((provider) => provider.children.length > 0)) {
-    return { items: [{ type: 'no-provider' }], providers: [] };
-  }
-
-  const keyword = searchKeyword.toLowerCase().trim();
-  const matchesSearch = (text: string): boolean => !keyword || text.toLowerCase().includes(keyword);
+  if (!sourceList.some((provider) => provider.children.length > 0)) return;
 
   const isFeatured = (modelId: string, providerId: string) =>
     featuredModels.some((item) => item.modelId === modelId && item.providerId === providerId);
-  const featuredItems = featuredModels.flatMap((featured) => {
+  const featuredItems = featuredModels.flatMap((featured): FeaturedListItem[] => {
     const provider = sourceList.find((item) => item.id === featured.providerId);
     const model = provider?.children.find((item) => item.id === featured.modelId);
     if (!provider || !model) return [];
 
-    return [{ badge: featured.badge, model, provider, type: 'featured-model-item' as const }];
+    return [{ badge: featured.badge, model, provider, type: 'featured-model-item' }];
   });
 
   // lobehub first, then the user's provider order
@@ -178,6 +193,19 @@ export const buildListItems = (
   const providers = sortedProviders
     .filter((providerItem) => lists.has(providerItem.id))
     .map(toProviderSummary);
+
+  return { featuredItems, isFeatured, lists, providers, sortModelLast, sortedProviders };
+};
+
+export const buildListView = (
+  catalog: ProviderCatalog | undefined,
+  { currentProvider, provider: pickedProvider, searchKeyword = '' }: ListViewOptions = {},
+): ModelListView => {
+  if (!catalog) return { items: [{ type: 'no-provider' }], providers: [] };
+
+  const { featuredItems, isFeatured, lists, providers, sortModelLast, sortedProviders } = catalog;
+  const keyword = searchKeyword.toLowerCase().trim();
+  const matchesSearch = (text: string): boolean => !keyword || text.toLowerCase().includes(keyword);
 
   if (keyword) {
     // One row per model; a model several providers serve lists those providers in its row.
@@ -226,6 +254,12 @@ export const buildListItems = (
   };
 };
 
+/** One-shot form of {@link buildProviderCatalog} followed by {@link buildListView}. */
+export const buildListItems = (
+  sourceList: EnabledProviderWithModels[],
+  options: BuildListItemsOptions = {},
+): ModelListView => buildListView(buildProviderCatalog(sourceList, options), options);
+
 /**
  * The guard's featured models describe chat models only. Any chat list applies them,
  * including one a host narrows (a shared agent's picker); a generation list (image, video,
@@ -242,15 +276,14 @@ export const useBuildListItems = (
 ): ModelListView => {
   const { currentProvider, featuredModels, provider, searchKeyword, sortModelLast } = options;
 
+  // Sorting every provider's models is the expensive part; keep it out of the per-keystroke memo.
+  const catalog = useMemo(
+    () => buildProviderCatalog(enabledList, { featuredModels, sortModelLast }),
+    [enabledList, featuredModels, sortModelLast],
+  );
+
   return useMemo(
-    () =>
-      buildListItems(enabledList, {
-        currentProvider,
-        featuredModels,
-        provider,
-        searchKeyword,
-        sortModelLast,
-      }),
-    [currentProvider, enabledList, featuredModels, provider, searchKeyword, sortModelLast],
+    () => buildListView(catalog, { currentProvider, provider, searchKeyword }),
+    [catalog, currentProvider, provider, searchKeyword],
   );
 };
