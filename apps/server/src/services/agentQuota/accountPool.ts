@@ -13,6 +13,7 @@ import type {
 } from '@lobechat/types';
 import { CODEX_ACCOUNT_ROUTING_RUNTIME } from '@lobechat/types';
 import debug from 'debug';
+import pMap from 'p-map';
 
 import { AgentAccountPoolModel } from '@/database/models/agentAccountPool';
 import type { SafeAccount } from '@/database/models/agentQuota';
@@ -77,6 +78,8 @@ const accountName = (account: SafeAccount) => account.label || account.email || 
 
 /** How long one device's capability read may take before it counts as unanswered. */
 const CAPABILITY_PROBE_TIMEOUT_MS = 5000;
+/** Capability reads in flight at once: one gateway round-trip per online device. */
+const CAPABILITY_PROBE_CONCURRENCY = 8;
 
 /**
  * Whether a device can take a pool run, as far as its client is concerned:
@@ -364,8 +367,9 @@ export class AgentAccountPoolService {
     const result = new Map<string, DeviceRouting>();
     if (!runtime) return result;
     const ids = [...new Set(devices.filter((d) => d.online).map((d) => d.deviceId))];
-    await Promise.all(
-      ids.map(async (deviceId) => {
+    await pMap(
+      ids,
+      async (deviceId) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<DeviceRouting>((resolve) => {
           timer = setTimeout(() => resolve({ kind: 'unknown' }), CAPABILITY_PROBE_TIMEOUT_MS);
@@ -388,7 +392,8 @@ export class AgentAccountPoolService {
         } finally {
           clearTimeout(timer);
         }
-      }),
+      },
+      { concurrency: CAPABILITY_PROBE_CONCURRENCY },
     );
     return result;
   };

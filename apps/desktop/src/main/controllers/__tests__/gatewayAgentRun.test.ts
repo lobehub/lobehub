@@ -135,7 +135,12 @@ describe('executeGatewayAgentRun', () => {
       ),
     ).toEqual({ status: 'accepted' });
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: {}, agentType: 'codex' }),
+      expect.objectContaining({
+        accountEnv: {},
+        // An inherited API key would outrank the pool's subscription login.
+        accountUnsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+        agentType: 'codex',
+      }),
     );
   });
 

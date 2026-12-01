@@ -5,7 +5,15 @@ import type {
 import { pickClaudeCodeLogin } from '@lobechat/heterogeneous-agents/quota';
 import { readCodexAccountIdentity } from '@lobechat/heterogeneous-agents/quota-sampler';
 
-export type CodexAccountCheck = { kind: 'spawn' } | { kind: 'reject'; reason: string };
+/**
+ * Inherited env keys Codex would sign in with ahead of `auth.json`. A run the
+ * pool routed to a subscription account must not inherit them, or it would
+ * spend that key instead of the account the pool chose.
+ */
+export const CODEX_ROUTED_RUN_UNSET_ENV = ['CODEX_API_KEY', 'OPENAI_API_KEY'] as const;
+
+export type CodexAccountCheck =
+  { kind: 'spawn'; unsetEnv: readonly string[] } | { kind: 'reject'; reason: string };
 
 export interface CheckCodexAccountDeps {
   /** The login Codex spawns with on this device; `null` when it has none. */
@@ -32,14 +40,14 @@ export const checkCodexAccountRouting = async (
   routing: SubscriptionAccountRouting | undefined,
   deps: CheckCodexAccountDeps,
 ): Promise<CodexAccountCheck> => {
-  if (!routing?.candidates.length) return { kind: 'spawn' };
+  if (!routing?.candidates.length) return { kind: 'spawn', unsetEnv: [] };
 
   const first = routing.candidates[0];
   const identity = await deps.readIdentity().catch(() => null);
   const picked = pickClaudeCodeLogin(routing, identity ? [{ identity }] : []);
   if (picked.kind === 'pinned-missing')
     return notSignedIn(first.name ?? first.externalAccountId, identity);
-  return { kind: 'spawn' };
+  return { kind: 'spawn', unsetEnv: CODEX_ROUTED_RUN_UNSET_ENV };
 };
 
 /** The login a plain device's Codex uses with the env it inherits. */

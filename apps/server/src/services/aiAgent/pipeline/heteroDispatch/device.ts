@@ -196,10 +196,19 @@ export const dispatchToCliDevice = async (
         db: deps.db,
         heterogeneousProvider,
         heteroType,
-        readSystemInfo: (clientKinds) =>
-          deviceGateway.readDeviceSystemInfo(deps.userId, dispatchDeviceId, cliDeviceWorkspaceId, {
-            clientKinds,
-          }),
+        // A Codex pool run is pinned to the connection the pool found able to
+        // route its account; native support is judged on that connection only.
+        readSystemInfo: async (clientKinds) =>
+          poolAssignment?.clientKinds &&
+          heteroType === 'codex' &&
+          clientKinds.join() !== poolAssignment.clientKinds.join()
+            ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
+            : deviceGateway.readDeviceSystemInfo(
+                deps.userId,
+                dispatchDeviceId,
+                cliDeviceWorkspaceId,
+                { clientKinds },
+              ),
         resume: Boolean(resumeSessionId),
         userId: deps.userId,
       }),

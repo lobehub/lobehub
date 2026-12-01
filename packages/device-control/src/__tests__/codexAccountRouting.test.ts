@@ -16,12 +16,15 @@ describe('checkCodexAccountRouting', () => {
   it('runs without routing', async () => {
     expect(await checkCodexAccountRouting(undefined, { readIdentity: signedIn('x') })).toEqual({
       kind: 'spawn',
+      unsetEnv: [],
     });
   });
 
-  it('runs a pinned account the device is signed in to', async () => {
+  it('runs a pinned account the device is signed in to, without inherited API keys', async () => {
+    // An inherited key would outrank `auth.json` and spend another credential.
     expect(await checkCodexAccountRouting(pinned, { readIdentity: signedIn('seat-a') })).toEqual({
       kind: 'spawn',
+      unsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
     });
   });
 
@@ -54,7 +57,7 @@ describe('checkCodexAccountRouting', () => {
         { candidates: [{ externalAccountId: 'seat-a' }], mode: 'balanced' },
         { readIdentity: signedIn('seat-b') },
       ),
-    ).toEqual({ kind: 'spawn' });
+    ).toMatchObject({ kind: 'spawn' });
   });
 });
 

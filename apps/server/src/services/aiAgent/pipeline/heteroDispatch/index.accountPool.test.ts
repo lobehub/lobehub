@@ -267,6 +267,46 @@ describe('dispatchHeteroAgent — account pool runs', () => {
     expect(params.clientKinds).toEqual(['cli']);
   });
 
+  it('judges native Codex support only on the connection the pool pinned', async () => {
+    mocks.poolSchedule.mockResolvedValueOnce({
+      assignment: {
+        accountId: 'acc-row',
+        clientKinds: ['desktop'],
+        deviceId: 'pool-box',
+        poolId: 'pool-1',
+        routed: { externalAccountId: 'seat-1' },
+      },
+      ok: true,
+    });
+    mocks.readDeviceSystemInfo.mockResolvedValue({ ok: true, systemInfo: {} });
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx(
+        {
+          accountPoolId: 'pool-1',
+          executionTarget: 'device',
+          heterogeneousProvider: { type: 'codex' },
+        },
+        { deviceAccessReason: 'first-party' },
+      ),
+      createInput('codex'),
+    );
+
+    const { readSystemInfo } = mocks.selectCodexDeviceDispatch.mock.calls[0][0];
+    // An older `lh connect` on the same machine must not win the native probe.
+    await expect(readSystemInfo(['cli'])).resolves.toEqual({
+      ok: false,
+      reason: 'NO_CAPABLE_CONNECTION',
+    });
+    expect(mocks.readDeviceSystemInfo).not.toHaveBeenCalled();
+    await readSystemInfo(['desktop']);
+    expect(mocks.readDeviceSystemInfo).toHaveBeenCalledWith('user-1', 'pool-box', undefined, {
+      clientKinds: ['desktop'],
+    });
+  });
+
   it('fails a pool-bound run with the pool reason when no account can take it', async () => {
     mocks.poolSchedule.mockResolvedValueOnce({ ok: false, poolId: 'pool-1', reason: 'offline' });
     const { deps } = createDeps();

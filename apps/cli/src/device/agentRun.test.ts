@@ -512,6 +512,7 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
 
   afterEach(() => {
     spawnMock.mockReset();
+    vi.unstubAllEnvs();
   });
 
   it('rejects a run the pool pinned to another Codex account than this device holds', async () => {
@@ -525,6 +526,8 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
   });
 
   it('runs a run pinned to the Codex account this device is signed in to', async () => {
+    vi.stubEnv('CODEX_API_KEY', 'ambient-key');
+    vi.stubEnv('OPENAI_API_KEY', 'ambient-key');
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
 
@@ -534,5 +537,9 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
 
     expect(await pending).toEqual({ status: 'accepted' });
     expect(codexIdentityMock).toHaveBeenCalledOnce();
+    // The pool chose a subscription login: an inherited API key must not outrank it.
+    const childEnv = spawnMock.mock.calls[0][2].env;
+    expect(childEnv).not.toHaveProperty('CODEX_API_KEY');
+    expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
   });
 });

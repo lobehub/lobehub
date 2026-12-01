@@ -142,7 +142,9 @@ export const executeGatewayAgentRun = async (
               readIdentity:
                 deps.readCodexIdentity ?? (() => readDefaultCodexIdentity({ ...process.env })),
             }).then((check) =>
-              check.kind === 'spawn' ? { env: {}, kind: 'spawn' as const } : check,
+              check.kind === 'spawn'
+                ? { env: {}, kind: 'spawn' as const, unsetEnv: check.unsetEnv }
+                : check,
             )
           : await resolveClaudeAccountEnv(heterogeneousAgentCtr, request);
     if (account.kind === 'reject') return { reason: account.reason, status: 'rejected' };
@@ -158,7 +160,13 @@ export const executeGatewayAgentRun = async (
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)
           : {}),
       },
-      accountUnsetEnv: credential.kind === 'spawn' ? credential.unsetEnv : undefined,
+      // A credential's own conflicts, or the API keys a pool-routed Codex run must not inherit.
+      accountUnsetEnv:
+        credential.kind === 'spawn'
+          ? credential.unsetEnv
+          : 'unsetEnv' in account
+            ? account.unsetEnv
+            : undefined,
       agentId: request.agentId,
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,

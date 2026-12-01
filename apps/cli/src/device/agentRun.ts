@@ -145,7 +145,7 @@ function spawnWithAccountRouting(
     return checkCodexAccountRouting(params.codexAccountRouting, {
       readIdentity: () => readDefaultCodexIdentity(inheritedEnv),
     }).then((check) => {
-      if (check.kind === 'spawn') return startHeteroAgentRun(params, {}, logger);
+      if (check.kind === 'spawn') return startHeteroAgentRun(params, {}, logger, check.unsetEnv);
       logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${check.reason}`);
       return { reason: check.reason, status: 'rejected' as const };
     });
