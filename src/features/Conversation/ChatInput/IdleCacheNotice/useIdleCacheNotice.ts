@@ -23,6 +23,7 @@ import {
   isIdleCacheNoticeworthy,
   isModelChanged,
   recordToolsBaseline,
+  toChatConfigToolsEntries,
   toToolsKey,
 } from './promptCacheState';
 
@@ -53,12 +54,15 @@ const useAgentToolsKey = (): string | undefined => {
     const config = agentId ? s.agentMap[agentId] : undefined;
     if (!config) return;
 
-    return toToolsKey(
-      (config.plugins ?? []).map((entry) => {
+    return toToolsKey([
+      ...(config.plugins ?? []).map((entry) => {
         const { identifier, mode } = parsePluginEntry(entry);
         return `${identifier}:${mode}`;
       }),
-    );
+      // Memory, web browsing, the tool mode and skill activation are switched in chatConfig, not
+      // in the plugin list, and the server resolves the request's tools from them too.
+      ...toChatConfigToolsEntries(config.chatConfig),
+    ]);
   });
 };
 
@@ -121,12 +125,13 @@ const useCacheBreakState = (): CacheBreakState | undefined => {
     ? resolvePricing({ model, pricing: modelCard.pricing, provider })
     : undefined;
 
+  const modelChanged = !!snapshot && isModelChanged({ model, provider, snapshot });
   const cost = useMemo(
     () =>
       snapshot && pricing
-        ? estimateNextReplyCost(snapshot, pricing, modelCard?.maxOutput)
+        ? estimateNextReplyCost(snapshot, pricing, modelCard?.maxOutput, { modelChanged })
         : undefined,
-    [modelCard?.maxOutput, pricing, snapshot],
+    [modelCard?.maxOutput, modelChanged, pricing, snapshot],
   );
   const contextWindowTokens = modelCard?.contextWindowTokens;
 
@@ -204,10 +209,10 @@ export interface IdleCacheNotice {
 export const useIdleCacheNotice = (): IdleCacheNotice | undefined => {
   const state = useCacheBreakState();
   const context = useConversationStore((s) => s.context);
-  const [isGenerating, isInputLoading, dismissedKey] = useConversationStore((s) => [
+  const [isGenerating, isInputLoading, dismissedKeys] = useConversationStore((s) => [
     messageStateSelectors.isAIGenerating(s),
     messageStateSelectors.isInputLoading(s),
-    s.dismissedIdleCacheNoticeKey,
+    s.dismissedIdleCacheNoticeKeys,
   ]);
   const busAttached = useComposerDraftBus((s) => s.attached);
   const busContextKey = useComposerDraftBus((s) => s.contextKey);
@@ -218,7 +223,7 @@ export const useIdleCacheNotice = (): IdleCacheNotice | undefined => {
   if (!state?.reason || !state.cost) return;
   if (isGenerating || isInputLoading || isHeterogeneousAgent) return;
   if (!isMainComposer(context, { attached: busAttached, contextKey: busContextKey })) return;
-  if (dismissedKey === toIdleCacheNoticeKey(state.snapshot.messageId, state.reason)) return;
+  if (dismissedKeys.includes(toIdleCacheNoticeKey(state.snapshot.messageId, state.reason))) return;
   if (!isIdleCacheNoticeworthy(state.snapshot, state.cost, state.contextWindowTokens)) return;
 
   return { cost: state.cost, reason: state.reason, snapshot: state.snapshot };

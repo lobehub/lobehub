@@ -10,6 +10,7 @@ import {
   isIdleCacheNoticeworthy,
   MAX_TOOLS_BASELINES,
   recordToolsBaseline,
+  toChatConfigToolsEntries,
   toToolsKey,
 } from './promptCacheState';
 
@@ -139,6 +140,19 @@ describe('estimateNextReplyCost', () => {
     expect(cost.coldCost).toBeCloseTo(0.6825, 6);
   });
 
+  it('prices a switched-to model at its default write, not the old reply lifetime', () => {
+    const hourLong = cachedReply({
+      metadata: { promptCache: { requestStartedAt: 1_000, ttlSeconds: 3600 } },
+    });
+    const snapshot = getPromptCacheSnapshot([hourLong], new Set(['reply']))!;
+
+    // same model: 182k × $6/M at the 1-hour write; switched: the 5-minute write
+    expect(estimateNextReplyCost(snapshot, sonnetPricing, 0)!.coldCost).toBeCloseTo(1.092, 6);
+    expect(
+      estimateNextReplyCost(snapshot, sonnetPricing, 0, { modelChanged: true })!.coldCost,
+    ).toBeCloseTo(0.6825, 6);
+  });
+
   it('returns undefined for a model without a price', () => {
     const snapshot = getPromptCacheSnapshot([cachedReply()], new Set(['reply']))!;
 
@@ -220,6 +234,23 @@ describe('toToolsKey', () => {
   it('ignores the order of tool ids', () => {
     expect(toToolsKey(['web-search', 'memory'])).toBe(toToolsKey(['memory', 'web-search']));
     expect(toToolsKey(['memory'])).not.toBe(toToolsKey(['memory', 'web-search']));
+  });
+});
+
+describe('toChatConfigToolsEntries', () => {
+  const keyOf = (chatConfig: Parameters<typeof toChatConfigToolsEntries>[0]) =>
+    toToolsKey(['lobe-web-browsing:auto', ...toChatConfigToolsEntries(chatConfig)]);
+
+  it('changes the tools key when web browsing or memory is switched off in chatConfig', () => {
+    const before = keyOf({ memory: { enabled: true }, searchMode: 'auto' });
+
+    expect(keyOf({ memory: { enabled: true }, searchMode: 'off' })).not.toBe(before);
+    expect(keyOf({ memory: { enabled: false }, searchMode: 'auto' })).not.toBe(before);
+    expect(keyOf({ memory: { enabled: true }, searchMode: 'auto' })).toBe(before);
+  });
+
+  it('changes the tools key when the tool mode changes', () => {
+    expect(keyOf({ toolMode: 'chat' })).not.toBe(keyOf({}));
   });
 });
 

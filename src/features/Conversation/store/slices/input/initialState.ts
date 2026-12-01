@@ -8,11 +8,12 @@ export interface InputState {
   chatInputOverlayHeight: number;
 
   /**
-   * Notice the user closed: the reply it was about plus why the cache was lost (see
+   * Notices the user closed, latest last: the reply each was about plus why the cache was lost (see
    * `toIdleCacheNoticeKey`). A newer reply restarts the cache, and another reason (switching models
-   * after closing the idle one) is a new cost, so either can raise the notice again.
+   * after closing the idle one) is a new cost, so either can raise the notice again; switching back
+   * to a closed reason keeps it closed.
    */
-  dismissedIdleCacheNoticeKey?: string;
+  dismissedIdleCacheNoticeKeys: readonly string[];
 
   /**
    * Editor instance (for ChatInput)
@@ -44,7 +45,7 @@ export interface InputState {
 
 export const inputInitialState: InputState = {
   chatInputOverlayHeight: 0,
-  dismissedIdleCacheNoticeKey: undefined,
+  dismissedIdleCacheNoticeKeys: [],
   editor: null,
   inputMessage: '',
   promptCacheToolsBaselines: {},

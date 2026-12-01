@@ -164,6 +164,26 @@ export const getCacheBreakReason = (input: CacheBreakInput): CacheBreakReason | 
 /** Order-independent key of an agent's tool ids, compared between replies. */
 export const toToolsKey = (toolIds: readonly string[]) => [...toolIds].sort().join('\n');
 
+/**
+ * The chatConfig settings the server resolves a request's tools from, as entries of a tools key:
+ * memory and web browsing are switched on and off here rather than in the plugin list.
+ */
+export const toChatConfigToolsEntries = (
+  chatConfig?: {
+    memory?: { enabled?: boolean };
+    searchMode?: string;
+    skillActivateMode?: string;
+    toolMode?: string;
+    useModelBuiltinSearch?: boolean;
+  } | null,
+): string[] => [
+  `chatConfig.memory:${chatConfig?.memory?.enabled ?? ''}`,
+  `chatConfig.searchMode:${chatConfig?.searchMode ?? ''}`,
+  `chatConfig.skillActivateMode:${chatConfig?.skillActivateMode ?? ''}`,
+  `chatConfig.toolMode:${chatConfig?.toolMode ?? ''}`,
+  `chatConfig.useModelBuiltinSearch:${chatConfig?.useModelBuiltinSearch ?? ''}`,
+];
+
 /** Replies whose tools are remembered; older ones belong to conversations long left behind. */
 export const MAX_TOOLS_BASELINES = 20;
 
@@ -197,14 +217,17 @@ export interface NextReplyCostEstimate {
  * Estimates the next reply's cost with a warm and with an expired prompt cache.
  *
  * Both include the same estimated output, so the difference is only the re-read. `undefined`
- * when the model has no price.
+ * when the model has no price. After a model switch the latest reply's cache lifetime belongs to
+ * the old model; the new model's request writes at its default lifetime.
  */
 export const estimateNextReplyCost = (
   snapshot: PromptCacheSnapshot,
   pricing: Pricing | undefined,
   maxOutputTokens?: number,
+  { modelChanged }: { modelChanged?: boolean } = {},
 ): NextReplyCostEstimate | undefined => {
-  const options = { lookupParams: { ttl: toTTLLookup(snapshot.ttlSeconds) } };
+  const ttl = toTTLLookup(modelChanged ? undefined : snapshot.ttlSeconds);
+  const options = { lookupParams: { ttl } };
   const estimate = (readTokens: number) =>
     estimateChatCostFromTokens(
       pricing,

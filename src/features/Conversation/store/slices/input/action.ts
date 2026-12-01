@@ -122,7 +122,10 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
   },
 
   dismissIdleCacheNotice: (key) => {
-    set({ dismissedIdleCacheNoticeKey: key });
+    // A handful of replies and reasons: older ones belong to conversations long left behind.
+    set((s) => ({
+      dismissedIdleCacheNoticeKeys: [...s.dismissedIdleCacheNoticeKeys, key].slice(-20),
+    }));
   },
 
   fillInputMessage: (message) => {

@@ -25,9 +25,13 @@ export interface SubmitWorktreeTurnInput {
   assistantMessageId: string;
   fileIds?: string[];
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
+  /** The model the topic pins instead of the agent's (a conversation continued in a new topic). */
+  model?: string;
   projectId?: string;
   projectWorkingDirectoryId?: string;
   prompt: string;
+  /** Provider of {@link SubmitWorktreeTurnInput.model}. */
+  provider?: string;
   selectedSkillIds?: string[];
   selectedToolIds?: string[];
   topicId: string;
@@ -66,7 +70,11 @@ export const submitWorktreeTurn = async (
     else if (!(await devices.findPersonalByDeviceId(worktree.deviceId)))
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Device not found.' });
   }
-  const { agentConfig, snapshot } = await resolvePrecreatedTopicSnapshot(deps, agentId);
+  const { agentConfig, snapshot } = await resolvePrecreatedTopicSnapshot(
+    deps,
+    agentId,
+    input.model && input.provider ? { model: input.model, provider: input.provider } : undefined,
+  );
   const config = agentConfig.agencyConfig;
   if (config?.heterogeneousProvider?.authMode === 'api') {
     throw new TRPCError({

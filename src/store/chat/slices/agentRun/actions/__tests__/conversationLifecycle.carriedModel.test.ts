@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentService } from '@/services/agent';
+import { aiAgentService } from '@/services/aiAgent';
 import { getSessionStoreState } from '@/store/session';
 
 import { useChatStore } from '../../../../store';
@@ -82,5 +83,33 @@ describe('sendMessage from a blank conversation that carried a model over', () =
     expect(executeGatewayAgent).toHaveBeenCalled();
     expect(result.current.activeTopicId).toBeFalsy();
     expect(result.current.pendingNewTopicModel).toEqual(staged);
+  });
+
+  it('submits a worktree first send on the carried model', async () => {
+    const submit = vi
+      .spyOn(aiAgentService, 'submitWorktreeTurn')
+      .mockRejectedValue(new Error('offline'));
+    const worktree = { deviceId: 'device-1', path: '/repo', repoType: 'git' as const };
+    act(() => {
+      useChatStore.setState({
+        activeAgentId: agentId,
+        activeTopicId: undefined,
+        isGatewayModeEnabled: () => true,
+        pendingNewTopicModel: staged,
+      });
+    });
+
+    await act(async () => {
+      await useChatStore.getState().sendMessage({
+        context: { agentId, threadId: null, topicId: null },
+        firstSendWorktree: worktree,
+        message: 'Work in isolation',
+      });
+    });
+
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ model: staged.model, provider: staged.provider, worktree }),
+      null,
+    );
   });
 });

@@ -991,13 +991,12 @@ export class ConversationLifecycleActionImpl {
       agentId: topicListAgentId,
       groupId: operationContext.groupId ?? undefined,
     };
-    // A topic created by this send pins its model (the agent's, or one a blank conversation
-    // carried over) in `topics.model`/`provider`; generation and display resolve from it.
-    const {
-      carried: carriedNewTopicModel,
-      pending: carriedPending,
-      snapshot: newTopicModelSnapshot,
-    } = takeNewTopicModel(this.#get(), operationContext.agentId, willCreateNewTopic);
+    // A topic this send creates pins its model (the agent's or a carried one) in `topics.model`.
+    const newTopicModel = takeNewTopicModel(
+      this.#get(),
+      operationContext.agentId,
+      willCreateNewTopic,
+    );
 
     // Adopt the minted topic id NOW, synchronously with the optimistic message
     // dispatch above: insert the sidebar row and point `activeTopicId` at it in
@@ -1014,7 +1013,7 @@ export class ConversationLifecycleActionImpl {
           type: 'addTopic',
           value: {
             id: mintedTopicId,
-            ...newTopicModelSnapshot,
+            ...newTopicModel.snapshot,
             // Shown under its project group from the first frame.
             ...newTopicProject,
             ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
@@ -1080,8 +1079,8 @@ export class ConversationLifecycleActionImpl {
         : [];
     // Example: a pending repo topic without this metadata renders under "No
     // directory" until the server row lands.
-    const newTopicReasoningSnapshot = newTopicModelSnapshot
-      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModelSnapshot)
+    const newTopicReasoningSnapshot = newTopicModel.snapshot
+      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModel.snapshot)
       : undefined;
     const workingDirectoryMetadata: ChatTopicMetadata | undefined =
       pendingTopicRepos.length > 0
@@ -1128,7 +1127,7 @@ export class ConversationLifecycleActionImpl {
       ? {
           id: mintedTopicId,
           ...(optimisticTopicMetadata ? { metadata: optimisticTopicMetadata } : {}),
-          ...newTopicModelSnapshot,
+          ...newTopicModel.snapshot,
           title: newTopicTitle,
         }
       : undefined;
@@ -1181,7 +1180,7 @@ export class ConversationLifecycleActionImpl {
         void this.#get().switchTopic(null, { skipRefreshMessage: true });
         // The topic never came to be: the blank conversation keeps the directory and model it staged.
         if (newTopicProject) this.#get().setPendingNewTopicDirectory(pendingDirectory);
-        if (carriedPending) this.#get().setPendingNewTopicModel(carriedPending);
+        if (newTopicModel.pending) this.#get().setPendingNewTopicModel(newTopicModel.pending);
       }
       this.#get().internal_dispatchTopic(
         { ...optimisticTopicScope, type: 'deleteTopic', id: optimisticTopic.id },
@@ -1234,6 +1233,7 @@ export class ConversationLifecycleActionImpl {
           assistantMessageId: tempAssistantId,
           fileIds: fileIdList,
           mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+          ...newTopicModel.carried,
           prompt: message,
           selectedSkillIds,
           selectedToolIds: selectedTools.map(({ identifier }) => identifier),
@@ -1281,7 +1281,7 @@ export class ConversationLifecycleActionImpl {
                   // Same id the optimistic sidebar row already uses.
                   id: optimisticTopic?.id,
                   metadata: optimisticTopicMetadata,
-                  ...newTopicModelSnapshot,
+                  ...newTopicModel.snapshot,
                   projectId: stagedProjectId,
                   title: newTopicTitle,
                   topicMessageIds: messages.map((m) => m.id),
@@ -1633,7 +1633,7 @@ export class ConversationLifecycleActionImpl {
           // An isolated handoff topic has no optimistic row to carry its cwd.
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
-          newTopicModel: carriedNewTopicModel, // the server creates the topic here
+          newTopicModel: newTopicModel.carried, // the server creates the topic here
           // Forward @-mentioned tool ids so the server runtime enables them for
           // this run — the gateway/server path otherwise never sees the mention
           // selection (only the client runtime did). Omit when empty.
@@ -1816,7 +1816,7 @@ export class ConversationLifecycleActionImpl {
             : undefined,
           newTopic: willCreateNewTopic
             ? {
-                ...newTopicModelSnapshot,
+                ...newTopicModel.snapshot,
                 // Same id the optimistic sidebar row already uses.
                 id: optimisticTopic?.id,
                 // Born bound to the directory this run resolved — the client

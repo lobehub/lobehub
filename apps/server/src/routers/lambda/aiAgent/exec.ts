@@ -60,8 +60,12 @@ const SubmitWorktreeTurnSchema = z.object({
   assistantMessageId: z.string().regex(entityIdPattern('messages')),
   fileIds: z.array(z.string()).optional(),
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
+  model: z.string().optional(),
   prompt: z.string(),
   projectId: z.string().optional(),
+  /** Provider of `model`. */
+  provider: z.string().optional(),
   projectWorkingDirectoryId: z.string().optional(),
   selectedSkillIds: z.array(z.string()).optional(),
   selectedToolIds: z.array(z.string()).optional(),

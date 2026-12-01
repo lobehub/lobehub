@@ -2,11 +2,12 @@
 
 import { Button, Flexbox, Icon, toast, Tooltip } from '@lobehub/ui';
 import { ArrowRightIcon, InfoIcon } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NoticeAlert } from '@/components/NoticeAlert';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useSingleton } from '@/hooks/useSingleton';
 import { useAnalytics } from '@/libs/analytics/client';
 
 import { useConversationStore } from '../../store';
@@ -95,11 +96,12 @@ const IdleCacheNotice = memo(() => {
     [analytics, reason, ttlSeconds],
   );
 
-  // Once per reply and reason: a newer reply or another cause of the lost cache counts anew.
-  const trackedShownKeyRef = useRef<string>(undefined);
+  // Once per reply and reason: a newer reply or another cause of the lost cache counts anew, and
+  // switching back to a cause already shown for this reply does not.
+  const trackedShownKeys = useSingleton(() => new Set<string>());
   useEffect(() => {
-    if (!noticeKey || !analytics || trackedShownKeyRef.current === noticeKey) return;
-    trackedShownKeyRef.current = noticeKey;
+    if (!noticeKey || !analytics || trackedShownKeys.has(noticeKey)) return;
+    trackedShownKeys.add(noticeKey);
     track(NOTICE_EVENTS.shown);
   }, [analytics, noticeKey, track]);
 

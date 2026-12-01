@@ -280,10 +280,11 @@ export class ChatTopicActionImpl {
    * project list, the sidebar's project grouping and its execution routing.
    */
   setPendingNewTopicDirectory = (value?: PendingNewTopicDirectory): void => {
-    this.#set({ pendingNewTopicDirectory: value }, false, n('setPendingNewTopicDirectory'));
+    // A project draft is another blank conversation: it starts on the agent's model.
+    const model = value ? { pendingNewTopicModel: undefined } : {};
+    this.#set({ pendingNewTopicDirectory: value, ...model });
   };
 
-  /** Stage (or clear) the model the next topic creation pins; see `pendingNewTopicModel`. */
   setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
     this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
 
@@ -1502,8 +1503,7 @@ export class ChatTopicActionImpl {
       return;
 
     const epoch = ++this.#switchTopicEpoch;
-    // Staged directory and model describe only the blank conversation they were opened from; a
-    // real topic ends that window (cleared after the guards, so a dropped switch keeps them).
+    // A real topic ends the blank conversation of the staged directory and model (after the guards).
     if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
 
     this.#set(
