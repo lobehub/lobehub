@@ -161,6 +161,7 @@ export const executeGatewayAgentRun = async (
       resumeSessionId: request.resumeSessionId,
       serverUrl,
       systemContext: request.systemContext,
+      systemPrompt: request.systemPrompt,
       topicId: request.topicId,
       workspaceId: request.ingestWorkspaceId ?? request.workspaceId,
       // Register the spawned CLI process so `cancelHeteroTask` (sent by the

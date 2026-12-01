@@ -36,6 +36,7 @@ import {
   ForeignLiveRunError,
   TopicStartReservationError,
 } from '@/server/services/aiAgent/topicStartReservation';
+import { FileService } from '@/server/services/file';
 import { redisService } from '@/server/services/redis';
 
 import { BaseService } from '../common/base.service';
@@ -61,6 +62,7 @@ import type {
   SubmitRunToolResultsResult,
 } from '../types/run.type';
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
+import type { ToolResultImage } from './client-tool-resume.responses';
 import { ClientToolResumeError, resumeParkedClientTools } from './client-tool-resume.responses';
 import { toContextFragments } from './run-context';
 
@@ -176,6 +178,7 @@ export interface RunRestServiceOptions {
   apiKeyId?: string;
   /** The run event journal; defaults to the deployment's stream event store. */
   journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
+  oauthClientId?: string;
   /** Defaults to the deployment's runtime state store (Redis, or in-memory). */
   stateManager?: IAgentStateManager;
 }
@@ -195,6 +198,7 @@ export class RunRestService extends BaseService {
   private readonly stateManager: IAgentStateManager;
   private journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
   private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
   constructor(
     db: LobeChatDatabase,
@@ -206,6 +210,7 @@ export class RunRestService extends BaseService {
     this.stateManager = options.stateManager ?? createAgentStateManager();
     this.journal = options.journal;
     this.apiKeyId = options.apiKeyId;
+    this.oauthClientId = options.oauthClientId;
   }
 
   private aiAgentService() {
@@ -311,6 +316,16 @@ export class RunRestService extends BaseService {
       });
     }
 
+    if (input.model) {
+      const allowed = await this.resolveOperationPermission('AI_MODEL_INVOKE', {
+        targetModelId: input.model,
+      });
+      if (!allowed.isPermitted) {
+        throw this.createAuthorizationError(allowed.message || 'Not allowed to use this model');
+      }
+    }
+    const modelOverride = input.model ? { model: input.model, provider: input.provider } : {};
+
     if (input.fileIds?.length) {
       const accessible = await new FileModel(this.db, this.userId, this.workspaceId).findByIds(
         input.fileIds,
@@ -327,6 +342,7 @@ export class RunRestService extends BaseService {
         agentId,
         fileIds: input.fileIds,
         groupId: input.groupId,
+        ...modelOverride,
         prompt: input.input,
         runAt: input.scheduledAt,
       });
@@ -353,6 +369,7 @@ export class RunRestService extends BaseService {
           ? await aiAgentService.execGroupAgent({
               agentId: supervisorId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               ...fileIds,
               groupId: input.groupId,
               message: input.input,
@@ -361,8 +378,14 @@ export class RunRestService extends BaseService {
           : await aiAgentService.execAgent({
               agentId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
+              ...modelOverride,
+              ...(input.runtimePrompt === 'none' && {
+                exclusivePluginIds: [],
+                runtimePrompt: 'none' as const,
+              }),
               // Always set on an API run, even empty: it is what lets the run's
               // context be replaced while it is live.
               additionalContexts: toContextFragments(input.contexts ?? []),
@@ -474,6 +497,7 @@ export class RunRestService extends BaseService {
       topicId: row.topicId ?? null,
       trigger: row.trigger ?? null,
       usage: {
+        cachedInputTokens: tokens?.cachedInput ?? null,
         inputTokens: row.totalInputTokens ?? tokens?.input ?? 0,
         llmCalls: row.llmCalls ?? state?.usage?.llm?.apiCalls ?? 0,
         outputTokens: row.totalOutputTokens ?? tokens?.output ?? 0,
@@ -652,6 +676,7 @@ export class RunRestService extends BaseService {
         {
           aiAgentService,
           apiKeyId: this.apiKeyId,
+          oauthClientId: this.oauthClientId,
           db: this.db,
           userId: this.userId,
           workspaceId: this.workspaceId,
@@ -699,6 +724,7 @@ export class RunRestService extends BaseService {
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
     if (!row.topicId) throw notWaiting();
+    const images = await this.resolveToolResultImages(body.results);
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
     try {
       resumed = await resumeParkedClientTools({
@@ -713,6 +739,7 @@ export class RunRestService extends BaseService {
         operationId: id,
         outputs: body.results.map(({ callId, output }) => ({
           call_id: callId,
+          images: images.get(callId),
           output,
           type: 'function_call_output' as const,
         })),
@@ -738,6 +765,53 @@ export class RunRestService extends BaseService {
     });
 
     return { callIds: resumed.callIds, id, state: resumed.held ? 'held' : 'resumed' };
+  }
+
+  /**
+   * The images each result carries, as the tool message's `pluginState.images`
+   * (what a vision model is shown with a tool result). Checked before the run's
+   * park is claimed, so an image the caller cannot use refuses the delivery
+   * instead of resuming the run without it.
+   */
+  private async resolveToolResultImages(
+    results: SubmitRunToolResultsRequest['results'],
+  ): Promise<Map<string, ToolResultImage[]>> {
+    const ids = [...new Set(results.flatMap((result) => result.fileIds ?? []))];
+    if (ids.length === 0) return new Map();
+
+    const rows = await new FileModel(this.db, this.userId, this.workspaceId).findByIds(ids);
+    if (rows.length !== ids.length) {
+      throw this.createAuthorizationError('One or more attachments are unavailable');
+    }
+    const notImage = rows.find((row) => !row.fileType.startsWith('image/'));
+    if (notImage) {
+      throw this.createValidationError(
+        `Only images can be attached to a tool result; ${notImage.name} is ${notImage.fileType}`,
+      );
+    }
+
+    const fileService = new FileService(this.db, this.userId, this.workspaceId);
+    const byId = new Map(
+      await Promise.all(
+        rows.map(
+          async (row) =>
+            [
+              row.id,
+              {
+                fileId: row.id,
+                mediaType: row.fileType,
+                name: row.name,
+                url: await fileService.getFileAccessUrl({ id: row.id, url: row.url }),
+              },
+            ] as const,
+        ),
+      ),
+    );
+    return new Map(
+      results
+        .filter((result) => result.fileIds?.length)
+        .map((result) => [result.callId, result.fileIds!.map((id) => byId.get(id)!)]),
+    );
   }
 
   // ==================== Context ====================

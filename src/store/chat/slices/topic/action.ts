@@ -73,7 +73,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, RUN_WATCH_INTERVAL } from './topicDetail';
+import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -280,14 +280,18 @@ export class ChatTopicActionImpl {
    * project list, the sidebar's project grouping and its execution routing.
    */
   setPendingNewTopicDirectory = (value?: PendingNewTopicDirectory): void => {
-    this.#set({ pendingNewTopicDirectory: value }, false, n('setPendingNewTopicDirectory'));
+    // A project draft is another blank conversation: it starts on the agent's model.
+    const model = value ? { pendingNewTopicModel: undefined } : {};
+    this.#set({ pendingNewTopicDirectory: value, ...model });
   };
+
+  setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
+    this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
 
   openNewTopicOrSaveTopic = async (): Promise<void> => {
     const { switchTopic, saveToTopic, refreshMessages, activeTopicId } = this.#get();
-    // An explicit new topic supersedes whatever a group "+" staged — the user
-    // asked for a plain conversation, not one inside that project directory.
-    this.#get().setPendingNewTopicDirectory();
+    // An explicit new topic drops what a group "+" or a carried model staged: a plain conversation.
+    this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
     const hasTopic = !!activeTopicId;
 
     if (hasTopic) switchTopic(null);
@@ -1322,13 +1326,7 @@ export class ChatTopicActionImpl {
 
   /** By-id details and background run discovery. An absent id disables the read. */
   useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    this.#topicDetail.useSync(topicId || null, {
-      dedupingInterval: 1000,
-      focusThrottleInterval: 5000,
-      refreshInterval: watchRuns ? RUN_WATCH_INTERVAL : 0,
-      refreshWhenHidden: false,
-      refreshWhenOffline: false,
-    });
+    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
@@ -1499,12 +1497,8 @@ export class ChatTopicActionImpl {
       return;
 
     const epoch = ++this.#switchTopicEpoch;
-    // A staged project directory only describes the blank conversation it was
-    // opened from; moving to a real topic ends that window. Cleared here (after
-    // the guards) so a switch the guards dropped does not discard it.
-    if (id) {
-      this.#set({ pendingNewTopicDirectory: undefined }, false, n('clearPendingNewTopicDirectory'));
-    }
+    // A real topic ends the blank conversation of the staged directory and model (after the guards).
+    if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
 
     this.#set(
       { activeTopicId: id || (null as any), activeThreadId: undefined },

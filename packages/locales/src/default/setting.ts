@@ -18,6 +18,8 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'devices.managed.create.fundsExhausted':
+    'No cloud device time left. Upgrade your plan or add balance to create a cloud device.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
@@ -1527,7 +1529,12 @@ export default {
   'settingAgent.driver.brings.harness': 'You choose the model, tools, and instruction.',
   'settingAgent.driver.brings.hetero':
     'Brings its own model, tools and instruction; you set where it runs.',
+  'settingAgent.driver.brings.heteroInstruction':
+    'Brings its own model and tools and follows your core instruction too; you set where it runs.',
+  'settingAgent.driver.switchAddsPrompt':
+    "The core instruction is added after {{name}}'s own system prompt.",
   'settingAgent.driver.switchBackHarness': 'The core instruction and tools take effect again.',
+  'settingAgent.driver.switchBackHarnessTools': 'Tools take effect again.',
   'settingAgent.driver.switchFailed': 'Could not switch. Try again.',
   'settingAgent.driver.switchKeepTopics':
     'Existing topics are kept; new messages are handled by {{name}}.',
@@ -2495,6 +2502,7 @@ When I am ___, I need ___
   'trash.untitled': 'Untitled',
   'trash.workspaceDesc':
     'Public shows the shared content members deleted. Private shows only the private content you deleted, and no one else can see it. Deleted items stay here for {{days}} days and can be restored. After that they are removed permanently.',
+  'workspace.apiKey.viewUsageInConsole': 'View usage in console',
   'workspace.create.descPlaceholder': 'Describe what this workspace is for (optional)',
   'workspace.create.namePlaceholder': 'e.g. Acme Team',
   'workspace.create.submit': 'Create workspace',
@@ -3102,6 +3110,13 @@ When I am ___, I need ___
   'workspace.auditLog.actions.api_key.revoked': 'API key revoked',
   'workspace.auditLog.actions.api_key.rotated': 'API key rotated',
   'workspace.auditLog.actions.api_key.updated': 'API key updated',
+  'workspace.auditLog.actions.oauth_app.created': 'OAuth app created',
+  'workspace.auditLog.actions.oauth_app.deleted': 'OAuth app deleted',
+  'workspace.auditLog.actions.oauth_app.disabled': 'OAuth app disabled',
+  'workspace.auditLog.actions.oauth_app.enabled': 'OAuth app enabled',
+  'workspace.auditLog.actions.oauth_app.secret_rotated': 'OAuth app secret rotated',
+  'workspace.auditLog.actions.oauth_app.updated': 'OAuth app updated',
+  'workspace.auditLog.actions.oauth_app.user_revoked': "User's OAuth app access revoked",
   'workspace.auditLog.actions.credential.created': 'Credential created',
   'workspace.auditLog.actions.credential.deleted': 'Credential deleted',
   'workspace.auditLog.actions.credential.tested': 'Credential tested',
@@ -5405,6 +5420,8 @@ When I am ___, I need ___
   'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.tabs.pools': 'Pools',
   'subscriptionAccounts.filter.allPools': 'All pools',
+  'subscriptionAccounts.pools.dragHint':
+    'Drag to set the priority. Among accounts with similar quota left, the higher one runs first.',
   'subscriptionAccounts.pools.desc':
     'Agents bound to a pool run on the account with the most quota left, on a device signed in to it.',
   'subscriptionAccounts.pools.create': 'New pool',

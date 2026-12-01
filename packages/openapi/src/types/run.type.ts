@@ -64,6 +64,11 @@ export type RunToolCall = z.infer<typeof RunToolCallSchema>;
 
 export const RunUsageSchema = z
   .object({
+    /**
+     * Part of `inputTokens` the provider read from its prompt cache; `null`
+     * when the provider did not report it or the run's state is no longer kept.
+     */
+    cachedInputTokens: z.number().int().nullable(),
     inputTokens: z.number().int(),
     llmCalls: z.number().int(),
     outputTokens: z.number().int(),
@@ -227,6 +232,18 @@ export const CreateRunRequestSchema = z
     groupId: z.string().min(1).optional(),
     /** The user message that starts the run. */
     input: z.string().min(1),
+    /** Run on this model instead of the agent's own; give `provider` with it. */
+    model: z.string().min(1).optional(),
+    /** The provider of `model`, e.g. `lobehub` or `openai`. */
+    provider: z.string().min(1).optional(),
+    /**
+     * `none` sends the model only the agent's system role, the conversation,
+     * `contexts` and `tools`: no built-in LobeHub tools, and none of the
+     * runtime context LobeHub adds (agent identity, model info, date,
+     * workspace links, memory, skills, agent management). The prompt prefix
+     * then changes only when your own input does. Default `default`.
+     */
+    runtimePrompt: z.enum(['default', 'none']).optional(),
     /**
      * Start later instead of now (UTC ISO-8601, in the future). Nothing runs
      * until then: the response has status `scheduled` and no run id yet.
@@ -264,6 +281,18 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.approvalMode, {
     message: 'approvalMode is not supported on group runs',
     path: ['approvalMode'],
+  })
+  .refine((data) => Boolean(data.model) === Boolean(data.provider), {
+    message: 'Give `model` and `provider` together',
+    path: ['model'],
+  })
+  .refine((data) => !data.groupId || !data.model, {
+    message: 'A model override is not supported on group runs',
+    path: ['model'],
+  })
+  .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
+    message: 'runtimePrompt is not supported on group or scheduled runs',
+    path: ['runtimePrompt'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
@@ -378,6 +407,11 @@ export const SubmitRunToolResultsRequestSchema = z
           .object({
             /** The tool call id from `pendingToolCalls` / `tool_results.required`. */
             callId: z.string().min(1),
+            /**
+             * Already-uploaded images that belong to this result, such as a
+             * screenshot the tool took. A vision model sees them with the output.
+             */
+            fileIds: z.array(z.string().min(1)).max(8).optional(),
             /** The tool's output, as the model will read it. */
             output: z.string(),
           })

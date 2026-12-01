@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPriceMultiplier,
   getInputPriceMultiplier,
+  getListItemKey,
+  getRevealScrollTop,
   resolveModelDisabledReason,
   resolvePanelHiddenPredicate,
 } from './utils';
@@ -121,5 +123,38 @@ describe('resolveModelDisabledReason', () => {
         'lobehub',
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('getListItemKey', () => {
+  const provider = { id: 'higress', name: 'Higress' };
+  const row = (id: string) =>
+    ({
+      data: {
+        displayName: 'GPT 3.5 Turbo',
+        model: { abilities: {}, displayName: 'GPT 3.5 Turbo', id },
+        providers: [provider],
+      },
+      type: 'model-item-single',
+    }) as const;
+
+  it('keys single-provider rows sharing a display name apart', () => {
+    expect(getListItemKey(row('gpt-35-turbo'))).not.toBe(getListItemKey(row('gpt-35-turbo-16k')));
+  });
+});
+
+describe('getRevealScrollTop', () => {
+  const rail = { bottom: 400, top: 0 };
+
+  it('keeps the offset when the item is already visible', () => {
+    expect(getRevealScrollTop(rail, { bottom: 236, top: 200 }, 40)).toBe(40);
+  });
+
+  it('scrolls down just enough to show an item below the fold', () => {
+    expect(getRevealScrollTop(rail, { bottom: 476, top: 440 }, 0)).toBe(76);
+  });
+
+  it('scrolls up just enough to show an item above the visible area', () => {
+    expect(getRevealScrollTop(rail, { bottom: 16, top: -20 }, 120)).toBe(100);
   });
 });

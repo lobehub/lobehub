@@ -26,7 +26,7 @@ import { type ModelWithProviders } from '../../types';
 import { menuKey, resolveModelDisabledReason } from '../../utils';
 import ModelDetailPanel from '../ModelDetailPanel';
 import { DisabledModelReason } from './DisabledModelReason';
-import { ModelRowRender } from './ModelRowRender';
+import { ModelRowRender, RESTRICTED_STYLE } from './ModelRowRender';
 
 interface MultipleProvidersModelItemProps {
   activeKey: string;
@@ -139,6 +139,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
             model={data.model}
             newLabel={newLabel}
             provider={(activeProvider ?? defaultProvider)?.id ?? ''}
+            restricted={allRestricted}
             proBadgeLabel={
               defaultProviderRestricted && defaultProvider
                 ? getRestrictedLabel?.(data.model.id, defaultProvider.id)
@@ -183,7 +184,13 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                         {isProviderActive ? <Check size={16} /> : null}
                       </DropdownMenuItemIcon>
                       <DropdownMenuItemLabel>
-                        <Flexbox horizontal align="center" gap={8}>
+                        {/* Dimmed like a restricted model row, still clickable for the upsell. */}
+                        <Flexbox
+                          horizontal
+                          align="center"
+                          gap={8}
+                          style={providerRestricted ? RESTRICTED_STYLE : undefined}
+                        >
                           <Flexbox horizontal align="center" style={{ flex: 'none' }}>
                             <ProviderItemRender
                               logo={p.logo}
@@ -195,9 +202,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                             />
                           </Flexbox>
                           {providerRestricted && getRestrictedLabel && (
-                            <Tag color="gold" size="small">
-                              {getRestrictedLabel(data.model.id, p.id)}
-                            </Tag>
+                            <Tag size="small">{getRestrictedLabel(data.model.id, p.id)}</Tag>
                           )}
                         </Flexbox>
                       </DropdownMenuItemLabel>

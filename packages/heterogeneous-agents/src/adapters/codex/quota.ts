@@ -1,6 +1,55 @@
 import { toQuotaWindow } from '../../quota/readings';
-import type { CodexRateLimitSnapshot } from '../../quota/snapshot';
-import type { QuotaLimitReading } from '../../quota/types';
+import type { HeteroQuotaWindow } from '../../quota/snapshot';
+import type { QuotaAccountIdentity, QuotaLimitReading } from '../../quota/types';
+
+export type CodexQuotaWindow = HeteroQuotaWindow;
+
+export interface CodexRateLimitSnapshot {
+  /** Canonical metered limit identifier, for example `codex` or `codex_other`. */
+  limitId: string;
+  limitName: string | null;
+  primary: CodexQuotaWindow | null;
+  secondary: CodexQuotaWindow | null;
+}
+
+export interface CodexRateLimitResetCredit {
+  expiresAt: number | null;
+  grantedAt: number | null;
+  /** Opaque backend identifier used only when redeeming this specific credit. */
+  id: string | null;
+  redeemedAt?: number | null;
+  redeemStartedAt?: number | null;
+  resetType: string | null;
+  status: string;
+  title: string | null;
+}
+
+export interface CodexRateLimitResetCredits {
+  availableCount: number;
+  /** Detailed rows when supported by the installed Codex CLI/backend. */
+  credits?: CodexRateLimitResetCredit[];
+  nextExpiresAt?: number | null;
+  totalEarnedCount?: number;
+}
+
+export interface CodexQuotaSnapshot {
+  /** Credit balance reported by Codex, independent of rate-limit reset credits. */
+  credits?: { balance: string | null; unlimited: boolean };
+  error: string | null;
+  identity?: QuotaAccountIdentity | null;
+  provider: 'codex';
+  rateLimitResetCredits?: CodexRateLimitResetCredits | null;
+  /** Complete multi-bucket view when supported by the installed Codex app-server. */
+  rateLimits?: CodexRateLimitSnapshot[];
+  readings?: QuotaLimitReading[];
+  session: CodexQuotaWindow | null;
+  status: 'error' | 'ok' | 'unavailable';
+  updatedAt: number;
+  weekly: CodexQuotaWindow | null;
+}
+
+export type CodexRateLimitResetOutcome =
+  'alreadyRedeemed' | 'noCredit' | 'nothingToReset' | 'reset';
 
 /** Preserve provider bucket ids and window lengths across live and persisted views. */
 export const codexQuotaReadings = (

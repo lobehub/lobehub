@@ -347,6 +347,7 @@ export default {
   'shareVisitorTopics.title': 'Visitors',
   'shareVisitorTopics.unavailable': 'This conversation is no longer available',
   'shareVisitorTopics.untitled': 'Untitled conversation',
+  'showRunningTime': 'Show Running Time',
   'sidebar.collapseAll': 'Collapse all groups',
   'sidebar.expandAll': 'Expand all groups',
   'sidebar.title': 'Topics',

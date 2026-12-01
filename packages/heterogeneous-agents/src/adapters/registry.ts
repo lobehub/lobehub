@@ -1,11 +1,12 @@
 /**
  * Agent Adapter Registry
  *
- * Maps agent type keys to their adapter constructors. New agents are added
- * by registering here — no other code changes needed.
+ * Pairs each harness definition with its adapter constructor. Add a harness by
+ * adding its definition to `definitions.ts` and one entry here.
  */
 
 import type { LocalHeterogeneousAgentType } from '../config';
+import { isLocalHeterogeneousType } from '../config';
 import type { AgentEventAdapter } from '../types';
 import {
   AmpAdapter,
@@ -27,96 +28,61 @@ import {
   QoderAdapter,
   TraeAcpAdapter,
 } from '.';
+import { ampDefinition } from './amp/definition';
+import { antigravityDefinition } from './antigravity/definition';
+import { claudeCodeDefinition, claudeCodeSdkDefinition } from './claudeCode/definition';
+import { codeBuddyDefinition } from './codeBuddy/definition';
+import { codexDefinition } from './codex/definition';
+import { copilotDefinition } from './copilot/definition';
+import { cursorAcpDefinition, cursorDefinition } from './cursor/definition';
+import { deepseekHarnessDefinition } from './deepseekHarness/definition';
+import type { HarnessType } from './definitions';
+import { devinDefinition } from './devin/definition';
+import { droidAcpDefinition, droidDefinition } from './droid/definition';
+import { grokBuildDefinition } from './grokBuild/definition';
+import { kimiCodeDefinition } from './kimiCode/definition';
+import { openCodeDefinition } from './opencode/definition';
+import { piDefinition } from './pi/definition';
+import { qoderDefinition } from './qoder/definition';
+import { traeDefinition } from './trae/definition';
 
-interface AgentRegistryEntry {
-  createAdapter: () => AgentEventAdapter;
-}
-
-const localAgentRegistry = {
-  'antigravity': {
-    createAdapter: () => new AntigravityAcpAdapter(),
-  },
-  'amp': {
-    createAdapter: () => new AmpAdapter(),
-  },
-  'claude-code': {
-    createAdapter: () => new ClaudeCodeAdapter(),
-  },
-  'codebuddy': {
-    createAdapter: () => new CodeBuddyAdapter(),
-  },
-  'codex': {
-    createAdapter: () => new CodexAdapter(),
-  },
-  'copilot': {
-    createAdapter: () => new CopilotAcpAdapter(),
-  },
-  'cursor': {
-    createAdapter: () => new CursorAdapter(),
-  },
-  'droid': {
-    createAdapter: () => new DroidAcpAdapter(),
-  },
-  'devin': {
-    createAdapter: () => new DevinAcpAdapter(),
-  },
-  'grok-build': {
-    createAdapter: () => new GrokBuildAdapter(),
-  },
-  'kimi-code': {
-    createAdapter: () => new KimiCodeAdapter(),
-  },
-  'opencode': {
-    createAdapter: () => new OpenCodeAdapter(),
-  },
-  'pi': {
-    createAdapter: () => new PiAdapter(),
-  },
-  'qoder': {
-    createAdapter: () => new QoderAdapter(),
-  },
-  'trae': {
-    createAdapter: () => new TraeAcpAdapter(),
-  },
-  // 'kimi-cli': { createAdapter: () => new KimiCLIAdapter() },
-} satisfies Record<LocalHeterogeneousAgentType, AgentRegistryEntry>;
-
-const runtimeAdapterRegistry = {
-  'claude-code-sdk': {
-    createAdapter: () => new ClaudeCodeSdkAdapter(),
-  },
-  'cursor-acp': {
-    createAdapter: () => new CursorAcpAdapter(),
-  },
-  'droid-acp': {
-    createAdapter: () => new DroidAcpAdapter(),
-  },
+const registry = {
+  [ampDefinition.type]: () => new AmpAdapter(),
+  [antigravityDefinition.type]: () => new AntigravityAcpAdapter(),
+  [claudeCodeDefinition.type]: () => new ClaudeCodeAdapter(),
+  [claudeCodeSdkDefinition.type]: () => new ClaudeCodeSdkAdapter(),
+  [codeBuddyDefinition.type]: () => new CodeBuddyAdapter(),
+  [codexDefinition.type]: () => new CodexAdapter(),
+  [copilotDefinition.type]: () => new CopilotAcpAdapter(),
+  [cursorDefinition.type]: () => new CursorAdapter(),
+  [cursorAcpDefinition.type]: () => new CursorAcpAdapter(),
   /**
-   * DeepSeek Harness over its `acp` profile. Registered here rather than in
-   * `localAgentRegistry` because it carries no local CLI install/auth
-   * descriptor: LobeHub drives the user-installed `dsh` as a protocol runtime.
+   * DeepSeek Harness over its `acp` profile. It carries no local CLI
+   * install/auth descriptor: LobeHub drives the user-installed `dsh` as a
+   * protocol runtime.
    */
-  'deepseek-harness': {
-    createAdapter: () => new DshAcpAdapter(),
-  },
-} satisfies Record<string, AgentRegistryEntry>;
-
-const registry: Record<string, AgentRegistryEntry> = {
-  ...localAgentRegistry,
-  ...runtimeAdapterRegistry,
-};
+  [deepseekHarnessDefinition.type]: () => new DshAcpAdapter(),
+  [devinDefinition.type]: () => new DevinAcpAdapter(),
+  [droidDefinition.type]: () => new DroidAcpAdapter(),
+  [droidAcpDefinition.type]: () => new DroidAcpAdapter(),
+  [grokBuildDefinition.type]: () => new GrokBuildAdapter(),
+  [kimiCodeDefinition.type]: () => new KimiCodeAdapter(),
+  [openCodeDefinition.type]: () => new OpenCodeAdapter(),
+  [piDefinition.type]: () => new PiAdapter(),
+  [qoderDefinition.type]: () => new QoderAdapter(),
+  [traeDefinition.type]: () => new TraeAcpAdapter(),
+} satisfies Record<HarnessType, () => AgentEventAdapter>;
 
 /**
  * Create an adapter instance for the given agent type.
  */
 export const createAdapter = (agentType: string): AgentEventAdapter => {
-  const entry = registry[agentType];
-  if (!entry) {
+  if (!Object.hasOwn(registry, agentType)) {
     throw new Error(
       `Unknown agent type: "${agentType}". Available: ${Object.keys(registry).join(', ')}`,
     );
   }
-  return entry.createAdapter();
+  return registry[agentType as HarnessType]();
 };
 
 /**
@@ -126,4 +92,4 @@ export const listAgentTypes = (): string[] => Object.keys(registry);
 
 /** Local CLI adapters that must match the shared descriptor catalog. */
 export const listLocalAgentTypes = (): LocalHeterogeneousAgentType[] =>
-  Object.keys(localAgentRegistry) as LocalHeterogeneousAgentType[];
+  Object.keys(registry).filter(isLocalHeterogeneousType);

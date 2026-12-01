@@ -234,6 +234,7 @@ export class MessagesEngine {
       stepContext,
       topicReferences,
       documentReferences,
+      enableModelInfo,
       enableSystemDate,
       timezone,
     } = this.params;
@@ -401,6 +402,7 @@ export class MessagesEngine {
       // Model info (name / id / knowledge cutoff)
       new ModelInfoProvider({
         displayName: modelDisplayName,
+        enabled: enableModelInfo !== false,
         knowledgeCutoff: modelKnowledgeCutoff,
         modelId: model,
         nativeMediaCapabilities: {

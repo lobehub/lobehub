@@ -24,6 +24,8 @@ export const assertToolDispatchPolicy = (input: {
   expectedBinding?: ContextReplayExecutionBinding;
   expectedDeviceId?: string;
   executionTarget?: 'auto' | 'local' | 'device' | 'sandbox' | 'none';
+  /** Tools the run itself granted beyond the agent's plugins; see `OperationToolSet.grantedToolIds`. */
+  grantedToolIds?: string[];
   identifier: string;
   manifest?: LobeToolManifest;
   plugins?: AgentPluginEntry[];
@@ -45,7 +47,9 @@ export const assertToolDispatchPolicy = (input: {
     throw new Error('Tool is unavailable in this conversation mode');
   if (
     mode === 'custom' &&
-    !getOptedInPluginIds(input.plugins).some((id) => id === baseId || id === input.identifier)
+    ![...getOptedInPluginIds(input.plugins), ...(input.grantedToolIds ?? [])].some(
+      (id) => id === baseId || id === input.identifier,
+    )
   )
     throw new Error('Tool is outside the custom tool set');
   if (input.manifest && !input.manifest.api.some((api) => api.name === input.apiName))

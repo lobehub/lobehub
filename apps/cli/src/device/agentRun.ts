@@ -58,6 +58,11 @@ export interface SpawnHeteroAgentRunParams {
   runCredential?: AgentRunCredential;
   serverUrl: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only): the agent's
+   * core instruction after LobeHub's rules. An older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   /** Topic/run workspace — forwarded as `LOBEHUB_WORKSPACE_ID` for ingest. */
   workspaceId?: string;
@@ -203,6 +208,7 @@ function startHeteroAgentRun(
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt: params.systemPrompt,
   });
 
   // A connector can itself be started inside another agent run. Its ambient

@@ -51,19 +51,24 @@ import { useElectronStore } from '@/store/electron';
 import { useTopicId } from '../hooks/useTopicId';
 import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
 import { autoDispatchPool, summarizeAutoTarget } from './autoTargetSummary';
-import CloudSandboxOptions from './CloudSandboxOptions';
 import DeviceGroupSubmenu from './DeviceGroupSubmenu';
 import DeviceOptionRow from './DeviceOptionRow';
 import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
-import GroupSubmenu from './GroupSubmenu';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { reconnectDevice } from './reconnectDevice';
+import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
+import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
+
+/** Toast for each wake refusal the user can act on. */
+const WAKE_REFUSAL_MESSAGE_KEYS = {
+  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
+  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
+} as const;
 
 const styles = stylex.create({
   button: {
@@ -192,7 +197,7 @@ interface HeteroDeviceSwitcherProps {
 }
 
 const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placement }) => {
-  const { t } = useTranslation(['chat', 'setting']);
+  const { t } = useTranslation(['chat', 'setting', 'device']);
   const [open, setOpen] = useState(false);
   const navigate = useWorkspaceAwareNavigate();
   const { canUseResource } = useChatInputResourceAccess();
@@ -277,11 +282,14 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
+        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
         toast.error(
           t(
-            managed
-              ? 'heteroAgent.executionTarget.wakeFailed'
-              : 'heteroAgent.executionTarget.reconnectFailed',
+            refusal
+              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
+              : managed
+                ? 'heteroAgent.executionTarget.wakeFailed'
+                : 'heteroAgent.executionTarget.reconnectFailed',
           ),
         );
       } finally {
@@ -383,17 +391,29 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     [selectTarget],
   );
 
-  // The cloud sandbox's storage — temporary, or a drive folder — is picked one
-  // level under its row. Asked once the menu could show it.
-  const sandboxOptions = useSandboxOptions(agentId, {
+  // The drive is gone, so the cloud sandbox is always temporary — but a
+  // conversation can still carry a folder or an environment directory it was
+  // bound to on a retired drive, and the server refuses to run it there. The
+  // pick clears that placement, as the old "Temporary" option did, so the
+  // conversation continues in a temporary sandbox. Only read while the menu
+  // could act on it.
+  const { selection: sandboxSelection, toTemporary } = useSandboxOptions(agentId, {
     enabled: supportsSandbox && (open || executionTarget === 'sandbox'),
     topicId,
   });
-  // An option picked while the conversation runs elsewhere moves it to the
-  // cloud sandbox first; the menu stays open for the other option.
-  const ensureSandbox = useCallback(async () => {
-    if (executionTarget !== 'sandbox') await selectTarget('sandbox');
-  }, [executionTarget, selectTarget]);
+  const handleSelectSandbox = async () => {
+    const clearPlacement = isPersistentSelection(sandboxSelection) ? toTemporary : undefined;
+    try {
+      if (executionTarget === 'sandbox') {
+        setOpen(false);
+        await clearPlacement?.();
+        return;
+      }
+      await handleSelect('sandbox', undefined, undefined, clearPlacement);
+    } catch {
+      toast.error(t('workingDirectory.drive.pickFailed', { ns: 'device' }));
+    }
+  };
 
   // Setting up the backend raises an elevation prompt and creates a dedicated
   // OS account, so it only ever happens on this explicit click. The popover
@@ -511,8 +531,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
 
   // Compute chip
   let chipIcon: ReactNode = <ExecutionTargetIcon target={'sandbox'} />;
-  // One cloud sandbox: whether it keeps files on the drive, and what it is set
-  // up from, are its options on the chips beside this one.
   let chipLabel = t('heteroAgent.executionTarget.sandbox');
   if (chipExecutionTarget === 'none') {
     chipIcon = <ExecutionTargetIcon target={'none'} />;
@@ -713,11 +731,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           onClick={() => void handleSelect('auto')}
         />
       )}
-      {/* One cloud sandbox, its storage one level down: a temporary sandbox,
-          or a folder on the drive. A runtime that cannot use it gets a
-          disabled row saying why. */}
+      {/* One cloud sandbox, picked directly: it always runs as a temporary
+          sandbox now that the drive is gone, and the pick drops any drive
+          placement the conversation still carries. A runtime that cannot use
+          it gets a disabled row saying why. */}
       {supportsSandbox ? (
-        <GroupSubmenu
+        <OptionRow
+          compact
           active={isActive('sandbox')}
           icon={<ExecutionTargetIcon target={'sandbox'} />}
           label={t('heteroAgent.executionTarget.sandbox')}
@@ -727,13 +747,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               {t('heteroAgent.executionTarget.sandboxFreeTag')}
             </Tag>
           }
-        >
-          <CloudSandboxOptions
-            options={sandboxOptions}
-            onClose={() => setOpen(false)}
-            onEnsureSandbox={ensureSandbox}
-          />
-        </GroupSubmenu>
+          onClick={() => void handleSelectSandbox()}
+        />
       ) : (
         <OptionRow
           compact

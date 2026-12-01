@@ -440,6 +440,13 @@ export interface AgentRunRequestMessage {
    * that don't build a device-specific context.
    */
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only), unlike
+   * `systemContext`, which opens the user's turn: the agent's core
+   * instruction after LobeHub's rules. Optional — an older server sends none
+   * and an older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   type: 'agent_run_request';
   /**

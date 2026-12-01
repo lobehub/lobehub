@@ -46,6 +46,8 @@ export interface OperationToolSet {
   deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds?: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /** Tools the run granted itself; see the context-engine `OperationToolSet`. */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap?: Record<string, ToolSource>;
   tools?: any[];
@@ -528,6 +530,8 @@ export interface OperationCreationParams {
      */
     agentSignal?: AgentSignalOperationMarker;
     apiKeyId?: string;
+    /** OAuth client whose token started the run; server-derived, never client input. */
+    oauthClientId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**
@@ -696,6 +700,7 @@ export interface OperationCreationParams {
    * must initialize that reservation or fail; it never inserts a fresh row.
    */
   reservedOperation?: boolean;
+  runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
   /** Abort startup before the first step is scheduled */

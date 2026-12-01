@@ -13,7 +13,7 @@ const { uploadLocalFileMock } = vi.hoisted(() => ({ uploadLocalFileMock: vi.fn()
 
 vi.mock('../utils/uploadLocalFile', () => ({ uploadLocalFile: uploadLocalFileMock }));
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
-  findHeteroExecProcesses: vi.fn(async () => []),
+  findOperationProcessGroups: vi.fn(async () => []),
 }));
 
 const auth = { serverUrl: 'https://lobehub.example.com', token: 'jwt', tokenType: 'jwt' as const };

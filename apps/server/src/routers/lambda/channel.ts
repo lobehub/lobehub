@@ -316,6 +316,16 @@ export const channelRouter = router({
       success: true,
     })),
   /**
+   * Fresh signed URLs for a readable Channel's attachments, by file id. Attachment URLs expire
+   * after a day; a client that kept one longer asks here when the picture fails to load.
+   */
+  refreshAttachmentUrls: externalChannelProcedure
+    .input(z.object({ channelId, fileIds: z.array(z.string().min(1)).min(1).max(100) }))
+    .query(async ({ ctx, input }) => ({
+      data: await ctx.channelService.refreshAttachmentUrls(input.channelId, input.fileIds),
+      success: true,
+    })),
+  /**
    * Visitors' conversations with the caller's shared Agent, for its owner to read; empty unless
    * the share lets the owner read visitor conversations.
    */

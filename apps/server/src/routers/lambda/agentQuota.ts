@@ -24,6 +24,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
+import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
@@ -129,18 +130,14 @@ export const agentQuotaRouter = router({
         userId: ctx.userId,
         workspaceId: ctx.workspaceId ?? undefined,
       });
-      if (
-        snapshot?.status !== 'ok' ||
-        !snapshot.identity?.externalAccountId ||
-        !snapshot.readings?.length
-      )
+      if (snapshot?.status !== 'ok' || !snapshot.identity?.externalAccountId)
         return snapshot ?? null;
       const account = await ctx.accountModel.findByExternalId(
         'codex',
         snapshot.identity.externalAccountId,
       );
       const latest = account ? await ctx.quotaService.listLatestReadings(account.id) : [];
-      const readings = snapshot.readings.filter(
+      const readings = (snapshot.readings ?? []).filter(
         (reading) =>
           !latest.some(
             (previous) =>
@@ -149,18 +146,20 @@ export const agentQuotaRouter = router({
               previous.capturedAt >= reading.capturedAt,
           ),
       );
-      if (readings.length) {
-        const device =
-          (ctx.workspaceId
-            ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-            : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      const device =
+        (ctx.workspaceId
+          ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+          : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      // Ingest even when every reading is already stored (a cached sample): the
+      // sample still proves the login is on this device, which the account pool
+      // routes by, and the ingest records it.
+      if (readings.length || device)
         await ctx.quotaService.ingestSnapshot({
           deviceId: device?.id,
           identity: snapshot.identity,
           provider: 'codex',
           readings,
         });
-      }
       return snapshot;
     }),
 
@@ -509,6 +508,11 @@ export const agentQuotaRouter = router({
   }),
 
   /** A pool's accounts in scheduling order, where each is signed in and what is next. */
+  /** Account pool features open to the caller's scope. */
+  getPoolFeatures: quotaProcedure.query(async ({ ctx }) =>
+    getAccountPoolFeatures(ctx.userId, ctx.workspaceId),
+  ),
+
   getPoolStatus: quotaProcedure
     .input(z.object({ modelScope: z.string().optional(), poolId: z.string().uuid() }))
     .query(async ({ ctx, input }): Promise<AccountPoolStatus> =>
@@ -568,6 +572,21 @@ export const agentQuotaRouter = router({
         // account, or one of another provider, without saying which.
         'Account pool or shared account not found',
       );
+    }),
+
+  /** Set a pool's priority order: the accounts named take priorities 0, 1, 2… in order. */
+  reorderPoolMembers: poolAdminProcedure
+    .input(
+      z.object({
+        accountIds: z.array(z.string().uuid()).max(1000),
+        poolId: z.string().uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { reorder } = await getAccountPoolFeatures(ctx.userId, ctx.workspaceId);
+      if (!reorder)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Pool reordering is not enabled' });
+      return requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds));
     }),
 
   removePoolMember: poolAdminProcedure

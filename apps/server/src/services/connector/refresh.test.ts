@@ -123,7 +123,7 @@ describe('scheduleStaleConnectorToolsRefresh — eligibility', () => {
 
     expect(after).toHaveBeenCalledTimes(1);
     await flushDeferred();
-    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx);
+    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx, { refreshCatalog: true });
   });
 
   it('schedules a refresh for a connector that has never synced (no map entry)', async () => {
@@ -131,7 +131,7 @@ describe('scheduleStaleConnectorToolsRefresh — eligibility', () => {
     scheduleStaleConnectorToolsRefresh([httpConnector(id)], new Map(), ctx, NOW);
 
     await flushDeferred();
-    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx);
+    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx, { refreshCatalog: true });
   });
 
   it('skips a connector synced within the TTL', async () => {
@@ -191,7 +191,7 @@ describe('scheduleStaleConnectorToolsRefresh — eligibility', () => {
       NOW,
     );
     await flushDeferred();
-    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx);
+    expect(syncConnectorToolsById).toHaveBeenCalledWith(id, ctx, { refreshCatalog: true });
   });
 
   it('throttles a second call for the same connector at the same instant', async () => {
@@ -284,6 +284,6 @@ describe('scheduleStaleConnectorToolsRefresh — never throws into the caller', 
     // catch it and still schedule the healthy connector.
     scheduleStaleConnectorToolsRefresh([null as any, httpConnector(goodId)], new Map(), ctx, NOW);
     await flushDeferred();
-    expect(syncConnectorToolsById).toHaveBeenCalledWith(goodId, ctx);
+    expect(syncConnectorToolsById).toHaveBeenCalledWith(goodId, ctx, { refreshCatalog: true });
   });
 });

@@ -6,6 +6,13 @@ import type {
   ChannelVisibility,
 } from '@lobechat/types';
 
+import {
+  liveRefreshInterval,
+  type RealtimeStatus,
+  type RealtimeTopic,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
 import { cacheScope } from '@/libs/replica';
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { channelKeys } from '@/libs/swr/keys';
@@ -28,16 +35,22 @@ import {
 import { channelOutboxStorage } from './outboxStorage';
 import { ChannelPrivateAction } from './privateAction';
 import { channelThreadEntityId } from './projection';
+import { createChannelRefreshQueue } from './refreshQueue';
 import { channelSelectors } from './selectors';
 import { initialState, useChannelStore } from './store';
 
 /**
- * Gateway push is not delivered yet, so polling is the only refresh: views with work in
- * progress (and the list while a listed reply is) refresh every few seconds, idle ones once a
- * minute.
+ * Polling cadence while push is not live: views with work in progress (and the list while a
+ * listed reply is) refresh every few seconds, idle ones once a minute.
  */
 export const CHANNEL_ACTIVE_REFRESH_MS = 3000;
 export const CHANNEL_IDLE_REFRESH_MS = 60_000;
+/**
+ * While the gateway socket is live, the fetch hooks re-read on every `channel_changed`, so
+ * polling is only a safety net. Work in progress keeps a shorter one: a reply that stalls
+ * without a notice still settles within half a minute.
+ */
+export const CHANNEL_LIVE_ACTIVE_REFRESH_MS = 30_000;
 
 /**
  * Several mounted views poll the same list or detail (sidebar + agent manager, page header +
@@ -51,10 +64,15 @@ export const CHANNEL_IDLE_REFRESH_MS = 60_000;
  */
 const CHANNEL_POLL_DEDUPE_MS = CHANNEL_ACTIVE_REFRESH_MS - 500;
 
-const pollDedupe = (pending: boolean) => ({
+const pollDedupe = (pending: boolean, realtime: RealtimeStatus) => ({
   dedupingInterval: CHANNEL_POLL_DEDUPE_MS,
-  refreshInterval: pending ? CHANNEL_ACTIVE_REFRESH_MS : CHANNEL_IDLE_REFRESH_MS,
+  refreshInterval: pending
+    ? liveRefreshInterval(realtime, CHANNEL_ACTIVE_REFRESH_MS, CHANNEL_LIVE_ACTIVE_REFRESH_MS)
+    : liveRefreshInterval(realtime, CHANNEL_IDLE_REFRESH_MS),
 });
+
+const CHANNEL_ANY: RealtimeTopic = { kind: 'channel' };
+const queueChannelRefresh = createChannelRefreshQueue(() => channelActions);
 
 type ChannelSendInput = Parameters<typeof channelService.send>[0];
 
@@ -73,13 +91,20 @@ class ChannelActionImpl {
   /** Pass `false` where the list is only needed behind a user choice, so nothing polls before. */
   useFetchList = (enabled = true) => {
     const pending = useChannelStore(channelSelectors.listHasPendingWork);
-    return this.#private.list.useSync({}, { enabled, ...pollDedupe(pending) });
+    const realtime = useRealtimeStatus();
+    // The view that relaxes its polling for push is the one that listens to it.
+    useRealtimeTopic(enabled ? CHANNEL_ANY : null, () => queueChannelRefresh());
+    return this.#private.list.useSync({}, { enabled, ...pollDedupe(pending, realtime) });
   };
   useFetchDetail = (params: ChannelViewParams | null) => {
     // Subscribe to the replica, not just SWR's last response: sending a message
     // updates this view imperatively and must shorten an already scheduled idle poll.
     const pending = useChannelStore(channelSelectors.hasPendingWork(params));
-    return this.#private.detail.useSync(params, pollDedupe(pending));
+    const realtime = useRealtimeStatus();
+    useRealtimeTopic(params ? { channelId: params.channelId, kind: 'channel' } : null, () => {
+      if (params) queueChannelRefresh(params);
+    });
+    return this.#private.detail.useSync(params, pollDedupe(pending, realtime));
   };
   refreshList = () => this.#private.list.fetch({}, { fresh: true });
   refreshDetail = (params: ChannelViewParams) =>

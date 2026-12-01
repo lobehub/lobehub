@@ -625,7 +625,10 @@ export class AiAgentService {
    */
   async execGroupAgent(
     params: ExecGroupAgentParams &
-      Pick<InternalExecAgentParams, 'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart'>,
+      Pick<
+        InternalExecAgentParams,
+        'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart' | 'oauthClientId'
+      >,
   ): Promise<ExecGroupAgentResult> {
     const {
       agentId,
@@ -672,6 +675,7 @@ export class AiAgentService {
       agentId,
       apiKeyId: params.apiKeyId,
       appContext: { groupId, orchestrationRole: 'supervisor', topicId },
+      oauthClientId: params.oauthClientId,
       autoStart: true,
       clientIds,
       fileIds,

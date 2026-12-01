@@ -57,7 +57,7 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(({ data
             {t('heteroAgent.accountPool.error.viewPool')}
           </Button>
           {onRetry && (
-            <Button icon={<Icon icon={RotateCw} />} type={'primary'} onClick={onRetry}>
+            <Button icon={<Icon icon={RotateCw} />} variant={'primary'} onClick={onRetry}>
               {t('heteroAgent.accountPool.error.retry')}
             </Button>
           )}

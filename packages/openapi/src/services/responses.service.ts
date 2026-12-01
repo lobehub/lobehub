@@ -45,15 +45,17 @@ import {
  */
 export class ResponsesService extends BaseService {
   private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
   constructor(
     db: LobeChatDatabase,
     userId: string | null,
     workspaceId?: string,
-    caller: { apiKeyId?: string } = {},
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
   ) {
     super(db, userId, workspaceId);
     this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
   }
 
   /**
@@ -277,6 +279,7 @@ export class ResponsesService extends BaseService {
     const tokens = state.usage?.llm?.tokens;
     return {
       input_tokens: tokens?.input ?? 0,
+      input_tokens_details: { cached_tokens: tokens?.cachedInput ?? 0 },
       output_tokens: tokens?.output ?? 0,
       total_tokens: tokens?.total ?? 0,
     };
@@ -415,6 +418,7 @@ export class ResponsesService extends BaseService {
       additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
       agentId: params.model,
       apiKeyId: this.apiKeyId,
+      oauthClientId: this.oauthClientId,
       appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
       autoStart: false,
       exclusivePluginIds: params.tools_mode === 'exclusive' ? additionalPluginIds : undefined,
@@ -921,7 +925,9 @@ export class ResponsesService extends BaseService {
             status: 'incomplete' as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -940,7 +946,9 @@ export class ResponsesService extends BaseService {
             status: (finalState?.status === 'error' ? 'failed' : 'completed') as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -1054,7 +1062,9 @@ export class ResponsesService extends BaseService {
           : (opts.params.truncation ?? 'disabled'),
       usage: {
         input_tokens: opts.usage?.input_tokens ?? 0,
-        input_tokens_details: { cached_tokens: 0 },
+        input_tokens_details: {
+          cached_tokens: opts.usage?.input_tokens_details?.cached_tokens ?? 0,
+        },
         output_tokens: opts.usage?.output_tokens ?? 0,
         output_tokens_details: { reasoning_tokens: 0 },
         total_tokens: opts.usage?.total_tokens ?? 0,

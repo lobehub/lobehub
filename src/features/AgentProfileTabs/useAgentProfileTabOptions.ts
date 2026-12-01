@@ -39,6 +39,9 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   // One flag switches on everything that wakes an agent from outside: its list and its webhooks.
   const webhookSupported = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
+  const instructionSupported = useAgentStore(
+    agentByIdSelectors.isAgentSystemRoleAppliedById(agentId),
+  );
   const { enabled: enableSelfLearning } = useSelfLearningSurface();
   // The mobile Segmented has no room for another segment, so mobile keeps the
   // drawer entry in `AgentSidebar/Header/Nav`.
@@ -56,6 +59,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         automationsSupported: webhookSupported,
         canConfigure,
         graphSupported,
+        instructionSupported,
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
@@ -91,6 +95,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       canConfigure,
       canManageShare,
       graphSupported,
+      instructionSupported,
       isHeterogeneous,
       mailSupported,
       openingSupported,

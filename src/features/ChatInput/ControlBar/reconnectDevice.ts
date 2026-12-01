@@ -118,3 +118,16 @@ export const reconnectDevice = async (
   });
   return online ? 'connected' : 'failed';
 };
+
+/**
+ * Why the server refused to wake a managed device, when the user can act on
+ * it: `device.wakeManagedDevice` answers these codes
+ * (`MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES`). Kept as literals so the client
+ * bundle does not import server code.
+ */
+export const getManagedDeviceWakeRefusal = (error: unknown): 'funds' | 'quota' | undefined => {
+  const message = (error as { message?: unknown } | null)?.message;
+  if (message === 'MANAGED_DEVICE_FUNDS_EXHAUSTED') return 'funds';
+  if (message === 'MANAGED_DEVICE_QUOTA_EXCEEDED') return 'quota';
+  return undefined;
+};

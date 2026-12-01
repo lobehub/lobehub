@@ -7,13 +7,15 @@ import {
   DropdownMenu,
   Flexbox,
   Select,
+  SortableList,
   Tag,
   Text,
   toast,
   Tooltip,
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react';
+import { GripVerticalIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -30,7 +32,7 @@ import { isSubscriptionProvider } from '../accountView';
 import { formatTime } from '../QuotaCalendar';
 import { openPoolFormModal } from './PoolFormModal';
 import PoolMemberRow, { PoolMemberHeader } from './PoolMemberRow';
-import { addablePoolAccounts, nextPoolPriority } from './poolView';
+import { addablePoolAccounts, nextPoolPriority, poolPriorityOrder } from './poolView';
 
 /** The scheduling view moves with every run and device connection. */
 const STATUS_REFRESH_MS = 30_000;
@@ -40,6 +42,8 @@ interface PoolCardProps {
   canManage: boolean;
   now: number;
   pool: QuotaPool;
+  /** Priority is set by drag and drop in this scope (feature flag); otherwise by a number. */
+  reorderable: boolean;
 }
 
 /** The agents running on a pool, each opening its settings; private ones of others are counted. */
@@ -96,24 +100,30 @@ const BoundAgents = ({ pool }: { pool: QuotaPool }) => {
   );
 };
 
-const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
+const PoolCard = ({ accounts, canManage, now, pool, reorderable }: PoolCardProps) => {
   const { t } = useTranslation('setting');
-  const [useFetchQuotaPoolStatus, setQuotaPoolMember, deleteQuotaPool] = useAgentQuotaStore((s) => [
-    s.useFetchQuotaPoolStatus,
-    s.setQuotaPoolMember,
-    s.deleteQuotaPool,
-  ]);
+  const [useFetchQuotaPoolStatus, setQuotaPoolMember, reorderQuotaPoolMembers, deleteQuotaPool] =
+    useAgentQuotaStore((s) => [
+      s.useFetchQuotaPoolStatus,
+      s.setQuotaPoolMember,
+      s.reorderQuotaPoolMembers,
+      s.deleteQuotaPool,
+    ]);
   useFetchQuotaPoolStatus(pool.id, { refreshInterval: STATUS_REFRESH_MS });
   const status = useAgentQuotaStore(agentQuotaSelectors.poolStatus(pool.id));
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const statusById = new Map(status?.accounts.map((a) => [a.accountId, a]));
-  // Scheduler order once the status answers; pool priority until then.
-  const order = status
-    ? [
-        ...status.accounts.map((a) => a.accountId),
-        ...pool.members.map((m) => m.accountId).filter((id) => !statusById.has(id)),
-      ]
-    : pool.members.map((m) => m.accountId);
+  // With drag and drop, rows follow the priority order an admin drags (each
+  // row's tag still says where the scheduler puts it). Without it, rows follow
+  // the scheduler once the status answers, and pool priority until then.
+  const order = reorderable
+    ? poolPriorityOrder(pool)
+    : status
+      ? [
+          ...status.accounts.map((a) => a.accountId),
+          ...pool.members.map((m) => m.accountId).filter((id) => !statusById.has(id)),
+        ]
+      : pool.members.map((m) => m.accountId);
   const memberById = new Map(pool.members.map((m) => [m.accountId, m]));
   const addable = canManage ? addablePoolAccounts(accounts, pool) : [];
 
@@ -131,6 +141,33 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
             time: formatTime(status.resetsAt, now, t),
           })
         : t('subscriptionAccounts.pools.noneAvailable');
+
+  const reorder = async (accountIds: string[]) => {
+    try {
+      await reorderQuotaPoolMembers(pool.id, accountIds);
+    } catch {
+      toast.error(t('subscriptionAccounts.pools.saveFailed'));
+    }
+  };
+
+  const renderRow = (accountId: string, handle?: ReactNode) => {
+    const member = memberById.get(accountId);
+    if (!member) return null;
+    const account = accountById.get(accountId);
+    return (
+      <PoolMemberRow
+        accountId={accountId}
+        canManage={canManage}
+        fallbackName={account ? accountDisplayName(account) : accountId}
+        handle={handle}
+        now={now}
+        paused={member.paused}
+        poolId={pool.id}
+        priority={reorderable ? undefined : member.priority}
+        status={statusById.get(accountId)}
+      />
+    );
+  };
 
   const add = async (accountId: string) => {
     try {
@@ -243,25 +280,37 @@ const PoolCard = ({ accounts, canManage, now, pool }: PoolCardProps) => {
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <Flexbox gap={2} style={{ minWidth: 860 }}>
-            <PoolMemberHeader canManage={canManage} />
-            {order.map((accountId) => {
-              const member = memberById.get(accountId);
-              if (!member) return null;
-              const account = accountById.get(accountId);
-              return (
-                <PoolMemberRow
-                  accountId={accountId}
-                  canManage={canManage}
-                  fallbackName={account ? accountDisplayName(account) : accountId}
-                  key={accountId}
-                  now={now}
-                  paused={member.paused}
-                  poolId={pool.id}
-                  priority={member.priority}
-                  status={statusById.get(accountId)}
-                />
-              );
-            })}
+            <PoolMemberHeader canManage={canManage} reorderable={reorderable} />
+            {canManage && reorderable ? (
+              <SortableList
+                gap={2}
+                items={order.map((id) => ({ id }))}
+                renderItem={({ id }: { id: string }) => (
+                  <SortableList.Item id={id} style={{ padding: 0 }}>
+                    {renderRow(
+                      id,
+                      <SortableList.DragHandle title={t('subscriptionAccounts.pools.dragHint')} />,
+                    )}
+                  </SortableList.Item>
+                )}
+                // The lifted row floats over the others, so it gets a surface of its own.
+                renderOverlay={({ id }: { id: string }) => (
+                  <Flexbox
+                    style={{
+                      background: cssVar.colorBgElevated,
+                      borderRadius: cssVar.borderRadius,
+                      boxShadow: cssVar.boxShadowSecondary,
+                      cursor: 'grabbing',
+                    }}
+                  >
+                    {renderRow(id, <ActionIcon icon={GripVerticalIcon} size={'small'} />)}
+                  </Flexbox>
+                )}
+                onChange={(items: { id: string }[]) => void reorder(items.map((item) => item.id))}
+              />
+            ) : (
+              order.map((id) => <Fragment key={id}>{renderRow(id)}</Fragment>)
+            )}
           </Flexbox>
         </div>
       )}

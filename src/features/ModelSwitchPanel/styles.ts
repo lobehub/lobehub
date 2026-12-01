@@ -34,10 +34,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       line-height: 20px;
     }
   `,
-  groupHeader: css`
-    width: 100%;
-    color: ${cssVar.colorTextSecondary};
-  `,
   list: css`
     position: relative;
     overflow: hidden auto;

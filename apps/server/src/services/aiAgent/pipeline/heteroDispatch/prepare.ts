@@ -2,6 +2,7 @@ import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-
 import { LOADING_FLAT } from '@lobechat/const';
 import {
   appendAttachedFilesToPrompt,
+  buildHeterogeneousSystemPrompt,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   collectHeteroAttachedFiles,
   isLocalHeterogeneousType,
@@ -429,6 +430,13 @@ export const prepareHeteroRun = async (
     resumeFallbackSystemContext,
     resumeSessionId,
     systemContext,
+    // The agent's core instruction reaches the CLI's system prompt, where
+    // `systemContext` above opens the user's turn. Only a share visitor's run
+    // also gets the `lh work` rule: their deliverables cannot reach them as files.
+    systemPrompt: buildHeterogeneousSystemPrompt(heteroType, {
+      shareVisitor: !!shareGate,
+      systemRole: agentConfig.systemRole,
+    }),
     topicId,
     userId: deps.userId,
   };

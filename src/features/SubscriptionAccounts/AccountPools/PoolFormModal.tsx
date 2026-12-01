@@ -96,7 +96,12 @@ const PoolForm = ({ pool }: PoolFormProps) => {
       />
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={() => close()}>{t('cancel', { ns: 'common' })}</Button>
-        <Button disabled={!trimmed} loading={saving} type={'primary'} onClick={() => void save()}>
+        <Button
+          disabled={!trimmed}
+          loading={saving}
+          variant={'primary'}
+          onClick={() => void save()}
+        >
           {pool ? t('save', { ns: 'common' }) : t('subscriptionAccounts.pools.create')}
         </Button>
       </Flexbox>

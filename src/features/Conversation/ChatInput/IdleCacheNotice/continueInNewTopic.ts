@@ -15,7 +15,9 @@ type ComposerEditor = Pick<ChatInputEditor, 'clearContent' | 'getJSONState' | 'g
 
 /**
  * Open a blank conversation with the same agent and carry the composer over: the draft text,
- * attachments and context selections the user staged for the next message.
+ * attachments and context selections the user staged for the next message, and the model the
+ * conversation runs on. A topic pins its own model, so without carrying it a user who switched
+ * this conversation's model would land back on the agent's.
  *
  * The draft is saved under the blank conversation's key before the switch and the editor is
  * emptied, so the composer's own key transition restores it there and removes it from the old
@@ -28,9 +30,12 @@ type ComposerEditor = Pick<ChatInputEditor, 'clearContent' | 'getJSONState' | 'g
 export const continueInNewTopic = async ({
   context,
   editor,
+  model,
 }: {
   context: ConversationContext;
   editor?: ComposerEditor | null;
+  /** The conversation's model; see `pendingNewTopicModel`. */
+  model?: { model?: string; provider?: string };
 }): Promise<boolean> => {
   const fromKey = messageMapKey(context);
   const toKey = messageMapKey({ agentId: context.agentId, topicId: null });
@@ -48,5 +53,13 @@ export const continueInNewTopic = async ({
   }
 
   await useChatStore.getState().openNewTopicOrSaveTopic();
+  // After the switch: opening a blank conversation clears any model staged before. A sub-agent's
+  // model is not the topic owner's, so only the agent's own conversation carries one.
+  if (context.agentId && !context.subAgentId && model?.model && model.provider)
+    useChatStore.getState().setPendingNewTopicModel({
+      agentId: context.agentId,
+      model: model.model,
+      provider: model.provider,
+    });
   return true;
 };

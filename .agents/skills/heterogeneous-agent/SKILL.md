@@ -9,7 +9,7 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Use This Skill For
 
-- Adding or changing a driver under `apps/desktop/src/main/modules/heterogeneousAgent/drivers/`
+- Changing how a harness launches (one-shot CLI argv, `lh` guide, provider binding) in `packages/heterogeneous-agents/src/adapters/<harness>/runtime.ts`; ACP/RPC harnesses start over their session transport instead (a harness's `session.ts`, `pi/rpc/`, or the shared `src/core/acp/`)
 - Editing an adapter under `packages/heterogeneous-agents/src/adapters/`
 - Changing CLI/Desktop dispatch launchers, including OpenClaw/Hermes, or debugging task-comment authorship
 - Debugging `heteroAgentRawLine` transport, `window.__HETERO_AGENT_TRACE`, or `executeHeterogeneousAgent`
@@ -29,13 +29,13 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Package Layout
 
-Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`.
+Code specific to one harness lives in its folder `packages/heterogeneous-agents/src/adapters/<harness>/` (adapter, session, launch, permission, quota, transcript); shared ACP code lives in `src/core/acp/`, and `spawn/`, the coordinators, `quota/` and `transcript/` keep only harness-neutral code. Static per-harness facts (image input, CLI detection, provider binding, server default, session initial model, appended system prompt) live in each folder's `definition.ts`, listed in `adapters/definitions.ts`; `config.ts`, `imageInput.ts`, `providerBinding/` and `adapters/registry.ts` derive their tables from it, and `adapters/definitions.test.ts` fails when one of them names a harness type again. A harness folder mixes browser-safe and Node-only files: `src/runtimeBoundary.test.ts` fails when a `browser-entries.json` entry reaches a Node file, for example an adapter importing its own `session.ts`. How a harness launches lives in its Node-only `runtime.ts`, registered in `adapters/runtimes.ts`: Desktop (`apps/desktop/src/main/modules/heterogeneousAgent/spawnPlan.ts`) and `lh hetero exec` (`spawn/spawnAgent.ts`) both build their argv from it, and `spawnPlan.argv.test.ts` and `spawnAgent.argv.test.ts` snapshot each host's argv.
 
 ## Read These Files First
 
 - `apps/desktop/src/main/controllers/HeterogeneousAgentCtr.ts`
-- `apps/desktop/src/main/modules/heterogeneousAgent/drivers/claudeCode.ts`
-- `apps/desktop/src/main/modules/heterogeneousAgent/drivers/codex.ts`
+- `packages/heterogeneous-agents/src/adapters/claudeCode/runtime.ts`
+- `packages/heterogeneous-agents/src/adapters/codex/runtime.ts`
 - `packages/heterogeneous-agents/src/adapters/claudeCode/adapter.ts`
 - `packages/heterogeneous-agents/src/adapters/codex/adapter.ts`
 - `src/store/chat/slices/agentRun/actions/transports/hetero/heterogeneousAgentExecutor.ts`
@@ -80,6 +80,15 @@ Check all four launch surfaces when changing this contract or adding a launcher:
 | Desktop OpenClaw/Hermes | `apps/desktop/src/main/controllers/GatewayConnectionCtr.ts` — `runHeteroTask`                                        |
 
 Regression coverage must include a clean environment, conflicting ancestor identity, and missing current Agent/optional context. Check both OpenClaw and Hermes on CLI and Desktop, plus task comments after JWT fallback. Mocked spawn assertions verify environment construction, not end-to-end propagation through an external runtime.
+
+## Appended System Prompt (Claude Code)
+
+The agent's core instruction (`systemRole`) reaches Claude Code as part of its own system prompt, never as words in the user's turn (`systemContext` opens the turn instead). A harness gets it only when its `definition.ts` sets `appendsSystemPrompt` (read through `usesHeterogeneousAgentSystemRole`); only Claude Code does.
+
+- `buildHeterogeneousSystemPrompt` (`packages/heterogeneous-agents/src/lobeHubSystemPrompt.ts`) composes the text for both paths: a one-line LobeHub identity, the `lh work` rule for a share visitor's run only, then the core instruction. Add a default rule there only when every run needs it; a rule for one kind of run goes behind that run's flag, like `shareVisitor`.
+- Dispatched runs (`prepareHeteroRun`) pass `shareVisitor` from the run's `shareGate`. The text travels as `systemPrompt` through the device gateway, the desktop gateway (`spawnLhHeteroExec`) and the sandbox payload into the `lh hetero exec` stdin envelope. An older `lh` ignores the field.
+- Desktop-local runs build it in the renderer and send it over IPC (`localSystemPrompt`); a share run is always server-dispatched.
+- `prepareClaudeCodeSystemPrompt` (`packages/heterogeneous-agents/src/adapters/claudeCode/systemPrompt.ts`) adds nothing, with a `console.warn`, for Claude Code below 2.0.33 or with an undetected version, and when the launch already appends its own system prompt. Check these first when an agent ignores its instruction.
 
 ## Common Bug Patterns
 

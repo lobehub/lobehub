@@ -26,6 +26,10 @@ interface VisibilityFilterProps {
  * It defaults to everything; the rows themselves carry the lock. Options carry
  * no counts: a count per option ignores the page's other filters, so the
  * page's own summary reports how many rows the filters leave instead.
+ *
+ * The box is fixed: placed in a wrapping toolbar row, a Select with only a
+ * minimum width stretches to the full row and pushes the actions onto lines of
+ * their own.
  */
 const VisibilityFilter = memo<VisibilityFilterProps>(({ onChange, value }) => {
   const { t } = useTranslation('common');
@@ -33,7 +37,7 @@ const VisibilityFilter = memo<VisibilityFilterProps>(({ onChange, value }) => {
   return (
     <Select
       aria-label={t('visibilityFilter.label')}
-      style={{ minWidth: 140 }}
+      style={{ flex: 'none', width: 140 }}
       value={value}
       variant={'filled'}
       options={VISIBILITY_FILTER_VALUES.map((option) => ({

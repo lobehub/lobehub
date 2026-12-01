@@ -35,7 +35,6 @@ import type { ReplyTopic } from './ReplyTopicPanel';
 import { withoutShareRefusals } from './shareRefusal';
 import { styles } from './styles';
 import type { ChannelThreadDraft } from './threadDraft';
-import { useChannelEvents } from './useChannelEvents';
 import { channelDraftKey } from './useComposerDraft';
 import { useFollowSent } from './useFollowSent';
 import { type ChannelReplyTarget, useReplyTarget } from './useReplyTarget';
@@ -109,7 +108,6 @@ const Timeline = ({
   const feedFollowRef = useFeedFollow(feedRef, () => followLatest.current && before === undefined);
   const feedTail = timelineTail(detail?.messages, outgoing);
   const sequence = detail?.channel.sequence;
-  useChannelEvents(params);
   const jumpToMessage = (target: ChannelReplyTarget) => {
     followLatest.current = false;
     setJumpTarget(target);
