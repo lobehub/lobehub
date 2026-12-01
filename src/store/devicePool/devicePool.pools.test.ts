@@ -75,7 +75,7 @@ describe('device pool writes', () => {
     const before = pool('p1', { members: [member('a', 0), member('b', 1)] as never });
     const listPools = await seed([before]);
     listPools.mockResolvedValue([before] as never);
-    vi.spyOn(devicePoolService, 'getStatus').mockResolvedValue({ devices: [] } as never);
+    vi.spyOn(devicePoolService, 'listStatuses').mockResolvedValue({} as never);
 
     const calls: string[][] = [];
     let settleFirst!: () => void;
@@ -101,11 +101,11 @@ describe('device pool writes', () => {
     ]);
   });
 
-  it('removes a member by its row id and re-reads the pool and its status', async () => {
+  it('removes a member by its row id and re-reads the pools and every status', async () => {
     await seed([pool('p1')]);
-    const getStatus = vi
-      .spyOn(devicePoolService, 'getStatus')
-      .mockResolvedValue({ devices: [] } as never);
+    const listStatuses = vi
+      .spyOn(devicePoolService, 'listStatuses')
+      .mockResolvedValue({ p1: { devices: [] } } as never);
     const remove = vi
       .spyOn(devicePoolService, 'removeMember')
       .mockResolvedValue(undefined as never);
@@ -114,6 +114,9 @@ describe('device pool writes', () => {
     await act(() => useDevicePoolStore.getState().removeDevicePoolMember('p1', 'm-a'));
 
     expect(remove).toHaveBeenCalledWith('p1', 'm-a');
-    expect(getStatus).toHaveBeenCalledWith('p1');
+    expect(listStatuses).toHaveBeenCalledTimes(1);
+    expect(devicePoolSelectors.poolStatus('p1')(useDevicePoolStore.getState())).toEqual({
+      devices: [],
+    });
   });
 });

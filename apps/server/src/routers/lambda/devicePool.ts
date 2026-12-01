@@ -93,12 +93,10 @@ export const devicePoolRouter = router({
     }));
   }),
 
-  /** A pool's devices in scheduling order, with presence, load and what is next. */
-  getStatus: devicePoolProcedure
-    .input(z.object({ poolId: z.string().uuid() }))
-    .query(async ({ ctx, input }): Promise<DevicePoolStatus> =>
-      requireFound(await ctx.poolService.getStatus(input.poolId)),
-    ),
+  /** Every pool's status at once, keyed by pool id, for the pool list. */
+  listStatuses: devicePoolProcedure.query(
+    async ({ ctx }): Promise<Record<string, DevicePoolStatus>> => ctx.poolService.listStatuses(),
+  ),
 
   create: devicePoolAdminProcedure
     .input(
