@@ -219,7 +219,7 @@
 - **详情**：`/admin/devices/:deviceId` 整页，服务端 `adminConsole.{getDeviceOverview,getDeviceActivity,getDeviceAgents,getDeviceWorkingDirs,listProjectDirectory,statPath,getLocalFilePreview,createTerminalSession,readTerminal,writeTerminal,resizeTerminal}`，全部以设备持有人为主体；managed cloud 设备拒绝网关读取，离线返回空。
 - **人群载体**：`/admin/workspaces` 复用 `WorkspaceModel` / `WorkspaceMemberModel`，管理员创建工作区即为 owner；工作区是**单 owner**（`workspace_members_unique_active_owner_idx`），控制台只管理 `admin` / `member`，owner 只读。
 - **共享**：`adminConsole.{listDeviceShares,shareDeviceToWorkspace,revokeDeviceShare}`，写入 `share_origin='admin'` + `shared_by_user_id`；强制 `public`；以持有人主体 `enrollWorkspace`，注册失败回滚连接。
-- **成员侧守卫**：`apps/server/src/routers/lambda/device/workspace.ts` 的 `assertNotAdminShare` 拦截 `removeWorkspaceDevice` / `setWorkspaceDeviceVisibility` / 重新共享覆盖，工作区 owner 也不例外；个人端卡片与详情页只显示「由管理员共享」标签。
+- **成员侧守卫**：`apps/server/src/routers/lambda/device/workspace.ts` 的 `assertNotAdminShare` 拦截 `removeWorkspaceDevice` / `setWorkspaceDeviceVisibility` / `updateWorkspaceDevice` / 重新共享覆盖，工作区 owner 也不例外；`useCanEditDevice` 对 `sharedByAdmin` 返回 false，成员端卡片不再渲染空的「…」菜单、详情页不显示重命名 / 目录编辑，只保留「由管理员共享」标签与只读说明。
 - **合并注意**：`device/registry.ts` 的设备列表新增 `sharedByAdmin`，`DeviceWorkspaceShare` 新增 `adminShared`；在上游改这两个文件的 PR 上合并时保持该字段。
 - **迁移合并注意**：`9002_device_admin_share.sql` 是 fork 对**上游表** `devices` 的 ALTER。`scripts/fork/reconcileMigrations.ts` 的 `FORK_TABLE_DELTAS` 已记录这两列与外键，重建 9002 快照时会叠加，`bun run db:fork:reconcile --check` 可通过。若以后 fork 再改上游表，必须在该常量里补同样的结构增量；运行时仍以 SQL 文件为准。
 
@@ -336,7 +336,7 @@ Fork 自有新增（21 个文件，不产生合并冲突面）：`packages/types
 - **详情**：`/admin/devices/:deviceId` 整页，服务端 `adminConsole.{getDeviceOverview,getDeviceActivity,getDeviceAgents,getDeviceWorkingDirs,listProjectDirectory,statPath,getLocalFilePreview,createTerminalSession,readTerminal,writeTerminal,resizeTerminal}`，全部以设备持有人为主体；managed cloud 设备拒绝网关读取，离线返回空。
 - **人群载体**：`/admin/workspaces` 复用 `WorkspaceModel` / `WorkspaceMemberModel`，管理员创建工作区即为 owner；工作区是**单 owner**（`workspace_members_unique_active_owner_idx`），控制台只管理 `admin` / `member`，owner 只读。
 - **共享**：`adminConsole.{listDeviceShares,shareDeviceToWorkspace,revokeDeviceShare}`，写入 `share_origin='admin'` + `shared_by_user_id`；强制 `public`；以持有人主体 `enrollWorkspace`，注册失败回滚连接。
-- **成员侧守卫**：`apps/server/src/routers/lambda/device/workspace.ts` 的 `assertNotAdminShare` 拦截 `removeWorkspaceDevice` / `setWorkspaceDeviceVisibility` / 重新共享覆盖，工作区 owner 也不例外；个人端卡片与详情页只显示「由管理员共享」标签。
+- **成员侧守卫**：`apps/server/src/routers/lambda/device/workspace.ts` 的 `assertNotAdminShare` 拦截 `removeWorkspaceDevice` / `setWorkspaceDeviceVisibility` / `updateWorkspaceDevice` / 重新共享覆盖，工作区 owner 也不例外；`useCanEditDevice` 对 `sharedByAdmin` 返回 false，成员端卡片不再渲染空的「…」菜单、详情页不显示重命名 / 目录编辑，只保留「由管理员共享」标签与只读说明。
 - **合并注意**：`device/registry.ts` 的设备列表新增 `sharedByAdmin`，`DeviceWorkspaceShare` 新增 `adminShared`；在上游改这两个文件的 PR 上合并时保持该字段。
 - **迁移合并注意**：`9002_device_admin_share.sql` 是 fork 对**上游表** `devices` 的 ALTER。`scripts/fork/reconcileMigrations.ts` 的 `FORK_TABLE_DELTAS` 已记录这两列与外键，重建 9002 快照时会叠加，`bun run db:fork:reconcile --check` 可通过。若以后 fork 再改上游表，必须在该常量里补同样的结构增量；运行时仍以 SQL 文件为准。
 
@@ -621,6 +621,10 @@ T-100 修复（2026-11-26，分支 `feat/cust011-f-session-default-model`，提�
 - **上游合并检查点**：`packages/business-server/src/lambda-routers/workspace.ts` 的 `list` 原来是返回 `[]` 的契约桩，合并上游后确认没有被改回桩。云版若在 `apps/server/src/routers/lambda/workspace.ts` 覆盖同一路径，本 Fork 保持「按成员关系读取」语义，不要引入计费字段。
 - **已知限制**：Next 代理 `src/proxy.ts` 的 matcher 只列了已知根段，`/{workspaceSlug}/...` 的**整页刷新**会被 Next 兜底 307 回 `/`（客户端内点击「我的工作区」不受影响）。补 matcher 需要与保留根段表同步，避免误吞静态资源；留待工作区深链需求确认后单独处理。
 - **不改变的部分**：`adminProcedure` 语义与云版计费 / 套餐代码均未修改；管理台设备详情共享卡片仍走 `adminConsole.listWorkspaces`（管理员视角），本次只补齐普通成员的读取能力。
+
+- **成员端可见性与引导（T-153c，2026-12-01）**：成员进入 `/{slug}/settings/devices` 时，`device.listDevices` 按 `X-Workspace-Id` 返回工作区 public 设备（含 `shareOrigin='admin'` 行），卡片渲染「由管理员共享」标签、enroller 与在线三态。个人设备页始终只列个人池，因此新增 `src/features/Settings/devices/WorkspaceDevicesHint.tsx`（逻辑在同目录 `useWorkspaceDeviceLinks.ts`）：有工作区时在列表上方给出「工作区设备在对应工作区内查看」+ 每个工作区的「在「{{name}}」中查看」按钮，跳 `/{slug}/settings/devices`；没有工作区则不渲染。
+  - 回归：`apps/server/src/routers/lambda/device/workspaceScope.test.ts` 覆盖「成员能看到 admin 共享行且 `sharedByAdmin=true`」「成员与工作区 owner 均不能 hide / remove / rename 该行且数据未变」；`useCanEditDevice.test.ts` 覆盖 admin 共享只读（owner 也是 false）但仍可操作（terminal / run），`useWorkspaceDeviceLinks.test.ts` 覆盖空列表、slug → 路径与名称兜底。
+  - 已知限制：本机开发环境无 device gateway 时卡片显示离线；在线设备与双账号 docker 实测由 T-149e 统一执行。
 
 - **工作区作用域鉴权（T-153a，2026-12-01）**：`X-Workspace-Id` 只是**声明**。新增真校验 `lobeWorkspaceAuth`（`packages/business-server/src/trpc-middlewares/workspaceAuth.ts`）：`ctx.workspaceId` 非空时查 `workspace_members`（`deleted_at IS NULL`），非成员 / 已移除成员 / 工作区不存在 → 403 `FORBIDDEN` + `message = NOT_A_WORKSPACE_MEMBER`（结构化码 `error.data.errorData.code`）；通过则把 `ctx.workspaceRole`（`owner | admin | member | viewer`，`owner` 以 `workspaces.primary_owner_id` 为准，遗留 co-owner 标签降级 `admin`）写回上下文。同一 HTTP 请求（batch 共享同一 ctx 对象）只查一次成员关系。
   - 接入点：`deviceProcedure`（`apps/server/src/routers/lambda/device/procedures.ts`，覆盖 `device.listDevices` 等全部设备读 / 写链路）；`wsProcedure`（`device.workspace.*`、`deviceWorkspaceWorkingDirs`、workspace 契约桩的 `getSettings` / `getMyStatistics`）；`wsAdminProcedure` / `wsOwnerProcedure` 再叠角色门；契约桩 `getById`（compat）显式链上。
