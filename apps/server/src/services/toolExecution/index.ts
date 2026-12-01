@@ -60,7 +60,10 @@ import { classifyToolError, getToolAccessDeniedError } from './errorClassificati
 import { buildMcpAuthorizationErrorContent, isMcpAuthorizationError } from './mcpAuthError';
 import { createRunMcpMediaProcessor } from './mcpMedia';
 import { toMcpModelContent } from './mcpModelContent';
-import { resolveRunWorkspaceId } from './serverRuntimes/resolveWorkspaceScope';
+import {
+  resolveContentWorkspaceId,
+  resolveRunWorkspaceId,
+} from './serverRuntimes/resolveWorkspaceScope';
 import { withoutDeviceReplay } from './serverRuntimes/withoutDeviceReplay';
 import {
   type ToolExecutionContext,
@@ -452,7 +455,7 @@ export class ToolExecutionService {
             'Connector account resolution requires an authenticated execution context',
           );
         const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
-        const workspaceId = await resolveRunWorkspaceId(context);
+        const workspaceId = await resolveContentWorkspaceId(context);
         const connectorModel = new ConnectorModel(
           context.serverDB,
           context.userId,
@@ -577,7 +580,11 @@ export class ToolExecutionService {
         const tunnelTarget = context.userId
           ? await this.resolveMcpTunnelTarget(context)
           : undefined;
-        if (!tunnelTarget) {
+        // An unbound workspace connector must not send its credentials to a personal device.
+        if (
+          !tunnelTarget ||
+          (relayConnector?.workspaceId && tunnelTarget.workspaceId !== relayConnector.workspaceId)
+        ) {
           log('Device-only MCP %s:%s has no reachable device — failing fast', identifier, apiName);
           const message = mcpDeviceUnavailableMessage(identifier);
           return {

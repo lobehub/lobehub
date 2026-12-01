@@ -19,7 +19,7 @@ vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
 }));
 
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn(function () {
+  ConnectorModel: vi.fn(function (_db, _userId, workspaceId?: string) {
     return {
       context: { db: {}, userId: 'me' },
       // Any row by id: the marker alone must never pick the connector
@@ -32,7 +32,7 @@ vi.mock('@/database/models/connector', () => ({
       },
       resolveToolSets: async (target: unknown) => {
         mocks.resolveTarget(target);
-        const row = await mocks.find();
+        const row = await mocks.find(workspaceId);
         return row ? [{ ...row, toolIdentifier: row.toolIdentifier ?? row.identifier }] : [];
       },
       getLinkModel: () => ({ listByConnectorIds: mocks.links }),
@@ -58,9 +58,6 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
-}));
-vi.mock('./serverRuntimes/resolveWorkspaceScope', () => ({
-  resolveRunWorkspaceId: async () => undefined,
 }));
 const service = new ToolExecutionService({
   builtinToolsExecutor: {} as never,
@@ -120,7 +117,11 @@ describe('live connector account resolution at dispatch', () => {
     // row or a shared sibling, and failed every call with a connector mismatch.
     const result = await service.executeTool(
       payload,
-      context('https://mcp.example', { agentId: 'agt-private', topicId: 'tpc-own' }),
+      context('https://mcp.example', {
+        agentId: 'agt-private',
+        topicId: 'tpc-own',
+        workspaceId: 'ws',
+      }),
     );
 
     expect(result.success).toBe(true);
@@ -324,10 +325,20 @@ describe('connector row revalidation at dispatch', () => {
     expect(mocks.call).not.toHaveBeenCalled();
   });
 
-  it('runs a call whose row still resolves', async () => {
+  it('runs a workspace HTTP connector when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId) =>
+      workspaceId === 'ws'
+        ? { id: 'c', identifier: 'multi', isEnabled: true, workspaceId }
+        : undefined,
+    );
     const result = await service.executeTool(
       { ...payload, arguments: '{"x":1}' },
-      single('https://mcp.example'),
+      {
+        ...single('https://mcp.example'),
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        workspaceId: 'ws',
+      },
     );
 
     expect(result.success).toBe(true);

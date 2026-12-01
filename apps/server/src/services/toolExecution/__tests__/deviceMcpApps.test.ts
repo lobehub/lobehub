@@ -25,7 +25,6 @@ vi.mock('@/database/models/connector', () => ({
     };
   }),
 }));
-const runWorkspace = vi.hoisted(() => ({ id: undefined as string | undefined }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
 }));
@@ -39,9 +38,6 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
-}));
-vi.mock('../serverRuntimes/resolveWorkspaceScope', () => ({
-  resolveRunWorkspaceId: async () => runWorkspace.id,
 }));
 vi.mock('@/server/services/mcp/deviceTunnel', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -67,12 +63,17 @@ const payload = {
   identifier: 'apps',
   type: 'mcp',
 } as any;
-const run = (manifest: Record<string, unknown>, workspaceId?: string) =>
+const run = (
+  manifest: Record<string, unknown>,
+  workspaceId?: string,
+  activeDeviceScope?: 'personal',
+) =>
   new ToolExecutionService({
     builtinToolsExecutor: {} as never,
     mcpService: { callTool: vi.fn() } as never,
   }).executeTool(payload, {
     activeDeviceId: 'nas',
+    activeDeviceScope,
     serverDB: {},
     toolManifestMap: { apps: manifest },
     userId: 'me',
@@ -85,7 +86,6 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     row.workspaceId = null;
-    runWorkspace.id = undefined;
     vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
     vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
     vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({
@@ -144,7 +144,6 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
   // Only views the connector routes can relay back are kept (resolveConnectorDevice)
   it("drops the view of a shared connector that isn't bound to a device", async () => {
     row.workspaceId = 'ws1';
-    runWorkspace.id = 'ws1';
 
     const result = await run(connectorManifest, 'ws1');
 
@@ -152,9 +151,16 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     expect(result.state).not.toHaveProperty('mcpApp');
   });
 
-  it("drops the view of the caller's own unbound connector run on a workspace device", async () => {
-    runWorkspace.id = 'ws1';
+  it('does not tunnel an unbound workspace connector to the active personal device', async () => {
+    row.workspaceId = 'ws1';
 
+    const result = await run(connectorManifest, 'ws1', 'personal');
+
+    expect(result.success).toBe(false);
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it("drops the view of the caller's own unbound connector run on a workspace device", async () => {
     const result = await run(connectorManifest, 'ws1');
 
     expect(result.state).not.toHaveProperty('mcpApp');
