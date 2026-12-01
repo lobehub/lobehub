@@ -3,6 +3,7 @@ export * from './agentAccess';
 export * from './agentAccount';
 export * from './agentAvailability';
 export * from './agentDelivery';
+export * from './agentDevicePool';
 export * from './agentExecution';
 export * from './agentGroup';
 export * from './agentHook';

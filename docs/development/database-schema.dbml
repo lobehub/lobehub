@@ -377,6 +377,42 @@ table agent_delivery_works {
   }
 }
 
+table agent_device_pool_members {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  pool_id uuid [not null]
+  device_id uuid [not null]
+  user_id text
+  workspace_id text
+  priority integer [not null, default: 0]
+  paused boolean [not null, default: false]
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (pool_id, device_id) [name: 'agent_device_pool_members_pool_device_unique', unique]
+    device_id [name: 'agent_device_pool_members_device_id_idx']
+    user_id [name: 'agent_device_pool_members_user_id_idx']
+    workspace_id [name: 'agent_device_pool_members_workspace_id_idx']
+  }
+}
+
+table agent_device_pools {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id text
+  workspace_id text
+  name varchar(255) [not null]
+  description text
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    user_id [name: 'agent_device_pools_user_id_idx']
+    workspace_id [name: 'agent_device_pools_workspace_id_idx']
+  }
+}
+
 table agent_documents {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   user_id text [not null]

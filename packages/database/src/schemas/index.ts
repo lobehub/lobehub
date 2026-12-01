@@ -6,6 +6,7 @@ export * from './agentAccount';
 export * from './agentBotProvider';
 export * from './agentCronJob';
 export * from './agentDelivery';
+export * from './agentDevicePool';
 export * from './agentDocuments';
 export * from './agentEvalMemory';
 export * from './agentEvals';
