@@ -2740,6 +2740,10 @@ export type TaskDetail = {
         size: number;
         url: string;
     }>;
+    fusePause?: {
+        cause: 'insufficientBudget' | 'paidModelRequired' | null;
+        consecutiveFailures: number;
+    } | null;
     goal?: {
         id: string;
         title: string;

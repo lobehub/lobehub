@@ -71,6 +71,41 @@ describe('ServerLLMTransport.stream · conversation affinity', () => {
 
     expect(chat.mock.calls[0][1].metadata.trigger).toBe(RequestTrigger.ContextCompression);
   });
+
+  it("bills a run's compression to its root agent, and a share visitor's to the share", async () => {
+    const chat = vi.fn().mockImplementation(async () => new Response(''));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+    const compress = (ctx: Partial<RuntimeExecutorContext>) =>
+      new ServerLLMTransport({
+        topicId: 'topic-1',
+        userId: 'user-1',
+        ...ctx,
+      } as RuntimeExecutorContext).stream({
+        messages: [],
+        model: 'glm-5',
+        provider: 'opencodecodingplan',
+      });
+
+    await compress({ billingAgentId: 'agt_public' });
+    await compress({
+      agentShareVisitor: {
+        agentId: 'agt_shared',
+        shareId: 'shr_1',
+        visitorUserId: 'visitor-1',
+      } as any,
+      billingAgentId: 'agt_shared',
+    });
+
+    expect(chat.mock.calls[0][1].metadata).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.ContextCompression,
+    });
+    expect(chat.mock.calls[1][1].metadata).toMatchObject({
+      agentShare: { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' },
+      trigger: RequestTrigger.AgentShare,
+    });
+    expect(chat.mock.calls[1][1].metadata).not.toHaveProperty('billingAgentId');
+  });
 });
 
 describe('ServerLLMTransport.stream · deployment name', () => {

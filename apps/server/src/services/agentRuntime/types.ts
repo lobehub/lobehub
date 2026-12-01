@@ -527,6 +527,7 @@ export interface OperationCreationParams {
      * read on the completion path to project receipts.
      */
     agentSignal?: AgentSignalOperationMarker;
+    apiKeyId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**

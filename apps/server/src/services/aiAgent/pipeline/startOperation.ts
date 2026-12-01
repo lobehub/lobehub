@@ -44,6 +44,7 @@ export interface StartOperationInput {
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
   additionalContexts?: InternalExecAgentParams['additionalContexts'];
+  apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
@@ -130,6 +131,7 @@ export const startOperation = async (
     acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
+    apiKeyId,
     approvalClaim,
     approvalSourceOperationId,
     approvalSourceToolMessageIds,
@@ -312,6 +314,7 @@ export const startOperation = async (
         // state.metadata (via the `...appContext` spread in createOperation) so
         // downstream LLM-call metadata can carry them for auditing and spend
         // attribution.
+        apiKeyId,
         clientIp,
         userAgent,
         // When scope === 'agent_builder', agentId stays as the builder builtin so

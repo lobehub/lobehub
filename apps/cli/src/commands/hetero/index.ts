@@ -359,7 +359,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       options.topic!,
       process.env.LOBEHUB_ASSISTANT_MESSAGE_ID,
     );
-    serverIngester = new CoalescingBatchIngester(sink, undefined, (error) => {
+    serverIngester = new CoalescingBatchIngester(sink, (error) => {
       // The server has stopped storing this run's events (its topic marker was
       // settled underneath it, or the operation is already terminal) and every
       // later batch would be discarded the same way. Waiting for `drain()` to
@@ -716,6 +716,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     let handle: Awaited<ReturnType<typeof spawnAgent>> | undefined;
     let startupControl: PiRpcStartupControl | undefined;
     const cancellations: Promise<void>[] = [];
+    // Stops image downloads and the agent started beside them.
+    const startupAbort = new AbortController();
     let cancellationError: unknown;
     const cancelStartup = (control: PiRpcStartupControl, signal: NodeJS.Signals) => {
       cancellations.push(
@@ -754,6 +756,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     };
     const applyCancellation = (signal: NodeJS.Signals) => {
       cancellationSignal = signal;
+      startupAbort.abort(new Error(`Cancelled by ${signal}`));
       if (!ownsSignalDelivery()) {
         // The process group already delivered the OS signal, so a second one
         // would be a duplicate — but session transports (ACP, RPC) carry a
@@ -793,17 +796,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
     abortForCredentialStop = () => applyCancellation('SIGTERM');
     if (credentialStopReason) abortForCredentialStop();
 
-    // One raw-dump file pair per spawn attempt (the resume retry is a second
-    // attempt). The stdout tee runs inside `spawnAgent` before the adapter.
     const dumpAttempt = rawDump?.openAttempt(runLabel);
 
-    // `spawnAgent` is async and can reject DURING image normalization — fetch
-    // failures, missing local --image paths, decode errors. The runtime
-    // registry picks the transport: pi runs over RPC, everything else spawns
-    // one-shot (same handle shape, so the event loop below is unchanged).
+    // `spawnAgent` can reject DURING image normalization (fetch failures,
+    // missing --image paths, decode errors, a start-up cancel). pi runs over
+    // RPC, everything else one-shot; same handle shape.
     try {
       handle = await spawnAgentOrRuntime(
-        spawnOpts,
+        { ...spawnOpts, signal: startupAbort.signal },
         dumpAttempt?.writeStdout,
         (control) => {
           startupControl = control;

@@ -16,7 +16,9 @@ import type {
 /** IM channel controller — send, sync (long-poll), read receipts, push tokens. */
 export class ImController extends BaseController {
   private async service(c: Context): Promise<ImRestService> {
-    return new ImRestService(await this.getDatabase(), this.getUserId(c), this.getWorkspaceId(c));
+    return new ImRestService(await this.getDatabase(), this.getUserId(c), this.getWorkspaceId(c), {
+      apiKeyId: this.getApiKeyId(c),
+    });
   }
 
   /** POST /api/v1/im/messages */

@@ -1,11 +1,9 @@
 import type { ContextReplaySnapshot } from '@lobechat/types';
-import debug from 'debug';
 
 import { RedisKeys } from '@/server/modules/Redis';
 
 import { getRedisServiceClient } from './client';
 
-const log = debug('lobe-server:redis:context-replay');
 const getClient = () => getRedisServiceClient('agentRun');
 
 // Matches the longest provider prompt-cache window; past it a replayed prefix no longer saves anything.
@@ -37,6 +35,24 @@ const recall = (key: string) => {
 const parse = (value: string | null) =>
   value === null ? undefined : (JSON.parse(value) as ContextReplaySnapshot);
 
+// Falling back costs the whole prompt cache: without its parent snapshot the next step rebuilds
+// the context with a different layout. Another serverless instance's memory never has it.
+const withOneRetry = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch {
+    return run();
+  }
+};
+
+const recallMany = (userId: string, ids: string[]): Record<string, ContextReplaySnapshot> =>
+  Object.fromEntries(
+    ids.flatMap((id) => {
+      const snapshot = recall(keyOf(userId, id));
+      return snapshot ? [[id, snapshot]] : [];
+    }),
+  );
+
 const commitToMemory = (key: string, committed: ContextReplaySnapshot) => {
   const existing = recall(key);
   if (existing) return existing;
@@ -58,14 +74,16 @@ export const contextReplay = {
     if (!redis) return commitToMemory(key, committed);
     try {
       const value = JSON.stringify(committed);
-      if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK')
+      return await withOneRetry(async () => {
+        if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK')
+          return committed;
+        const existing = parse(await redis.get(key));
+        if (existing) return existing;
+        await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
         return committed;
-      const existing = parse(await redis.get(key));
-      if (existing) return existing;
-      await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
-      return committed;
+      });
     } catch (error) {
-      log('commit fell back to process memory: %O', error);
+      console.warn('[contextReplay] commit fell back to process memory:', error);
       return commitToMemory(key, committed);
     }
   },
@@ -73,14 +91,14 @@ export const contextReplay = {
   async getMany(
     userId: string,
     messageIds: string[],
-  ): Promise<Record<string, ContextReplaySnapshot>> {
+  ): Promise<{ snapshots: Record<string, ContextReplaySnapshot>; storeFailed: boolean }> {
     const ids = [...new Set(messageIds)];
-    if (!ids.length) return {};
+    if (!ids.length) return { snapshots: {}, storeFailed: false };
     const keys = ids.map((id) => keyOf(userId, id));
     const redis = await getClient();
     if (redis) {
       try {
-        const values = await redis.mget(...keys);
+        const values = await withOneRetry(() => redis.mget(...keys));
         const hits = ids.flatMap((id, index) => {
           const snapshot = parse(values[index]);
           return snapshot ? [[id, snapshot] as const] : [];
@@ -90,16 +108,12 @@ export const contextReplay = {
           for (const [id] of hits) renew.expire(keyOf(userId, id), CONTEXT_REPLAY_TTL_SECONDS);
           await renew.exec().catch(() => undefined);
         }
-        return Object.fromEntries(hits);
+        return { snapshots: Object.fromEntries(hits), storeFailed: false };
       } catch (error) {
-        log('read fell back to process memory: %O', error);
+        console.warn('[contextReplay] read fell back to process memory:', error);
+        return { snapshots: recallMany(userId, ids), storeFailed: true };
       }
     }
-    return Object.fromEntries(
-      ids.flatMap((id) => {
-        const snapshot = recall(keyOf(userId, id));
-        return snapshot ? [[id, snapshot]] : [];
-      }),
-    );
+    return { snapshots: recallMany(userId, ids), storeFailed: false };
   },
 };

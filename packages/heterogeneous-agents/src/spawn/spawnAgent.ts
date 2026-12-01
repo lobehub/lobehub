@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { platform } from 'node:os';
+import { PassThrough, pipeline as pipeStreams } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
@@ -7,8 +8,14 @@ import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/typ
 import { isHeteroPermissionMode } from '@lobechat/types';
 import { spawnManaged } from '@lobechat/utils/managedProcess';
 
-import { ClaudeCodeAdapter } from '../adapters/claudeCode';
-import type { AskUserBridge } from '../askUser/AskUserBridge';
+import { ClaudeCodeAdapter } from '../adapters/claudeCode/adapter';
+import { CLAUDE_CODE_DISALLOWED_TOOLS } from '../adapters/claudeCode/disallowedTools';
+import {
+  type ClaudeCodeControlRequest,
+  type ClaudeCodeControlRequestHandle,
+  ClaudeCodeLiveInput,
+  resolveClaudeCodeLiveRuntimeEnd,
+} from '../adapters/claudeCode/liveInput';
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
@@ -16,7 +23,15 @@ import {
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
-} from '../claudeCodePermission';
+} from '../adapters/claudeCode/permission';
+import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
+import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
+import {
+  buildCodexLobeHubContextArgs,
+  type CodexJwtFile,
+  createCodexJwtFile,
+} from '../adapters/codex/shellEnv';
+import type { AskUserBridge } from '../askUser/AskUserBridge';
 import { resolveHeterogeneousAgentCommand } from '../config';
 import {
   spawnAntigravityAcpAgent,
@@ -26,23 +41,9 @@ import {
   spawnDroidAcpAgent,
   spawnGrokAcpAgent,
   spawnTraeAcpAgent,
-} from './acpSpawnAgent';
+} from '../core/acp/spawnAgent';
 import { AgentStreamPipeline, type UploadHeterogeneousImage } from './agentStreamPipeline';
-import { CLAUDE_CODE_DISALLOWED_TOOLS } from './claudeCodeDisallowedTools';
-import {
-  type ClaudeCodeControlRequest,
-  type ClaudeCodeControlRequestHandle,
-  ClaudeCodeLiveInput,
-  resolveClaudeCodeLiveRuntimeEnd,
-} from './claudeCodeLiveInput';
-import { readClaudeCodeSessionCost } from './claudeCodeSessionCost';
 import { resolveCliSpawnPlan } from './cliSpawn';
-import { readCodexSessionModel, resolveCodexInitialModel } from './codexModel';
-import {
-  buildCodexLobeHubContextArgs,
-  type CodexJwtFile,
-  createCodexJwtFile,
-} from './codexShellEnv';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';
 import { prepareClaudeCodeLobeHubCli } from './lobeHubCliPlugin';
@@ -131,6 +132,12 @@ export interface SpawnAgentOptions {
   prompt: AgentPromptInput;
   /** Resume an existing agent session by its native session id (CC) / thread id (Codex). */
   resumeSessionId?: string;
+  /**
+   * Cancels the start-up: image downloads stop, and a Claude Code process
+   * already started while they ran is stopped without its prompt being written.
+   * Once the returned promise resolves it has no effect; use `kill` then.
+   */
+  signal?: AbortSignal;
   /**
    * Runtime uploader for tool_result images (CC `Read` on an image file). The
    * adapter emits the raw base64 on `pluginState.images`; the pipeline calls
@@ -450,13 +457,18 @@ const buildSpawnArgs = (params: BuildSpawnArgsParams): string[] => {
 };
 
 const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: boolean): void => {
-  if (!proc.pid || proc.killed) return;
+  if (!proc.pid) return;
+  // `proc.killed` turns true as soon as `proc.kill()` delivers any signal, so it
+  // cannot be the guard: it would swallow a SIGKILL sent to a process still
+  // ignoring the SIGTERM before it.
+  const leaderExited = proc.exitCode != null || proc.signalCode != null;
 
   // On Windows the spawn `detached` flag has different semantics; fall back
   // to a direct signal. Tree-kill via `taskkill` is what the desktop
   // controller does for end-user CC, but the CLI's primary use case is
   // sandbox + Unix dev terminals, so keep this minimal.
   if (platform() === 'win32') {
+    if (leaderExited) return;
     try {
       proc.kill(signal);
     } catch {
@@ -466,6 +478,11 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
   }
 
   if (detached) {
+    // The detached leader is the process-group leader, and the group outlives
+    // it: Claude Code can exit on its own while its MCP servers or Bash tool
+    // children keep running. Signal the group even after the leader exited so
+    // a later kill or startup abort still reaches them. ESRCH means the group
+    // is already gone.
     try {
       process.kill(-proc.pid, signal);
       return;
@@ -474,11 +491,63 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
     }
   }
 
+  if (leaderExited) return;
+
   try {
     proc.kill(signal);
   } catch {
     // already gone
   }
+};
+
+/** How long a process started for an input that then failed gets to honor SIGTERM. */
+const STARTUP_ABORT_GRACE_MS = 5000;
+
+/** Poll interval while waiting for a process group to drain after its leader exited. */
+const GROUP_POLL_MS = 100;
+
+/** True while any member of the detached group `pid` is alive (`kill(-pid, 0)` throws ESRCH once gone). */
+const isGroupAlive = (pid: number): boolean => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** SIGTERM a process whose input never arrived; SIGKILL it if it outlives the grace. */
+const stopStartedProcess = async (
+  proc: ChildProcess,
+  exit: Promise<unknown>,
+  detached: boolean,
+): Promise<void> => {
+  const deadline = Date.now() + STARTUP_ABORT_GRACE_MS;
+  killProcessTree(proc, 'SIGTERM', detached);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const exited = await Promise.race([
+    exit.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), STARTUP_ABORT_GRACE_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!exited) {
+    killProcessTree(proc, 'SIGKILL', detached);
+    return;
+  }
+  // The leader exiting does not mean cleanup is complete: its MCP servers or
+  // hook children share the detached group and may ignore SIGTERM. The startup
+  // path rejects without returning a handle, so nothing can stop them later.
+  // Give the group the rest of the grace period to drain, then SIGKILL it.
+  if (!detached || !proc.pid || platform() === 'win32') return;
+  while (isGroupAlive(proc.pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS));
+  }
+  if (isGroupAlive(proc.pid)) killProcessTree(proc, 'SIGKILL', detached);
 };
 
 /**
@@ -493,8 +562,10 @@ const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: b
  * a smaller environment where the minimal surface is correct.
  *
  * Returns a Promise because image normalization (URL fetch / file read) is
- * async; the spawn itself happens after the input plan is resolved so a
- * failed image fetch surfaces before the child starts.
+ * async. Claude Code starts while its images download (its argv never
+ * depends on them); every other agent spawns once the input plan resolves.
+ * Either way a failed image fetch rejects this Promise, after stopping a
+ * child already started for it.
  */
 export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgentHandle> => {
   if (options.agentType === 'trae') return spawnTraeAcpAgent(options);
@@ -532,11 +603,22 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
           version: options.commandVersion,
         })
       : { args: [], prompt: options.prompt };
-  const promptPlan = await buildAgentInput(
-    options.agentType,
-    lobeHubCli.prompt,
-    options.inputOptions,
-  );
+  const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
+    ...options.inputOptions,
+    signal: options.signal ?? options.inputOptions?.signal,
+  });
+  // Claude Code reads images inline from its stream-json stdin, so its argv
+  // never depends on them (`buildClaudeCompatibleStdin` returns no args).
+  // Start it while they download: it runs its SessionStart hooks and loads
+  // its config meanwhile, and prints `system:init` only once it has read the
+  // first message anyway. On a dispatched run, fetching one screenshot (~2s)
+  // used to finish before a ~2.5s Claude Code boot could start.
+  const promptPlan: CliInputPlan =
+    options.agentType === 'claude-code'
+      ? { args: [], stdin: pendingInput.then((plan) => plan.stdin) }
+      : await pendingInput;
+  // Mark it handled now: it can settle before `spawnCliAgent` awaits it.
+  void Promise.resolve(promptPlan.stdin).catch(() => {});
   const inputPlan = { ...promptPlan, args: [...lobeHubCli.args, ...promptPlan.args] };
   const childEnv: NodeJS.ProcessEnv = getHeterogeneousAgentSpawnEnv(
     options.agentType,
@@ -559,12 +641,18 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   }
 };
 
+/** {@link AgentInputPlan} whose stdin may still be downloading its images. */
+interface CliInputPlan {
+  args: string[];
+  stdin: Promise<string> | string;
+}
+
 /** One-shot JSONL CLI spawn; `spawnAgent` owns the Codex JWT file around it. */
 const spawnCliAgent = async (
   options: SpawnAgentOptions,
   command: string,
   cwd: string,
-  inputPlan: Awaited<ReturnType<typeof buildAgentInput>>,
+  inputPlan: CliInputPlan,
   childEnv: NodeJS.ProcessEnv,
   codexJwtFile: CodexJwtFile | undefined,
 ): Promise<SpawnAgentHandle> => {
@@ -641,7 +729,13 @@ const spawnCliAgent = async (
     uploadImage: options.uploadImage,
   });
   const stdout = proc.stdout!;
-  const stderr = proc.stderr!;
+  // The caller only gets stderr once the images are in (see the wait below),
+  // and Node drains a child's unread stdio when it exits. Read it into a
+  // buffer from the start, so a process that exits first still reports why
+  // and still ends the stream the caller waits on.
+  const stderr = pipeStreams(proc.stderr!, new PassThrough(), () => {
+    // A read error reaches the caller as an `error` on the returned stream.
+  });
 
   // Buffer of events ready to be consumed by the AsyncIterable below. The
   // generator and the stdout listeners coordinate through this single queue +
@@ -708,14 +802,6 @@ const spawnCliAgent = async (
       wake();
     });
   }
-  if (claudeLive) {
-    claudeLive.send(inputPlan.stdin);
-  } else if (proc.stdin) {
-    proc.stdin.write(inputPlan.stdin, () => {
-      proc.stdin?.end();
-    });
-  }
-
   // ALL pipeline work — push / flush — runs through this single chain so:
   //   1. multiple `'data'` chunks process in arrival order, even when an
   //      earlier `pipeline.push()` is still awaiting the Codex tracker's FS
@@ -801,6 +887,53 @@ const spawnCliAgent = async (
     });
   });
 
+  // Wait for the images only now that stdout is read: when the child exits,
+  // Node drains its unread stdio, so output (and the `end` that finishes
+  // `events`) the listeners above were not there for is gone.
+  let stdinPayload: string | undefined;
+  try {
+    // Stop waiting for the images once the process is gone: on a connected
+    // device the wrapper's process group delivers a cancel straight to it,
+    // and the caller must see that exit now, not when the download ends.
+    stdinPayload = await Promise.race([
+      inputPlan.stdin,
+      exit.then(
+        () => undefined,
+        () => undefined,
+      ),
+      // A cancel must not wait for a stuck download: it fails this start-up.
+      new Promise<never>((_, reject) => {
+        const { signal } = options;
+        if (!signal) return;
+        const fail = () => reject(signal.reason ?? new Error('Agent start-up aborted'));
+        if (signal.aborted) fail();
+        else signal.addEventListener('abort', fail, { once: true });
+      }),
+    ]);
+    // The prompt can land in the same tick as the cancel; the race above
+    // would then have picked the prompt.
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error('Agent start-up aborted');
+  } catch (error) {
+    // An image never downloaded: stop the process started for it, then fail
+    // from `spawnAgent` exactly as when the download ran before the spawn.
+    killedByUs = true;
+    claudeLive?.close();
+    await stopStartedProcess(proc, exit, detached);
+    throw error;
+  }
+  if (stdinPayload === undefined) {
+    // Exited before its input was ready; the handle reports how.
+  } else if (claudeLive) {
+    claudeLive.send(stdinPayload);
+  } else if (proc.stdin) {
+    const { stdin } = proc;
+    // The child may close its stdin before reading the prompt (it crashed, or
+    // was killed by the process group); an unhandled EPIPE `error` event would
+    // take the whole wrapper down. The exit status already tells the story.
+    stdin.on('error', () => {});
+    if (!stdin.destroyed && !stdin.writableEnded) stdin.write(stdinPayload, () => stdin.end());
+  }
+
   const events: AsyncIterable<AgentStreamEvent> = {
     [Symbol.asyncIterator]() {
       return {
@@ -863,4 +996,4 @@ const spawnCliAgent = async (
   };
 };
 
-export { spawnTraeAcpAgent } from './acpSpawnAgent';
+export { spawnTraeAcpAgent } from '../core/acp/spawnAgent';

@@ -75,13 +75,14 @@ describe('settings useCategory', () => {
 
     expect(result.current.map((group) => [group.key, group.scope])).toEqual([
       [SettingsGroupKey.Account, 'account'],
-      [SettingsGroupKey.System, 'account'],
       [SettingsGroupKey.Subscription, 'space'],
       [SettingsGroupKey.Agent, 'space'],
       [SettingsGroupKey.Resource, 'space'],
       // Fork-only: the TFS tab is unconditional, so the group always exists.
       [SettingsGroupKey.Connection, 'space'],
       [SettingsGroupKey.Data, 'space'],
+      // Low-frequency, so it closes the personal sidebar's one list.
+      [SettingsGroupKey.System, 'account'],
     ]);
 
     // Account settings follow the user across spaces.

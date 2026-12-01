@@ -442,6 +442,25 @@ export interface TaskRecentRun {
   trigger: TaskRunTrigger | null;
 }
 
+/**
+ * One run of a task as the Tasks calendar places it: the run plus the short
+ * note its handoff left (its title, else the first sentence of its summary).
+ */
+export interface TaskCalendarRun extends TaskRecentRun {
+  /**
+   * The agent whose topic the run wrote to. A task can be reassigned after it
+   * ran, so links to the run use this, not the task's current assignee.
+   */
+  agentId: string | null;
+  note: string | null;
+}
+
+/** Most runs a single `runsBetween` list request returns across its page. */
+export const TASK_CALENDAR_MAX_RUNS = 2000;
+
+/** Longest `runsBetween` window a list request accepts: a six-week month grid. */
+export const TASK_CALENDAR_MAX_RANGE_DAYS = 42;
+
 export type TaskListItem = TaskItem & {
   /**
    * The task has an unresolved urgent brief, so its schedule and heartbeat
@@ -450,6 +469,17 @@ export type TaskListItem = TaskItem & {
    */
   awaitingHuman?: boolean;
   participants: TaskParticipant[];
+  /**
+   * Runs started within the requested window, oldest first. Only set when the
+   * list was asked for `runsBetween`.
+   */
+  rangeRuns?: TaskCalendarRun[];
+  /**
+   * Scheduled runs a schedule's `maxExecutions` quota still allows, counted
+   * like the dispatcher counts them. Only set with `runsBetween`, and only on
+   * schedules that carry a quota.
+   */
+  remainingScheduledRuns?: number;
   /** Latest runs, newest first. Only set when the list was asked for `recentRuns`. */
   recentRuns?: TaskRecentRun[];
 };

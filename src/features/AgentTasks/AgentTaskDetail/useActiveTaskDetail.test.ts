@@ -4,7 +4,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useActiveTaskDetail } from './useActiveTaskDetail';
+import { useActiveTaskDetail, useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 const mocks = vi.hoisted(() => ({
   agentState: {} as any,
@@ -77,12 +77,30 @@ describe('useActiveTaskDetail', () => {
     expect(result.current.isNotFound).toBe(false);
   });
 
-  it('keeps the skeleton up while the assignee config fetch is genuinely in-flight', () => {
+  it('holds the body until this surface has claimed the route task', () => {
+    // A cached detail is ready on the very first render, but the sections read
+    // the global active task: rendering them before the claim would show the
+    // previously active task under the new URL.
+    const states: boolean[] = [];
+    renderHook(() => {
+      const state = useActiveTaskDetail('T-194');
+      states.push(state.isInitialLoading);
+      return state;
+    });
+
+    expect(states[0]).toBe(true);
+    expect(states.at(-1)).toBe(false);
+    expect(mocks.taskState.claimActiveTask).toHaveBeenCalledWith('T-194');
+  });
+
+  it('renders the page while the assignee config fetch is still in flight', () => {
+    // Only the parts that read the assignee config wait for it
+    // (`useAssigneeConfigResolving`); the page body does not.
     mocks.agentState = buildAgentState({ inMap: false, isLoading: true });
 
     const { result } = renderHook(() => useActiveTaskDetail('T-194'));
 
-    expect(result.current.isInitialLoading).toBe(true);
+    expect(result.current.isInitialLoading).toBe(false);
   });
 
   it('releases once the assignee config is hydrated into the map', () => {
@@ -134,5 +152,43 @@ describe('useActiveTaskDetail', () => {
     expect(result.current.isNotFound).toBe(false);
     expect(result.current.error).toBe(networkError);
     expect(result.current.isInitialLoading).toBe(false);
+  });
+});
+
+describe('useAssigneeConfigResolving', () => {
+  beforeEach(() => {
+    mocks.isLogin = true;
+  });
+
+  it('waits while the assignee config fetch is in flight and nothing is cached', () => {
+    mocks.agentState = buildAgentState({ inMap: false, isLoading: true });
+
+    const { result } = renderHook(() => useAssigneeConfigResolving('agt_assignee'));
+
+    expect(result.current).toBe(true);
+  });
+
+  it('stops waiting once the config is in the map', () => {
+    mocks.agentState = buildAgentState({ inMap: true, isLoading: true });
+
+    const { result } = renderHook(() => useAssigneeConfigResolving('agt_assignee'));
+
+    expect(result.current).toBe(false);
+  });
+
+  it('does NOT wait forever when the fetch settles to null (assignee deleted / moved)', () => {
+    mocks.agentState = buildAgentState({ inMap: false, isLoading: false });
+
+    const { result } = renderHook(() => useAssigneeConfigResolving('agt_moved_away'));
+
+    expect(result.current).toBe(false);
+  });
+
+  it('does not wait for an unassigned task or a signed-out viewer', () => {
+    mocks.agentState = buildAgentState({ inMap: false, isLoading: true });
+    expect(renderHook(() => useAssigneeConfigResolving(undefined)).result.current).toBe(false);
+
+    mocks.isLogin = false;
+    expect(renderHook(() => useAssigneeConfigResolving('agt_assignee')).result.current).toBe(false);
   });
 });

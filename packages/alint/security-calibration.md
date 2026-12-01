@@ -88,7 +88,7 @@ packages/local-file-shell/src/shell/runner.ts
 packages/local-file-shell/src/git/info.ts
 packages/local-file-shell/src/git/pullRequest.ts
 packages/local-file-shell/src/file/grep.ts
-packages/heterogeneous-agents/src/spawn/devinAcpSession.ts
+packages/heterogeneous-agents/src/adapters/devin/session.ts
 apps/desktop/src/main/utils/heteroCliProcess.ts
 apps/desktop/src/main/utils/heteroExecProcess.ts
 apps/server/src/services/sandbox/providers/onlyboxes.ts

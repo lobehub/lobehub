@@ -173,6 +173,7 @@ const iso = (value?: Date | string | null) =>
   value ? (value instanceof Date ? value : new Date(value)).toISOString() : null;
 
 export interface RunRestServiceOptions {
+  apiKeyId?: string;
   /** The run event journal; defaults to the deployment's stream event store. */
   journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
   /** Defaults to the deployment's runtime state store (Redis, or in-memory). */
@@ -193,6 +194,7 @@ const PRE_START_EVENT_TYPES = new Set<string>(['agent_runtime_init']);
 export class RunRestService extends BaseService {
   private readonly stateManager: IAgentStateManager;
   private journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
+  private readonly apiKeyId?: string;
 
   constructor(
     db: LobeChatDatabase,
@@ -203,6 +205,7 @@ export class RunRestService extends BaseService {
     super(db, userId, workspaceId);
     this.stateManager = options.stateManager ?? createAgentStateManager();
     this.journal = options.journal;
+    this.apiKeyId = options.apiKeyId;
   }
 
   private aiAgentService() {
@@ -349,6 +352,7 @@ export class RunRestService extends BaseService {
         supervisorId && input.groupId
           ? await aiAgentService.execGroupAgent({
               agentId: supervisorId,
+              apiKeyId: this.apiKeyId,
               ...fileIds,
               groupId: input.groupId,
               message: input.input,
@@ -356,6 +360,7 @@ export class RunRestService extends BaseService {
             })
           : await aiAgentService.execAgent({
               agentId,
+              apiKeyId: this.apiKeyId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
               // Always set on an API run, even empty: it is what lets the run's
@@ -644,7 +649,13 @@ export class RunRestService extends BaseService {
         dispatchContext,
       )) ??
       (await startComposerRun(
-        { aiAgentService, db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        {
+          aiAgentService,
+          apiKeyId: this.apiKeyId,
+          db: this.db,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        },
         {
           agentId: row.agentId ?? undefined,
           appContext: {
