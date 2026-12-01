@@ -7,9 +7,10 @@ import { uuid } from '@/utils/uuid';
 /**
  * Create test context
  */
-export const createTestContext = (userId?: string) => ({
+export const createTestContext = (userId?: string, workspaceId?: string) => ({
   jwtPayload: { userId: userId || uuid() },
   userId: userId || uuid(),
+  workspaceId,
 });
 
 /**

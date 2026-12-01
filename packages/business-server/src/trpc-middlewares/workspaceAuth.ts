@@ -46,16 +46,41 @@ const insufficientWorkspaceRole = (role: WorkspaceRole, minRole: WorkspaceRole) 
     message: `Requires the ${minRole} workspace role or higher`,
   });
 
-/**
- * Per-request memo of the membership lookup. One tRPC batch shares a single
- * context object, so the procedures in it resolve membership once between them
- * instead of issuing one `workspace_members` probe per procedure. Keyed by the
- * context object, so nothing outlives the request.
- */
-const membershipByContext = new WeakMap<object, Promise<WorkspaceRole>>();
+/** One membership lookup: the active role, or `null` for "holds no active row". */
+type MembershipLookup = Promise<WorkspaceRole | null>;
 
-const resolveWorkspaceRole = async (ctx: object & { userId: string; workspaceId: string }) => {
-  const cached = membershipByContext.get(ctx);
+/**
+ * Per-request memo of the membership lookup.
+ *
+ * Every content router runs this guard, and one tRPC batch puts several of
+ * their procedures on a single request, so a per-procedure lookup would mean one
+ * `workspace_members` probe per procedure — a page render that touches ten
+ * routers would pay ten identical queries. tRPC hands each middleware a fresh
+ * context object (`callRecursive` shallow-merges `next({ ctx })`), so the memo
+ * cannot be keyed on the context: it is keyed on the request-scoped
+ * `resHeaders` instance the whole batch shares, with the context object itself
+ * as the fallback for `createCaller` contexts (tests, internal server calls).
+ * Either way nothing outlives the request.
+ */
+const membershipByRequest = new WeakMap<object, Map<string, MembershipLookup>>();
+
+interface WorkspacePrincipal {
+  resHeaders?: Headers;
+  userId: string;
+  workspaceId: string;
+}
+
+const lookupWorkspaceRole = (ctx: WorkspacePrincipal): MembershipLookup => {
+  const requestScope: object = ctx.resHeaders ?? ctx;
+
+  let byPrincipal = membershipByRequest.get(requestScope);
+  if (!byPrincipal) {
+    byPrincipal = new Map();
+    membershipByRequest.set(requestScope, byPrincipal);
+  }
+
+  const principal = `${ctx.userId}\u0000${ctx.workspaceId}`;
+  const cached = byPrincipal.get(principal);
   if (cached) return cached;
 
   const pending = (async () => {
@@ -65,7 +90,11 @@ const resolveWorkspaceRole = async (ctx: object & { userId: string; workspaceId:
       workspaceId: ctx.workspaceId,
     });
 
-    if (!role) throw notAWorkspaceMember();
+    // `null` is an answer — "no active row" — not a failure. The refusing guard
+    // turns it into `NOT_A_WORKSPACE_MEMBER`, the demoting one into personal
+    // scope, so the lookup itself stays neutral about which refusal applies.
+    if (role === null || role === undefined) return null;
+
     if (!isWorkspaceRole(role)) {
       // `workspace_members.role` is written by this app only, so an unexpected
       // value means the row was edited by hand. Fail closed and say why.
@@ -80,11 +109,18 @@ const resolveWorkspaceRole = async (ctx: object & { userId: string; workspaceId:
     return role;
   })();
 
-  membershipByContext.set(ctx, pending);
-  // Never memoize a rejection: a transient DB failure must not pin the rest of
-  // the request (or a retried procedure in a batch) to a stale refusal.
-  pending.catch(() => membershipByContext.delete(ctx));
+  byPrincipal.set(principal, pending);
+  // Never memoize a failure: a transient DB error must not pin the rest of the
+  // request (or a retried procedure in a batch) to a stale answer.
+  pending.catch(() => byPrincipal.delete(principal));
   return pending;
+};
+
+/** The verified role, or the `NOT_A_WORKSPACE_MEMBER` refusal. */
+const requireVerifiedWorkspaceRole = async (ctx: WorkspacePrincipal) => {
+  const workspaceRole = await lookupWorkspaceRole(ctx);
+  if (!workspaceRole) throw notAWorkspaceMember();
+  return workspaceRole;
 };
 
 /**
@@ -93,9 +129,11 @@ const resolveWorkspaceRole = async (ctx: object & { userId: string; workspaceId:
  *
  * `X-Workspace-Id` is a *claim*, not a credential — `packages/trpc` copies it
  * straight off the request header and nothing proves the caller belongs to that
- * workspace. Every procedure that reads workspace-scoped rows chains this guard
- * (`deviceProcedure`, `wsProcedure`, `wsOwnerProcedure`, `wsAdminProcedure`, the
- * workspace router), and it:
+ * workspace. Every procedure that reads workspace-scoped rows runs this guard —
+ * directly (`wsProcedure`, `wsOwnerProcedure`, `wsAdminProcedure`,
+ * `wsExternalCompatProcedure`) or through a builder that chains it
+ * (`wsCompatProcedure`, and therefore `deviceProcedure` and every content
+ * router) — and it:
  *
  * - leaves personal requests untouched (`ctx.workspaceId` unset), and
  * - for a workspace scope, reads `workspace_members` (`deleted_at IS NULL`) and
@@ -125,9 +163,52 @@ export const lobeWorkspaceAuth = trpc.middleware(async (opts) => {
     });
   }
 
-  const workspaceRole = await resolveWorkspaceRole(
-    ctx as object & { userId: string; workspaceId: string },
+  const workspaceRole = await requireVerifiedWorkspaceRole(
+    ctx as WorkspacePrincipal & { userId: string; workspaceId: string },
   );
+
+  return opts.next({ ctx: { workspaceId, workspaceRole } });
+});
+
+/**
+ * The same verification, but a refused caller is *demoted* to personal scope
+ * instead of refused.
+ *
+ * Only for a surface where a workspace scope is an improvement rather than an
+ * authorization: `market.creds.*` targets the credential's workspace
+ * organization when there is one and the user's personal organization
+ * otherwise, and Cloud's `cloudWorkspaceAuth` documents exactly this
+ * demotion. Everywhere else — anything that reads or writes workspace data —
+ * a refusal must stay a refusal, because demoting would quietly serve the
+ * caller's own rows from a forged header and hide the failure.
+ *
+ * A failed lookup is NOT a demotion: a DB error propagates, since silently
+ * rerouting a workspace-scoped write into personal scope is worse than failing
+ * the call.
+ */
+export const lobeWorkspaceAuthOrPersonal = trpc.middleware(async (opts) => {
+  const { ctx } = opts;
+  const workspaceId = ctx.workspaceId ?? undefined;
+
+  if (!workspaceId) return opts.next();
+
+  if (!ctx.userId) {
+    log('demoting workspace %s to personal scope: no authenticated user', workspaceId);
+    return opts.next({ ctx: { workspaceId: undefined, workspaceRole: undefined } });
+  }
+
+  const workspaceRole = await lookupWorkspaceRole(
+    ctx as WorkspacePrincipal & { userId: string; workspaceId: string },
+  );
+
+  if (!workspaceRole) {
+    log(
+      'demoting workspace %s to personal scope: user %s holds no active membership',
+      workspaceId,
+      ctx.userId,
+    );
+    return opts.next({ ctx: { workspaceId: undefined, workspaceRole: undefined } });
+  }
 
   return opts.next({ ctx: { workspaceId, workspaceRole } });
 });
@@ -158,28 +239,29 @@ const workspaceRoleGate = (minRole: WorkspaceRole) =>
 export const requireWorkspaceRole = (minRole: WorkspaceRole) => workspaceRoleGate(minRole);
 
 /**
- * Same gate for procedures that also serve personal scope.
+ * The same gate for procedures that also serve personal scope.
  *
- * Still a pass-through: every consumer of this guard is built on
- * `wsCompatProcedure`, whose workspace scope is not membership-verified yet (see
- * the note there), so `ctx.workspaceRole` is generally absent and enforcing here
- * would refuse legitimate members. It starts enforcing for free once the compat
- * builder verifies — do not read it as "viewer writes are allowed".
+ * Identical to `requireWorkspaceRole`: `workspaceRoleGate` already lets a
+ * personal request (no `ctx.workspaceId`) through untouched. It used to be a
+ * pass-through while its consumers hung off an unverified `wsCompatProcedure`;
+ * that builder now verifies, so every consumer reaches this gate with a real
+ * `ctx.workspaceRole` and a viewer's write is refused instead of silently
+ * applying.
  */
-export const requireWorkspaceRoleWhenScoped = (_minRole: WorkspaceRole) =>
-  trpc.middleware(async (opts) => opts.next());
+export const requireWorkspaceRoleWhenScoped = (minRole: WorkspaceRole) =>
+  workspaceRoleGate(minRole);
 
 /**
  * The cloud workspace-auth seam.
  *
  * Cloud replaces this module and keeps its own implementation here: it verifies
- * membership and *demotes* a refused request to personal scope (see
- * `market/creds.ts`, which relies on that demotion).
+ * membership and *demotes* a refused request to personal scope.
  *
  * In a self-hosted deployment there is no cloud auth layer behind this stub, so
- * it stays a pass-through — a procedure that must not accept an unverified
- * workspace uses `lobeWorkspaceAuth` instead, which refuses instead of
- * demoting.
+ * it stays a pass-through and only supplies the cloud-shaped `workspaceSlug`.
+ * The verification lives next to it in `lobeWorkspaceAuth` — which refuses — and
+ * in `lobeWorkspaceAuthOrPersonal` — which demotes, the one contract
+ * `market/creds.ts` needs.
  */
 export const cloudWorkspaceAuth = trpc.middleware(async (opts) =>
   opts.next({
@@ -220,15 +302,21 @@ export const wsAdminProcedure = authedProcedure
  * personal scope is built on this. With `X-Workspace-Id` the procedure runs in
  * a workspace scope; without it the personal path is unchanged.
  *
- * This builder does NOT verify membership yet: it keeps the cloud seam's
- * pass-through so the ~90 router test suites that drive workspace context
- * through `createCaller` keep their meaning. Procedures that read workspace
- * *device* data or workspace records — the surfaces where an unverified header
- * leaks another tenant's rows — chain `lobeWorkspaceAuth` explicitly
- * (`deviceProcedure`, `wsProcedure`, the workspace router). Extending the check
- * to the whole compat builder is tracked as follow-up T-162.
+ * This builder verifies membership: with a workspace header the caller must hold
+ * an active `workspace_members` row, and the verified role is handed to the
+ * procedure as `ctx.workspaceRole`. Every content router (agent, file, topic,
+ * session, sandboxStorage, dashboard, aiModel, …) is built on it, so a forged
+ * `X-Workspace-Id` is refused with `FORBIDDEN` / `NOT_A_WORKSPACE_MEMBER` before
+ * any model is constructed — no workspace rows are read for a caller who is not
+ * in that workspace.
+ *
+ * Chain order matters: the cloud seam runs first for the context shape Cloud
+ * expects (`workspaceSlug`), then the self-hosted verification decides. It is
+ * `lobeWorkspaceAuth` and not the demoting variant on purpose — a content
+ * router must not silently fall back to personal scope when the workspace it was
+ * asked for is not the caller's.
  */
-export const wsCompatProcedure = authedProcedure.use(cloudWorkspaceAuth);
+export const wsCompatProcedure = authedProcedure.use(cloudWorkspaceAuth).use(lobeWorkspaceAuth);
 
 /**
  * `cloudWorkspaceAuth` for the only routers an external contact of a workspace may reach: the

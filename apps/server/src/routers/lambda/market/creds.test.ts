@@ -54,6 +54,11 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', () => ({
       },
     });
   }),
+  // Cloud's seam above already demotes a non-member; the self-hosted demoting
+  // guard is the same contract, so here it only has to exist and pass through.
+  lobeWorkspaceAuthOrPersonal: vi.fn(function (opts: any) {
+    return opts.next();
+  }),
 }));
 
 vi.mock('@/libs/trpc/lambda/middleware', () => ({
