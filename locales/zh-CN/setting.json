@@ -3055,6 +3055,7 @@
   "workspace.apiKey.upgrade.cta": "升级到 Pro",
   "workspace.apiKey.upgrade.desc": "创建工作区级 API 密钥，将工作区的助理与数据集成到你自己的工作流和服务中。",
   "workspace.apiKey.upgrade.title": "解锁工作区 API 密钥，开启编程化访问",
+  "workspace.apiKey.viewUsageInConsole": "在控制台中查看用量",
   "workspace.auditLog.actions.api_key.created": "创建 API Key",
   "workspace.auditLog.actions.api_key.renamed": "重命名 API Key",
   "workspace.auditLog.actions.api_key.revoked": "撤销 API Key",
