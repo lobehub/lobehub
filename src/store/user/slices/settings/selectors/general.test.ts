@@ -44,6 +44,30 @@ describe('settingsSelectors', () => {
     });
   });
 
+  describe('alwaysShowContextWindow', () => {
+    it('is off when nothing was chosen', () => {
+      expect(userGeneralSettingsSelectors.alwaysShowContextWindow(initialState as UserStore)).toBe(
+        false,
+      );
+    });
+
+    it('keeps it on for people who had the retired Advanced Tools switch on', () => {
+      const s = merge(initialState, {
+        settings: { general: { isDevMode: true } },
+      }) as unknown as UserStore;
+
+      expect(userGeneralSettingsSelectors.alwaysShowContextWindow(s)).toBe(true);
+    });
+
+    it('lets the explicit choice win over the retired switch', () => {
+      const s = merge(initialState, {
+        settings: { general: { alwaysShowContextWindow: false, isDevMode: true } },
+      }) as unknown as UserStore;
+
+      expect(userGeneralSettingsSelectors.alwaysShowContextWindow(s)).toBe(false);
+    });
+  });
+
   describe('showMessageUsage', () => {
     it('is off when nothing was chosen', () => {
       expect(userGeneralSettingsSelectors.showMessageUsage(initialState as UserStore)).toBe(false);

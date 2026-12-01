@@ -50,6 +50,11 @@ const showMessageUsage = (s: UserStore) =>
   generalConfig(s).showMessageUsage ??
   (generalConfig(s) as { isDevMode?: boolean }).isDevMode ??
   false;
+// `isDevMode` also kept the composer's context-window indicator always on.
+const alwaysShowContextWindow = (s: UserStore) =>
+  generalConfig(s).alwaysShowContextWindow ??
+  (generalConfig(s) as { isDevMode?: boolean }).isDevMode ??
+  false;
 const fontAntialiasing = (s: UserStore) => generalConfig(s).fontAntialiasing ?? true;
 const interfaceDensity = (s: UserStore): InterfaceDensity =>
   generalConfig(s).interfaceDensity ?? 'loose';
@@ -68,6 +73,7 @@ const restartUnsteerableRun = (s: UserStore): boolean =>
   generalConfig(s).restartUnsteerableRun ?? false;
 
 export const userGeneralSettingsSelectors = {
+  alwaysShowContextWindow,
   animationMode,
   config: generalConfig,
   enableAutoScrollOnStreaming,

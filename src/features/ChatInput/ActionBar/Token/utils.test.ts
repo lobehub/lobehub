@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getToolContextRefreshKey } from './utils';
+import { getToolContextRefreshKey, isContextWindowTagVisible } from './utils';
 
 describe('Token tool utils', () => {
   describe('getToolContextRefreshKey', () => {
@@ -48,6 +48,32 @@ describe('Token tool utils', () => {
           enableAgentMode: true,
         }),
       ).not.toBe(chatModeKey);
+    });
+  });
+
+  describe('isContextWindowTagVisible', () => {
+    it('stays hidden at exactly 50% usage by default', () => {
+      expect(
+        isContextWindowTagVisible({ alwaysShow: false, maxTokens: 1000, totalToken: 500 }),
+      ).toBe(false);
+    });
+
+    it('shows past 50% usage by default', () => {
+      expect(
+        isContextWindowTagVisible({ alwaysShow: false, maxTokens: 1000, totalToken: 501 }),
+      ).toBe(true);
+    });
+
+    it('shows at exactly 50% usage when the user always shows it', () => {
+      expect(
+        isContextWindowTagVisible({ alwaysShow: true, maxTokens: 1000, totalToken: 500 }),
+      ).toBe(true);
+    });
+
+    it('shows an empty conversation when the user always shows it', () => {
+      expect(isContextWindowTagVisible({ alwaysShow: true, maxTokens: 1000, totalToken: 0 })).toBe(
+        true,
+      );
     });
   });
 });

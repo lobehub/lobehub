@@ -24,6 +24,9 @@ const Display = memo(() => {
     (s) => settingsSelectors.currentSettings(s).general.enableMessageLinkIcon ?? true,
   );
   const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
+  const alwaysShowContextWindow = useUserStore(
+    userGeneralSettingsSelectors.alwaysShowContextWindow,
+  );
   const [setSettings, isUserStateInit] = useUserStore((s) => [s.setSettings, s.isUserStateInit]);
   const { status: saveStatus, lastSavedAt, save, retry } = useSaveState();
   const form = useForm();
@@ -78,6 +81,23 @@ const Display = memo(() => {
         label: (
           <SettingsSearchAnchor id={'conversation-message-usage'}>
             {t('settingChatAppearance.showMessageUsage.title')}
+          </SettingsSearchAnchor>
+        ),
+        minWidth: undefined,
+      },
+      {
+        children: (
+          <Switch
+            checked={alwaysShowContextWindow}
+            onChange={(checked) =>
+              save(() => setSettings({ general: { alwaysShowContextWindow: checked } }))
+            }
+          />
+        ),
+        desc: t('settingChatAppearance.alwaysShowContextWindow.desc'),
+        label: (
+          <SettingsSearchAnchor id={'conversation-context-window'}>
+            {t('settingChatAppearance.alwaysShowContextWindow.title')}
           </SettingsSearchAnchor>
         ),
         minWidth: undefined,

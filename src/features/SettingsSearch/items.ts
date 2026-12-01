@@ -522,6 +522,13 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     tab: SettingsTabs.Conversation,
   },
   {
+    anchor: 'conversation-context-window',
+    descKey: 'settingChatAppearance.alwaysShowContextWindow.desc',
+    keywords: ['context', 'window', 'token', 'usage', 'composer', 'advanced tools'],
+    labelKey: 'settingChatAppearance.alwaysShowContextWindow.title',
+    tab: SettingsTabs.Conversation,
+  },
+  {
     anchor: 'conversation-transition',
     keywords: ['transition', 'animation', 'fade', 'streaming'],
     labelKey: 'settingChatAppearance.transitionMode.title',
