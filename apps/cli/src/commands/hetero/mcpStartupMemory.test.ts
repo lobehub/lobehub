@@ -17,14 +17,14 @@ vi.mock('node:os', async (importOriginal) => {
   return { ...actual, default: { ...actual.default, homedir: () => home.dir } };
 });
 
-const env = { CLAUDE_CONFIG_DIR: '/tmp/claude-a' } as NodeJS.ProcessEnv;
+const scope = { cwd: '/work/a', env: { CLAUDE_CONFIG_DIR: '/tmp/claude-a' } };
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Let the fire-and-forget save in `onSettled` land. */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const settle = async (outcome: 'settled' | 'timeout', claudeAi: boolean) => {
-  const wait = await resolveMcpStartupWait(env);
+  const wait = await resolveMcpStartupWait(scope);
   wait.onSettled!({
     outcome,
     servers: claudeAi ? [{ name: 'claude.ai Docs', scope: 'claudeai', status: 'connected' }] : [],
@@ -43,36 +43,42 @@ describe('MCP startup memory', () => {
 
   it('is unknown at first and learns from a full discovery wait', async () => {
     expect(await settle('settled', false)).toBeUndefined();
-    expect(await loadExpectClaudeAiConnectors(env)).toBe(false);
+    expect(await loadExpectClaudeAiConnectors(scope)).toBe(false);
   });
 
   it('forgets "no connectors" after a day so a new connector is found', async () => {
-    await saveClaudeAiConnectorsSeen(false, env);
+    await saveClaudeAiConnectorsSeen(false, scope);
 
-    expect(await loadExpectClaudeAiConnectors(env, Date.now() + DAY - 1000)).toBe(false);
-    expect(await loadExpectClaudeAiConnectors(env, Date.now() + DAY + 1000)).toBeUndefined();
+    expect(await loadExpectClaudeAiConnectors(scope, Date.now() + DAY - 1000)).toBe(false);
+    expect(await loadExpectClaudeAiConnectors(scope, Date.now() + DAY + 1000)).toBeUndefined();
   });
 
   it('does not renew "no connectors" from a run that settled on the first answer', async () => {
-    await saveClaudeAiConnectorsSeen(false, env);
-    const before = await loadExpectClaudeAiConnectors(env, Date.now() + DAY - 1000);
+    await saveClaudeAiConnectorsSeen(false, scope);
+    const before = await loadExpectClaudeAiConnectors(scope, Date.now() + DAY - 1000);
 
     expect(await settle('settled', false)).toBe(false);
     expect(before).toBe(false);
     // Still expires a day after the full discovery, not after this run.
-    expect(await loadExpectClaudeAiConnectors(env, Date.now() + DAY + 1000)).toBeUndefined();
+    expect(await loadExpectClaudeAiConnectors(scope, Date.now() + DAY + 1000)).toBeUndefined();
   });
 
   it('forgets connectors that stopped showing up', async () => {
-    await saveClaudeAiConnectorsSeen(true, env);
+    await saveClaudeAiConnectorsSeen(true, scope);
 
     expect(await settle('timeout', false)).toBe(true);
-    expect(await loadExpectClaudeAiConnectors(env)).toBeUndefined();
+    expect(await loadExpectClaudeAiConnectors(scope)).toBeUndefined();
+  });
+
+  it('keeps each project apart', async () => {
+    await saveClaudeAiConnectorsSeen(false, scope);
+
+    expect(await loadExpectClaudeAiConnectors({ ...scope, cwd: '/work/b' })).toBeUndefined();
   });
 
   it('remembers connectors from any run that saw one', async () => {
     await settle('timeout', true);
 
-    expect(await loadExpectClaudeAiConnectors(env)).toBe(true);
+    expect(await loadExpectClaudeAiConnectors(scope)).toBe(true);
   });
 });

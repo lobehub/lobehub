@@ -19,6 +19,7 @@ import {
   buildMcpStartupEvent,
   type ClaudeCodeMcpServerState,
   type ClaudeCodeMcpStartupResult,
+  createMcpStatusRedactingTee,
   waitForClaudeCodeMcpStartup,
 } from '../adapters/claudeCode/mcpStartupWait';
 import {
@@ -702,13 +703,19 @@ const spawnCliAgent = async (
     });
   };
 
+  // The MCP wait asks Claude Code for `mcp_status`, whose answer carries each
+  // server's config with its API keys: keep those out of the raw dump.
+  const rawTee =
+    options.onRawStdout && claudeLive && options.mcpStartupWait
+      ? createMcpStatusRedactingTee(options.onRawStdout)
+      : options.onRawStdout;
   stdout.on('data', (chunk: Buffer) => {
     // Tee the raw bytes first so the dump captures exactly what CC emitted,
     // independent of how the adapter later parses it. Best-effort: a throwing
     // sink must not break the stream, so guard it.
-    if (options.onRawStdout) {
+    if (rawTee) {
       try {
-        options.onRawStdout(chunk);
+        rawTee(chunk);
       } catch {
         // raw dump is diagnostic-only; never let it disrupt the run
       }
@@ -756,7 +763,13 @@ const spawnCliAgent = async (
           waitedMs: Date.now() - startedAt,
         }))
       : undefined;
-  if (mcpWait) mcpHolding = true;
+  if (mcpWait) {
+    mcpHolding = true;
+    // Show the hold (and its skip) from the start: Claude Code answers its
+    // first `mcp_status` only after it booted, and an empty list never
+    // counts as progress.
+    queue.push(buildMcpStartupEvent(options.operationId, { servers: [], state: 'waiting' }));
+  }
   let stdinPayload: string | undefined;
   try {
     // Stop waiting for the images once the process is gone: on a connected
@@ -808,7 +821,11 @@ const spawnCliAgent = async (
         }),
       );
       wake();
-      options.mcpStartupWait?.onSettled?.(result);
+      try {
+        options.mcpStartupWait?.onSettled?.(result);
+      } catch {
+        // An observer must not keep the first message from going out.
+      }
       // A no-op once the process is gone (cancelled while waiting).
       claudeLive.send(payload);
     });

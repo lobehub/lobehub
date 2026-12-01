@@ -92,6 +92,7 @@ describe('spawnAgent MCP startup wait (Claude Code)', () => {
     nextFakeProc = fake.proc;
     const progress: unknown[] = [];
     const onSettled = vi.fn();
+    const raw: Buffer[] = [];
 
     const handle = await spawnAgent({
       agentType: 'claude-code',
@@ -101,6 +102,7 @@ describe('spawnAgent MCP startup wait (Claude Code)', () => {
         onProgress: (servers) => progress.push(servers),
         onSettled,
       },
+      onRawStdout: (chunk) => raw.push(chunk),
       operationId: 'op-mcp',
       prompt: 'hello',
     });
@@ -127,8 +129,16 @@ describe('spawnAgent MCP startup wait (Claude Code)', () => {
     ]);
     expect(onSettled).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'settled' }));
     const reports = events.filter((event) => event.data?.phase === 'mcp_startup');
-    expect(reports.map((event) => event.data.state)).toEqual(['waiting', 'waiting', 'done']);
+    expect(reports.map((event) => event.data.state)).toEqual([
+      'waiting',
+      'waiting',
+      'waiting',
+      'done',
+    ]);
     expect(JSON.stringify(reports)).not.toContain('secret');
+    const dump = Buffer.concat(raw).toString();
+    expect(dump).toContain('"lobe_cc"');
+    expect(dump).not.toContain('secret');
     handle.kill();
     fake.exit();
   });

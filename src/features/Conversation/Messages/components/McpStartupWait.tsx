@@ -38,7 +38,10 @@ const McpStartupWait = ({ elapsedSeconds, wait }: McpStartupWaitProps) => {
   return (
     <Flexbox horizontal align={'center'} gap={8}>
       <span className={shinyTextStyles.shinyText}>
-        {t('operation.mcpStartup', { names: wait.pending.join(', ') })}...
+        {wait.pending.length > 0
+          ? t('operation.mcpStartup', { names: wait.pending.join(', ') })
+          : t('operation.mcpStartup.discovering')}
+        ...
       </span>
       {elapsedSeconds !== undefined && (
         <span className={elapsedTimeStyles.elapsedTime}>({elapsedSeconds}s)</span>

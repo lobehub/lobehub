@@ -101,6 +101,8 @@ interface SteerableHandle {
 }
 
 const RETRY_MS = 2000;
+/** Steer long-poll while the first message waits for MCP servers (at most 10s). */
+const MCP_STARTUP_HOLD_POLL_MS = 1000;
 const REPORT_ATTEMPTS = 3;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
@@ -242,7 +244,12 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
             // The session takes image blocks, so pasted images come along.
             acceptsImages: true,
             // The first poll answers at once, so the run is marked steerable early.
-            ...(!answered && { blockMs: 1 }),
+            ...(!answered
+              ? { blockMs: 1 }
+              : // The MCP startup hold ends on its own, which nothing tells
+                // the server: poll briefly so a follow-up queued during it
+                // reaches the run right after the first message goes out.
+                handle.isMcpStartupPending?.() && { blockMs: MCP_STARTUP_HOLD_POLL_MS }),
             ...(waitingForUser() && { holdSteer: true }),
             operationId,
           },

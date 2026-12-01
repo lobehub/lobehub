@@ -63,6 +63,7 @@ function expected(): Array<[name: string, type: 'mutation' | 'query']> {
     ['setHeteroCollaborationMode', 'mutation'],
     ['setHeteroPermissionMode', 'mutation'],
     ['setQueuedMessages', 'mutation'],
+    ['skipHeteroMcpStartup', 'mutation'],
     ['startExecution', 'mutation'],
     ['stopHeteroBackgroundTask', 'mutation'],
     ['stopPendingApproval', 'mutation'],
