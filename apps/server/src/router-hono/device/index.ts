@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
+import { managedCredentialCommand } from './handlers/managedCredentialCommand';
 import { managedDeviceToken, NO_STORE } from './handlers/managedDeviceToken';
 
 /**
@@ -22,5 +23,6 @@ app.use(
 
 // POST /api/device/managed/token — managed cloud device credential exchange
 app.post('/managed/token', managedDeviceToken);
+app.post('/managed/credential-command', managedCredentialCommand);
 
 export default app;

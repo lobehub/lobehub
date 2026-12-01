@@ -102,6 +102,15 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
     for (const api of LocalSystemManifest.api) {
       const workingDirArg = WORKING_DIR_ARG[api.name];
       proxy[api.name] = async (args: any) => {
+        if (
+          api.name === LocalSystemApiName.runCommand &&
+          args &&
+          Object.hasOwn(args, 'credentialKey')
+        ) {
+          const { runWithDeviceCredential } =
+            await import('@/server/services/managedDeviceCredential/tools');
+          return runWithDeviceCredential(context, args);
+        }
         // Inject the device-bound cwd/scope when the model didn't supply one
         // or explicitly passed `.` (a relative reference that resolves to
         // process.cwd() on the device side — the LobeHub install directory on

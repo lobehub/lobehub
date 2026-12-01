@@ -320,6 +320,12 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
       }
 
       case 'runCommand': {
+        if (Object.hasOwn(args, 'credentialKey'))
+          return {
+            content:
+              'Saved credentials require a server-authorized managed cloud computer. This command did not run.',
+            success: false,
+          };
         // ComputerRuntime's RunCommandState reads `background` for `isBackground`;
         // the manifest exposes `run_in_background`. Keep the original field too —
         // the IPC handler reads `run_in_background` itself.
