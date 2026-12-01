@@ -57,7 +57,6 @@ import { matchChannel, matchChannelThread } from './paths';
 import { sortChannels } from './sortChannels';
 import { threadTitle } from './threadTitle';
 import { duplicateTitleHints } from './titleHints';
-import { useChannelEvents } from './useChannelEvents';
 import { useChannelMenu } from './useChannelMenu';
 import { useChannelsEnabled } from './useChannelsEnabled';
 import { useChannelThreadFold } from './useChannelThreadFold';
@@ -386,7 +385,6 @@ const EnabledChannelSection = ({
     () => duplicateTitleHints(channels ?? [], { locale: i18n.language, separator }),
     [channels, i18n.language, separator],
   );
-  useChannelEvents();
 
   const [showArchived, setShowArchived] = useState(false);
   const activeChannelId = matchChannel(pathname);

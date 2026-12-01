@@ -46,6 +46,8 @@ export interface OperationToolSet {
   deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds?: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /** Tools the run granted itself; see the context-engine `OperationToolSet`. */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap?: Record<string, ToolSource>;
   tools?: any[];

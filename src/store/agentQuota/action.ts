@@ -712,7 +712,10 @@ export class ActionImpl {
       })
       .catch(() => null);
     const identity = live?.identity ?? account.identity;
-    const readings = live?.status === 'ok' ? (live.readings ?? []) : [];
+    // An explicit `identity: null` means the sampler could not tie the reading
+    // to this login (e.g. a setup token shared by every profile), so the
+    // readings may belong to another account: register the login without them.
+    const readings = live?.status === 'ok' && live.identity !== null ? (live.readings ?? []) : [];
 
     const known = (await this.readQuotaAccounts().catch(() => [])).find(
       (row) => row.externalAccountId === identity.externalAccountId,

@@ -163,6 +163,10 @@ export class ServerToolTransport implements ToolTransport {
       ...selectOperationToolSet(context.state).enabledToolIds,
       ...(context.state.activatedStepTools ?? []).map((activation) => activation.id),
     ];
+    // Tools the run granted itself and still offers (a share gate may have pruned one since).
+    const grantedToolIds = selectOperationToolSet(context.state).grantedToolIds?.filter((id) =>
+      enabledToolIds.includes(id),
+    );
     const executeToolSpan = agentRuntimeTracer.startSpan(executeToolSpanName(context.toolName), {
       attributes: buildExecuteToolAttributes({
         operationId,
@@ -199,6 +203,7 @@ export class ServerToolTransport implements ToolTransport {
           apiName: chatToolPayload.apiName,
           expectedDeviceId: resolveRunActiveDeviceId(context.state),
           expectedBinding: context.state.binding?.executionBinding,
+          grantedToolIds,
           includeShareVisitor: !!this.ctx.agentShareVisitor,
         });
       let toolCallMocked = false;
@@ -338,6 +343,7 @@ export class ServerToolTransport implements ToolTransport {
                 ? isDeviceCapablePlan(context.state.plan?.execution)
                 : undefined,
               documentId: context.state.origin?.documentId,
+              grantedToolIds,
               editingAgentId: context.state.origin?.editingAgentId,
               editingGroupId: context.state.origin?.editingGroupId,
               execSubAgent: this.ctx.execSubAgent,
