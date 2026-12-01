@@ -95,7 +95,7 @@ export const agentHandler: TrashHandler = {
   /**
    * One transaction across the agent, its legacy session shells, stale
    * descendant roots, its sharing grants and the storage only it held (its
-   * documents' uploads, its share visitors' uploads):
+   * documents' uploads, its share visitors' uploads, its tool-result images):
    * a failure leaves the whole unit in place for the next retry, and a restore
    * that won the race (nothing left stamped) keeps all of it. Storage objects
    * go only after the rows are committed.
@@ -125,6 +125,13 @@ export const agentHandler: TrashHandler = {
       if (hasWaitingWorktreeCleanup(waiting))
         throw new TrashPurgeBlockedError(WORKTREE_CLEANUP_WAITING_MESSAGE);
 
+      // Read while the messages showing these images still exist; images a
+      // surviving message or Work still shows are filtered out after the delete.
+      const toolResultFileIds = await fileModel.findToolResultImageFileIds({
+        agentIds,
+        messageIds: stranded.messageIds,
+        topicIds: stranded.topicIds,
+      });
       // The agent FK cascade drops its document bindings but would strand the
       // documents and their hidden uploads, so remove them explicitly first.
       const documentFileIds = await new AgentDocumentModel(
@@ -157,6 +164,10 @@ export const agentHandler: TrashHandler = {
         await new ResourcePermissionModel(db, ctx.workspaceId).removeAll('agent', root.resourceId);
       }
 
+      const toolResultFiles = await fileModel.deleteUnreferencedToolResultFiles(
+        toolResultFileIds,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
       const documentFiles: FileItem[] = [];
       for (const fileId of documentFileIds) {
         const file = await fileModel.deleteUnreferenced(fileId, {
@@ -166,7 +177,7 @@ export const agentHandler: TrashHandler = {
         if (file) documentFiles.push(file);
       }
 
-      return [...documentFiles, ...shareFiles];
+      return [...documentFiles, ...shareFiles, ...toolResultFiles];
     });
 
     if (removedFiles.length > 0) {

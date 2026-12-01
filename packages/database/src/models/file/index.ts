@@ -58,6 +58,7 @@ import {
   ownChatAttachment,
 } from '../../utils/fileVisibility';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
+import { findToolResultImageFileIds, toolResultFileUnreferenced } from './toolResultImages';
 
 /**
  * Minimal file descriptor used to bootstrap user-uploaded files into a sandbox.
@@ -487,6 +488,48 @@ export class FileModel {
       // A share upload without a hash owns a key under its share's prefix alone.
       const unhashed = removeGlobalFile ? fileList.filter((file) => !file.fileHash) : [];
       return [...removed, ...unhashed];
+    });
+  };
+
+  /**
+   * Ids of the tool-result images the matching messages show. Read before those
+   * messages are deleted; pass the ids to {@link deleteUnreferencedToolResultFiles}
+   * once they are gone.
+   */
+  findToolResultImageFileIds = (scope: {
+    agentIds?: string[];
+    messageIds?: string[];
+    topicIds?: string[];
+  }): Promise<string[]> =>
+    findToolResultImageFileIds(
+      this.db,
+      { userId: this.userId, workspaceId: this.workspaceId },
+      scope,
+    );
+
+  /**
+   * Delete tool-result uploads nothing shows anymore (see {@link toolResultFileUnreferenced}).
+   *
+   * Returns:
+   * - Rows whose storage object should be removed after commit.
+   */
+  deleteUnreferencedToolResultFiles = async (ids: string[], removeGlobalFile: boolean = true) => {
+    if (ids.length === 0) return [];
+
+    return this.db.transaction(async (trx) => {
+      const fileList = await trx
+        .select()
+        .from(files)
+        .where(
+          and(
+            inArray(files.id, ids),
+            this.ownership(),
+            eq(files.source, FileSource.ToolResult),
+            toolResultFileUnreferenced(trx),
+          ),
+        );
+
+      return this.deleteFileRows(trx, fileList, removeGlobalFile);
     });
   };
 
