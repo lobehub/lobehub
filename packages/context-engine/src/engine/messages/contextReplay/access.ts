@@ -10,7 +10,10 @@ import { filterMemorySources, memorySourceIds } from '../../../utils/memorySourc
 import type { MessagesEngineParams } from '../types';
 
 // Losing these changes what the next call may say, not who may read the conversation.
+// A historical document read is withheld by replacing that one tool result
+// (RevokedDocumentResultFilter), so a deleted knowledge-base file does not drop the history.
 const withholdableSourceTypes = new Set([
+  'document-read',
   'memory',
   'memory-persona',
   'unverified-memory',
@@ -87,8 +90,12 @@ export const prepareContextReplay = async (
   const localSources = new Set(Object.values(sources).flat());
   const localTypes = new Set(['unverified-memory', 'skill', 'tool']);
   const remoteSources = sourceIds.filter((source) => !localTypes.has(source.split(':')[0]));
-  const denied = new Set([
+  const checkedRevoked = [
     ...(replay.revokedSourceIds ?? []),
+    ...(replay.validateSources ? await replay.validateSources(remoteSources) : []),
+  ];
+  const denied = new Set([
+    ...checkedRevoked,
     ...sourceIds.filter(
       (source) =>
         !params.userMemory?.enabled &&
@@ -97,7 +104,6 @@ export const prepareContextReplay = async (
     ...sourceIds.filter(
       (source) => localTypes.has(source.split(':')[0]) && !localSources.has(source),
     ),
-    ...(replay.validateSources ? await replay.validateSources(remoteSources) : []),
     ...(params.revokedDocumentReads ?? []).flatMap((read) =>
       [
         ...read.documentIds,
@@ -106,7 +112,18 @@ export const prepareContextReplay = async (
       ].flatMap((id) => [`document:${id}`, `document-read:${id}`]),
     ),
   ]);
-  const revoked = new Set([...denied].filter((source) => !isWithholdableContextSource(source)));
+  // A withheld read is replaced in its own tool result. One that only survives inside a
+  // compressed group has no visible result to replace, so it still resets the history.
+  const visibleReads = new Set(
+    collectDocumentReads(visibleMessages).map((read) => `document-read:${read.documentId}`),
+  );
+  const revoked = new Set(
+    [...denied].filter(
+      (source) =>
+        !isWithholdableContextSource(source) ||
+        (source.startsWith('document-read:') && !visibleReads.has(source)),
+    ),
+  );
   if (
     replay.committedSnapshot?.invalidated ||
     replay.committedSnapshot?.sourceIds.some((source) => revoked.has(source))
@@ -183,8 +200,25 @@ export const prepareContextReplay = async (
   sources.InheritedInputSources = reset
     ? []
     : historical.flatMap((snapshot) => snapshot.sourceIds).filter(allowed);
+  // Reads that failed the replay check are unreadable through every route.
+  const withheldReads = checkedRevoked
+    .filter((source) => source.startsWith('document-read:'))
+    .map((source) => source.slice('document-read:'.length));
+  const revokedDocumentReads =
+    withheldReads.length === 0
+      ? params.revokedDocumentReads
+      : [
+          ...(params.revokedDocumentReads ?? []).map((reads) => ({
+            ...reads,
+            documentIds: [...new Set([...reads.documentIds, ...withheldReads])],
+          })),
+          ...(params.revokedDocumentReads?.some((reads) => !reads.agentId)
+            ? []
+            : [{ documentIds: withheldReads }]),
+        ];
   const updated: MessagesEngineParams = {
     ...params,
+    revokedDocumentReads,
     userMemory: await filterMemorySources(params.userMemory, denied),
     historySummary: undefined,
     messages,

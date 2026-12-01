@@ -224,4 +224,142 @@ describe('context replay after source changes', () => {
     expect(rendered).toContain('CLEAN STEP');
     expect(rendered).toContain('CLEAN RESULT');
   });
+
+  it('withholds an earlier read of a deleted knowledge-base file without dropping the history', async () => {
+    const read = {
+      apiName: 'readKnowledge',
+      arguments: '{"fileIds":["file_gone"]}',
+      id: 'call_read',
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    };
+    const snapshot = {
+      changes: [],
+      invocationId: 'a-read',
+      sessionKey: 'x',
+      sourceIds: ['document-read:file_gone'],
+      version: 1,
+    } as never;
+    const messages = [
+      user('u1'),
+      {
+        id: 'a-read',
+        content: '',
+        role: 'assistant',
+        tools: [read],
+        metadata: { contextReplay: snapshot },
+      },
+      {
+        id: 't-read',
+        content: 'GONE FILE BODY',
+        plugin: read,
+        role: 'tool',
+        tool_call_id: 'call_read',
+      },
+      { id: 'a-reply', content: 'Dear Customer, EARLIER REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('"u1"');
+    expect(rendered).toContain('EARLIER REPLY');
+    expect(rendered).toContain('"u2"');
+    expect(rendered).not.toContain('GONE FILE BODY');
+    expect(rendered).toContain('revoked_document_content');
+    expect(rendered).toContain('call_read');
+  });
+
+  it('withholds a deleted file read by a group member', async () => {
+    const read = {
+      apiName: 'readKnowledge',
+      arguments: '{"fileIds":["file_gone"]}',
+      id: 'call_member',
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      {
+        id: 'a-member',
+        agentId: 'agt_member',
+        content: '',
+        role: 'assistant',
+        tools: [read],
+      },
+      {
+        id: 't-member',
+        agentId: 'agt_member',
+        content: 'MEMBER GONE BODY',
+        plugin: read,
+        role: 'tool',
+        tool_call_id: 'call_member',
+      },
+      { id: 'a-reply', content: 'MEMBER REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
+      },
+      messages,
+      // Only a member set exists, so the withheld read must join it and a fallback set.
+      revokedDocumentReads: [{ agentId: 'agt_member', documentIds: [] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('MEMBER REPLY');
+    expect(rendered).not.toContain('MEMBER GONE BODY');
+  });
+
+  it('still resets when a deleted read only survives inside a compressed group', async () => {
+    const read = {
+      apiName: 'readKnowledge',
+      arguments: '{"fileIds":["file_gone"]}',
+      id: 'call_old',
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      {
+        id: 'g1',
+        content: 'SUMMARY QUOTING GONE FILE',
+        role: 'compressedGroup',
+        compressedMessages: [
+          {
+            id: 'a-old',
+            content: '',
+            role: 'assistant',
+            tools: [read],
+            metadata: {
+              contextReplay: {
+                changes: [],
+                invocationId: 'a-old',
+                sessionKey: 'x',
+                sourceIds: ['document-read:file_gone'],
+                version: 1,
+              },
+            },
+          },
+        ],
+      },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('SUMMARY QUOTING GONE FILE');
+    expect(rendered).toContain('"u2"');
+  });
 });
