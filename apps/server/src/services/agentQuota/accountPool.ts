@@ -76,8 +76,13 @@ interface ScheduleRunOptions extends ScheduleOptions {
 
 const accountName = (account: SafeAccount) => account.label || account.email || null;
 
-/** How long one device's capability read may take before it counts as unanswered. */
-const CAPABILITY_PROBE_TIMEOUT_MS = 5000;
+/**
+ * How long one device's capability read may take before it counts as
+ * unanswered. A client with a cold runtime cache answers only after its own
+ * native Codex probe (`lh connect` up to 6 s, the desktop app's bundled CLI up
+ * to 9 s), so the deadline covers that budget; reads run in parallel.
+ */
+const CAPABILITY_PROBE_TIMEOUT_MS = 12_000;
 /** Capability reads in flight at once: one gateway round-trip per online device. */
 const CAPABILITY_PROBE_CONCURRENCY = 8;
 

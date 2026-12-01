@@ -298,6 +298,36 @@ describe('AgentAccountPoolService', () => {
       });
     });
 
+    it('waits for a client still running its own native probe before giving up on it', async () => {
+      await codexPool();
+      const box = await addDevice('gw-slow', 'Slow box');
+      const fresh = await codexAccount('fresh', box, 10);
+      online('gw-slow');
+      // A cold desktop answers only after its bundled CLI probe (up to 9 s).
+      readDeviceSystemInfo.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  ok: true,
+                  systemInfo: { supportedAgentRuntimes: ['codex-account-routing-v1'] },
+                }),
+              9000,
+            ),
+          ),
+      );
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = service().schedule(poolId, { now: NOW });
+        await vi.waitFor(() => expect(readDeviceSystemInfo).toHaveBeenCalled());
+        await vi.advanceTimersByTimeAsync(9000);
+        expect(await pending).toMatchObject({ assignment: { accountId: fresh }, ok: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('counts a device that does not answer as offline, not outdated', async () => {
       await codexPool();
       await codexAccount('fresh', await addDevice('gw-mute', 'Mute box'), 10);
