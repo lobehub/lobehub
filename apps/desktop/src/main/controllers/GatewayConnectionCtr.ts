@@ -37,12 +37,12 @@ import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
+import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
 import {
   type AgentNotifyParams,
   postAgentNotify,
   postDeviceRegistration,
-  requestWorktreeCleanupDrain,
 } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -233,10 +233,15 @@ export default class GatewayConnectionCtr extends ControllerModule {
     // Wire up device registrar (persists this device to the server registry)
     srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
 
-    // Back online: the server runs the worktree cleanups that waited for this
-    // device (topics archived or trashed while it was offline).
-    srv.setConnectedHandler(({ deviceId, workspaceId }) =>
-      this.drainWorktreeCleanups(deviceId, workspaceId),
+    // Back online: drain the worktree cleanups that waited for this device and
+    // report its Codex login.
+    srv.setConnectedHandler(
+      createGatewayConnectedHandler({
+        gateway: srv,
+        getServerAuth: () => this.getServerAuth(),
+        logger,
+        sampleCodexQuota: () => this.heterogeneousAgentCtr.getCodexQuota(),
+      }),
     );
 
     // Wire up the workspace-share hooks: connect-token minting (startup restore
@@ -1169,18 +1174,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
   }
 
-  /**
-   * Ask the server to run the worktree cleanups waiting on this device (topics
-   * archived or trashed while it was offline). Best-effort: anything missed
-   * waits for the next connect, or for the renderer's drain on startup.
-   */
-  private async drainWorktreeCleanups(deviceId: string, workspaceId?: string): Promise<void> {
+  private async getServerAuth(): Promise<{ serverUrl: string; token: string } | null> {
     const [serverUrl, token] = await Promise.all([
       this.remoteServerConfigCtr.getRemoteServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
-    if (serverUrl && token)
-      await requestWorktreeCleanupDrain({ deviceId, workspaceId }, { serverUrl, token });
+    return serverUrl && token ? { serverUrl, token } : null;
   }
 
   /**
