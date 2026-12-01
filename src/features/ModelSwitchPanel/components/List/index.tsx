@@ -1,6 +1,6 @@
 import { Flexbox } from '@lobehub/ui';
 import { type ComponentType, type FC } from 'react';
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
@@ -16,9 +16,10 @@ import { resolveListGuardOptions, useBuildListItems } from '../../hooks/useBuild
 import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
-import { type GroupMode } from '../../types';
-import { menuKey, resolvePanelHiddenPredicate } from '../../utils';
+import { getListItemKey, menuKey, resolvePanelHiddenPredicate } from '../../utils';
 import type { PricingMode } from '../ModelDetailPanel';
+import { ProviderRail } from '../ProviderRail';
+import { Toolbar } from '../Toolbar';
 import GenerationListItemRenderer from './GenerationListItemRenderer';
 import { ListItemRenderer } from './ListItemRenderer';
 import { MetaColumnsContext, resolveMetaColumns } from './metaColumns';
@@ -27,28 +28,28 @@ interface ListProps {
   /** Muted text shown after the active model's name, e.g. its reasoning effort */
   activeSecondaryText?: string;
   enabledList?: EnabledProviderWithModels[];
-  groupMode: GroupMode;
   model?: string;
   ModelItemComponent?: ComponentType<any>;
   onModelChange?: (params: { model: string; provider: string }) => Promise<void>;
   onOpenChange?: (open: boolean) => void;
   pricingMode?: PricingMode;
   provider?: string;
-  searchKeyword?: string;
 }
 
 export const List: FC<ListProps> = ({
   ModelItemComponent,
   activeSecondaryText,
   enabledList: enabledListProp,
-  groupMode,
   model: modelProp,
   onModelChange: onModelChangeProp,
   onOpenChange,
   pricingMode,
   provider: providerProp,
-  searchKeyword = '',
 }) => {
+  const [searchKeyword, setSearchKeyword] = useState('');
+  /** The rail provider the user picked; until then the list opens on the current model's. */
+  const [pickedProvider, setPickedProvider] = useState<string>();
+  const listId = useId();
   const { t: tCommon } = useTranslation('common');
   const newLabel = tCommon('new');
   const {
@@ -90,13 +91,17 @@ export const List: FC<ListProps> = ({
   });
   // Generation lists (image, video, music) are the only ones rendered with their own row
   // component.
-  const listItems = useBuildListItems(
-    enabledList,
-    groupMode,
+  const {
+    activeProvider,
+    items: listItems,
+    providers,
+  } = useBuildListItems(enabledList, {
+    currentProvider: provider,
+    featuredModels: resolveListGuardOptions(!!ModelItemComponent, featuredModels),
+    provider: pickedProvider,
     searchKeyword,
     sortModelLast,
-    resolveListGuardOptions(!!ModelItemComponent, { featuredModels }),
-  );
+  });
 
   const resolvePricing = useBusinessModelPricing();
   const resolveRating = useBusinessModelRating();
@@ -153,73 +158,88 @@ export const List: FC<ListProps> = ({
     hasInitializedPositionRef.current = true;
   }, [listHeight, activeKey]);
 
+  const handleProviderChange = useCallback((providerId: string) => {
+    setPickedProvider(providerId);
+    // A provider pick browses that provider, so it leaves the search that spanned all of them.
+    setSearchKeyword('');
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, []);
+
   return (
-    <Flexbox
-      className={styles.list}
-      flex={1}
-      ref={listRef}
-      // No fixed height: flex-shrink within the height-capped panel so the list
-      // scrolls internally on short viewports while the toolbar stays pinned.
-      style={{ minHeight: 0 }}
-      onScroll={handleListScroll}
-    >
-      <MetaColumnsContext value={metaColumns}>
-        {listItems.map((item, index) => {
-          const itemKey = menuKey(
-            'provider' in item && item.provider ? item.provider.id : '',
-            'model' in item && item.model
-              ? item.model.id
-              : 'data' in item && item.data
-                ? item.data.displayName
-                : `${item.type}-${index}`,
-          );
-          const isActive =
-            ((item.type === 'provider-model-item' || item.type === 'featured-model-item') &&
-              menuKey(item.provider.id, item.model.id) === activeKey) ||
-            (item.type === 'model-item-single' &&
-              menuKey(item.data.providers[0].id, item.data.model.id) === activeKey) ||
-            (item.type === 'model-item-multiple' &&
-              item.data.providers.some((p) => menuKey(p.id, item.data.model.id) === activeKey));
+    <Flexbox horizontal flex={1} style={{ minHeight: 0 }}>
+      {/* A single provider leaves nothing to switch between, so the list keeps the full width. */}
+      {providers.length > 1 && (
+        <ProviderRail
+          activeProvider={activeProvider}
+          panelId={listId}
+          providers={providers}
+          onProviderChange={handleProviderChange}
+        />
+      )}
+      <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
+        <Toolbar searchKeyword={searchKeyword} onSearchKeywordChange={setSearchKeyword} />
+        <Flexbox
+          className={styles.list}
+          flex={1}
+          id={listId}
+          ref={listRef}
+          // No fixed height: flex-shrink within the height-capped panel so the list
+          // scrolls internally on short viewports while the toolbar stays pinned.
+          style={{ minHeight: 0 }}
+          onScroll={handleListScroll}
+        >
+          <MetaColumnsContext value={metaColumns}>
+            {listItems.map((item) => {
+              const itemKey = getListItemKey(item);
+              const isActive =
+                (item.type === 'featured-model-item' &&
+                  menuKey(item.provider.id, item.model.id) === activeKey) ||
+                (item.type === 'model-item-single' &&
+                  menuKey(item.data.providers[0].id, item.data.model.id) === activeKey) ||
+                (item.type === 'model-item-multiple' &&
+                  item.data.providers.some((p) => menuKey(p.id, item.data.model.id) === activeKey));
 
-          const renderItem = (key?: string) =>
-            ModelItemComponent ? (
-              <GenerationListItemRenderer
-                ModelItemComponent={ModelItemComponent}
-                activeKey={activeKey}
-                enabledList={enabledList}
-                item={item}
-                key={key}
-                pricingMode={pricingMode}
-                onClose={handleClose}
-                onModelChange={handleModelChange}
-              />
-            ) : (
-              <ListItemRenderer
-                activeKey={activeKey}
-                activeSecondaryText={activeSecondaryText}
-                getDisabledReason={getModelDisabledReason}
-                getRestrictedLabel={getRestrictedLabel}
-                isModelRestricted={isModelRestricted}
-                item={item}
-                key={key}
-                newLabel={newLabel}
-                subscribeScroll={subscribeScroll}
-                onBeforeModelSelect={onBeforeModelSelect}
-                onClose={handleClose}
-                onModelChange={handleModelChange}
-                onRestrictedModelClick={onRestrictedModelClick}
-              />
-            );
+              const renderItem = (key?: string) =>
+                ModelItemComponent ? (
+                  <GenerationListItemRenderer
+                    ModelItemComponent={ModelItemComponent}
+                    activeKey={activeKey}
+                    enabledList={enabledList}
+                    item={item}
+                    key={key}
+                    pricingMode={pricingMode}
+                    onClose={handleClose}
+                    onModelChange={handleModelChange}
+                  />
+                ) : (
+                  <ListItemRenderer
+                    activeKey={activeKey}
+                    activeSecondaryText={activeSecondaryText}
+                    getDisabledReason={getModelDisabledReason}
+                    getRestrictedLabel={getRestrictedLabel}
+                    isModelRestricted={isModelRestricted}
+                    item={item}
+                    key={key}
+                    newLabel={newLabel}
+                    subscribeScroll={subscribeScroll}
+                    onBeforeModelSelect={onBeforeModelSelect}
+                    onClose={handleClose}
+                    onModelChange={handleModelChange}
+                    onRestrictedModelClick={onRestrictedModelClick}
+                  />
+                );
 
-          return isActive ? (
-            <div key={itemKey} ref={activeItemRef}>
-              {renderItem()}
-            </div>
-          ) : (
-            renderItem(itemKey)
-          );
-        })}
-      </MetaColumnsContext>
+              return isActive ? (
+                <div key={itemKey} ref={activeItemRef}>
+                  {renderItem()}
+                </div>
+              ) : (
+                renderItem(itemKey)
+              );
+            })}
+          </MetaColumnsContext>
+        </Flexbox>
+      </Flexbox>
     </Flexbox>
   );
 };
