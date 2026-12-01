@@ -79,3 +79,21 @@ describe('resolveOperationInitSlots — no enabled tools', () => {
     expect(slots.toolSet.grantedToolIds).toEqual([]);
   });
 });
+
+describe('resolveOperationInitSlots — configured connector rows', () => {
+  it('does not grant the account rows of a connector the agent configured', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({
+        configuredPluginIds: ['github'],
+        toolManifestMap: {
+          'github-3f9a1c2e': { connector: { identifier: 'github' }, identifier: 'github-3f9a1c2e' },
+        },
+        toolsResult: { enabledToolIds: ['github-3f9a1c2e', 'lobe-verify'] },
+      }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify']);
+  });
+});
