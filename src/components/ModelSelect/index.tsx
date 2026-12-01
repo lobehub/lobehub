@@ -331,11 +331,8 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
           ) : (
             <NewModelBadgeI18n releasedAt={releasedAt} />
           )}
-          {proBadgeLabel && (
-            <Tag color="gold" size="small">
-              {proBadgeLabel}
-            </Tag>
-          )}
+          {/* Neutral, not gold: a list of locked models must not out-shout the ones on offer. */}
+          {proBadgeLabel && <Tag size="small">{proBadgeLabel}</Tag>}
         </Flexbox>
         {extra ??
           (showInfoTag && (
