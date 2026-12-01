@@ -392,12 +392,13 @@ describe('fetchClaudeCodeQuota with CLAUDE_CODE_OAUTH_TOKEN', () => {
     expect(snapshot.session?.usedPercent).toBe(12);
   });
 
-  it('counts a token-only profile as logged in', async () => {
+  // Desktop account profiles symlink one shared settings.json, so a token there
+  // says nothing about which account a profile's own `.claude.json` names.
+  it('does not count a settings.json token as a profile login', async () => {
     mockFiles({ '/profile/settings.json': settingsWithToken(SETTINGS_TOKEN) });
 
     await expect(hasClaudeCodeLogin({ env: { CLAUDE_CONFIG_DIR: '/profile' } })).resolves.toBe(
-      true,
+      false,
     );
-    await expect(hasClaudeCodeLogin({ env: { CLAUDE_CONFIG_DIR: '/empty' } })).resolves.toBe(false);
   });
 });

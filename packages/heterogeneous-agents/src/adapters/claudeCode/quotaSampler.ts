@@ -272,7 +272,6 @@ const readClaudeOAuthCredentials = async (
  * so only a profile with no credential anywhere is signed out.
  */
 export const hasClaudeCodeLogin = async (options: FetchClaudeCodeQuotaOptions): Promise<boolean> =>
-  !!(await resolveClaudeCodeOAuthToken(options)) ||
   (await readClaudeOAuthCredentials(options)).state !== 'not-found';
 
 /**
