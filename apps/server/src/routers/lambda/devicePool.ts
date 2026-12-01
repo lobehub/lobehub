@@ -52,33 +52,40 @@ const deviceRowIdOf = async (
     'Device not found',
   );
 
+/** The devices a pool of the caller's scope may hold, as the scheduler reads them. */
+const scopeDevicesOf = (ctx: { deviceModel: DeviceModel; workspaceId?: string | null }) =>
+  ctx.workspaceId ? ctx.deviceModel.queryWorkspaceDevices() : ctx.deviceModel.queryPersonal();
+
 export const devicePoolRouter = router({
   /**
-   * The scope's pools, each with the members the caller may dispatch to and
-   * the agents bound to it.
+   * The scope's pools, each with its members and the agents bound to it. A
+   * member the scheduler would skip for good (its device made private, or one
+   * the caller can no longer see) stays listed as unavailable so an admin can
+   * remove it.
    */
   list: devicePoolProcedure.query(async ({ ctx }): Promise<DevicePoolListItem[]> => {
     const pools = await ctx.poolModel.list();
     if (pools.length === 0) return [];
     const [bindings, devices] = await Promise.all([
       ctx.poolModel.listBindings(pools.map((pool) => pool.id)),
-      ctx.workspaceId ? ctx.deviceModel.queryWorkspaceDevices() : ctx.deviceModel.queryPersonal(),
+      scopeDevicesOf(ctx),
     ]);
     const deviceByRowId = new Map(devices.map((device) => [device.id, device]));
     return pools.map(({ members, ...pool }) => ({
       ...pool,
       bindings: bindings[pool.id] ?? { agents: [], hiddenCount: 0 },
-      members: members.flatMap((member): DevicePoolMemberView[] => {
+      members: members.map((member): DevicePoolMemberView => {
         const device = deviceByRowId.get(member.deviceId);
-        if (!device) return [];
-        return [
-          {
-            ...member,
-            gatewayDeviceId: device.deviceId,
-            name: device.friendlyName || device.hostname || device.deviceId,
-            platform: device.platform,
-          },
-        ];
+        if (!device)
+          return { ...member, available: false, gatewayDeviceId: null, name: null, platform: null };
+        return {
+          ...member,
+          // Same rule as the scheduler: a workspace pool only runs on shared devices.
+          available: !ctx.workspaceId || device.visibility === 'public',
+          gatewayDeviceId: device.deviceId,
+          name: device.friendlyName || device.hostname || device.deviceId,
+          platform: device.platform,
+        };
       }),
     }));
   }),
@@ -142,17 +149,38 @@ export const devicePoolRouter = router({
   reorderMembers: devicePoolAdminProcedure
     .input(z.object({ deviceIds: z.array(z.string().min(1)).max(500), poolId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      const rowIds = (
-        await Promise.all(
-          input.deviceIds.map((id) => resolveDeviceRowId(ctx.deviceModel, ctx.workspaceId, id)),
-        )
-      ).filter((id): id is string => !!id);
+      // One read of the scope's devices instead of a lookup per id.
+      const rowIdByGatewayId = new Map(
+        (await scopeDevicesOf(ctx)).map((device) => [device.deviceId, device.id]),
+      );
+      const rowIds = input.deviceIds.flatMap((id) => {
+        const rowId = rowIdByGatewayId.get(id);
+        return rowId ? [rowId] : [];
+      });
       return requireFound(await ctx.poolModel.reorderMembers(input.poolId, rowIds));
     }),
 
+  /**
+   * Remove a member, named by its member row (`memberId`, works for a device
+   * the caller can no longer see) or by its device's gateway id.
+   */
   removeMember: devicePoolAdminProcedure
-    .input(z.object({ deviceId: z.string().min(1), poolId: z.string().uuid() }))
+    .input(
+      z
+        .object({
+          deviceId: z.string().min(1).optional(),
+          memberId: z.string().uuid().optional(),
+          poolId: z.string().uuid(),
+        })
+        .refine((input) => !!input.deviceId !== !!input.memberId, {
+          message: 'Name the member by exactly one of deviceId or memberId',
+        }),
+    )
     .mutation(async ({ ctx, input }) => {
+      if (input.memberId) {
+        await ctx.poolModel.removeMemberById(input.poolId, input.memberId);
+        return;
+      }
       const rowId = await resolveDeviceRowId(ctx.deviceModel, ctx.workspaceId, input.deviceId);
       if (rowId) await ctx.poolModel.removeMember(input.poolId, rowId);
     }),

@@ -43,9 +43,18 @@ export type DevicePoolBindings = AccountPoolBindings;
 
 /** A pool member as the pool list shows it: the device it names, by gateway id. */
 export interface DevicePoolMemberView extends DevicePoolMember {
-  /** Gateway device id (`devices.device_id`), the id clients and dispatch use. */
-  gatewayDeviceId: string;
-  name: string;
+  /**
+   * Whether the scheduler can use the device at all. `false` when it was made
+   * private (a workspace pool only runs on shared devices) or the caller can
+   * no longer see it; the member stays listed so an admin can remove it.
+   */
+  available: boolean;
+  /**
+   * Gateway device id (`devices.device_id`), the id clients and dispatch use.
+   * `null` for a device the caller cannot see.
+   */
+  gatewayDeviceId: string | null;
+  name: string | null;
   platform: string | null;
 }
 

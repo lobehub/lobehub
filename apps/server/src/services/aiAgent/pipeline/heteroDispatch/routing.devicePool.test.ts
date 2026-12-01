@@ -174,6 +174,23 @@ describe('resolveHeteroRouting — device pool', () => {
     expect(routing.wakeableCliDevices).toEqual([target]);
   });
 
+  it('still wakes for an agent whose account pool does not route its runs', async () => {
+    const target = { deviceId: 'cloud-box', workspaceId: 'ws' };
+    getStatus.mockResolvedValue({
+      devices: [device('cloud-box', { online: false, skipReason: 'offline' })],
+    });
+    findWakeable.mockResolvedValue([target]);
+
+    // A Codex agent left with an account pool id: the account pool never routes it.
+    const routing = await resolveHeteroRouting(
+      deps,
+      firstParty({ accountPoolId: 'apool-1' }),
+      input,
+    );
+
+    expect(routing.deviceHeteroPlan).toMatchObject({ kind: 'device-wakeable' });
+  });
+
   it('fails the run when the pool cannot be read', async () => {
     getStatus.mockRejectedValue(new Error('db down'));
 
