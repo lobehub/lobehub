@@ -43,6 +43,11 @@ export interface HeteroDispatchDeps {
 export interface HeteroDispatchInput {
   canManageAgent: boolean;
   effectiveRequestedDeviceId?: string;
+  /**
+   * The device the caller chose for this run (request or project directory),
+   * not a topic's previous device; see `TurnSetupResult.explicitDeviceId`.
+   */
+  explicitDeviceId?: string;
   /** Not a plain composer send; see `shouldDeferHeteroDispatch`. */
   hasOrchestration?: boolean;
   heterogeneousProvider?: LobeAgentAgencyConfig['heterogeneousProvider'];
