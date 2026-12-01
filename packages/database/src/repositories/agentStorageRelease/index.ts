@@ -4,6 +4,7 @@ import { FileModel } from '../../models/file';
 import type { FileItem } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { AgentDocumentRepository } from '../agentDocument';
+import { FileDeletionRepository } from '../fileDeletion';
 
 export interface AgentStorageReleaseOptions {
   /** Rows the same delete removes outside the agents' own FK cascade (legacy session-only rows). */
@@ -62,10 +63,11 @@ export class AgentStorageReleaseRepository {
 
     const { extraScope, removeGlobalFile = true } = options;
     const fileModel = new FileModel(this.db, this.userId, this.workspaceId);
+    const fileDeletion = new FileDeletionRepository(this.db, this.userId, this.workspaceId);
 
     // Read while the messages showing these images still exist; images a
     // surviving message or Work still shows are filtered out after the delete.
-    const toolResultFileIds = await fileModel.findToolResultImageFileIds({
+    const toolResultFileIds = await fileDeletion.findToolResultImageFileIds({
       ...extraScope,
       agentIds,
     });
@@ -78,11 +80,11 @@ export class AgentStorageReleaseRepository {
     ).permanentlyDeleteByAgents(agentIds);
     // Visitor uploads count toward the owner but no library delete reaches
     // them; the share rows naming them cascade away with the agents.
-    const shareFiles = await fileModel.deleteAgentShareFilesByAgents(agentIds, removeGlobalFile);
+    const shareFiles = await fileDeletion.deleteAgentShareFilesByAgents(agentIds, removeGlobalFile);
 
     const result = await deleteAgents();
 
-    const toolResultFiles = await fileModel.deleteUnreferencedToolResultFiles(
+    const toolResultFiles = await fileDeletion.deleteUnreferencedToolResultFiles(
       toolResultFileIds,
       removeGlobalFile,
     );

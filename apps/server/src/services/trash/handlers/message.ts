@@ -1,9 +1,9 @@
 import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
-import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import type { TrashRegisterEntry } from '@/database/models/trash';
+import { FileDeletionRepository } from '@/database/repositories/fileDeletion';
 import type { LobeChatDatabase } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
 
@@ -66,12 +66,12 @@ export const messageHandler: TrashHandler = {
 
     const removedFiles = await ctx.db.transaction(async (tx) => {
       const db = tx as unknown as LobeChatDatabase;
-      const fileModel = new FileModel(db, ctx.userId, ctx.workspaceId);
-      const toolResultFileIds = await fileModel.findToolResultImageFileIds({ messageIds });
+      const fileDeletion = new FileDeletionRepository(db, ctx.userId, ctx.workspaceId);
+      const toolResultFileIds = await fileDeletion.findToolResultImageFileIds({ messageIds });
 
       await new MessageModel(db, ctx.userId, ctx.workspaceId).purgeMessages(messageIds);
 
-      return fileModel.deleteUnreferencedToolResultFiles(
+      return fileDeletion.deleteUnreferencedToolResultFiles(
         toolResultFileIds,
         serverDBEnv.REMOVE_GLOBAL_FILE,
       );

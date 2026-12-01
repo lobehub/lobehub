@@ -5,6 +5,7 @@ import { AgentModel } from '@/database/models/agent';
 import { FileModel } from '@/database/models/file';
 import { TopicModel } from '@/database/models/topic';
 import type { TrashRegisterEntry } from '@/database/models/trash';
+import { FileDeletionRepository } from '@/database/repositories/fileDeletion';
 import type { FileItem, TopicItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
@@ -75,6 +76,7 @@ export const topicHandler: TrashHandler = {
     const removedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
       const db = tx as unknown as LobeChatDatabase;
       const fileModel = new FileModel(db, ctx.userId, ctx.workspaceId);
+      const fileDeletion = new FileDeletionRepository(db, ctx.userId, ctx.workspaceId);
 
       // `removeFiles` was requested at delete time: collect the attachments only
       // this topic still references (same reference-safe set the hard delete
@@ -85,7 +87,7 @@ export const topicHandler: TrashHandler = {
       const fileIds = root.meta?.removeFiles
         ? await fileModel.findDeletableFilesByTopicId(root.resourceId)
         : [];
-      const toolResultFileIds = await fileModel.findToolResultImageFileIds({
+      const toolResultFileIds = await fileDeletion.findToolResultImageFileIds({
         topicIds: [root.resourceId],
       });
 
@@ -94,8 +96,8 @@ export const topicHandler: TrashHandler = {
       // attachments alone too.
       if (purged.length === 0) return [];
 
-      const attachments = await fileModel.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE);
-      const toolResultFiles = await fileModel.deleteUnreferencedToolResultFiles(
+      const attachments = await fileDeletion.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE);
+      const toolResultFiles = await fileDeletion.deleteUnreferencedToolResultFiles(
         toolResultFileIds,
         serverDBEnv.REMOVE_GLOBAL_FILE,
       );
