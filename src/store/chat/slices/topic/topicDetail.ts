@@ -1,6 +1,17 @@
 import isEqual from 'fast-deep-equal';
 
-import { createReplicaSlice, recordLens, singleEntity } from '@/libs/replica';
+import {
+  liveRefreshInterval,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
+import {
+  createReplicaSlice,
+  recordLens,
+  type ReplicaSyncResult,
+  singleEntity,
+} from '@/libs/replica';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 import type { StoreSetter } from '@/store/types';
@@ -99,4 +110,30 @@ export const createTopicDetailSlice = ({
     stateKey: 'topicDetailReplica',
     view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
   });
+};
+
+/**
+ * By-id detail sync. With `watchRuns`, it also discovers runs started elsewhere (SCM wake
+ * targets): a run on this topic is announced on the gateway socket, so while push is live the
+ * discovery poll is only a safety net.
+ */
+export const useTopicDetailSync = (
+  slice: ReturnType<typeof createTopicDetailSlice>,
+  topicId: string | null | undefined,
+  watchRuns: boolean,
+): ReplicaSyncResult => {
+  const realtime = useRealtimeStatus();
+  const sync = slice.useSync(topicId || null, {
+    dedupingInterval: 1000,
+    focusThrottleInterval: 5000,
+    refreshInterval: watchRuns
+      ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS)
+      : 0,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
+  });
+  useRealtimeTopic(watchRuns && topicId ? { kind: 'operation', topicId } : null, () =>
+    sync.revalidate(),
+  );
+  return sync;
 };

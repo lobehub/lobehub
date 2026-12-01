@@ -24,12 +24,6 @@ import { type SWRResponse } from 'swr';
 
 import { LOADING_FLAT } from '@/const/message';
 import {
-  liveRefreshInterval,
-  RUN_LIVE_REFRESH_MS,
-  useRealtimeStatus,
-  useRealtimeTopic,
-} from '@/libs/realtime';
-import {
   createReplicaSlice,
   linkReplicaEntity,
   recordLens,
@@ -79,7 +73,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, RUN_WATCH_INTERVAL } from './topicDetail';
+import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -1331,24 +1325,8 @@ export class ChatTopicActionImpl {
   };
 
   /** By-id details and background run discovery. An absent id disables the read. */
-  useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult => {
-    const realtime = useRealtimeStatus();
-    const sync = this.#topicDetail.useSync(topicId || null, {
-      dedupingInterval: 1000,
-      focusThrottleInterval: 5000,
-      // A run that starts on this topic is announced on the gateway socket; while it is live the
-      // discovery poll is only a safety net.
-      refreshInterval: watchRuns
-        ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS)
-        : 0,
-      refreshWhenHidden: false,
-      refreshWhenOffline: false,
-    });
-    useRealtimeTopic(watchRuns && topicId ? { kind: 'operation', topicId } : null, () =>
-      sync.revalidate(),
-    );
-    return sync;
-  };
+  useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
+    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
