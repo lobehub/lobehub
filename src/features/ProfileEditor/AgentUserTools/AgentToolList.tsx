@@ -16,7 +16,6 @@ import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
 import { useControls } from '@/features/ChatInput/ActionBar/Tools/useControls';
 import { createStore, Provider } from '@/features/ChatInput/store';
 import { buildInstalledDetailPath } from '@/features/Marketplace/paths';
-import { createSkillStoreModal } from '@/features/SkillStore';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -219,10 +218,6 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
                     }
                   : undefined
               }
-              onOpenStore={() => {
-                setOpen(false);
-                createSkillStoreModal();
-              }}
             />
           )}
           positionerProps={{
