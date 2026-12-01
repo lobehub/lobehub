@@ -133,7 +133,7 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
       <Center flex={'none'} height={metrics.iconBox} width={metrics.iconBox}>
         <Icon icon={PlusIcon} size={'small'} />
       </Center>
-      <Text style={{ flex: 1 }} type={'secondary'}>
+      <Text fontSize={metrics.fontSize} style={{ flex: 1 }} type={'secondary'}>
         {t('addAgent')}
       </Text>
       {canCreate && (
