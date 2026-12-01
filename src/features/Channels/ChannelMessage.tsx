@@ -342,7 +342,11 @@ export const ChannelMessage = ({
                 </Text>
               ))}
             {message.fileIds.length > 0 && (
-              <MessageAttachments attachments={detail.attachments} fileIds={message.fileIds} />
+              <MessageAttachments
+                attachments={detail.attachments}
+                channelId={detail.channel.id}
+                fileIds={message.fileIds}
+              />
             )}
             {submittedAction ? (
               <ActionMessageCard fields={submittedAction.fields} title={submittedAction.title} />

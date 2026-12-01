@@ -27,6 +27,7 @@ import type {
 import { ChannelError, ChannelRepository } from '@/database/repositories/channel';
 import type { ChannelAskAnswerInput } from '@/database/repositories/channel/ask';
 import { answerAsk } from '@/database/repositories/channel/ask';
+import { readableChannelAttachments } from '@/database/repositories/channel/attachmentRefresh';
 import {
   projectDefaultChannelMetadata,
   withDisplayTitle,
@@ -47,6 +48,7 @@ import { AgentService } from '@/server/services/agent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { FileService } from '@/server/services/file';
 
+import { signChannelAttachments } from './attachmentUrls';
 import { ChannelCoordinator } from './ChannelCoordinator';
 import { channelContacts } from './contacts';
 import { announceDeviceGrants, refreshDeviceGrantCard } from './deviceGrantCard';
@@ -651,12 +653,26 @@ export class ChannelService {
     return {
       ...view,
       channel,
-      attachments: await pMap(
-        view.attachments,
-        async (file) => ({ ...file, url: await files.getFullFileUrl(file.url, 300) }),
-        { concurrency: 10 },
-      ),
+      attachments: await signChannelAttachments(files, view.attachments),
     };
+  };
+
+  /**
+   * Fresh signed URLs for attachments of a Channel the caller can read, by file id, for a client
+   * whose stored URLs expired: like Discord's `attachments/refresh-urls`. Ids the Channel does
+   * not carry are left out.
+   */
+  refreshAttachmentUrls = async (channelId: string, fileIds: string[]) => {
+    const attachments = await readableChannelAttachments(this.db, {
+      access: await this.repository.findAccess(channelId),
+      channelId,
+      fileIds,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    const files = new FileService(this.db, this.userId, this.workspaceId);
+    const signed = await signChannelAttachments(files, attachments);
+    return signed.map(({ id, url }) => ({ id, url }));
   };
 
   remove = async (channelId: string) => {

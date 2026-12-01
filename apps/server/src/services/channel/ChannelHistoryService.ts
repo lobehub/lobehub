@@ -11,7 +11,6 @@ import type {
   ChannelRequestConnectorParams,
 } from '@lobechat/types';
 import { normalizeChannelAskInput } from '@lobechat/types';
-import pMap from 'p-map';
 
 import { composioEnv } from '@/config/composio';
 import {
@@ -23,6 +22,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
 import { FileService } from '@/server/services/file';
 
+import { signChannelAttachments } from './attachmentUrls';
 import { assertChannelEnabled } from './featureGate';
 import { notifyChannel } from './notify';
 
@@ -132,11 +132,7 @@ export class ChannelHistoryService {
     const fileService = new FileService(this.db, this.userId, this.workspaceId);
     return {
       ...result,
-      attachments: await pMap(
-        shared,
-        async (file) => ({ ...file, url: await fileService.getFullFileUrl(file.url, 300) }),
-        { concurrency: 10 },
-      ),
+      attachments: await signChannelAttachments(fileService, shared),
     };
   };
 

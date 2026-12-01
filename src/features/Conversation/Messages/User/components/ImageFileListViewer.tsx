@@ -9,7 +9,8 @@ import { getLocalImagePreview } from '@/utils/localImagePreview';
 import { downloadPreviewImage } from '../../components/downloadPreviewImage';
 
 interface FileListProps {
-  items: ChatImageItem[];
+  /** `onError` fires when that picture fails to load. */
+  items: (ChatImageItem & { onError?: () => void })[];
 }
 
 const ImageFileListViewer = memo<FileListProps>(({ items }) => {
