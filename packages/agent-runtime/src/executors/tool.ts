@@ -64,6 +64,15 @@ interface ToolResultEntry {
 
 const nowIso = () => new Date().toISOString();
 
+/**
+ * The cost a tool call adds to the run: what the call itself reports it charged, else the
+ * transport's fixed per-call price. A call blocked before it ran costs nothing.
+ */
+const resolveToolCost = (result: ToolRunResult, fixedCost: () => number | undefined): number => {
+  if (isBlockedBeforeExecution(result)) return 0;
+  return result.cost ?? fixedCost() ?? 0;
+};
+
 const requireToolTransport = (host: AgentRuntimeHost) => {
   const tools = host.transports.tools;
   if (!tools) {
@@ -605,9 +614,7 @@ export const callTool =
         type: 'tool_result',
       });
 
-      const toolCost = isBlockedBeforeExecution(executionResult)
-        ? 0
-        : (tools.getCost?.(runContext.toolName) ?? 0);
+      const toolCost = resolveToolCost(executionResult, () => tools.getCost?.(runContext.toolName));
       const { usage, cost } = UsageCounter.accumulateTool({
         cost: newState.cost,
         executionTime,
@@ -987,9 +994,9 @@ export const callToolsBatch =
           type: 'tool_result',
         });
 
-        const toolCost = isBlockedBeforeExecution(executionResult)
-          ? 0
-          : (tools.getCost?.(runContext.toolName) ?? 0);
+        const toolCost = resolveToolCost(executionResult, () =>
+          tools.getCost?.(runContext.toolName),
+        );
         resultEntry.usageParams = {
           executionTime,
           success: isSuccess,

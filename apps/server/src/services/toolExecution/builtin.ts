@@ -337,6 +337,11 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       context.onWorkRegistration = (intent) => {
         collectedWorkIntent = intent;
       };
+      // Sums what the runtime charged for this call (a metered search or crawl).
+      let charged = 0;
+      context.onToolCharge = (amount) => {
+        charged += amount;
+      };
 
       const result = await runtime[apiName](args, context);
 
@@ -364,7 +369,11 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         );
       }
 
-      return workRegistration ? { ...result, workRegistration } : result;
+      return {
+        ...result,
+        ...(charged > 0 && { cost: charged }),
+        ...(workRegistration && { workRegistration }),
+      };
     } catch (e) {
       const error = e as Error;
       console.error('Error executing builtin tool %s:%s: %O', identifier, apiName, error);

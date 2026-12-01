@@ -11,6 +11,12 @@ import type { RuntimeRetryKind } from '../utils';
 /** Neutral mirror of the server `ToolExecutionResultResponse`. */
 export interface ToolRunResult {
   content: string;
+  /**
+   * What this call charged its payer, in USD, for a tool billed per use (a metered upstream
+   * search or crawl). When set it is the tool cost recorded in the run, in place of
+   * {@link ToolTransport.getCost}.
+   */
+  cost?: number;
   /** Server tool paused (client/device dispatch) — result arrives later. */
   deferred?: boolean;
   /**

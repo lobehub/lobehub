@@ -509,6 +509,32 @@ describe('BuiltinToolsExecutor manifest-driven Work registration', () => {
     });
   });
 
+  it('reports what the runtime charged for the call as the result cost', async () => {
+    const { getServerRuntime } = await import('../serverRuntimes');
+    vi.mocked(getServerRuntime).mockResolvedValueOnce({
+      listTasks: vi.fn(async (_args: unknown, context: ToolExecutionContext) => {
+        context.onToolCharge?.(0.008_12);
+        context.onToolCharge?.(0.001_16);
+        return { content: 'ok', success: true };
+      }),
+    } as any);
+
+    const result = await executor.execute(taskPayload('listTasks'), { ...taskContext });
+
+    expect(result.cost).toBeCloseTo(0.009_28, 8);
+  });
+
+  it('reports no cost when the runtime charged nothing', async () => {
+    const { getServerRuntime } = await import('../serverRuntimes');
+    vi.mocked(getServerRuntime).mockResolvedValueOnce({
+      listTasks: vi.fn().mockResolvedValue({ content: 'ok', success: true }),
+    } as any);
+
+    const result = await executor.execute(taskPayload('listTasks'), { ...taskContext });
+
+    expect(result.cost).toBeUndefined();
+  });
+
   it('emits no intent for an API without a work config', async () => {
     const { getServerRuntime } = await import('../serverRuntimes');
     vi.mocked(getServerRuntime).mockResolvedValueOnce({

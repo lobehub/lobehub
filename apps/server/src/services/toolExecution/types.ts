@@ -356,6 +356,12 @@ export interface ToolExecutionContext {
   /** Source user message ID used by Agent Signal procedure suppression. */
   messageId?: string;
   /**
+   * Sink for what a tool runtime charged the payer for this call, in USD (a metered upstream
+   * search or crawl). The builtin executor installs it before the runtime call and sums the
+   * charges onto {@link ToolExecutionResult.cost}, so the run records the call's real cost.
+   */
+  onToolCharge?: (amount: number) => void;
+  /**
    * Sink for a Work-registration intent produced as a side-effect inside a tool
    * runtime (e.g. the agentDocuments runtime, whose registration is decoupled
    * from the returned tool result). The builtin executor installs this collector
@@ -447,6 +453,11 @@ export interface ToolExecutionContext {
 
 export interface ToolExecutionResult {
   content: string;
+  /**
+   * What this call charged its payer, in USD, for a tool billed per use. Recorded as the
+   * call's cost in the run; in-memory only, like {@link ToolExecutionResult.workRegistration}.
+   */
+  cost?: number;
   /**
    * When true, the result is delivered out-of-band later (e.g. an async
    * sub-agent). The agent runtime parks the operation instead of writing a
