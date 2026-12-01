@@ -71,6 +71,7 @@ export {
   usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
+export { isDevicePoolRouted } from './devicePool';
 export type {
   HeteroErrorAttribution,
   HeteroErrorCategory,

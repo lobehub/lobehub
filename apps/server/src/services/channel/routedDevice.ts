@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isDevicePoolRouted, isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { resolveAgentAgencyConfig } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
@@ -114,6 +115,9 @@ export const resolveChannelRoutedDevice = async (
   // and the pin was only an earlier auto pick. A project-directory topic routes to its
   // directory's device, which only the run resolves, so it is not gated here.
   if (continuation?.projectWorkingDirectoryId) return;
+  // A pool-bound Agent's run picks its device when it starts; its own binding
+  // may be stale or empty, so it says nothing about where the run goes.
+  if (isDevicePoolRouted(agencyConfig) || isAccountPoolRouted(agencyConfig)) return;
   const topicPinnedDeviceId =
     !continuation?.groupId || continuation.agentId === agentId
       ? continuation?.metadata?.boundDeviceId

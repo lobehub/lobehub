@@ -1,0 +1,170 @@
+// @vitest-environment node
+import { TRPCError } from '@trpc/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/database/core/db-adaptor', () => ({
+  getServerDB: vi.fn(function () {
+    return {};
+  }),
+}));
+
+// Stand-in for Cloud's role gate (the OSS one is a no-op): the test caller
+// states its role, so the procedures prove they ask for `admin`.
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
+  const { trpc } = await import('@/libs/trpc/lambda/init');
+  const rank = { admin: 3, member: 2, owner: 4, viewer: 1 } as const;
+  return {
+    cloudWorkspaceAuth: trpc.middleware(async (opts) => opts.next()),
+    requireWorkspaceRoleWhenScoped: (minRole: keyof typeof rank) =>
+      trpc.middleware(async ({ ctx, next }) => {
+        const { workspaceId, workspaceRole } = ctx as any;
+        if (workspaceId && rank[workspaceRole as keyof typeof rank] < rank[minRole])
+          throw new TRPCError({ code: 'FORBIDDEN', message: `Requires ${minRole}` });
+        return next();
+      }),
+  };
+});
+
+vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: {} }));
+
+const pool = {
+  create: vi.fn(),
+  delete: vi.fn(),
+  list: vi.fn(),
+  listBindings: vi.fn(),
+  removeMember: vi.fn(),
+  reorderMembers: vi.fn(),
+  setMember: vi.fn(),
+  update: vi.fn(),
+};
+vi.mock('@/database/models/agentDevicePool', () => ({
+  AgentDevicePoolModel: vi.fn(function () {
+    return pool;
+  }),
+}));
+
+const devices = { queryPersonal: vi.fn(), queryWorkspaceDevices: vi.fn() };
+vi.mock('@/database/models/device', () => ({
+  DeviceModel: vi.fn(function () {
+    return devices;
+  }),
+}));
+
+const resolveDeviceRowId = vi.fn();
+vi.mock('@/server/services/agentQuota/resolveDeviceRowId', () => ({
+  resolveDeviceRowId: (...args: unknown[]) => resolveDeviceRowId(...args),
+}));
+
+const getStatus = vi.fn();
+vi.mock('@/server/services/agentDevicePool', () => ({
+  AgentDevicePoolService: vi.fn(function () {
+    return { getStatus };
+  }),
+}));
+
+const { devicePoolRouter } = await import('../devicePool');
+
+const POOL_ID = '6f1c1a8e-5b0e-4b7a-9d55-2f0c3c0b2a11';
+
+const caller = (role?: string) =>
+  devicePoolRouter.createCaller({
+    serverDB: {},
+    userId: 'user-1',
+    ...(role && { workspaceId: 'ws-1', workspaceRole: role }),
+  } as any);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resolveDeviceRowId.mockImplementation(async (_m, _ws, id: string) =>
+    id === 'unknown' ? undefined : `row-${id}`,
+  );
+});
+
+describe('devicePoolRouter', () => {
+  it('lists pools with their visible member devices by gateway id', async () => {
+    pool.list.mockResolvedValue([
+      {
+        id: POOL_ID,
+        members: [
+          { deviceId: 'row-a', id: 'm1', priority: 0 },
+          // A member device the caller can no longer see stays out.
+          { deviceId: 'row-gone', id: 'm2', priority: 1 },
+        ],
+        name: 'Team',
+      },
+    ]);
+    pool.listBindings.mockResolvedValue({ [POOL_ID]: { agents: [], hiddenCount: 2 } });
+    devices.queryWorkspaceDevices.mockResolvedValue([
+      { deviceId: 'gw-a', friendlyName: null, hostname: 'box-a', id: 'row-a', platform: 'linux' },
+    ]);
+
+    const [listed] = await caller('member').list();
+
+    expect(listed.bindings).toEqual({ agents: [], hiddenCount: 2 });
+    expect(listed.members).toEqual([
+      {
+        deviceId: 'row-a',
+        gatewayDeviceId: 'gw-a',
+        id: 'm1',
+        name: 'box-a',
+        platform: 'linux',
+        priority: 0,
+      },
+    ]);
+    expect(devices.queryPersonal).not.toHaveBeenCalled();
+  });
+
+  it('lets a workspace member read but only an admin change a pool', async () => {
+    getStatus.mockResolvedValue({ devices: [] });
+    await expect(caller('member').getStatus({ poolId: POOL_ID })).resolves.toEqual({
+      devices: [],
+    });
+
+    await expect(caller('member').create({ name: 'Team' })).rejects.toThrow('Requires admin');
+    await expect(caller('member').setMember({ deviceId: 'gw-a', poolId: POOL_ID })).rejects.toThrow(
+      'Requires admin',
+    );
+    expect(pool.create).not.toHaveBeenCalled();
+    expect(pool.setMember).not.toHaveBeenCalled();
+
+    pool.create.mockResolvedValue({ id: POOL_ID });
+    await caller('admin').create({ name: ' Team ' });
+    expect(pool.create).toHaveBeenCalledWith({ name: 'Team' });
+  });
+
+  it('lets a personal user manage their own pools', async () => {
+    pool.setMember.mockResolvedValue({ id: 'm1' });
+
+    await caller().setMember({ deviceId: 'gw-laptop', paused: true, poolId: POOL_ID });
+
+    expect(pool.setMember).toHaveBeenCalledWith(POOL_ID, 'row-gw-laptop', { paused: true });
+  });
+
+  it('refuses a device or pool outside the scope', async () => {
+    await expect(
+      caller('admin').setMember({ deviceId: 'unknown', poolId: POOL_ID }),
+    ).rejects.toThrow('Device not found');
+
+    pool.setMember.mockResolvedValue(undefined);
+    await expect(caller('admin').setMember({ deviceId: 'gw-a', poolId: POOL_ID })).rejects.toThrow(
+      'Device pool or shared device not found',
+    );
+
+    getStatus.mockResolvedValue(null);
+    await expect(caller('member').getStatus({ poolId: POOL_ID })).rejects.toThrow(
+      'Device pool not found',
+    );
+  });
+
+  it('reorders and removes members by gateway id, skipping unknown devices', async () => {
+    pool.reorderMembers.mockResolvedValue([]);
+    await caller('admin').reorderMembers({
+      deviceIds: ['gw-b', 'unknown', 'gw-a'],
+      poolId: POOL_ID,
+    });
+    expect(pool.reorderMembers).toHaveBeenCalledWith(POOL_ID, ['row-gw-b', 'row-gw-a']);
+
+    await caller('admin').removeMember({ deviceId: 'gw-a', poolId: POOL_ID });
+    expect(pool.removeMember).toHaveBeenCalledWith(POOL_ID, 'row-gw-a');
+  });
+});

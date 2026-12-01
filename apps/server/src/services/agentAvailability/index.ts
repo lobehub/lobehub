@@ -1,4 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import { isDevicePoolRouted } from '@lobechat/heterogeneous-agents';
 import {
   claudeCodeAgentEnvPicksLogin,
   isAccountPoolRouted,
@@ -14,6 +15,7 @@ import { AgentModel } from '@/database/models/agent';
 import { DeviceModel } from '@/database/models/device';
 import { channelJobs, channelMembers } from '@/database/schemas';
 import { loadAgentDeviceBindings } from '@/server/routers/lambda/deviceBoundAgents';
+import { AgentDevicePoolService } from '@/server/services/agentDevicePool';
 import { AgentQuotaService } from '@/server/services/agentQuota';
 import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
@@ -57,6 +59,20 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, fallback: T): Promis
   }
 };
 
+/** The pools an agent's runs are judged by, as one cache-free key. */
+const poolKeyOf = ({ accountPoolId, devicePoolId }: PoolPair) =>
+  `${accountPoolId ?? ''}|${devicePoolId ?? ''}`;
+
+interface PoolPair {
+  accountPoolId?: string;
+  devicePoolId?: string;
+}
+
+const parsePoolKey = (key: string): PoolPair => {
+  const [accountPoolId, devicePoolId] = key.split('|');
+  return { accountPoolId: accountPoolId || undefined, devicePoolId: devicePoolId || undefined };
+};
+
 /**
  * Whether Agents can take work right now, for one caller. The one place that combines device
  * presence, managed device phases, quota and queued work: Channel routing and the contact card
@@ -94,12 +110,21 @@ export class AgentAvailabilityService {
     const ids = visible.map((agent) => agent.id);
     if (ids.length === 0) return {};
 
-    // A pool-bound agent runs wherever its pool places the run, so its own
-    // (possibly stale) device binding says nothing about it: judge the pool.
+    // A pool-bound agent runs wherever its pools place the run, so its own
+    // (possibly stale) device binding says nothing about it: judge the pools.
+    // An agent bound to both an account and a device pool is judged by both
+    // together, so the key names the pair.
     const poolByAgent = new Map(
-      visible
-        .filter((agent) => isAccountPoolRouted(agent.agencyConfig))
-        .map((agent) => [agent.id, agent.agencyConfig!.accountPoolId!]),
+      visible.flatMap((agent) => {
+        const accountPoolId = isAccountPoolRouted(agent.agencyConfig)
+          ? agent.agencyConfig!.accountPoolId!
+          : undefined;
+        const devicePoolId = isDevicePoolRouted(agent.agencyConfig)
+          ? agent.agencyConfig!.devicePoolId!
+          : undefined;
+        if (!accountPoolId && !devicePoolId) return [];
+        return [[agent.id, poolKeyOf({ accountPoolId, devicePoolId })] as const];
+      }),
     );
     const deviceByAgent = await loadAgentDeviceBindings({
       agentIds: ids.filter((id) => !poolByAgent.has(id)),
@@ -197,18 +222,39 @@ export class AgentAvailabilityService {
    * online device, off duty (with the first reset) when every account with a device
    * is spent, offline otherwise. Read live: it moves with every run and connection.
    */
-  private readPools = async (poolIds: string[], now: number) => {
+  private readPools = async (poolKeys: string[], now: number) => {
     const result = new Map<
       string,
       { deviceId?: string; online: boolean; quota?: { exhausted: boolean; resetsAt?: number } }
     >();
-    if (poolIds.length === 0) return result;
+    if (poolKeys.length === 0) return result;
     const service = new AgentAccountPoolService(this.db, this.userId, this.workspaceId);
+    const deviceService = new AgentDevicePoolService(this.db, this.userId, this.workspaceId);
     await pMap(
-      poolIds,
+      poolKeys,
       async (poolId) => {
         try {
-          const status = await service.getStatus(poolId, { now });
+          const { accountPoolId, devicePoolId } = parsePoolKey(poolId);
+          // A device pool narrows the devices to its online, unpaused members.
+          const allowedDeviceIds = devicePoolId
+            ? ((await deviceService.getStatus(devicePoolId))?.devices
+                .filter((d) => d.rank !== undefined)
+                .map((d) => d.deviceId) ?? [])
+            : undefined;
+          if (!accountPoolId) {
+            result.set(
+              poolId,
+              allowedDeviceIds?.[0]
+                ? { deviceId: allowedDeviceIds[0], online: true }
+                : { online: false },
+            );
+            return;
+          }
+          if (allowedDeviceIds?.length === 0) {
+            result.set(poolId, { online: false });
+            return;
+          }
+          const status = await service.getStatus(accountPoolId, { allowedDeviceIds, now });
           if (status?.next) {
             result.set(poolId, { deviceId: status.next.deviceId, online: true });
           } else if (status?.resetsAt !== undefined) {

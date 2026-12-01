@@ -138,6 +138,13 @@ describe('resolveChannelRoutedDevice', () => {
     ).not.toBe('device-1');
   });
 
+  it('leaves a pool-bound Agent to the run, whatever its stale binding says', async () => {
+    for (const pool of [{ devicePoolId: 'dpool' }, { accountPoolId: 'apool' }])
+      expect(
+        await resolveChannelRoutedDevice(db(), run({ ...claudeOnDevice, ...pool }), presence()),
+      ).toBeUndefined();
+  });
+
   it('leaves a project-directory conversation to the run', async () => {
     const continued = {
       ...run(claudeOnDevice),

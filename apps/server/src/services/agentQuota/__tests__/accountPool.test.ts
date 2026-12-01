@@ -172,6 +172,37 @@ describe('AgentAccountPoolService', () => {
     });
   });
 
+  it('runs only on the allowed devices, in the order given', async () => {
+    const boxA = await addDevice('gw-a', 'Box A');
+    const boxB = await addDevice('gw-b', 'Box B');
+    const boxC = await addDevice('gw-c', 'Box C');
+    // The freshest account is signed in only outside the allowed devices.
+    await poolAccount('outside', { deviceRowId: boxA, session: 0, weekly: 0 });
+    const shared = await poolAccount('shared', { deviceRowId: boxB, session: 30, weekly: 30 });
+    await quota.ingestSnapshot({
+      deviceId: boxC,
+      identity: { email: 'shared@example.com', externalAccountId: 'shared' },
+      provider: 'claude-code',
+      readings: [],
+    });
+    online('gw-a', 'gw-b', 'gw-c');
+
+    const status = await service().getStatus(poolId, {
+      allowedDeviceIds: ['gw-c', 'gw-b'],
+      now: NOW,
+    });
+    expect(status?.next).toEqual({ accountId: shared, deviceId: 'gw-c' });
+    expect(
+      status?.accounts.find((a) => a.accountId === shared)?.devices.map((d) => d.deviceId),
+    ).toEqual(['gw-c', 'gw-b']);
+    expect(status?.accounts.find((a) => a.accountId !== shared)?.skipReason).toBe('no-device');
+
+    // No allowed device holds a login with quota: the pool reads offline.
+    expect(
+      await service().schedule(poolId, { allowedDeviceIds: ['gw-x'], now: NOW }),
+    ).toMatchObject({ ok: false, reason: 'offline' });
+  });
+
   it('skips a rate-limited and a paused account', async () => {
     const boxA = await addDevice('gw-a', 'Box A');
     const boxB = await addDevice('gw-b', 'Box B');
