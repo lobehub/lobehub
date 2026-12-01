@@ -40,7 +40,11 @@ import { KnowledgeBaseManifest } from '@lobechat/builtin-tool-knowledge-base';
 import { LobeAgentManifest, resolveLobeAgentManifest } from '@lobechat/builtin-tool-lobe-agent';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { McpEventsManifest } from '@lobechat/builtin-tool-mcp-events';
-import { MemoryManifest, resolveMemoryRestrictedManifest } from '@lobechat/builtin-tool-memory';
+import {
+  MemoryManifest,
+  resolveMemoryManifest,
+  resolveMemoryRestrictedManifest,
+} from '@lobechat/builtin-tool-memory';
 import { MessageManifest, resolveMessageManifest } from '@lobechat/builtin-tool-message';
 import { PageAgentManifest } from '@lobechat/builtin-tool-page-agent';
 import { ProjectManifest } from '@lobechat/builtin-tool-project';
@@ -426,6 +430,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: MemoryManifest.identifier,
     manifest: MemoryManifest,
+    resolveManifest: resolveMemoryManifest,
     resolveRestrictedManifest: resolveMemoryRestrictedManifest,
     type: 'builtin',
   },

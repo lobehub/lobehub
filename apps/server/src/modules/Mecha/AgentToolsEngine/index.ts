@@ -210,7 +210,9 @@ export const createServerAgentToolsEngine = (
     // every source.
     excludeIdentifiers:
       resolved.excludedIdentifiers.size > 0 ? resolved.excludedIdentifiers : undefined,
-    manifestContext,
+    // The mode decides which tools a prompt may route to (no activator outside
+    // agent mode); the browser engine passes the same.
+    manifestContext: manifestContext && { ...manifestContext, toolMode: resolved.toolMode },
     enableChecker: createEnableChecker({
       allowExplicitActivation: resolved.allowExplicitActivation,
       explicitActivationIds:

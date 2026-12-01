@@ -335,7 +335,9 @@ export const createAgentToolsEngine = (
       agentSelectors.currentAgentVisibility(agentState) === 'private' &&
       !manifestContext?.isSubAgent &&
       !PRIVATE_CONNECTOR_EXCLUDED_SCOPES.has(manifestContext?.scope ?? ''),
-    manifestContext,
+    // The mode decides which tools a prompt may route to (no activator outside
+    // agent mode); the server engine passes the same.
+    manifestContext: manifestContext && { ...manifestContext, toolMode: resolved.toolMode },
     enableChecker: createEnableChecker({
       allowExplicitActivation: resolved.allowExplicitActivation,
       explicitActivationIds:

@@ -357,6 +357,13 @@ export interface BuiltinToolResolveContext {
    * to the operation/message scope unions.
    */
   scope?: string;
+  /**
+   * The run's tool mode (`resolveToolMode`): `chat` runs only the chat-mode
+   * whitelist with no activator, `custom` runs exactly the pinned tools with no
+   * activator, `agent` can activate more tools mid-run. Lets a tool's prompt
+   * stop routing the model to tools the mode cannot reach.
+   */
+  toolMode?: 'agent' | 'chat' | 'custom';
 }
 
 /**

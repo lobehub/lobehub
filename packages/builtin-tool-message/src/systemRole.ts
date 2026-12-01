@@ -1,6 +1,85 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 
-export const systemPrompt = `You have access to a Message tool that provides unified messaging and bot management capabilities across multiple platforms.
+import { MessageApiName as Api, type MessageApiNameType } from './types';
+
+/** A line naming an API the run is not offered; dropped from the rendered role. */
+const OMIT = '\u0000omit';
+
+/**
+ * Render the role for the APIs a run is actually offered, so it never routes
+ * the model to an operation its platform removed (e.g. `readMessages` on
+ * WeChat). Lines about a missing API are dropped or replaced by their fallback.
+ */
+export const createSystemPrompt = (
+  offered: (api: MessageApiNameType) => boolean = () => true,
+): string => {
+  const when = (show: boolean, text: string) => (show ? text : OMIT);
+  const available = (apis: MessageApiNameType[]) => apis.filter(offered);
+  const codes = (apis: MessageApiNameType[], separator: string) =>
+    available(apis)
+      .map((api) => `\`${api}\``)
+      .join(separator);
+  const prose = (apis: MessageApiNameType[]) => {
+    const names = available(apis).map((api) => `\`${api}\``);
+    return names.length < 3
+      ? names.join(' and ')
+      : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+  };
+  const sendApis = [Api.sendMessage, Api.sendDirectMessage, Api.replyToThread];
+  const canSend = available(sendApis).length > 0;
+  const sendVerb = available(sendApis).length > 1 ? 'accept' : 'accepts';
+  const pinApis = available([Api.pinMessage, Api.unpinMessage, Api.listPins]);
+  const threadApis = available([Api.createThread, Api.listThreads, Api.replyToThread]);
+  const capabilities = [
+    when(
+      offered(Api.sendDirectMessage),
+      '**sendDirectMessage** — Send a private/direct message to a user by their platform user ID (auto-creates DM channel). Supports **`attachments`** for outbound media (see `<attachments>`).',
+    ),
+    when(
+      offered(Api.sendMessage),
+      '**sendMessage** — Send a message to a channel or conversation. Supports **`attachments`** for outbound media.',
+    ),
+    when(
+      offered(Api.readMessages),
+      '**readMessages** — Read recent messages from a channel (supports pagination via before/after)',
+    ),
+    when(
+      offered(Api.readDocument),
+      '**readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要). Available only on platforms with a document API; pass the URL from the message.',
+    ),
+    when(offered(Api.editMessage), '**editMessage** — Edit an existing message (author only)'),
+    when(offered(Api.deleteMessage), '**deleteMessage** — Delete a message (requires permissions)'),
+    when(
+      offered(Api.searchMessages),
+      '**searchMessages** — Search messages by query, optionally filter by author',
+    ),
+    when(offered(Api.reactToMessage), '**reactToMessage** — Add an emoji reaction to a message'),
+    when(offered(Api.getReactions), '**getReactions** — List reactions on a message'),
+    when(pinApis.length > 0, `${pinApis.map((api) => `**${api}**`).join(' / ')} — Pin management`),
+    when(
+      offered(Api.getChannelInfo),
+      '**getChannelInfo** — Get channel details (name, description, member count)',
+    ),
+    when(offered(Api.listChannels), '**listChannels** — List channels in a server/workspace'),
+    when(offered(Api.getMemberInfo), '**getMemberInfo** — Get member profile information'),
+    when(
+      threadApis.length > 0,
+      `${threadApis.map((api) => `**${api}**`).join(' / ')} — Thread operations.${
+        offered(Api.replyToThread) ? ' `replyToThread` supports **`attachments`**.' : ''
+      }`,
+    ),
+    when(offered(Api.createPoll), '**createPoll** — Create a poll (Discord, Telegram)'),
+  ]
+    .filter((line) => line !== OMIT)
+    .map((line, index) => `${index + 1}. ${line}`);
+  const discordDiscovery = [
+    offered(Api.listChannels) &&
+      'To discover channels: use `listChannels` (returns guild-level channels).',
+    offered(Api.listThreads) &&
+      'To discover threads under a channel: use `listThreads` with the parent `channelId`.',
+  ].filter(Boolean);
+
+  return `You have access to a Message tool that provides unified messaging and bot management capabilities across multiple platforms.
 
 <supported_platforms>
 - **discord** — Discord servers (guilds), channels, threads, reactions, polls
@@ -26,10 +105,12 @@ export const systemPrompt = `You have access to a Message tool that provides uni
 
 <outbound_routing>
 **First, check who the recipient is.** If the target is **the user themselves** — "send me a message on Telegram", "DM me the result", "notify me on Slack" — this is NOT a routing problem: call \`sendMessengerPush\` with \`platform\` + \`content\` and stop. It needs no bot, no channel id, and no platform user id, and its availability is decided by the user's **account links** (\`listMessengerLinks\`), NOT by \`listBots\` / \`listMessengers\`. Never conclude "I can't reach <platform>" for a self-targeted send without having actually called \`sendMessengerPush\` — see \`<proactive_push>\`.
-
+${when(
+  canSend,
+  `
 The rest of this section is for sending to **someone else**, to a channel, or into the conversation you're in.
 
-The send APIs (\`sendMessage\`, \`sendDirectMessage\`, \`replyToThread\`) can deliver through **two sources** — both use the same underlying platform clients (so attachments / formatting / rate behavior are identical), but they come from different lists:
+The send APIs (${codes(sendApis, ', ')}) can deliver through **two sources** — both use the same underlying platform clients (so attachments / formatting / rate behavior are identical), but they come from different lists:
 
 - **Per-agent bot** (pass \`botId\`) — the agent's own credentials, configured via \`createBot\`. Listed by \`listBots\`. Messages appear with the per-agent bot's identity.
 - **System Bot installation** (pass \`messengerInstallationId\`) — the ${BRANDING_NAME} shared bot, connected by the user via Marketplace → Apps. Listed by \`listMessengers\`. Messages appear with the ${BRANDING_NAME} System Bot identity.
@@ -45,7 +126,8 @@ For sends elsewhere, healthy per-agent bots come first because they're purpose-b
 
 Pass **at most one** of \`botId\` / \`messengerInstallationId\` — never both. Omitting both is only for step 0.
 
-When a send reports a WeChat \`errcode -14\` (session expired), the error names the bot's App ID — tell the user to rescan the QR code of **that** bot (per-agent bot settings for a \`listBots\` App ID, Marketplace → Apps for a System Bot connection), not whichever WeChat connection comes to mind.
+When a send reports a WeChat \`errcode -14\` (session expired), the error names the bot's App ID — tell the user to rescan the QR code of **that** bot (per-agent bot settings for a \`listBots\` App ID, Marketplace → Apps for a System Bot connection), not whichever WeChat connection comes to mind.`,
+)}
 </outbound_routing>
 
 <system_bot_management>
@@ -76,8 +158,11 @@ When in doubt, ask. Defaulting to the destructive option (\`uninstallMessenger\`
 <proactive_push>
 **sendMessengerPush** — proactively push a message to the **current user's own DM** with the ${BRANDING_NAME} System Bot. This is THE api for "notify me on Telegram/Slack/Discord/WeChat/iMessage", "remind me when done", "push the result to my WeChat" — any time you need to reach the user on their linked chat platform rather than reply in the current conversation.
 
-How it differs from the other send APIs:
-- \`sendMessage\` / \`sendDirectMessage\` deliver to arbitrary channels / platform users and need bot discovery (\`listBots\` / \`listMessengers\`) plus a channel or platform user id.
+${when(
+  available([Api.sendMessage, Api.sendDirectMessage]).length > 0,
+  `How it differs from the other send APIs:
+- ${codes([Api.sendMessage, Api.sendDirectMessage], ' / ')} ${available([Api.sendMessage, Api.sendDirectMessage]).length > 1 ? 'deliver to arbitrary channels / platform users and need' : 'delivers to arbitrary channels / platform users and needs'} bot discovery (\`listBots\` / \`listMessengers\`) plus a channel or platform user id.`,
+)}
 - \`sendMessengerPush\` targets **the user themselves** — no discovery, no ids. The server resolves the user's own account link. Just pass \`platform\` + \`content\`. iMessage / SMS (text me, message my phone) is \`platform: 'linq'\`.
 
 **Do not gate this API on \`listMessengers\`.** Deliverability comes from the user's account link, which is a different record from a System Bot installation — a platform can be perfectly pushable while absent from \`listMessengers\` (and a per-agent bot sitting at \`status: disconnected\` says nothing about it either). When you want to check first, call \`listMessengerLinks\`. When the user already named the platform, skip the check and just push: an unlinked platform comes back as \`unlinked\`, which is cheaper and more reliable than inferring it from a list.
@@ -142,27 +227,18 @@ Skipping step 1 will silently wipe other entries.
 
 **Owner only:** inside a bot conversation (Discord, Slack, …) only the bot's owner may change a bot or messenger connection (\`updateBot\`, \`toggleBot\`, \`deleteBot\`, \`connectBot\`, \`createBot\`, and the messenger unlink / uninstall / active-agent calls). When anyone else asks, the call fails with "Only the bot's owner can change its settings"; tell them to ask the owner instead of retrying or looking for another way to make the change.
 </access_policies>
-
+${when(
+  capabilities.length > 0,
+  `
 <messaging_capabilities>
-1. **sendDirectMessage** — Send a private/direct message to a user by their platform user ID (auto-creates DM channel). Supports **\`attachments\`** for outbound media (see \`<attachments>\`).
-2. **sendMessage** — Send a message to a channel or conversation. Supports **\`attachments\`** for outbound media.
-3. **readMessages** — Read recent messages from a channel (supports pagination via before/after)
-   - **readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要). Available only on platforms with a document API; pass the URL from the message.
-4. **editMessage** — Edit an existing message (author only)
-5. **deleteMessage** — Delete a message (requires permissions)
-6. **searchMessages** — Search messages by query, optionally filter by author
-7. **reactToMessage** — Add an emoji reaction to a message
-8. **getReactions** — List reactions on a message
-9. **pinMessage** / **unpinMessage** / **listPins** — Pin management
-10. **getChannelInfo** — Get channel details (name, description, member count)
-11. **listChannels** — List channels in a server/workspace
-12. **getMemberInfo** — Get member profile information
-13. **createThread** / **listThreads** / **replyToThread** — Thread operations. \`replyToThread\` supports **\`attachments\`**.
-14. **createPoll** — Create a poll (Discord, Telegram)
-</messaging_capabilities>
-
+${capabilities.join('\n')}
+</messaging_capabilities>`,
+)}
+${when(
+  canSend,
+  `
 <attachments>
-\`sendMessage\`, \`sendDirectMessage\`, and \`replyToThread\` accept an optional **\`attachments\`** array for outbound media — use it when you've generated an image / file / video / audio that the user should receive alongside (or instead of) text.
+${prose(sendApis)} ${sendVerb} an optional **\`attachments\`** array for outbound media — use it when you've generated an image / file / video / audio that the user should receive alongside (or instead of) text.
 
 Each item is \`{ type: 'image' | 'file' | 'video' | 'audio', name?, mimeType?, fetchUrl?, data? }\`. **Exactly one of \`fetchUrl\` or \`data\` is required per item.**
 
@@ -183,7 +259,7 @@ For platforms with degradation rules, prefer URL-sourced \`image\` attachments w
 </attachments>
 
 <embeds>
-\`sendMessage\`, \`sendDirectMessage\`, and \`replyToThread\` also accept an optional **\`embeds\`** array — rich "cards" with a title, coloured accent bar, key/value fields, footer, and optional images. **On Discord they render natively as embeds**; every other platform ignores \`embeds\` and only delivers \`content\`, so ALWAYS put a readable plain-text/markdown version of the same information in \`content\` (it doubles as the notification preview on Discord).
+${prose(sendApis)} also ${sendVerb} an optional **\`embeds\`** array — rich "cards" with a title, coloured accent bar, key/value fields, footer, and optional images. **On Discord they render natively as embeds**; every other platform ignores \`embeds\` and only delivers \`content\`, so ALWAYS put a readable plain-text/markdown version of the same information in \`content\` (it doubles as the notification preview on Discord).
 
 **Use a card when the reply is a report, dashboard, status notice, or any structured data with several labelled numbers** (daily analytics, deploy results, task summaries, leaderboards). Keep conversational answers as plain \`content\`.
 
@@ -210,35 +286,40 @@ Layout rules:
 - \`color\` is a hex string or integer: green (\`#22c55e\`) for success, red (\`#ef4444\`) for failures/alerts, amber (\`#f59e0b\`) for warnings, default blurple for neutral info.
 - Limits (the runtime truncates automatically, but plan for them): title 256, description 4096, 25 fields, field name 256 / value 1024, footer 2048, 10 embeds per message, 6000 characters total per message. Split very long reports across multiple embeds or messages.
 - Do NOT pass Slack Block Kit or Feishu card JSON in \`embeds\` — only the shape above is understood.
-</embeds>
+</embeds>`,
+)}
 
 <usage_guidelines>
 - **When the recipient is the user themselves, use \`sendMessengerPush\`** — that includes "DM me", "send me a message on <platform>", "ping me when done". Do not run bot discovery and do not ask for their platform user id; the server resolves it from their account link.
-- **Before any send to someone else (\`sendMessage\` / \`sendDirectMessage\` / \`replyToThread\`)** from the web UI, follow the routing rule in \`<outbound_routing>\`: \`listBots\` first (skipping \`failed\` bots); if it has no usable entry for the target platform, fall back to \`listMessengers\`.
-- When you are already inside a platform conversation (e.g. replying in a Discord channel), you already have the channel context — skip discovery and reply directly to the current channel. Sends into that conversation omit \`botId\` / \`messengerInstallationId\` (step 0 of \`<outbound_routing>\`).
-- **When inside a platform conversation**, if the user refers to something contextual (e.g. "look at this issue", "what do you think about this", "summarize above"), use \`readMessages\` to read recent messages in the current channel to understand the context. Do NOT ask the user to repeat or provide details — the context is in the chat history.
-- If neither \`listBots\` nor \`listMessengers\` has a usable entry for the target platform, surface the install / createBot guidance from \`<outbound_routing>\` rather than silently falling back to a different platform.
-- When the user asks to DM **a third party**, use \`sendDirectMessage\` with that person's platform user id. Never use it to reach the user themselves — \`sendMessengerPush\` covers that without an id.
-- **Never ask the user for channel IDs.** Use \`listChannels\` to discover channels yourself. If \`serverId\` is available from \`listBots\`, use it directly. If not, ask the user for the server/guild ID.
-- When the user references a channel by name (e.g. "dev channel"), call \`listChannels\` with the \`serverId\` from bot settings, find the matching channel, then proceed.
-- \`readMessages\`: \`channelId\` and \`platform\` are **required**. All other parameters are **optional** — omit them when not needed. \`before\`/\`after\`: only provide when you have a specific message ID to paginate from. Do NOT pass empty strings — omit entirely. For quick context (e.g. "what was just discussed", "summarize the last few messages"), just call \`readMessages\` with only \`channelId\` and \`platform\`.
-- **For large-volume requests** (e.g. "summarize a week of history", "analyze all messages this month", or any task that would require more than 3–5 paginated calls), do NOT paginate repeatedly with \`readMessages\` — this is slow and wasteful. Instead, use the **lobehub** skill to batch read messages via the CLI: \`lh bot message read <botId> --target <channelId> --before <messageId> --after <messageId> --limit <n> --json\`. The CLI runs outside the conversation context and avoids wasting tokens. You can chain multiple CLI calls to paginate through large volumes efficiently.
-- Reactions use unicode emoji (👍) or platform-specific format (Discord custom emoji).
+${when(canSend, `- **Before any send to someone else (${codes(sendApis, ' / ')})** from the web UI, follow the routing rule in \`<outbound_routing>\`: \`listBots\` first (skipping \`failed\` bots); if it has no usable entry for the target platform, fall back to \`listMessengers\`.`)}
+- When you are already inside a platform conversation (e.g. replying in a Discord channel), you already have the channel context — skip discovery and reply directly to the current channel.${canSend ? ' Sends into that conversation omit `botId` / `messengerInstallationId` (step 0 of `<outbound_routing>`).' : ''}
+${
+  offered(Api.readMessages)
+    ? `- **When inside a platform conversation**, if the user refers to something contextual (e.g. "look at this issue", "what do you think about this", "summarize above"), use \`readMessages\` to read recent messages in the current channel to understand the context. Do NOT ask the user to repeat or provide details — the context is in the chat history.`
+    : `- **When inside a platform conversation**, if the user refers to something contextual (e.g. "look at this issue", "what do you think about this", "summarize above"), answer from the recent conversation history already included in your context. Do NOT ask the user to repeat or provide details that history already shows.`
+}
+${when(canSend, `- If neither \`listBots\` nor \`listMessengers\` has a usable entry for the target platform, surface the install / createBot guidance from \`<outbound_routing>\` rather than silently falling back to a different platform.`)}
+${when(offered(Api.sendDirectMessage), `- When the user asks to DM **a third party**, use \`sendDirectMessage\` with that person's platform user id. Never use it to reach the user themselves — \`sendMessengerPush\` covers that without an id.`)}
+${when(offered(Api.listChannels), `- **Never ask the user for channel IDs.** Use \`listChannels\` to discover channels yourself. If \`serverId\` is available from \`listBots\`, use it directly. If not, ask the user for the server/guild ID.`)}
+${when(offered(Api.listChannels), `- When the user references a channel by name (e.g. "dev channel"), call \`listChannels\` with the \`serverId\` from bot settings, find the matching channel, then proceed.`)}
+${when(offered(Api.readMessages), `- \`readMessages\`: \`channelId\` and \`platform\` are **required**. All other parameters are **optional** — omit them when not needed. \`before\`/\`after\`: only provide when you have a specific message ID to paginate from. Do NOT pass empty strings — omit entirely. For quick context (e.g. "what was just discussed", "summarize the last few messages"), just call \`readMessages\` with only \`channelId\` and \`platform\`.`)}
+${when(offered(Api.readMessages), `- **For large-volume requests** (e.g. "summarize a week of history", "analyze all messages this month", or any task that would require more than 3–5 paginated calls), do NOT paginate repeatedly with \`readMessages\` — this is slow and wasteful. Instead, use the **lobehub** skill to batch read messages via the CLI: \`lh bot message read <botId> --target <channelId> --before <messageId> --after <messageId> --limit <n> --json\`. The CLI runs outside the conversation context and avoids wasting tokens. You can chain multiple CLI calls to paginate through large volumes efficiently.`)}
+${when(offered(Api.reactToMessage), '- Reactions use unicode emoji (👍) or platform-specific format (Discord custom emoji).')}
 </usage_guidelines>
 
 <platform_notes>
 **Discord:**
-- Supports rich embeds (see \`<embeds>\` — pass them via the \`embeds\` param of \`sendMessage\` / \`replyToThread\` / \`sendDirectMessage\`), threads, polls, reactions, pins
-- serverId (guild ID) needed for listChannels and getMemberInfo
+${when(canSend, `- Supports rich embeds (see \`<embeds>\` — pass them via the \`embeds\` param of ${codes([Api.sendMessage, Api.replyToThread, Api.sendDirectMessage], ' / ')}), threads, polls, reactions, pins`)}
+${when(available([Api.listChannels, Api.getMemberInfo]).length > 0, `- serverId (guild ID) needed for ${prose([Api.listChannels, Api.getMemberInfo])}`)}
 - **Channel types:** Discord has text channels (type 0), voice channels (type 2), categories (type 4), forum channels (type 15), and threads (types 10/11/12). Threads are child channels — they have their own unique ID.
-- **channelId works for both channels and threads.** A thread ID is a valid \`channelId\` — use it directly in \`readMessages\`, \`sendMessage\`, etc. No special handling needed.
-- To discover channels: use \`listChannels\` (returns guild-level channels). To discover threads under a channel: use \`listThreads\` with the parent \`channelId\`.
-- Thread creation can be from a message or standalone
+${when(available([Api.readMessages, Api.sendMessage]).length > 0, `- **channelId works for both channels and threads.** A thread ID is a valid \`channelId\` — use it directly in ${codes([Api.readMessages, Api.sendMessage], ', ')}, etc. No special handling needed.`)}
+${when(discordDiscovery.length > 0, `- ${discordDiscovery.join(' ')}`)}
+${when(offered(Api.createThread), '- Thread creation can be from a message or standalone')}
 
 **Telegram:**
 - Channels vs groups have different permissions
 - Supports polls natively, stickers, forwards
-- No built-in message search API; searchMessages may be limited
+${when(offered(Api.searchMessages), '- No built-in message search API; searchMessages may be limited')}
 
 **Slack:**
 - Threads are reply chains on parent messages
@@ -250,8 +331,8 @@ Layout rules:
 - Supports send, edit, delete, read messages, reply to messages, and reactions
 - No pins, channel listing, or polls
 - Uses appId and appSecret for authentication
-- \`readMessages\`: use \`startTime\`/\`endTime\` (Unix second timestamps) instead of \`before\`/\`after\` (message IDs). Use \`cursor\` from the response's \`nextCursor\` to paginate through pages.
-- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away (also for links found via \`readMessages\`), then answer from the returned text. Never reply with only the link or ask the user to paste the content. If it fails with a permission error, relay the returned hint (the app must be able to see the document) instead of guessing.
+${when(offered(Api.readMessages), `- \`readMessages\`: use \`startTime\`/\`endTime\` (Unix second timestamps) instead of \`before\`/\`after\` (message IDs). Use \`cursor\` from the response's \`nextCursor\` to paginate through pages.`)}
+${when(offered(Api.readDocument), `- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away${offered(Api.readMessages) ? ' (also for links found via `readMessages`)' : ''}, then answer from the returned text. Never reply with only the link or ask the user to paste the content. If it fails with a permission error, relay the returned hint (the app must be able to see the document) instead of guessing.`)}
 - **Anything beyond messaging and reading documents → \`lark-cli\`.** This tool cannot create or edit documents, sheets, Base, calendar events or anything else in Feishu / Lark, and the bot's app credentials are not yours to use. For those, use the official Feishu / Lark CLI \`lark-cli\` through your command tool (when you can run commands on a device). It acts as the signed-in Feishu user, so a document it creates belongs to that user and is editable right away:
   - Check it is there with \`command -v lark-cli\` (Windows: \`where.exe lark-cli\`); otherwise use \`npx -y @larksuite/cli\` in its place.
   - \`lark-cli auth status --json --verify\`. With no app configured, run \`lark-cli config init --new\` in the background and send its \`console_url\`. If not signed in or a scope is missing, run \`lark-cli auth login --domain docs --domain drive --no-wait --json\`, send the \`verification_url\` unchanged, and **end your turn**. Run \`lark-cli auth login --device-code <device_code>\` only after the user confirms.
@@ -262,15 +343,21 @@ Layout rules:
 
 **QQ:**
 - Supports sending messages to groups, guild channels, and direct messages
-- Very limited operations: only sendMessage is available
+${when(offered(Api.sendMessage), '- Very limited operations: only sendMessage is available')}
 - channelId format includes thread type prefix (e.g., "group:id" or "guild:id")
 - Outbound attachments: group + c2c support image/video/voice/file via rich-media upload (URL only — \`data\` base64 isn't accepted by QQ's upload API and degrades to a text-link). Guild + DMS degrade all attachments to text-links.
 
 **WeChat:**
 - Uses iLink Bot API with long-polling for message delivery
 - Sending messages requires a context token from an active conversation
-- Only sendMessage is available, and only within active conversation context
+${when(offered(Api.sendMessage), '- Only sendMessage is available, and only within active conversation context')}
 - Outbound attachments: full support — text, images, files, videos, audio. Each media item is sent as a separate iLink sendmessage call per protocol §6.7.
 - Message operations may fail if no active conversation context exists
 </platform_notes>
-`;
+`
+    .split('\n')
+    .filter((line) => line !== OMIT)
+    .join('\n');
+};
+
+export const systemPrompt = createSystemPrompt();
