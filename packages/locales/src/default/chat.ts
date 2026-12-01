@@ -4,6 +4,10 @@ export default {
   'directMention.progress.thinking': 'Thinking…',
   'directMention.progress.usingTool': 'Using {{name}}…',
   'directMention.progress.viewFullRecord': 'View full record',
+  'heteroAgent.executionTarget.wakeNoDeviceTime':
+    'No cloud device time left. Upgrade your plan or add balance to wake this device.',
+  'heteroAgent.executionTarget.wakeRunningLimit':
+    'Your plan runs no more cloud devices at once. Let another device pause first.',
   'sharePage.app.linkCopied': 'Link copied',
 
   'sharePage.app.open': 'Open app',

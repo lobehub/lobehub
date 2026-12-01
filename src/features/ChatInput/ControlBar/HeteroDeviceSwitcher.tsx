@@ -59,11 +59,17 @@ import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import GroupSubmenu from './GroupSubmenu';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { reconnectDevice } from './reconnectDevice';
+import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
+
+/** Toast for each wake refusal the user can act on. */
+const WAKE_REFUSAL_MESSAGE_KEYS = {
+  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
+  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
+} as const;
 
 const styles = stylex.create({
   button: {
@@ -277,11 +283,14 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
+        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
         toast.error(
           t(
-            managed
-              ? 'heteroAgent.executionTarget.wakeFailed'
-              : 'heteroAgent.executionTarget.reconnectFailed',
+            refusal
+              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
+              : managed
+                ? 'heteroAgent.executionTarget.wakeFailed'
+                : 'heteroAgent.executionTarget.reconnectFailed',
           ),
         );
       } finally {

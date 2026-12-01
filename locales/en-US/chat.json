@@ -1670,6 +1670,8 @@
   "heteroAgent.executionTarget.unselected": "Not selected",
   "heteroAgent.executionTarget.wake": "Wake now",
   "heteroAgent.executionTarget.wakeFailed": "Could not wake this cloud device. Try again.",
+  "heteroAgent.executionTarget.wakeNoDeviceTime": "No cloud device time left. Upgrade your plan or add balance to wake this device.",
+  "heteroAgent.executionTarget.wakeRunningLimit": "Your plan runs no more cloud devices at once. Let another device pause first.",
   "heteroAgent.executionTarget.wakeStarting": "The cloud device is still starting. A run on it waits until it is ready.",
   "heteroAgent.executionTarget.wakesWhenUsed": "Wakes when used",
   "heteroAgent.executionTarget.workspaceGroup": "Workspace Devices",

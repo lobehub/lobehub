@@ -25,6 +25,8 @@ export interface ManagedDeviceProvider {
   /**
    * Ask a managed device to run. Resolves when the request is accepted, not
    * when the device is online. Callers watch device presence for that.
+   * A refusal the user can act on throws an error carrying `wakeRefusal`
+   * (`ManagedDeviceWakeRefusal` in `@/server/services/deviceGateway/managedDeviceWake`).
    */
   wake: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
 }
