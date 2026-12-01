@@ -22,6 +22,14 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
  * purge removes them explicitly.
  */
 
+/** Messages whose tool-result images a delete is about to orphan. */
+export interface ToolResultImageScope {
+  agentIds?: string[];
+  messageIds?: string[];
+  sessionIds?: string[];
+  topicIds?: string[];
+}
+
 /**
  * Ids of the tool-result images the matching messages' tool calls show.
  * Trashed messages match too: they are exactly what a purge is about to delete.
@@ -29,12 +37,13 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
 export const findToolResultImageFileIds = async (
   db: LobeChatDatabase,
   owner: { userId: string; workspaceId?: string },
-  scope: { agentIds?: string[]; messageIds?: string[]; topicIds?: string[] },
+  scope: ToolResultImageScope,
 ): Promise<string[]> => {
-  const { agentIds = [], messageIds = [], topicIds = [] } = scope;
+  const { agentIds = [], messageIds = [], sessionIds = [], topicIds = [] } = scope;
   const matches = [
     messageIds.length > 0 ? inArray(messages.id, messageIds) : undefined,
     topicIds.length > 0 ? inArray(messages.topicId, topicIds) : undefined,
+    sessionIds.length > 0 ? inArray(messages.sessionId, sessionIds) : undefined,
     agentIds.length > 0 ? inArray(messages.agentId, agentIds) : undefined,
     agentIds.length > 0
       ? inArray(

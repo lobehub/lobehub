@@ -58,7 +58,11 @@ import {
   ownChatAttachment,
 } from '../../utils/fileVisibility';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import { findToolResultImageFileIds, toolResultFileUnreferenced } from './toolResultImages';
+import {
+  findToolResultImageFileIds,
+  toolResultFileUnreferenced,
+  type ToolResultImageScope,
+} from './toolResultImages';
 
 /**
  * Minimal file descriptor used to bootstrap user-uploaded files into a sandbox.
@@ -496,11 +500,7 @@ export class FileModel {
    * messages are deleted; pass the ids to {@link deleteUnreferencedToolResultFiles}
    * once they are gone.
    */
-  findToolResultImageFileIds = (scope: {
-    agentIds?: string[];
-    messageIds?: string[];
-    topicIds?: string[];
-  }): Promise<string[]> =>
+  findToolResultImageFileIds = (scope: ToolResultImageScope): Promise<string[]> =>
     findToolResultImageFileIds(
       this.db,
       { userId: this.userId, workspaceId: this.workspaceId },

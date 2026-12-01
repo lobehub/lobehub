@@ -3,8 +3,10 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { EvalCaseEnvironment, EvalRunConfig } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { agents } from '@/database/schemas';
+import { FileService } from '@/server/services/file';
 
 import type { EvalRunDeps } from './types';
 
@@ -161,7 +163,10 @@ export const resolveTopicAgentId = async (
   return topic?.agentId ?? fallbackAgentId ?? undefined;
 };
 
-/** Deletes the hidden Agents a run created (their topics cascade with them). */
+/**
+ * Deletes the hidden Agents a run created (their topics cascade with them),
+ * with the storage only they held.
+ */
 export const deleteCaseAgents = async (deps: EvalRunDeps, runId: string) => {
   const rows = await deps.db
     .select({ id: agents.id })
@@ -175,7 +180,17 @@ export const deleteCaseAgents = async (deps: EvalRunDeps, runId: string) => {
     );
   if (rows.length === 0) return;
 
-  await new AgentModel(deps.db, deps.userId, deps.workspaceId).batchDelete(
+  const { releasedFiles } = await new AgentModel(
+    deps.db,
+    deps.userId,
+    deps.workspaceId,
+  ).batchDelete(
     rows.map((row) => row.id),
+    { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
   );
+  if (releasedFiles.length > 0) {
+    await new FileService(deps.db, deps.userId, deps.workspaceId).deleteFiles(
+      releasedFiles.map((file) => file.url),
+    );
+  }
 };

@@ -99,14 +99,3 @@ export const findAgentIdsBySessionIds = async (
     .where(and(inArray(agentsToSessions.sessionId, sessionIds), ctx.agentsToSessionsOwnership()));
   return [...new Set(links.map((link) => link.agentId))];
 };
-
-/**
- * Batch delete agents by IDs.
- * This is a simpler delete that only removes the agent records.
- * Use this for virtual agents that don't have associated sessions.
- */
-export const batchDelete = async (ctx: AgentModelContext, agentIds: string[]) => {
-  if (agentIds.length === 0) return;
-
-  return ctx.db.delete(agents).where(and(ctx.ownership(), inArray(agents.id, agentIds)));
-};
