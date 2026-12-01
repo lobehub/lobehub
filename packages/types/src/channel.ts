@@ -161,6 +161,12 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * Worktrees per conversation branch that were dropped because their folder disappeared from
+   * the device. The next worktree for that branch gets a new git branch name, since the old
+   * branch still exists and `git worktree add -b` refuses it.
+   */
+  worktreeDrops?: Record<string, number>;
   /** Worktree per conversation branch: a Thread id, or `main` for the main timeline. */
   worktrees?: Record<string, ChannelMemberWorktree>;
   /** The configured directory could not host a worktree (e.g. not a git repo); retried later. */
