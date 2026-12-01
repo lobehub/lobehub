@@ -134,6 +134,30 @@ describe('buildListItems providers', () => {
     ]);
   });
 
+  it("keeps the matching provider's own model id in a row found by provider name", () => {
+    const view = buildListItems(
+      [
+        provider('anthropic', [model('claude-sonnet-4-5-20250929', 'Claude Sonnet 4.5')]),
+        provider('bedrock', [
+          model('global.anthropic.claude-sonnet-4-5-20250929-v1:0', 'Claude Sonnet 4.5'),
+        ]),
+      ],
+      { searchKeyword: 'bedrock' },
+    );
+
+    expect(view.items).toEqual([
+      {
+        data: expect.objectContaining({
+          model: expect.objectContaining({
+            id: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+          }),
+          providers: [expect.objectContaining({ id: 'bedrock' })],
+        }),
+        type: 'model-item-single',
+      },
+    ]);
+  });
+
   it('returns the empty-provider row and no rail without providers', () => {
     expect(buildListItems([])).toEqual({ items: [{ type: 'no-provider' }], providers: [] });
   });

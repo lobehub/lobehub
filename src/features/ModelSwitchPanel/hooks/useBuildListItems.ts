@@ -187,6 +187,10 @@ export const buildListItems = (
         if (isFeatured(modelItem.id, providerItem.id)) continue;
 
         const displayName = modelItem.displayName || modelItem.id;
+        // Filter provider/model pairs before merging: a row found by a provider name then holds
+        // only that provider and its own model id (Bedrock's Claude id differs from Anthropic's).
+        if (!matchesSearch(displayName) && !matchesSearch(providerItem.name)) continue;
+
         const entry = modelMap.get(displayName) ?? { displayName, model: modelItem, providers: [] };
         modelMap.set(displayName, entry);
         entry.providers.push(toProviderSummary(providerItem));
@@ -205,14 +209,7 @@ export const buildListItems = (
           ({ model, provider }) =>
             matchesSearch(model.displayName || model.id) || matchesSearch(provider.name),
         ),
-        // A provider-name match keeps only the matching providers in the row: a row selects its
-        // first provider on click, so searching "Copilot" must not leave OpenAI as that default.
-        ...sorted.flatMap((item) => {
-          if (matchesSearch(item.displayName)) return [toListItem(item)];
-
-          const providers = item.providers.filter((provider) => matchesSearch(provider.name));
-          return providers.length > 0 ? [toListItem({ ...item, providers })] : [];
-        }),
+        ...sorted.map(toListItem),
       ],
       providers,
     };
