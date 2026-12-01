@@ -5407,6 +5407,8 @@ When I am ___, I need ___
   'subscriptionAccounts.tabs.capacity': 'Capacity',
   'subscriptionAccounts.tabs.pools': 'Pools',
   'subscriptionAccounts.filter.allPools': 'All pools',
+  'subscriptionAccounts.pools.dragHint':
+    'Drag to set the priority. Among accounts with similar quota left, the higher one runs first.',
   'subscriptionAccounts.pools.desc':
     'Agents bound to a pool run on the account with the most quota left, on a device signed in to it.',
   'subscriptionAccounts.pools.create': 'New pool',

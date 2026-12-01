@@ -2520,6 +2520,7 @@
   "subscriptionAccounts.pools.deleteConfirm.descBound": "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
   "subscriptionAccounts.pools.deleteConfirm.title": "Delete “{{name}}”?",
   "subscriptionAccounts.pools.desc": "Agents bound to a pool run on the account with the most quota left, on a device signed in to it.",
+  "subscriptionAccounts.pools.dragHint": "Drag to set the priority. Among accounts with similar quota left, the higher one runs first.",
   "subscriptionAccounts.pools.edit": "Edit",
   "subscriptionAccounts.pools.empty.descAdmin": "Group shared subscription accounts into a pool, then bind agents to it: each run picks an account with quota and a device signed in to it.",
   "subscriptionAccounts.pools.empty.descMember": "A workspace admin can group shared subscription accounts into pools for agents to run on.",
