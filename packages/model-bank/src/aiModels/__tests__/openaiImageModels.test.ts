@@ -42,13 +42,21 @@ describe('GPT Image 2.5 model cards', () => {
   it('exposes exactly the verified parameters, so a field added to GPT Image 2 cannot leak', () => {
     // Literal list on purpose: derive it from gptImage2Schema and the leak this guards
     // against would pass unnoticed.
+    const hasBackground = 'background' in gptImage2Schema;
     expect(Object.keys(gptImage25Schema).sort()).toEqual([
+      ...(hasBackground ? ['background'] : []),
       'imageUrls',
       'prompt',
       'quality',
       'size',
     ]);
-    expect(() => ModelParamsMetaSchema.parse(gptImage25Schema)).not.toThrow();
+    const parsed = ModelParamsMetaSchema.parse(gptImage25Schema);
+    if (hasBackground) {
+      expect(parsed).toMatchObject({
+        background: { default: 'auto', enum: expect.arrayContaining(['transparent']) },
+        quality: { enum: GPT_IMAGE_25_QUALITY },
+      });
+    }
   });
 
   it.each(['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'])(

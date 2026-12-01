@@ -48,9 +48,11 @@ export const gptImage2Schema: ModelParamsSchema = {
 };
 
 // Listed field by field rather than spread from gptImage2Schema: a parameter added to
-// GPT Image 2 later must not appear on 2.5 until it has been verified there. The size and
-// reference-image constraints are shared by reference on purpose.
+// GPT Image 2 later must not appear on 2.5 until it has been verified there.
 export const gptImage25Schema: ModelParamsSchema = {
+  // Flare and Sunburst both support transparency. Reuse the shared option once
+  // background has been wired through the parameter validator and provider.
+  ...('background' in gptImage2Schema && { background: gptImage2Schema.background }),
   imageUrls: gptImage2Schema.imageUrls,
   prompt: { default: '' },
   // The GPT Image 2.5 model pages list six quality tiers. The two extra ones are rejected
