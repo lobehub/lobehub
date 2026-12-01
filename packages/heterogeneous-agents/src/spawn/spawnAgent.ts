@@ -19,7 +19,6 @@ import {
   buildMcpStartupEvent,
   type ClaudeCodeMcpServerState,
   type ClaudeCodeMcpStartupResult,
-  createMcpStatusRedactingTee,
   waitForClaudeCodeMcpStartup,
 } from '../adapters/claudeCode/mcpStartupWait';
 import {
@@ -53,6 +52,7 @@ import { AgentStreamPipeline, type UploadHeterogeneousImage } from './agentStrea
 import { resolveCliSpawnPlan } from './cliSpawn';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';
+import { createMcpStatusRedactingTee } from './mcpStatusRedactingTee';
 import { getHeterogeneousAgentSpawnEnv } from './presetEnv';
 import { assertSpawnableWorkingDirectory } from './workingDirectory';
 
