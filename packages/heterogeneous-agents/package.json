@@ -12,6 +12,7 @@
     "./errors": "./src/errors/index.ts",
     "./externalAgentRegistry": "./src/external/registry.ts",
     "./heteroExecProcess": "./src/spawn/heteroExecProcess.ts",
+    "./mcpStartup": "./src/adapters/claudeCode/mcpStartupWait.ts",
     "./codexAppServerArgs": "./src/adapters/codex/appServer/args.ts",
     "./codexAppServerParams": "./src/adapters/codex/appServer/params.ts",
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",

@@ -494,6 +494,14 @@ class AiAgentService {
   }
 
   /**
+   * Send the held first message of a Claude Code run hosted by `lh hetero exec`
+   * now, without waiting for its remaining MCP servers.
+   */
+  async skipHeteroMcpStartup(params: { operationId: string }) {
+    return await lambdaClient.aiAgent.skipHeteroMcpStartup.mutate(params);
+  }
+
+  /**
    * Switch the Claude Code permission mode of a run hosted by `lh hetero exec`
    * (the composer's mode chip, mid-run). `accepted` means Claude Code confirmed.
    */

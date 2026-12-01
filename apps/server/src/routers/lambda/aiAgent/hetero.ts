@@ -33,6 +33,7 @@ import {
   takeHeteroControl,
 } from '@/server/services/aiAgent/steerQueue/heteroControl';
 import { setHeteroPermissionMode } from '@/server/services/aiAgent/steerQueue/heteroPermissionMode';
+import { skipHeteroMcpStartup } from '@/server/services/aiAgent/steerQueue/heteroSkipMcpStartup';
 import { stopHeteroBackgroundTask } from '@/server/services/aiAgent/steerQueue/heteroStopTask';
 import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
 import {
@@ -182,6 +183,11 @@ const WaitHeteroSteerSchema = z.object({
 const StopHeteroBackgroundTaskSchema = z.object({
   operationId: z.string().min(1),
   taskId: z.string().min(1).max(256),
+});
+
+/** Schema for `aiAgent.skipHeteroMcpStartup` — stop waiting for Claude Code's MCP servers. */
+const SkipHeteroMcpStartupSchema = z.object({
+  operationId: z.string().min(1),
 });
 
 /** Schema for `aiAgent.setHeteroPermissionMode` — switch a running Claude Code's mode. */
@@ -877,6 +883,17 @@ export const heteroRouter = router({
     .mutation(async ({ input, ctx }) => {
       await assertControlsHeteroRun(ctx, input.operationId);
       return stopHeteroBackgroundTask(input.operationId, input.taskId);
+    }),
+  /**
+   * Send the first message of a Claude Code run hosted by `lh hetero exec`
+   * now, instead of waiting for its remaining MCP servers (the chat's
+   * "skip" on the startup wait). Rides the run's control channel.
+   */
+  skipHeteroMcpStartup: aiAgentWriteProcedure
+    .input(SkipHeteroMcpStartupSchema)
+    .mutation(async ({ input, ctx }) => {
+      await assertControlsHeteroRun(ctx, input.operationId);
+      return skipHeteroMcpStartup(input.operationId);
     }),
   /**
    * Switch the permission mode of a running Claude Code hosted by

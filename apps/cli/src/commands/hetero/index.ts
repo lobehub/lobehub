@@ -46,10 +46,12 @@ import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
 import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
+import { buildAgentProcessEnv } from './agentProcessEnv';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
 import { startLobeCcMcpServer } from './builtinMcp';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
+import { resolveMcpStartupWait } from './mcpStartupMemory';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
 import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
@@ -60,32 +62,6 @@ export const SUPPORTED_AGENT_TYPES = new Set<string>([
   DSH_AGENT_TYPE,
 ]);
 
-/**
- * Extra env for the spawned agent process.
- *
- * In server-ingest mode the run's operation and conversation arrive as CLI
- * arguments, not env, so the agent's own shell could not name them. Commands it
- * runs on behalf of this conversation — `lh goal create --conversation` for
- * `/goal`, evidence ingests — read `LOBEHUB_OPERATION_ID` / `LOBEHUB_TOPIC_ID`,
- * so they are echoed into the child. A standalone run has no server identity
- * and passes none.
- */
-export const buildAgentProcessEnv = ({
-  operationId,
-  pathEnv,
-  topicId,
-}: {
-  operationId?: string;
-  pathEnv?: string;
-  topicId?: string;
-}): Record<string, string> | undefined => {
-  const env: Record<string, string> = {
-    ...(pathEnv ? { PATH: pathEnv } : {}),
-    ...(operationId ? { LOBEHUB_OPERATION_ID: operationId } : {}),
-    ...(topicId ? { LOBEHUB_TOPIC_ID: topicId } : {}),
-  };
-  return Object.keys(env).length > 0 ? env : undefined;
-};
 const SUPPORTED_AGENT_TITLES = [
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ title }) => title),
   'DeepSeek Harness',
@@ -1032,6 +1008,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // Keep Claude Code's stdin open while it can still use input: closing it
     // early makes print mode kill background tasks after 10 minutes.
     liveInput: options.type === 'claude-code',
+    // A conversation run waits for MCP servers itself: the chat shows progress and a skip.
+    mcpStartupWait:
+      options.type === 'claude-code' && serverIngest
+        ? await resolveMcpStartupWait({ ...process.env, ...commandEnv })
+        : undefined,
     operationId,
     // Claude Code permission mode, Codex Plan switch.
     ...dispatchedModeSpawnOptions(options.type, resolved),

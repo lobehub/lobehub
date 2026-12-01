@@ -39,6 +39,11 @@ export interface HeteroControlContext {
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
   /** Aborted when the run's event stream ends. */
   signal: AbortSignal;
+  /**
+   * (Claude Code with `mcpStartupWait`) Send the first message now instead of
+   * waiting for MCP servers. False once nothing is held.
+   */
+  skipMcpStartup?: () => boolean;
 }
 
 /**
