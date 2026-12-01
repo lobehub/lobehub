@@ -39,6 +39,7 @@ import {
   agents,
   apiKeys,
   devices,
+  environments,
   session,
   users,
   workspaceMembers,
@@ -1019,6 +1020,24 @@ export class AdminConsoleModel extends AdminConsoleSettingsModel {
       .select({ deviceId: devices.deviceId, userId: devices.userId })
       .from(devices)
       .where(eq(devices.workspaceId, workspaceId));
+  };
+
+  /**
+   * Whether the workspace still owns run environments.
+   *
+   * `environments.workspace_id` is `onDelete: 'restrict'` on purpose — a
+   * environment row outlives its workspace only as far as its builds on the
+   * execution plane do. Deleting a workspace therefore has to be refused
+   * BEFORE any other side effect (device unenroll included), otherwise the
+   * console leaves a half-deleted workspace whose machines are already gone.
+   */
+  hasWorkspaceEnvironments = async (workspaceId: string): Promise<boolean> => {
+    const [row] = await this.db
+      .select({ id: environments.id })
+      .from(environments)
+      .where(eq(environments.workspaceId, workspaceId))
+      .limit(1);
+    return !!row;
   };
 
   /** Shares created from the console for one owner's personal device. */

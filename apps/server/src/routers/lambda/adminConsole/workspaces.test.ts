@@ -3,7 +3,7 @@ import { MAX_RESOURCE_COLLABORATORS_PER_ADD } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentHistoryJobs, devices, users, workspaces } from '@/database/schemas';
+import { agentHistoryJobs, devices, environments, users, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { adminConsoleRouter } from './index';
@@ -33,6 +33,8 @@ beforeEach(async () => {
   mocks.unenrollWorkspace.mockReset();
   mocks.unenrollWorkspace.mockResolvedValue({ success: true });
 
+  // `environments` restricts both `users` and `workspaces`, so it goes first.
+  await serverDB.delete(environments);
   await serverDB.delete(users);
   await serverDB.delete(agentHistoryJobs);
   await serverDB.delete(workspaces);
@@ -44,6 +46,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await serverDB.delete(environments);
   await serverDB.delete(users);
   await serverDB.delete(agentHistoryJobs);
   await serverDB.delete(workspaces);
@@ -390,5 +393,35 @@ describe('admin workspace management', () => {
       }),
     ).toHaveLength(1);
     expect(mocks.unenrollWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses to delete a workspace that still owns run environments', async () => {
+    const created = await admin().createWorkspace({ name: 'Environment Team' });
+    await serverDB.insert(devices).values({
+      deviceId: 'env-laptop',
+      identitySource: 'machine-id',
+      userId: ids.admin,
+      workspaceId: created.id,
+    });
+    await serverDB.insert(environments).values({
+      configuration: {},
+      name: 'Build env',
+      userId: ids.admin,
+      workspaceId: created.id,
+    });
+
+    await expect(admin().deleteWorkspace({ workspaceId: created.id })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: 'WORKSPACE_HAS_ENVIRONMENTS',
+    });
+
+    // `environments.workspace_id` is a restrict FK, so a late failure would
+    // land after the device loop had already detached the machine.
+    expect(mocks.unenrollWorkspace).not.toHaveBeenCalled();
+    expect(
+      await serverDB.query.devices.findMany({
+        where: (row, { eq }) => eq(row.workspaceId, created.id),
+      }),
+    ).toHaveLength(1);
   });
 });

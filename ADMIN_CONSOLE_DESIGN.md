@@ -892,10 +892,11 @@ P1 只交付用户管理：`/admin` 用户列表、搜索、详情、禁用 / �
 1. `assertWorkspace` → 不存在 `NOT_FOUND WORKSPACE_NOT_FOUND`；
 2. owner 校验 —— `WorkspaceModel.delete` 的 `DELETE` 带 `primaryOwnerId = 操作者`，管理员删别人的工作区会静默删 0 行，必须显式拒绝而不是静默成功；
 3. pending agent TRANSFER 检查 —— 命中即 `PRECONDITION_FAILED AGENT_TRANSFER_PENDING_OWNER_DELETE`，**此刻还没有任何写入**；
-4. 逐个工作区设备行 `deviceGateway.unenrollWorkspace`（尽力而为，离线视为成功：删行才是授权边界）→ 删行，`share_origin = 'admin'` 的共享行一并清掉；
-5. 删工作区 —— 成员行 / 团队行 /agents 等由 `workspaces.id` 外键级联。
+4. 运行环境检查 —— `environments.workspace_id` 是 `onDelete: 'restrict'`（构建产物在执行面），命中即 `PRECONDITION_FAILED WORKSPACE_HAS_ENVIRONMENTS`，同样在任何写入之前；
+5. 逐个工作区设备行 `deviceGateway.unenrollWorkspace`（尽力而为，离线视为成功：删行才是授权边界）→ 删行，`share_origin = 'admin'` 的共享行一并清掉；
+6. 删工作区 —— 成员行 / 团队行 /agents 等由 `workspaces.id` 外键级联。
 
-第 3 步放在设备处理**之前**是刻意的：否则一个被 transfer 拦下的删除会留下「设备已解绑、工作区还在」的半成品。
+第 3、4 步放在设备处理**之前**是刻意的：否则一个被 transfer 或 environment 拦下的删除会留下「设备已解绑、工作区还在」的半成品。
 
 ### 17.2 行身份必须用真实唯一键
 

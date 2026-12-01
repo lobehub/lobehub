@@ -150,6 +150,18 @@ export const adminWorkspaceProcedures = {
         });
       }
 
+      // `environments.workspace_id` is `onDelete: 'restrict'`: the row cannot
+      // vanish while its builds live on the execution plane. Checked here, with
+      // the transfer guard, so the refusal happens before any device is
+      // unenrolled — a failure after the loop would leave a workspace whose
+      // machines are already detached.
+      if (await ctx.adminModel.hasWorkspaceEnvironments(input.workspaceId)) {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'WORKSPACE_HAS_ENVIRONMENTS',
+        });
+      }
+
       const deviceRows = await ctx.adminModel.listWorkspaceDeviceRows(input.workspaceId);
       for (const row of deviceRows) {
         try {
