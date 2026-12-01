@@ -13,7 +13,6 @@ import { normalizeLocale } from '@/locales/resources';
 import { findSiteForOrigin } from '@/server/services/projectReview/sites';
 
 import {
-  accessTokenTTL,
   defaultResourceFor,
   expiresWithSession,
   extensionCorsDecision,
@@ -30,6 +29,7 @@ import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
 import { createInteractionPolicy } from './interaction-policy';
+import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
 
@@ -377,7 +377,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // 8. Token TTL
     ttl: {
       ...oidcArtifactTTL,
-      AccessToken: (ctx, token) => accessTokenTTL(token, oidcArtifactTTL.AccessToken),
+      AccessToken: (ctx, token) => defaultAccessTokenTTL(token, oidcArtifactTTL.AccessToken),
     },
   };
 

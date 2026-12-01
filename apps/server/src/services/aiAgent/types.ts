@@ -253,6 +253,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * instead of answering itself. Mirrors the client runtime's mention wiring.
    */
   mentionedAgents?: RuntimeMentionedAgent[];
+  /** OAuth client whose token authenticated the originating OpenAPI request; server-derived. */
+  oauthClientId?: string;
   /** Prepare dependent records after the operation is persisted, before any execution dispatch. */
   onOperationCreated?: (operationId: string) => Promise<void>;
   /** Parent message ID to continue from. Only takes effect when resume is true */

@@ -178,6 +178,7 @@ export interface RunRestServiceOptions {
   apiKeyId?: string;
   /** The run event journal; defaults to the deployment's stream event store. */
   journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
+  oauthClientId?: string;
   /** Defaults to the deployment's runtime state store (Redis, or in-memory). */
   stateManager?: IAgentStateManager;
 }
@@ -197,6 +198,7 @@ export class RunRestService extends BaseService {
   private readonly stateManager: IAgentStateManager;
   private journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
   private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
   constructor(
     db: LobeChatDatabase,
@@ -208,6 +210,7 @@ export class RunRestService extends BaseService {
     this.stateManager = options.stateManager ?? createAgentStateManager();
     this.journal = options.journal;
     this.apiKeyId = options.apiKeyId;
+    this.oauthClientId = options.oauthClientId;
   }
 
   private aiAgentService() {
@@ -366,6 +369,7 @@ export class RunRestService extends BaseService {
           ? await aiAgentService.execGroupAgent({
               agentId: supervisorId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               ...fileIds,
               groupId: input.groupId,
               message: input.input,
@@ -374,6 +378,7 @@ export class RunRestService extends BaseService {
           : await aiAgentService.execAgent({
               agentId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
               ...modelOverride,
@@ -671,6 +676,7 @@ export class RunRestService extends BaseService {
         {
           aiAgentService,
           apiKeyId: this.apiKeyId,
+          oauthClientId: this.oauthClientId,
           db: this.db,
           userId: this.userId,
           workspaceId: this.workspaceId,
