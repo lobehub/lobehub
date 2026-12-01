@@ -1,8 +1,10 @@
-import type { ShareVisitorConversation, ShareVisitorTopicGroup } from '@lobechat/types';
+import type {
+  ShareVisitorConversation,
+  ShareVisitorTopicDetail,
+  ShareVisitorTopicGroup,
+} from '@lobechat/types';
 
 import { channelService } from '@/services/channel';
-
-export type ShareVisitorTopicDetail = Awaited<ReturnType<typeof channelService.shareVisitorTopic>>;
 
 /** Visitors' conversations with the caller's shared Agent. */
 export const fetchShareVisitors = (agentId: string): Promise<ShareVisitorConversation[]> =>

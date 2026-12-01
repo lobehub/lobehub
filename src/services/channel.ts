@@ -5,6 +5,7 @@ import type {
   ChannelListItem,
   ChannelVisibility,
   ShareVisitorConversation,
+  ShareVisitorTopicDetail,
   ShareVisitorTopicGroup,
 } from '@lobechat/types';
 
@@ -106,7 +107,7 @@ class ChannelService {
   shareVisitorTopics = async (agentId: string): Promise<ShareVisitorTopicGroup[]> =>
     (await lambdaClient.channel.shareVisitorTopics.query({ agentId })).data;
   /** A visitor's run topic with its transcript, read-only for the Agent's owner. */
-  shareVisitorTopic = async (topicId: string) =>
+  shareVisitorTopic = async (topicId: string): Promise<ShareVisitorTopicDetail> =>
     (await lambdaClient.channel.shareVisitorTopic.query({ topicId })).data;
   detail = async (params: ChannelViewParams): Promise<ChannelDetail> =>
     // `ReplyWorks` renders the opt-in Work types (files, collections).
