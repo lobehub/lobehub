@@ -92,6 +92,16 @@ beforeEach(async () => {
       visibility: 'public',
       workspaceId,
     },
+    // Console-created share: public-only, enrolled under the device owner's
+    // userId, and revocable only from the admin console.
+    {
+      deviceId: 'admin-shared-device',
+      identitySource: 'machine-id',
+      shareOrigin: 'admin',
+      userId: ownerId,
+      visibility: 'public',
+      workspaceId,
+    },
     // Another member's private machine: visible to its enroller only.
     {
       deviceId: 'peer-private-device',
@@ -193,7 +203,7 @@ describe('a member sees the workspace pool, a viewer cannot write', () => {
         .filter((row) => row.scope === 'workspace')
         .map((row) => row.deviceId)
         .sort(),
-    ).toEqual(['peer-private-device', 'shared-device']);
+    ).toEqual(['admin-shared-device', 'peer-private-device', 'shared-device']);
     // No personal row and no workspace-B device leaks into a workspace-A list.
     expect(memberRows.map((row) => row.deviceId)).not.toContain('owner-personal-device');
     expect(memberRows.map((row) => row.deviceId)).not.toContain('peer-workspace-device');
@@ -205,6 +215,60 @@ describe('a member sees the workspace pool, a viewer cannot write', () => {
 
     expect(workspaceIdsInList).toContain('shared-device');
     expect(workspaceIdsInList).not.toContain('peer-private-device');
+  });
+
+  it('marks a console-created share so the UI can badge it', async () => {
+    const rows = await deviceCaller({ userId: memberId, workspaceId }).listDevices();
+    const adminShare = rows.find((row) => row.deviceId === 'admin-shared-device');
+
+    expect(adminShare).toMatchObject({
+      scope: 'workspace',
+      sharedByAdmin: true,
+      visibility: 'public',
+    });
+  });
+
+  it('refuses hide / remove / edit of a console-created share to every member', async () => {
+    // The workspace owner is also this row's `userId` (the console enrolls
+    // under the device owner's id), so without `assertNotAdminShare` the role
+    // and enroller gates would both let the mutation through.
+    for (const userId of [memberId, ownerId]) {
+      await expect(
+        workspaceCaller({ userId, workspaceId }).setWorkspaceDeviceVisibility({
+          deviceId: 'admin-shared-device',
+          visibility: 'private',
+        }),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining('administrator'),
+      });
+
+      await expect(
+        workspaceCaller({ userId, workspaceId }).removeWorkspaceDevice({
+          deviceId: 'admin-shared-device',
+        }),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining('administrator'),
+      });
+
+      await expect(
+        workspaceCaller({ userId, workspaceId }).updateWorkspaceDevice({
+          deviceId: 'admin-shared-device',
+          friendlyName: 'renamed-by-member',
+        }),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining('administrator'),
+      });
+    }
+
+    // None of the refused calls changed the shared row.
+    const rows = await serverDB.query.devices.findMany({
+      where: inArray(devices.deviceId, ['admin-shared-device']),
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ friendlyName: null, visibility: 'public' });
   });
 
   it('refuses a viewer write with a role-specific code', async () => {

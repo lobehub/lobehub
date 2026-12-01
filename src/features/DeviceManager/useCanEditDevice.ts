@@ -30,6 +30,10 @@ export const useCanEditDevice = () => {
   return useCallback(
     (device: DeviceListItem): boolean => {
       if (device.scope === 'personal') return true;
+      // Console-created shares are public-only and managed from the admin
+      // console: the server refuses rename / visibility / remove for them, so
+      // no role — workspace owner included — gets edit controls here.
+      if (device.sharedByAdmin) return false;
       if (!device.enroller) return false;
       if (isOwner) return true;
       if (!currentUserId) return false;

@@ -344,6 +344,11 @@ export const workspaceRouter = router({
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
+      // Console-created shares are managed from the admin console, so the member
+      // side is read-only for them — the same boundary remove / visibility
+      // enforce below. Checked before the role gate so the refusal names the
+      // real reason instead of "not the enroller".
+      assertNotAdminShare(row, 'edited');
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       assertWorkspaceDeviceEditable(role, ctx.userId, row.userId);
       const nextWorkingDirs = workingDirs

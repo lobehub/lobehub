@@ -1071,6 +1071,8 @@ export default {
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.adminShared': 'Shared by admin',
+  'devices.share.adminReadonlyHint':
+    'Shared by an administrator: read-only here. Ask an administrator to change or unshare it.',
   'devices.share.confirm': 'Share',
   'devices.share.detailLabel': 'Shared to workspaces',
   'devices.share.done': 'Done',
@@ -1138,6 +1140,10 @@ export default {
   'devices.visibility.publish': 'Publish to Workspace',
   'devices.visibility.publishConfirmTitle': 'Publish this device to the workspace?',
   'devices.visibilityTabs.private': 'Private',
+  'devices.workspaceHint.desc':
+    'Devices shared to a workspace are listed inside that workspace. Open it to see and use them.',
+  'devices.workspaceHint.open': 'View in {{name}}',
+  'devices.workspaceHint.title': 'Workspace devices live in their workspace',
   'devices.workingDirectory': 'Working dir: {{path}}',
   'apps.cli.copied': 'Copied',
   'apps.cli.copy': 'Copy',
