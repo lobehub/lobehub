@@ -5872,7 +5872,7 @@ When I am ___, I need ___
   'devicePools.agent.option': '{{name}} ({{count}} devices)',
   'devicePools.agent.missing': 'Deleted pool',
   'devicePools.agent.poolHint':
-    'Each run picks an online device in the pool. Share links and bot channels still use the device selected above.',
+    'Each run picks an online device in the pool, whichever target is selected above. The target and device above only apply to share links and bot channels.',
   'devicePools.agent.deviceHint':
     'Runs go to the device selected above. Switch to a device pool to spread runs across several devices.',
   'devicePools.agent.noPools':
