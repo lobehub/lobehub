@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 
 import {
   resolveAgentCredentialSpawnEnv,
@@ -41,6 +41,7 @@ import {
   registerAgentRun,
 } from './agentRunRegistry';
 import { runCredentialSpawnEnv } from './runCredentials';
+import { claimPrewarmedAgentRun, rememberAgentRunLaunch } from './heteroPrewarm';
 
 export interface SpawnHeteroAgentRunParams {
   agentId?: string;
@@ -115,6 +116,7 @@ export function spawnHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
+  rememberAgentRunLaunch(params);
   // Only agents that accept an installed credential pay for the lookup.
   if (params.agentType !== 'claude-code' && params.agentType !== 'codex') {
     return spawnWithAccountRouting(params, logger);
@@ -159,7 +161,7 @@ function spawnWithAccountRouting(
       return { reason: check.reason, status: 'rejected' as const };
     });
   }
-  if (!params.claudeAccountRouting) return startHeteroAgentRun(params, {}, logger);
+  if (!params.claudeAccountRouting) return claimOrStartHeteroAgentRun(params, logger);
 
   // A plain CLI device holds one Claude Code login (the one `claude` uses
   // here), so routing either confirms it or rejects a run pinned elsewhere.
@@ -171,6 +173,109 @@ function spawnWithAccountRouting(
     if (account.kind === 'spawn') return startHeteroAgentRun(params, account.env, logger);
     logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${account.reason}`);
     return { reason: account.reason, status: 'rejected' as const };
+  });
+}
+
+/**
+ * Run on the device's own login: hand the run to a prewarmed Claude Code when
+ * one matches (`heteroPrewarm.ts`), else spawn the wrapper cold. Only this
+ * path claims: a credential or account routing is never prewarmed. Run
+ * credentials go into the child's env at spawn, which a spare started before
+ * the run cannot take, so a run carrying any starts cold.
+ */
+async function claimOrStartHeteroAgentRun(
+  params: SpawnHeteroAgentRunParams,
+  logger?: SpawnHeteroAgentRunLogger,
+): Promise<AgentRunAckResult> {
+  const hasRunCredentials = Object.keys(params.credentials ?? {}).length > 0;
+  if (params.agentType === 'claude-code' && !hasRunCredentials) {
+    const child = await claimPrewarmedAgentRun(params, JSON.parse(buildStdinPayload(params)));
+    if (child) {
+      logger?.info?.(`hetero exec claimed a prewarmed agent (op=${params.operationId})`);
+      trackWrapperChild(child, params, logger);
+      return { status: 'accepted' };
+    }
+  }
+  return startHeteroAgentRun(params, {}, logger);
+}
+
+// systemContext / image attachments turn the payload into a content-block
+// array: context block first, then the user's prompt, then images — mirrors
+// the desktop path. `lh hetero exec` coerces both shapes via
+// coerceJsonPrompt.
+const buildStdinPayload = (params: SpawnHeteroAgentRunParams) =>
+  buildHeteroExecStdinPayload({
+    collaborationMode: params.collaborationMode,
+    imageList: params.imageList,
+    isNewSession: !params.resumeSessionId,
+    permissionMode: params.permissionMode,
+    prompt: params.prompt,
+    resumeFallbackSystemContext: params.resumeFallbackSystemContext,
+    systemContext: params.systemContext,
+    systemPrompt: params.systemPrompt,
+  });
+
+/**
+ * Track a started wrapper as this run's process: Stop finds it by operation id,
+ * and its registry entry goes once its process group is gone.
+ */
+function trackWrapperChild(
+  child: ChildProcess,
+  params: Pick<SpawnHeteroAgentRunParams, 'agentType' | 'operationId' | 'topicId' | 'workspaceId'>,
+  logger?: SpawnHeteroAgentRunLogger,
+) {
+  const { agentType, operationId, topicId, workspaceId } = params;
+  registerAgentRun(operationId, child);
+  // Register the child into the task registry so `cancelHeteroTask`
+  // dispatched from the server can resolve it by operationId and signal
+  // the whole process group. `detached: true` places the CLI in its own
+  // group; the inherited-group env contract keeps its agent descendants
+  // in that same group without affecting the connect daemon.
+  const pid = child.pid;
+  if (pid !== undefined) {
+    saveTask({
+      agentType,
+      operationId,
+      pid,
+      startedAt: new Date().toISOString(),
+      taskId: operationId,
+      topicId,
+      workspaceId,
+    });
+  }
+
+  child.on('exit', (code, signal) => {
+    // A wrapper killed outright (OOM, `kill -9`) never reports an end, and one
+    // that caught SIGINT/SIGTERM itself (130/143) reports only `cancelled`,
+    // which the server leaves running for whoever stopped it. Unless the
+    // server asked for this stop, nobody did: keep the entry so the daemon
+    // stops the run on the server like one a previous daemon left behind.
+    // A daemon that cannot reach that path drops the entry as before, and so
+    // does a remote-platform run, whose stop the server never confirms.
+    const unsettled =
+      canSettleUnsettledAgentRunExit() &&
+      isLocalHeterogeneousType(agentType) &&
+      !isAgentRunStopRequested(operationId) &&
+      (signal !== null || code === 130 || code === 143);
+    // Only remove the registry entry if the exiting PID still owns this
+    // task — a newer run that reused the same operationId must not be
+    // cleared by a stale exit event.
+    const ownsEntry = pid !== undefined && getTask(operationId)?.pid === pid;
+    if (pid !== undefined && ownsEntry && !unsettled) {
+      // The wrapper can exit before a background tool. Keep its process-group
+      // identity until cancellation can confirm all descendants have exited.
+      let groupExited = process.platform === 'win32';
+      if (!groupExited) {
+        try {
+          process.kill(-pid, 0);
+        } catch (error) {
+          groupExited = (error as NodeJS.ErrnoException).code === 'ESRCH';
+        }
+      }
+      if (groupExited) removeTask(operationId);
+    }
+    logger?.info?.(`hetero exec exited (op=${operationId}) code=${code} signal=${signal}`);
+    if (ownsEntry && unsettled) notifyUnsettledAgentRunExit();
   });
 }
 
@@ -186,14 +291,10 @@ function startHeteroAgentRun(
     assistantMessageId,
     args: extraArgs,
     cwd,
-    imageList,
     jwt,
     operationId,
-    prompt,
-    resumeFallbackSystemContext,
     resumeSessionId,
     serverUrl,
-    systemContext,
     topicId,
     workspaceId,
   } = params;
@@ -225,20 +326,7 @@ function startHeteroAgentRun(
     ...(extraArgs ?? []),
   ];
 
-  // systemContext / image attachments turn the payload into a content-block
-  // array: context block first, then the user's prompt, then images — mirrors
-  // the desktop path. `lh hetero exec` coerces both shapes via
-  // coerceJsonPrompt.
-  const stdinPayload = buildHeteroExecStdinPayload({
-    collaborationMode: params.collaborationMode,
-    imageList,
-    isNewSession: !resumeSessionId,
-    permissionMode: params.permissionMode,
-    prompt,
-    resumeFallbackSystemContext,
-    systemContext,
-    systemPrompt: params.systemPrompt,
-  });
+  const stdinPayload = buildStdinPayload(params);
 
   // A connector can itself be started inside another agent run. Its ambient
   // identity (and JWT file) belongs to that ancestor, not this dispatched run.
@@ -253,7 +341,6 @@ function startHeteroAgentRun(
       resolve(result);
     };
 
-    let pid: number | undefined;
     const child = spawn(process.execPath, [...process.execArgv, ...cliArgs], {
       cwd: spawnCwd,
       detached: true,
@@ -282,24 +369,7 @@ function startHeteroAgentRun(
     });
 
     child.once('spawn', () => {
-      registerAgentRun(operationId, child);
-      // Register the child into the task registry so `cancelHeteroTask`
-      // dispatched from the server can resolve it by operationId and signal
-      // the whole process group. `detached: true` places the CLI in its own
-      // group; the inherited-group env contract keeps its agent descendants
-      // in that same group without affecting the connect daemon.
-      pid = child.pid;
-      if (pid !== undefined) {
-        saveTask({
-          agentType,
-          operationId,
-          pid,
-          startedAt: new Date().toISOString(),
-          taskId: operationId,
-          topicId,
-          workspaceId,
-        });
-      }
+      trackWrapperChild(child, params, logger);
 
       // Only safe to write stdin once the process actually started.
       try {
@@ -316,40 +386,6 @@ function startHeteroAgentRun(
     child.once('error', (err) => {
       logger?.error?.(`hetero exec spawn failed (op=${operationId}): ${err.message}`);
       settle({ reason: err.message, status: 'rejected' });
-    });
-
-    child.on('exit', (code, signal) => {
-      // A wrapper killed outright (OOM, `kill -9`) never reports an end, and one
-      // that caught SIGINT/SIGTERM itself (130/143) reports only `cancelled`,
-      // which the server leaves running for whoever stopped it. Unless the
-      // server asked for this stop, nobody did: keep the entry so the daemon
-      // stops the run on the server like one a previous daemon left behind.
-      // A daemon that cannot reach that path drops the entry as before, and so
-      // does a remote-platform run, whose stop the server never confirms.
-      const unsettled =
-        canSettleUnsettledAgentRunExit() &&
-        isLocalHeterogeneousType(agentType) &&
-        !isAgentRunStopRequested(operationId) &&
-        (signal !== null || code === 130 || code === 143);
-      // Only remove the registry entry if the exiting PID still owns this
-      // task — a newer run that reused the same operationId must not be
-      // cleared by a stale exit event.
-      const ownsEntry = pid !== undefined && getTask(operationId)?.pid === pid;
-      if (pid !== undefined && ownsEntry && !unsettled) {
-        // The wrapper can exit before a background tool. Keep its process-group
-        // identity until cancellation can confirm all descendants have exited.
-        let groupExited = process.platform === 'win32';
-        if (!groupExited) {
-          try {
-            process.kill(-pid, 0);
-          } catch (error) {
-            groupExited = (error as NodeJS.ErrnoException).code === 'ESRCH';
-          }
-        }
-        if (groupExited) removeTask(operationId);
-      }
-      logger?.info?.(`hetero exec exited (op=${operationId}) code=${code} signal=${signal}`);
-      if (ownsEntry && unsettled) notifyUnsettledAgentRunExit();
     });
   });
 }

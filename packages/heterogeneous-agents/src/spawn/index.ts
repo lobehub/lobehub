@@ -278,6 +278,19 @@ export {
 } from '../core/acp/prompt';
 export { getHeterogeneousAgentSpawnEnv } from './presetEnv';
 export {
+  HeteroPrewarmHost,
+  type HeteroPrewarmHostOptions,
+  type PrewarmDispatchLaunch,
+} from './prewarmHost';
+export {
+  HeteroPrewarmPool,
+  type HeteroPrewarmPoolOptions,
+  type HeteroPrewarmWarmResult,
+  type PrewarmSpareSpec,
+  prewarmSpecKey,
+} from './prewarmPool';
+export { createPrewarmRunContext, type PrewarmRunContext } from './prewarmRunContext';
+export {
   type HeterogeneousAgentRuntimeState,
   type HeterogeneousAgentRuntimeStatus,
   type HeterogeneousAgentRuntimeTask,

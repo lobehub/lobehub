@@ -18,6 +18,7 @@
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",
     "./connectAgent": "./src/connectAgent.ts",
     "./models": "./src/models/index.ts",
+    "./prewarm": "./src/protocol/prewarm.ts",
     "./processFailure": "./src/spawn/classifyProcessFailure.ts",
     "./protocol": "./src/protocol/index.ts",
     "./quota": "./src/quota/index.ts",

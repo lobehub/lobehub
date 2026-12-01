@@ -70,8 +70,8 @@ export class ClaudeCodeRuntime implements HarnessRuntime {
   }
 
   /** The `lh` guide rides along as a skill, not as text in the user's turn. */
-  prepareConversationInput(
-    prompt: AgentPromptInput,
+  prepareConversationInput<P extends AgentPromptInput | Promise<AgentPromptInput>>(
+    prompt: P,
     { extraArgs, resumed, version }: HarnessConversationInputParams,
   ) {
     return prepareClaudeCodeLobeHubCli(prompt, [...extraArgs], { resumed, version });

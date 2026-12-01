@@ -77,8 +77,20 @@ export interface SpawnAgentOptions {
    * gets the `lh` guide as a skill only on a version known to load one.
    */
   commandVersion?: string;
+  /**
+   * Whether the run answers a LobeHub conversation, which gives Claude Code
+   * the `lh` guide as a skill. Defaults to whether `env` names a topic; a
+   * prewarmed run has none yet but always answers one.
+   */
+  conversation?: boolean;
   /** Working directory for the spawned child. Defaults to `process.cwd()`. */
   cwd?: string;
+  /**
+   * (Claude Code only) The prompt, for a process started before it exists: a
+   * prewarmed run spawns now and gets its first message when the user sends.
+   * Replaces `prompt`; `spawnAgent` resolves once it has settled.
+   */
+  deferredPrompt?: Promise<AgentPromptInput>;
   /** Create a dedicated Unix process group. Disable beneath a detached wrapper. */
   detached?: boolean;
   /** Extra environment variables merged on top of `process.env`. */
@@ -409,14 +421,18 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   // caller's env, not the inherited one: a standalone run nested inside some
   // other conversation is not answering it.
   const runtime = getHarnessRuntime(options.agentType);
+  if (options.deferredPrompt && options.agentType !== 'claude-code') {
+    throw new TypeError('A deferred prompt is supported for Claude Code only.');
+  }
+  const prompt = options.deferredPrompt ?? options.prompt;
   const lobeHubCli =
-    runtime.prepareConversationInput && options.env?.LOBEHUB_TOPIC_ID
-      ? await runtime.prepareConversationInput(options.prompt, {
+    runtime.prepareConversationInput && (options.conversation ?? !!options.env?.LOBEHUB_TOPIC_ID)
+      ? await runtime.prepareConversationInput(prompt, {
           extraArgs: options.extraArgs ?? [],
           resumed: Boolean(options.resumeSessionId),
           version: options.commandVersion,
         })
-      : { args: [], prompt: options.prompt };
+      : { args: [], prompt };
   // Before the image downloads start, so a failed write leaves nothing running.
   const systemPrompt =
     options.agentType === 'claude-code'
@@ -424,10 +440,12 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
           version: options.commandVersion,
         })
       : undefined;
-  const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
-    ...options.inputOptions,
-    signal: options.signal ?? options.inputOptions?.signal,
-  });
+  const pendingInput = Promise.resolve(lobeHubCli.prompt).then((resolvedPrompt) =>
+    buildAgentInput(options.agentType, resolvedPrompt, {
+      ...options.inputOptions,
+      signal: options.signal ?? options.inputOptions?.signal,
+    }),
+  );
   // Claude Code reads images inline from its stream-json stdin, so its argv
   // never depends on them (`buildClaudeCompatibleStdin` returns no args).
   // Start it while they download: it runs its SessionStart hooks and loads
@@ -743,13 +761,21 @@ const spawnCliAgent = async (
   // host can steer the run (skip the wait, cancel it) meanwhile.
   const mcpSkip = new AbortController();
   let mcpHolding = false;
+  // Progress is reported only once there is a message to hold: before that no
+  // one reads the events, and a prewarmed process can poll for a minute.
+  let promptArrivedAt: number | undefined;
+  let latestMcpServers: ClaudeCodeMcpStartupResult['servers'] = [];
+  let mcpSettled = false;
   const mcpWait =
     claudeLive && options.mcpStartupWait
       ? waitForClaudeCodeMcpStartup({
           expectClaudeAiConnectors: options.mcpStartupWait.expectClaudeAiConnectors,
           onProgress: (servers) => {
-            queue.push(buildMcpStartupEvent(options.operationId, { servers, state: 'waiting' }));
-            wake();
+            latestMcpServers = servers;
+            if (promptArrivedAt !== undefined) {
+              queue.push(buildMcpStartupEvent(options.operationId, { servers, state: 'waiting' }));
+              wake();
+            }
             options.mcpStartupWait?.onProgress?.(servers);
           },
           sendControlRequest: (request) => claudeLive.sendControlRequest(request),
@@ -765,10 +791,9 @@ const spawnCliAgent = async (
       : undefined;
   if (mcpWait) {
     mcpHolding = true;
-    // Show the hold (and its skip) from the start: Claude Code answers its
-    // first `mcp_status` only after it booted, and an empty list never
-    // counts as progress.
-    queue.push(buildMcpStartupEvent(options.operationId, { servers: [], state: 'waiting' }));
+    void mcpWait.then(() => {
+      mcpSettled = true;
+    });
   }
   let stdinPayload: string | undefined;
   try {
@@ -810,6 +835,16 @@ const spawnCliAgent = async (
     mcpSkip.abort();
   } else if (claudeLive && mcpWait) {
     const payload = stdinPayload;
+    const arrivedAt = Date.now();
+    promptArrivedAt = arrivedAt;
+    // Show the hold (and its skip) as soon as there is a message to hold:
+    // Claude Code answers its first `mcp_status` only after it booted, and an
+    // empty list never counts as progress. A prewarmed process may be done.
+    if (!mcpSettled) {
+      queue.push(
+        buildMcpStartupEvent(options.operationId, { servers: latestMcpServers, state: 'waiting' }),
+      );
+    }
     void mcpWait.then((result) => {
       mcpHolding = false;
       queue.push(
@@ -817,7 +852,8 @@ const spawnCliAgent = async (
           outcome: result.outcome,
           servers: result.servers,
           state: 'done',
-          waitedMs: result.waitedMs,
+          // How long the message was held, not how long the servers took.
+          waitedMs: Math.max(0, Date.now() - arrivedAt),
         }),
       );
       wake();
