@@ -314,6 +314,7 @@ export class ServerToolTransport implements ToolTransport {
               abortSignal: context.abortSignal,
               activatedSkills: context.activatedSkills as any,
               activeDeviceId: resolveRunActiveDeviceId(context.state),
+              executionBinding: context.state.binding?.executionBinding,
               agentFiles: resolveRunAgentFiles(
                 context.state,
                 resolveRunActiveDeviceId(context.state),

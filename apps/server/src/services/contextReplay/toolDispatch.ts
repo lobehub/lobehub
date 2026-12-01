@@ -45,9 +45,13 @@ const loadPolicy = async (input: ToolPolicyContext) => {
   });
   return { policy: { ...policy, agencyConfig }, topic };
 };
-const bindingOf = ({ policy, topic }: Awaited<ReturnType<typeof loadPolicy>>) => ({
+const bindingOf = ({
+  policy,
+  topic,
+}: Awaited<ReturnType<typeof loadPolicy>>): ContextReplayExecutionBinding => ({
   topicDeviceId: topic?.metadata?.boundDeviceId ?? null,
   agentDeviceId: policy.agencyConfig?.boundDeviceId ?? null,
+  executionTarget: policy.agencyConfig?.executionTarget ?? null,
 });
 export const getCurrentExecutionBinding = async (input: ToolPolicyContext) =>
   bindingOf(await loadPolicy(input));
@@ -82,7 +86,8 @@ export const assertCurrentToolDispatch = async (
     executionTarget: policy.agencyConfig?.executionTarget,
     plugins: withBuiltinRuntimePlugins(policy),
     conversationMode: topic?.metadata?.conversationMode,
-    currentDeviceId: topic?.metadata?.boundDeviceId ?? policy.agencyConfig?.boundDeviceId,
+    // Device and environment changes are judged against the binding this run
+    // started under (`expectedBinding`), never against the run's routed device.
     currentBinding: bindingOf(loaded),
     manifest: builtinTools.find((tool) => tool.identifier === input.identifier)?.manifest,
   });
