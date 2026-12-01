@@ -18,10 +18,10 @@ import {
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
 import {
   assertChannelDelivery,
-  ChannelDeliveryError,
   channelOriginOfRun,
   reportWebhookRunToChannel,
 } from './channelDelivery';

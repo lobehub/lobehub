@@ -123,7 +123,9 @@ vi.mock('@/server/services/mcp', () => ({
   },
 }));
 vi.mock('../../lifecycle', () => ({ removeInboundWebhook: mocks.remove }));
-vi.mock('../../channelDelivery', () => ({ channelOriginOfRun: mocks.channelOrigin }));
+vi.mock('@/business/server/channel/runDelivery', () => ({
+  channelOriginOfRun: mocks.channelOrigin,
+}));
 
 const NOW = new Date('2026-11-13T10:00:00Z');
 const connector = (patch: Partial<DecryptedConnector> = {}) =>
