@@ -41,7 +41,11 @@ import type {
   CreateDirectoryParams,
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
-import { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE, type DeviceCliRestartParams } from '@lobechat/types';
+import {
+  AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCliRestartParams,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
 
 import {
   assertOutsideAgentCredentialRoot,
@@ -56,6 +60,7 @@ import {
   defaultCopyAssetForPublish,
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
+  readFileForExport,
 } from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
@@ -114,6 +119,7 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'readFileForExport',
   'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
@@ -357,6 +363,10 @@ export const executeDeviceRpc = async (
 
     case 'getLocalFilePreview': {
       return deps.getLocalFilePreview(params as LocalFilePreviewUrlParams);
+    }
+
+    case 'readFileForExport': {
+      return readFileForExport(params as DeviceFileExportParams, deps.isExportRootApproved);
     }
 
     case 'runWorktreeFileOperation': {

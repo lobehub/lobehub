@@ -459,6 +459,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * response still reaches the caller; rejects when nothing is downloaded.
    */
   installAppUpdate?: () => Promise<InstallAppUpdateResult>;
+  /** Electron's additional approval for the canonical project or selected directory. */
+  isExportRootApproved?: (realRoot: string) => boolean;
   /** Query a heterogeneous CLI's model catalog on this execution host. */
   listHeterogeneousAgentModels?: (
     params: ListHeterogeneousAgentModelsParams,

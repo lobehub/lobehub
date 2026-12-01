@@ -397,6 +397,10 @@ export class DeviceGateway {
     return projectFiles.getLocalFilePreview(this.clientGetter, ...args);
   }
 
+  readFileForExport(...args: DeviceRpcArgs<typeof projectFiles.readFileForExport>) {
+    return projectFiles.readFileForExport(this.clientGetter, ...args);
+  }
+
   copyAssetForPublish(...args: DeviceRpcArgs<typeof projectFiles.copyAssetForPublish>) {
     return projectFiles.copyAssetForPublish(this.clientGetter, ...args);
   }
