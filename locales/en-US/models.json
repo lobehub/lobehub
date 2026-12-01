@@ -552,6 +552,7 @@
   "gemini-3.8-flash.description": "Gemini 3.8 Flash is Google's most intelligent Flash model, engineered for long-horizon software engineering, autonomous agents, and complex enterprise workflows.",
   "gemini-4-argon.description": "Gemini 4 Argon is Google's flagship reasoning model, built for complex software engineering, deep math and science, autonomous multi-step agents, and long decode up to 1M tokens.",
   "gemini-4-carbon.description": "Gemini 4 Carbon is Google's strongest model, with state-of-the-art cybersecurity and long-horizon capabilities for sustained agentic coding, multimodal knowledge work, and scientific reasoning.",
+  "gemini-4-hydrogen.description": "Gemini 4 Hydrogen is the fastest and most affordable Gemini 4 model, built for everyday coding, agents and high-volume multimodal work at Flash speed.",
   "gemini-4-neon.description": "Gemini 4 Neon sits between Hydrogen and Carbon, bringing near-Carbon quality to complex software engineering, knowledge work and science workflows at faster speeds and lower cost.",
   "gemini-flash-latest.description": "Points to gemini-3.8-flash",
   "gemini-flash-lite-latest.description": "Points to gemini-3.5-flash-lite",
