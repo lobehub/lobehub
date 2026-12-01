@@ -230,7 +230,11 @@ export const CalendarGroupRow = memo<CalendarGroupRowProps>(({ row, routeScope }
   const label =
     row.failed > 0
       ? t('taskList.calendar.groupLabelFailed', { count, failed: row.failed, name })
-      : t('taskList.calendar.groupLabel', { count, name });
+      : t('taskList.calendar.groupLabel', {
+          count,
+          name,
+          status: t(STATUS_LABEL_KEYS[row.status]),
+        });
 
   return (
     <Tooltip title={label}>

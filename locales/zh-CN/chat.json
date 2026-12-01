@@ -2991,7 +2991,7 @@
   "taskList.calendar.empty.create": "创建自动化任务",
   "taskList.calendar.empty.description": "自动化任务会按计划运行，每次运行的结果和一句备注都会出现在这里。",
   "taskList.calendar.empty.title": "还没有自动化任务",
-  "taskList.calendar.groupLabel": "{{name}} · 当天运行 {{count}} 次",
+  "taskList.calendar.groupLabel": "{{name}} · 当天运行 {{count}} 次 · {{status}}",
   "taskList.calendar.groupLabelFailed": "{{name}} · 当天运行 {{count}} 次，{{failed}} 次失败",
   "taskList.calendar.monthFormat": "YYYY年M月",
   "taskList.calendar.more": "还有 {{count}} 项",
