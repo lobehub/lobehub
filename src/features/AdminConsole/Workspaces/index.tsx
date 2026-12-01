@@ -10,7 +10,6 @@ import {
   Empty,
   Flexbox,
   Icon,
-  Input,
   Pagination,
   SearchBar,
   Spin,
@@ -30,50 +29,13 @@ import { useDensityTokens } from '@/styles/density';
 
 import { useAdminWorkspaceMembers, useAdminWorkspaces } from '../hooks/useAdminWorkspaces';
 import AddMemberModal from './AddMemberModal';
+import { openCreateWorkspaceModal } from './createWorkspaceModal';
 import { getWorkspaceErrorText } from './errorText';
 import MemberRow from './MemberRow';
 import { styles } from './style';
 
 /** How long typing settles before a keystroke becomes a workspace query. */
 const WORKSPACE_SEARCH_DEBOUNCE_MS = 300;
-
-const CreateWorkspaceForm = memo<{ onCreated: () => void }>(({ onCreated }) => {
-  const { t } = useTranslation('adminConsole');
-  const [name, setName] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  return (
-    <Flexbox gap={12} padding={16}>
-      <Text>{t('workspaces.name')}</Text>
-      <Input
-        placeholder={t('workspaces.namePlaceholder')}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-      />
-      <Button
-        loading={loading}
-        type={'primary'}
-        onClick={async () => {
-          if (!name.trim()) return;
-          setLoading(true);
-          try {
-            await adminConsoleService.createWorkspace({ name: name.trim() });
-            toast.success(t('workspaces.created'));
-            onCreated();
-          } catch (error) {
-            toast.error(getWorkspaceErrorText(error, t));
-          } finally {
-            setLoading(false);
-          }
-        }}
-      >
-        {t('workspaces.createOk')}
-      </Button>
-    </Flexbox>
-  );
-});
-
-CreateWorkspaceForm.displayName = 'AdminCreateWorkspaceForm';
 
 const MembersDrawer = memo<{ onClose: () => void; workspace: AdminWorkspaceListItem | null }>(
   ({ onClose, workspace }) => {
@@ -188,11 +150,9 @@ const Workspaces = memo(() => {
   const { data, isLoading, mutate } = useAdminWorkspaces({ page, q: debouncedKeyword });
 
   const openCreate = () => {
-    createModal({
-      content: <CreateWorkspaceForm onCreated={() => void mutate()} />,
-      footer: null,
-      title: t('workspaces.createTitle'),
-    });
+    // The dialog waits for the refreshed list before it closes, so the new row
+    // is on screen the moment the dialog leaves.
+    openCreateWorkspaceModal({ onCreated: () => mutate() });
   };
 
   const items = data?.items ?? [];
