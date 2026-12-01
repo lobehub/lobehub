@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { serverDBEnv } from '@/config/db';
 import { GenerationBatchModel } from '@/database/models/generationBatch';
 import { type GenerationBatchItem } from '@/database/schemas/generation';
 import { FileService } from '@/server/services/file';
@@ -105,7 +106,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).not.toHaveBeenCalled(); // no files to delete
   });
 
@@ -137,7 +138,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
   });
 
@@ -173,7 +174,7 @@ describe('generationBatchRouter', () => {
 
     // Database deletion should succeed even if thumbnail deletion fails
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
@@ -239,7 +240,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(mockDeleteFiles).toHaveBeenCalledTimes(1);
   });
@@ -310,7 +311,7 @@ describe('generationBatchRouter', () => {
 
     // Even with partial thumbnail deletion failure, batch deletion should succeed
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 

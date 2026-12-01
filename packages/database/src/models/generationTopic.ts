@@ -1,8 +1,4 @@
-import type {
-  ImageGenerationAsset,
-  ImageGenerationTopic,
-  VideoGenerationAsset,
-} from '@lobechat/types';
+import type { ImageGenerationTopic } from '@lobechat/types';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
@@ -13,6 +9,7 @@ import { users } from '../schemas/user';
 import type { LobeChatDatabase } from '../type';
 import type { GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import { releaseGenerationStorage } from './generationStorage';
 
 type GenerationTopicUpdate = Pick<Partial<ImageGenerationTopic>, 'coverUrl' | 'title'> & {
   visibility?: 'private' | 'public';
@@ -194,15 +191,17 @@ export class GenerationTopicModel {
    * Delete a generation topic and return associated file URLs for cleanup
    *
    * This method follows the "database first, files second" deletion principle:
-   * 1. First queries the topic with all its batches and generations to collect file URLs
-   * 2. Then deletes the database record (cascade delete handles related batches and generations)
-   * 3. Returns the deleted topic data and file URLs for cleanup
+   * 1. First queries the topic with all its batches and generations to collect their assets and files
+   * 2. Then deletes the topic (cascading to batches and generations) and the generations' `files` rows
+   * 3. Returns the deleted topic data and the storage keys nothing references any more
    *
    * @param id - The topic ID to delete
+   * @param removeGlobalFile - Drop `global_files` entries left unreferenced (`REMOVE_GLOBAL_FILE`)
    * @returns Object containing deleted topic data and file URLs to clean, or undefined if topic not found or access denied
    */
   delete = async (
     id: string,
+    removeGlobalFile: boolean = true,
   ): Promise<{ deletedTopic: GenerationTopicItem; filesToDelete: string[] } | undefined> => {
     // 1. First, get the topic with all its batches and generations to collect file URLs
     const topicWithBatches = await this.db.query.generationTopics.findFirst({
@@ -213,6 +212,7 @@ export class GenerationTopicModel {
             generations: {
               columns: {
                 asset: true,
+                fileId: true,
               },
             },
           },
@@ -225,35 +225,26 @@ export class GenerationTopicModel {
       return undefined;
     }
 
-    // 2. Collect all file URLs that need to be deleted
-    const filesToDelete: string[] = [];
+    // 2. Delete the topic (cascading to batches and generations) together with the generated files
+    return this.db.transaction(async (trx) => {
+      const [deletedTopic] = await trx
+        .delete(generationTopics)
+        .where(and(eq(generationTopics.id, id), this.ownership()))
+        .returning();
 
-    // Add cover image URL if exists
-    if (topicWithBatches.coverUrl) {
-      filesToDelete.push(topicWithBatches.coverUrl);
-    }
+      const generationKeys = await releaseGenerationStorage(trx, {
+        generations: topicWithBatches.batches.flatMap((batch) => batch.generations),
+        removeGlobalFile,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
 
-    // Add asset file URLs from all generations (video, cover, thumbnail)
-    for (const batch of topicWithBatches.batches) {
-      for (const gen of batch.generations) {
-        const asset = gen.asset as ImageGenerationAsset | VideoGenerationAsset | null;
-        if (asset?.url) filesToDelete.push(asset.url);
-        if (asset?.thumbnailUrl) filesToDelete.push(asset.thumbnailUrl);
-        if (asset && 'coverUrl' in asset && asset.coverUrl) {
-          filesToDelete.push(asset.coverUrl);
-        }
-      }
-    }
-
-    // 3. Delete the topic record (this will cascade delete all batches and generations)
-    const [deletedTopic] = await this.db
-      .delete(generationTopics)
-      .where(and(eq(generationTopics.id, id), this.ownership()))
-      .returning();
-
-    return {
-      deletedTopic,
-      filesToDelete,
-    };
+      return {
+        deletedTopic,
+        filesToDelete: topicWithBatches.coverUrl
+          ? [topicWithBatches.coverUrl, ...generationKeys]
+          : generationKeys,
+      };
+    });
   };
 }

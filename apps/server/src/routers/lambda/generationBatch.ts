@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { serverDBEnv } from '@/config/db';
 import { GenerationBatchModel } from '@/database/models/generationBatch';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -32,8 +33,11 @@ export const generationBatchRouter = router({
       if (!batch) return;
       assertWorkspaceRowManageable(ctx, batch.userId, 'generation batch');
 
-      // 1. Delete database records and get thumbnail URLs to clean
-      const result = await ctx.generationBatchModel.delete(input.batchId);
+      // 1. Delete database records (including the generated files) and get the storage keys to clean
+      const result = await ctx.generationBatchModel.delete(
+        input.batchId,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
 
       // If batch not found, return early
       if (!result) {

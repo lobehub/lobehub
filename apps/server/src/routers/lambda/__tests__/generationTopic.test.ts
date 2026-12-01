@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { FileService } from '@/server/services/file';
@@ -305,7 +306,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).not.toHaveBeenCalled(); // no files to delete
   });
 
@@ -338,7 +339,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl]); // verify file deletion was called
   });
 
@@ -374,7 +375,7 @@ describe('generationTopicRouter', () => {
 
     // Database deletion should succeed even if file deletion fails
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl]);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
@@ -418,7 +419,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl, ...mockThumbnailUrls]);
   });
 
@@ -457,7 +458,7 @@ describe('generationTopicRouter', () => {
 
     // Even with partial file deletion failure, topic deletion should succeed
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl, ...mockThumbnailUrls]);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
