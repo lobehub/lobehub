@@ -45,6 +45,7 @@ import { readAccountPoolUnavailable } from './accountPoolUnavailable';
 import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
+import { readDevicePoolUnavailable } from './devicePoolUnavailable';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
@@ -151,6 +152,10 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
 const AccountPoolUnavailableCard = dynamic(() => import('./AccountPoolUnavailableCard'), {
+  loading,
+  ssr: false,
+});
+const DevicePoolUnavailableCard = dynamic(() => import('./DevicePoolUnavailableCard'), {
   loading,
   ssr: false,
 });
@@ -559,6 +564,16 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       return (
         <AccountPoolUnavailableCard
           data={accountPoolUnavailable}
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
+
+    // Same for a device pool with no device for the run.
+    const devicePoolUnavailable = readDevicePoolUnavailable(error);
+    if (devicePoolUnavailable)
+      return (
+        <DevicePoolUnavailableCard
+          data={devicePoolUnavailable}
           onRetry={canRetry ? handleManualRetry : undefined}
         />
       );

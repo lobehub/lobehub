@@ -4916,4 +4916,21 @@ export default {
     "Couldn't update the share link. Check your network and try again.",
   'taskDetail.statusCascade.applyFailedRetry':
     "Couldn't update the task status. Check your network and try again.",
+  'heteroAgent.devicePool.error.viewPool': 'View device pools',
+  'heteroAgent.devicePool.error.retry': 'Retry',
+  'heteroAgent.devicePool.error.title.not-found': 'The device pool no longer exists',
+  'heteroAgent.devicePool.error.desc.not-found':
+    'The device pool this agent is bound to was deleted. Bind the agent to another pool or a device.',
+  'heteroAgent.devicePool.error.title.empty': 'The device pool has no device',
+  'heteroAgent.devicePool.error.desc.empty': 'Add a device to the pool, then try again.',
+  'heteroAgent.devicePool.error.title.all-paused': 'Every device in the pool is paused',
+  'heteroAgent.devicePool.error.desc.all-paused': 'Resume a device in the pool, then try again.',
+  'heteroAgent.devicePool.error.title.offline': 'No device in the pool is online',
+  'heteroAgent.devicePool.error.desc.offline':
+    'Start LobeHub or `lh connect` on a device in the pool, then try again.',
+  'heteroAgent.devicePool.error.title.no-login': 'No pool device is signed in to an account',
+  'heteroAgent.devicePool.error.desc.no-login':
+    'No online device in the device pool is signed in to an account of the account pool with quota left. Sign in to a pool account on one of them.',
+  'heteroAgent.devicePool.error.title.error': "Couldn't read the device pool",
+  'heteroAgent.devicePool.error.desc.error': 'Try again in a moment.',
 };

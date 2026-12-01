@@ -5,6 +5,7 @@ import type { DeviceExecutionTarget, DeviceListItem, WorkingDirConfig } from '@l
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { usePoolRoutedLabel } from '@/features/AgentDevicePool/usePoolRoutedLabel';
 import { resolveWorkspaceSurface } from '@/features/ChatInput/ControlBar/useWorkspaceSurface';
 import { devicePoolForAgent, devicePoolForTask } from '@/features/ExecutionTargetPicker';
 import { resolveAgentWorkingDirectoryConfig } from '@/helpers/agentWorkingDirectory';
@@ -199,8 +200,12 @@ export const useTaskRunTarget = (
   // dead "Follow agent" hint, although the run starts in a path on a machine.
   // Picking a directory then pins this machine (`applyTaskDirectorySelection`),
   // so the run is routed to where the path exists.
-  const inheritedDeviceId =
-    inheritedTarget === 'device'
+  // A pool-bound agent's run picks its device when it starts, so following it
+  // names the pool and pins no single machine (nor a folder on one).
+  const poolRouted = usePoolRoutedLabel(agencyConfig);
+  const inheritedDeviceId = poolRouted
+    ? undefined
+    : inheritedTarget === 'device'
       ? agencyConfig?.boundDeviceId
       : inheritedTarget === 'local'
         ? localDeviceId
@@ -255,6 +260,7 @@ export const useTaskRunTarget = (
 
   const unknownLabel = t('heteroAgent.executionTarget.unknownDevice');
   const inheritedLabel = (() => {
+    if (poolRouted) return poolRouted.label;
     if (inheritedTarget === 'device') {
       // The agent's own binding may be a private device: label it from the
       // agent's pool, not the narrower set a task may pin.
