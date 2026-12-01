@@ -1,18 +1,20 @@
-import { Icon, Tooltip } from '@lobehub/ui';
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import { Avatar, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ShapesIcon, SparklesIcon } from 'lucide-react';
 import { type FC, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ModelIcon } from '@/components/LobeIcons';
+import { ProductLogo } from '@/components/Branding/ProductLogo';
+import { ProviderIcon } from '@/components/LobeIcons';
+import { isCustomBranding } from '@/const/version';
 
-import { FEATURED_CATEGORY_ID, OTHER_CATEGORY_ID } from '../const';
-import { type ModelCategory } from '../types';
+import { type ProviderSummary } from '../types';
 
 // StyleX resolves `stylex.create` values at build time, so they must be declared in this file.
 const RAIL_WIDTH = 48;
 const ITEM_SIZE = 36;
+const ICON_SIZE = 22;
 
 const styles = stylex.create({
   indicator: {
@@ -70,34 +72,61 @@ const styles = stylex.create({
   },
 });
 
-interface CategoryRailProps {
-  /** Highlighted category; `undefined` while a search spans every category. */
-  activeCategory?: string;
-  categories: ModelCategory[];
-  onCategoryChange: (category: string) => void;
+interface ProviderRailProps {
+  /** Highlighted provider; `undefined` while a search spans every provider. */
+  activeProvider?: string;
+  onProviderChange: (provider: string) => void;
   /** Id of the list element the selected tab controls. */
   panelId: string;
+  providers: ProviderSummary[];
 }
 
 const NAVIGATION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home']);
 
-/** Left rail of the model switch panel: one icon per vendor category, like an app's tab bar. */
-export const CategoryRail: FC<CategoryRailProps> = ({
-  activeCategory,
-  categories,
-  onCategoryChange,
+/** Same logo as the provider's entry in the settings sidebar. */
+const ProviderLogo: FC<{ provider: ProviderSummary }> = ({
+  provider: { id, logo, name, source },
+}) => {
+  if (source === 'custom' && logo)
+    return (
+      <Avatar
+        alt={name || id}
+        avatar={logo}
+        shape={'square'}
+        size={ICON_SIZE}
+        style={{ borderRadius: 4 }}
+      />
+    );
+  if (isCustomBranding && id === BRANDING_PROVIDER) return <ProductLogo size={24} type={'flat'} />;
+
+  return (
+    <ProviderIcon
+      provider={id}
+      shape={'square'}
+      size={ICON_SIZE}
+      style={{ borderRadius: 4 }}
+      type={'avatar'}
+    />
+  );
+};
+
+/** Left rail of the model switch panel: one icon per provider, like an app's tab bar. */
+export const ProviderRail: FC<ProviderRailProps> = ({
+  activeProvider,
+  onProviderChange,
   panelId,
+  providers,
 }) => {
   const { t } = useTranslation('components');
-  // Roving tab stop: Tab enters the rail on the selected category (the first one while a search
-  // spans them all), and the arrow keys move between categories, as a vertical tablist does.
+  // Roving tab stop: Tab enters the rail on the selected provider (the first one while a search
+  // spans them all), and the arrow keys move between providers, as a vertical tablist does.
   const focusIndex = Math.max(
     0,
-    categories.findIndex((item) => item.id === activeCategory),
+    providers.findIndex((item) => item.id === activeProvider),
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!NAVIGATION_KEYS.has(event.key) || categories.length === 0) return;
+    if (!NAVIGATION_KEYS.has(event.key) || providers.length === 0) return;
     // The rail sits inside a dropdown menu, whose own arrow-key navigation would move focus away.
     event.preventDefault();
     event.stopPropagation();
@@ -105,7 +134,7 @@ export const CategoryRail: FC<CategoryRailProps> = ({
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
     const from = current === -1 ? focusIndex : current;
-    const count = categories.length;
+    const count = providers.length;
     const next =
       event.key === 'Home'
         ? 0
@@ -116,45 +145,33 @@ export const CategoryRail: FC<CategoryRailProps> = ({
             : (from - 1 + count) % count;
 
     tabs[next]?.focus();
-    onCategoryChange(categories[next].id);
+    onProviderChange(providers[next].id);
   };
 
   return (
     <div
-      aria-label={t('ModelSwitchPanel.category.label')}
+      aria-label={t('ModelSwitchPanel.providerRail')}
       aria-orientation="vertical"
       role="tablist"
       {...stylex.props(styles.root)}
       onKeyDown={handleKeyDown}
     >
-      {categories.map((category, index) => {
-        const active = category.id === activeCategory;
-        const label =
-          category.id === FEATURED_CATEGORY_ID
-            ? t('ModelSwitchPanel.category.featured')
-            : category.id === OTHER_CATEGORY_ID
-              ? t('ModelSwitchPanel.category.other')
-              : category.name;
+      {providers.map((provider, index) => {
+        const active = provider.id === activeProvider;
 
         return (
-          <Tooltip key={category.id} placement="right" title={label}>
+          <Tooltip key={provider.id} placement="right" title={provider.name}>
             <button
               aria-controls={panelId}
-              aria-label={label}
+              aria-label={provider.name}
               aria-selected={active}
               role="tab"
               tabIndex={index === focusIndex ? 0 : -1}
               type="button"
               {...stylex.props(styles.item, active && styles.itemActive)}
-              onClick={() => onCategoryChange(category.id)}
+              onClick={() => onProviderChange(provider.id)}
             >
-              {category.id === FEATURED_CATEGORY_ID ? (
-                <Icon icon={SparklesIcon} size={18} />
-              ) : category.iconModelId ? (
-                <ModelIcon model={category.iconModelId} size={20} />
-              ) : (
-                <Icon icon={ShapesIcon} size={18} />
-              )}
+              <ProviderLogo provider={provider} />
               {active && <span {...stylex.props(styles.indicator)} />}
             </button>
           </Tooltip>

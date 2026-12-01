@@ -17,8 +17,8 @@ import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
 import { menuKey, resolvePanelHiddenPredicate } from '../../utils';
-import { CategoryRail } from '../CategoryRail';
 import type { PricingMode } from '../ModelDetailPanel';
+import { ProviderRail } from '../ProviderRail';
 import { Toolbar } from '../Toolbar';
 import GenerationListItemRenderer from './GenerationListItemRenderer';
 import { ListItemRenderer } from './ListItemRenderer';
@@ -47,8 +47,8 @@ export const List: FC<ListProps> = ({
   provider: providerProp,
 }) => {
   const [searchKeyword, setSearchKeyword] = useState('');
-  /** The rail category the user picked; until then the list opens on the current model's. */
-  const [pickedCategory, setPickedCategory] = useState<string>();
+  /** The rail provider the user picked; until then the list opens on the current model's. */
+  const [pickedProvider, setPickedProvider] = useState<string>();
   const listId = useId();
   const { t: tCommon } = useTranslation('common');
   const newLabel = tCommon('new');
@@ -92,13 +92,13 @@ export const List: FC<ListProps> = ({
   // Generation lists (image, video, music) are the only ones rendered with their own row
   // component.
   const {
-    activeCategory,
-    categories,
+    activeProvider,
     items: listItems,
+    providers,
   } = useBuildListItems(enabledList, {
-    activeModel: { model, provider },
-    category: pickedCategory,
+    currentProvider: provider,
     featuredModels: resolveListGuardOptions(!!ModelItemComponent, featuredModels),
+    provider: pickedProvider,
     searchKeyword,
     sortModelLast,
   });
@@ -158,22 +158,22 @@ export const List: FC<ListProps> = ({
     hasInitializedPositionRef.current = true;
   }, [listHeight, activeKey]);
 
-  const handleCategoryChange = useCallback((category: string) => {
-    setPickedCategory(category);
-    // A category pick browses that vendor, so it leaves the search that spanned all of them.
+  const handleProviderChange = useCallback((providerId: string) => {
+    setPickedProvider(providerId);
+    // A provider pick browses that provider, so it leaves the search that spanned all of them.
     setSearchKeyword('');
     if (listRef.current) listRef.current.scrollTop = 0;
   }, []);
 
   return (
     <Flexbox horizontal flex={1} style={{ minHeight: 0 }}>
-      {/* A single category leaves nothing to switch between, so the list keeps the full width. */}
-      {categories.length > 1 && (
-        <CategoryRail
-          activeCategory={activeCategory}
-          categories={categories}
+      {/* A single provider leaves nothing to switch between, so the list keeps the full width. */}
+      {providers.length > 1 && (
+        <ProviderRail
+          activeProvider={activeProvider}
           panelId={listId}
-          onCategoryChange={handleCategoryChange}
+          providers={providers}
+          onProviderChange={handleProviderChange}
         />
       )}
       <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>

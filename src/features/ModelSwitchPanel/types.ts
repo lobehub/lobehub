@@ -22,15 +22,18 @@ export interface FeaturedModel {
   providerId: string;
 }
 
+/** What the panel shows of a provider: its rail entry and the provider choices of a row. */
+export interface ProviderSummary {
+  id: string;
+  logo?: string;
+  name: string;
+  source?: EnabledProviderWithModels['source'];
+}
+
 export interface ModelWithProviders {
   displayName: string;
   model: AiModelForSelect;
-  providers: Array<{
-    id: string;
-    logo?: string;
-    name: string;
-    source?: EnabledProviderWithModels['source'];
-  }>;
+  providers: ProviderSummary[];
 }
 
 export type ListItem =
@@ -51,16 +54,6 @@ export type ListItem =
   | {
       type: 'no-provider';
     };
-
-/** One entry of the panel's left rail; picking it lists only that category's models. */
-export interface ModelCategory {
-  /** A model of the category; the rail shows that model's icon, the same one its rows show. */
-  iconModelId?: string;
-  /** `FEATURED_CATEGORY_ID`, `OTHER_CATEGORY_ID`, or a vendor series key. */
-  id: string;
-  /** Vendor name of a series category; the featured and other categories use localized labels. */
-  name?: string;
-}
 
 export type DropdownPlacement = DropdownMenuPlacement;
 

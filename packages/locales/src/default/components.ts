@@ -209,9 +209,6 @@ export default {
   'ModelSelect.staleModel.restricted.tag': 'Restricted',
   'ModelSelect.staleModel.restricted.tooltip':
     'This model is above the model tier your workspace admin allows you. Please choose another model.',
-  'ModelSwitchPanel.category.featured': 'Featured',
-  'ModelSwitchPanel.category.label': 'Model vendors',
-  'ModelSwitchPanel.category.other': 'Other',
   'ModelSwitchPanel.detail.abilities': 'Abilities',
   'ModelSwitchPanel.detail.abilities.audio': 'Audio',
   'ModelSwitchPanel.detail.abilities.files': 'Files',
@@ -300,6 +297,7 @@ export default {
     '{{dimension}} score {{score}}/100 (relative to the top-rated model)',
   'ModelSwitchPanel.manageProvider': 'Manage Provider',
   'ModelSwitchPanel.provider': 'Provider',
+  'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
