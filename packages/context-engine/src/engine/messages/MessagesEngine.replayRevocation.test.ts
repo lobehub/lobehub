@@ -244,6 +244,7 @@ describe('context replay after source changes', () => {
       user('u1'),
       {
         id: 'a-read',
+        agentId: 'agt_1',
         content: '',
         role: 'assistant',
         tools: [read],
@@ -251,6 +252,7 @@ describe('context replay after source changes', () => {
       },
       {
         id: 't-read',
+        agentId: 'agt_1',
         content: 'GONE FILE BODY',
         plugin: read,
         role: 'tool',
@@ -261,6 +263,7 @@ describe('context replay after source changes', () => {
     ] as unknown as UIChatMessage[];
     const result = await run({
       contextReplay: {
+        actorId: 'agt_1',
         invocationId: 'a3',
         validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
       },
@@ -392,7 +395,7 @@ describe('context replay after source changes', () => {
         validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
       },
       messages,
-      revokedDocumentReads: [{ agentId: 'agt_member', documentIds: [] }],
+      // The host sends no revoked-read sets when every member can still read everything.
     });
     const rendered = JSON.stringify(result.messages);
     expect(rendered).not.toContain('MEMBER REPLY');

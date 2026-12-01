@@ -139,7 +139,15 @@ export const prepareContextReplay = async (
   const replaceable = (source: string) => {
     if (compressedReads.has(source)) return false;
     const reads = visibleReads.filter((read) => `document-read:${read.documentId}` === source);
-    return reads.length > 0 && reads.every((read) => scopeOf(read.agentId) === actorScope);
+    // Match the recorded reader, not its filter scope: without member sets every reader
+    // shares the fallback scope, which would hide another member's read as the actor's.
+    return (
+      reads.length > 0 &&
+      reads.every(
+        (read) =>
+          (!!replay.actorId && read.agentId === replay.actorId) || (!actorScope && !read.agentId),
+      )
+    );
   };
   const revoked = new Set(
     [...denied].filter(
