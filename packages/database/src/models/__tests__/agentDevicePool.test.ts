@@ -125,9 +125,7 @@ describe('AgentDevicePoolModel', () => {
     });
 
     // By member row: refused for another pool's id, then removed.
-    const [secondMember] = (await model.listMembers(pool.id)).filter(
-      (m) => m.deviceId === second.id,
-    );
+    const secondMember = (await model.listMembers(pool.id)).find((m) => m.deviceId === second.id)!;
     const other = await model.create({ name: 'Other' });
     expect(await model.removeMemberById(other.id, secondMember.id)).toBe(false);
     expect(
