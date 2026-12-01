@@ -606,6 +606,9 @@ describe('createOpenAICompatibleImage', () => {
   });
 
   describe('image mode - background parameter', () => {
+    const referenceImage =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
     const mockImageResponse = { data: [{ b64_json: 'backgroundResult' }] };
 
     it('should omit background when it is auto', async () => {
@@ -641,21 +644,13 @@ describe('createOpenAICompatibleImage', () => {
     });
 
     it('should omit background auto on the edit path too', async () => {
-      const mockArrayBuffer = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        arrayBuffer: async () => mockArrayBuffer,
-        headers: {
-          get: (name: string) => (name === 'content-type' ? 'image/jpeg' : null),
-        },
-      } as any);
       vi.mocked(mockClient.images.edit).mockResolvedValue(mockImageResponse as any);
 
       const payload: CreateImagePayload = {
         model: 'gpt-image-2',
         params: {
           background: 'auto',
-          imageUrl: 'https://example.com/reference.jpg',
+          imageUrl: referenceImage,
           prompt: 'Adjust the subject',
         },
       };
@@ -666,21 +661,13 @@ describe('createOpenAICompatibleImage', () => {
     });
 
     it('should forward the background parameter on the edit path', async () => {
-      const mockArrayBuffer = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        arrayBuffer: async () => mockArrayBuffer,
-        headers: {
-          get: (name: string) => (name === 'content-type' ? 'image/jpeg' : null),
-        },
-      } as any);
       vi.mocked(mockClient.images.edit).mockResolvedValue(mockImageResponse as any);
 
       const payload: CreateImagePayload = {
         model: 'gpt-image-2',
         params: {
           background: 'transparent',
-          imageUrl: 'https://example.com/reference.jpg',
+          imageUrl: referenceImage,
           prompt: 'Cut out the subject',
         },
       };
