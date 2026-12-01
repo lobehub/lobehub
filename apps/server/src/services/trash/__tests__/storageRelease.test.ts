@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TRASH_RETENTION_MS } from '@lobechat/const';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { FileSource } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
@@ -309,6 +310,33 @@ describe('storage release on permanent delete', () => {
         expect.arrayContaining(['file-copied-image', 'file-collected-image']),
       );
       expect(deletedKeys).toEqual([]);
+    });
+  });
+
+  describe('agent document trash sweep', () => {
+    it('purges agent documents trashed longer than the retention window with their uploads', async () => {
+      const agent = await agentModel.create({ title: 'Writer' });
+      const expired = await addAgentDocument(agent.id, 'file-expired-doc');
+      const recent = await addAgentDocument(agent.id, 'file-recent-doc');
+      await serverDB
+        .update(agentDocuments)
+        .set({ deletedAt: new Date(Date.now() - TRASH_RETENTION_MS - 1000) })
+        .where(eq(agentDocuments.id, expired.bindingId));
+      await serverDB
+        .update(agentDocuments)
+        .set({ deletedAt: new Date() })
+        .where(eq(agentDocuments.id, recent.bindingId));
+
+      await TrashService.sweepExpired(serverDB);
+
+      expect(
+        await serverDB
+          .select({ id: documents.id })
+          .from(documents)
+          .where(inArray(documents.id, [expired.documentId, recent.documentId])),
+      ).toEqual([{ id: recent.documentId }]);
+      expect(await fileIds(['file-expired-doc', 'file-recent-doc'])).toEqual(['file-recent-doc']);
+      expect(deletedKeys).toEqual(['files/file-expired-doc.png']);
     });
   });
 });
