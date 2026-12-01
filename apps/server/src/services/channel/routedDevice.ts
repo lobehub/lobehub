@@ -116,8 +116,14 @@ export const resolveChannelRoutedDevice = async (
   // directory's device, which only the run resolves, so it is not gated here.
   if (continuation?.projectWorkingDirectoryId) return;
   // A pool-bound Agent's run picks its device when it starts; its own binding
-  // may be stale or empty, so it says nothing about where the run goes.
-  if (isDevicePoolRouted(agencyConfig) || isAccountPoolRouted(agencyConfig)) return;
+  // may be stale or empty, so it says nothing about where the run goes. A
+  // shared Agent's run never reaches the pool (it keeps the Agent's own
+  // device), so that device is still gated.
+  if (
+    !executionConfig.share &&
+    (isDevicePoolRouted(agencyConfig) || isAccountPoolRouted(agencyConfig))
+  )
+    return;
   const topicPinnedDeviceId =
     !continuation?.groupId || continuation.agentId === agentId
       ? continuation?.metadata?.boundDeviceId

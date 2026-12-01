@@ -145,6 +145,20 @@ describe('resolveChannelRoutedDevice', () => {
       ).toBeUndefined();
   });
 
+  it("still gates a shared pool-bound Agent's run on its own device", async () => {
+    const shared = {
+      ...run({ ...claudeOnDevice, devicePoolId: 'dpool' }),
+      executionConfig: {
+        agencyConfig: { ...claudeOnDevice, devicePoolId: 'dpool' },
+        share: { agentId: 'agt' },
+      } as never,
+    };
+    expect(await resolveChannelRoutedDevice(db(), shared, presence())).toEqual({
+      deviceId: 'agent-device',
+      online: false,
+    });
+  });
+
   it('leaves a project-directory conversation to the run', async () => {
     const continued = {
       ...run(claudeOnDevice),
