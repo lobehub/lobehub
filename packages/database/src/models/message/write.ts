@@ -6,7 +6,7 @@ import type {
   UpdateMessageParams,
 } from '@lobechat/types';
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
@@ -18,9 +18,11 @@ import {
   messageQueryChunks,
   messages,
   messagesFiles,
+  topics,
 } from '../../schemas';
-import type { Transaction } from '../../type';
-import { buildWorkspacePayload } from '../../utils/workspace';
+import type { LobeChatDatabase, Transaction } from '../../type';
+import { notShareVisitorTopic } from '../../utils/shareVisitor';
+import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { recomputeTopicUsage } from '../topicUsage';
 import { MessageScope } from './scope';
 import type { ModelTimingContext } from './types';
@@ -83,6 +85,30 @@ interface SplitCreateMessageParams {
 }
 
 export class MessageWriteMutations extends MessageScope {
+  private commitConversationMode = async (trx: Transaction, message: CreateMessageParams) => {
+    const mode = message.metadata?.conversationMode;
+    if (message.role !== 'user' || !message.topicId || !mode) return;
+    const scope = and(
+      eq(topics.id, message.topicId),
+      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
+      this.includeShareVisitor ? undefined : notShareVisitorTopic(),
+    );
+    const [topic] = await trx
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(scope)
+      .for('update');
+    if (!topic) throw new Error('Conversation topic is unavailable');
+    const lockedMode = topic.metadata?.conversationMode;
+    if (lockedMode && lockedMode !== mode)
+      throw Object.assign(new Error('Conversation mode is locked'), { status: 409 });
+    if (!lockedMode) {
+      await trx
+        .update(topics)
+        .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+        .where(scope);
+    }
+  };
   /**
    * Row-lock message roots in id order (`SELECT … FOR UPDATE`) and return
    * their content. Only meaningful on a transaction-bound instance; used by the
@@ -248,6 +274,7 @@ export class MessageWriteMutations extends MessageScope {
     timing?: ModelTimingContext,
     timingPrefix: string = 'db.message.create',
   ): Promise<DBMessageItem> => {
+    await this.commitConversationMode(trx, params);
     const { insert, relations } = this.splitCreateMessageParams(params);
 
     const [item] = (await runTimedStage(
@@ -328,6 +355,7 @@ export class MessageWriteMutations extends MessageScope {
       'db.message.createUserAndAssistant.transaction',
       () =>
         this.db.transaction(async (trx) => {
+          await this.commitConversationMode(trx, userMessage);
           const userPayload = this.splitCreateMessageParams(userMessageWithTimestamp);
           const assistantPayload = this.splitCreateMessageParams(assistantMessageWithParent);
           const insertedMessages = (await runTimedStage(
@@ -510,6 +538,105 @@ export class MessageWriteMutations extends MessageScope {
       console.error('Update message error:', error);
       return { success: false };
     }
+  };
+
+  /**
+   * Flush a streamed assistant message's accumulated text, reasoning and
+   * metadata, unless a newer snapshot is already stored: ONE conditional UPDATE.
+   *
+   * A request that timed out on one replica can still reach its flush after the
+   * producer's retry (served by another replica) stored newer snapshots, and
+   * writing then would roll the message back. The row's own
+   * `metadata.heteroTextSnapshotSeq` / `heteroReasoningSnapshotSeq` (missing = 0)
+   * say which write is newer, and checking them inside the statement avoids a
+   * read round trip and the read-compare-write race of a separate lookup.
+   *
+   * Per channel: when `textSeq` (resp. `reasoningSeq`) is given and the stored
+   * seq is greater, that channel's column and its seq stamp are left untouched;
+   * an equal or lower stored seq is overwritten (a redelivery is idempotent).
+   * Without a seq the channel is written unconditionally. When every channel
+   * that carries a seq is stale and nothing else is written, no row changes.
+   *
+   * `metadata` is merged one level deep into the stored metadata (the seq keys
+   * in it are ignored: pass them as `textSeq` / `reasoningSeq`). A `usage` in it
+   * goes to the dedicated column like `update` does.
+   *
+   * @returns `applied: false` when the row is outside this scope or every
+   * guarded channel was stale
+   */
+  updateStreamedContent = async (
+    id: string,
+    {
+      content,
+      metadata,
+      reasoning,
+      reasoningSeq,
+      textSeq,
+    }: {
+      content?: string;
+      metadata?: Record<string, any>;
+      reasoning?: { content?: string };
+      reasoningSeq?: number;
+      textSeq?: number;
+    },
+  ): Promise<{ applied: boolean }> => {
+    const { usage, ...metadataPatch } = metadata ?? {};
+
+    const storedSeq = (key: string): SQL =>
+      sql`(CASE WHEN jsonb_typeof(${messages.metadata} -> ${key}) = 'number' THEN (${messages.metadata} ->> ${key})::numeric ELSE 0 END)`;
+    const staleWhen = (key: string, seq: number | undefined): SQL | undefined =>
+      seq !== undefined && seq > 0 ? sql`${storedSeq(key)} > ${seq}` : undefined;
+    const textStale = staleWhen('heteroTextSnapshotSeq', textSeq);
+    const reasoningStale = staleWhen('heteroReasoningSnapshotSeq', reasoningSeq);
+
+    /** The new value, or the stored one when this channel is stale. */
+    const guarded = (stale: SQL | undefined, column: SQL, value: SQL): SQL =>
+      stale ? sql`CASE WHEN ${stale} THEN ${column} ELSE ${value} END` : value;
+
+    const seqStamp = (key: string, seq: number | undefined, stale: SQL | undefined): SQL =>
+      seq === undefined
+        ? sql`'{}'::jsonb`
+        : stale
+          ? sql`CASE WHEN ${stale} THEN '{}'::jsonb ELSE jsonb_build_object(${key}::text, ${seq}::numeric) END`
+          : sql`jsonb_build_object(${key}::text, ${seq}::numeric)`;
+
+    const set: Record<string, SQL | number | object> = {
+      metadata: sql`${usage ? sql`(COALESCE(${messages.metadata}, '{}'::jsonb) - 'usage')` : sql`COALESCE(${messages.metadata}, '{}'::jsonb)`} || ${JSON.stringify(metadataPatch)}::jsonb || ${seqStamp('heteroTextSnapshotSeq', textSeq, textStale)} || ${seqStamp('heteroReasoningSnapshotSeq', reasoningSeq, reasoningStale)}`,
+    };
+    if (content !== undefined) {
+      set.content = guarded(textStale, sql`${messages.content}`, sql`${content}`);
+    }
+    if (reasoning !== undefined) {
+      set.reasoning = guarded(
+        reasoningStale,
+        sql`${messages.reasoning}`,
+        sql`${JSON.stringify(reasoning)}::jsonb`,
+      );
+    }
+    if (usage) set.usage = usage;
+
+    // Every guarded channel that was passed is stale: the batch holds nothing
+    // newer than the row, so metadata, usage and the topic roll-up stay as they are.
+    const guardedStale = [textStale, reasoningStale].filter((s): s is SQL => !!s);
+    const nothingNewer =
+      guardedStale.length > 0 ? sql`NOT (${sql.join(guardedStale, sql` AND `)})` : undefined;
+
+    const run = (db: Pick<LobeChatDatabase, 'update'>) =>
+      db
+        .update(messages)
+        .set(set)
+        .where(and(eq(messages.id, id), this.ownership(), nothingNewer))
+        .returning({ topicId: messages.topicId });
+
+    if (!usage) return { applied: (await run(this.db)).length > 0 };
+
+    return this.db.transaction(async (trx) => {
+      const [updated] = await run(trx);
+      if (updated?.topicId) {
+        await recomputeTopicUsage(trx, this.userId, updated.topicId, this.workspaceId);
+      }
+      return { applied: !!updated };
+    });
   };
 
   updateMetadata = async (id: string, metadata: Record<string, any>) => {

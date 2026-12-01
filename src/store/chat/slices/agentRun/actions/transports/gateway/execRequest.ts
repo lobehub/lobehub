@@ -1,3 +1,4 @@
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopic,
@@ -66,6 +67,15 @@ export const resolveDesktopDeviceHints = async (
   if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return {};
 
   const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
+  // Legacy agents may be identified only by `model: '<cli-type>'` (no stored
+  // provider yet) and the server still routes those to the external-CLI path, so
+  // they must resolve their target as hetero agents below.
+  const isModelOnlyHetero = isHeterogeneousAgentModelId(
+    agentByIdSelectors.getAgentModelById(agentId)(agentState),
+  );
+  const isHetero =
+    isModelOnlyHetero ||
+    !!agentByIdSelectors.getAgencyConfigById(agentId)(agentState)?.heterogeneousProvider;
   const userState = useUserStore.getState();
   const currentUserId = userProfileSelectors.userId(userState);
   // Author-or-admin, mirroring the picker (`useAgentManagementAccess`) and the
@@ -115,7 +125,9 @@ export const resolveDesktopDeviceHints = async (
   const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: true,
-    isHetero: !!agencyConfig?.heterogeneousProvider,
+    // this request goes through the device-gateway
+    deviceRoutingAvailable: true,
+    isHetero,
     workspaceScoped,
   });
   // Platform hints are capability claims, not routing overrides. Always send

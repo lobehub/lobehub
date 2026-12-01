@@ -909,7 +909,7 @@ describe('LobeAnthropicAI', () => {
 
         expect(result.messages).toEqual([
           {
-            content: 'Continue this answer',
+            content: [{ text: 'Continue this answer', type: 'text' }],
             role: 'user',
           },
         ]);
@@ -931,7 +931,7 @@ describe('LobeAnthropicAI', () => {
 
         expect(result.messages).toEqual([
           {
-            content: 'Continue this answer',
+            content: [{ text: 'Continue this answer', type: 'text' }],
             role: 'user',
           },
         ]);

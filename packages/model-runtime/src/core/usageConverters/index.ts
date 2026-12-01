@@ -8,8 +8,14 @@ export {
 export {
   convertOpenAISpeechTokenUsage,
   convertTextToSpeechUsage,
+  countFishAudioBilledBytes,
+  countMiniMaxSpeechCharacters,
   countTextToSpeechCharacters,
+  isFishAudioSpeechModel,
+  isFishAudioSpeechRoute,
+  isMiniMaxSpeechModel,
   isTokenBilledTextToSpeech,
+  toFishAudioCatalogModel,
 } from './tts';
 export {
   computeChatCost,
@@ -36,6 +42,7 @@ export {
   estimateChatOutputTokens,
   estimateOpenAIChatInputTokens,
   type EstimateOpenAIChatInputTokensOptions,
+  type EstimatePromptCacheInput,
 } from './utils/estimateChatCost';
 export {
   type ImageSinglePriceParams,

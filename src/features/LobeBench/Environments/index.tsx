@@ -27,6 +27,7 @@ import { isBuiltInRow } from '@/features/LobeBench/lobeBench';
 import { agentEvalService } from '@/services/agentEval';
 import { useEvalStore } from '@/store/eval';
 import type { EvalEnvironmentRow } from '@/store/eval/slices/lobeBench/projection';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { saveEnvironment } from './saveEnvironment';
 
@@ -40,19 +41,19 @@ const styles = stylex.create({
   table: {
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 2fr) 120px',
-    columnGap: 12,
+    columnGap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
   },
   head: {
     paddingBlock: 8,
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     fontSize: 12,
     color: cssVar.colorTextSecondary,
   },
   row: {
     cursor: 'pointer',
     paddingBlock: 10,
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderRadius: cssVar.borderRadius,
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
@@ -304,7 +305,7 @@ const LobeBenchEnvironments = memo(() => {
           </Text>
           <Text type={'secondary'}>{t('lobeBench.environments.subtitle')}</Text>
         </Flexbox>
-        <Button icon={Plus} type={'primary'} onClick={() => setEditing({})}>
+        <Button icon={Plus} variant={'primary'} onClick={() => setEditing({})}>
           {t('lobeBench.environments.new')}
         </Button>
       </Flexbox>
@@ -505,7 +506,7 @@ const LobeBenchEnvironments = memo(() => {
                   {!memoryJson.trim() && (
                     <Button
                       size={'small'}
-                      type={'text'}
+                      variant={'ghost'}
                       onClick={() => setMemoryJson(JSON.stringify(MEMORY_TEMPLATE, null, 2))}
                     >
                       {t('lobeBench.environments.editor.memory.template')}
@@ -571,7 +572,12 @@ const LobeBenchEnvironments = memo(() => {
               <Flexbox horizontal gap={8}>
                 <Button onClick={() => setEditing(undefined)}>{t('lobeBench.new.cancel')}</Button>
                 {!readOnly && (
-                  <Button disabled={!name.trim()} loading={saving} type={'primary'} onClick={save}>
+                  <Button
+                    disabled={!name.trim()}
+                    loading={saving}
+                    variant={'primary'}
+                    onClick={save}
+                  >
                     {t('lobeBench.case.editor.save')}
                   </Button>
                 )}

@@ -256,7 +256,7 @@ const LayoutEditor = memo<LayoutEditorProps>(({ dashboardId, items, initialLayou
         <Button
           data-dashboard-layout-save
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void handleSave()}
         >
           {t('layout.save')}

@@ -18,7 +18,7 @@ export interface ForceFinishSummaryInjectorConfig {
 /**
  * Force Finish Summary Injector
  *
- * When the agent reaches the maximum step limit (forceFinish mode),
+ * When the agent reaches its step or time limit (forceFinish mode),
  * this processor appends a system message instructing the LLM to
  * summarize progress and produce a final text response without using tools.
  *
@@ -44,8 +44,10 @@ export class ForceFinishSummaryInjector extends BaseProvider {
     const clonedContext = this.cloneContext(context);
 
     clonedContext.messages.push({
+      // Listing the unfinished work lets whoever reads this reply (the user, or
+      // a parent agent continuing a capped sub-agent) pick up where it stopped.
       content:
-        'You have reached the maximum step limit. Please summarize your progress and provide a final response. Do not attempt to use any tools.',
+        'You have reached the step or time limit for this run. Write your final response now: summarize what you completed, list what remains unfinished, and recommend the next steps. Do not attempt to use any tools.',
       role: 'system' as const,
     });
 

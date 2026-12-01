@@ -22,6 +22,7 @@
     "man"
   ],
   "scripts": {
+    "bench:cc-gateway": "bun scripts/bench/ccGatewayLatency/run.ts",
     "build": "bun scripts/ensureWorkspaceLinks.ts && tsdown && tsdown src/daemon/maintenanceWorker.ts --no-config --no-clean --format esm --target node22 && bun scripts/copyReportTemplate.ts",
     "cli:link": "bun link",
     "cli:unlink": "bun unlink",
@@ -44,6 +45,7 @@
     "@lobechat/device-control": "workspace:*",
     "@lobechat/device-gateway-client": "workspace:*",
     "@lobechat/device-identity": "workspace:*",
+    "@lobechat/device-mcp": "workspace:*",
     "@lobechat/eval-rubric": "workspace:*",
     "@lobechat/heterogeneous-agents": "workspace:*",
     "@lobechat/html-artifact": "workspace:*",
@@ -57,6 +59,7 @@
     "@types/node": "^24.13.2",
     "@types/semver": "^7.7.1",
     "@types/ws": "^8.18.1",
+    "boxide-js": "^0.1.1",
     "commander": "^13.1.0",
     "dayjs": "^1.11.21",
     "debug": "^4.4.3",

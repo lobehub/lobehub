@@ -5,7 +5,11 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { requestManagedDeviceWake } from '@/server/services/deviceGateway/managedDeviceWake';
+import {
+  getManagedDeviceWakeRefusal,
+  MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES,
+  requestManagedDeviceWake,
+} from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
 import { assertDeviceOperable } from './guards';
@@ -23,6 +27,9 @@ const assertTunnelDeviceWritable = (
  * in a single request.
  */
 const MAX_TERMINAL_WRITE_CHARS = 65_536;
+
+/** The client a terminal session lives on, as `createTerminalSession` answered. */
+const terminalClientSchema = z.enum(['cli', 'desktop']).optional();
 
 /**
  * Relay a terminal call, surfacing the device's own reason. A device that is
@@ -154,7 +161,7 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'open a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
       return relayTerminal(() =>
         deviceGateway.createTerminalSession({
           cols: input.cols,
@@ -169,6 +176,7 @@ export const operateRouter = router({
   writeTerminal: deviceProcedure
     .input(
       z.object({
+        client: terminalClientSchema,
         /** Base64 keystrokes. */
         data: z.string().max(MAX_TERMINAL_WRITE_CHARS),
         deviceId: z.string(),
@@ -176,9 +184,10 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.writeTerminal({
+          client: input.client,
           data: input.data,
           deviceId: input.deviceId,
           id: input.id,
@@ -188,11 +197,19 @@ export const operateRouter = router({
       );
     }),
   readTerminal: deviceProcedure
-    .input(z.object({ cursor: z.number().int().min(0), deviceId: z.string(), id: z.string() }))
+    .input(
+      z.object({
+        client: terminalClientSchema,
+        cursor: z.number().int().min(0),
+        deviceId: z.string(),
+        id: z.string(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.readTerminal({
+          client: input.client,
           cursor: input.cursor,
           deviceId: input.deviceId,
           id: input.id,
@@ -204,6 +221,7 @@ export const operateRouter = router({
   resizeTerminal: deviceProcedure
     .input(
       z.object({
+        client: terminalClientSchema,
         cols: z.number().int().min(1).max(1000),
         deviceId: z.string(),
         id: z.string(),
@@ -211,9 +229,10 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.resizeTerminal({
+          client: input.client,
           cols: input.cols,
           deviceId: input.deviceId,
           id: input.id,
@@ -224,11 +243,12 @@ export const operateRouter = router({
       );
     }),
   closeTerminal: deviceProcedure
-    .input(z.object({ deviceId: z.string(), id: z.string() }))
+    .input(z.object({ client: terminalClientSchema, deviceId: z.string(), id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.closeTerminal({
+          client: input.client,
           deviceId: input.deviceId,
           id: input.id,
           userId: ctx.userId,
@@ -329,6 +349,15 @@ export const operateRouter = router({
           input.deviceId,
         );
       } catch (error) {
+        // A refusal the user can act on (no running slot, no device time) gets its own code.
+        const refusal = getManagedDeviceWakeRefusal(error);
+        if (refusal) {
+          throw new TRPCError({
+            cause: error,
+            code: 'FORBIDDEN',
+            message: MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES[refusal],
+          });
+        }
         console.warn('[device] Managed device wake failed', {
           deviceId: input.deviceId,
           error: error instanceof Error ? error.message : String(error),

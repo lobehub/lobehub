@@ -27,6 +27,7 @@ import { type ChatStoreState } from '../../initialState';
 import { topicMapKey } from '../../utils/topicMapKey';
 import { operationSelectors } from '../operation/selectors';
 import { type TopicData } from './initialState';
+import type { TopicShareEntry } from './projection';
 
 // Helper selector: get current topic data based on session context
 const currentTopicData = (s: ChatStoreState): TopicData | undefined => {
@@ -151,6 +152,19 @@ const getTopicModelById =
     if (!topic?.model) return undefined;
 
     return { model: topic.model, provider: topic.provider || '' };
+  };
+
+/**
+ * The model a blank conversation of this agent was opened with instead of the
+ * agent's (see `pendingNewTopicModel`), or undefined.
+ */
+const getPendingNewTopicModel =
+  (agentId: string | undefined) =>
+  (s: ChatStoreState): { model: string; provider: string } | undefined => {
+    const pending = s.pendingNewTopicModel;
+    if (!agentId || pending?.agentId !== agentId) return undefined;
+
+    return { model: pending.model, provider: pending.provider };
   };
 
 /**
@@ -483,6 +497,8 @@ const groupedTopicsForSidebar =
     groupMode: TopicGroupMode = 'byTime',
     includeCompleted = true,
     localDeviceIds?: readonly string[],
+    /** Project directories, so byDevice can place a topic by its directory's device. */
+    directories?: ReadonlyArray<TopicDeviceDirectory>,
   ) =>
   (s: ChatStoreState): GroupedTopic[] => {
     const limitedTopics = displayTopicsForSidebar(pageSize, sortBy, includeCompleted)(s);
@@ -498,7 +514,7 @@ const groupedTopicsForSidebar =
       groupMode,
       sortBy,
       loadingTopicIds,
-      undefined,
+      directories,
       localDeviceIds,
     );
   };
@@ -544,6 +560,12 @@ const agentTopicsViewIsLoadingMore = (s: ChatStoreState): boolean =>
 const agentTopicsViewLoadMoreError = (s: ChatStoreState): unknown =>
   agentTopicsViewData(s)?.loadMoreError;
 
+/** The topic's share entry (`share: null` = no record), or `undefined` before its first paint. */
+const getTopicShare =
+  (topicId?: string | null) =>
+  (s: ChatStoreState): TopicShareEntry | undefined =>
+    topicId ? s.topicShareMap[topicId] : undefined;
+
 export const topicSelectors = {
   activeTopicHeteroPin,
   activeTopicModel,
@@ -564,12 +586,14 @@ export const topicSelectors = {
   currentUnFavTopics,
   displayTopics,
   displayTopicsForSidebar,
+  getPendingNewTopicModel,
   getTopicById,
   getTopicContainerKeyById,
   getTopicHeteroPinById,
   getTopicModelById,
   getTopicReasoningConfigForModel,
   getTopicReasoningPinById,
+  getTopicShare,
   getTopicWorkingDirectory,
   getTopicsByAgentId,
   groupedTopicsForSidebar,

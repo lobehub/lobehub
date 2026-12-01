@@ -1,3 +1,5 @@
+import { contextReplayMessageIds } from '@lobechat/context-engine';
+
 import { UsageCounter } from '../core';
 import type { AgentRuntimeHost } from '../transport';
 import type {
@@ -42,7 +44,7 @@ export const compressContext =
   (host: AgentRuntimeHost): InstructionExecutor =>
   async (instruction, state) => {
     const { payload } = instruction as Extract<AgentInstruction, { type: 'compress_context' }>;
-    const { messages, currentTokenCount, existingSummary } = payload;
+    const { messages, currentTokenCount } = payload;
     const { operation, transports } = host;
     const { operationId, stepIndex, userId } = operation;
     const events: AgentEvent[] = [];
@@ -115,26 +117,43 @@ export const compressContext =
     let createdGroupId: string | undefined;
 
     try {
-      const dbMessages = await transports.messages.query(
-        {
-          agentId,
-          groupId,
-          threadId,
-          topicId,
-        },
-        { resolveAssetUrls: true },
+      const visibleIds = new Set(contextReplayMessageIds(messages));
+      const dbMessages = (
+        await transports.messages.query(
+          {
+            agentId,
+            groupId,
+            threadId,
+            topicId,
+          },
+          { resolveAssetUrls: true },
+        )
+      ).filter(
+        (message) =>
+          (message.role === 'compressedGroup' ||
+            message.threadId === undefined ||
+            (message.threadId ?? null) === (threadId ?? null)) &&
+          (visibleIds.has(message.id) ||
+            (message.role === 'tool' && !!message.parentId && visibleIds.has(message.parentId))),
       );
 
+      // A thread page also shows the main-conversation rows it branched from (and
+      // their summaries), read back with `threadId: null`. They belong to the main
+      // conversation, so a thread compaction leaves them alone. A row without the
+      // field is left to the server, which scopes the group by its stored thread.
+      // Only a group whose members all sit in this conversation can be superseded: the
+      // server refuses to merge any other (e.g. one an earlier thread compaction mixed
+      // with main-conversation rows), so its summary must not enter the new one either.
       const sourceCompressionGroups = dbMessages.filter(
-        (message) => message.role === 'compressedGroup' && Boolean(message.id),
+        (message) =>
+          message.role === 'compressedGroup' &&
+          Boolean(message.id) &&
+          message.threadId !== undefined &&
+          (message.threadId ?? null) === (threadId ?? null),
       );
       const sourceGroupIds = sourceCompressionGroups
         .map((message) => message.id)
         .filter((id): id is string => Boolean(id));
-      const persistedExistingSummary = sourceCompressionGroups
-        .map((message) => (typeof message.content === 'string' ? message.content.trim() : ''))
-        .filter(Boolean)
-        .join('\n\n');
 
       const messageIds = dbMessages
         .filter(
@@ -167,6 +186,7 @@ export const compressContext =
         agentId,
         groupId,
         messageIds,
+        sourceGroupIds,
         threadId,
         topicId,
         workspaceId,
@@ -174,11 +194,13 @@ export const compressContext =
       createdGroupId = compressionResult.messageGroupId;
 
       const compressionPayload = await compression.buildPrompt({
-        existingSummary: persistedExistingSummary || existingSummary,
+        existingSummary: compressionResult.existingSummary,
         messages: compressionResult.messagesToSummarize,
       });
 
       let streamedSummary = '';
+      if (compressionResult.signal?.aborted)
+        throw Object.assign(new Error('Context compression cancelled'), { name: 'AbortError' });
       const summaryResult = await llm.stream(
         {
           messages: compressionPayload.messages,
@@ -203,6 +225,8 @@ export const compressContext =
         abortError.name = 'AbortError';
         throw abortError;
       }
+      if (!summaryResult.content.trim())
+        throw new Error('Context compression returned an empty summary');
 
       const finalCompression = await compression.finalizeGroup({
         agentId,
@@ -244,6 +268,11 @@ export const compressContext =
       }
 
       newState.messages = compressedMessages;
+      // Mid-run agent files live only in the tool result that found them, and
+      // the summary may have replaced it. Forget them so the next file tool in
+      // those directories shows them again; the start-of-run ones are in the
+      // system prompt and unaffected.
+      newState.discoveredAgentFiles = undefined;
 
       if (summaryResult.usage) {
         const { usage, cost } = UsageCounter.accumulateLLM({

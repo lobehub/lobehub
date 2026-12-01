@@ -53,7 +53,7 @@ const SubmitError = ({ detail }: { detail: string }) => {
       <Flexbox horizontal align={'center'} gap={6}>
         <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={14} />
         <Text type={'danger'}>{t('workingDirectory.useFolderFailed')}</Text>
-        <Button size={'small'} type={'link'} onClick={() => setExpanded((value) => !value)}>
+        <Button size={'small'} variant={'link'} onClick={() => setExpanded((value) => !value)}>
           {t(expanded ? 'workingDirectory.errorDetailHide' : 'workingDirectory.errorDetailShow')}
         </Button>
       </Flexbox>
@@ -98,11 +98,13 @@ export const DirectoryBrowser = ({
     directory,
     entries,
     error,
+    errorLabel,
     hasMore,
     isLoading,
     isLoadingMore,
     isRefreshing,
     loadMore,
+    loadingLabel,
     notice,
     refresh,
     retry,
@@ -198,7 +200,7 @@ export const DirectoryBrowser = ({
         {isLoading ? (
           <Flexbox align={'center'} flex={1} gap={8} justify={'center'}>
             <Spin size="small" />
-            <Text type={'secondary'}>{t('workingDirectory.foldersLoading')}</Text>
+            <Text type={'secondary'}>{loadingLabel ?? t('workingDirectory.foldersLoading')}</Text>
           </Flexbox>
         ) : (
           <>
@@ -247,7 +249,7 @@ export const DirectoryBrowser = ({
             {error ? (
               <Flexbox align={'center'} gap={8} padding={16} role={'alert'}>
                 <Text style={{ textAlign: 'center', whiteSpace: 'normal' }} type={'secondary'}>
-                  {t(source.listErrorKey ?? 'workingDirectory.foldersLoadFailed')}
+                  {errorLabel ?? t(source.listErrorKey ?? 'workingDirectory.foldersLoadFailed')}
                 </Text>
                 <Button disabled={loading} onClick={() => void retry()}>
                   {tCommon('retry')}
@@ -288,7 +290,7 @@ export const DirectoryBrowser = ({
           <Button
             disabled={!canUseDirectory || !!blockedReason}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => directory && onSelect(directory.path)}
           >
             {t('workingDirectory.useFolder')}

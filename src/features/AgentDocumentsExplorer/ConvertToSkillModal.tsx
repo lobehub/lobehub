@@ -261,7 +261,7 @@ const ConvertToSkillContent = memo<ConvertToSkillContentProps>(
           <Button
             disabled={!canSubmit || generating}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {tChat('workingPanel.skills.convert.action')}

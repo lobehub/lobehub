@@ -21,6 +21,7 @@ import type {
   TemplateProps,
 } from '../types';
 import { parseLenient } from '../utils/lenientParse';
+import { withTransientRetry } from '../utils/transientRetry';
 import { buildGenerateObjectSchema } from '../utils/zod';
 
 const serializeForSpan = (value: unknown, limit = 4000) => {
@@ -136,6 +137,20 @@ export abstract class BaseMemoryExtractor<
 
   protected abstract buildUserPrompt(options: TExtractorTemplateProps): string;
 
+  /**
+   * The system prompt already renders the whole instruction template, including the dynamic
+   * context (conversation and retrieved memories). Rendering the same template again as the user
+   * message sent the entire payload twice on every extraction call, so the user turn only
+   * restates the task now.
+   */
+  protected buildTaskPrompt(layer: string, emptyReturn: string): string {
+    return [
+      `Extract the **${layer}** layer information from the conversation in the context above.`,
+      'Follow the system instructions and the output contract exactly.',
+      emptyReturn,
+    ].join('\n');
+  }
+
   async structuredCall(options?: TExtractorOptions): Promise<TOutput> {
     return tracer.startActiveSpan(`structuredCall: ${this.getPromptName()}`, async (span) => {
       await this.ensurePromptTemplate();
@@ -183,19 +198,21 @@ export abstract class BaseMemoryExtractor<
               }
 
               span.addEvent('gen_ai.request.send');
-              const result = await this.runtime.generateObject(payload, {
-                metadata: {
-                  // Optional backlink to the job-level memory trace blob; the
-                  // llm_generation_tracing hook persists it under metadata so a
-                  // per-call row can be traced back to the job-level dump.
-                  ...(options?.parentMemoryTraceKey
-                    ? { parent_memory_trace_key: options.parentMemoryTraceKey }
-                    : {}),
-                  ...(options?.taskId ? { taskId: options.taskId } : {}),
-                  ...(options?.topicId ? { topicId: options.topicId } : {}),
-                  trigger: RequestTrigger.Memory,
-                },
-              });
+              const result = await withTransientRetry(() =>
+                this.runtime.generateObject(payload, {
+                  metadata: {
+                    // Optional backlink to the job-level memory trace blob; the
+                    // llm_generation_tracing hook persists it under metadata so a
+                    // per-call row can be traced back to the job-level dump.
+                    ...(options?.parentMemoryTraceKey
+                      ? { parent_memory_trace_key: options.parentMemoryTraceKey }
+                      : {}),
+                    ...(options?.taskId ? { taskId: options.taskId } : {}),
+                    ...(options?.topicId ? { topicId: options.topicId } : {}),
+                    trigger: RequestTrigger.Memory,
+                  },
+                }),
+              );
               span.addEvent('gen_ai.response.receive');
 
               span.setAttributes({

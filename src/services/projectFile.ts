@@ -17,7 +17,7 @@ import { isAbsolute, relative, resolve } from 'pathe';
 
 import { mutate } from '@/libs/swr';
 import { localFileKeys } from '@/libs/swr/keys';
-import { lambdaClient } from '@/libs/trpc/client';
+import { lambdaClient, toolsClient } from '@/libs/trpc/client';
 import {
   type LocalFilePreview,
   localFilePreviewResultError,
@@ -29,6 +29,7 @@ export type { LocalFilePreview } from '@/services/electron/localFileService';
 
 export interface GetLocalFilePreviewParams extends LocalFilePreviewUrlParams {
   deviceId?: string;
+  topicId?: string;
 }
 
 const base64ToBlob = (base64: string, contentType: string): Blob => {
@@ -115,11 +116,17 @@ class ProjectFileService {
    */
   async getProjectFileIndex({
     deviceId,
+    sandboxEphemeral,
     sandboxInstanceId,
     sandboxTopicId,
     scope,
   }: {
     deviceId?: string;
+    /**
+     * The topic's temporary sandbox: read live from its session, which only
+     * this conversation has. Needs {@link sandboxTopicId}.
+     */
+    sandboxEphemeral?: boolean;
     /**
      * Which instance's directory to read. Addressed directly rather than left
      * for the server to derive from the topic, so a tree can be shown before
@@ -130,6 +137,9 @@ class ProjectFileService {
     sandboxTopicId?: string;
     scope: string;
   }): Promise<ProjectFileIndexResult | undefined> {
+    if (sandboxEphemeral && sandboxTopicId)
+      return this.getEphemeralSandboxFileIndex(sandboxTopicId);
+
     if (sandboxTopicId || sandboxInstanceId) {
       return this.getSandboxFileIndex({
         instanceId: sandboxInstanceId,
@@ -209,6 +219,38 @@ class ProjectFileService {
     };
   }
 
+  /**
+   * A temporary sandbox's tree, rooted at the directory it starts in — where
+   * the agent's relative paths land. A sandbox with nothing to show still
+   * answers with an index, one that says why, so the panel can tell "recycled"
+   * from "empty" and a reload paints that rather than files that are gone.
+   */
+  private async getEphemeralSandboxFileIndex(topicId: string): Promise<ProjectFileIndexResult> {
+    const result = await toolsClient.market.listEphemeralSandboxFiles.query({ topicId });
+    const indexedAt = new Date().toISOString();
+
+    if (result.status !== 'ready') {
+      return { entries: [], indexedAt, root: '', sandboxState: result.status, source: 'sandbox' };
+    }
+
+    const root = result.root;
+    const base = root === '/' ? '' : root;
+
+    return {
+      entries: result.entries.map((entry) => ({
+        isDirectory: entry.isDirectory,
+        name: entry.name,
+        path: `${base}/${entry.path}`,
+        // A directory row's id ends in `/`, which is how the tree finds parents.
+        relativePath: entry.isDirectory ? `${entry.path}/` : entry.path,
+      })),
+      indexedAt,
+      root,
+      source: 'sandbox',
+      truncated: result.truncated,
+    };
+  }
+
   /** Search files within a project working directory. Matching runs on the file host. */
   async searchProjectFiles({
     changedOnly,
@@ -259,6 +301,7 @@ class ProjectFileService {
   /** File preview payload for a file in a project working directory. */
   async getLocalFilePreview({
     deviceId,
+    topicId,
     ...params
   }: GetLocalFilePreviewParams): Promise<LocalFilePreview> {
     if (deviceId) {
@@ -266,6 +309,7 @@ class ProjectFileService {
         accept: params.accept,
         deviceId,
         path: params.path,
+        ...(topicId && { topicId }),
         workingDirectory: params.workingDirectory,
       });
 
@@ -350,10 +394,12 @@ class ProjectFileService {
   async moveProjectFiles({
     deviceId,
     items,
+    topicId,
     workingDirectory,
   }: {
     deviceId?: string;
     items: MoveLocalFileParams[];
+    topicId?: string;
     workingDirectory: string;
   }): Promise<LocalMoveFilesResultItem[]> {
     assertNotWorkspaceRoot(
@@ -362,7 +408,12 @@ class ProjectFileService {
     );
 
     return deviceId
-      ? lambdaClient.device.moveProjectFiles.mutate({ deviceId, items, workingDirectory })
+      ? lambdaClient.device.moveProjectFiles.mutate({
+          deviceId,
+          items,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.moveLocalFiles({ items });
   }
 
@@ -371,17 +422,25 @@ class ProjectFileService {
     deviceId,
     newName,
     path,
+    topicId,
     workingDirectory,
   }: {
     deviceId?: string;
     newName: string;
     path: string;
+    topicId?: string;
     workingDirectory: string;
   }): Promise<RenameLocalFileResult> {
     assertNotWorkspaceRoot(workingDirectory, [path]);
 
     return deviceId
-      ? lambdaClient.device.renameProjectFile.mutate({ deviceId, newName, path, workingDirectory })
+      ? lambdaClient.device.renameProjectFile.mutate({
+          deviceId,
+          newName,
+          path,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.renameLocalFile({ newName, path });
   }
 
@@ -395,15 +454,23 @@ class ProjectFileService {
     content,
     deviceId,
     path,
+    topicId,
     workingDirectory,
   }: {
     content: string;
     deviceId?: string;
     path: string;
+    topicId?: string;
     workingDirectory: string;
   }): Promise<{ error?: string; success: boolean }> {
     return deviceId
-      ? lambdaClient.device.writeProjectFile.mutate({ content, deviceId, path, workingDirectory })
+      ? lambdaClient.device.writeProjectFile.mutate({
+          content,
+          deviceId,
+          path,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.writeFile({ content, path });
   }
 
@@ -415,15 +482,23 @@ class ProjectFileService {
     content,
     deviceId,
     path,
+    topicId,
     workingDirectory,
   }: {
     content?: string;
     deviceId?: string;
     path: string;
+    topicId?: string;
     workingDirectory: string;
   }): Promise<CreateLocalEntryResult> {
     return deviceId
-      ? lambdaClient.device.createProjectFile.mutate({ content, deviceId, path, workingDirectory })
+      ? lambdaClient.device.createProjectFile.mutate({
+          content,
+          deviceId,
+          path,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.createLocalFile({ content, path });
   }
 
@@ -431,14 +506,21 @@ class ProjectFileService {
   async createProjectDirectory({
     deviceId,
     path,
+    topicId,
     workingDirectory,
   }: {
     deviceId?: string;
     path: string;
+    topicId?: string;
     workingDirectory: string;
   }): Promise<CreateLocalEntryResult> {
     return deviceId
-      ? lambdaClient.device.createProjectDirectory.mutate({ deviceId, path, workingDirectory })
+      ? lambdaClient.device.createProjectDirectory.mutate({
+          deviceId,
+          path,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.createLocalDirectory({ path });
   }
 
@@ -450,10 +532,12 @@ class ProjectFileService {
   async copyProjectFiles({
     deviceId,
     items,
+    topicId,
     workingDirectory,
   }: {
     deviceId?: string;
     items: CopyLocalFileItem[];
+    topicId?: string;
     workingDirectory: string;
   }): Promise<LocalCopyFilesResultItem[]> {
     assertNotWorkspaceRoot(
@@ -462,7 +546,12 @@ class ProjectFileService {
     );
 
     return deviceId
-      ? lambdaClient.device.copyProjectFiles.mutate({ deviceId, items, workingDirectory })
+      ? lambdaClient.device.copyProjectFiles.mutate({
+          deviceId,
+          items,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.copyLocalFiles({ items });
   }
 
@@ -474,16 +563,23 @@ class ProjectFileService {
   async trashProjectFiles({
     deviceId,
     paths,
+    topicId,
     workingDirectory,
   }: {
     deviceId?: string;
     paths: string[];
+    topicId?: string;
     workingDirectory: string;
   }): Promise<TrashLocalFilesResult> {
     assertNotWorkspaceRoot(workingDirectory, paths);
 
     return deviceId
-      ? lambdaClient.device.trashProjectFiles.mutate({ deviceId, paths, workingDirectory })
+      ? lambdaClient.device.trashProjectFiles.mutate({
+          deviceId,
+          paths,
+          ...(topicId && { topicId }),
+          workingDirectory,
+        })
       : localFileService.trashLocalFiles({ paths });
   }
 }

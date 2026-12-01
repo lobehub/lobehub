@@ -1,5 +1,6 @@
 export {
   AmpAdapter,
+  AntigravityAcpAdapter,
   ClaudeCodeAdapter,
   CodeBuddyAdapter,
   CopilotAcpAdapter,
@@ -7,18 +8,17 @@ export {
   QoderAdapter,
 } from './adapters';
 export {
+  CLAUDE_CODE_ENTRYPOINT,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
+  resolveClaudeCodeEntrypoint,
+} from './adapters/claudeCode/entrypoint';
+export { createAdapter, listAgentTypes, listLocalAgentTypes } from './adapters/registry';
+export {
   appendAttachedFilesToPrompt,
   buildAttachedFilesPrompt,
   collectHeteroAttachedFiles,
   type HeteroAttachedFileRef,
 } from './attachedFiles';
-export {
-  buildClaudeCodeEntrypointEnv,
-  CLAUDE_CODE_ENTRYPOINT_ENV,
-  DEFAULT_CLAUDE_CODE_ENTRYPOINT,
-  normalizeClaudeCodeEntrypoint,
-  resolveDispatchedClaudeCodeEntrypoint,
-} from './claudeCodeEntrypoint';
 export type {
   HeterogeneousAgentCliError,
   HeterogeneousAgentDescriptor,
@@ -100,6 +100,7 @@ export type {
   MainResolveToolResultIntent,
   MainSetToolInterventionIntent,
   MainStreamContentIntent,
+  MainUpdateBackgroundTaskIntent,
   MainUpdateToolStateIntent,
   PersistAssistantIntent,
   SetErrorIntent,
@@ -135,7 +136,6 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
-export { createAdapter, listAgentTypes, listLocalAgentTypes } from './registry';
 export type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './scan/types';
 export type {
   CreateMessageIntent,
@@ -168,9 +168,19 @@ export {
   restoreFinalizedSubagentRun,
   restoreSubagentRun,
 } from './subagentCoordinator';
+export {
+  applyTextSnapshot,
+  HETERO_TEXT_SPLICE_CAPABILITY,
+  type HeteroTextSnapshotMode,
+  isSequencedSnapshot,
+  spliceHasGap,
+} from './textSnapshot';
 export type {
   AgentEventAdapter,
   AgentProcessConfig,
+  BackgroundTaskEventData,
+  HeteroBackgroundTask,
+  HeteroBackgroundTaskStatus,
   HeterogeneousAgentEvent,
   HeterogeneousEventType,
   HeterogeneousTerminalErrorData,

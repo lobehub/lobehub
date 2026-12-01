@@ -126,6 +126,70 @@ describe('createGatewayEventBuffer', () => {
     expect(listener.mock.calls[1][0].data).toMatchObject({ content: 'ABC', snapshotSeq: 3 });
   });
 
+  it('merges splice snapshots inside an update window into one covering the whole range', () => {
+    const listener = vi.fn();
+    const buffer = createGatewayEventBuffer(listener);
+    const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+      makeEvent('text', content, {
+        data: { chunkType: 'text', content, snapshotMode: 'splice', snapshotOffset, snapshotSeq },
+      });
+
+    buffer.push(splice('A', 0, 1)); // delivered at once
+    buffer.push(splice('BC', 1, 2));
+    buffer.push(splice('D', 3, 3));
+    buffer.push(splice('D', 3, 3)); // redelivered
+    vi.advanceTimersByTime(300);
+
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener.mock.calls[1][0].data).toMatchObject({
+      content: 'BCD',
+      snapshotMode: 'splice',
+      snapshotOffset: 1,
+      snapshotSeq: 3,
+    });
+  });
+
+  it('does not merge a splice that leaves a gap or reaches back before the buffered one', () => {
+    const listener = vi.fn();
+    const buffer = createGatewayEventBuffer(listener);
+    const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+      makeEvent('text', content, {
+        data: { chunkType: 'text', content, snapshotMode: 'splice', snapshotOffset, snapshotSeq },
+      });
+
+    buffer.push(splice('A', 0, 1));
+    buffer.push(splice('BC', 1, 2));
+    buffer.push(splice('Z', 9, 3)); // gap after 'ABC'
+    buffer.flush();
+
+    expect(listener.mock.calls.map(([event]) => event.data)).toMatchObject([
+      { content: 'A', snapshotOffset: 0 },
+      { content: 'BC', snapshotOffset: 1 },
+      { content: 'Z', snapshotOffset: 9 },
+    ]);
+  });
+
+  it('drops an overlapping splice whose seq regressed instead of rewinding the buffered text', () => {
+    const listener = vi.fn();
+    const buffer = createGatewayEventBuffer(listener);
+    const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+      makeEvent('text', content, {
+        data: { chunkType: 'text', content, snapshotMode: 'splice', snapshotOffset, snapshotSeq },
+      });
+
+    buffer.push(splice('A', 0, 1)); // delivered at once
+    buffer.push(splice('BCD', 1, 5));
+    buffer.push(splice('BX', 1, 3)); // stale replay overlapping the buffered range
+    vi.advanceTimersByTime(300);
+
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener.mock.calls[1][0].data).toMatchObject({
+      content: 'BCD',
+      snapshotOffset: 1,
+      snapshotSeq: 5,
+    });
+  });
+
   it('coalesces tool-state snapshots by operation and tool call', () => {
     const listener = vi.fn();
     const buffer = createGatewayEventBuffer(listener);

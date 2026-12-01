@@ -51,6 +51,23 @@ afterEach(async () => {
 });
 
 describe('AgentProviderAccountLoginModel', () => {
+  it('lists the logins of several accounts in one read, in scope only', async () => {
+    const logins = new AgentProviderAccountLoginModel(serverDB, userId);
+    await logins.record(accountId, deviceA);
+    await logins.record(accountId, deviceB);
+    await logins.record(otherAccountId, deviceB);
+
+    const rows = await logins.listByAccounts([accountId, otherAccountId]);
+    expect(
+      rows.map((l) => `${l.accountId === accountId ? 'one' : 'two'}:${l.deviceId}`).sort(),
+    ).toEqual([`one:${deviceA}`, `one:${deviceB}`, `two:${deviceB}`].sort());
+    expect(await logins.listByAccounts([])).toEqual([]);
+    // another member's personal scope sees none of them
+    expect(
+      await new AgentProviderAccountLoginModel(serverDB, teammateId).listByAccounts([accountId]),
+    ).toEqual([]);
+  });
+
   it('records one login per account and device, refreshing it on every report', async () => {
     const logins = new AgentProviderAccountLoginModel(serverDB, userId);
 

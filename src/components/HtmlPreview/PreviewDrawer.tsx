@@ -63,7 +63,7 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
         ]}
         onChange={(key) => setMode(key as 'preview' | 'code')}
       />
-      <Button icon={<Download size={16} />} type={'fill'} onClick={onDownload}>
+      <Button icon={<Download size={16} />} variant={'secondary'} onClick={onDownload}>
         {t('HtmlPreview.actions.download')}
       </Button>
     </Flexbox>

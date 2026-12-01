@@ -10,6 +10,7 @@ import {
   type MessageMetadata,
   type MessagePluginItem,
   type ModelRankItem,
+  type ModelReasoning,
   type TopicMessageSearchMatch,
   type UIChatMessage,
   type UpdateMessageParams,
@@ -20,6 +21,7 @@ import { type HeatmapsProps } from '@lobehub/charts';
 import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import { abortableRequest } from '../utils/abortableRequest';
 import type { MessageListPage, MessageRoundCursor } from './cache';
@@ -43,6 +45,11 @@ export interface MessageReadQueryContext {
   /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
   agentShareId?: string;
   groupId?: string | null;
+  /**
+   * Ask the server to project away `reasoning.content` (and replay signatures)
+   * in SQL for settled messages; the UI lazy-loads on expand via `getReasonings`.
+   */
+  omitReasoningContent?: boolean;
   /**
    * Ask the server for render-facing tool view models instead of the stored
    * payloads. Only set it for a read whose result is never turned into an LLM
@@ -115,6 +122,14 @@ const getBatchMutationAbortKey = (operations: MessageBatchOperation[]) => {
 const TOOL_PAYLOAD_BATCH_SIZE = 500;
 
 export class MessageService {
+  assertToolDispatch = (input: {
+    agentId: string;
+    topicId?: string;
+    identifier: string;
+    apiName: string;
+    expectedDeviceId?: string;
+    assistantMessageId?: string;
+  }) => lambdaClient.message.assertToolDispatch.query(input);
   batchMutate = async (operations: MessageBatchOperation[], signal?: AbortSignal) => {
     const input = {
       operations: operations.map((operation) => {
@@ -186,7 +201,7 @@ export class MessageService {
     // legacy set. See resolveAllowedWorkTypes.
     const data = await lambdaClient.message.getMessages.query({
       ...params,
-      includeFileWorks: true,
+      ...workTypeOptIn(),
     });
 
     return data as unknown as UIChatMessage[];
@@ -201,6 +216,10 @@ export class MessageService {
     return lambdaClient.message.getToolResultPayload.query({ messageId });
   };
 
+  /** Status per pending card id (`null` when gone) plus a revision of the topic, for the approval poll. */
+  getInterventionSnapshot = async (topicId: string, messageIds: string[]) =>
+    lambdaClient.message.getInterventionSnapshot.query({ messageIds, topicId });
+
   /**
    * Bulk form, for surfaces that need every omitted row at once (export).
    *
@@ -208,22 +227,39 @@ export class MessageService {
    * projected rows than one request accepts, and the schema would reject the
    * whole set rather than return what it could.
    */
-  getToolResultPayloads = async (messageIds: string[]) => {
+  getToolResultPayloads = async (messageIds: string[]) =>
+    this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getToolResultPayloads.query({ messageIds: ids }),
+    ) as Promise<Record<string, { content: string; pluginState?: unknown }>>;
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Chunked to the router's 500-id cap.
+   */
+  getReasonings = async (messageIds: string[]): Promise<Record<string, ModelReasoning>> => {
+    if (messageIds.length === 0) return {};
+
+    return this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getReasonings.query({ messageIds: ids }),
+    ) as Promise<Record<string, ModelReasoning>>;
+  };
+
+  /**
+   * Split `messageIds` into requests no larger than the router's 500-id cap,
+   * run up to three at a time, and merge the per-chunk id-keyed maps.
+   */
+  private queryByIdChunks = async <T>(
+    messageIds: string[],
+    query: (ids: string[]) => Promise<Record<string, T>>,
+  ): Promise<Record<string, T>> => {
     const chunks: string[][] = [];
     for (let i = 0; i < messageIds.length; i += TOOL_PAYLOAD_BATCH_SIZE) {
       chunks.push(messageIds.slice(i, i + TOOL_PAYLOAD_BATCH_SIZE));
     }
 
-    const results = await pMap(
-      chunks,
-      (ids) => lambdaClient.message.getToolResultPayloads.query({ messageIds: ids }),
-      { concurrency: 3 },
-    );
+    const results = await pMap(chunks, query, { concurrency: 3 });
 
-    return Object.assign({}, ...results) as Record<
-      string,
-      { content: string; pluginState?: unknown }
-    >;
+    return Object.assign({}, ...results) as Record<string, T>;
   };
 
   /**
@@ -266,10 +302,25 @@ export class MessageService {
     const data = await lambdaClient.message.getMessages.query({
       ...params,
       before: { createdAt: new Date(cursor.createdAt), id: cursor.id },
-      includeFileWorks: true,
+      ...workTypeOptIn(),
     });
 
     return { messages: data as unknown as UIChatMessage[] };
+  };
+
+  /**
+   * One older page of a compression group's members (see the
+   * `getCompressedGroupMembers` procedure), oldest first, plus the `untilId`
+   * of the page before it.
+   */
+  getCompressedGroupMembers = async (params: {
+    groupId: string;
+    topicId: string;
+    untilId: string;
+  }): Promise<{ messages: UIChatMessage[]; nextUntilId?: string }> => {
+    const page = await lambdaClient.message.getCompressedGroupMembers.query(params);
+
+    return page as unknown as { messages: UIChatMessage[]; nextUntilId?: string };
   };
 
   searchInTopic = async (params: {
@@ -476,15 +527,18 @@ export class MessageService {
     agentId: string;
     groupId?: string | null;
     messageIds: string[];
+    sourceGroupIds?: string[];
     threadId?: string | null;
     topicId: string;
   }): Promise<{
+    existingSummary?: string;
     messageGroupId: string;
     messages: UIChatMessage[];
     messagesToSummarize: UIChatMessage[];
   }> => {
     const result = await lambdaClient.message.createCompressionGroup.mutate(params);
     return {
+      existingSummary: result.existingSummary,
       messageGroupId: result.messageGroupId,
       messages: (result.messages || []) as unknown as UIChatMessage[],
       messagesToSummarize: (result.messagesToSummarize || []) as unknown as UIChatMessage[],

@@ -32,7 +32,17 @@ export const htmlToMarkdown = (
 ): HtmlToMarkdownOutput => {
   const html = rawHtml.length > MAX_HTML_SIZE ? rawHtml.slice(0, MAX_HTML_SIZE) : rawHtml;
   const window = new Window({
-    settings: { disableCSSFileLoading: true, disableJavaScriptEvaluation: true },
+    settings: {
+      disableJavaScriptFileLoading: true,
+      enableCSSFileLoading: false,
+      enableImageFileLoading: false,
+      enableJavaScriptEvaluation: false,
+      navigation: {
+        disableChildFrameNavigation: true,
+        disableChildPageNavigation: true,
+        disableMainFrameNavigation: true,
+      },
+    },
     url,
   });
 

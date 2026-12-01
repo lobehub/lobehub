@@ -102,6 +102,13 @@ const activeTaskRuntimeConfig =
 
 const activeTaskSubtasks = (s: TaskStoreState) => activeTaskDetail(s)?.subtasks ?? [];
 
+type SubtaskNode = NonNullable<TaskDetailData['subtasks']>[number];
+const countSubtasks = (nodes: SubtaskNode[] = []): number =>
+  nodes.reduce((total, node) => total + 1 + countSubtasks(node.children), 0);
+
+/** Subtasks of the active task at every depth that the caller can see. */
+const activeTaskSubtaskCount = (s: TaskStoreState) => countSubtasks(activeTaskDetail(s)?.subtasks);
+
 const activeTaskDependencies = (s: TaskStoreState) => activeTaskDetail(s)?.dependencies ?? [];
 
 const activeTaskParent = (s: TaskStoreState) => activeTaskDetail(s)?.parent;
@@ -140,6 +147,15 @@ const activeTaskWorkspace = (s: TaskStoreState) => activeTaskDetail(s)?.workspac
 const activeTaskWorkspaceId = (s: TaskStoreState) => activeTaskDetail(s)?.workspaceId;
 
 const activeTaskError = (s: TaskStoreState) => activeTaskDetail(s)?.error;
+
+/**
+ * The failure-fuse pause of the active task, gated on the live status too: a resume updates the
+ * status optimistically before the detail refetch clears the server projection.
+ */
+const activeTaskFusePause = (s: TaskStoreState) => {
+  const detail = activeTaskDetail(s);
+  return detail?.status === 'paused' ? (detail.fusePause ?? null) : null;
+};
 
 const activeTaskTopicCount = (s: TaskStoreState) => activeTaskDetail(s)?.topicCount ?? 0;
 
@@ -195,6 +211,7 @@ export const taskDetailSelectors = {
   activeTaskEditorData,
   activeTaskError,
   activeTaskFiles,
+  activeTaskFusePause,
   activeTaskId,
   activeTaskInstruction,
   activeTaskInstructionRevision,
@@ -210,6 +227,7 @@ export const taskDetailSelectors = {
   activeTaskSchedulePattern,
   activeTaskScheduleTimezone,
   activeTaskStatus,
+  activeTaskSubtaskCount,
   activeTaskSubtasks,
   activeTaskTopicCount,
   activeTaskVerifyConfig,

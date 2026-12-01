@@ -172,7 +172,7 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
       ]);
 
       // Text is flushed to DB at end of each batch (multi-replica fix)
-      expect(h.messageModel.update).toHaveBeenCalledWith(h.assistantMessageId, {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith(h.assistantMessageId, {
         content: 'hi there',
         metadata: { operationId: h.operationId },
       });
@@ -313,7 +313,7 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
         tool_call_id: 'todo-existing',
         topicId: h.topicId,
       });
-      h.messageModel.listMessagePluginsByTopic.mockResolvedValue([
+      h.messageModel.listToolCallIndexByTopic.mockResolvedValue([
         {
           id: 'tool-existing',
           metadata: h.messages.get('tool-existing')?.metadata,

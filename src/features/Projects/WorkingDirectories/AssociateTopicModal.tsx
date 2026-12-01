@@ -108,7 +108,7 @@ function AssociateTopicContent({ topicId, agentId }: { topicId: string; agentId?
             value: p.id,
             label: (
               <Flexbox horizontal align="center" gap={8}>
-                <ProjectAvatar avatar={p.avatar} name={p.name} />
+                <ProjectAvatar avatar={p.avatar} id={p.id} name={p.name} />
                 {p.name}
               </Flexbox>
             ),
@@ -187,7 +187,7 @@ function AssociateTopicContent({ topicId, agentId }: { topicId: string; agentId?
         <Button
           disabled={!projectId || !topic || ((!!source || includeDirectory) && !selectedDirectory)}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('directories.bind')}

@@ -1,6 +1,6 @@
 {
   "name": "@lobehub/sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Official TypeScript SDK for the LobeHub REST API, generated from the OpenAPI spec",
   "homepage": "https://github.com/lobehub/lobehub/tree/canary/packages/sdk",
@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "^0.99.0",
+    "@lobechat/openapi": "workspace:*",
     "tsdown": "^0.21.10",
     "typescript": "^6.0.3"
   }

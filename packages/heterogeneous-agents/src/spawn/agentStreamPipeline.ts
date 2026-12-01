@@ -1,7 +1,9 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 
+import { CodexFileChangeTracker } from '../adapters/codex/fileChangeTracker';
+import { createCodexImageOutputReader } from '../adapters/codex/imageOutputs';
+import { createAdapter } from '../adapters/registry';
 import { rewriteImagePlaceholders, type UploadedImageOutcome } from '../imageEcho';
-import { createAdapter } from '../registry';
 import type {
   AgentEventAdapter,
   HeterogeneousAgentEvent,
@@ -9,8 +11,6 @@ import type {
   PostRunUsageOptions,
   UsageData,
 } from '../types';
-import { CodexFileChangeTracker } from './codexFileChangeTracker';
-import { createCodexImageOutputReader } from './codexImageOutputs';
 import { readImageDimensions } from './imageDimensions';
 import { JsonlStreamProcessor } from './jsonlProcessor';
 import { readPostRunUsage } from './postRunUsage';
@@ -182,6 +182,10 @@ export class AgentStreamPipeline {
    */
   validateCompletion(): AgentStreamEvent[] {
     return this.toStreamEvents(this.adapter.validateCompletion?.() ?? []);
+  }
+
+  resolveExitCode(code: number | null): number | null {
+    return this.adapter.resolveExitCode?.(code) ?? code;
   }
 
   private async processPayloads(payloads: unknown[]): Promise<AgentStreamEvent[]> {

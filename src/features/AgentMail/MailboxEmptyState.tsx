@@ -82,7 +82,7 @@ const MailboxEmptyState = memo<MailboxEmptyStateProps>(
           disabled={empty}
           loading={loading}
           size={'large'}
-          type={empty ? 'fill' : 'primary'}
+          variant={empty ? 'secondary' : 'primary'}
           onClick={handleProvision}
         >
           {t('identity.empty.open')}

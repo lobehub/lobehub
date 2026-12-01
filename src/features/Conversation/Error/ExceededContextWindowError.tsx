@@ -76,7 +76,7 @@ const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
           <Button
             disabled={!canCompact || !context.topicId || disabled}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleCompact}
           >
             {t('exceededContext.compact')}

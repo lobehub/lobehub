@@ -76,7 +76,7 @@ const TaughtList = memo<{ habits: ExpertiseHabit[] }>(({ habits }) => {
         })}
         {hidden > 0 && (
           <Flexbox horizontal justify={'center'} style={{ marginBlockStart: 4 }}>
-            <Button size={'small'} type={'text'} onClick={() => setExpanded(true)}>
+            <Button size={'small'} variant={'ghost'} onClick={() => setExpanded(true)}>
               {t('taught.showAll', { count: taught.length })}
             </Button>
           </Flexbox>

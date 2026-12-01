@@ -13,6 +13,7 @@ import {
   experimentSelectors,
   useEvalStore,
 } from '@/store/eval';
+import { densityVars } from '@/styles/densityVars';
 
 import BenchmarkCard from './features/BenchmarkCard';
 import { createCreateBenchmarkModal } from './features/CreateBenchmarkModal';
@@ -31,11 +32,11 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   datasetRow: css`
     display: flex;
-    gap: 12px;
+    gap: ${densityVars.contentGap};
     align-items: center;
 
     padding-block: 14px;
-    padding-inline: 16px;
+    padding-inline: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -121,7 +122,7 @@ const EvalOverview = memo(() => {
         <Button
           icon={Plus}
           style={{ marginTop: 16 }}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => createCreateBenchmarkModal()}
         >
           {t('overview.createBenchmark')}
@@ -138,7 +139,7 @@ const EvalOverview = memo(() => {
         <Button
           icon={Plus}
           style={{ marginTop: 16 }}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => createExperimentModal()}
         >
           {t('overview.createExperiment')}
@@ -158,7 +159,7 @@ const EvalOverview = memo(() => {
           <Text type={'secondary'}>{t('overview.subtitle')}</Text>
         </Flexbox>
         {benchmarkList.length > 0 && (
-          <Button icon={Plus} type={'primary'} onClick={() => createCreateBenchmarkModal()}>
+          <Button icon={Plus} variant={'primary'} onClick={() => createCreateBenchmarkModal()}>
             {t('overview.createBenchmark')}
           </Button>
         )}

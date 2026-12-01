@@ -2,6 +2,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import type {
   AgentShareConfigInput,
   AgentShareConfigPatchInput,
+  AgentShareNoticeInput,
 } from '@/server/routers/lambda/agentShare';
 
 class AgentShareService {
@@ -44,13 +45,28 @@ class AgentShareService {
     );
   }
 
+  /** The visitor landing page as the share settings preview renders it; never counts a view. */
+  async getProfilePreview(agentId: string) {
+    return lambdaClient.agentShare.getProfilePreview.query({ agentId });
+  }
+
   /** Candidates for the share settings skill picker — see the router's JSDoc. */
   async listGrantableSkills(agentId: string) {
     return lambdaClient.agentShare.listGrantableSkills.query({ agentId });
   }
 
-  async updateShareConfig(agentId: string, config: AgentShareConfigPatchInput) {
-    return lambdaClient.agentShare.updateShareConfig.mutate({ agentId, config });
+  /** People the creator may grant the execution environment to: the Agent scope's address book. */
+  async listDeviceGrantablePeople(agentId: string) {
+    return lambdaClient.agentShare.listDeviceGrantablePeople.query({ agentId });
+  }
+
+  /** `notice` is the notice the creator confirmed before saving this patch. */
+  async updateShareConfig(
+    agentId: string,
+    config: AgentShareConfigPatchInput,
+    notice?: AgentShareNoticeInput,
+  ) {
+    return lambdaClient.agentShare.updateShareConfig.mutate({ agentId, config, notice });
   }
 
   /**
@@ -71,4 +87,4 @@ class AgentShareService {
 }
 
 export const agentShareService = new AgentShareService();
-export type { AgentShareConfigInput, AgentShareConfigPatchInput };
+export type { AgentShareConfigInput, AgentShareConfigPatchInput, AgentShareNoticeInput };

@@ -1,4 +1,4 @@
-import { readKimiCodeSessionUsage } from '../kimiCode/sessionUsage';
+import { readKimiCodeSessionUsage } from '../adapters/kimiCode/sessionUsage';
 import type { PostRunUsage, PostRunUsageOptions } from '../types';
 
 type PostRunUsageReader = (

@@ -32,11 +32,12 @@ import {
 import { usePermission } from '@/hooks/usePermission';
 import { refreshScopedCreds, useCredsForContext, usePersonalCreds } from '@/hooks/useScopedCreds';
 import { deleteClaudeCodeToken, saveClaudeCodeToken } from '@/services/claudeCodeToken';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   card: css`
-    padding-block: 16px 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.cardPadding} 12px;
+    padding-inline: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -274,7 +275,7 @@ const TokenSection = memo<TokenSectionProps>(
               onChange={(e) => setTokenInput(e.target.value)}
               onPressEnter={handleSave}
             />
-            <Button disabled={!canEdit} loading={saving} type="primary" onClick={handleSave}>
+            <Button disabled={!canEdit} loading={saving} variant="primary" onClick={handleSave}>
               {t('heterogeneousStatus.cloud.tokenSave')}
             </Button>
             {configured && (

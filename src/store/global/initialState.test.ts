@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_DEFAULTS_VERSION,
+  isHomeMinimalLayout,
+  resolveHomePreset,
+} from '@/features/Home/CustomizeModal/config';
+
 import { createInitialSystemStatus, INITIAL_STATUS } from './initialState';
+import { systemStatusSelectors } from './selectors';
 
 const STORAGE_KEY = 'LOBE_SYSTEM_STATUS';
 
@@ -47,6 +55,12 @@ describe('createInitialSystemStatus', () => {
     expect(createInitialSystemStatus().topicOnlyMineByAgent).toEqual({ agt_a: true, agt_b: false });
   });
 
+  it('restores the per-scope empty-rail answer that decides the first Home layout', () => {
+    seed({ homeRailEmptyByScope: { 'user_1:personal': true, 'user_1:ws_a': 'yes' } });
+
+    expect(createInitialSystemStatus().homeRailEmptyByScope).toEqual({ 'user_1:personal': true });
+  });
+
   it('drops a malformed persisted only-mine filter', () => {
     seed({ topicOnlyMineByAgent: { agt_a: 'yes', agt_b: true } });
     expect(createInitialSystemStatus().topicOnlyMineByAgent).toEqual({ agt_b: true });
@@ -75,6 +89,112 @@ describe('createInitialSystemStatus', () => {
     expect(status.hiddenHomeWidgets).toEqual(INITIAL_STATUS.hiddenHomeWidgets);
   });
 
+  it('opens a browser with no stored status on the Minimal preset', () => {
+    const status = createInitialSystemStatus();
+    const visibility = {
+      hiddenWidgets: status.hiddenHomeWidgets!,
+      showPortrait: status.showHomePortrait!,
+    };
+
+    expect(resolveHomePreset(visibility)).toBe('minimal');
+    expect(resolveHomePreset(visibility, true)).toBe('minimal');
+    expect(isHomeMinimalLayout(visibility, true)).toBe(true);
+    expect(status.homeRecentsCount).toBe(5);
+  });
+
+  const presetOf = (status: ReturnType<typeof createInitialSystemStatus>) =>
+    resolveHomePreset({
+      hiddenWidgets: status.hiddenHomeWidgets!,
+      showPortrait: status.showHomePortrait!,
+    });
+
+  describe('Minimal defaults migration', () => {
+    it('moves a stored status that still equals the old Full default to Minimal', () => {
+      seed({
+        hiddenHomeWidgets: [],
+        homeRecentsCount: 8,
+        leftPanelWidth: 300,
+        showHomePortrait: true,
+      });
+
+      const status = createInitialSystemStatus();
+
+      expect(presetOf(status)).toBe('minimal');
+      expect(status.homeRecentsCount).toBe(5);
+      expect(status.homeDefaultsVersion).toBe(HOME_DEFAULTS_VERSION);
+      // Only the Home fields move.
+      expect(status.leftPanelWidth).toBe(300);
+    });
+
+    it('moves a stored status that predates the Home fields to Minimal', () => {
+      seed({ leftPanelWidth: 300, showLeftPanel: true });
+
+      const status = createInitialSystemStatus();
+
+      expect(presetOf(status)).toBe('minimal');
+      expect(status.homeRecentsCount).toBe(5);
+    });
+
+    it('runs once: a Full stored after the migration stays Full', () => {
+      seed({
+        hiddenHomeWidgets: [],
+        homeDefaultsVersion: HOME_DEFAULTS_VERSION,
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      });
+
+      const status = createInitialSystemStatus();
+
+      expect(presetOf(status)).toBe('full');
+      expect(status.homeRecentsCount).toBe(8);
+    });
+
+    it('keeps a Full chosen in the customize panel', () => {
+      seed({
+        hiddenHomeWidgets: [],
+        homeCustomized: true,
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      });
+
+      const status = createInitialSystemStatus();
+
+      expect(presetOf(status)).toBe('full');
+      expect(status.homeRecentsCount).toBe(8);
+    });
+
+    it.each([
+      [
+        'a hidden widget',
+        { hiddenHomeWidgets: ['news'], homeRecentsCount: 8, showHomePortrait: true },
+      ],
+      ['the portrait off', { hiddenHomeWidgets: [], homeRecentsCount: 8, showHomePortrait: false }],
+      [
+        'another list count',
+        { hiddenHomeWidgets: [], homeRecentsCount: 10, showHomePortrait: true },
+      ],
+    ])('keeps a stored status changed from the old default (%s)', (_, stored) => {
+      seed(stored);
+
+      const status = createInitialSystemStatus();
+
+      expect(status.hiddenHomeWidgets).toEqual(stored.hiddenHomeWidgets);
+      expect(status.homeRecentsCount).toBe(stored.homeRecentsCount);
+      expect(status.showHomePortrait).toBe(stored.showHomePortrait);
+    });
+  });
+
+  it('falls back to the Minimal preset when the Home fields are missing from status', () => {
+    const state = { status: {} } as Parameters<typeof systemStatusSelectors.showHomePortrait>[0];
+    const visibility = {
+      hiddenWidgets: systemStatusSelectors.hiddenHomeWidgets(state),
+      showPortrait: systemStatusSelectors.showHomePortrait(state),
+    };
+
+    expect(resolveHomePreset(visibility, true)).toBe('minimal');
+    expect(systemStatusSelectors.homeRecentsCount(state)).toBe(5);
+  });
+
   it('ignores persisted values of the wrong type', () => {
     seed({
       hiddenHomeWidgets: 'news',
@@ -87,8 +207,10 @@ describe('createInitialSystemStatus', () => {
 
     expect(status.leftPanelWidth).toBe(INITIAL_STATUS.leftPanelWidth);
     expect(status.showLeftPanel).toBe(INITIAL_STATUS.showLeftPanel);
-    expect(status.showHomePortrait).toBe(INITIAL_STATUS.showHomePortrait);
-    expect(status.hiddenHomeWidgets).toEqual(INITIAL_STATUS.hiddenHomeWidgets);
+    // Unusable Home fields read as the old Full default they rendered as, so
+    // the page moves to Minimal like any other untouched one.
+    expect(status.showHomePortrait).toBe(HOME_CUSTOMIZE_DEFAULTS.showHomePortrait);
+    expect(status.hiddenHomeWidgets).toEqual(HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets);
   });
 
   it('survives a corrupted payload', () => {

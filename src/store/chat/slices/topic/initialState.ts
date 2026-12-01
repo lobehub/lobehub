@@ -1,10 +1,27 @@
 import { createReplicaState, type ReplicaPagedData, type ReplicaState } from '@/libs/replica';
 import { type ChatTopic, type TopicQuerySortBy } from '@/types/topic';
 
+import type { TopicShareEntry } from './projection';
+
 /** The project (and directory, when there is one) a blank conversation was opened in. */
+/**
+ * `auto`: nothing was picked by hand — the draft sits on the first runner in
+ * the project's order that can take it, and follows that order (see
+ * `useBlankProjectAuto`). Client-only; never sent.
+ */
 export type PendingNewTopicDirectory =
-  | { agentId: string; projectId?: undefined; projectWorkingDirectoryId: string }
-  | { agentId: string; projectId: string; projectWorkingDirectoryId?: undefined };
+  | { agentId: string; auto?: boolean; projectId?: undefined; projectWorkingDirectoryId: string }
+  | { agentId: string; auto?: boolean; projectId: string; projectWorkingDirectoryId?: undefined };
+
+/**
+ * The model a blank conversation was opened with: continuing a conversation in a new topic
+ * carries the model that conversation ran on, including one the user switched it to.
+ */
+export interface PendingNewTopicModel {
+  agentId: string;
+  model: string;
+  provider: string;
+}
 
 /**
  * Unified topic data structure for each agent: the generic local-first paged
@@ -98,6 +115,14 @@ export interface ChatTopicState {
    * conversation-only inside it.
    */
   pendingNewTopicDirectory?: PendingNewTopicDirectory;
+  /**
+   * Model the *next* topic creation should pin instead of the agent's, staged when a conversation
+   * continues in a new topic. Like `pendingNewTopicDirectory` it describes only that one blank
+   * conversation: any other way to a blank conversation, a switch to a real topic, or the send
+   * that creates the topic clears it (a send whose topic rolls back restores it). Keyed by agent
+   * so it never lands on another agent's topic.
+   */
+  pendingNewTopicModel?: PendingNewTopicModel;
   searchTopics: ChatTopic[];
   /**
    * Unified topic data map for each agent
@@ -126,6 +151,10 @@ export interface ChatTopicState {
   topicLoadingIds: string[];
   topicRenamingId?: string;
   topicSearchKeywords: string;
+  /** Share records behind the Share popover (`topicShareMap[topicId]`). */
+  topicShareMap: Record<string, TopicShareEntry>;
+  /** Local-first bookkeeping for `topicShareMap`. */
+  topicShareReplica: ReplicaState<TopicShareEntry>;
 }
 
 export const initialTopicState: ChatTopicState = {
@@ -141,6 +170,8 @@ export const initialTopicState: ChatTopicState = {
   topicDetailMap: {},
   topicDetailReplica: createReplicaState<ChatTopic>(),
   topicListReplica: createReplicaState<TopicData>(),
+  topicShareMap: {},
+  topicShareReplica: createReplicaState<TopicShareEntry>(),
   topicLoadingIdCounts: {},
   topicLoadingIds: [],
   topicEffortUpdatingIds: [],

@@ -18,6 +18,7 @@ import {
   type ClientSecretPayload,
   type CloudflareKeyVault,
   type ComfyUIKeyVault,
+  type DoubaoSpeechKeyVault,
   type GithubCopilotKeyVault,
   type OAuthDeviceFlowKeyVault,
   type OpenAICompatibleKeyVault,
@@ -42,6 +43,7 @@ import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
 import apiKeyManager from './apiKeyManager';
 import { sharpInlineImageNormalizer } from './inlineImageNormalizer';
+import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
 
 // Server requests can re-encode oversized images instead of dropping them.
 setInlineImageNormalizer(sharpInlineImageNormalizer);
@@ -58,6 +60,7 @@ type ProviderKeyVaults = OpenAICompatibleKeyVault &
   AWSBedrockKeyVault &
   CloudflareKeyVault &
   ComfyUIKeyVault &
+  DoubaoSpeechKeyVault &
   GithubCopilotKeyVault &
   OAuthDeviceFlowKeyVault &
   SuperGrokKeyVault &
@@ -132,6 +135,16 @@ export const buildPayloadFromKeyVaults = (
       return {
         apiKey: keyVaults.apiKey,
         cloudflareBaseURLOrAccountID: keyVaults.baseURLOrAccountID,
+        runtimeProvider,
+      };
+    }
+
+    case ModelProvider.DoubaoSpeech: {
+      return {
+        apiKey: keyVaults.apiKey,
+        baseURL: keyVaults.baseURL,
+        doubaoSpeechAccessToken: keyVaults.accessToken,
+        doubaoSpeechAppId: keyVaults.appId,
         runtimeProvider,
       };
     }
@@ -297,6 +310,33 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
       return { apiKey, baseURLOrAccountID };
     }
 
+    case ModelProvider.DoubaoSpeech: {
+      const baseURL =
+        payload?.baseURL ||
+        (useServerConfig ? process.env.DOUBAOSPEECH_PROXY_URL : undefined) ||
+        undefined;
+
+      // The user's own credentials, of either console, are never mixed with the server's.
+      const hasUserCredentials = !!(
+        payload.apiKey ||
+        payload.doubaoSpeechAppId ||
+        payload.doubaoSpeechAccessToken
+      );
+      const credentials = hasUserCredentials
+        ? {
+            accessToken: payload.doubaoSpeechAccessToken,
+            apiKey: apiKeyManager.pick(payload.apiKey),
+            appId: payload.doubaoSpeechAppId,
+          }
+        : {
+            accessToken: llmConfig.DOUBAOSPEECH_ACCESS_TOKEN,
+            apiKey: apiKeyManager.pick(llmConfig.DOUBAOSPEECH_API_KEY),
+            appId: llmConfig.DOUBAOSPEECH_APP_ID,
+          };
+
+      return baseURL ? { ...credentials, baseURL } : credentials;
+    }
+
     case ModelProvider.GithubCopilot: {
       // Support both traditional PAT (apiKey) and OAuth tokens
       return {
@@ -395,7 +435,26 @@ const buildVertexOptions = (
 ): GoogleGenAIOptions => {
   const rawCredentials =
     payload.apiKey || (useServerConfig ? process.env.VERTEXAI_CREDENTIALS : undefined) || '';
-  const credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  let credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  if (payload.apiKey) {
+    if (
+      credentials?.type !== 'service_account' ||
+      typeof credentials.client_email !== 'string' ||
+      !credentials.client_email ||
+      typeof credentials.private_key !== 'string' ||
+      !credentials.private_key ||
+      typeof credentials.project_id !== 'string' ||
+      !credentials.project_id
+    ) {
+      throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+        message: 'Expected VertexAI service account credentials',
+      });
+    }
+    // Only these fields are needed to sign as the service account. SDK transport options
+    // and credential-source descriptors are reserved for deployment-owned configuration.
+    const { client_email, private_key, project_id, type } = credentials;
+    credentials = { client_email, private_key, project_id, type };
+  }
 
   const projectFromParams = params.project as string | undefined;
   const projectFromCredentials = credentials?.project_id;
@@ -407,6 +466,14 @@ const buildVertexOptions = (
     payload.vertexAIRegion ||
     (useServerConfig ? process.env.VERTEXAI_LOCATION : undefined) ||
     undefined;
+
+  // The region is interpolated into `<region>-aiplatform.googleapis.com` by the
+  // SDK; reject anything that could change the resulting host.
+  if (location && !/^[a-z0-9-]+$/.test(location)) {
+    throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+      message: 'Invalid VertexAI region',
+    });
+  }
 
   const googleAuthOptions = params.googleAuthOptions || (credentials ? { credentials } : undefined);
 
@@ -453,25 +520,32 @@ export const initModelRuntimeWithUserPayload = (
     });
   }
 
-  if (runtimeProvider === ModelProvider.VertexAI) {
-    const vertexOptions = buildVertexOptions(
-      payload,
-      params,
-      canUseServerProviderConfig(provider, payload),
-    );
-    const runtime = LobeVertexAI.initFromVertexAI(vertexOptions);
+  /**
+   * Endpoints in the payload are user-supplied (keyVaults or the client), so
+   * requests to them are SSRF-guarded. Env-configured `*_PROXY_URL` endpoints
+   * are operator-trusted and stay unguarded. The LobeHub provider is
+   * platform-owned and routes through server config only.
+   */
+  const userEndpoints =
+    runtimeProvider === ModelProvider.LobeHub
+      ? []
+      : [payload.baseURL, payload.cloudflareBaseURLOrAccountID];
 
-    return new ModelRuntime(runtime, hooks);
-  }
+  const runtime = createUserEndpointGuardedRuntime({
+    create: () =>
+      runtimeProvider === ModelProvider.VertexAI
+        ? LobeVertexAI.initFromVertexAI(
+            buildVertexOptions(payload, params, canUseServerProviderConfig(provider, payload)),
+          )
+        : ModelRuntime.createProviderRuntime(runtimeProvider, {
+            ...getParamsFromPayload(provider, payload),
+            ...params,
+          }),
+    endpoints: userEndpoints,
+    provider,
+  });
 
-  return ModelRuntime.initializeWithProvider(
-    runtimeProvider,
-    {
-      ...getParamsFromPayload(provider, payload),
-      ...params,
-    },
-    hooks,
-  );
+  return new ModelRuntime(runtime, hooks);
 };
 
 /**

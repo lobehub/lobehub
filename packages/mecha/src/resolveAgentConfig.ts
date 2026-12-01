@@ -2,20 +2,26 @@ import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import {
   BUILTIN_AGENT_SLUGS,
   getAgentRuntimeConfig,
+  getReplyLanguageInstruction,
   isCollaborativeBuiltinAgentRow,
 } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
+import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import {
   type AgentModelConfig,
   type AgentModelOverride,
   type ChatCompletionTool,
+  type ConversationMode,
   getActivePluginIds,
+  getOptedInPluginIds,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
   type MessageMapScope,
   resolveAgentModelConfig,
+  resolveToolMode,
+  withConversationMode,
 } from '@lobechat/types';
 import debug from 'debug';
 import { produce } from 'immer';
@@ -107,6 +113,8 @@ export interface AgentConfigSnapshot {
   canManage: boolean;
   /** The agent's stored chat config. */
   chatConfig: LobeAgentChatConfig;
+  /** Committed topic intent, applied after personal preferences. */
+  conversationMode?: ConversationMode;
   /** The group named by `groupId`, when the caller is running in group scope. */
   group?: {
     agents?: unknown[];
@@ -320,13 +328,19 @@ export const resolveAgentConfig = (
   // Runtime templates render `{{model}}` for the model the run will actually use.
   const model = ctx.model ?? agentConfig.model;
   const sharedChatConfig = snapshot.chatConfig;
-  const chatConfig =
+  const preferredChatConfig =
     memberModeOverride === undefined
       ? sharedChatConfig
       : { ...sharedChatConfig, enableAgentMode: memberModeOverride };
+  const chatConfig = withConversationMode(preferredChatConfig, snapshot.conversationMode);
 
-  // Base plugins from agent config (pinned identifiers only — disabled entries excluded)
-  const basePlugins = getActivePluginIds(agentConfig?.plugins);
+  // Base plugins from agent config: Agent mode loads on-demand builtins and `auto`
+  // entries through the activator; Chat and Custom modes have no activator by default,
+  // so every opted-in entry (`auto` or legacy `pinned`) joins the base toolset directly.
+  const basePlugins =
+    resolveToolMode(chatConfig) === 'agent'
+      ? getActivePluginIds(agentConfig?.plugins).filter((id) => !isOnDemandBuiltinTool(id))
+      : getOptedInPluginIds(agentConfig?.plugins);
 
   // Check if this is a builtin agent
   // Priority: supervisor check (when in group scope) > agent store slug
@@ -384,9 +398,7 @@ export const resolveAgentConfig = (
 
     // Inject response language preference into system role for regular agents
     const { userLocale } = snapshot;
-    const localeInstruction = userLocale
-      ? `Preferred reply language: ${userLocale}. Use this language unless the user explicitly asks to switch.`
-      : '';
+    const localeInstruction = userLocale && getReplyLanguageInstruction(userLocale);
     const systemRoleWithLocale = localeInstruction
       ? agentConfig.systemRole
         ? `${agentConfig.systemRole}\n\n${localeInstruction}`
@@ -548,10 +560,13 @@ export const resolveAgentConfig = (
       : basePlugins;
 
   // Merge chatConfig: runtime chatConfig overrides base chatConfig
-  let resolvedChatConfig: LobeAgentChatConfig = {
-    ...chatConfig,
-    ...runtimeConfig?.chatConfig,
-  };
+  let resolvedChatConfig: LobeAgentChatConfig = withConversationMode(
+    {
+      ...chatConfig,
+      ...runtimeConfig?.chatConfig,
+    },
+    snapshot.conversationMode,
+  );
   const resolvedAgencyConfig = runtimeConfig?.agencyConfig
     ? {
         ...agentConfig.agencyConfig,

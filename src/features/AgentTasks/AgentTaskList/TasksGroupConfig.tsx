@@ -12,20 +12,21 @@ import { Form, type FormFieldProps, useForm } from '@lobehub/ui/form';
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
+  CalendarDays,
   LayoutGrid,
   LayoutList,
   Settings2Icon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { useGlobalStore } from '@/store/global';
-import type { TaskViewMode } from '@/store/global/initialState';
+import type { ScheduledTaskViewMode, TaskViewMode } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors } from '@/store/task/selectors';
+import { useHeaderActionSize } from '@/styles/density';
 
 import type {
   TaskCompletedFilter,
@@ -41,6 +42,10 @@ export type TaskListPinnedOption = 'ordering' | 'showSubTasks';
 interface TasksHeaderProps {
   /** Off on a project's own page, where every task shares the one project. */
   canGroupByProject?: boolean;
+  /** Off where the collection's list has no display options (the scheduled table). */
+  displayOptions?: boolean;
+  /** Stores a picked view; omitted, the ordinary list / board mode is written. */
+  onViewModeChange?: (mode: TaskPanelViewMode) => void;
   options: TaskListViewOptions;
   /**
    * Controls the active collection overrides (see
@@ -49,7 +54,28 @@ interface TasksHeaderProps {
    */
   pinnedOptions?: readonly TaskListPinnedOption[];
   setOptions: (updater: (prev: TaskListViewOptions) => TaskListViewOptions) => void;
+  /**
+   * The active view when the collection keeps its own (the Scheduled tab's
+   * calendar / table); omitted, the panel reads the ordinary list / board mode.
+   */
+  viewMode?: TaskPanelViewMode;
+  /**
+   * The views this collection offers, in tab order. The Scheduled tab has no
+   * board and its table no display options, so it offers table and calendar.
+   */
+  viewModes?: readonly TaskPanelViewMode[];
 }
+
+/** Every view a Tasks collection can offer: list / board, or the scheduled calendar. */
+export type TaskPanelViewMode = ScheduledTaskViewMode | TaskViewMode;
+
+export const ALL_TASK_VIEW_MODES = ['list', 'kanban'] as const satisfies TaskViewMode[];
+
+/** The tab a collection shows as active: a mode it does not offer reads as its list. */
+export const resolveOfferedViewMode = (
+  viewMode: TaskPanelViewMode,
+  viewModes: readonly TaskPanelViewMode[],
+): TaskPanelViewMode => (viewModes.includes(viewMode) ? viewMode : 'list');
 
 const styles = createStaticStyles(({ css, cssVar }) => {
   return {
@@ -64,11 +90,22 @@ const styles = createStaticStyles(({ css, cssVar }) => {
 });
 
 const TasksGroupConfig = memo<TasksHeaderProps>(
-  ({ canGroupByProject, options, pinnedOptions, setOptions }) => {
+  ({
+    canGroupByProject,
+    displayOptions = true,
+    options,
+    pinnedOptions,
+    setOptions,
+    viewMode: viewModeProp,
+    viewModes = ALL_TASK_VIEW_MODES,
+    onViewModeChange,
+  }) => {
     const [isViewConfigOpen, setIsViewConfigOpen] = useState(false);
     const isPinned = (option: TaskListPinnedOption) => !!pinnedOptions?.includes(option);
     const { t } = useTranslation('chat');
-    const viewMode = useGlobalStore(systemStatusSelectors.taskListViewMode);
+    const headerActionSmallSize = useHeaderActionSize(true);
+    const storedViewMode = useGlobalStore(systemStatusSelectors.taskListViewMode);
+    const viewMode = resolveOfferedViewMode(viewModeProp ?? storedViewMode, viewModes);
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
     const form = useForm();
     useFetchTaskLabels();
@@ -277,36 +314,50 @@ const TasksGroupConfig = memo<TasksHeaderProps>(
     ];
     const boardFormItems = [groupingFormItem, completedTasksFormItem, showArchivedFormItem];
 
+    const viewModeTabs = {
+      calendar: {
+        icon: <Icon icon={CalendarDays} />,
+        key: 'calendar',
+        label: t('taskList.view.calendar'),
+      },
+      kanban: { icon: <Icon icon={LayoutGrid} />, key: 'kanban', label: t('taskList.view.board') },
+      list: { icon: <Icon icon={LayoutList} />, key: 'list', label: t('taskList.view.list') },
+    } satisfies Record<
+      TaskPanelViewMode,
+      { icon: ReactNode; key: TaskPanelViewMode; label: string }
+    >;
+
     const panelContent = (
       <Flexbox gap={12} width={280}>
         <Tabs
           activeKey={viewMode}
-          items={[
-            { icon: <Icon icon={LayoutList} />, key: 'list', label: t('taskList.view.list') },
-            {
-              icon: <Icon icon={LayoutGrid} />,
-              key: 'kanban',
-              label: t('taskList.view.board'),
-            },
-          ]}
+          items={viewModes.map((mode) => viewModeTabs[mode])}
           styles={{
             list: { display: 'flex', width: '100%' },
             tab: { flex: 1 },
           }}
-          onChange={(key) =>
-            updateSystemStatus({ taskListViewMode: key as TaskViewMode }, 'updateTaskListViewMode')
-          }
-        />
-        <Form
-          className={styles.form}
-          form={form}
-          items={viewMode === 'kanban' ? boardFormItems : formItems}
-          itemsType={'flat'}
-          variant={'borderless'}
-          styles={{
-            item: { paddingBlock: 4, paddingInline: 0 },
+          onChange={(key) => {
+            if (onViewModeChange) onViewModeChange(key as TaskPanelViewMode);
+            else
+              updateSystemStatus(
+                { taskListViewMode: key as TaskViewMode },
+                'updateTaskListViewMode',
+              );
           }}
         />
+        {/* The calendar places tasks by date alone; it has no display options. */}
+        {displayOptions && viewMode !== 'calendar' && (
+          <Form
+            className={styles.form}
+            form={form}
+            items={viewMode === 'kanban' ? boardFormItems : formItems}
+            itemsType={'flat'}
+            variant={'borderless'}
+            styles={{
+              item: { paddingBlock: 4, paddingInline: 0 },
+            }}
+          />
+        )}
       </Flexbox>
     );
 
@@ -319,7 +370,7 @@ const TasksGroupConfig = memo<TasksHeaderProps>(
         trigger={['click']}
         onOpenChange={setIsViewConfigOpen}
       >
-        <ActionIcon icon={Settings2Icon} size={DESKTOP_HEADER_ICON_SMALL_SIZE} />
+        <ActionIcon icon={Settings2Icon} size={headerActionSmallSize} />
       </Popover>
     );
   },

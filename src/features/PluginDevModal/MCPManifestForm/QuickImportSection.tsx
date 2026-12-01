@@ -98,7 +98,7 @@ const QuickImportSection = ({
         <Button
           block // Make button full width
           style={{ marginBottom: 16 }} // Add some spacing
-          type="dashed"
+          variant="dashed"
           onClick={() => {
             setImportError(null); // Clear previous errors when opening
             setIsImportModalVisible(true);
@@ -147,7 +147,7 @@ const QuickImportSection = ({
         >
           {t('common:cancel')}
         </Button>
-        <Button size={'small'} type={'primary'} onClick={handleImportConfirm}>
+        <Button size={'small'} variant={'primary'} onClick={handleImportConfirm}>
           {t('common:import')}
         </Button>
       </Flexbox>

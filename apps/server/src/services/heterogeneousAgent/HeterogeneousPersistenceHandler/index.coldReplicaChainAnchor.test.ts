@@ -90,6 +90,16 @@ const createHarness = () => {
       messages.set(msgId, msg);
       return msg;
     }),
+    // Stands in for `MessageModel.updateStreamedContent` (no snapshot seqs here).
+    updateStreamedContent: vi.fn(async (id: string, input: any) =>
+      messageModel
+        .update(id, {
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
+          metadata: input.metadata,
+        } as any)
+        .then((r: any) => ({ applied: r.success })),
+    ),
     update: vi.fn(async (id: string, patch: Partial<FakeMessage>) => {
       const existing = messages.get(id);
       if (!existing) return { success: false };
@@ -123,7 +133,7 @@ const createHarness = () => {
         return match?.id;
       },
     ),
-    listMessagePluginsByTopic: vi.fn(async () =>
+    listToolCallIndexByTopic: vi.fn(async () =>
       [...messages.values()]
         .filter((m) => m.role === 'tool' && m.tool_call_id)
         .map((m) => ({ id: m.id, toolCallId: m.tool_call_id! })),

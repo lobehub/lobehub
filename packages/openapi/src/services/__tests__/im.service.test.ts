@@ -19,7 +19,13 @@ import {
 } from '@/database/schemas';
 import { ForeignLiveRunError } from '@/server/services/aiAgent/topicStartReservation';
 
-import { ImSendRequestSchema } from '../../types/im.type';
+import {
+  ImReadResultSchema,
+  ImSendRequestSchema,
+  ImSendResultSchema,
+  ImSyncResultSchema,
+  PushTokenRegistrationSchema,
+} from '../../types/im.type';
 import { ImRestService } from '../im.service';
 
 const { execAgentMock, execGroupAgentMock } = vi.hoisted(() => ({
@@ -131,11 +137,11 @@ describe('ImRestService.sync — whole-message delivery', () => {
       .insert(messagesFiles)
       .values({ fileId: 'file_reply', messageId: 'msg_file_reply', userId: USER });
     const result = await service.sync(TOPIC, {});
+    expect(() => ImSyncResultSchema.parse(result)).not.toThrow();
     expect(result.messages[0]).toMatchObject({ content: '', files: [{ id: 'file_reply' }] });
     expect(result.unread).toBe(1);
-    await expect(service.markRead(TOPIC, { messageId: 'msg_file_reply' })).resolves.toEqual({
-      unread: 0,
-    });
+    const read = await service.markRead(TOPIC, { messageId: 'msg_file_reply' });
+    expect(ImReadResultSchema.parse(read)).toEqual({ unread: 0 });
   });
   it('returns attachment metadata with an attachment-only user message', async () => {
     await db.insert(files).values({
@@ -574,12 +580,29 @@ describe('ImRestService.send', () => {
       }),
     );
     expect(execGroupAgentMock).not.toHaveBeenCalled();
+    expect(() => ImSendResultSchema.parse(result)).not.toThrow();
     expect(result).toMatchObject({
       accepted: true,
       operationId: 'op_1',
       topicId: TOPIC,
       userMessage: { agentId: null, content: 'hello', id: 'msg_client0001', role: 'user' },
     });
+  });
+
+  it('starts the run under the API key that sent the message', async () => {
+    execAgentMock.mockImplementation(async () => {
+      await insertMessage('msg_keyed0001', 'user', 'hello', '2026-10-04T10:00:01Z');
+      return { operationId: 'op_k', success: true, topicId: TOPIC, userMessageId: 'msg_keyed0001' };
+    });
+
+    await new ImRestService(db, USER, undefined, { apiKeyId: 'key_1' }).send({
+      agentId: AGENT,
+      clientMessageId: 'msg_keyed0001',
+      content: 'hello',
+      topicId: TOPIC,
+    });
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
   });
 
   it('requires an agentId or a groupId', () => {
@@ -892,8 +915,12 @@ describe('ImRestService.send', () => {
 
 describe('ImRestService push tokens', () => {
   it('registers, rotates and unregisters a device', async () => {
-    await service.registerPushToken('device-1', {
+    const registered = await service.registerPushToken('device-1', {
       expoToken: 'ExponentPushToken[aaa]',
+      platform: 'ios',
+    });
+    expect(PushTokenRegistrationSchema.parse(registered)).toEqual({
+      deviceId: 'device-1',
       platform: 'ios',
     });
     await service.registerPushToken('device-1', {

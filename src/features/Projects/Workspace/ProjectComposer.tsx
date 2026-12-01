@@ -1,10 +1,10 @@
 'use client';
 
-import { ActionIcon, cssVar as lobeCssVar, Flexbox, toast } from '@lobehub/ui';
+import { cssVar as lobeCssVar, Flexbox, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useSize } from 'ahooks';
-import { PlusIcon, SettingsIcon } from 'lucide-react';
+import { PlusIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,10 +17,11 @@ import {
   type SendButtonHandler,
 } from '@/features/ChatInput';
 import FileUpload from '@/features/ChatInput/ActionBar/Upload';
+import ProjectDeviceSwitcher from '@/features/ChatInput/ControlBar/ProjectDeviceSwitcher';
 import InputDragUpload from '@/features/Home/InputArea/InputDragUpload';
 import ModeSelect from '@/features/Home/InputArea/ModeSelect';
-import { getProjectSettingsPath } from '@/features/Projects/Layout/navigation';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { SANDBOX_EXECUTION_ENVIRONMENT } from '@/features/Projects/WorkingDirectories/executionEnvironmentOrder';
+import { ownDeviceNoticeKey } from '@/helpers/agentOwnDevice';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -29,15 +30,18 @@ import type { ProjectDetail } from '@/store/project';
 import { useCanManageProject } from '../useCanManageProject';
 import ProjectAgentSelect from './ProjectAgentSelect';
 import { projectComposerAgents } from './projectComposerAgents';
-import ProjectRepositoryChip from './ProjectRepositoryChip';
-import ProjectRunTargetChip from './ProjectRunTargetChip';
+import ProjectWorkLocationPicker from './ProjectWorkLocationPicker';
 import {
   AttachmentsNotReadyError,
+  DirectoryUnavailableError,
   getProjectComposerContextKey,
   type ProjectComposerMode,
   useProjectComposer,
 } from './useProjectComposer';
+import { useProjectDirectory } from './useProjectDirectory';
+import { useProjectHomeEnvironment } from './useProjectHomeEnvironment';
 import { useProjectRepository } from './useProjectRepository';
+import { useProjectWorkLocation } from './useProjectWorkLocation';
 
 const leftActions: ActionKeys[] = [];
 const rightActions: ActionKeys[] = [];
@@ -64,6 +68,13 @@ const TRAY_OVERLAP = CONTAINER_RADIUS;
  */
 const COMPACT_TRAY_WIDTH = 500;
 
+/**
+ * Visible breathing room above and below the tray's controls. The tray also
+ * carries `TRAY_OVERLAP` at its block-end, but the composer card covers that
+ * band, so this is the padding that actually shows on both sides of the row.
+ */
+const TRAY_PADDING_BLOCK = 5;
+
 const styles = stylex.create({
   // The composer sits in front of the tray. The tray is inset by more than the
   // composer's corner radius on each side, so it only ever meets the
@@ -89,8 +100,8 @@ const styles = stylex.create({
   },
   tray: {
     gap: '8px',
-    paddingBlockStart: '8px',
-    paddingBlockEnd: `${TRAY_OVERLAP + 8}px`,
+    paddingBlockStart: `${TRAY_PADDING_BLOCK}px`,
+    paddingBlockEnd: `${TRAY_OVERLAP + TRAY_PADDING_BLOCK}px`,
     paddingInline: '10px',
     borderStartStartRadius: '20px',
     borderStartEndRadius: '20px',
@@ -121,7 +132,6 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('project');
   const { t: tHome } = useTranslation('home');
-  const navigate = useWorkspaceAwareNavigate();
   const trayRef = useRef<HTMLDivElement>(null);
   const traySize = useSize(trayRef);
   const compact = !!traySize && traySize.width < COMPACT_TRAY_WIDTH;
@@ -151,9 +161,27 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
   );
   const repositoryState = useProjectRepository(project.id, sharedAgent);
   const canManageProject = useCanManageProject();
-  // A task is not started in a conversation, so it has no repository to pick.
-  const environmentId = mode === 'chat' ? repositoryState.repository?.id : undefined;
-  const { send, sending } = useProjectComposer(project, mode, agentId, environmentId);
+  const location = useProjectWorkLocation(agentId);
+  const directoryState = useProjectDirectory(project.id, location.machineDeviceId);
+  // A conversation starts in one of the project's execution environments, picked
+  // as a project conversation's own picker offers them.
+  const environment = useProjectHomeEnvironment(project.id, agentId);
+  // A task is not started in a conversation, so it has no repository or folder to pick.
+  // On the agent's own working directory the conversation has no project
+  // folder and no sandbox environment: the run takes the agent's device and cwd.
+  const place =
+    mode !== 'chat'
+      ? {}
+      : environment.ownWorkingDirectory
+        ? { withoutEnvironment: true }
+        : environment.onSandbox
+          ? {
+              environmentId: repositoryState.repository?.id,
+              withoutEnvironment: repositoryState.withoutEnvironment,
+            }
+          : { directoryId: environment.directoryId };
+  const canPickSandbox = location.switchable && location.sandboxAvailable;
+  const { send, sending } = useProjectComposer(project, mode, agentId, place);
 
   useInitAgentConfig(agentId);
   const isAgentConfigLoading = useAgentStore((s) =>
@@ -170,11 +198,23 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
   });
 
   const submit: SendButtonHandler = async (params) => {
+    // Auto could not start on the agent's own device: a device-only agent is
+    // not sent anywhere else; one that may use the sandbox goes there, said so.
+    if (mode === 'chat' && environment.loading) return;
+    const notice = mode === 'chat' && environment.auto ? environment.notice : undefined;
+    if (notice && 'blocked' in notice && notice.blocked)
+      return void toast.error(t(ownDeviceNoticeKey(notice)));
     try {
       await send(params);
+      // Said once the conversation has left the composer, not before a refusal.
+      if (notice && 'blocked' in notice) toast.info(t(ownDeviceNoticeKey(notice)));
     } catch (error) {
       if (error instanceof AttachmentsNotReadyError) {
         toast.error(tHome('dashboard.task.attachmentsNotReady'));
+        return;
+      }
+      if (error instanceof DirectoryUnavailableError) {
+        toast.error(t('overview.context.location.directoryUnavailable'));
         return;
       }
       console.error('Failed to send from the project home', error);
@@ -184,12 +224,13 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
 
   const sendButtonProps = useMemo(
     () => ({
-      disabled: sending || isAgentConfigLoading,
+      // In chat, Auto waits for the agent's own device to be known.
+      disabled: sending || isAgentConfigLoading || (mode === 'chat' && environment.loading),
       generating: sending,
       onStop: () => {},
       shape: 'round' as const,
     }),
-    [sending, isAgentConfigLoading],
+    [sending, isAgentConfigLoading, mode, environment.loading],
   );
 
   return (
@@ -222,26 +263,45 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
             className={stylex.props(styles.trayTrailing).className}
             gap={2}
           >
-            {mode === 'chat' && (
-              <ProjectRepositoryChip
+            {mode === 'chat' ? (
+              <ProjectDeviceSwitcher
+                agentId={agentId}
+                directories={environment.directories}
+                directoryId={environment.directoryId}
+                placement={'bottomRight'}
+                projectId={project.id}
+                auto={{
+                  active: environment.auto,
+                  notice: environment.notice,
+                  onSelect: environment.pickAuto,
+                }}
+                sandbox={{
+                  active: environment.onSandbox,
+                  // Same as a blank project conversation: the sandbox run also
+                  // takes the agent there, so the first send does not land on a device.
+                  onSelect:
+                    canPickSandbox || location.target === 'sandbox'
+                      ? () => {
+                          environment.pick(SANDBOX_EXECUTION_ENVIRONMENT);
+                          if (location.target !== 'sandbox') void location.select('sandbox');
+                        }
+                      : undefined,
+                }}
+                onSelect={({ directory }) => environment.pick(directory.id)}
+              />
+            ) : (
+              // A task has no conversation to place: it keeps the agent's own target.
+              <ProjectWorkLocationPicker
                 canManage={canManageProject}
                 compact={compact}
+                directoryState={directoryState}
                 disabled={sending}
+                location={location}
                 projectId={project.id}
-                publish={sharedAgent}
+                showRepositories={false}
                 state={repositoryState}
               />
             )}
-            <ProjectRunTargetChip agentId={agentId} compact={compact} disabled={sending} />
-            <ActionIcon
-              aria-label={t('overview.context.settings')}
-              icon={SettingsIcon}
-              size={'small'}
-              title={t('overview.context.settings')}
-              onClick={() =>
-                navigate(getProjectSettingsPath(project.slug ?? project.id, 'environments'))
-              }
-            />
           </Flexbox>
         </Flexbox>
       </div>

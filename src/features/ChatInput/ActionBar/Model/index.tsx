@@ -3,9 +3,14 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
+import { SkeletonBar } from '@/components/Skeleton';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
+import { resolveModelDisabledReason } from '@/features/ModelSwitchPanel/utils';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 import SelectorTrigger from '../../components/SelectorTrigger';
@@ -22,7 +27,7 @@ const ModelSwitch = memo(() => {
   const { dropdownPlacement } = useActionBarContext();
   const agentId = useAgentId();
   const selection = useAgentModelSelection(agentId);
-  const { canDisplayModel, canSelectModel, selectionLockReason } = selection;
+  const { canDisplayModel, canSelectModel, isModelLoading, selectionLockReason } = selection;
   // The composer topic's pin when present, else the agent selection; a switch
   // pins that topic, otherwise updates the agent.
   const {
@@ -32,9 +37,12 @@ const ModelSwitch = memo(() => {
     topicId,
   } = useTopicModelSwitch(selection);
   const { isShared } = useAgentShareSupported(agentId);
+  const shareModelExempt = useAgentStore(
+    agentByIdSelectors.isAgentShareModelRestrictionExemptById(agentId),
+  );
   const chatModels = useEnabledChatModels();
   const enabledList =
-    !topicId && isShared && AGENT_SHARE_ALLOWED_PROVIDERS
+    !topicId && isShared && AGENT_SHARE_ALLOWED_PROVIDERS && !shareModelExempt
       ? chatModels.filter((item) => AGENT_SHARE_ALLOWED_PROVIDERS?.includes(item.id))
       : undefined;
   const modelNotice = enabledList ? (
@@ -48,6 +56,15 @@ const ModelSwitch = memo(() => {
   const enabledModel = useAiInfraStore(aiModelSelectors.getEnabledModelById(model, provider));
   const displayName = enabledModel?.displayName || model;
   const lockTooltip = useModelLockTooltip(displayName, selectionLockReason);
+  // The selected model may be one the viewer can no longer run (e.g. a workspace admin
+  // lowered their tier): the chip says why, the way the panel row does.
+  // Same precedence as the panel row: a restricted model shows its upsell, not a lock.
+  const { getModelDisabledReason, isModelRestricted } = useBusinessModelListGuard();
+  const disabledReason = resolveModelDisabledReason(
+    { getDisabledReason: getModelDisabledReason, isModelRestricted },
+    model,
+    provider,
+  );
   // Reasoning effort rides along with the model trigger instead of claiming a
   // second action slot. Like the model, it pins to the composer's topic when
   // there is one and edits the user's per-model default otherwise.
@@ -67,13 +84,19 @@ const ModelSwitch = memo(() => {
     <SelectorTrigger
       aria-disabled={!interactive}
       ariaLabel={triggerText}
+      disabledReason={disabledReason}
+      // A locked chip carries one tooltip that names the lock and this reason together.
+      disabledReasonTooltip={interactive}
       secondaryText={effortLabel}
       text={displayName}
       {...(interactive ? {} : { style: { cursor: 'default' } })}
     />
   );
 
-  if (!canDisplayModel) return null;
+  // Hold the chip's footprint while access or the caller's preference loads, so
+  // the trigger neither vanishes nor shifts the action bar when it resolves.
+  if (!canDisplayModel)
+    return isModelLoading ? <SkeletonBar height={28} radius={6} width={96} /> : null;
 
   // Model + effort in one menu, so the two settings that decide how a turn runs
   // are picked in the same place (see SelectorMenu).
@@ -96,7 +119,18 @@ const ModelSwitch = memo(() => {
 
   // Locked: say which model is pinned AND why it can't be changed here — the
   // bare model name used to leave the inert chip unexplained.
-  if (!canSelectModel) return <Tooltip title={lockTooltip ?? displayName}>{trigger}</Tooltip>;
+  if (!canSelectModel)
+    return (
+      <Tooltip
+        title={
+          disabledReason
+            ? [lockTooltip ?? displayName, disabledReason].join(' · ')
+            : (lockTooltip ?? displayName)
+        }
+      >
+        {trigger}
+      </Tooltip>
+    );
 
   return (
     <ModelSwitchPanel

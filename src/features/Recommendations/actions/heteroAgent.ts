@@ -1,9 +1,6 @@
 import {
-  DroidIcon,
-  type HeterogeneousAgentClientConfig,
-} from '@lobechat/heterogeneous-agents/client';
-import {
   Amp,
+  Antigravity,
   ClaudeCode,
   CodeBuddy,
   Codex,
@@ -19,9 +16,15 @@ import {
 } from '@lobehub/icons';
 import { createElement } from 'react';
 
+import {
+  DroidIcon,
+  type HeterogeneousAgentClientConfig,
+} from '@/features/HeterogeneousAgent/clientConfig';
+
 import type { RecommendedAction } from './types';
 
 const avatarIcons = {
+  'antigravity': Antigravity.Avatar,
   'amp': Amp.Avatar,
   'claude-code': ClaudeCode.Avatar,
   'codebuddy': CodeBuddy.Avatar,

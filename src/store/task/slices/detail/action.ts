@@ -11,7 +11,6 @@ import { t } from 'i18next';
 import { cacheScope, createReplicaSlice, recordLens, revalidateReplica } from '@/libs/replica';
 import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { useClientDataSWR } from '@/libs/swr';
-import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { taskService } from '@/services/task';
 import { workService } from '@/services/work';
 import { goalGraphResource } from '@/store/goal/projection';
@@ -32,7 +31,8 @@ import {
   buildOptimisticCommentActivity,
   buildOptimisticPropertyActivity,
 } from './optimisticActivity';
-import { taskDetailResource } from './projection';
+import { taskDetailResource, taskRefIdResource } from './projection';
+import { projectMoveRefusalTitle } from './projectMoveRefusal';
 import type { TaskDetailDispatch } from './reducer';
 import { findSubtaskParentId, taskDetailReducer } from './reducer';
 
@@ -96,8 +96,50 @@ const hasInstructionSnapshotChanged = (
 
 type Setter = StoreSetter<TaskStore>;
 
+/**
+ * How long a detail read made while resolving a reference stays usable for the
+ * replica fetch that follows it. That fetch starts on the next render; anything
+ * later than this is a fresh read, so a stale snapshot is never handed back.
+ */
+const RESOLVED_DETAIL_TTL = 5000;
+
+const toTaskNotFound = (error: unknown): never => {
+  if (isTrpcErrorCode(error, 'NOT_FOUND')) {
+    const missing = new Error('Task not found') as Error & { code: string };
+    missing.code = 'TASK_NOT_FOUND';
+    throw missing;
+  }
+  throw error;
+};
+
 const cachedTaskId = (ref: string | undefined, index: Record<string, string>) =>
   ref?.trim().startsWith('task_') ? ref.trim() : ref ? index[ref] : undefined;
+
+/**
+ * A detail confirmed by the server this recently, or a prefetch started this
+ * recently, is fresh enough that hovering its row again sends nothing.
+ */
+const PREFETCH_FRESH_MS = 30_000;
+
+/** A task reference as reads return it; subtasks and parents may omit the id. */
+export interface TaskRefLike {
+  id?: string | null;
+  identifier?: string | null;
+}
+
+/** The detail itself, its parent and every subtask level: all reads that name an id. */
+const collectDetailRefs = (detail: TaskDetailData): TaskRefLike[] => {
+  const refs: TaskRefLike[] = [detail];
+  if (detail.parent) refs.push(detail.parent);
+  const walk = (subtasks: TaskDetailData['subtasks']) => {
+    for (const subtask of subtasks ?? []) {
+      refs.push(subtask);
+      walk(subtask.children);
+    }
+  };
+  walk(detail.subtasks);
+  return refs;
+};
 
 export const createTaskDetailSlice = (set: Setter, get: () => TaskStore, _api?: unknown) =>
   new TaskDetailSliceActionImpl(set, get, _api);
@@ -106,8 +148,29 @@ export class TaskDetailSliceActionImpl {
   readonly #get: () => TaskStore;
   readonly #set: Setter;
   readonly #detail;
+  readonly #refId;
+  /** When each id was last prefetched — see `prefetchTaskDetail`. */
+  readonly #prefetchedAt = new Map<string, number>();
+  /**
+   * `identifier → id` rows written this session. Rows persisted earlier are
+   * not in `taskRefIdMap` until hydrated, so without this every list refresh
+   * would rewrite them — and past `maxEntries` keep evicting one another.
+   */
+  readonly #persistedRefs = new Map<string, string>();
   readonly #reconciliations = new WeakMap<TaskDetailData, Promise<void>>();
   readonly #previous = new WeakMap<TaskDetailData, TaskDetailData | undefined>();
+  /**
+   * Detail reads made while resolving a reference (`T-12`) to its id, keyed by
+   * id and taken by the first replica fetch for it — see `#resolveViaDetail`.
+   */
+  readonly #resolvedDetails = new Map<string, { at: number; data: TaskDetailData }>();
+  /**
+   * Detail reads a route loader started before the page mounted, keyed by id
+   * and taken by the first replica fetch for it — see `preHydrateTaskDetail`.
+   */
+  readonly #pendingDetails = new Map<string, Promise<{ data?: TaskDetailData | null }>>();
+  /** Mounted task-detail surfaces, oldest first — see `claimActiveTask`. */
+  readonly #activeTaskClaims: { ref: string }[] = [];
 
   constructor(set: Setter, get: () => TaskStore, _api?: unknown) {
     void _api;
@@ -121,6 +184,7 @@ export class TaskDetailSliceActionImpl {
       effects: {
         onApplied: (detail, id) => {
           this.#rememberTask({ id: detail.id!, identifier: detail.identifier }, id);
+          this.internal_rememberTaskRefs(collectDetailRefs(detail));
           if (hasInstructionSnapshotChanged(this.#previous.get(detail), detail)) {
             const state = this.#get();
             this.#set(
@@ -151,9 +215,24 @@ export class TaskDetailSliceActionImpl {
       stateKey: 'taskDetailReplica',
       view: recordLens<TaskStore, TaskDetailData>('taskDetailMap'),
     });
+    // Written locally from every read that names `{ id, identifier }`; there is
+    // no lookup of its own — the detail read resolves an unknown identifier.
+    this.#refId = createReplicaSlice(taskRefIdResource, {
+      actionPrefix: 'taskRefId',
+      get,
+      merge: (incoming, confirmed) => (incoming === confirmed ? undefined : incoming),
+      set,
+      stateKey: 'taskRefIdReplica',
+      view: recordLens<TaskStore, string>('taskRefIdMap'),
+    });
     subscribeCacheScope((scope) => {
+      this.#resolvedDetails.clear();
+      this.#pendingDetails.clear();
+      this.#prefetchedAt.clear();
+      this.#persistedRefs.clear();
       this.#set({ taskRefIndex: {}, activeTaskId: undefined }, false, 'taskDetail/scopeChanged');
       this.#detail.ensureScope(scope);
+      this.#refId.ensureScope(scope);
     });
   }
 
@@ -252,15 +331,50 @@ export class TaskDetailSliceActionImpl {
     await this.internal_refreshTaskDetail(taskId);
   };
 
+  #takeResolvedDetail = (taskId: string): { data: TaskDetailData } | undefined => {
+    const entry = this.#resolvedDetails.get(taskId);
+    if (!entry) return;
+    this.#resolvedDetails.delete(taskId);
+    return Date.now() - entry.at <= RESOLVED_DETAIL_TTL ? { data: entry.data } : undefined;
+  };
+
+  /** Park a read for the next replica fetch; one nobody claims is dropped at the TTL. */
+  #parkResolvedDetail = (id: string, data: TaskDetailData) => {
+    const entry = { at: Date.now(), data };
+    this.#resolvedDetails.set(id, entry);
+    setTimeout(() => {
+      if (this.#resolvedDetails.get(id) === entry) this.#resolvedDetails.delete(id);
+    }, RESOLVED_DETAIL_TTL);
+  };
+
+  /**
+   * Start a task's detail read ahead of the page that will show it, so the
+   * request goes out at navigation instead of after the page mounted and
+   * hydrated. The page's replica fetch takes it instead of asking again; one
+   * nobody claims is dropped at the TTL.
+   */
+  #startPendingDetail = (id: string) => {
+    if (this.#pendingDetails.has(id)) return;
+    const read = taskService.getDetail(id).catch(toTaskNotFound);
+    // Unclaimed reads must not surface as unhandled rejections.
+    read.catch(() => {});
+    this.#pendingDetails.set(id, read);
+    setTimeout(() => {
+      if (this.#pendingDetails.get(id) === read) this.#pendingDetails.delete(id);
+    }, RESOLVED_DETAIL_TTL);
+  };
+
+  #takePendingDetail = (taskId: string) => {
+    const read = this.#pendingDetails.get(taskId);
+    if (read) this.#pendingDetails.delete(taskId);
+    return read;
+  };
+
   #loadTaskDetail = async (taskId: string): Promise<TaskDetailData> => {
-    const result = await taskService.getDetail(taskId).catch((error) => {
-      if (isTrpcErrorCode(error, 'NOT_FOUND')) {
-        const missing = new Error('Task not found') as Error & { code: string };
-        missing.code = 'TASK_NOT_FOUND';
-        throw missing;
-      }
-      throw error;
-    });
+    const result =
+      this.#takeResolvedDetail(taskId) ??
+      (await (this.#takePendingDetail(taskId) ??
+        taskService.getDetail(taskId).catch(toTaskNotFound)));
     if (!result.data?.id) {
       const error = new Error('Task not found') as Error & { code: string };
       error.code = 'TASK_NOT_FOUND';
@@ -308,11 +422,129 @@ export class TaskDetailSliceActionImpl {
     return data.id;
   };
 
+  /**
+   * Resolve a reference for a caller that reads the detail next. `task.detail`
+   * accepts a reference as well, so reading it here answers both questions in
+   * one round trip — opening `/task/T-12` cold otherwise waits for `find`
+   * before the detail request can even start. The response is parked for the
+   * replica fetch that follows, which takes it instead of asking again.
+   */
+  #resolveViaDetail = async (ref: string): Promise<string> => {
+    const known = cachedTaskId(ref, this.#get().taskRefIndex);
+    if (known) return known;
+    const scope = cacheScope.get();
+    const response = await taskService.getDetail(ref).catch(toTaskNotFound);
+    if (cacheScope.get() !== scope) throw new Error('Task scope changed while resolving reference');
+    const data = response.data;
+    if (!data?.id) {
+      const error = new Error('Task not found') as Error & { code: string };
+      error.code = 'TASK_NOT_FOUND';
+      throw error;
+    }
+    this.#parkResolvedDetail(data.id, data);
+    this.#rememberTask({ id: data.id, identifier: data.identifier }, ref);
+    return data.id;
+  };
+
+  /**
+   * The id a reference names, from memory or from its persisted
+   * `identifier → id` row (written by an earlier list or detail read), so a
+   * reload or a new tab finds the persisted detail without asking the server.
+   * Resolves `undefined` when neither knows it.
+   */
+  #hydrateTaskRef = async (ref: string): Promise<string | undefined> => {
+    const known = cachedTaskId(ref, this.#get().taskRefIndex);
+    if (known) return known;
+    const scope = cacheScope.get();
+    this.#refId.ensureScope(scope);
+    await this.#refId.hydrate(ref, scope).catch(() => false);
+    if (cacheScope.get() !== scope) return;
+    const id = this.#get().taskRefIdMap[ref];
+    if (!id) return;
+    this.#rememberTask({ id, identifier: ref }, ref);
+    return id;
+  };
+
+  /**
+   * Seed a task route's persisted detail from the route loader, before the
+   * route commits, so the first frame paints the local copy; the mounted sync
+   * revalidates it.
+   */
+  preHydrateTaskDetail = async (ref: string): Promise<void> => {
+    const id = await this.#hydrateTaskRef(ref);
+    if (!id || this.#get().taskDetailMap[id]) return;
+    // Nothing in memory: the page will read the detail either way (a cached
+    // copy only paints first), so send that read now, in parallel with the
+    // storage read below, rather than after the page mounts.
+    this.#startPendingDetail(id);
+    const scope = cacheScope.get();
+    this.#detail.ensureScope(scope);
+    await this.#detail.hydrate(id, scope);
+  };
+
+  /**
+   * Warm a task's detail before it is opened (a hovered list row). Joins a
+   * read already in flight, and sends nothing for a detail the server
+   * confirmed — or a prefetch started — within `PREFETCH_FRESH_MS`. Failures
+   * stay silent: opening the task reads it again and reports there.
+   */
+  prefetchTaskDetail = async (ref: string): Promise<void> => {
+    const id = cachedTaskId(ref, this.#get().taskRefIndex);
+    // The opened task is read by its page's own sync; a prefetch would not
+    // join that request and only send a second one.
+    if (!id || this.#get().activeTaskId === id) return;
+    const now = Date.now();
+    const last = this.#prefetchedAt.get(id);
+    if (last !== undefined && now - last < PREFETCH_FRESH_MS) return;
+    const { taskDetailMap, taskDetailReplica } = this.#get();
+    const meta = taskDetailReplica.entries[id];
+    if (taskDetailMap[id] && meta?.source === 'server' && now - meta.updatedAt < PREFETCH_FRESH_MS)
+      return;
+    this.#prefetchedAt.set(id, now);
+    try {
+      await this.#detail.fetch(id);
+    } catch {
+      // Let the next hover try again instead of waiting out the window.
+      if (this.#prefetchedAt.get(id) === now) this.#prefetchedAt.delete(id);
+    }
+  };
+
+  /**
+   * Index every `{ id, identifier }` a read returned (list rows, board cards,
+   * subtasks), in memory and in the persisted `identifier → id` rows, so
+   * opening one by its identifier finds its detail without resolving it.
+   */
+  internal_rememberTaskRefs = (tasks: Iterable<TaskRefLike>): void => {
+    const { taskRefIdMap, taskRefIndex } = this.#get();
+    let nextIndex: Record<string, string> | undefined;
+    const persisted: { apply: () => string; key: string }[] = [];
+    for (const task of tasks) {
+      const { id, identifier } = task;
+      if (!id || !identifier) continue;
+      if (taskRefIndex[identifier] !== id || taskRefIndex[id] !== id) {
+        nextIndex ??= { ...taskRefIndex };
+        nextIndex[identifier] = id;
+        nextIndex[id] = id;
+      }
+      if (taskRefIdMap[identifier] !== id && this.#persistedRefs.get(identifier) !== id) {
+        persisted.push({ apply: () => id, key: identifier });
+      }
+    }
+    if (nextIndex) this.#set({ taskRefIndex: nextIndex }, false, 'taskDetail/rememberRefs');
+    if (persisted.length > 0) {
+      this.#refId.updateMany(persisted);
+      for (const { apply, key } of persisted) this.#persistedRefs.set(key, apply());
+    }
+  };
+
   fetchTaskDetail = async (ref?: string): Promise<TaskDetailData> => {
     ref ??= this.#get().activeTaskId ?? this.#get().activeTaskRef;
     if (!ref) throw new Error('No task identifier provided and no current task context.');
-    const id = await this.internal_resolveTaskId(ref);
+    const id = await this.#resolveViaDetail(ref);
     const { data, applied } = await this.#detail.fetch(id);
+    // A fetch that joined one already in flight never reaches the loader, so
+    // the read parked above would linger for a later revalidation to take.
+    this.#resolvedDetails.delete(id);
     if (!data || !applied) throw new Error('Task detail request was superseded');
     await this.#reconciliations.get(data);
     return data;
@@ -397,6 +629,32 @@ export class TaskDetailSliceActionImpl {
   reorderSubtasks = async (taskId: string, order: string[]): Promise<void> => {
     await taskService.reorderSubtasks(taskId, order);
     await this.internal_refreshTaskDetail(taskId);
+  };
+
+  /**
+   * Make `taskRef` the active task for as long as the caller stays mounted.
+   *
+   * Several surfaces can show a task detail at once — the `/task` page and a
+   * task opened beside it in the Portal — and every detail section reads the
+   * one global `activeTaskId`. Claims stack: the newest wins, and releasing the
+   * top claim hands the task back to the claim below instead of clearing it,
+   * so closing the Portal leaves the page under it on its own task. Releasing
+   * a claim that is not on top changes nothing.
+   *
+   * Returns the release function; call it on unmount.
+   */
+  claimActiveTask = (taskRef: string): (() => void) => {
+    const claim = { ref: taskRef };
+    this.#activeTaskClaims.push(claim);
+    this.setActiveTaskId(taskRef);
+
+    return () => {
+      const index = this.#activeTaskClaims.indexOf(claim);
+      if (index === -1) return;
+      const wasTop = index === this.#activeTaskClaims.length - 1;
+      this.#activeTaskClaims.splice(index, 1);
+      if (wasTop) this.setActiveTaskId(this.#activeTaskClaims.at(-1)?.ref);
+    };
   };
 
   setActiveTaskId = (taskId?: string): void => {
@@ -670,13 +928,13 @@ export class TaskDetailSliceActionImpl {
               ...options,
               source: 'external',
             }));
-        // A refused project move repeats on retry until its links are moved, and the
-        // server's reason is English-only, so the toast says what to do instead.
-        if (data.projectId !== undefined && normalizeAsyncError(error).code === 'BAD_REQUEST') {
-          saveToast(error, {
-            hideCause: true,
-            title: t('taskProject.moveRefused', { ns: 'chat' }),
-          });
+        // A refused project move has nothing unsaved: the rollback refetch above
+        // already shows the server's value, so the header must not stay on
+        // "failed". The toast names what blocks the move, with no retry.
+        const refusal = data.projectId !== undefined ? projectMoveRefusalTitle(error) : undefined;
+        if (refusal) {
+          saveToast(error, { hideCause: true, title: refusal });
+          this.#get().internal_setTaskSaveStatus(id, 'idle');
           return;
         }
         saveToast(error, { retry });
@@ -712,23 +970,51 @@ export class TaskDetailSliceActionImpl {
     }
   };
 
+  /**
+   * File a task without a project, together with all its subtasks, under
+   * `projectId`. `updateTask` moves one row, which the server refuses for a task
+   * with subtasks; this moves the whole tree in one write. No optimistic patch:
+   * the subtasks are spread over lists and cached details, so a refetch shows
+   * the result instead.
+   */
+  moveTaskTreeToProject = async (id: string, projectId: string): Promise<boolean> => {
+    id = this.#get().taskRefIndex[id] ?? id;
+    const moved = await runMutation(this.#set, this.#get, {
+      mutate: async () => {
+        await taskService.moveTreeToProject(id, projectId);
+        return true;
+      },
+      name: 'moveTaskTreeToProject',
+      onError: (error) => {
+        const refusal = projectMoveRefusalTitle(error);
+        if (refusal) {
+          saveToast(error, { hideCause: true, title: refusal });
+          this.#get().internal_setTaskSaveStatus(id, 'idle');
+          return;
+        }
+        saveToast(error, {
+          retry: () => void this.#get().moveTaskTreeToProject(id, projectId),
+        });
+      },
+      rethrow: false,
+      setStatus: (status) => this.#get().internal_setTaskSaveStatus(id, status),
+    });
+    if (!moved) return false;
+
+    await Promise.all([this.#get().refreshTaskList(), this.internal_refreshTaskDetail(id)]).catch(
+      () => {},
+    );
+    return true;
+  };
+
   useFetchTaskDetail = (taskRef?: string) => {
     const scope = cacheScope.use();
     const knownId = useTaskStore((state) => cachedTaskId(taskRef, state.taskRefIndex));
+    // A persisted `identifier → id` row answers before the server does; only
+    // an identifier this browser has never seen waits for the detail read.
     const resolution = useClientDataSWR(
       taskRef && !knownId ? ['taskRef', scope, taskRef] : null,
-      async () => {
-        try {
-          return await this.internal_resolveTaskId(taskRef!);
-        } catch (error) {
-          if ((error as { data?: { code?: string } })?.data?.code === 'NOT_FOUND') {
-            const missing = new Error('Task not found') as Error & { code: string };
-            missing.code = 'TASK_NOT_FOUND';
-            throw missing;
-          }
-          throw error;
-        }
-      },
+      async () => (await this.#hydrateTaskRef(taskRef!)) ?? this.#resolveViaDetail(taskRef!),
     );
     const taskId = knownId;
     const shouldPoll = useTaskStore((state) =>
@@ -750,10 +1036,21 @@ export class TaskDetailSliceActionImpl {
   };
 
   #forgetTask = (id: string) => {
+    const { taskRefIdMap, taskRefIndex: index } = this.#get();
     const taskRefIndex = Object.fromEntries(
-      Object.entries(this.#get().taskRefIndex).filter(([, taskId]) => taskId !== id),
+      Object.entries(index).filter(([, taskId]) => taskId !== id),
     );
     this.#set({ taskRefIndex }, false, 'taskDetail/forgetRef');
+    // `remove` also drops a persisted row that is not loaded.
+    const staleRefs = new Set(
+      [...Object.entries(index), ...Object.entries(taskRefIdMap)]
+        .filter(([ref, taskId]) => taskId === id && ref !== id)
+        .map(([ref]) => ref),
+    );
+    for (const ref of staleRefs) {
+      this.#refId.remove(ref);
+      this.#persistedRefs.delete(ref);
+    }
   };
 
   #rememberTask = (task: { id: string; identifier: string }, ref: string) => {
@@ -775,6 +1072,14 @@ export class TaskDetailSliceActionImpl {
       false,
       'taskDetail/resolveRef',
     );
+    if (
+      task.identifier &&
+      this.#get().taskRefIdMap[task.identifier] !== task.id &&
+      this.#persistedRefs.get(task.identifier) !== task.id
+    ) {
+      this.#refId.update(task.identifier, () => task.id);
+      this.#persistedRefs.set(task.identifier, task.id);
+    }
   };
 
   // ── Internal Actions ──
@@ -862,6 +1167,9 @@ export class TaskDetailSliceActionImpl {
 
   internal_refreshTaskDetail = async (ref: string): Promise<void> => {
     const id = await this.internal_resolveTaskId(ref);
+    // A refresh follows a write, so a read parked before it is already stale.
+    this.#resolvedDetails.delete(id);
+    this.#pendingDetails.delete(id);
     await this.#detail.revalidate(id);
   };
 }
