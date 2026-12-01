@@ -54,6 +54,13 @@ export const scheduleDevicePoolRun = async (
   params: {
     agencyConfig?: LobeAgentAgencyConfig;
     deviceAccessReason?: DeviceAccessReason;
+    /**
+     * A device the caller chose for this run (a Task pin, a project directory),
+     * not a topic's previous device. It is honored as is: run there when it is
+     * a runnable pool device, otherwise leave the pool so the device path runs
+     * on it or rejects it — never swap it for another pool device.
+     */
+    explicitDeviceId?: string;
     heteroType: HeterogeneousAgentType;
     /** The device the conversation already runs on; read only for a pool-bound run. */
     preferDeviceId?: () => Promise<string | undefined>;
@@ -80,16 +87,25 @@ export const scheduleDevicePoolRun = async (
   });
 
   try {
-    const preferDeviceId = await params.preferDeviceId?.();
+    const preferDeviceId = params.explicitDeviceId ?? (await params.preferDeviceId?.());
     const service = new AgentDevicePoolService(deps.db, deps.userId, deps.workspaceId);
     const status = await service.getStatus(poolId, { preferDeviceId });
     const runnable = status?.devices.filter((d) => d.rank !== undefined).map((d) => d.deviceId);
+    if (params.explicitDeviceId && !runnable?.includes(params.explicitDeviceId)) {
+      log(
+        'execAgent: device pool %s skipped for the requested device %s',
+        poolId,
+        params.explicitDeviceId,
+      );
+      return;
+    }
 
     // Both pools: the account pool picks among the online pool devices.
     if (runnable?.length) {
       const accountSchedule = await scheduleAccountPoolRun(deps, {
         agencyConfig,
-        allowedDeviceIds: runnable,
+        // An explicit device narrows the account pool to that device alone.
+        allowedDeviceIds: params.explicitDeviceId ? [params.explicitDeviceId] : runnable,
         deviceAccessReason: params.deviceAccessReason,
         heteroType: params.heteroType,
         preferDeviceId: async () => preferDeviceId,
@@ -115,8 +131,9 @@ export const scheduleDevicePoolRun = async (
           ? { failure: { ok: false, poolId, reason: 'no-login' }, kind: 'device-pool-failure' }
           : { failure: accountSchedule, kind: 'account-pool-failure' };
       }
-      log('execAgent: device pool %s scheduled device=%s', poolId, runnable[0]);
-      return { deviceId: runnable[0], kind: 'device' };
+      const deviceId = params.explicitDeviceId ?? runnable[0];
+      log('execAgent: device pool %s scheduled device=%s', poolId, deviceId);
+      return { deviceId, kind: 'device' };
     }
 
     if (!status)

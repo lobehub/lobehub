@@ -401,6 +401,8 @@ export interface TurnSetupResult {
   /** The agent a builder run edits — from the request, else recovered from the builder topic. */
   editingAgentId?: string;
   effectiveRequestedDeviceId?: string;
+  /** The request's or a project directory's device: the caller's choice, never a topic's pin. */
+  explicitDeviceId?: string;
   heterogeneousProvider?: NonNullable<AgentConfigWithId['agencyConfig']>['heterogeneousProvider'];
   heteroType: HeterogeneousAgentType;
   isFixedDeviceTarget: boolean;
@@ -417,10 +419,7 @@ export interface TurnSetupResult {
   /** Project the turn runs in — see `resolveTurnProjectId`. */
   projectId?: string;
   provider: string;
-  /**
-   * The request's device, or — when it named none — the device a reused topic
-   * is bound to. Use this instead of the raw request value downstream.
-   */
+  /** The request's device, or else a reused topic's; use it instead of the raw request value. */
   requestedDeviceId?: string;
   /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   requestTriggerMetadata: ReturnType<typeof buildUserTurnMetadata>;
@@ -529,6 +528,7 @@ export const setupTurn = async (
   // `let`: a reused topic that already ran on a machine supplies the device
   // when the request names none (see the reuse branch below).
   let resolvedRequestedDeviceId = requestedDeviceId;
+  let explicitDeviceId = isFixedExecutionTargetSelection ? undefined : requestedDeviceId;
   let effectiveRequestedDeviceId = isFixedExecutionTargetSelection ? undefined : requestedDeviceId;
   let topicBoundDeviceId = isFixedDeviceTarget
     ? agentConfig.agencyConfig?.boundDeviceId
@@ -602,13 +602,11 @@ export const setupTurn = async (
       agentConfig.agencyConfig.boundDeviceId !== directory.deviceId
     )
       throw new Error('Agent is fixed to another execution target');
-    // Reject an unavailable device *here*, before the user/assistant rows are
-    // persisted: the client treats a rejected send as never accepted, keeps the
-    // draft and rolls back its optimistic pair, so a later rejection would leave
-    // a failed turn durable server-side that the client disagrees with.
-    // Liveness comes from the gateway's device listing — not a device round
-    // trip — so the send path keeps the latency fix, and the dispatch remains
-    // the authority on whether the directory still exists on the device.
+    // Reject an unavailable device *here*, before the user/assistant rows are persisted: the
+    // client treats a rejected send as never accepted and rolls back its optimistic pair, so a
+    // later rejection would leave a failed turn the client disagrees with. Liveness comes from
+    // the gateway's device listing (no device round trip); the dispatch remains the authority
+    // on whether the directory still exists on the device.
     const { canUseDevice: canUseProjectDevice } = resolveDeviceAccessPolicy({ botContext });
     const projectDevices = canUseProjectDevice
       ? await getScopedOnlineDevices(deps.db, deps.userId, deps.workspaceId)
@@ -616,8 +614,7 @@ export const setupTurn = async (
     if (!projectDevices.some((device) => device.deviceId === directory.deviceId && device.online))
       throw new Error('Device is offline or working directory is unavailable');
     const deviceId = directory.deviceId ?? undefined;
-    resolvedRequestedDeviceId = deviceId;
-    effectiveRequestedDeviceId = deviceId;
+    resolvedRequestedDeviceId = effectiveRequestedDeviceId = explicitDeviceId = deviceId;
     topicBoundDeviceId = deviceId;
     agentConfig.agencyConfig = {
       ...agentConfig.agencyConfig,
@@ -1188,6 +1185,7 @@ export const setupTurn = async (
     pinnedHeterogeneousTopicSources,
     projectId: turnProjectId,
     provider,
+    explicitDeviceId,
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
     runAttachments,

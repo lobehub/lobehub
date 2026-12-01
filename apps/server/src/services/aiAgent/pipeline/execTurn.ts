@@ -726,6 +726,7 @@ export const execAgentTurn = async (
           parentOperationId,
           pinnedHeterogeneousTopicModel: turn.pinnedHeterogeneousTopicModel,
           pinnedHeterogeneousTopicSources: turn.pinnedHeterogeneousTopicSources,
+          explicitDeviceId: turn.explicitDeviceId,
           requestTrigger: requestTriggerMetadata.trigger,
           requestedDeviceId: turn.requestedDeviceId,
           runAttachments,

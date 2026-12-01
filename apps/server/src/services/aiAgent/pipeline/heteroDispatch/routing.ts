@@ -77,6 +77,7 @@ export const resolveHeteroRouting = async (
     HeteroDispatchInput,
     | 'canManageAgent'
     | 'effectiveRequestedDeviceId'
+    | 'explicitDeviceId'
     | 'heteroType'
     | 'isPublicWorkspaceAgent'
     | 'localDeviceId'
@@ -92,6 +93,7 @@ export const resolveHeteroRouting = async (
   const {
     canManageAgent,
     effectiveRequestedDeviceId,
+    explicitDeviceId,
     heteroType,
     isPublicWorkspaceAgent,
     localDeviceId,
@@ -165,6 +167,7 @@ export const resolveHeteroRouting = async (
       ? await scheduleDevicePoolRun(deps, {
           agencyConfig: agentConfig.agencyConfig,
           deviceAccessReason,
+          explicitDeviceId,
           heteroType,
           preferDeviceId,
           shared: !!shareGate,
