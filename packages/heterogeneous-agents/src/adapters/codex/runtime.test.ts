@@ -11,10 +11,6 @@ const bindingContext = (): PrepareProviderBindingContext => ({
   args: ['--model', 'stale-model', '-c', 'model_provider="other"', '--json'],
   env: { CODEX_HOME: '/user/codex', KEEP_ME: 'yes', OPENAI_API_KEY: 'stale-key' },
   profileDir: '/managed/codex',
-  reference: {
-    apiConfig: { model: 'gpt-test', providerId: 'responses-provider' },
-    kind: 'provider',
-  },
   resolution: {
     agentType: 'codex',
     apiConfig: { model: 'gpt-test', providerId: 'responses-provider' },
@@ -27,7 +23,6 @@ const bindingContext = (): PrepareProviderBindingContext => ({
       settings: { sdkType: 'openai', supportResponsesApi: true },
     },
   },
-  runDir: '/managed/run',
   startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 

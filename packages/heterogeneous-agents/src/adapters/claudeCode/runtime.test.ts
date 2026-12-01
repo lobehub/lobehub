@@ -30,10 +30,6 @@ describe('ClaudeCodeRuntime', () => {
       args: ['--model', 'stale-model', '--effort', 'high'],
       env: { ANTHROPIC_API_KEY: 'stale-key', KEEP_ME: 'yes' },
       profileDir: '/managed/claude',
-      reference: {
-        apiConfig: { model: 'claude-primary', providerId: 'anthropic-custom' },
-        kind: 'provider',
-      },
       resolution: {
         agentType: 'claude-code',
         apiConfig: { model: 'claude-primary', providerId: 'anthropic-custom' },
@@ -46,7 +42,6 @@ describe('ClaudeCodeRuntime', () => {
           settings: { sdkType: 'anthropic' },
         },
       },
-      runDir: '/managed/run',
       startProxy: () => Promise.reject(new Error('Claude Code reaches its provider directly.')),
     });
 

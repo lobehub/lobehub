@@ -160,9 +160,7 @@ export const prepareHostedProviderBinding = async (params: {
       args: params.args,
       env: params.env,
       profileDir,
-      reference: params.reference,
       resolution: params.resolution,
-      runDir,
       startProxy: startProviderBindingProxy,
     });
     await writeManagedFiles(profileDir, runDir, plan.profileFiles);

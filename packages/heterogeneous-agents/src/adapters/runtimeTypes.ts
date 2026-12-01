@@ -6,7 +6,6 @@ import type {
 import type { AgentPromptInput } from '../protocol/types';
 import type {
   HeterogeneousProviderBindingProtocol,
-  HeterogeneousProviderBindingReference,
   HeterogeneousProviderBindingResolution,
 } from '../providerBinding/types';
 
@@ -80,7 +79,7 @@ export interface ProviderBindingProxy {
 
 export type StartProviderBindingProxy = (params: {
   apiKey: string;
-  endpoint: string | undefined;
+  endpoint?: string;
   /** The proxy re-signs only these two wire protocols. */
   protocol: Extract<
     HeterogeneousProviderBindingProtocol,
@@ -92,9 +91,7 @@ export interface PrepareProviderBindingContext {
   args: string[];
   env?: Record<string, string>;
   profileDir: string;
-  reference: Extract<HeterogeneousProviderBindingReference, { kind: 'provider' }>;
   resolution: HeterogeneousProviderBindingResolution;
-  runDir: string;
   /** Host-owned proxy, for harnesses whose CLI cannot reach the provider directly (Kimi Code). */
   startProxy: StartProviderBindingProxy;
 }

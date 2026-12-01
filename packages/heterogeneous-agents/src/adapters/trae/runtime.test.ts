@@ -23,10 +23,6 @@ const bindingContext = (): PrepareProviderBindingContext => ({
     TRAE_HOME: '/user/trae',
   },
   profileDir: '/managed/trae',
-  reference: {
-    apiConfig: { model: 'bound-model', providerId: 'responses-provider' },
-    kind: 'provider',
-  },
   resolution: {
     agentType: 'trae',
     apiConfig: { model: 'bound-model', providerId: 'responses-provider' },
@@ -39,7 +35,6 @@ const bindingContext = (): PrepareProviderBindingContext => ({
       settings: { sdkType: 'openai', supportResponsesApi: true },
     },
   },
-  runDir: '/managed/run',
   startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 

@@ -77,8 +77,8 @@ const buildTraeProviderArgs = (params: { baseURL: string; model: string }): stri
 
 /**
  * TRAE uses a bidirectional ACP session rather than the ordinary one-way JSONL
- * process path. This driver keeps type registration consistent; the desktop
- * controller hands the resulting arguments to `TraeAcpSession` directly.
+ * process path, so it has no one-shot argv; the desktop controller hands the
+ * provider-binding arguments to `TraeAcpSession` directly.
  */
 export class TraeRuntime implements HarnessRuntime {
   prepareProviderBinding({

@@ -85,7 +85,7 @@ const sanitizePiProviderBindingEnv = (source: Record<string, string> | undefined
   return env;
 };
 
-/** Pi uses RPC exclusively; the driver still owns managed provider profiles. */
+/** Pi runs only over RPC, so it has no one-shot argv; this runtime owns its managed provider profile. */
 export class PiRuntime implements HarnessRuntime {
   prepareProviderBinding({
     args,

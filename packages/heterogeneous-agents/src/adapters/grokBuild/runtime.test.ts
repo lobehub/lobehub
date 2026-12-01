@@ -29,10 +29,6 @@ const bindingContext = (
     XAI_API_KEY: 'stale-xai-key',
   },
   profileDir: '/managed/grok',
-  reference: {
-    apiConfig: { model: 'bound-model', providerId: 'provider-test' },
-    kind: 'provider',
-  },
   resolution: {
     agentType: 'grok-build',
     apiConfig: { model: 'bound-model', providerId: 'provider-test' },
@@ -48,7 +44,6 @@ const bindingContext = (
       },
     },
   },
-  runDir: '/managed/run',
   startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 

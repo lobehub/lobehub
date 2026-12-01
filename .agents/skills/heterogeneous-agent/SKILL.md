@@ -9,7 +9,7 @@ Use this skill when the bug or feature lives in the external CLI agent pipeline,
 
 ## Use This Skill For
 
-- Changing how a harness launches (argv, `lh` guide, provider binding) in `packages/heterogeneous-agents/src/adapters/<harness>/runtime.ts`
+- Changing how a harness launches (one-shot CLI argv, `lh` guide, provider binding) in `packages/heterogeneous-agents/src/adapters/<harness>/runtime.ts`; ACP/RPC harnesses start over their session transport instead (a harness's `session.ts`, `pi/rpc/`, or the shared `src/core/acp/`)
 - Editing an adapter under `packages/heterogeneous-agents/src/adapters/`
 - Changing CLI/Desktop dispatch launchers, including OpenClaw/Hermes, or debugging task-comment authorship
 - Debugging `heteroAgentRawLine` transport, `window.__HETERO_AGENT_TRACE`, or `executeHeterogeneousAgent`

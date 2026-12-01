@@ -38,10 +38,6 @@ const bindingContext = (
     KIMI_MODEL_PROVIDER_TYPE: 'kimi',
   },
   profileDir: '/managed/kimi',
-  reference: {
-    apiConfig: { model: 'bound-model', providerId: 'provider-test' },
-    kind: 'provider',
-  },
   resolution: {
     agentType: 'kimi-code',
     apiConfig: { model: 'bound-model', providerId: 'provider-test' },
@@ -57,7 +53,6 @@ const bindingContext = (
       settings: { sdkType: protocol === 'anthropic-messages' ? 'anthropic' : 'openai' },
     },
   },
-  runDir: '/managed/run',
   startProxy: startProviderBindingProxyMock,
 });
 
@@ -132,7 +127,6 @@ describe('KimiCodeRuntime', () => {
 
   it('overrides inherited base URLs with the local proxy for official providers', async () => {
     const context = bindingContext('openai-chat-completions');
-    context.reference.apiConfig.providerId = 'openai';
     context.resolution.apiConfig.providerId = 'openai';
     context.resolution.endpoint = undefined;
     context.resolution.providerId = 'openai';

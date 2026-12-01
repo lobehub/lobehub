@@ -28,10 +28,6 @@ const bindingContext = (
     PI_CODING_AGENT_SESSION_DIR: '/user/sessions',
   },
   profileDir: '/managed/pi/profile-digest',
-  reference: {
-    apiConfig: { model: 'vendor/model-test', providerId: 'provider-test' },
-    kind: 'provider',
-  },
   resolution: {
     agentType: 'pi',
     apiConfig: { model: 'vendor/model-test', providerId: 'provider-test' },
@@ -53,7 +49,6 @@ const bindingContext = (
       settings: { sdkType: 'openai' },
     },
   },
-  runDir: '/managed/run',
   startProxy: () => Promise.reject(new Error('This harness reaches its provider directly.')),
 });
 
