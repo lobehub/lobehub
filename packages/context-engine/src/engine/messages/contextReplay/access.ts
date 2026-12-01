@@ -112,16 +112,40 @@ export const prepareContextReplay = async (
       ].flatMap((id) => [`document:${id}`, `document-read:${id}`]),
     ),
   ]);
-  // A withheld read is replaced in its own tool result. One that only survives inside a
-  // compressed group has no visible result to replace, so it still resets the history.
-  const visibleReads = new Set(
-    collectDocumentReads(visibleMessages).map((read) => `document-read:${read.documentId}`),
+  // A withheld read is replaced in its own tool result, in the scope of the agent the replay
+  // check ran for. Anything else still resets the history: a read that also survives inside a
+  // compressed group (its summary may restate the content), or one issued by another group
+  // member, whose own access this check did not judge.
+  const memberScopes = new Set(
+    (params.revokedDocumentReads ?? []).flatMap((reads) => (reads.agentId ? [reads.agentId] : [])),
   );
+  const scopeOf = (agentId?: string) =>
+    agentId && memberScopes.has(agentId) ? agentId : undefined;
+  const actorScope = scopeOf(replay.actorId);
+  const compressedGroups = visibleMessages.filter((message) => message.role === 'compressedGroup');
+  const compressedReads = new Set([
+    ...collectDocumentReads(
+      compressedGroups.flatMap((group) => {
+        const { compressedMessages, pinnedMessages } = group as {
+          compressedMessages?: unknown[];
+          pinnedMessages?: unknown[];
+        };
+        return [...(compressedMessages ?? []), ...(pinnedMessages ?? [])];
+      }),
+    ).map((read) => `document-read:${read.documentId}`),
+    ...contextReplaySnapshots(compressedGroups).flatMap((snapshot) => snapshot.sourceIds),
+  ]);
+  const visibleReads = collectDocumentReads(visibleMessages);
+  const replaceable = (source: string) => {
+    if (compressedReads.has(source)) return false;
+    const reads = visibleReads.filter((read) => `document-read:${read.documentId}` === source);
+    return reads.length > 0 && reads.every((read) => scopeOf(read.agentId) === actorScope);
+  };
   const revoked = new Set(
     [...denied].filter(
       (source) =>
         !isWithholdableContextSource(source) ||
-        (source.startsWith('document-read:') && !visibleReads.has(source)),
+        (source.startsWith('document-read:') && !replaceable(source)),
     ),
   );
   if (
@@ -200,19 +224,20 @@ export const prepareContextReplay = async (
   sources.InheritedInputSources = reset
     ? []
     : historical.flatMap((snapshot) => snapshot.sourceIds).filter(allowed);
-  // Reads that failed the replay check are unreadable through every route.
+  // Reads that failed the replay check are withheld in the actor's scope only.
   const withheldReads = checkedRevoked
-    .filter((source) => source.startsWith('document-read:'))
+    .filter((source) => source.startsWith('document-read:') && !revoked.has(source))
     .map((source) => source.slice('document-read:'.length));
   const revokedDocumentReads =
     withheldReads.length === 0
       ? params.revokedDocumentReads
       : [
-          ...(params.revokedDocumentReads ?? []).map((reads) => ({
-            ...reads,
-            documentIds: [...new Set([...reads.documentIds, ...withheldReads])],
-          })),
-          ...(params.revokedDocumentReads?.some((reads) => !reads.agentId)
+          ...(params.revokedDocumentReads ?? []).map((reads) =>
+            reads.agentId === actorScope
+              ? { ...reads, documentIds: [...new Set([...reads.documentIds, ...withheldReads])] }
+              : reads,
+          ),
+          ...(actorScope || params.revokedDocumentReads?.some((reads) => !reads.agentId)
             ? []
             : [{ documentIds: withheldReads }]),
         ];

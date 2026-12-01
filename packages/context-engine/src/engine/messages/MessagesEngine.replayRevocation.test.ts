@@ -275,7 +275,7 @@ describe('context replay after source changes', () => {
     expect(rendered).toContain('call_read');
   });
 
-  it('withholds a deleted file read by a group member', async () => {
+  it('withholds a deleted file read by the group member that is replying', async () => {
     const read = {
       apiName: 'readKnowledge',
       arguments: '{"fileIds":["file_gone"]}',
@@ -305,12 +305,12 @@ describe('context replay after source changes', () => {
     ] as unknown as UIChatMessage[];
     const result = await run({
       contextReplay: {
+        actorId: 'agt_member',
         invocationId: 'a3',
         validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
       },
       messages,
-      // Only a member set exists, so the withheld read must join it and a fallback set.
-      revokedDocumentReads: [{ agentId: 'agt_member', documentIds: [] }],
+      revokedDocumentReads: [{ agentId: 'agt_member', documentIds: [] }, { documentIds: [] }],
     });
     const rendered = JSON.stringify(result.messages);
     expect(rendered).toContain('MEMBER REPLY');
@@ -360,6 +360,91 @@ describe('context replay after source changes', () => {
     });
     const rendered = JSON.stringify(result.messages);
     expect(rendered).not.toContain('SUMMARY QUOTING GONE FILE');
+    expect(rendered).toContain('"u2"');
+  });
+
+  it('resets when the failed read was issued by another group member', async () => {
+    const read = {
+      apiName: 'readKnowledge',
+      arguments: '{"fileIds":["file_gone"]}',
+      id: 'call_member',
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      { id: 'a-member', agentId: 'agt_member', content: '', role: 'assistant', tools: [read] },
+      {
+        id: 't-member',
+        agentId: 'agt_member',
+        content: 'MEMBER BODY',
+        plugin: read,
+        role: 'tool',
+        tool_call_id: 'call_member',
+      },
+      { id: 'a-reply', content: 'MEMBER REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        actorId: 'agt_supervisor',
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
+      },
+      messages,
+      revokedDocumentReads: [{ agentId: 'agt_member', documentIds: [] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('MEMBER REPLY');
+    expect(rendered).not.toContain('MEMBER BODY');
+    expect(rendered).toContain('"u2"');
+  });
+
+  it('resets when a deleted read is visible but also survives inside a compressed group', async () => {
+    const read = (id: string) => ({
+      apiName: 'readKnowledge',
+      arguments: '{"fileIds":["file_gone"]}',
+      id,
+      identifier: 'lobe-knowledge-base',
+      type: 'builtin',
+    });
+    const messages = [
+      user('u1'),
+      {
+        id: 'g1',
+        content: 'SUMMARY QUOTING GONE FILE',
+        role: 'compressedGroup',
+        compressedMessages: [
+          { id: 'a-old', content: '', role: 'assistant', tools: [read('call_old')] },
+          {
+            id: 't-old',
+            content: 'OLD BODY',
+            plugin: read('call_old'),
+            role: 'tool',
+            tool_call_id: 'call_old',
+          },
+        ],
+      },
+      { id: 'a-new', content: '', role: 'assistant', tools: [read('call_new')] },
+      {
+        id: 't-new',
+        content: 'NEW BODY',
+        plugin: read('call_new'),
+        role: 'tool',
+        tool_call_id: 'call_new',
+      },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === 'document-read:file_gone'),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).not.toContain('SUMMARY QUOTING GONE FILE');
+    expect(rendered).not.toContain('NEW BODY');
     expect(rendered).toContain('"u2"');
   });
 });
