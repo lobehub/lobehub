@@ -7,16 +7,11 @@ import { useTranslation } from 'react-i18next';
 import ImperativeModal from '@/components/ImperativeModal';
 import { OverlayContainerContext } from '@/features/NavPanel/OverlayContainer';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
-import { useWorkspaceModal } from '@/hooks/useWorkspaceModal';
-import { useGlobalStore } from '@/store/global';
-import { systemStatusSelectors } from '@/store/global/selectors';
+
+import { useTopicModalOpen } from './useTopicModalOpen';
 
 const Topics = memo(({ children }: PropsWithChildren) => {
-  const [showAgentSettings, toggleConfig] = useGlobalStore((s) => [
-    systemStatusSelectors.mobileShowTopic(s),
-    s.toggleMobileTopic,
-  ]);
-  const [open, setOpen] = useWorkspaceModal(showAgentSettings, toggleConfig);
+  const [open, setOpen] = useTopicModalOpen();
   const { t } = useTranslation('topic');
   const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
 
