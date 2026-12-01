@@ -19,6 +19,7 @@ export interface ToolResultControlOutcome {
  * The tool has already executed. Replace its entire model-facing result, rather
  * than only the text: state/error/Work data may contain the same denied output.
  * The hook's denial reason is the replacement content; discard the original output.
+ * `cost` is kept: it is not model-facing, and the payer was already charged for the call.
  */
 export function blockedToolResult(
   result: ToolRunResult,
@@ -29,6 +30,7 @@ export function blockedToolResult(
 ): ToolRunResult {
   return {
     content: reason,
+    ...(result.cost !== undefined && { cost: result.cost }),
     deviceExecutionTime: result.deviceExecutionTime,
     error: 'hook_denied',
     executionTime: result.executionTime,
