@@ -1,15 +1,14 @@
-import { agentDisplayName, FileSource } from '@lobechat/types';
+import { agentDisplayName } from '@lobechat/types';
 import { chunk } from 'es-toolkit/compat';
 
 import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
-import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { TopicModel } from '@/database/models/topic';
 import { TrashModel } from '@/database/models/trash';
+import { AgentStorageReleaseRepository } from '@/database/repositories/agentStorageRelease';
 import type { AgentItem, FileItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
@@ -101,7 +100,7 @@ export const agentHandler: TrashHandler = {
    * go only after the rows are committed.
    */
   purge: async (ctx, root) => {
-    const removedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
+    const releasedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
       const db = tx as unknown as LobeChatDatabase;
       const agentModel = new AgentModel(db, ctx.userId, ctx.workspaceId);
 
@@ -109,7 +108,6 @@ export const agentHandler: TrashHandler = {
       if (agentIds.length === 0) return [];
       const topicModel = new TopicModel(db, ctx.userId, ctx.workspaceId);
       const trashModel = new TrashModel(db, ctx.userId, ctx.workspaceId);
-      const fileModel = new FileModel(db, ctx.userId, ctx.workspaceId);
       const sessionIds = await agentModel.findSessionIdsByAgentIds(agentIds);
       // Bin entries from before the cascade went agent-only can list rows that
       // only carry `session_id`. The FK below no longer reaches those.
@@ -125,63 +123,46 @@ export const agentHandler: TrashHandler = {
       if (hasWaitingWorktreeCleanup(waiting))
         throw new TrashPurgeBlockedError(WORKTREE_CLEANUP_WAITING_MESSAGE);
 
-      // Read while the messages showing these images still exist; images a
-      // surviving message or Work still shows are filtered out after the delete.
-      const toolResultFileIds = await fileModel.findToolResultImageFileIds({
-        agentIds,
-        messageIds: stranded.messageIds,
-        topicIds: stranded.topicIds,
-      });
-      // The agent FK cascade drops its document bindings but would strand the
-      // documents and their hidden uploads, so remove them explicitly first.
-      const documentFileIds = await new AgentDocumentModel(
+      const release = await new AgentStorageReleaseRepository(
         db,
         ctx.userId,
         ctx.workspaceId,
-      ).permanentlyDeleteByAgents(agentIds);
-      // Visitor uploads count toward the owner but no library delete reaches
-      // them; the share rows naming them cascade away with the agent.
-      const shareFiles = await fileModel.deleteAgentShareFilesByAgents(
+      ).deleteAgents(
         agentIds,
-        serverDBEnv.REMOVE_GLOBAL_FILE,
-      );
-
-      // Topics outside the cascade keep their messages and threads. Runs before
-      // the root cleanup so a message trashed on its own there keeps its entry.
-      await agentModel.detachFromSurvivingTopics(agentIds);
-      // Topics / messages trashed on their own before this agent keep separate
-      // roots; the deletes below remove them, so drop those rows first.
-      await trashModel.removeRootsUnderAgents({ agentIds, topicIds: stranded.topicIds });
-      await topicModel.purge(stranded.topicIds);
-      // FK cascades take the topics / messages / threads carrying the agent.
-      await agentModel.purge(agentIds);
-      const messageModel = new MessageModel(db, ctx.userId, ctx.workspaceId);
-      for (const ids of chunk(stranded.messageIds, PURGE_CHUNK_SIZE)) {
-        await messageModel.purgeMessages(ids);
-      }
-      await new SessionModel(db, ctx.userId, ctx.workspaceId).deleteEmptyShellsByIds(sessionIds);
-      if (ctx.workspaceId) {
-        await new ResourcePermissionModel(db, ctx.workspaceId).removeAll('agent', root.resourceId);
-      }
-
-      const toolResultFiles = await fileModel.deleteUnreferencedToolResultFiles(
-        toolResultFileIds,
-        serverDBEnv.REMOVE_GLOBAL_FILE,
-      );
-      const documentFiles: FileItem[] = [];
-      for (const fileId of documentFileIds) {
-        const file = await fileModel.deleteUnreferenced(fileId, {
+        async () => {
+          // Topics outside the cascade keep their messages and threads. Runs before
+          // the root cleanup so a message trashed on its own there keeps its entry.
+          await agentModel.detachFromSurvivingTopics(agentIds);
+          // Topics / messages trashed on their own before this agent keep separate
+          // roots; the deletes below remove them, so drop those rows first.
+          await trashModel.removeRootsUnderAgents({ agentIds, topicIds: stranded.topicIds });
+          await topicModel.purge(stranded.topicIds);
+          // FK cascades take the topics / messages / threads carrying the agent.
+          await agentModel.purge(agentIds);
+          const messageModel = new MessageModel(db, ctx.userId, ctx.workspaceId);
+          for (const ids of chunk(stranded.messageIds, PURGE_CHUNK_SIZE)) {
+            await messageModel.purgeMessages(ids);
+          }
+          await new SessionModel(db, ctx.userId, ctx.workspaceId).deleteEmptyShellsByIds(
+            sessionIds,
+          );
+          if (ctx.workspaceId) {
+            await new ResourcePermissionModel(db, ctx.workspaceId).removeAll(
+              'agent',
+              root.resourceId,
+            );
+          }
+        },
+        {
+          extraScope: { messageIds: stranded.messageIds, topicIds: stranded.topicIds },
           removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-          source: FileSource.AgentDocument,
-        });
-        if (file) documentFiles.push(file);
-      }
-
-      return [...documentFiles, ...shareFiles, ...toolResultFiles];
+        },
+      );
+      return release.releasedFiles;
     });
 
-    if (removedFiles.length > 0) {
-      await ctx.fileService.deleteFiles(removedFiles.map((file) => file.url));
+    if (releasedFiles.length > 0) {
+      await ctx.fileService.deleteFiles(releasedFiles.map((file) => file.url));
     }
   },
   restore: async (ctx, root, children) => {

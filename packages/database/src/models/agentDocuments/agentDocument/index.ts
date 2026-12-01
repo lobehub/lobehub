@@ -535,18 +535,6 @@ export class AgentDocumentModel {
   }
 
   /**
-   * Permanently removes every binding of these agents and the documents no other agent binds.
-   *
-   * Use when:
-   * - Purging the agents themselves; their FK cascade would strand the documents.
-   * Returns:
-   * - Backing file IDs requiring reference-safe storage cleanup.
-   */
-  async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
-    return this.repository.permanentlyDeleteByAgents(agentIds);
-  }
-
-  /**
    * Trashed bindings of every owner deleted before `deletedBefore`, oldest first.
    *
    * Use when:

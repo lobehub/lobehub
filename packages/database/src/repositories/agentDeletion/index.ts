@@ -6,14 +6,24 @@ import { type AgentModelContext, createAgentModelContext } from '../../models/ag
 import { detachFromSurvivingTopics } from '../../models/agent/delete';
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/agentTransferJob';
+import type { FileItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import {
+  type AgentStorageReleaseOptions,
+  AgentStorageReleaseRepository,
+} from '../agentStorageRelease';
 
 /**
  * Delete an agent and its associated session.
- * This will cascade delete messages, topics, etc. through the session deletion.
+ * This will cascade delete messages, topics, etc. through the session deletion,
+ * releasing the storage only the agent held (see {@link AgentStorageReleaseRepository}).
  */
-const deleteAgent = async (ctx: AgentModelContext, agentId: string) => {
+const deleteAgent = async (
+  ctx: AgentModelContext,
+  agentId: string,
+  options: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'> = {},
+): Promise<{ releasedFiles: FileItem[] }> => {
   return ctx.db.transaction(async (trx) => {
     // Lock the agent row BEFORE consulting the pending-copy guard — same
     // lock-then-guard order as transferAgents. A concurrent copy enqueue
@@ -74,31 +84,80 @@ const deleteAgent = async (ctx: AgentModelContext, agentId: string) => {
       .where(and(eq(agentsToSessions.agentId, agentId), ctx.agentsToSessionsOwnership()));
 
     const sessionIds = links.map((link) => link.sessionId);
+    const db = trx as unknown as LobeChatDatabase;
 
-    // 2. Delete links in agentsToSessions
-    await trx
-      .delete(agentsToSessions)
-      .where(and(eq(agentsToSessions.agentId, agentId), ctx.agentsToSessionsOwnership()));
+    const { releasedFiles } = await new AgentStorageReleaseRepository(
+      db,
+      ctx.userId,
+      ctx.workspaceId,
+    ).deleteAgents(
+      locked ? [agentId] : [],
+      async () => {
+        // 2. Delete links in agentsToSessions
+        await trx
+          .delete(agentsToSessions)
+          .where(and(eq(agentsToSessions.agentId, agentId), ctx.agentsToSessionsOwnership()));
 
-    // 3. Delete associated sessions (this will cascade delete messages, topics, etc.)
-    if (sessionIds.length > 0) {
-      await trx
-        .delete(sessions)
-        .where(and(inArray(sessions.id, sessionIds), ctx.sessionsOwnership()));
-    }
+        // 3. Delete associated sessions (this will cascade delete messages, topics, etc.)
+        if (sessionIds.length > 0) {
+          await trx
+            .delete(sessions)
+            .where(and(inArray(sessions.id, sessionIds), ctx.sessionsOwnership()));
+        }
 
-    // 4. Delete the agent itself, keeping what sits in topics that outlive it
-    await detachFromSurvivingTopics({ db: trx as unknown as LobeChatDatabase }, [agentId]);
-    return trx.delete(agents).where(and(eq(agents.id, agentId), ctx.ownership()));
+        // 4. Delete the agent itself, keeping what sits in topics that outlive it
+        await detachFromSurvivingTopics({ db }, [agentId]);
+        await trx.delete(agents).where(and(eq(agents.id, agentId), ctx.ownership()));
+      },
+      { ...options, extraScope: { sessionIds } },
+    );
+
+    return { releasedFiles };
   });
 };
 
 /**
- * Agent deletion as one unit of work: the agent row, its session links and
- * the legacy session shells (which cascade their messages and topics) go in
- * one transaction, under the agent row lock and the pending-job guards.
- * Sessions are their own aggregate, so the flow lives here rather than in
- * `AgentModel`; `AgentModel.delete` forwards to it.
+ * Delete agents that have no sessions of their own (virtual agents such as an
+ * eval run's case agents), releasing the storage only they held.
+ */
+const batchDelete = async (
+  ctx: AgentModelContext,
+  agentIds: string[],
+  options: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'> = {},
+): Promise<{ releasedFiles: FileItem[] }> => {
+  if (agentIds.length === 0) return { releasedFiles: [] };
+
+  return ctx.db.transaction(async (trx) => {
+    const owned = await trx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(ctx.ownership(), inArray(agents.id, agentIds)))
+      .for('update');
+    const ownedIds = owned.map((row) => row.id);
+    if (ownedIds.length === 0) return { releasedFiles: [] };
+
+    const { releasedFiles } = await new AgentStorageReleaseRepository(
+      trx as unknown as LobeChatDatabase,
+      ctx.userId,
+      ctx.workspaceId,
+    ).deleteAgents(
+      ownedIds,
+      () => trx.delete(agents).where(and(ctx.ownership(), inArray(agents.id, ownedIds))),
+      options,
+    );
+
+    return { releasedFiles };
+  });
+};
+
+/**
+ * Agent deletion as one unit of work: the agent row, its session links,
+ * the legacy session shells (which cascade their messages and topics) and the
+ * storage only the agent held go in one transaction, under the agent row lock
+ * and the pending-job guards. Sessions and files are their own aggregates, so
+ * the flow lives here rather than in `AgentModel`; `AgentModel.delete` and
+ * `AgentModel.batchDelete` forward to it. Callers remove `releasedFiles`'
+ * stored objects after the transaction commits.
  */
 export class AgentDeletionRepository {
   private readonly ctx: AgentModelContext;
@@ -108,5 +167,12 @@ export class AgentDeletionRepository {
   }
 
   /** See {@link deleteAgent}. */
-  deleteAgent = (agentId: string) => deleteAgent(this.ctx, agentId);
+  deleteAgent = (agentId: string, options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>) =>
+    deleteAgent(this.ctx, agentId, options);
+
+  /** See {@link batchDelete}. */
+  batchDelete = (
+    agentIds: string[],
+    options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>,
+  ) => batchDelete(this.ctx, agentIds, options);
 }
