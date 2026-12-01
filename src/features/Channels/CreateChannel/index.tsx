@@ -26,6 +26,8 @@ interface ExistingChannel {
    */
   directAgentName?: string;
   id: string;
+  /** A plain member of a group brings in only their own Agents, besides people. */
+  ownAgentsOnly?: boolean;
   /** The project a project Channel belongs to: it seats only that project's Agents. */
   projectId: string | null;
 }
@@ -67,7 +69,9 @@ function CreateChannel({ existing, onCreated, projectId }: CreateChannelProps) {
   const [people, setPeople] = useState<ChannelPersonOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const options = useChannelAgentOptions((existing ? existing.projectId : projectId) ?? undefined);
+  const options = useChannelAgentOptions((existing ? existing.projectId : projectId) ?? undefined, {
+    ownOnly: !!existing?.ownAgentsOnly,
+  });
   const direct = existing?.directAgentName !== undefined;
   const nameOf = usePersonName();
   const dirty = !!title.trim() || agents.length > 0 || people.length > 0;

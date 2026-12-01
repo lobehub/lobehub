@@ -11,8 +11,17 @@ export const visibleChannelDetail = (cached: ChannelDetail | undefined, error: u
     : cached;
 
 /**
- * Inviting needs an admin of an open Channel; archived Channels take no new members until
- * reopened. Inviting from a direct conversation starts a new group instead of joining it.
+ * Any member of an open Channel may invite people; Agents follow `invitesOwnAgentsOnly`. Archived
+ * Channels take no new members until reopened. Inviting from a direct conversation starts a new
+ * group instead of joining it.
  */
-export const canInviteMembers = (channel: Pick<ChannelListItem, 'canDelete' | 'status'>) =>
-  channel.canDelete && channel.status !== 'archived';
+export const canInviteMembers = (
+  channel: Pick<ChannelListItem, 'canDelete' | 'canInvite' | 'status'>,
+) => (channel.canInvite ?? channel.canDelete) && channel.status !== 'archived';
+
+/**
+ * A plain member brings in only Agents they own and, in a project Channel, only the project's;
+ * admins add any Agent they can use. The server enforces the same rule.
+ */
+export const invitesOwnAgentsOnly = (channel: Pick<ChannelListItem, 'canDelete'>) =>
+  !channel.canDelete;

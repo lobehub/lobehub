@@ -16,7 +16,7 @@ import { channelActions } from '@/store/channel';
 import type { DeviceListResult } from '@/store/device/useDeviceList';
 import { useDeviceList } from '@/store/device/useDeviceList';
 
-import { canInviteMembers } from './channelAccess';
+import { canInviteMembers, invitesOwnAgentsOnly } from './channelAccess';
 import { confirmInvite } from './confirmInvite';
 import type { ChannelAgentDraft, ChannelAgentIssue } from './CreateChannel/agentEnvironment';
 import { channelAgentIssueKey, toChannelAgentSelection } from './CreateChannel/agentEnvironment';
@@ -92,7 +92,8 @@ const AgentDrafts = ({
  * An @mention can reach people and Agents outside the Channel: typing a name lists the
  * matching workspace members and Agents, and choosing one adds them to the Channel, exactly
  * as the invite dialog would. Only someone who may invite sees them, and never in a direct
- * conversation, which stays one person and one Agent.
+ * conversation, which stays one person and one Agent. A plain member reaches people and only
+ * their own Agents, as in their invite dialog.
  */
 export const useMentionInvites = (
   channel: ChannelListItem | undefined,
@@ -102,6 +103,7 @@ export const useMentionInvites = (
   const enabled = !!channel && !channel.agentId && canInviteMembers(channel);
   const agentOptions = useChannelAgentOptions(
     enabled ? (channel.projectId ?? undefined) : undefined,
+    { ownOnly: !!channel && invitesOwnAgentsOnly(channel) },
   );
   const [drafts, setDrafts] = useState<ChannelAgentDraft[]>([]);
   const [error, setError] = useState('');

@@ -407,9 +407,7 @@ export class ChannelRepository {
   };
 
   addUser = async (channelId: string, userId: string) =>
-    this.write(channelId, (tx, access) => addChannelUser(tx, this.contacts, access, userId), {
-      minRole: 'admin',
-    });
+    this.write(channelId, (tx, access) => addChannelUser(tx, this.contacts, access, userId));
 
   /** Removes a person or an Agent; returns the writers still to stop. See {@link removeChannelMember}. */
   removeMember = async (channelId: string, memberId: string): Promise<ChannelJobItem[]> =>
@@ -445,13 +443,7 @@ export class ChannelRepository {
     );
 
   userCandidates = async (channelId: string, search?: string) =>
-    this.write(
-      channelId,
-      (tx, access) => channelUserCandidates(tx, this.contacts, access, search),
-      {
-        minRole: 'admin',
-      },
-    );
+    this.write(channelId, (tx, access) => channelUserCandidates(tx, this.contacts, access, search));
 
   /** Messages in a Channel the caller can read, its live Threads included, matching `query`. */
   searchMessages = async (channelId: string, options: ChannelSearchOptions) => {
@@ -476,7 +468,13 @@ export class ChannelRepository {
       const view = await readChannelView(tx, channelId, options, this.userId);
       const shared = await sharedAgentView(tx, access.channel, this.userId);
       return {
-        channel: { ...access.channel, canDelete: admin, notificationsMuted, ...shared.channel },
+        channel: {
+          ...access.channel,
+          canDelete: admin,
+          canInvite: true,
+          notificationsMuted,
+          ...shared.channel,
+        },
         joined: true,
         sharedAgentOwner: shared.owner,
         ...view,
@@ -709,6 +707,7 @@ export class ChannelRepository {
           agentIds: agentIdsOf.get(channel.id) ?? [],
           ...sharedAgentFields(channel, agent, this.userId, shareSlug ?? shareId),
           canDelete: hasRole(role, 'admin'),
+          canInvite: true,
           hidden,
           joined: true,
           lastMessage: lastMessageOf.get(channel.id) ?? null,
@@ -735,6 +734,7 @@ export class ChannelRepository {
         sharedAgent: false,
         sharedAgentHandle: null,
         canDelete: false,
+        canInvite: false,
         hidden: false,
         joined: false,
         lastMessage: lastMessageOf.get(channel.id) ?? null,

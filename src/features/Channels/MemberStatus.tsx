@@ -20,7 +20,7 @@ import { useCloseOnNavigate } from '@/hooks/useCloseOnNavigate';
 import { sx } from '@/styles/sx';
 
 import { openChannelAgentEnvironment } from './AgentEnvironment';
-import { canInviteMembers } from './channelAccess';
+import { canInviteMembers, invitesOwnAgentsOnly } from './channelAccess';
 import { openInviteMembers } from './CreateChannel';
 import { FailureIndicator } from './FailureIndicator';
 import { MemberList, StatusAvatar, useMemberEntries } from './MemberList';
@@ -211,6 +211,7 @@ export function MemberStatus({
                 ),
                 directAgentName: channel.agentId ? (directAgent?.name ?? '') : undefined,
                 id: channel.id,
+                ownAgentsOnly: invitesOwnAgentsOnly(channel),
                 projectId: channel.projectId,
               },
               // Inviting from a direct conversation opens the group it starts.

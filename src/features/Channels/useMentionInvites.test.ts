@@ -9,8 +9,9 @@ import { channelActions } from '@/store/channel';
 import type { ChannelMentionInvite } from './mentions';
 import { useMentionInvites } from './useMentionInvites';
 
-const { agentDraft, agentOptions, confirmInvite } = vi.hoisted(() => ({
+const { agentDraft, agentOptions, agentOptionsCall, confirmInvite } = vi.hoisted(() => ({
   agentDraft: { issue: undefined as string | undefined },
+  agentOptionsCall: vi.fn(),
   agentOptions: {
     project: undefined as
       undefined | { canAddAgents: boolean; memberIds: string[]; name: string | undefined },
@@ -28,15 +29,18 @@ vi.mock('@/components/AgentAvatar', () => ({ default: () => null }));
 vi.mock('@/components/Avatar', () => ({ default: () => null }));
 vi.mock('@/store/device/useDeviceList', () => ({ useDeviceList: () => ({}) }));
 vi.mock('./CreateChannel/useChannelAgentOptions', () => ({
-  useChannelAgentOptions: () => ({
-    agents: [
-      { id: 'agt_writer', title: 'Writer' },
-      { id: 'agt_project', title: 'Project writer' },
-      { id: 'agt_joined', title: 'Joined writer' },
-    ],
-    project: agentOptions.project,
-    projectAgentIds: ['agt_project'],
-  }),
+  useChannelAgentOptions: (...args: unknown[]) => (
+    agentOptionsCall(...args),
+    {
+      agents: [
+        { id: 'agt_writer', title: 'Writer' },
+        { id: 'agt_project', title: 'Project writer' },
+        { id: 'agt_joined', title: 'Joined writer' },
+      ],
+      project: agentOptions.project,
+      projectAgentIds: ['agt_project'],
+    }
+  ),
 }));
 // The invite dialog's environment resolution, settled with the issue the test sets.
 vi.mock('./CreateChannel/useChannelAgentDraft', () => ({
@@ -147,8 +151,20 @@ describe('@mentions that invite people and Agents from outside the Channel', () 
     expect(result.current.error).toBe('');
   });
 
+  it('lets a plain member invite, offering only their own Agents', async () => {
+    const { result } = setup({ ...channel, canDelete: false, canInvite: true });
+    expect(result.current.enabled).toBe(true);
+    expect(agentOptionsCall).toHaveBeenLastCalledWith(undefined, { ownOnly: true });
+  });
+
+  it('lets an admin invite any Agent they can use', () => {
+    setup();
+    expect(agentOptionsCall).toHaveBeenLastCalledWith(undefined, { ownOnly: false });
+  });
+
   it.each([
     ['someone who cannot invite', { canDelete: false }],
+    ['a reader who has not joined', { canInvite: false }],
     ['an archived Channel', { status: 'archived' as const }],
     ['a direct conversation', { agentId: 'agt_direct' }],
   ])('suggests no outsiders in %s', async (_, patch) => {
