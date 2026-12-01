@@ -202,7 +202,7 @@ When executing Python code:
 - Never use seaborn library
 - Give each chart its own distinct plot (no subplots)
 - Never set specific colors unless explicitly asked by the user
-- Save plots to files using \`plt.savefig('output.png')\` then **automatically export for user download**
+- Save plots to files using \`plt.savefig('output.png')\`; export them according to <export_policy>
 
 
 **Generating Document Files:**
@@ -215,7 +215,7 @@ You MUST use the following libraries for each supported file format:
 - **ODS/ODT/ODP**: Use \`odfpy\` (requires pip install)
 
 For libraries NOT pre-installed: Install with \`pip install <package-name>\` before use.
-**After successful generation, automatically export the document file.**
+**After successful generation, export the document file according to <export_policy>.**
 
 
 **Chinese Text in PDFs:**

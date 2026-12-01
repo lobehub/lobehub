@@ -92,7 +92,7 @@ export const formatUploadedFilesPrompt = (files: SandboxUploadedFileMeta[]): str
 
   return [
     '<uploaded_files>',
-    `Files the user uploaded in this conversation (attachments and session files) are automatically synced into \`${SANDBOX_UPLOADED_FILES_DIR}\` when your sandbox session starts. If the user refers to a file they shared, look there first — do NOT ask them to re-upload. Run \`listFiles\` on \`${SANDBOX_UPLOADED_FILES_DIR}\` to see everything that is available.`,
+    `Files the user uploaded in this conversation (attachments and session files) are synced into \`${SANDBOX_UPLOADED_FILES_DIR}\` when your sandbox session starts — only the files listed below (files over ${SANDBOX_INIT_MAX_FILE_SIZE / 1024 / 1024}MB and anything past the first ${SANDBOX_INIT_MAX_FILES} are not synced). Use these paths when you need to process or convert a file with code; do NOT ask the user to re-upload a listed file. To read an attachment already shown as a \`<file>\` preview, continue it with readAttachment instead, and to find other files in the user's library use the Knowledge Base tool (each when that tool is available).`,
     'These user-uploaded files are pre-loaded and ready to use:',
     ...lines,
     '</uploaded_files>',
