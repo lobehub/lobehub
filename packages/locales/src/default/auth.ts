@@ -374,6 +374,7 @@ export default {
   'oauthApp.stats.empty': 'No usage data yet',
   'oauthApp.stats.lastUsed': 'Last Called',
   'oauthApp.stats.neverUsed': 'Never used',
+  'oauthApp.stats.openInConsole': 'Open in console',
   'oauthApp.stats.title': 'Usage Stats',
   'oauthApp.stats.tokens': 'Tokens',
   'oauthApp.type.badge': 'Native · Device Flow',
