@@ -7,6 +7,7 @@ import {
   documents,
   knowledgeBaseFiles,
 } from '../../../schemas';
+import type { Transaction } from '../../../type';
 import { isUuid } from '../../../utils/uuid';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules } from '../policy';
@@ -562,4 +563,21 @@ export async function listDeletedByAgent(
     .orderBy(desc(agentDocuments.deletedAt), desc(agentDocuments.updatedAt));
 
   return results.map(({ settings, doc }) => toAgentDocument(settings, doc));
+}
+
+/**
+ * Bindings of these agents, trashed ones included, with the documents they bind.
+ *
+ * Expects:
+ * - `trx` is the caller-owned transaction about to delete them.
+ */
+export async function listBindingsByAgents(
+  ctx: AgentDocumentContext,
+  trx: Transaction,
+  agentIds: string[],
+): Promise<{ documentId: string; id: string }[]> {
+  return trx
+    .select({ documentId: agentDocuments.documentId, id: agentDocuments.id })
+    .from(agentDocuments)
+    .where(and(agentDocOwnership(ctx), inArray(agentDocuments.agentId, agentIds)));
 }

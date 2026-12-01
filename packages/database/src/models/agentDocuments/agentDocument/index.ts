@@ -534,6 +534,18 @@ export class AgentDocumentModel {
     return this.repository.permanentlyDeleteSubtree(agentId, rootDocumentId);
   }
 
+  /**
+   * Permanently removes every binding of these agents and the documents no other agent binds.
+   *
+   * Use when:
+   * - Purging the agents themselves; their FK cascade would strand the documents.
+   * Returns:
+   * - Backing file IDs requiring reference-safe storage cleanup.
+   */
+  async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
+    return this.repository.permanentlyDeleteByAgents(agentIds);
+  }
+
   async deleteByAgent(agentId: string, deleteReason?: string): Promise<void> {
     return lifecycle.deleteByAgent(this.ctx, agentId, deleteReason);
   }

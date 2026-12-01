@@ -23,6 +23,7 @@ import {
   findByFilename,
   findById,
   findByIdWithOptions,
+  listBindingsByAgents,
 } from '../../models/agentDocuments/agentDocument/queries';
 import { listSubtreeByDocumentId } from '../../models/agentDocuments/agentDocument/tree';
 import type {
@@ -293,6 +294,33 @@ export class AgentDocumentRepository {
       await deleteBindings(this.ctx, trx, agentDocumentIds);
 
       return deleteUnboundDocuments(this.ctx, trx, documentIds);
+    });
+  }
+
+  /**
+   * Permanently removes every binding of these agents, trashed ones included,
+   * and the documents no other agent still binds. Run before the agents are
+   * deleted: their FK cascade drops the bindings but strands the documents.
+   *
+   * Returns:
+   * - Backing file IDs requiring reference-safe storage cleanup.
+   */
+  async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
+    if (agentIds.length === 0) return [];
+
+    return this.ctx.db.transaction(async (trx) => {
+      const bindings = await listBindingsByAgents(this.ctx, trx, agentIds);
+      if (bindings.length === 0) return [];
+
+      await deleteBindings(
+        this.ctx,
+        trx,
+        bindings.map((binding) => binding.id),
+      );
+
+      return deleteUnboundDocuments(this.ctx, trx, [
+        ...new Set(bindings.map((binding) => binding.documentId)),
+      ]);
     });
   }
 }
