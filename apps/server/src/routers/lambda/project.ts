@@ -9,6 +9,11 @@ import {
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import {
+  createDefaultChannel,
+  deleteProjectKeepingChannels,
+  leaveProjectChannels,
+} from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { ProjectIdentifierTakenError, ProjectModel } from '@/database/models/project';
@@ -19,11 +24,6 @@ import { ProjectOverviewRepository } from '@/database/repositories/projectOvervi
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { createDefaultChannel } from '@/server/services/channel/defaultChannel';
-import {
-  deleteProjectKeepingChannels,
-  leaveProjectChannels,
-} from '@/server/services/channel/projectMembership';
 import { GoalService } from '@/server/services/goal';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 

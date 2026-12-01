@@ -1,4 +1,4 @@
-import { ChannelApiName, ChannelIdentifier } from '@lobechat/builtin-tool-channel';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
 import {

@@ -7,6 +7,7 @@ import type {
   InboundWebhookKind,
 } from '@lobechat/types';
 
+import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookLimitError, InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
@@ -16,7 +17,6 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { redisService } from '@/server/services/redis';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 
-import { assertChannelDelivery, ChannelDeliveryError } from './channelDelivery';
 import { listInboundWebhookDeliveries } from './deliveries';
 import { isWebhookEnabled } from './featureGate';
 import { canConfigureInboundWebhook, canManageInboundWebhook, inboundWebhookItems } from './items';

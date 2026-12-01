@@ -25,6 +25,7 @@ export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
 export * from './channelReaction';
+export * from './channelReport';
 export * from './chunk';
 export * from './contact';
 export * from './conversation';

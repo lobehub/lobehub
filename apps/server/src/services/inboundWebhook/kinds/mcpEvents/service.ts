@@ -13,6 +13,7 @@ import { isPlainRecord } from '@lobechat/utils/object';
 import Ajv from 'ajv';
 import pMap from 'p-map';
 
+import { channelOriginOfRun } from '@/business/server/channel/runDelivery';
 import { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import { ConnectorModel } from '@/database/models/connector';
@@ -30,7 +31,6 @@ import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { isPublicHttpsUrl } from '@/server/utils/publicHttpsUrl';
 
-import { channelOriginOfRun } from '../../channelDelivery';
 import { removeInboundWebhook } from '../../lifecycle';
 import { mapMcpEventsError, McpEventsServiceError } from './errors';
 import { applySubscriptionResult, callbackUrl, subscribeRemote } from './subscription';
