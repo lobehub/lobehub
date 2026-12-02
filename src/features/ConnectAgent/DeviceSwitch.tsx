@@ -1,10 +1,6 @@
 'use client';
 
-import {
-  type DeviceListItem,
-  isManagedCloudDevice,
-  isWakeableManagedDevice,
-} from '@lobechat/types';
+import { type DeviceListItem, isManagedCloudDevice } from '@lobechat/types';
 import { Flexbox, Icon, Select, Tag, Text } from '@lobehub/ui';
 import { CloudIcon, LaptopIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
@@ -13,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
 
+import { getScanDeviceOption } from './deviceListState';
 import type { ScanTarget } from './useAgentScan';
 
 /**
@@ -48,21 +45,17 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
       (target.kind === 'device' && offline.some((d) => d.deviceId === target.device.deviceId));
 
     const deviceOption = (device: DeviceListItem) => {
-      const wakeable = isWakeableManagedDevice(device);
+      const option = getScanDeviceOption(device);
       const isCloud = isManagedCloudDevice(device);
       return {
-        disabled: !device.online && !wakeable,
+        disabled: option.disabled,
         label: (
           <Flexbox horizontal align={'center'} gap={8}>
             {isCloud ? <Icon icon={CloudIcon} size={14} /> : getDeviceIcon(device.platform, 14)}
             <span>{deviceLabel(device)}</span>
             {!device.online && (
               <Text fontSize={12} type={'secondary'}>
-                {t(
-                  wakeable
-                    ? 'heteroAgent.executionTarget.wakesWhenUsed'
-                    : 'connectAgent.create.offline',
-                )}
+                {t(option.label)}
               </Text>
             )}
           </Flexbox>

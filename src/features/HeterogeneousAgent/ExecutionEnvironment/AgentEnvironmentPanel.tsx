@@ -20,7 +20,6 @@ import {
   LaptopIcon,
   MonitorOffIcon,
   MonitorSmartphoneIcon,
-  PlusIcon,
   SettingsIcon,
   ZapIcon,
 } from 'lucide-react';
@@ -659,22 +658,13 @@ const AgentEnvironmentPanel = ({
                 </span>
               </Flexbox>
 
-              <Flexbox horizontal align={'center'} gap={10} wrap={'wrap'}>
-                {showManagedDeviceCreate && (
-                  <ManagedDeviceCreateEntry
-                    placement={'empty'}
-                    scope={scope}
-                    visibility={isWorkspaceAgent ? 'private' : undefined}
-                  />
-                )}
-                <Button
-                  icon={<Icon icon={PlusIcon} size={14} />}
-                  variant={'primary'}
-                  onClick={() => navigate('/settings/devices')}
-                >
-                  {t('settingAgent.envPage.cloud.createAction')}
-                </Button>
-              </Flexbox>
+              {showManagedDeviceCreate && (
+                <ManagedDeviceCreateEntry
+                  placement={'empty'}
+                  scope={scope}
+                  visibility={isWorkspaceAgent ? 'private' : undefined}
+                />
+              )}
             </Flexbox>
           )}
         </Flexbox>

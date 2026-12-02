@@ -241,7 +241,6 @@ const SandboxExpiredCloudAction = () => {
   return (
     <Button
       icon={<Icon icon={CloudIcon} size={14} />}
-      size={'small'}
       variant={'primary'}
       onClick={() =>
         navigate(

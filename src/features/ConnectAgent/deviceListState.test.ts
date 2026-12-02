@@ -2,7 +2,29 @@ import type { DeviceListItem } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { getDeviceListState, isListableDevice, resolveConnectTargetPlan } from './deviceListState';
+import {
+  getDeviceListState,
+  getScanDeviceOption,
+  isListableDevice,
+  resolveConnectTargetPlan,
+} from './deviceListState';
+
+describe('getScanDeviceOption', () => {
+  it('offers wake on selection only for a confirmed, wakeable offline machine', () => {
+    const sleeping = {
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      managedPhase: 'suspended',
+      online: false,
+    } as DeviceListItem;
+    expect(getScanDeviceOption(sleeping)).toEqual({
+      disabled: false,
+      label: 'heteroAgent.executionTarget.wakesWhenUsed',
+    });
+    expect(getScanDeviceOption({ ...sleeping, onlineUnknown: true }).disabled).toBe(true);
+    expect(getScanDeviceOption({ ...sleeping, managedPhase: 'failed' }).disabled).toBe(true);
+    expect(getScanDeviceOption({ ...sleeping, identitySource: null }).disabled).toBe(true);
+  });
+});
 
 describe('getDeviceListState', () => {
   it('keeps an empty device result in loading state while the request is in flight', () => {
