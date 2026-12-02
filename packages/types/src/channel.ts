@@ -647,6 +647,17 @@ export interface ChannelStoppedThread {
   threadId: string;
 }
 
+export interface ChannelArchiveThreadParams {
+  reason?: string;
+  threadId: string;
+}
+
+export interface ChannelArchivedThread {
+  /** Your replies that were queued or running there and are now stopped by the archive. */
+  stopped: number;
+  threadId: string;
+}
+
 /** A correction for your reply in another Thread of the current Channel. */
 export interface ChannelSteerThreadParams {
   content: string;

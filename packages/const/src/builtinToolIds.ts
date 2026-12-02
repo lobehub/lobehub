@@ -3,6 +3,7 @@ export const ChannelIdentifier = 'lobe-channel';
 /** API names of the collaboration channel builtin tool. */
 export const ChannelApiName = {
   addReaction: 'addReaction',
+  archiveThread: 'archiveThread',
   askUser: 'askUser',
   createThread: 'createThread',
   listChannels: 'listChannels',

@@ -103,6 +103,17 @@ export const registerChannelCommand = (program: Command) => {
       );
     });
   channel
+    .command('archive-thread <threadId>')
+    .description(
+      'Archive another Thread of this Channel (from `channel threads`), as its Archive menu does; your requester must be a Channel owner or admin',
+    )
+    .option('--reason <text>', 'One short sentence on why')
+    .option('--json', 'Print structured JSON')
+    .action(async (threadId: string, options: { reason?: string }) => {
+      const channel = await getChannelApi();
+      outputJson(await channel.archiveThread.mutate({ reason: options.reason, threadId }));
+    });
+  channel
     .command('list')
     .description(
       'List the Channels your requester belongs to and the Agents in each, to find where to reach an Agent',

@@ -295,6 +295,7 @@
   "builtins.lobe-canvas.apiName.updateCanvas": "更新画布",
   "builtins.lobe-canvas.title": "画布",
   "builtins.lobe-channel.apiName.addReaction": "回应消息",
+  "builtins.lobe-channel.apiName.archiveThread": "归档子区",
   "builtins.lobe-channel.apiName.askUser": "发起选择题",
   "builtins.lobe-channel.apiName.createThread": "开启子区",
   "builtins.lobe-channel.apiName.listChannels": "列出频道",

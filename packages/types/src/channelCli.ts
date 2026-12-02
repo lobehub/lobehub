@@ -1,4 +1,6 @@
 import type {
+  ChannelArchivedThread,
+  ChannelArchiveThreadParams,
   ChannelDirectoryPage,
   ChannelHistoryMessageDetail,
   ChannelHistoryPage,
@@ -39,6 +41,7 @@ interface WithRequestKey {
  * without channels has none of them.
  */
 export interface ChannelCliApi {
+  archiveThread: Mutation<ChannelArchiveThreadParams, ChannelArchivedThread>;
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;

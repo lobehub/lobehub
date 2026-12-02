@@ -14,19 +14,29 @@ const historyMessage = {
   truncated: false,
 };
 
-const { listChannels, listThreads, readMessages, readMessage, react, sendMessage, output } =
-  vi.hoisted(() => ({
-    listChannels: vi.fn(),
-    listThreads: vi.fn(),
-    readMessages: vi.fn(),
-    readMessage: vi.fn(),
-    react: vi.fn(),
-    sendMessage: vi.fn(),
-    output: vi.fn(),
-  }));
+const {
+  archiveThread,
+  listChannels,
+  listThreads,
+  readMessages,
+  readMessage,
+  react,
+  sendMessage,
+  output,
+} = vi.hoisted(() => ({
+  archiveThread: vi.fn(),
+  listChannels: vi.fn(),
+  listThreads: vi.fn(),
+  readMessages: vi.fn(),
+  readMessage: vi.fn(),
+  react: vi.fn(),
+  sendMessage: vi.fn(),
+  output: vi.fn(),
+}));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
+      archiveThread: { mutate: archiveThread },
       listChannels: { query: listChannels },
       listThreads: { query: listThreads },
       readMessages: { query: readMessages },
@@ -45,6 +55,15 @@ describe('Channel CLI', () => {
     registerChannelCommand(program);
     return program.parseAsync(args, { from: 'user' });
   };
+  it('archives another Thread of the Channel', async () => {
+    archiveThread.mockResolvedValue({ stopped: 0, threadId: 'cht_example12345' });
+    await run(['channel', 'archive-thread', 'cht_example12345', '--reason', 'PR merged', '--json']);
+    expect(archiveThread).toHaveBeenCalledWith({
+      reason: 'PR merged',
+      threadId: 'cht_example12345',
+    });
+    expect(output).toHaveBeenCalledWith({ stopped: 0, threadId: 'cht_example12345' });
+  });
   it('reacts as the running Agent, and takes a reaction back with --remove', async () => {
     react.mockResolvedValue({ added: true, emoji: '👀', messageId: 'message-example' });
     await run(['channel', 'react', 'message-example', '👀', '--json']);
