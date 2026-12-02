@@ -41,6 +41,38 @@ describe('pathString', () => {
     const result = pathString('/home/测试');
     expect(result).toBe('/home/%E6%B5%8B%E8%AF%95');
   });
+
+  /*
+   * The temporary base used for parsing must only be stripped from the origin. A plain
+   * `String#replace` also rewrote later occurrences: an absolute URL whose query value was
+   * itself a URL lost that value, because it happened to start with the same origin.
+   */
+  describe('stripping the temporary base', () => {
+    it('keeps a query value that is itself a URL', () => {
+      const result = pathString('https://other.com/?u=https://a.com');
+
+      expect(result).toBe('https://other.com/?u=https://a.com');
+      expect(result).not.toBe('https://other.com/?u=');
+    });
+
+    it('keeps a search option that contains the temporary base', () => {
+      const result = pathString('/p', { search: 'to=https://a.com/x' });
+
+      expect(result).toBe('/p?to=https://a.com/x');
+    });
+
+    it('keeps a path segment that contains the temporary base', () => {
+      const result = pathString('https://other.com/a.com/b');
+
+      expect(result).toBe('https://other.com/a.com/b');
+    });
+
+    it('still strips the base from a relative path', () => {
+      expect(pathString('/home')).toBe('/home');
+      expect(pathString('./home')).toBe('/home');
+      expect(pathString('home')).toBe('/home');
+    });
+  });
 });
 
 describe('inferContentTypeFromImageUrl', () => {
