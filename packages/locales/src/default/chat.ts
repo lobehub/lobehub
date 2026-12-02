@@ -3778,6 +3778,7 @@ export default {
   'taskList.view.board': 'Board',
   'taskList.view.calendar': 'Calendar',
   'taskList.view.list': 'List',
+  'taskList.view.title': 'View',
   'taskList.viewAll': 'View all',
   'thread.closeSubagentThread': 'Hide Detail',
   'thread.dividerContinuation': 'Forked here, inheriting the main chat context so far',

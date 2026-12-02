@@ -3181,6 +3181,7 @@
   "taskList.view.board": "看板",
   "taskList.view.calendar": "日程",
   "taskList.view.list": "列表",
+  "taskList.view.title": "视图",
   "taskList.viewAll": "查看全部",
   "taskList.visibility.all": "全部",
   "taskList.visibility.label": "可见性",

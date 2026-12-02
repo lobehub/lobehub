@@ -3181,6 +3181,7 @@
   "taskList.view.board": "Board",
   "taskList.view.calendar": "Calendar",
   "taskList.view.list": "List",
+  "taskList.view.title": "View",
   "taskList.viewAll": "View all",
   "taskList.visibility.all": "All",
   "taskList.visibility.label": "Visibility",

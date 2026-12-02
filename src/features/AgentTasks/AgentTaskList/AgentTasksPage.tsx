@@ -2,14 +2,16 @@ import {
   ActionIcon,
   Button,
   Flexbox,
+  Icon,
   Pagination,
+  Segmented,
   TabsIndicator,
   TabsList,
   TabsRoot,
   TabsTab,
   Text,
 } from '@lobehub/ui';
-import { Plus } from 'lucide-react';
+import { CalendarDays, LayoutList, Plus } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
@@ -71,7 +73,7 @@ import { getMyTaskListOptions } from './myTaskListOptions';
 import { shouldRenderTaskAgentPanelToggle } from './taskAgentPanelToggle';
 import TaskList from './TaskList';
 import TaskListVisibilityFilter from './TaskListVisibilityFilter';
-import TasksGroupConfig, { type TaskPanelViewMode } from './TasksGroupConfig';
+import TasksGroupConfig from './TasksGroupConfig';
 import { taskListCollapseScopeKey } from './useTaskListGroupCollapse';
 
 interface TaskCreateActionBehaviorParams {
@@ -525,12 +527,21 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   );
 
   const handleScheduledViewModeChange = useCallback(
-    (mode: TaskPanelViewMode) =>
-      updateSystemStatus(
-        { scheduledTaskViewMode: mode === 'calendar' ? 'calendar' : 'list' },
-        'updateScheduledTaskViewMode',
-      ),
+    (mode: ScheduledTaskViewMode) =>
+      updateSystemStatus({ scheduledTaskViewMode: mode }, 'updateScheduledTaskViewMode'),
     [updateSystemStatus],
+  );
+
+  const scheduledViewOptions = useMemo(
+    () => [
+      {
+        icon: <Icon icon={CalendarDays} />,
+        title: t('taskList.view.calendar'),
+        value: 'calendar' as const,
+      },
+      { icon: <Icon icon={LayoutList} />, title: t('taskList.view.list'), value: 'list' as const },
+    ],
+    [t],
   );
 
   const handleClearFilter = useCallback(() => setFilter(() => undefined), [setFilter]);
@@ -675,18 +686,22 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                 />
               )}
               {/* A phone gets no scheduled calendar, so that tab has nothing to switch. */}
-              {headerVisibility.showViewOptions && !(isScheduledCollection && isMobile) && (
+              {isScheduledCollection && !isMobile && (
+                <Segmented<ScheduledTaskViewMode>
+                  aria-label={t('taskList.view.title')}
+                  options={scheduledViewOptions}
+                  style={{ flex: 'none' }}
+                  value={scheduledViewMode}
+                  onChange={handleScheduledViewModeChange}
+                />
+              )}
+              {/* The scheduled tab has no display options: its only control is the switch above. */}
+              {headerVisibility.showViewOptions && !isScheduledCollection && (
                 <TasksGroupConfig
                   canGroupByProject={canGroupByProject}
-                  displayOptions={!isScheduledCollection}
                   options={viewOptions}
                   pinnedOptions={isMineCollection ? PAGINATED_COLLECTION_PINNED_OPTIONS : undefined}
                   setOptions={setViewOptions}
-                  {...(isScheduledCollection && {
-                    viewMode: scheduledViewMode,
-                    viewModes: SCHEDULED_TASK_VIEW_MODES,
-                    onViewModeChange: handleScheduledViewModeChange,
-                  })}
                 />
               )}
               {headerVisibility.showTaskAgentPanelToggle && (
