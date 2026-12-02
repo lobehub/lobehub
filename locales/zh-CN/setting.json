@@ -2832,8 +2832,6 @@
   "tools.builtins.lobe-web-browsing.description": "搜索网页获取最新信息，并抓取网页内容。支持多种搜索引擎、分类和时间范围。",
   "tools.builtins.lobe-web-browsing.readme": "搜索网页获取最新信息，并抓取网页内容。支持多种搜索引擎、分类和时间范围，满足全面的研究需求。",
   "tools.builtins.lobe-web-browsing.title": "网页浏览",
-  "tools.builtins.lobe-web-onboarding.description": "通过受控的助手运行时驱动 Web 引导流程",
-  "tools.builtins.lobe-web-onboarding.title": "Web 引导",
   "tools.builtins.lobehub.description": "通过命令行管理 LobeHub 平台 — 包括知识库、记忆、助手、文件、搜索、生成等。",
   "tools.builtins.lobehub.title": "LobeHub",
   "tools.builtins.notInstalled": "未安装",

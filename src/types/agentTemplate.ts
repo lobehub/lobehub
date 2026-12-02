@@ -21,7 +21,7 @@ export enum MarketplaceCategory {
 export const MARKETPLACE_CATEGORY_VALUES = Object.values(MarketplaceCategory);
 
 /**
- * A single agent template shown in the marketplace picker.
+ * A curated agent template offered by the marketplace.
  */
 export interface AgentTemplate {
   /** Who published it in the marketplace (LobeHub for the curated set). */
@@ -41,31 +41,13 @@ export interface AgentTemplate {
   title: string;
 }
 
-/**
- * Args to open the Marketplace picker.
- * categoryHints must contain at least one MarketplaceCategory slug and controls tab priority.
- */
-export interface ShowAgentMarketplaceArgs {
-  categoryHints: MarketplaceCategory[];
+/** One item of the onboarding-full API response, before normalization. */
+export interface RawAgentTemplate {
+  author?: { name?: string } | string;
+  avatar?: string;
   description?: string;
-  prompt: string;
-  requestId: string;
-}
-
-export interface SubmitAgentPickArgs {
-  requestId: string;
-  /** Template IDs the user selected from the picker. */
-  selectedTemplateIds: string[];
-}
-
-export type PickStatus = 'pending' | 'submitted';
-
-export interface PickState {
-  categoryHints: MarketplaceCategory[];
-  description?: string;
-  prompt: string;
-  requestId: string;
-  selectedTemplateIds?: string[];
-  status: PickStatus;
-  topicId?: string;
+  forkCount?: number;
+  identifier?: string;
+  name?: string;
+  pluginCount?: number;
 }

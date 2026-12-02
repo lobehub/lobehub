@@ -1,10 +1,7 @@
-import {
-  type AgentTemplate,
-  MarketplaceCategory,
-} from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type AgentTemplate, MarketplaceCategory } from '@/types/agentTemplate';
 import { peekOnboardingCallbackUrl, stashOnboardingCallbackUrl } from '@/utils/onboardingRedirect';
 
 import AgentPickerStep from './index';
@@ -70,6 +67,7 @@ vi.mock('../../components/LobeMessage', () => ({
 
 vi.mock('@/services/agentMarketplace', () => ({
   fetchOnboardingAgentTemplates: vi.fn(),
+  getAgentTemplatesSWRKey: () => 'agent-templates',
 }));
 
 vi.mock('@/services/installMarketplaceAgents', () => ({

@@ -162,7 +162,6 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
         agentBuilderContext: step?.agentBuilderContext,
         agentManagementContext: step?.agentManagementContext,
         groupAgentBuilderContext: step?.groupAgentBuilderContext,
-        onboardingContext: step?.onboardingContext,
         workspaceContext: step?.workspaceContext,
       }),
       planTodo: step?.planTodo,

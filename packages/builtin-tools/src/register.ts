@@ -179,12 +179,6 @@ import {
   WebBrowsingRenders,
 } from '@lobechat/builtin-tool-web-browsing/client';
 import {
-  WebOnboardingInspectors,
-  WebOnboardingInterventions,
-  WebOnboardingManifest,
-  WebOnboardingRenders,
-} from '@lobechat/builtin-tool-web-onboarding/client';
-import {
   WebhookIdentifier,
   WebhookInspectors,
   WebhookInterventions,
@@ -338,7 +332,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [UserInteractionIdentifier]: UserInteractionRenders as Record<string, BuiltinRender>,
     [LobeActivatorManifest.identifier]: LobeActivatorRenders as Record<string, BuiltinRender>,
     [WebBrowsingManifest.identifier]: WebBrowsingRenders as Record<string, BuiltinRender>,
-    [WebOnboardingManifest.identifier]: WebOnboardingRenders as Record<string, BuiltinRender>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliRenders,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeRenders[ClaudeCodeApiName.AskUserQuestion],
@@ -436,7 +429,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [TaskManifest.identifier]: TaskInspectors as Record<string, BuiltinInspector>,
     [UserInteractionIdentifier]: UserInteractionInspectors as Record<string, BuiltinInspector>,
     [WebBrowsingManifest.identifier]: WebBrowsingInspectors as Record<string, BuiltinInspector>,
-    [WebOnboardingManifest.identifier]: WebOnboardingInspectors as Record<string, BuiltinInspector>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliInspectors,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],
@@ -541,10 +533,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [LegacyDashboardIdentifier]: DashboardInterventions as Record<string, BuiltinIntervention>,
     [TaskManifest.identifier]: TaskInterventions as Record<string, BuiltinIntervention>,
     [UserInteractionIdentifier]: UserInteractionInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
-    [WebOnboardingManifest.identifier]: WebOnboardingInterventions as Record<
       string,
       BuiltinIntervention
     >,

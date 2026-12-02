@@ -3122,43 +3122,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const callArgs = engineSpy.mock.calls[0][0];
         expect(callArgs).not.toHaveProperty('topicReferences');
       });
-
-      it('should skip rebuilding onboarding context when messages already contain onboarding injection', async () => {
-        const ctxWithConfig: RuntimeExecutorContext = {
-          ...ctx,
-        };
-        const executors = createRuntimeExecutors(ctxWithConfig);
-        const state = createMockState({
-          world: {
-            agent: {
-              plugins: ['lobe-web-onboarding'],
-              slug: 'web-onboarding',
-              systemRole: 'test',
-            } as any,
-          },
-        });
-
-        const instruction = {
-          payload: {
-            messages: [
-              {
-                content:
-                  '<onboarding_context>\n<phase>existing</phase>\n</onboarding_context>\nHello',
-                role: 'user',
-              },
-            ],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
-
-        await executors.call_llm!(instruction, state);
-
-        expect(engineSpy).toHaveBeenCalledTimes(1);
-        const callArgs = engineSpy.mock.calls[0][0];
-        expect(callArgs).not.toHaveProperty('onboardingContext');
-      });
     });
 
     // Cancel/interrupt mid-stream — the model-runtime call is

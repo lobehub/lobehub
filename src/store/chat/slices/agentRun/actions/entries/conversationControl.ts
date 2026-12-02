@@ -985,17 +985,7 @@ export class ConversationControlActionImpl {
     response: Record<string, unknown>,
     context?: ConversationContext,
     options?: {
-      agentInterventionAction?: Extract<
-        AgentInterventionSourceAction,
-        { type: 'submit_answers' | 'submit_custom' }
-      >;
       createUserMessage?: boolean;
-      prepareLegacyFallback?: () => Promise<{
-        createUserMessage?: boolean;
-        pluginState?: Record<string, unknown>;
-        response: Record<string, unknown>;
-        toolResultContent?: string;
-      }>;
       pluginState?: Record<string, unknown>;
       toolResultContent?: string;
     },
@@ -1026,16 +1016,13 @@ export class ConversationControlActionImpl {
     });
 
     const optimisticContext: OptimisticUpdateContext = { operationId };
-    let resolvedOptions = options;
-    let resolvedResponse = response;
     const shouldUseGatewayResume = await resolveGatewayResume(
       effectiveContext,
       [toolMessageId],
       this.#get,
     );
 
-    let toolContent =
-      resolvedOptions?.toolResultContent ?? `User submitted: ${JSON.stringify(resolvedResponse)}`;
+    const toolContent = options?.toolResultContent ?? `User submitted: ${JSON.stringify(response)}`;
 
     if (shouldUseGatewayResume) {
       const toolCallId = toolMessage.tool_call_id;
@@ -1050,30 +1037,16 @@ export class ConversationControlActionImpl {
       // Retire paused operations only after a successful server resume.
       const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
       try {
-        const answerResult = toAgentInterventionAnswerResult(resolvedResponse);
-        const sourceAction =
-          resolvedOptions?.agentInterventionAction ??
-          (answerResult ? ({ result: answerResult, type: 'submit_answers' } as const) : undefined);
-        const sourceResolution = sourceAction
+        const answerResult = toAgentInterventionAnswerResult(response);
+        const sourceResolution = answerResult
           ? await this.tryResolveAgentInterventionBySource({
-              action: sourceAction,
+              action: { result: answerResult, type: 'submit_answers' },
               context: effectiveContext,
               toolMessageIds: [toolMessageId],
             })
           : { handled: false as const };
 
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-
-        if (!sourceResolution.handled) {
-          const legacyFallback = await resolvedOptions?.prepareLegacyFallback?.();
-          if (legacyFallback) {
-            resolvedResponse = legacyFallback.response;
-            resolvedOptions = { ...resolvedOptions, ...legacyFallback };
-            toolContent =
-              resolvedOptions.toolResultContent ??
-              `User submitted: ${JSON.stringify(resolvedResponse)}`;
-          }
-        }
 
         if (
           sourceResolution.handled ||
@@ -1106,9 +1079,7 @@ export class ConversationControlActionImpl {
                 outcome: 'submitted',
                 parentMessageId: toolMessageId,
                 toolCallId,
-                ...(resolvedOptions?.pluginState
-                  ? { pluginState: resolvedOptions.pluginState }
-                  : {}),
+                ...(options?.pluginState ? { pluginState: options.pluginState } : {}),
               },
             });
           }
@@ -1128,7 +1099,7 @@ export class ConversationControlActionImpl {
       }
     }
 
-    const shouldCreateUserMessage = resolvedOptions?.createUserMessage !== false;
+    const shouldCreateUserMessage = options?.createUserMessage !== false;
     this.#writeTopicStatus(effectiveContext, 'active');
     // Park → resume: a new op continues the run paused on this tool interaction.
     this.#emitRunResumed(effectiveContext, {
@@ -1150,10 +1121,10 @@ export class ConversationControlActionImpl {
       optimisticContext,
     );
 
-    if (resolvedOptions?.pluginState) {
+    if (options?.pluginState) {
       await this.#get().optimisticUpdatePluginState(
         toolMessageId,
-        resolvedOptions.pluginState,
+        options.pluginState,
         optimisticContext,
       );
     }
@@ -1211,7 +1182,7 @@ export class ConversationControlActionImpl {
 
     // 2b. Default path: create a user message summarizing the response, resume from user
     const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
-    const userMessageContent = Object.values(resolvedResponse).join(', ');
+    const userMessageContent = Object.values(response).join(', ');
     const groupId = toolMessage.groupId;
     const userMsg = await this.#get().optimisticCreateMessage(
       {
@@ -1278,7 +1249,6 @@ export class ConversationControlActionImpl {
     toolMessageId: string,
     reason?: string,
     context?: ConversationContext,
-    options?: { onLegacyFallback?: () => Promise<void> },
   ): Promise<void> => {
     const { executeClientAgent, startOperation, completeOperation } = this.#get();
 
@@ -1336,7 +1306,6 @@ export class ConversationControlActionImpl {
           toolMessageIds: [toolMessageId],
         });
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-        if (!sourceResolution.handled) await options?.onLegacyFallback?.();
 
         if (
           sourceResolution.handled ||
@@ -1485,7 +1454,6 @@ export class ConversationControlActionImpl {
   cancelToolInteraction = async (
     toolMessageId: string,
     context?: ConversationContext,
-    options?: { onLegacyFallback?: () => Promise<void> },
   ): Promise<void> => {
     const { startOperation, completeOperation } = this.#get();
 
@@ -1518,10 +1486,9 @@ export class ConversationControlActionImpl {
 
     const optimisticContext = { operationId };
 
-    // A Gateway custom cancel is terminal: recordCustomInteractionResolution
-    // has already persisted the custom side effect, then this path stops the
-    // authoritative parked operation and its complete sealed batch. It must
-    // not merely paint the one card rejected and leave the server op waiting.
+    // A Gateway cancel is terminal: this path stops the authoritative parked
+    // operation and its complete sealed batch. It must not merely paint the one
+    // card rejected and leave the server op waiting.
     if (shouldUseGatewayStop) {
       const batchId = toolMessage.pluginIntervention?.batchId;
       const parkedOperationId = toolMessage.pluginIntervention?.operationId;
@@ -1551,7 +1518,6 @@ export class ConversationControlActionImpl {
           toolMessageIds: [toolMessageId],
         });
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-        if (!sourceResolution.handled) await options?.onLegacyFallback?.();
 
         if (
           sourceResolution.handled ||

@@ -42,7 +42,6 @@ import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
-import { WebOnboardingManifest } from '@lobechat/builtin-tool-web-onboarding';
 import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
 import { WorkManifest } from '@lobechat/builtin-tool-work';
 import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
@@ -90,6 +89,5 @@ export const builtinToolIdentifiers: string[] = [
   WebBrowsingManifest.identifier,
   UserInteractionManifest.identifier,
   LobeAgentManifest.identifier,
-  WebOnboardingManifest.identifier,
   VerifyToolManifest.identifier,
 ];

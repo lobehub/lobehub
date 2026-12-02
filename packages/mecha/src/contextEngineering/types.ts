@@ -13,7 +13,6 @@ import type {
   KnowledgeConfig,
   LobeToolManifest,
   ModelCapabilityChecker,
-  OnboardingContext,
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
@@ -140,8 +139,8 @@ export interface ContextWorldSnapshot {
 
 /**
  * Facts gathered fresh for this step because they move while the run executes:
- * the plan, referenced topics, the page being edited, builder / onboarding
- * state. The host decides how to fetch them; the core only places them.
+ * the plan, referenced topics, the page being edited, builder state. The host
+ * decides how to fetch them; the core only places them.
  */
 export interface ContextStepSnapshot {
   /**
@@ -154,7 +153,6 @@ export interface ContextStepSnapshot {
   agentManagementContext?: AgentManagementContext;
   documentReferences?: DocumentReferenceItem[];
   groupAgentBuilderContext?: GroupAgentBuilderContext;
-  onboardingContext?: OnboardingContext;
   planTodo?: PlanTodoConfig;
   topicReferences?: TopicReferenceItem[];
   workspaceContext?: WorkspaceContext;

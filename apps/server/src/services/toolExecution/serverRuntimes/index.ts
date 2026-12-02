@@ -61,7 +61,6 @@ import { verifyResultRuntime } from './verifyResult';
 import { videoGenerationRuntime } from './videoGeneration';
 import { webBrowsingRuntime } from './webBrowsing';
 import { webhookRuntime } from './webhook';
-import { webOnboardingRuntime } from './webOnboarding';
 import { workRuntime } from './work';
 
 /**
@@ -120,7 +119,6 @@ registerRuntimes([
   videoGenerationRuntime,
   knowledgeBaseRuntime,
   attachmentsRuntime,
-  webOnboardingRuntime,
   lobeAgentRuntime,
   selfFeedbackIntentRuntime,
   agentSignalSkillManagementRuntime,
