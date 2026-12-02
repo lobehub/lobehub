@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import {
+  channelMembers,
+  channels,
   devices,
   messengerAccountLinks,
   resourcePermissions,
@@ -384,6 +386,46 @@ describe('WorkspaceMemberModel', () => {
       expect(revived.title).toBeNull();
       expect(revived.responsibilities).toBeNull();
       expect(revived.config).toEqual({});
+    });
+
+    it("removes their seats in the workspace's group channels, keeping owned and direct ones", async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.addMember({ userId: memberId, workspaceId: otherWorkspaceId });
+      await serverDB.insert(channels).values([
+        { id: 'wm-chn-general', title: 'General', userId: inviterId, workspaceId },
+        { id: 'wm-chn-owned', title: 'Owned', userId: memberId, workspaceId },
+        { id: 'wm-chn-peer', peerUserId: inviterId, title: 'DM', userId: memberId, workspaceId },
+        { id: 'wm-chn-other', title: 'Other', userId: otherUserId, workspaceId: otherWorkspaceId },
+      ]);
+      await serverDB.insert(channelMembers).values([
+        { actorType: 'user', channelId: 'wm-chn-general', role: 'owner', userId: inviterId },
+        { actorType: 'user', channelId: 'wm-chn-general', role: 'member', userId: memberId },
+        { actorType: 'user', channelId: 'wm-chn-owned', role: 'owner', userId: memberId },
+        { actorType: 'user', channelId: 'wm-chn-peer', role: 'member', userId: memberId },
+        { actorType: 'user', channelId: 'wm-chn-other', role: 'member', userId: memberId },
+      ]);
+
+      const { removedChannelIds } = await model.removeMember(workspaceId, memberId);
+
+      expect(removedChannelIds).toEqual(['wm-chn-general']);
+      const seats = await serverDB
+        .select({ channelId: channelMembers.channelId, status: channelMembers.status })
+        .from(channelMembers)
+        .where(eq(channelMembers.userId, memberId));
+      expect(Object.fromEntries(seats.map((s) => [s.channelId, s.status]))).toEqual({
+        'wm-chn-general': 'removed',
+        'wm-chn-other': 'active',
+        'wm-chn-owned': 'active',
+        'wm-chn-peer': 'active',
+      });
+      const [owner] = await serverDB
+        .select({ status: channelMembers.status })
+        .from(channelMembers)
+        .where(
+          and(eq(channelMembers.channelId, 'wm-chn-general'), eq(channelMembers.userId, inviterId)),
+        );
+      expect(owner.status).toBe('active');
     });
 
     it('drops their team memberships so a re-invite does not restore them', async () => {

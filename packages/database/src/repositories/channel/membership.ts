@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import type { ChannelJobItem } from '../../schemas';
 import { channelJobs, channelMembers, channels } from '../../schemas';
@@ -176,4 +176,48 @@ export const removeAgentFromProjectChannels = (
       });
     }
     return { channelIds: [...new Set(seats.map(({ channelId }) => channelId))], writers };
+  });
+
+/**
+ * A person removed from (or leaving) a workspace leaves its group Channels too: a workspace
+ * Channel only seats the workspace's own members, so their seat would otherwise linger in every
+ * member list. Direct conversations keep their two sides, and an owner's seat stays so the Channel
+ * is not left without one. Called by workspace member management after the membership is gone, so
+ * no concurrent invite can seat them again. Returns the Channels they left.
+ */
+export const removeUserFromWorkspaceChannels = (
+  db: LobeChatDatabase,
+  workspaceId: string,
+  userId: string,
+): Promise<string[]> =>
+  db.transaction(async (tx) => {
+    const seats = await tx
+      .select({ channelId: channelMembers.channelId, id: channelMembers.id })
+      .from(channelMembers)
+      .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+      .where(
+        and(
+          eq(channels.workspaceId, workspaceId),
+          isNull(channels.agentId),
+          isNull(channels.peerUserId),
+          eq(channelMembers.actorType, 'user'),
+          eq(channelMembers.userId, userId),
+          eq(channelMembers.status, 'active'),
+          ne(channelMembers.role, 'owner'),
+        ),
+      );
+    for (const seat of seats) {
+      // The same lock every Channel write holds, so the removal orders with them.
+      await lockChannel(tx, seat.channelId);
+      await tx
+        .update(channelMembers)
+        .set({ status: 'removed' })
+        .where(and(eq(channelMembers.id, seat.id), eq(channelMembers.status, 'active')));
+      await audit(tx, seat.channelId, 'member_removed', seat.id, {
+        actorType: 'user',
+        reason: 'left_workspace',
+        userId,
+      });
+    }
+    return [...new Set(seats.map(({ channelId }) => channelId))];
   });

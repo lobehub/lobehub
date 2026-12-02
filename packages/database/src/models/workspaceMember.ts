@@ -17,6 +17,7 @@ import {
 import { nanoid as secureNanoid } from 'nanoid';
 import { nanoid } from 'nanoid/non-secure';
 
+import { removeUserFromWorkspaceChannels } from '../repositories/channel/membership';
 import { devices } from '../schemas/device';
 import { messengerAccountLinks } from '../schemas/messengerAccountLink';
 import { projectMembers } from '../schemas/projectReview';
@@ -294,11 +295,17 @@ export class WorkspaceMemberModel {
         .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.assigneeUserId, userId)));
     });
 
+    // Their seats in the workspace's group Channels go too, or they would linger in every member
+    // list. Runs after the membership commit, in its own transaction: Channel writes lock the
+    // Channel before the membership row, so taking the Channel locks while holding the membership
+    // row lock could deadlock, and once the membership is gone no invite can seat them again.
+    const removedChannelIds = await removeUserFromWorkspaceChannels(this.db, workspaceId, userId);
+
     // Surfaced so callers can best-effort unenroll any still-connected gateway
     // socket for these devices: deleting the row alone also removes it from the
     // workspace hidden set, so a live socket would resurface to remaining
     // members as an online transient until its connect token expires.
-    return { removedDeviceIds: removedDevices.map((d) => d.deviceId) };
+    return { removedChannelIds, removedDeviceIds: removedDevices.map((d) => d.deviceId) };
   };
 
   updateMemberRole = async (workspaceId: string, userId: string, role: MemberRole) => {
