@@ -236,7 +236,11 @@ export function renderContextMapHtml(
             ? `<span class="new">${call.reprocessedTokens > 0 ? `+${fmtTokens(call.reprocessedTokens)} new` : 'identical payload — nothing re-processed'}</span>`
             : `<span class="miss">▲ cache broke at msg[${call.breakMessageIndex}] — ${escapeHtml(call.breakReason ?? '')}</span>${sep}<span class="miss">✂ ${fmtTokens(call.reprocessedTokens)} re-processed${call.wastedTokens > 0 ? `, ${fmtTokens(call.wastedTokens)} of it unchanged` : ''}</span>`;
       const toolsText = call.toolsChanged
-        ? `<span class="miss">⚙ tools changed${call.toolsAdded.length > 0 ? ` +${escapeHtml(call.toolsAdded.join(', '))}` : ''}${call.toolsRemoved.length > 0 ? ` −${escapeHtml(call.toolsRemoved.join(', '))}` : ''}</span>`
+        ? `<span class="miss">⚙ tools changed${[
+            ...call.toolsAdded.map((id) => ` +${escapeHtml(id)}`),
+            ...call.toolsRemoved.map((id) => ` −${escapeHtml(id)}`),
+            ...call.toolsModified.map((id) => ` ~${escapeHtml(id)}`),
+          ].join('')}</span>`
         : '';
       const restWithTools = toolsText ? `${restText}${sep}${toolsText}` : restText;
       const laneText =

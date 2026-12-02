@@ -36,6 +36,7 @@ const map: ContextMap = {
       stepIndex: 2,
       toolsAdded: [],
       toolsChanged: false,
+      toolsModified: [],
       toolsRemoved: [],
       totalTokens: 100,
       wastedTokens: 0,
@@ -176,12 +177,13 @@ describe('renderContextMapHtml', () => {
           ...map.calls[0],
           toolsAdded: ['browser'],
           toolsChanged: true,
+          toolsModified: ['search'],
           toolsRemoved: ['<calc>'],
         },
       ],
     });
 
-    expect(html).toContain('tools changed +browser −&lt;calc&gt;');
+    expect(html).toContain('tools changed +browser −&lt;calc&gt; ~search');
     expect(renderContextMapHtml(map)).not.toContain('tools changed');
   });
 });
