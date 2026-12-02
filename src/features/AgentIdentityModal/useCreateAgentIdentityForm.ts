@@ -1,4 +1,5 @@
 import { isDesktop, randomAgentName } from '@lobechat/const';
+import { getAgentAvatarTraits, stringifyAgentAvatar } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,6 +35,12 @@ export interface UseCreateAgentIdentityFormOptions {
   onCreated: (agentId: string, created: CreatedAgentIdentity) => void;
   visibility?: 'private' | 'public';
 }
+
+const drawInitialAvatar = () => {
+  const seed = Math.random().toString(36).slice(2, 10);
+  const { color, shape } = getAgentAvatarTraits(seed);
+  return stringifyAgentAvatar({ color, shape });
+};
 
 const drawInitialName = () => {
   const locale = globalGeneralSelectors.currentLanguage(useGlobalStore.getState());
@@ -95,7 +102,10 @@ export const useCreateAgentIdentityForm = ({
   const refreshAgentList = useHomeStore((s) => s.refreshAgentList);
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
 
-  const [avatar, setAvatar] = useState<string | undefined>();
+  // Drawn once when the form opens and persisted on submit so the created agent
+  // keeps the exact character shown in the modal.
+  const [initialAvatar] = useState(drawInitialAvatar);
+  const [avatar, setAvatarState] = useState<string>(initialAvatar);
   const [name, setName] = useState(drawInitialName);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -107,6 +117,10 @@ export const useCreateAgentIdentityForm = ({
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+
+  const setAvatar = (next?: string) => {
+    setAvatarState(next || initialAvatar);
+  };
 
   /** Resolves to the reason the image was not applied, for the caller to show under the picker. */
   const uploadAvatar = async (file: File): Promise<'failed' | 'tooLarge' | void> => {
@@ -152,7 +166,7 @@ export const useCreateAgentIdentityForm = ({
     setSaving(true);
     try {
       const meta = {
-        avatar: avatar ?? null,
+        avatar,
         description: description.trim(),
         name: name.trim(),
         title: title.trim(),
@@ -218,6 +232,7 @@ export const useCreateAgentIdentityForm = ({
     description,
     device,
     error,
+    initialAvatar,
     name,
     saving,
     setAvatar,

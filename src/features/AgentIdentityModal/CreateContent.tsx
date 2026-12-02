@@ -11,7 +11,6 @@ import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVis
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 
-import BlindBoxAvatar from './BlindBoxAvatar';
 import DeviceField from './DeviceField';
 import IdentityFields from './IdentityFields';
 import {
@@ -51,7 +50,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
         <Flexbox align={'center'} gap={8}>
           <EmojiPicker
             allowUpload
-            allowDelete={!!form.avatar}
+            allowDelete={form.avatar !== form.initialAvatar}
             customTabs={[createAgentCharacterTab()]}
             loading={form.uploading}
             locale={locale}
@@ -59,22 +58,16 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             shape={'square'}
             size={72}
             value={form.avatar}
-            // Same avatar the agent wears everywhere else. Without an emoji or
-            // image it is the generated character — which the agent's future id
-            // decides, so the preview cross-fades as a blind box rather than
-            // promising one character.
-            customRender={() =>
-              form.avatar ? (
-                <AgentAvatar
-                  avatar={form.avatar}
-                  className={'lobe-emoji-picker-avatar'}
-                  name={form.name}
-                  size={72}
-                />
-              ) : (
-                <BlindBoxAvatar className={'lobe-emoji-picker-avatar'} name={form.name} size={72} />
-              )
-            }
+            // Same avatar the agent will keep after creation: drawn once when
+            // the form opens and submitted directly unless the user picks another.
+            customRender={() => (
+              <AgentAvatar
+                avatar={form.avatar}
+                className={'lobe-emoji-picker-avatar'}
+                name={form.name}
+                size={72}
+              />
+            )}
             onDelete={() => form.setAvatar(undefined)}
             onChange={(avatar) => {
               setAvatarError('');
