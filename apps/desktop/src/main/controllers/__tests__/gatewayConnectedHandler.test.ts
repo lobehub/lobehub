@@ -16,6 +16,16 @@ const codexSnapshot = {
   weekly: null,
 };
 
+const agentCtr = ({
+  accounts = [],
+  codex = codexSnapshot,
+}: { accounts?: unknown[]; codex?: typeof codexSnapshot | Record<string, unknown> } = {}) =>
+  ({
+    getClaudeCodeQuota: vi.fn(async () => ({ identity: undefined, readings: [], status: 'error' })),
+    getCodexQuota: vi.fn(async () => codex),
+    listClaudeCodeAccounts: vi.fn(async () => accounts),
+  }) as never;
+
 const calls = () =>
   fetchMock.mock.calls.map(([url, init]) => ({
     body: JSON.parse(init.body).json,
@@ -39,11 +49,11 @@ describe('createGatewayConnectedHandler', () => {
       getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
       gateway,
       logger: { warn: vi.fn() },
-      sampleCodexQuota: vi.fn(async () => codexSnapshot),
+      heterogeneousAgentCtr: agentCtr(),
     });
 
     await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
 
     expect(calls()).toEqual(
       expect.arrayContaining([
@@ -78,7 +88,7 @@ describe('createGatewayConnectedHandler', () => {
       gateway: { getStatus: () => 'connected', matchesDeviceId: async () => enrolled },
       getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
       logger: { warn: vi.fn() },
-      sampleCodexQuota: vi.fn(async () => codexSnapshot),
+      heterogeneousAgentCtr: agentCtr(),
     });
 
     await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
@@ -97,12 +107,46 @@ describe('createGatewayConnectedHandler', () => {
       getServerAuth: async () => null,
       gateway,
       logger: { warn: vi.fn() },
-      sampleCodexQuota: vi.fn(async () => codexSnapshot),
+      heterogeneousAgentCtr: agentCtr(),
     });
 
     await handler({ deviceId: 'dev-1' });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports every Claude login with the connection’s device id', async () => {
+    const handler = createGatewayConnectedHandler({
+      getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
+      gateway,
+      logger: { warn: vi.fn() },
+      heterogeneousAgentCtr: agentCtr({
+        accounts: [
+          { configDir: null, identity: { externalAccountId: 'cl-1' } },
+          { configDir: '/p/2', identity: { externalAccountId: 'cl-2' } },
+        ],
+        codex: { ...codexSnapshot, identity: null },
+      }),
+    });
+
+    await handler({ deviceId: 'dev-1' });
+    await vi.waitFor(() =>
+      expect(calls().filter((c) => c.body.provider === 'claude-code')).toHaveLength(3),
+    );
+
+    expect(calls()).toEqual(
+      expect.arrayContaining([
+        {
+          body: {
+            deviceId: 'dev-1',
+            externalAccountIds: ['cl-1', 'cl-2'],
+            provider: 'claude-code',
+          },
+          url: 'https://s.test/trpc/lambda/agentQuota.syncDeviceLogins',
+          workspace: undefined,
+        },
+      ]),
+    );
   });
 });
