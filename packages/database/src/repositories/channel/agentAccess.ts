@@ -1,16 +1,24 @@
 import type {
   AgentAccessDecision,
+  AgentAccessDecisionOptions,
   AgentAccessMissing,
   ChannelAgentAccessCard,
   ChannelAgentGrantStatus,
   ChannelSharedAgentAccess,
 } from '@lobechat/types';
 import { channelMessageAgentAccess } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { ChannelAgentGrantItem, ChannelItem, ChannelMessageItem } from '../../schemas';
-import { agents, channelAgentGrants, channelMembers, channels, users } from '../../schemas';
+import {
+  agents,
+  agentShareGrants,
+  channelAgentGrants,
+  channelMembers,
+  channels,
+  users,
+} from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { agentUsableByWhere } from '../../utils/agent-access';
 import { findSharedChannelAgent } from './agent';
@@ -23,6 +31,12 @@ export const agentAccessCardKey = (grantId: string) => `agent-access:${grantId}`
 
 /** What a grant row's `metadata` holds for an access request. */
 interface AccessRequestMetadata {
+  /**
+   * The approval for every Channel that approved this request along with it: revoking that one
+   * revokes this one too, or this approval would outlive it wherever the share still admits the
+   * requester (a link share).
+   */
+  coveredBy?: string;
   /** Failed replies to run again once the owner decides (a refused CLI device, a declined ask). */
   jobIds?: string[];
   missing?: AgentAccessMissing[];
@@ -36,7 +50,9 @@ type AccessGrant = Pick<ChannelAgentGrantItem, 'createdAt' | 'decidedAt' | 'id' 
  *
  * - `own`: they can use it as their own, or as their workspace's.
  * - `share`: another person's Agent whose live share admits them (`agentShareAdmits`), in their
- *   direct conversation with it, or in a group whose owner allowed them (an approved grant).
+ *   direct conversation with it, or in a group whose owner allowed them (an approved grant), or in
+ *   any group once the owner allowed them in every Channel (`findSharedChannelAgent`'s
+ *   `allChannels`), which stands in for whatever this Channel's own request says.
  * - `request`: its owner can let them: `grant` is their latest request (pending, declined, or an
  *   approval the share no longer honours), and `missing` what approving grants.
  * - `unavailable`: nobody can (gone, trashed, or theirs in another scope).
@@ -120,11 +136,12 @@ export const resolveChannelAgentAccess = async (
   if (!agent?.ownerId || agent.isDeleted === true || agent.ownerId === requester.userId)
     return { kind: 'unavailable' };
 
+  const share = await findSharedChannelAgent(db, requester.userId, agentId);
+  if (share?.allChannels) return { kind: 'share', share };
   const grant = requester.memberId
     ? await coveringGrant(db, agentMember.id, requester.memberId, threadId)
     : undefined;
   const direct = channel.agentId === agentId;
-  const share = await findSharedChannelAgent(db, requester.userId, agentId);
   const missing: AgentAccessMissing[] = [];
   if (!share) missing.push('share');
   if (!direct && grant?.status !== 'approved') missing.push('channel');
@@ -231,19 +248,37 @@ export const accessRequestMetadata = (grant: Pick<ChannelAgentGrantItem, 'metada
 const NEXT_STATUS: Record<AgentAccessDecision, ChannelAgentGrantStatus> = {
   approve: 'approved',
   deny: 'rejected',
+  revoke: 'revoked',
+};
+
+/** The status each decision may move a request from: an answer from pending, a revoke from approved. */
+const FROM_STATUS: Record<AgentAccessDecision, ChannelAgentGrantStatus> = {
+  approve: 'pending',
+  deny: 'pending',
+  revoke: 'approved',
 };
 
 /**
  * Records the Agent owner's decision on an access request, under the channel lock. Only the owner
  * named on it decides, and only while the Agent is still theirs. Idempotent: the same decision
  * again returns the grant unchanged (`changed: false`); a different one on a decided request is a
- * conflict. The share half of an approval is the caller's (`approveAgentAccess`), done first.
+ * conflict. A revoke takes back only an approval. The share half of an approval is the caller's
+ * (`grantAgentAccess`), done first, and so is undoing it on a revoke (`revokeAgentAccess`).
+ * `allChannels` is recorded on the approval's audit entry; the approval for every Channel itself
+ * lives on the share grant. `coveredBy` approves a request on behalf of an approval for every
+ * Channel (`approvalsCoveredBy`).
  */
 export const decideAgentAccessGrant = async (
   db: LobeChatDatabase,
   userId: string,
   grantId: string,
   decision: AgentAccessDecision,
+  options: AgentAccessDecisionOptions & {
+    /** Approve on behalf of this approval for every Channel (`approvalsCoveredBy`). */
+    coveredBy?: string;
+    /** The caller's approval widened the share grant to every Channel (`grantByRequest`). */
+    widened?: boolean;
+  } = {},
 ): Promise<{ changed: boolean; grant: ChannelAgentGrantItem }> => {
   const [found] = await db
     .select({ channelId: channelAgentGrants.channelId })
@@ -261,19 +296,85 @@ export const decideAgentAccessGrant = async (
       throw new ChannelError('NOT_FOUND', 'Access request not found');
 
     const to = NEXT_STATUS[decision];
-    if (grant.status === to) return { changed: false, grant };
-    if (grant.status !== 'pending')
+    if (grant.status === to) {
+      // The decision stands, but an approval the caller just widened to every Channel
+      // (`grantByRequest`'s `widened`) changed what it grants, so it is recorded all the same.
+      if (decision === 'approve' && options.allChannels && options.widened)
+        await audit(tx, grant.channelId, 'agent_access_widened', grant.id, { allChannels: true });
+      return { changed: false, grant };
+    }
+    if (grant.status !== FROM_STATUS[decision])
       throw new ChannelError('CONFLICT', `A ${grant.status} request cannot be changed that way`);
 
     const now = new Date();
     const [updated] = await tx
       .update(channelAgentGrants)
-      .set({ decidedAt: now, status: to, updatedAt: now })
+      .set(
+        decision === 'revoke'
+          ? { revokeReason: 'revoked_by_owner', revokedAt: now, status: to, updatedAt: now }
+          : {
+              decidedAt: now,
+              ...(options.coveredBy
+                ? {
+                    metadata: {
+                      ...(grant.metadata as AccessRequestMetadata | null),
+                      coveredBy: options.coveredBy,
+                    },
+                  }
+                : {}),
+              status: to,
+              updatedAt: now,
+            },
+      )
       .where(eq(channelAgentGrants.id, grantId))
       .returning();
-    await audit(tx, grant.channelId, `agent_access_${to}`, grant.id);
+    await audit(
+      tx,
+      grant.channelId,
+      `agent_access_${to}`,
+      grant.id,
+      decision === 'approve' && options.allChannels ? { allChannels: true } : {},
+    );
     return { changed: true, grant: updated };
   });
+};
+
+/** Approvals given on behalf of the approval for every Channel `grantId`, still standing. */
+export const approvalsCoveredBy = (db: LobeChatDatabase | Transaction, grantId: string) =>
+  db
+    .select({ id: channelAgentGrants.id })
+    .from(channelAgentGrants)
+    .where(
+      and(
+        eq(channelAgentGrants.status, 'approved'),
+        sql`${channelAgentGrants.metadata} ->> 'coveredBy' = ${grantId}`,
+      ),
+    );
+
+/**
+ * The requester's other requests to use an Agent that still wait for its owner, in any Channel:
+ * what an approval for every Channel answers along with the request it was given on.
+ */
+export const otherPendingAgentAccessRequests = (
+  db: LobeChatDatabase | Transaction,
+  params: { agentId: string; grantId: string; ownerId: string; requesterUserId: string },
+) => {
+  const agentMembers = alias(channelMembers, 'pending_access_agent_members');
+  const grantees = alias(channelMembers, 'pending_access_grantees');
+  return db
+    .select({ channelId: channelAgentGrants.channelId, id: channelAgentGrants.id })
+    .from(channelAgentGrants)
+    .innerJoin(agentMembers, eq(agentMembers.id, channelAgentGrants.memberId))
+    .innerJoin(grantees, eq(grantees.id, channelAgentGrants.granteeMemberId))
+    .where(
+      and(
+        eq(agentMembers.agentId, params.agentId),
+        eq(grantees.userId, params.requesterUserId),
+        eq(channelAgentGrants.ownerId, params.ownerId),
+        eq(channelAgentGrants.status, 'pending'),
+        ne(channelAgentGrants.id, params.grantId),
+      ),
+    );
 };
 
 /** A request with what its decision and card need: the Agent, its owner and the requester. */
@@ -396,10 +497,34 @@ export const agentAccessCards = async (
       ),
     );
   const grants = new Map(found.map((grant) => [grant.id, grant]));
+  // Approvals the owner gave for every Channel, as long as the share grant they issued stands.
+  const approved = found
+    .filter((grant) => grant.ownerId === viewerUserId && grant.status === 'approved')
+    .map((grant) => grant.id);
+  const everywhere = new Set(
+    approved.length
+      ? (
+          await tx
+            .select({ grantId: sql<string>`${agentShareGrants.source} ->> 'grantId'` })
+            .from(agentShareGrants)
+            .where(
+              and(
+                isNull(agentShareGrants.revokedAt),
+                sql`${agentShareGrants.source} ->> 'allChannels' = 'true'`,
+                inArray(sql`${agentShareGrants.source} ->> 'grantId'`, approved),
+              ),
+            )
+        ).map((row) => row.grantId)
+      : [],
+  );
   for (const [messageId, request] of requests) {
     const grant = grants.get(request.grantId);
     if (grant && grant.ownerId !== viewerUserId) continue;
-    cards.set(messageId, { ...request, status: grant?.status ?? 'expired' });
+    cards.set(messageId, {
+      ...request,
+      ...(everywhere.has(request.grantId) ? { allChannels: true } : {}),
+      status: grant?.status ?? 'expired',
+    });
   }
   return cards;
 };

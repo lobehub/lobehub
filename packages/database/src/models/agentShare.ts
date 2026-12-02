@@ -788,16 +788,30 @@ export class AgentShareModel {
    * what lets {@link resolveShareVisitorDeviceAccess} admit the person to the device without being
    * in the owner's address book. Idempotent.
    *
+   * `allChannels` records an approval for every Channel (`AgentShareGrantSource`). An approval for
+   * one Channel never narrows a live one for every Channel: the person is already admitted
+   * everywhere, and revoking that broader request is what takes it back.
+   *
    * Admitting someone not already admitted, or turning their card grant into a request grant, is
    * an `agent_share.person_grant` change by `options.actorUserId`, reported to
    * `options.onAuthorizationChange` in the same transaction.
+   *
+   * Returns `widened`: whether this call made the person's grant one for every Channel where it
+   * was not, so the caller can record that even when the request's own status did not change.
    */
   static grantByRequest = async (
     db: LobeChatDatabase,
-    params: { channelId: string; grantId: string; shareId: string; userId: string },
+    params: {
+      allChannels?: boolean;
+      channelId: string;
+      grantId: string;
+      shareId: string;
+      userId: string;
+    },
     options: { actorUserId: string; onAuthorizationChange?: AgentShareAuthorizationObserver },
-  ): Promise<void> => {
+  ): Promise<{ widened: boolean }> => {
     const source: AgentShareGrantSource = {
+      ...(params.allChannels ? { allChannels: true as const } : {}),
       channelId: params.channelId,
       grantId: params.grantId,
       type: 'request',
@@ -806,7 +820,7 @@ export class AgentShareModel {
       eq(agentShareGrants.shareId, params.shareId),
       eq(agentShareGrants.userId, params.userId),
     );
-    await db.transaction(async (transaction) => {
+    return db.transaction(async (transaction) => {
       const tx = transaction as LobeChatDatabase;
       // Returns a row only when this statement admitted the person (inserted or restored a
       // revoked grant). A concurrent approval waits on the same row and then finds it live, so
@@ -830,7 +844,7 @@ export class AgentShareModel {
           before: null,
           shareId: params.shareId,
         });
-        return;
+        return { widened: !!source.allChannels };
       }
 
       // Already admitted, and the upsert keeps the conflicting row locked, so no revoke slips in
@@ -842,17 +856,21 @@ export class AgentShareModel {
         .from(agentShareGrants)
         .where(and(person, isNull(agentShareGrants.revokedAt)))
         .limit(1);
+      const wasAllChannels = live?.source.type === 'request' && !!live.source.allChannels;
+      if (!source.allChannels && wasAllChannels) return { widened: false };
       await tx
         .update(agentShareGrants)
         .set({ source })
         .where(and(person, isNull(agentShareGrants.revokedAt)));
-      if (!live || live.source.type === source.type) return;
+      const widened = !!source.allChannels && !wasAllChannels;
+      if (!live || live.source.type === source.type) return { widened };
       await AgentShareModel.reportPersonGrant(tx, options.onAuthorizationChange, {
         actorUserId: options.actorUserId,
         after,
         before: { ...after, source: live.source.type },
         shareId: params.shareId,
       });
+      return { widened };
     });
   };
 
@@ -950,6 +968,44 @@ export class AgentShareModel {
             eq(agentShareGrants.shareId, share.id),
             eq(agentShareGrants.userId, userId),
             isNull(agentShareGrants.revokedAt),
+          ),
+        )
+        .returning({ id: agentShareGrants.id, source: agentShareGrants.source });
+      const [grant] = removed;
+      if (!grant) return false;
+
+      await AgentShareModel.reportPersonGrant(tx, this.onAuthorizationChange, {
+        actorUserId: this.userId,
+        after: null,
+        before: { shareId: share.id, source: grant.source.type, userId },
+        shareId: share.id,
+      });
+      return true;
+    }));
+
+  /**
+   * Withdraw the grant a person holds because the owner approved their access request `grantId`
+   * ({@link grantByRequest}), as {@link revokeGrant} does. A grant that came from anything else (a
+   * card the owner sent, a later request) is left alone. Returns whether one was withdrawn.
+   */
+  revokeRequestGrant = async (agentId: string, userId: string, grantId: string): Promise<boolean> =>
+    !!(await this.withScopedAgentLock(agentId, async (tx) => {
+      const [share] = await tx
+        .select({ id: agentShares.id })
+        .from(agentShares)
+        .where(eq(agentShares.agentId, agentId))
+        .limit(1);
+      if (!share) return false;
+      const removed = await tx
+        .update(agentShareGrants)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(agentShareGrants.shareId, share.id),
+            eq(agentShareGrants.userId, userId),
+            isNull(agentShareGrants.revokedAt),
+            sql`${agentShareGrants.source} ->> 'type' = 'request'`,
+            sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
           ),
         )
         .returning({ id: agentShareGrants.id, source: agentShareGrants.source });
