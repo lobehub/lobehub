@@ -8,7 +8,6 @@ import AsyncError from '@/components/AsyncError';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import { projectReviewService } from '@/services/projectReview';
 import type { ProjectDetail } from '@/store/project';
-import { useProjectStore } from '@/store/project';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { useDensityTokens, useInterfaceDensity } from '@/styles/density';
@@ -17,13 +16,8 @@ import ProjectCreator from '../ProjectCreator';
 import { openAddMemberModal } from './AddMemberModal';
 import { MemberRow } from './MemberRow';
 import { actorLast, transferCandidates } from './memberSearch';
-import { openTransferProjectModal } from './TransferProjectModal';
-import {
-  isCreatorTransferFirst,
-  isForbidden,
-  isPrivateTransfer,
-  useProjectMembers,
-} from './useProjectReview';
+import { isCreatorTransferFirst, isForbidden, useProjectMembers } from './useProjectReview';
+import { useProjectTransfer } from './useProjectTransfer';
 
 interface MembersSettingsProps {
   project: Pick<ProjectDetail['project'], 'createdAt' | 'id' | 'userId' | 'visibility'>;
@@ -36,10 +30,26 @@ export function MembersSettings({ project }: MembersSettingsProps) {
   const projectId = project.id;
   const { data, error, mutate } = useProjectMembers(projectId);
   const actorId = useUserStore(userProfileSelectors.userId);
-  const transferProject = useProjectStore((s) => s.transferProject);
   const [busyId, setBusyId] = useState<string>();
+  const startTransfer = useProjectTransfer(project, () => mutate());
 
-  if (isForbidden(error)) return <Empty description={t('review.accessForbidden')} />;
+  if (isForbidden(error)) {
+    // Members stay admin-only, but a creator may still hand over their own project.
+    if (actorId !== project.userId) return <Empty description={t('review.accessForbidden')} />;
+    return (
+      <Flexbox horizontal align="flex-start" gap={16} justify="space-between">
+        <Flexbox gap={6}>
+          <Text fontSize={pageTitleFontSize} weight={600}>
+            {t('review.members.title')}
+          </Text>
+          <Text type="secondary">{t('review.transfer.creatorHint')}</Text>
+        </Flexbox>
+        <Button icon={ArrowLeftRightIcon} onClick={() => void startTransfer()}>
+          {t('review.transfer.title')}
+        </Button>
+      </Flexbox>
+    );
+  }
   if (error) return <AsyncError error={error} onRetry={() => mutate()} />;
   if (!data) return <SkeletonBar height={120} />;
 
@@ -89,34 +99,7 @@ export function MembersSettings({ project }: MembersSettingsProps) {
     }
   };
 
-  // A private project's agents and libraries stay private to its creator, so it is made public first.
-  const isPrivate = project.visibility === 'private';
-  const openTransfer = () => {
-    if (isPrivate) {
-      toast.info(t('review.transfer.privateBlocked'));
-      return;
-    }
-    const candidates = transferCandidates(data, project.userId);
-    openTransferProjectModal({
-      candidates,
-      onTransfer: async (userId) => {
-        try {
-          await transferProject(projectId, userId);
-          await mutate();
-        } catch (error) {
-          console.error('Failed to transfer project', error);
-          toast.error(
-            t(
-              isPrivateTransfer(error) ? 'review.transfer.privateBlocked' : 'review.transfer.error',
-            ),
-          );
-          throw error;
-        }
-        const name = candidates.find((member) => member.userId === userId)?.name;
-        toast.success(t('review.transfer.success', { name }));
-      },
-    });
-  };
+  const openTransfer = () => void startTransfer(transferCandidates(data, project.userId));
 
   // The creator owns the project, so removing them first needs a new owner.
   const guideTransferFirst = () =>

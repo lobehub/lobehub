@@ -6,7 +6,7 @@ import {
 } from '@lobechat/types';
 import { normalizeSiteOrigin } from '@lobechat/utils/siteOrigin';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { ProjectMemberModel, ProjectSiteModel } from '@/database/models/projectReview';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
@@ -220,23 +220,7 @@ export class ProjectReviewService {
    * such as changing visibility.
    */
   async transferProject(projectId: string, userId: string) {
-    const project = await findProjectReviewScope(this.db, projectId);
-    if (!project) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
-    const role = await resolveProjectReviewRole(this.db, this.userId, project);
-    // An active creator may hand over their own project whatever their role.
-    if (role !== 'admin' && !(role && project.userId === this.userId))
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'Cannot transfer this project' });
-    if (!project.workspaceId)
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Only a workspace project can be transferred',
-      });
-    // A private project's main agent and libraries are private to its creator
-    // too; moving only the project would leave the new owner a project with
-    // those pieces missing. It has to be made public first, and the repository
-    // refuses a public one that still binds anything private.
-    if (project.visibility === 'private')
-      throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
+    const project = await this.assertCanTransfer(projectId);
     if (project.userId === userId)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'This member already owns the project' });
     const result = await new ProjectOwnershipRepository(
@@ -261,6 +245,60 @@ export class ProjectReviewService {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
       }
     }
+  }
+
+  /**
+   * Who the project can go to: active, non-viewer members other than its owner.
+   * Readable by anyone allowed to transfer, which includes a creator without the
+   * admin role who cannot load the member list.
+   */
+  async listTransferCandidates(projectId: string) {
+    const project = await this.assertCanTransfer(projectId);
+    const people = await this.db
+      .select({
+        avatar: users.avatar,
+        email: users.email,
+        fullName: users.fullName,
+        userId: users.id,
+        username: users.username,
+      })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, project.workspaceId),
+          isNull(workspaceMembers.deletedAt),
+          ne(workspaceMembers.role, 'viewer'),
+          ne(workspaceMembers.userId, project.userId),
+        ),
+      )
+      .orderBy(asc(users.fullName), asc(users.username), asc(users.id));
+    return people.map(({ fullName, username, ...person }) => ({
+      ...person,
+      name: fullName || username || person.email || person.userId,
+    }));
+  }
+
+  /** Admins, or the active creator whatever their role, may hand over a public workspace project. */
+  private async assertCanTransfer(projectId: string) {
+    const project = await findProjectReviewScope(this.db, projectId);
+    if (!project) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+    const role = await resolveProjectReviewRole(this.db, this.userId, project);
+    if (role !== 'admin' && !(role && project.userId === this.userId))
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Cannot transfer this project' });
+    const { workspaceId } = project;
+    if (!workspaceId)
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Only a workspace project can be transferred',
+      });
+    // A private project's main agent and libraries are private to its creator
+    // too; moving only the project would leave the new owner a project with
+    // those pieces missing. It has to be made public first, and the repository
+    // refuses a public one that still binds anything private.
+    if (project.visibility === 'private')
+      throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
+    return { ...project, workspaceId };
   }
 
   /**

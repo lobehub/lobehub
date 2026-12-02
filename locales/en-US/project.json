@@ -540,6 +540,7 @@
   "review.transfer.confirm": "Transfer",
   "review.transfer.creatorFirstDescription": "The creator still owns this project, so they can’t be removed directly. Transfer the project to an active workspace member first; a creator who has left then drops off this list.",
   "review.transfer.creatorFirstTitle": "Transfer the project first",
+  "review.transfer.creatorHint": "You created this project. Hand it over to another workspace member here; managing member roles needs a project admin.",
   "review.transfer.description": "Choose an active workspace member to take over this project. They become its creator; the previous creator keeps their current project role.",
   "review.transfer.empty": "No other active workspace members to transfer to",
   "review.transfer.error": "Could not transfer the project",

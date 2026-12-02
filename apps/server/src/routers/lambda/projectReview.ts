@@ -33,6 +33,10 @@ export const projectReviewRouter = router({
     .input(projectInput)
     .query(({ ctx, input }) => ctx.reviewService.listMembers(input.projectId)),
 
+  listTransferCandidates: procedure
+    .input(projectInput)
+    .query(({ ctx, input }) => ctx.reviewService.listTransferCandidates(input.projectId)),
+
   listSites: procedure
     .input(projectInput)
     .query(({ ctx, input }) => ctx.reviewService.listSites(input.projectId)),

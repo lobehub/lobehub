@@ -24,6 +24,9 @@ class ProjectReviewService {
 
   listMembers = (projectId: string) => lambdaClient.projectReview.listMembers.query({ projectId });
 
+  listTransferCandidates = (projectId: string) =>
+    lambdaClient.projectReview.listTransferCandidates.query({ projectId });
+
   listSites = (projectId: string) => lambdaClient.projectReview.listSites.query({ projectId });
 
   removeMember = (projectId: string, userId: string) =>

@@ -404,6 +404,8 @@ export default {
   'review.members.removeConfirmTitle': 'Remove this former member?',
   'review.members.removeError': 'Could not remove the member',
   'review.transfer.confirm': 'Transfer',
+  'review.transfer.creatorHint':
+    'You created this project. Hand it over to another workspace member here; managing member roles needs a project admin.',
   'review.transfer.creatorFirstDescription':
     'The creator still owns this project, so they can’t be removed directly. Transfer the project to an active workspace member first; a creator who has left then drops off this list.',
   'review.transfer.creatorFirstTitle': 'Transfer the project first',

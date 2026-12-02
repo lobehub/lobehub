@@ -386,6 +386,28 @@ describe('ProjectReviewService', () => {
       expect(await ownerOf(projectId)).toBe(ownerId);
     });
 
+    it('lists who a creator without the admin role can hand their project to', async () => {
+      const own = await new ProjectModel(db, memberId, workspaceId).create({
+        identifier: 'MINE',
+        name: 'Mine',
+      });
+      await expect(as(memberId).listMembers(own.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await db
+        .update(workspaceMembers)
+        .set({ role: 'viewer' })
+        .where(eq(workspaceMembers.userId, adminId));
+
+      const candidates = await as(memberId).listTransferCandidates(own.id);
+      // Active, not a viewer, not the owner; outsiders never appear.
+      expect(candidates.map((person) => person.userId)).toEqual([ownerId]);
+      await expect(as(adminId).listTransferCandidates(own.id)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(as(guestId).listTransferCandidates(own.id)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
     it('does not transfer a personal project', async () => {
       const personal = await new ProjectModel(db, ownerId).create({
         identifier: 'MEP',

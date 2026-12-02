@@ -86,21 +86,24 @@ describe('ProjectOwnershipRepository', () => {
     expect(await ownerOf(projectId)).toBe(ownerId);
   });
 
-  it('does not touch a project outside the workspace or one the actor cannot see', async () => {
+  it('does not touch a project outside the workspace', async () => {
     const personal = await new ProjectRepository(serverDB, ownerId).create({
       identifier: 'MINE',
       name: 'Personal',
     });
     const repo = new ProjectOwnershipRepository(serverDB, ownerId, workspaceId);
     await expect(repo.transfer(personal.id, memberId)).resolves.toEqual({ status: 'notFound' });
+  });
 
+  // The service checks visibility first; the locked re-check covers a change made in between.
+  it('refuses a project that has turned private, even for its creator', async () => {
     await serverDB
       .update(projects)
       .set({ visibility: 'private' })
       .where(eq(projects.id, projectId));
     await expect(
-      new ProjectOwnershipRepository(serverDB, memberId, workspaceId).transfer(projectId, memberId),
-    ).resolves.toEqual({ status: 'notFound' });
+      new ProjectOwnershipRepository(serverDB, ownerId, workspaceId).transfer(projectId, memberId),
+    ).resolves.toEqual({ status: 'privateBindings' });
     expect(await ownerOf(projectId)).toBe(ownerId);
   });
 

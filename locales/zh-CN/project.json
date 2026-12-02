@@ -540,6 +540,7 @@
   "review.transfer.confirm": "转让",
   "review.transfer.creatorFirstDescription": "创建人仍拥有该项目，不能直接移除。请先把项目转让给一位在职的工作区成员，已离开的原创建人随后会从列表中移除。",
   "review.transfer.creatorFirstTitle": "请先转让项目",
+  "review.transfer.creatorHint": "你是这个项目的创建人，可以在这里把它转让给其他工作区成员；管理成员角色需要项目管理员。",
   "review.transfer.description": "选择一位在职的工作区成员接手该项目。对方将成为项目创建人，原创建人保留当前的项目角色。",
   "review.transfer.empty": "没有可转让的其他在职工作区成员",
   "review.transfer.error": "项目转让失败",

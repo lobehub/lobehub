@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,8 @@ import { MembersSettings } from './MembersSettings';
 const mocks = vi.hoisted(() => ({
   confirmModal: vi.fn(),
   data: undefined as unknown,
+  forbidden: false,
+  listTransferCandidates: vi.fn(),
   openTransfer: vi.fn(),
   toastInfo: vi.fn(),
   mutate: vi.fn(),
@@ -22,7 +24,11 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 vi.mock('./TransferProjectModal', () => ({ openTransferProjectModal: mocks.openTransfer }));
 
 vi.mock('@/services/projectReview', () => ({
-  projectReviewService: { removeMember: mocks.removeMember, setMemberRole: vi.fn() },
+  projectReviewService: {
+    listTransferCandidates: mocks.listTransferCandidates,
+    removeMember: mocks.removeMember,
+    setMemberRole: vi.fn(),
+  },
 }));
 
 vi.mock('@/store/project', () => ({
@@ -32,10 +38,14 @@ vi.mock('@/store/project', () => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 vi.mock('./useProjectReview', () => ({
-  isForbidden: () => false,
   isCreatorTransferFirst: () => false,
+  isForbidden: () => mocks.forbidden,
   isPrivateTransfer: () => false,
-  useProjectMembers: () => ({ data: mocks.data, error: undefined, mutate: mocks.mutate }),
+  useProjectMembers: () => ({
+    data: mocks.forbidden ? undefined : mocks.data,
+    error: mocks.forbidden ? new Error('forbidden') : undefined,
+    mutate: mocks.mutate,
+  }),
 }));
 
 vi.mock('../ProjectCreator', () => ({
@@ -77,6 +87,7 @@ const project = {
 
 beforeEach(() => {
   mocks.data = undefined;
+  mocks.forbidden = false;
   vi.clearAllMocks();
 });
 
@@ -171,5 +182,29 @@ describe('MembersSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'review.transfer.title' }));
 
     expect(mocks.openTransfer).toHaveBeenCalled();
+  });
+
+  it('lets a creator without the admin role hand over the project from the forbidden state', async () => {
+    mocks.forbidden = true;
+    mocks.listTransferCandidates.mockResolvedValue([{ name: 'Sam', userId: 'user_sam' }]);
+
+    render(<MembersSettings project={{ ...project, userId: 'user_me' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'review.transfer.title' }));
+
+    await waitFor(() =>
+      expect(mocks.openTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({ candidates: [{ name: 'Sam', userId: 'user_sam' }] }),
+      ),
+    );
+    expect(mocks.listTransferCandidates).toHaveBeenCalledWith('proj_1');
+  });
+
+  it('keeps the forbidden state for anyone else', () => {
+    mocks.forbidden = true;
+
+    render(<MembersSettings project={project} />);
+
+    expect(screen.getByText('review.accessForbidden')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'review.transfer.title' })).toBeNull();
   });
 });

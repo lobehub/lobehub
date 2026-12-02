@@ -16,7 +16,7 @@ export type ProjectOwnershipTransferResult =
   | { project: { id: string; userId: string }; status: 'transferred' }
   /** The project is not a readable project of this workspace. */
   | { status: 'notFound' }
-  /** A private main agent, agent or knowledge base would stay with the previous creator. */
+  /** The project, its main agent, an agent or a knowledge base is private to someone. */
   | { status: 'privateBindings' }
   /** Not an active member, or a viewer who could neither edit the project nor hand it back. */
   | { status: 'recipientCannotOwn' };
@@ -42,7 +42,15 @@ export class ProjectOwnershipRepository {
       );
       // Same rule as member-to-member resource transfers.
       if (!member || member.role === 'viewer') return { status: 'recipientCannotOwn' };
-      if (await this.hasPrivateBindings(tx, projectId)) return { status: 'privateBindings' };
+      // Lock the project so it cannot turn private between this check and the write.
+      const [locked] = await tx
+        .select({ visibility: projects.visibility })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, this.workspaceId)))
+        .for('update');
+      if (!locked) return { status: 'notFound' };
+      if (locked.visibility === 'private' || (await this.hasPrivateBindings(tx, projectId)))
+        return { status: 'privateBindings' };
       const project = await new ProjectModel(tx, this.actorId, this.workspaceId).transferOwner(
         projectId,
         userId,
