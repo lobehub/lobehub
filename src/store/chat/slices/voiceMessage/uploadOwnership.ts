@@ -5,21 +5,22 @@ type RemoveFile = (id: string) => Promise<void>;
 const CLEANUP_ATTEMPTS = 3;
 
 interface ActiveSend {
-  fileId: string;
+  files: UploadFileItem[];
   promise: Promise<void>;
 }
 
 /**
- * Owns uploaded voice files until the conversation lifecycle acknowledges them.
+ * Owns the uploaded files of a pending-upload message (a voice recording, or a composer
+ * message's attachments) until the conversation lifecycle acknowledges them.
  *
  * The ownership boundary is independent from React and Zustand state: retries reuse the same
- * uploaded row, stale upload completions are cleaned up, and cancellation waits for an in-flight
- * send to confirm that it was not accepted before deleting its file.
+ * uploaded rows, stale upload completions are cleaned up, and cancellation waits for an in-flight
+ * send to confirm that it was not accepted before deleting its files.
  */
-export class VoiceMessageUploadOwnership {
+export class MessageUploadOwnership {
   private activeSend?: ActiveSend;
   private attemptId = 0;
-  private pending?: UploadFileItem;
+  private pending?: UploadFileItem[];
 
   constructor(private readonly removeFile: RemoveFile) {}
 
@@ -38,8 +39,14 @@ export class VoiceMessageUploadOwnership {
     throw lastError;
   };
 
-  accept = (file: UploadFileItem) => {
-    if (this.pending?.id === file.id) this.pending = undefined;
+  private cleanupFiles = async (files: UploadFileItem[]) => {
+    const results = await Promise.allSettled(files.map((file) => this.cleanupFile(file.id)));
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw (failure as PromiseRejectedResult).reason;
+  };
+
+  accept = (files: UploadFileItem[]) => {
+    if (this.pending === files) this.pending = undefined;
   };
 
   beginAttempt = () => {
@@ -54,17 +61,17 @@ export class VoiceMessageUploadOwnership {
     this.pending = undefined;
     if (!pending) return 'discarded';
 
-    const activeSend = this.activeSend?.fileId === pending.id ? this.activeSend.promise : undefined;
+    const activeSend = this.activeSend?.files === pending ? this.activeSend.promise : undefined;
     if (activeSend) {
       try {
         await activeSend;
         return 'accepted';
       } catch {
-        // The send settled without acceptance, so this transaction still owns the file.
+        // The send settled without acceptance, so this transaction still owns the files.
       }
     }
 
-    await this.cleanupFile(pending.id);
+    await this.cleanupFiles(pending);
     return 'discarded';
   };
 
@@ -76,17 +83,17 @@ export class VoiceMessageUploadOwnership {
 
   isCurrent = (attemptId: number) => attemptId === this.attemptId;
 
-  ownUploaded = async (attemptId: number, file: UploadFileItem) => {
+  ownUploaded = async (attemptId: number, files: UploadFileItem[]) => {
     if (!this.isCurrent(attemptId)) {
-      await this.cleanupFile(file.id);
+      await this.cleanupFiles(files);
       return false;
     }
 
-    this.pending = file;
+    this.pending = files;
     return true;
   };
 
-  trackSend = (file: UploadFileItem, promise: Promise<void>) => {
-    this.activeSend = { fileId: file.id, promise };
+  trackSend = (files: UploadFileItem[], promise: Promise<void>) => {
+    this.activeSend = { files, promise };
   };
 }
