@@ -1,3 +1,4 @@
+import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import { dateTimeSchema } from './common.type';
@@ -236,6 +237,10 @@ export const CreateRunRequestSchema = z
     model: z.string().min(1).optional(),
     /** The provider of `model`, e.g. `lobehub` or `openai`. */
     provider: z.string().min(1).optional(),
+    reasoningEffort: ReasoningEffortLevelSchema.optional().meta({
+      description:
+        "Reasoning effort for every model call of this run, one of the levels the run's model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. The run's model is `model` when given, else the one the conversation is pinned to, else the agent's. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to keep the model's reasoning settings.",
+    }),
     /**
      * `none` sends the model only the agent's system role, the conversation,
      * `contexts` and `tools`: no built-in LobeHub tools, and none of the
@@ -289,6 +294,10 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.model, {
     message: 'A model override is not supported on group runs',
     path: ['model'],
+  })
+  .refine((data) => !data.reasoningEffort || (!data.groupId && !data.scheduledAt), {
+    message: 'reasoningEffort is not supported on group or scheduled runs',
+    path: ['reasoningEffort'],
   })
   .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
     message: 'runtimePrompt is not supported on group or scheduled runs',

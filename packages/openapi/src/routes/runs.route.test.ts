@@ -163,6 +163,17 @@ describe('POST /runs', () => {
       'runtimePrompt on a scheduled run',
       { agentId: 'agt-1', input: 'hi', runtimePrompt: 'none', scheduledAt: '2030-01-01T00:00:00Z' },
     ],
+    ['an unknown reasoningEffort', { agentId: 'agt-1', input: 'hi', reasoningEffort: 'huge' }],
+    ['reasoningEffort on a group run', { groupId: 'grp-1', input: 'hi', reasoningEffort: 'high' }],
+    [
+      'reasoningEffort on a scheduled run',
+      {
+        agentId: 'agt-1',
+        input: 'hi',
+        reasoningEffort: 'high',
+        scheduledAt: '2030-01-01T00:00:00Z',
+      },
+    ],
   ])('rejects %s', async (_label, invalid) => {
     const res = await request('/', { body: invalid, method: 'POST' });
     expect(res.status).toBe(400);
