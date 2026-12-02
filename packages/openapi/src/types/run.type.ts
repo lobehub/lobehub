@@ -263,6 +263,16 @@ export const CreateRunRequestSchema = z
      * run parks as `waiting_for_tool_results` until you post the results.
      */
     tools: z.array(RunFunctionToolSchema).max(64).optional(),
+    toolChoice: z
+      .union([
+        z.enum(['auto', 'none', 'required']),
+        z.object({ name: z.string().min(1), type: z.literal('function') }).strict(),
+      ])
+      .optional()
+      .meta({
+        description:
+          'Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible.',
+      }),
     /** Continue an existing conversation instead of starting a new one. */
     topicId: z.string().min(1).optional(),
   })
@@ -294,6 +304,16 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.model, {
     message: 'A model override is not supported on group runs',
     path: ['model'],
+  })
+  .refine(
+    (data) =>
+      typeof data.toolChoice !== 'object' ||
+      !!data.tools?.some((tool) => tool.name === (data.toolChoice as { name: string }).name),
+    { message: "toolChoice must name one of the run's tools", path: ['toolChoice'] },
+  )
+  .refine((data) => !data.toolChoice || (!data.groupId && !data.scheduledAt), {
+    message: 'toolChoice is not supported on group or scheduled runs',
+    path: ['toolChoice'],
   })
   .refine((data) => !data.reasoningEffort || (!data.groupId && !data.scheduledAt), {
     message: 'reasoningEffort is not supported on group or scheduled runs',

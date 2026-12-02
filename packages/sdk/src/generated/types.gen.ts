@@ -13864,6 +13864,13 @@ export type PostApiV1RunsData = {
         runtimePrompt?: 'default' | 'none';
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
+        /**
+         * Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible.
+         */
+        toolChoice?: 'auto' | 'none' | 'required' | {
+            name: string;
+            type: 'function';
+        };
         topicId?: string;
     };
     headers?: {

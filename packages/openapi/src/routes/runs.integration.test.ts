@@ -690,6 +690,54 @@ describe('runs: reasoningEffort', () => {
   );
 });
 
+describe('runs: toolChoice', () => {
+  const runWith = async (toolChoice: unknown) => {
+    let turn = 0;
+    modelCall.mockImplementation(
+      () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+    );
+    const started = await request('/', {
+      body: {
+        agentId,
+        input: 'Look at the model.',
+        toolChoice,
+        tools: [{ name: 'take_screenshot', type: 'function' }],
+      },
+      method: 'POST',
+    });
+    expect(started.status).toBe(202);
+    const { id } = await json(started);
+    expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+    const submitted = await request(`/${id}/tool-results`, {
+      body: { results: [{ callId: 'call_shot_1', output: 'captured' }] },
+      method: 'POST',
+    });
+    expect(submitted.status).toBe(200);
+    await waitUntil(id, (run) => run.status !== 'waiting_for_tool_results');
+    expect(modelCall).toHaveBeenCalledTimes(2);
+    return (modelCall.mock.calls as any[]).map(([body]) => body.tool_choice);
+  };
+
+  it(
+    'sends a named function tool choice on every model call, under the name the model sees',
+    async () => {
+      expect(await runWith({ name: 'take_screenshot', type: 'function' })).toEqual([
+        { name: 'lobe-client-fn____take_screenshot', type: 'function' },
+        { name: 'lobe-client-fn____take_screenshot', type: 'function' },
+      ]);
+    },
+    TIMEOUT * 2,
+  );
+
+  it(
+    'sends required on every model call',
+    async () => {
+      expect(await runWith('required')).toEqual(['required', 'required']);
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe('runs: usage', () => {
   it(
     'reports the input tokens the provider read from its prompt cache',

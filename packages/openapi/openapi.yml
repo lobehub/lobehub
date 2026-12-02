@@ -38619,6 +38619,34 @@ paths:
                   type: array
                   items:
                     $ref: "#/components/schemas/RunFunctionTool"
+                toolChoice:
+                  description: 'Which tools every model call of this run may or must call: `auto`
+                    (default), `none`, `required` (some tool), or `{ type:
+                    "function", name }` (one of your `tools`). With `required`
+                    or a named tool the model never ends on a plain reply, so
+                    the run stops only when you cancel it or it reaches its step
+                    limit. Best effort: on models that refuse a forced choice
+                    (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 /
+                    Sonnet 5.5 and later) the call is asked for in the prompt
+                    instead, so a reply without a tool call is still possible.'
+                  anyOf:
+                    - type: string
+                      enum:
+                        - auto
+                        - none
+                        - required
+                    - type: object
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                        type:
+                          type: string
+                          const: function
+                      required:
+                        - name
+                        - type
+                      additionalProperties: false
                 topicId:
                   type: string
                   minLength: 1
