@@ -413,6 +413,29 @@ describe('useCreateAgentIdentityForm cloud host', () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'cloudHost' });
   });
 
+  it('retries only the bind after it failed, never asking for a second host', async () => {
+    const provision = vi.fn().mockResolvedValue('dev-cloud');
+    mocks.cloudHost = { provision, state: 'available' };
+    mocks.updateAgentConfigById.mockRejectedValueOnce(new Error('offline'));
+    const { result, onCreated } = setup();
+
+    act(() => result.current.setDevice('cloudHost'));
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(result.current.error).toBeTruthy();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledTimes(1);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(mocks.updateAgentConfigById).toHaveBeenCalledTimes(2);
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'cloudHost' });
+  });
+
   it('leaves the agent chat-only when the user leaves the provisioning without a host', async () => {
     mocks.cloudHost = { provision: vi.fn().mockResolvedValue(undefined), state: 'available' };
     const { result, onCreated } = setup();

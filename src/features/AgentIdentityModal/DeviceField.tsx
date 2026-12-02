@@ -107,7 +107,8 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
         data-device={option}
         key={option}
         role={'radio'}
-        tabIndex={on ? 0 : -1}
+        // The locked row is outside the arrow-key order, so it keeps its own tab stop.
+        tabIndex={on || isLocked ? 0 : -1}
         type={'button'}
         {...stylex.props(styles.row, on && styles.rowOn)}
         onKeyDown={handleKeyDown}

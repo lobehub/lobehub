@@ -1,5 +1,5 @@
 import { isDesktop, randomAgentName } from '@lobechat/const';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -110,6 +110,9 @@ export const useCreateAgentIdentityForm = ({
   const [createdAgentId, setCreatedAgentId] = useState<string>();
   const [createdVisibility, setCreatedVisibility] = useState<'private' | 'public'>();
   const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice>();
+  // The cloud host already created for this agent: a bind that failed is retried
+  // on the next submit instead of asking for a second host.
+  const provisionedDeviceIdRef = useRef<string>(undefined);
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -134,15 +137,19 @@ export const useCreateAgentIdentityForm = ({
 
   /**
    * Provision the cloud host for an agent that exists and bind it. Resolves to
-   * where the agent runs afterwards: `none` when the user left the
-   * provisioning without a host.
+   * where the agent runs afterwards: the device the agent was saved with (or
+   * `none`) when the user left the provisioning without a host.
    */
   const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice> => {
-    const deviceId = await cloudHost.provision?.({ agentId, name: name.trim(), visibility });
+    const deviceId =
+      provisionedDeviceIdRef.current ??
+      (await cloudHost.provision?.({ agentId, name: name.trim(), visibility }));
     if (!deviceId) {
-      setCreatedDevice('none');
-      return 'none';
+      const landed = createdDevice ?? 'none';
+      setCreatedDevice(landed);
+      return landed;
     }
+    provisionedDeviceIdRef.current = deviceId;
     await updateAgentConfigById(
       agentId,
       { agencyConfig: createAgentDeviceAgencyConfig('cloudHost', deviceId) },
