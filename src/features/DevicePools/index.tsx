@@ -35,7 +35,7 @@ const DevicePools = () => {
   // Nothing painted yet: the persisted list or the first read is still on its way.
   if (!pools && !error)
     return (
-      <Flexbox gap={8}>
+      <Flexbox gap={12}>
         {Array.from({ length: 2 }, (_, i) => (
           <SkeletonBar height={120} key={i} radius={cssVar.borderRadiusLG} />
         ))}

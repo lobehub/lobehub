@@ -24,6 +24,7 @@ const COLUMN = {
 const dot = (online: boolean): CSSProperties => ({
   backgroundColor: online ? cssVar.colorSuccess : cssVar.colorTextQuaternary,
   borderRadius: '50%',
+  boxShadow: online ? `0 0 0 3px ${cssVar.colorSuccessBg}` : undefined,
   flex: 'none',
   height: 8,
   width: 8,
@@ -32,12 +33,12 @@ const dot = (online: boolean): CSSProperties => ({
 export const PoolMemberHeader = ({ canManage }: { canManage: boolean }) => {
   const { t } = useTranslation('setting');
   const label = (text: string, style: CSSProperties) => (
-    <Text ellipsis fontSize={12} style={style} type={'secondary'}>
+    <Text ellipsis fontSize={11} style={{ letterSpacing: 0.3, ...style }} type={'secondary'}>
       {text}
     </Text>
   );
   return (
-    <Flexbox horizontal align={'center'} gap={16} paddingInline={12} style={{ paddingBlock: 4 }}>
+    <Flexbox horizontal align={'center'} gap={16} paddingInline={12} style={{ paddingBlock: 6 }}>
       {canManage && <span style={{ flex: 'none', width: COLUMN.handle }} />}
       {label(t('devicePools.columns.device'), { flex: 1, minWidth: COLUMN.device })}
       {label(t('devicePools.columns.state'), { flex: 'none', width: COLUMN.state })}
@@ -149,7 +150,11 @@ const PoolMemberRow = ({
           <Tag size={'small'}>{t('devicePools.state.unavailable')}</Tag>
         )}
       </Flexbox>
-      <Text style={{ flex: 'none', width: COLUMN.running }} type={'secondary'}>
+      <Text
+        fontSize={13}
+        style={{ flex: 'none', fontVariantNumeric: 'tabular-nums', width: COLUMN.running }}
+        type={'secondary'}
+      >
         {status ? t('devicePools.running', { count: status.runningCount }) : '—'}
       </Text>
       <Flexbox align={'center'} style={{ flex: 'none', width: COLUMN.toggle }}>

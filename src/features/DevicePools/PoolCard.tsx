@@ -15,7 +15,13 @@ import {
   Tooltip,
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { GripVerticalIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react';
+import {
+  GripVerticalIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  ServerIcon,
+  Trash2Icon,
+} from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,7 +49,18 @@ const BoundAgents = ({ pool }: { pool: DevicePoolListItem }) => {
   const { agents, hiddenCount } = pool.bindings;
 
   return (
-    <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      paddingBlock={10}
+      paddingInline={16}
+      wrap={'wrap'}
+      style={{
+        background: cssVar.colorFillQuaternary,
+        borderTop: `1px solid ${cssVar.colorBorderSecondary}`,
+      }}
+    >
       <Text fontSize={12} type={'secondary'}>
         {t('devicePools.agents.title', { count: agents.length + hiddenCount })}
       </Text>
@@ -151,33 +168,71 @@ const PoolCard = ({ canManage, pool }: PoolCardProps) => {
 
   return (
     <Flexbox
-      gap={8}
-      padding={12}
       style={{
+        background: cssVar.colorBgContainer,
         border: `1px solid ${cssVar.colorBorderSecondary}`,
         borderRadius: cssVar.borderRadiusLG,
+        overflow: 'hidden',
       }}
     >
-      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-        <Flexbox gap={2} style={{ minWidth: 0 }}>
-          <Text weight={600}>{pool.name}</Text>
-          {pool.description && (
-            <Text fontSize={12} type={'secondary'}>
-              {pool.description}
-            </Text>
-          )}
-          {summary && (
-            <Text fontSize={12} type={nextDevice ? undefined : 'warning'}>
-              {summary}
-            </Text>
-          )}
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={12}
+        justify={'space-between'}
+        padding={16}
+        wrap={'wrap'}
+      >
+        <Flexbox horizontal align={'center'} gap={12} style={{ flex: 1, minWidth: 0 }}>
+          <Flexbox
+            align={'center'}
+            justify={'center'}
+            style={{
+              background: cssVar.colorFillTertiary,
+              borderRadius: cssVar.borderRadius,
+              color: cssVar.colorTextSecondary,
+              flex: 'none',
+              height: 36,
+              width: 36,
+            }}
+          >
+            <ServerIcon size={18} />
+          </Flexbox>
+          <Flexbox gap={2} style={{ minWidth: 0 }}>
+            <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+              <Text ellipsis fontSize={15} weight={600}>
+                {pool.name}
+              </Text>
+              {summary && (
+                <Flexbox horizontal align={'center'} gap={6}>
+                  <span
+                    style={{
+                      background: nextDevice ? cssVar.colorSuccess : cssVar.colorWarning,
+                      borderRadius: '50%',
+                      flex: 'none',
+                      height: 6,
+                      width: 6,
+                    }}
+                  />
+                  <Text fontSize={12} type={nextDevice ? 'secondary' : 'warning'}>
+                    {summary}
+                  </Text>
+                </Flexbox>
+              )}
+            </Flexbox>
+            {pool.description && (
+              <Text ellipsis fontSize={12} type={'secondary'}>
+                {pool.description}
+              </Text>
+            )}
+          </Flexbox>
         </Flexbox>
         {canManage && (
           <Flexbox horizontal align={'center'} gap={8}>
             <Select
               disabled={addable.length === 0}
               placeholder={addable.length ? t('devicePools.addDevice') : t('devicePools.noAddable')}
-              style={{ minWidth: 200 }}
+              style={{ minWidth: 180 }}
               value={null}
               variant={'filled'}
               options={addable.map((device) => ({
@@ -212,19 +267,25 @@ const PoolCard = ({ canManage, pool }: PoolCardProps) => {
                 },
               ]}
             >
-              <ActionIcon icon={MoreHorizontalIcon} size={'small'} />
+              <ActionIcon icon={MoreHorizontalIcon} size={'small'} title={t('devicePools.more')} />
             </DropdownMenu>
           </Flexbox>
         )}
       </Flexbox>
-      <BoundAgents pool={pool} />
       {pool.members.length === 0 ? (
-        <Text fontSize={12} style={{ paddingBlock: 12 }} type={'secondary'}>
+        <Text
+          fontSize={12}
+          type={'secondary'}
+          style={{
+            borderTop: `1px solid ${cssVar.colorBorderSecondary}`,
+            padding: 16,
+          }}
+        >
           {canManage ? t('devicePools.emptyMembers.admin') : t('devicePools.emptyMembers.member')}
         </Text>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <Flexbox gap={2} style={{ minWidth: 640 }}>
+        <div style={{ borderTop: `1px solid ${cssVar.colorBorderSecondary}`, overflowX: 'auto' }}>
+          <Flexbox gap={2} paddingBlock={8} paddingInline={8} style={{ minWidth: 640 }}>
             <PoolMemberHeader canManage={canManage} />
             {canManage ? (
               <SortableList
@@ -245,7 +306,14 @@ const PoolCard = ({ canManage, pool }: PoolCardProps) => {
                       cursor: 'grabbing',
                     }}
                   >
-                    {renderRow(id, <ActionIcon icon={GripVerticalIcon} size={'small'} />)}
+                    {renderRow(
+                      id,
+                      <ActionIcon
+                        icon={GripVerticalIcon}
+                        size={'small'}
+                        title={t('devicePools.dragHint')}
+                      />,
+                    )}
                   </Flexbox>
                 )}
                 onChange={(items: { id: string }[]) =>
@@ -266,6 +334,7 @@ const PoolCard = ({ canManage, pool }: PoolCardProps) => {
           </Flexbox>
         </div>
       )}
+      <BoundAgents pool={pool} />
     </Flexbox>
   );
 };
