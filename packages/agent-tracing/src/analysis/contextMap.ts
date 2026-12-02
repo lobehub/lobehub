@@ -1,6 +1,6 @@
 import { encode } from 'gpt-tokenizer';
 
-import type { ExecutionSnapshot } from '../types';
+import type { ExecutionSnapshot, StepSnapshot } from '../types';
 import { reconstructMessages } from '../utils/reconstruct';
 import { contentText, type PayloadMessage, resolvePayloads } from './contextLint';
 
@@ -58,6 +58,14 @@ export interface ContextCall {
   segments: ContextSegment[];
   stablePrefixMessages: number;
   stepIndex: number;
+  /** Tool ids offered at this call that the previous call did not have. */
+  toolsAdded: string[];
+  /** Whether the offered tool set differs from the previous call's. */
+  toolsChanged: boolean;
+  /** Tool ids offered by both calls whose definition changed. */
+  toolsModified: string[];
+  /** Tool ids the previous call had that this call no longer offers. */
+  toolsRemoved: string[];
   totalTokens: number;
   /**
    * Tokens that were byte-identical to the previous call yet sit behind the break —
@@ -242,6 +250,92 @@ function splitMessage(
   ].filter(Boolean) as ContextSegment[];
 }
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => stableJson(v)).join(',')}]`;
+  if (value && typeof value === 'object')
+    return `{${Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(value) ?? 'null';
+}
+
+function digest(text: string): string {
+  let hash = 0x81_1c_9d_c5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function toolKey(tool: unknown): string | undefined {
+  const t = tool as { function?: { name?: unknown }; id?: unknown; name?: unknown } | undefined;
+  const key = t?.function?.name ?? t?.name ?? t?.id;
+  return typeof key === 'string' ? key : undefined;
+}
+
+/**
+ * Tools offered to the call at `stepIndex`, as tool id → digest of its definition.
+ * The step's own payload tools win; otherwise the step-0 baseline (definitions, or bare
+ * enabled ids for older snapshots) plus every activation recorded by an earlier step.
+ * An activation lands after the step that made it, so the step's own delta is excluded.
+ * Pass `includeActivations: false` to compare turns: activations from earlier turns are
+ * restored at operation start without being recorded as a delta.
+ */
+export function toolFingerprintAt(
+  steps: readonly StepSnapshot[],
+  stepIndex: number,
+  { includeActivations = true }: { includeActivations?: boolean } = {},
+): Record<string, string> {
+  const fingerprint: Record<string, string> = {};
+  const add = (key: unknown, definition: unknown) => {
+    if (typeof key === 'string') fingerprint[key] = digest(stableJson(definition));
+  };
+  const step = steps.find((s) => s.stepIndex === stepIndex);
+  const payloadTools = (step?.context?.payload as { tools?: unknown } | undefined)?.tools;
+  if (Array.isArray(payloadTools)) {
+    for (const tool of payloadTools) add(toolKey(tool), tool);
+    return fingerprint;
+  }
+  const baseline = steps.find((s) => s.toolsetBaseline)?.toolsetBaseline as
+    { enabledToolIds?: unknown; tools?: unknown } | undefined;
+  if (Array.isArray(baseline?.tools)) for (const tool of baseline.tools) add(toolKey(tool), tool);
+  else if (Array.isArray(baseline?.enabledToolIds))
+    for (const id of baseline.enabledToolIds) add(id, id);
+  if (!includeActivations) return fingerprint;
+  for (const s of steps) {
+    if (s.stepIndex >= stepIndex) continue;
+    for (const tool of s.activatedStepToolsDelta ?? []) {
+      const activation = tool as { id?: unknown; manifest?: unknown } | undefined;
+      if (typeof activation?.id === 'string' && !(activation.id in fingerprint))
+        add(activation.id, activation.manifest ?? activation.id);
+    }
+  }
+  return fingerprint;
+}
+
+export function toolIdsAt(steps: readonly StepSnapshot[], stepIndex: number): string[] {
+  return Object.keys(toolFingerprintAt(steps, stepIndex));
+}
+
+export interface ToolsDiff {
+  added: string[];
+  modified: string[];
+  removed: string[];
+}
+
+export function diffToolFingerprints(
+  prev: Record<string, string>,
+  next: Record<string, string>,
+): ToolsDiff {
+  return {
+    added: Object.keys(next).filter((id) => !(id in prev)),
+    modified: Object.keys(next).filter((id) => id in prev && prev[id] !== next[id]),
+    removed: Object.keys(prev).filter((id) => !(id in next)),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
@@ -266,6 +360,7 @@ export function buildContextMap(
   let prevSignatures: string[] = [];
   let prevTokens: number[] = [];
   let prevStepIndex = -1;
+  let prevTools: Record<string, string> | undefined;
 
   for (const [callIndex, payload] of payloads.entries()) {
     const dbKeys = dbMessageKeys(snapshot, payload.stepIndex);
@@ -331,6 +426,11 @@ export function buildContextMap(
       }
     }
 
+    const tools = toolFingerprintAt(snapshot.steps, payload.stepIndex);
+    const toolsDiff = prevTools
+      ? diffToolFingerprints(prevTools, tools)
+      : { added: [], modified: [], removed: [] };
+
     calls.push({
       breakMessageIndex: broke ? stablePrefixMessages : undefined,
       breakReason,
@@ -340,6 +440,11 @@ export function buildContextMap(
       segments,
       stablePrefixMessages,
       stepIndex: payload.stepIndex,
+      toolsAdded: toolsDiff.added,
+      toolsChanged:
+        toolsDiff.added.length > 0 || toolsDiff.modified.length > 0 || toolsDiff.removed.length > 0,
+      toolsModified: toolsDiff.modified,
+      toolsRemoved: toolsDiff.removed,
       totalTokens,
       wastedTokens,
     });
@@ -347,6 +452,7 @@ export function buildContextMap(
     prevSignatures = signatures;
     prevTokens = messageTokens;
     prevStepIndex = payload.stepIndex;
+    prevTools = tools;
   }
 
   const kindTokens = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<SegmentKind, number>;
