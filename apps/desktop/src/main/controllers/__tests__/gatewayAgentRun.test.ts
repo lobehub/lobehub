@@ -120,4 +120,70 @@ describe('executeGatewayAgentRun', () => {
     });
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
   });
+
+  it('runs a Codex run on the account the pool pinned when this desktop is signed in to it', async () => {
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity: vi.fn().mockResolvedValue({ externalAccountId: 'seat-a' }),
+    };
+    const routing = { candidates: [{ externalAccountId: 'seat-a' }], mode: 'pinned' };
+
+    expect(
+      await executeGatewayAgentRun(
+        request({ agentType: 'codex', codexAccountRouting: routing }),
+        deps,
+      ),
+    ).toEqual({ status: 'accepted' });
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountEnv: {},
+        // An inherited API key would outrank the pool's subscription login.
+        accountUnsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+        agentType: 'codex',
+      }),
+    );
+  });
+
+  it('rejects a Codex run pinned to an account this desktop is not signed in to', async () => {
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity: vi.fn().mockResolvedValue({ externalAccountId: 'seat-a' }),
+    };
+
+    const ack = await executeGatewayAgentRun(
+      request({
+        agentType: 'codex',
+        codexAccountRouting: {
+          candidates: [{ externalAccountId: 'seat-b', name: 'b@example.com' }],
+          mode: 'pinned',
+        },
+      }),
+      deps,
+    );
+
+    expect(ack).toEqual({ reason: expect.stringContaining('b@example.com'), status: 'rejected' });
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
+  });
+
+  it('lets an installed Codex credential outrank the pool routing', async () => {
+    const readCodexIdentity = vi.fn();
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity,
+      resolveAgentCredential: vi
+        .fn()
+        .mockResolvedValue({ env: { CODEX_API_KEY: 'k' }, kind: 'spawn' }),
+    };
+
+    expect(
+      await executeGatewayAgentRun(
+        request({
+          agentType: 'codex',
+          codexAccountRouting: { candidates: [{ externalAccountId: 'seat-b' }], mode: 'pinned' },
+        }),
+        deps,
+      ),
+    ).toEqual({ status: 'accepted' });
+    expect(readCodexIdentity).not.toHaveBeenCalled();
+  });
 });

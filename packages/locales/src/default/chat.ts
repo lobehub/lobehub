@@ -786,7 +786,7 @@ export default {
   'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
   'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
   'heteroAgent.claudeQuota.manage.pool.envOverride':
-    "This agent's environment picks its own Claude login, so its runs don't use the pool.",
+    "This agent's environment picks its own login (a config directory or API key), so its runs don't use the pool.",
   'heteroAgent.claudeQuota.manage.pool.hint':
     'Bind a pool to let each run pick an account with quota and a device signed in to it.',
   'heteroAgent.claudeQuota.manage.pool.boundHint':
@@ -797,6 +797,7 @@ export default {
   'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',
   'heteroAgent.accountPool.error.title.not-found': 'The bound account pool no longer exists',
   'heteroAgent.accountPool.error.title.offline': 'No device for the pool is online',
+  'heteroAgent.accountPool.error.title.outdated': 'The pool devices need an update',
   'heteroAgent.accountPool.error.title.provider-mismatch':
     'The account pool is for another agent type',
   'heteroAgent.accountPool.error.desc.empty':
@@ -810,6 +811,8 @@ export default {
     'Bind the agent to another pool or a device in its environment settings.',
   'heteroAgent.accountPool.error.desc.offline':
     'Accounts with quota are signed in on devices that are offline. Bring one online, then retry.',
+  'heteroAgent.accountPool.error.desc.outdated':
+    'The online devices signed in to accounts with quota run a LobeHub CLI or desktop app too old to route Codex accounts. Update it on one of them, then retry.',
   'heteroAgent.accountPool.error.desc.provider-mismatch':
     'Bind the agent to a pool of its own type in its environment settings.',
   'heteroAgent.accountPool.error.viewPool': 'View pool',

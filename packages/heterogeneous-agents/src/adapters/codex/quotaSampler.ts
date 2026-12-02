@@ -621,7 +621,13 @@ const fetchViaRpc = async (
   }
 };
 
-const readCodexIdentity = async (options: FetchCodexQuotaOptions) => {
+/**
+ * The account Codex signs in with under `options` (`$CODEX_HOME/auth.json`,
+ * else `~/.codex/auth.json`); `null` without a ChatGPT login there.
+ */
+export const readCodexAccountIdentity = async (
+  options: Pick<FetchCodexQuotaOptions, 'codexHomePath' | 'env'> = {},
+) => {
   try {
     return parseCodexAccountIdentity(
       await readFile(path.join(getCodexHomePath(options), 'auth.json'), 'utf8'),
@@ -634,11 +640,11 @@ const readCodexIdentity = async (options: FetchCodexQuotaOptions) => {
 export const fetchCodexQuota = async (
   options: FetchCodexQuotaOptions = {},
 ): Promise<CodexQuotaSnapshot> => {
-  const identityBefore = await readCodexIdentity(options);
+  const identityBefore = await readCodexAccountIdentity(options);
   const auth = await readCodexBackendAuth(options);
   const snapshot = await fetchViaRpc(options, auth);
   // Never attribute a sample if the device switched logins while it was read.
-  const identityAfter = await readCodexIdentity(options);
+  const identityAfter = await readCodexAccountIdentity(options);
   return {
     ...snapshot,
     identity:

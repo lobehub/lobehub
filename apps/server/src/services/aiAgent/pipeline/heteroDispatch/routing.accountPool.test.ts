@@ -106,7 +106,27 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(routing.poolFailure).toEqual({ ok: false, poolId: 'pool-1', reason: 'error' });
   });
 
-  it('keeps device routing for an agent without a pool, a non-Claude agent, or a denied sender', async () => {
+  it('schedules a Codex agent bound to a pool through that pool', async () => {
+    schedule.mockResolvedValue({ assignment, ok: true });
+    const codexAgent = {
+      ...poolAgent,
+      agencyConfig: { ...poolAgent.agencyConfig, heterogeneousProvider: { type: 'codex' } },
+    };
+
+    const routing = await resolveHeteroRouting(
+      deps,
+      { agentConfig: codexAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
+      { ...input, heteroType: 'codex' },
+    );
+
+    expect(schedule).toHaveBeenCalledWith('pool-1', {
+      preferDeviceId: 'topic-device',
+      provider: 'codex',
+    });
+    expect(routing.poolAssignment).toEqual(assignment);
+  });
+
+  it('keeps device routing for an agent without a pool, a type no pool runs, or a denied sender', async () => {
     const unbound = await resolveHeteroRouting(
       deps,
       { agentConfig: { agencyConfig: { executionTarget: 'device' } }, canUseDevice: true } as any,
@@ -114,12 +134,12 @@ describe('resolveHeteroRouting — account pool', () => {
     );
     expect(unbound.deviceHeteroPlan).toMatchObject({ deviceId: 'topic-device', kind: 'device' });
 
-    const codex = await resolveHeteroRouting(
+    const opencode = await resolveHeteroRouting(
       deps,
       { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
-      { ...input, heteroType: 'codex' },
+      { ...input, heteroType: 'opencode' },
     );
-    expect(codex.poolAssignment).toBeUndefined();
+    expect(opencode.poolAssignment).toBeUndefined();
 
     const denied = await resolveHeteroRouting(
       deps,
