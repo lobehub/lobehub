@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { splitModelParameters } from './splitModelParameters';
+import { buildGenerationTraceFields, splitModelParameters } from './splitModelParameters';
 
 /**
+ * Unit coverage for the split rule itself.
+ *
+ * These call the helper directly, so they say nothing about whether `trace.ts` actually
+ * uses it — `trace.test.ts` covers that by mocking `TraceClient` and reading the payload
+ * that reaches Langfuse. Keep both: this file pins the classification rule, that one pins
+ * the integration.
+ *
  * Langfuse types `generation.modelParameters` as a flat scalar map and validates the
  * ingestion payload against that schema. A nested value fails the whole batch — HTTP
  * 207/400, no trace stored — with:
@@ -142,5 +149,65 @@ describe('splitModelParameters', () => {
       expect(offendingKeys(modelParameters)).toEqual([]);
       expect(modelParameters).toEqual({ stream: true, temperature: 0.6 });
     });
+  });
+});
+
+/**
+ * The generation fields are built here rather than inline in `createTraceOptions`, so these
+ * assertions cover the payload that reaches Langfuse instead of only the classification
+ * helper. Delete the `buildGenerationTraceFields` call from `trace.ts` and the helper tests
+ * above still pass — this block is what makes the integration itself regression-tested.
+ */
+describe('buildGenerationTraceFields', () => {
+  const base = { messageLength: 1, model: 'claude-sonnet-4-5', provider: 'anthropic' };
+
+  const fields = (parameters: Record<string, unknown>) =>
+    buildGenerationTraceFields(parameters, base);
+
+  it('keeps scalars in modelParameters and everything else out of it', () => {
+    const { modelParameters } = fields({
+      stream: true,
+      temperature: 0.6,
+      thinking: { budget_tokens: 4000, type: 'enabled' },
+      top_p: 0.9,
+    });
+
+    expect(modelParameters).toEqual({ stream: true, temperature: 0.6, top_p: 0.9 });
+  });
+
+  it('namespaces structured parameters under metadata.requestParameters', () => {
+    const { metadata } = fields({ thinking: { budget_tokens: 4000, type: 'enabled' } });
+
+    expect(metadata).toMatchObject(base);
+    expect((metadata as any).requestParameters).toEqual({
+      thinking: { budget_tokens: 4000, type: 'enabled' },
+    });
+    // Not spread at the top level — `onCompletion` writes `metadata.thinking` later.
+    expect(metadata).not.toHaveProperty('thinking');
+  });
+
+  /*
+   * Codex review finding on the first revision: spreading the structured parameters into
+   * `metadata` collided with `onCompletion`'s own `metadata.thinking`, so the request
+   * option was overwritten by the generated reasoning on the same observation.
+   */
+  it('survives a later metadata.thinking write from onCompletion', () => {
+    const { metadata } = fields({ thinking: { budget_tokens: 4000, type: 'enabled' } });
+
+    // What `onCompletion` sends: `metadata: { grounding, thinking }`.
+    const afterCompletion = { ...(metadata as any), thinking: 'the model reasoned like this' };
+
+    expect(afterCompletion.thinking).toBe('the model reasoned like this');
+    expect(afterCompletion.requestParameters.thinking).toEqual({
+      budget_tokens: 4000,
+      type: 'enabled',
+    });
+  });
+
+  it('passes the base metadata through untouched', () => {
+    const { metadata } = fields({ temperature: 0.2 });
+
+    expect(metadata).toMatchObject(base);
+    expect((metadata as any).requestParameters).toEqual({});
   });
 });

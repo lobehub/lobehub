@@ -6,7 +6,7 @@ import { TraceTagMap } from '@lobechat/types';
 import { TraceClient } from '@/libs/traces';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
-import { splitModelParameters } from './splitModelParameters';
+import { buildGenerationTraceFields } from './splitModelParameters';
 
 export interface AgentChatOptions {
   enableTrace?: boolean;
@@ -24,8 +24,9 @@ export const createTraceOptions = (
   const messageLength = messages.length;
   const systemRole = messages.find((message) => message.role === 'system')?.content;
 
-  const { modelParameters, structuredParameters } = splitModelParameters(
+  const { metadata: generationMetadata, modelParameters } = buildGenerationTraceFields(
     parameters as Record<string, unknown>,
+    { messageLength, model, provider },
   );
 
   const trace = traceClient.createTrace({
@@ -42,7 +43,7 @@ export const createTraceOptions = (
 
   const generation = trace?.generation({
     input: messages,
-    metadata: { messageLength, model, provider, ...structuredParameters },
+    metadata: generationMetadata,
     model,
     // Only scalars: Langfuse's ingestion schema rejects a nested value here and drops the
     // whole batch, so a single `thinking` object used to lose the entire trace.
