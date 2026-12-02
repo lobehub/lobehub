@@ -1,5 +1,5 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -357,6 +357,9 @@ export class AgentAccountBindingModel {
  */
 export const AGENT_LOGIN_STALE_MS = 60 * 60_000;
 
+/** Providers whose devices re-report their logins periodically, so a silent one has gone. */
+const PERIODIC_LOGIN_PROVIDERS = ['claude-code', 'codex'];
+
 export class AgentProviderAccountLoginModel {
   private userId: string;
   private db: LobeChatDatabase;
@@ -403,6 +406,14 @@ export class AgentProviderAccountLoginModel {
   private fresh = (now: number) =>
     or(
       gte(agentProviderAccountLogins.lastSeenAt, new Date(now - AGENT_LOGIN_STALE_MS)),
+      // Other providers record a login only when someone samples it, so silence proves nothing.
+      notInArray(
+        agentProviderAccountLogins.accountId,
+        this.db
+          .select({ id: agentProviderAccounts.id })
+          .from(agentProviderAccounts)
+          .where(inArray(agentProviderAccounts.provider, PERIODIC_LOGIN_PROVIDERS)),
+      ),
       inArray(
         agentProviderAccountLogins.deviceId,
         this.db
@@ -411,6 +422,13 @@ export class AgentProviderAccountLoginModel {
           .where(eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE)),
       ),
     );
+
+  /** Every login recorded for the account, reporting or not (to hand over state, not to route). */
+  listAllByAccount = async (accountId: string) =>
+    this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId)));
 
   listByAccount = async (accountId: string, now = Date.now()) =>
     this.db

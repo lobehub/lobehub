@@ -112,6 +112,19 @@ describe('AgentProviderAccountLoginModel', () => {
     expect(await logins.listByAccount(accountId)).toHaveLength(1);
   });
 
+  it('keeps listing logins of providers that never report periodically, and lists stale ones on request', async () => {
+    const accounts = new AgentProviderAccountModel(serverDB, userId);
+    const kimiId = (await accounts.upsertByIdentity('kimi-code', { externalAccountId: 'k-1' })).id;
+    const logins = new AgentProviderAccountLoginModel(serverDB, userId);
+    await logins.record(kimiId, deviceA);
+    await logins.record(accountId, deviceA);
+    const later = Date.now() + AGENT_LOGIN_STALE_MS + 60_000;
+
+    expect(await logins.listByAccounts([kimiId, accountId], later)).toHaveLength(1);
+    expect(await logins.listByAccount(kimiId, later)).toHaveLength(1);
+    expect(await logins.listAllByAccount(accountId)).toHaveLength(1);
+  });
+
   it('removes only the named logins on one device', async () => {
     const logins = new AgentProviderAccountLoginModel(serverDB, userId);
     await logins.record(accountId, deviceA);
