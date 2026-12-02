@@ -1,4 +1,5 @@
 import { GeneralChatAgent, GraphAgent } from '@lobechat/agent-runtime';
+import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { SELF_FEEDBACK_INTENT_IDENTIFIER } from '@lobechat/builtin-tool-self-iteration';
 import { promptAssistantName } from '@lobechat/const';
@@ -467,9 +468,11 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     // Derived, not a literal: the assistant's name comes from the branding slot,
     // so a hardcoded 'Lobe' here only passes on the upstream default.
     expect(callArgs.agentConfig.systemRole).toContain(`You are ${promptAssistantName('Lobe')}`);
-    // Model identity is injected by ModelInfoProvider now, not the `{{model}}`
-    // template placeholder; `{{date}}` still proves the runtime template merged.
-    expect(callArgs.agentConfig.systemRole).toContain('{{date}}');
+    // Model identity and date are injected by context providers rather than
+    // template placeholders; compare against the inbox runtime config directly.
+    expect(callArgs.agentConfig.systemRole).toBe(
+      getAgentRuntimeConfig('inbox', { plugins: [], userLocale: 'en-US' })?.systemRole,
+    );
   });
 
   it('should pass user response language into web onboarding runtime systemRole', async () => {
