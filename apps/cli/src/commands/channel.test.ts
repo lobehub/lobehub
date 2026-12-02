@@ -192,6 +192,15 @@ describe('Channel CLI', () => {
     beforeEach(() => hasOperationToken.mockReturnValue(false));
 
     const channelView = {
+      attachments: [
+        {
+          fileType: 'image/png',
+          id: 'file-shot',
+          name: 'lock.png',
+          size: 2048,
+          url: 'https://files.example/lock.png',
+        },
+      ],
       channel: { displayTitle: 'General', id: 'chn_example00001' },
       hasMore: true,
       messages: [
@@ -205,10 +214,10 @@ describe('Channel CLI', () => {
         },
         {
           author: { id: 'a1', name: 'Justin', type: 'agent' },
-          content: 'Done',
+          content: '',
           createdAt: '2026-12-01T00:01:00.000Z',
           deletedAt: null,
-          fileIds: [],
+          fileIds: ['file-shot', 'file-unsigned'],
           id: 'msg-2',
           sequence: 42,
         },
@@ -264,6 +273,17 @@ describe('Channel CLI', () => {
       });
       const page = output.mock.calls[0][0];
       expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['msg-root', 'msg-2']);
+      // A file-only message stays readable: its files carry name and URL, not just an id.
+      expect(page.messages[1].attachments).toEqual([
+        {
+          fileType: 'image/png',
+          id: 'file-shot',
+          name: 'lock.png',
+          size: 2048,
+          url: 'https://files.example/lock.png',
+        },
+        { id: 'file-unsigned' },
+      ]);
       expect(page.nextBeforeSequence).toBe(41);
       expect(page.channel).toEqual({ id: 'chn_example00001', title: 'General' });
       expect(page).not.toHaveProperty('rootMessage');
@@ -292,8 +312,8 @@ describe('Channel CLI', () => {
         author: { name: 'Arvin', type: 'user' },
         content: 'Ship the lock icon fix',
         createdAt: '2026-12-01T00:00:00.000Z',
+        attachments: [],
         deleted: false,
-        fileIds: [],
         id: 'msg-root',
       });
       expect(page.threadId).toBe('cht_a');

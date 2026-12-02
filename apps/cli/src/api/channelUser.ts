@@ -67,13 +67,24 @@ export const listOwnChannels = async (
 };
 
 type PublicMessage = ChannelDetail['messages'][number];
+type Attachment = ChannelDetail['attachments'][number];
 
-const projectMessage = (message: PublicMessage) => ({
+/**
+ * A message as the caller reads it. Its files carry the name and signed URL the view already
+ * resolved: a member cannot open another member's personal files by id, so the ids alone would
+ * leave a file-only message unreadable.
+ */
+const projectMessage = (message: PublicMessage, attachments: Map<string, Attachment>) => ({
+  attachments: message.fileIds.map((id) => {
+    const file = attachments.get(id);
+    return file
+      ? { fileType: file.fileType, id, name: file.name, size: file.size, url: file.url }
+      : { id };
+  }),
   author: { name: message.author.name, type: message.author.type },
   content: message.deletedAt ? '' : message.content,
   createdAt: message.createdAt,
   deleted: !!message.deletedAt,
-  fileIds: message.fileIds,
   id: message.id,
 });
 
@@ -93,12 +104,14 @@ export const readOwnHistory = async (
     threadId: options.threadId,
   });
   const messages = [...data.messages].sort((a, b) => a.sequence - b.sequence);
+  const attachments = new Map(data.attachments.map((file) => [file.id, file]));
+  const project = (message: PublicMessage) => projectMessage(message, attachments);
   return {
     channel: { id: data.channel.id, title: data.channel.displayTitle },
-    messages: messages.map(projectMessage),
+    messages: messages.map(project),
     nextBeforeSequence: data.hasMore && messages.length > 0 ? messages[0].sequence : null,
     ...(options.threadId
-      ? { rootMessage: data.rootMessage ? projectMessage(data.rootMessage) : null }
+      ? { rootMessage: data.rootMessage ? project(data.rootMessage) : null }
       : {}),
     threadId: options.threadId ?? null,
   };
