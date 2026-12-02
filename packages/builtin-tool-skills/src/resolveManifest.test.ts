@@ -23,12 +23,8 @@ describe('resolveSkillsManifest', () => {
     expect(resolveSkillsManifest({ executionEnv: 'none' })).toBe(SkillsManifest);
   });
 
-  // Device runs execute execScript ON the device (serverRuntimes/skills.ts
-  // device branch) — the description must say so, and the sandbox-only APIs
-  // (runCommand / exportFile) are dropped, restoring the original desktop
-  // manifest shape. `local` is the same routed device (the user's own desktop,
-  // kept distinct only for local-system image reads): the server runtime still
-  // takes the device branch and refuses sandbox runCommand / exportFile.
+  // Both device modes have a local-system shell. Only a remote device needs
+  // to send its finished file back through the gateway.
   it.each(['device', 'local'] as const)(
     'declares device execution and hides sandbox-only APIs for executionEnv %s',
     (executionEnv) => {
@@ -44,14 +40,14 @@ describe('resolveSkillsManifest', () => {
 
       const apiNames = result.api.map((a) => a.name);
       expect(apiNames).not.toContain(SkillsApiName.runCommand);
-      expect(apiNames).not.toContain(SkillsApiName.exportFile);
+      expect(apiNames.includes(SkillsApiName.exportFile)).toBe(executionEnv === 'device');
       expect(apiNames).toContain(SkillsApiName.activateSkill);
       expect(apiNames).toContain(SkillsApiName.readReference);
 
       // cross-tool arbitration rides the tool systemRole, not the descriptions,
       // and the device role omits cloud-sandbox runCommand / exportFile / sandbox_environment
       expect(result.systemRole).toContain(deviceSystemPrompt);
-      expect(result.systemRole).not.toContain('exportFile');
+      expect(result.systemRole?.includes('exportFile')).toBe(executionEnv === 'device');
       expect(result.systemRole).not.toContain('<sandbox_environment>');
       expect(result.systemRole).not.toContain('{{sandbox_workspace}}');
       expect(result.systemRole).toContain('`execScript` runs skill scripts on the device');
