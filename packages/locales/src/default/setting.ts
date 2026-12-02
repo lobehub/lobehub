@@ -2632,10 +2632,21 @@ When I am ___, I need ___
   'workspace.billingPage.billing.banner.cancelledTitle': 'Subscription pending cancellation',
   'workspace.billingPage.billing.banner.expiredDesc':
     'Your subscription has ended. Re-subscribe to restore Pro features, or downgrade to Free.',
+  'workspace.billingPage.billing.banner.expiredPlanDesc':
+    'Your subscription has ended. Resubscribe to restore {{plan}}, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredPlanSeatsDesc_one':
+    'Your subscription has ended. Resubscribe to restore {{plan}} and its {{count}} extra seat, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredPlanSeatsDesc_other':
+    'Your subscription has ended. Resubscribe to restore {{plan}} and its {{count}} extra seats, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredSeatsDesc_one':
+    'Your seat subscription has ended. Resubscribe to restore {{count}} extra seat, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredSeatsDesc_other':
+    'Your seat subscription has ended. Resubscribe to restore {{count}} extra seats, or stay on Free.',
   'workspace.billingPage.billing.banner.expiredTitle': 'Subscription cancelled',
   'workspace.billingPage.billing.banner.inactiveDesc':
     'Subscription is inactive — usage will not refresh until you re-subscribe.',
   'workspace.billingPage.billing.banner.inactiveTitle': 'Subscription inactive',
+  'workspace.billingPage.billing.banner.resubscribeCta': 'Resubscribe',
   'workspace.billingPage.billing.banner.resumeCta': 'Resume',
   'workspace.billingPage.billing.banner.subscribeCta': 'Subscribe',
   'workspace.billingPage.billing.paymentFailed.desc':
