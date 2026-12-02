@@ -298,6 +298,21 @@ describe('AgentAccountPoolService', () => {
       });
     });
 
+    it('says outdated, not offline, for a client that answers without supportedAgentRuntimes', async () => {
+      await codexPool();
+      await codexAccount('fresh', await addDevice('gw-legacy', 'Legacy box'), 10);
+      online('gw-legacy');
+      readDeviceSystemInfo.mockResolvedValue({ ok: true, systemInfo: {} });
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        ok: false,
+        poolId,
+        reason: 'outdated',
+      });
+      const status = await service().getStatus(poolId, { now: NOW });
+      expect(status?.accounts.map((a) => a.skipReason)).toEqual(['outdated']);
+    });
+
     it('waits for a client still running its own native probe before giving up on it', async () => {
       await codexPool();
       const box = await addDevice('gw-slow', 'Slow box');

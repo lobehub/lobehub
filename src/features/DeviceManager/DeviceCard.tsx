@@ -135,12 +135,14 @@ const styles = createStaticStyles(({ css }) => ({
 
 interface DeviceCardProps {
   device: DeviceListItem;
+  /** Name that tells this device from same-host siblings; defaults to its own name. */
+  displayName?: string;
   isCurrent?: boolean;
   /** Open this device's detail page. */
   onOpen: () => void;
 }
 
-const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
+const DeviceCard = memo<DeviceCardProps>(({ device, displayName: labelledName, isCurrent, onOpen }) => {
   // Cards are not virtualized; only cards on screen keep their usage meters polling.
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
@@ -152,7 +154,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
 
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
-  const displayName = device.friendlyName || device.hostname || device.deviceId;
+  const displayName = labelledName || device.friendlyName || device.hostname || device.deviceId;
   const isFallback = device.identitySource === 'fallback';
   const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);

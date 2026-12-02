@@ -1651,6 +1651,8 @@
   "heteroAgent.codexQuota.tooltip": "查看 Codex 额度",
   "heteroAgent.codexQuota.totalEarned_one": "累计获得 {{count}} 次",
   "heteroAgent.codexQuota.totalEarned_other": "累计获得 {{count}} 次",
+  "heteroAgent.deviceRejected.fallback": "设备没有给出原因，请检查设备连接后重试。",
+  "heteroAgent.deviceRejected.title": "设备拒绝了本次运行",
   "heteroAgent.executionTarget.auto": "自动",
   "heteroAgent.executionTarget.autoAgentPicks": "自动 · 由 Agent 选择",
   "heteroAgent.executionTarget.autoDesc": "自动使用在线设备，有多台时择一使用",
