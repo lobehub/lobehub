@@ -74,7 +74,7 @@ export type ConnectAgentTarget =
   { deviceId: string; kind: 'device' } | { deviceId?: string; kind: 'local' };
 
 export interface BuildConnectAgentConfigOptions {
-  overrides?: { description?: string; name?: string };
+  overrides?: ConnectAgentProfile & { name?: string };
   profile?: ConnectAgentProfile;
   provider: ConnectableAgentDescriptor;
   target: ConnectAgentTarget;
@@ -104,26 +104,26 @@ export const buildConnectAgentConfig = ({
   if (provider.kind === 'platform' && isRemoteHeterogeneousType(provider.type)) {
     return {
       agencyConfig: buildPlatformAgencyConfig(provider.type, target),
-      avatar: profile?.avatar || undefined,
+      avatar: overrides?.avatar || profile?.avatar || undefined,
       description: (overrides?.description ?? profile?.description)?.trim() || undefined,
       name,
       // Same stamp as the CLI branch below: readers that attribute a run by the
       // agent's provider (topic model snapshot, agent list, message tags) must
       // see `openclaw`/`hermes`, not the inherited default chat provider.
       provider: provider.type,
-      title: profile?.title || provider.title,
+      title: overrides?.title?.trim() || profile?.title || provider.title,
     };
   }
 
   // A runtime's command is only what the scan probes; launch resolves it itself.
   const command = provider.kind === 'cli' ? provider.command : undefined;
   const base = {
-    avatar: provider.avatar,
+    avatar: overrides?.avatar || provider.avatar,
     description: overrides?.description?.trim() || undefined,
     name,
     provider: provider.type,
     systemRole: '',
-    title: provider.title,
+    title: overrides?.title?.trim() || provider.title,
   };
 
   if (target.kind === 'device') {

@@ -1,4 +1,5 @@
 import type { DeviceListItem } from '@lobechat/types';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { getDeviceListState, isListableDevice, resolveConnectTargetPlan } from './deviceListState';
@@ -64,6 +65,15 @@ describe('isListableDevice', () => {
 
   it('lists every device outside a workspace', () => {
     expect(isListableDevice(personal, false)).toBe(true);
+  });
+
+  it('only offers self-connected machines for third-party runtimes, within the allowed scope', () => {
+    const cloud = { ...personal, identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
+    expect(isListableDevice(cloud, false, true)).toBe(false);
+    expect(isListableDevice(personal, false, true)).toBe(true);
+    expect(isListableDevice(personal, true, true)).toBe(false);
+    expect(isListableDevice(shared, true, true)).toBe(true);
+    expect(isListableDevice(cloud, false)).toBe(true);
   });
 });
 

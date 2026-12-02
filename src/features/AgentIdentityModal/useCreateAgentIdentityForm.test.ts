@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useUserStore } from '@/store/user';
 
-import { MAX_AVATAR_SIZE, useCreateAgentIdentityForm } from './useCreateAgentIdentityForm';
+import {
+  MAX_AVATAR_SIZE,
+  useCreateAgentIdentityForm,
+  useCreateRuntimeMode,
+} from './useCreateAgentIdentityForm';
 
 const mocks = vi.hoisted(() => ({
   cloudHost: { state: 'hidden' } as {
@@ -159,6 +163,26 @@ describe('useCreateAgentIdentityForm', () => {
     expect(result.current.device).toBe('none');
   });
 
+  it('only carries explicit identity choices into a third-party runtime', () => {
+    const { result } = setup();
+    expect(result.current.runtimeIdentity).toEqual({
+      avatar: undefined,
+      name: undefined,
+      title: '',
+    });
+
+    act(() => {
+      result.current.setAvatar('🦊');
+      result.current.setName('Ada');
+      result.current.setTitle('Reviewer');
+    });
+    expect(result.current.runtimeIdentity).toEqual({
+      avatar: '🦊',
+      name: 'Ada',
+      title: 'Reviewer',
+    });
+  });
+
   it('creates the agent with the whole identity and hands back its id', async () => {
     const { result, onCreated } = setup({ groupId: 'grp', visibility: 'private' });
 
@@ -205,12 +229,11 @@ describe('useCreateAgentIdentityForm', () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'sandbox' });
   });
 
-  it('pins this computer to the desktop gateway device for a personal agent', async () => {
+  it('uses this computer for a personal agent by default on desktop', async () => {
     mocks.isDesktop = true;
     mocks.gatewayDeviceId = 'desk-1';
     const { result } = setup();
 
-    act(() => result.current.setDevice('local'));
     await act(async () => {
       await result.current.submit();
     });
@@ -473,5 +496,26 @@ describe('useCreateAgentIdentityForm cloud host', () => {
 
     expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+  });
+});
+
+describe('useCreateRuntimeMode', () => {
+  it('locks mode switching while third-party runtime creation is pending', () => {
+    const onModeChange = vi.fn();
+    const { result } = renderHook(() => useCreateRuntimeMode(onModeChange));
+
+    act(() => result.current.setRuntimeMode(true));
+    expect(result.current.pickingRuntime).toBe(true);
+    expect(onModeChange).toHaveBeenLastCalledWith('runtime');
+
+    act(() => result.current.setRuntimeCreating(true));
+    act(() => result.current.setRuntimeMode(false));
+    expect(result.current.pickingRuntime).toBe(true);
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.setRuntimeCreating(false));
+    act(() => result.current.setRuntimeMode(false));
+    expect(result.current.pickingRuntime).toBe(false);
+    expect(onModeChange).toHaveBeenLastCalledWith('create');
   });
 });
