@@ -2,6 +2,7 @@
 
 import type { DeviceListItem } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
+import { deviceClientKinds } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   confirmModal,
@@ -135,14 +136,14 @@ const styles = createStaticStyles(({ css }) => ({
 
 interface DeviceCardProps {
   device: DeviceListItem;
-  /** Name that tells this device from same-host siblings; defaults to its own name. */
-  displayName?: string;
+  /** Id fragment shown beside the name when another device shares it. */
+  idFragment?: string;
   isCurrent?: boolean;
   /** Open this device's detail page. */
   onOpen: () => void;
 }
 
-const DeviceCard = memo<DeviceCardProps>(({ device, displayName: labelledName, isCurrent, onOpen }) => {
+const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
   // Cards are not virtualized; only cards on screen keep their usage meters polling.
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
@@ -154,7 +155,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, displayName: labelledName, i
 
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
-  const displayName = labelledName || device.friendlyName || device.hostname || device.deviceId;
+  const displayName = device.friendlyName || device.hostname || device.deviceId;
   const isFallback = device.identitySource === 'fallback';
   const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
@@ -289,6 +290,16 @@ const DeviceCard = memo<DeviceCardProps>(({ device, displayName: labelledName, i
               {platformLabel && (
                 <Text fontSize={13} type={'secondary'}>
                   {platformLabel}
+                </Text>
+              )}
+              {deviceClientKinds(device).map((kind) => (
+                <Tag key={kind} size={'small'}>
+                  {kind}
+                </Tag>
+              ))}
+              {idFragment && (
+                <Text fontSize={12} type={'secondary'}>
+                  #{idFragment}
                 </Text>
               )}
               {isManaged && <ManagedDeviceBadge />}

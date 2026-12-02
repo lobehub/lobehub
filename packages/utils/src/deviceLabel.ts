@@ -12,42 +12,55 @@ const CLIENT_LABELS: Record<string, string> = { cli: 'CLI', desktop: 'Desktop' }
 export const baseDeviceName = (device: DeviceLabelSource) =>
   device.friendlyName || device.hostname || device.deviceId;
 
+/** Client kinds (`CLI` / `Desktop`) among a device's live connections. */
+export const deviceClientKinds = (device: DeviceLabelSource): string[] => [
+  ...new Set(
+    (device.channels ?? [])
+      .map((c) => (c.channel ? CLIENT_LABELS[c.channel] : undefined))
+      .filter((kind): kind is string => !!kind),
+  ),
+];
+
 /**
- * Labels for a list of devices where machines sharing a name (several
- * `lh connect --device-id` connections, or the CLI and the desktop app on one
- * host) stay apart: a duplicated name gets its client type and a short device
- * id, `Mac mini (CLI · a1b2c3)`; a unique name stays bare.
+ * For devices whose name another device in the list shares (separate
+ * `lh connect --device-id` identities on one host), the shortest id prefix, at
+ * least 6 characters, that no same-name sibling shares. Devices with a unique
+ * name are absent: one device reached by several clients is one device.
  */
-export const labelDevices = <T extends DeviceLabelSource>(devices: T[]): Map<string, string> => {
-  const counts = new Map<string, number>();
+export const duplicateNameIdFragments = <T extends DeviceLabelSource>(
+  devices: T[],
+): Map<string, string> => {
+  const fragments = new Map<string, string>();
   for (const device of devices) {
     const name = baseDeviceName(device);
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const labels = new Map<string, string>();
-  for (const device of devices) {
-    const name = baseDeviceName(device);
-    if ((counts.get(name) ?? 0) < 2) {
-      labels.set(device.deviceId, name);
-      continue;
-    }
-    const kinds = [
-      ...new Set(
-        (device.channels ?? [])
-          .map((c) => (c.channel ? CLIENT_LABELS[c.channel] : undefined))
-          .filter(Boolean),
-      ),
-    ];
-    // Same-name siblings: the shortest id prefix (at least 6) no sibling shares.
-    const siblings = devices.filter((d) => baseDeviceName(d) === name && d !== device);
+    const siblings = devices.filter((d) => d !== device && baseDeviceName(d) === name);
+    if (siblings.length === 0) continue;
     let length = 6;
     while (
       length < device.deviceId.length &&
       siblings.some((d) => d.deviceId.startsWith(device.deviceId.slice(0, length)))
     )
       length += 1;
-    const detail = [...kinds, device.deviceId.slice(0, length)].join(' · ');
-    labels.set(device.deviceId, `${name} (${detail})`);
+    fragments.set(device.deviceId, device.deviceId.slice(0, length));
+  }
+  return fragments;
+};
+
+/**
+ * One-line labels for places with no room for a second line (pickers, the
+ * account pool): a duplicated name gets its client types and id fragment,
+ * `Mac mini (CLI · a1b2c3)`; a unique name stays bare.
+ */
+export const labelDevices = <T extends DeviceLabelSource>(devices: T[]): Map<string, string> => {
+  const fragments = duplicateNameIdFragments(devices);
+  const labels = new Map<string, string>();
+  for (const device of devices) {
+    const name = baseDeviceName(device);
+    const fragment = fragments.get(device.deviceId);
+    labels.set(
+      device.deviceId,
+      fragment ? `${name} (${[...deviceClientKinds(device), fragment].join(' · ')})` : name,
+    );
   }
   return labels;
 };

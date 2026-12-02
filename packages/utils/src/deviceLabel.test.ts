@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { labelDevices } from './deviceLabel';
+import { deviceClientKinds, duplicateNameIdFragments, labelDevices } from './deviceLabel';
 
 describe('labelDevices', () => {
   it('keeps unique names bare', () => {
@@ -30,5 +30,21 @@ describe('labelDevices', () => {
     expect(labels.get('a1b2c3ffff')).toBe('mac (CLI · a1b2c3)');
     expect(labels.get('d4e5f6ffff')).toBe('mac (Desktop · d4e5f6)');
     expect(labels.get('123456ffff')).toBe('mac (123456)');
+  });
+
+  it('gives no id fragment to a device reached by several clients, only to same-name siblings', () => {
+    const devices = [
+      {
+        channels: [{ channel: 'cli' }, { channel: 'desktop' }],
+        deviceId: 'solo000000',
+        hostname: 'one',
+      },
+      { deviceId: 'a1b2c3ffff', hostname: 'mac' },
+      { deviceId: 'd4e5f6ffff', hostname: 'mac' },
+    ];
+    expect(deviceClientKinds(devices[0])).toEqual(['CLI', 'Desktop']);
+    const fragments = duplicateNameIdFragments(devices);
+    expect(fragments.has('solo000000')).toBe(false);
+    expect(fragments.get('a1b2c3ffff')).toBe('a1b2c3');
   });
 });
