@@ -88,6 +88,16 @@ const getDeviceById =
   (s: DeviceState): DeviceListItem | undefined =>
     deviceId ? deviceList(s).find((d) => d.deviceId === deviceId) : undefined;
 
+/**
+ * The server-confirmed list no longer holds this device: it was removed, or
+ * the caller can no longer see it. `false` until the server answers — a
+ * persisted copy may simply miss the row.
+ */
+const isDeviceRemoved =
+  (deviceId: string | undefined) =>
+  (s: DeviceState): boolean =>
+    !!deviceId && isDeviceListConfirmed(s) && !getDeviceById(deviceId)(s);
+
 /** A device's user-configured default working directory (per-device fallback cwd). */
 const getDeviceDefaultCwd =
   (deviceId: string | undefined) =>
@@ -113,5 +123,6 @@ export const deviceSelectors = {
   hasTerminalTarget,
   isDeviceListConfirmed,
   isDeviceListLoaded,
+  isDeviceRemoved,
   soleOwnDeviceId,
 };

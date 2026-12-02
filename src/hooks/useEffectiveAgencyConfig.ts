@@ -1,6 +1,5 @@
 import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { getAgentOwnDevice, projectTopicFallsBackToSandbox } from '@/helpers/agentOwnDevice';
@@ -9,6 +8,7 @@ import {
   applyTopicDeviceBinding,
   getTopicBoundDeviceId,
   isTopicDeviceUnknown,
+  resolveCallerAgencyConfig,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
@@ -31,6 +31,11 @@ export interface UseEffectiveAgencyConfigResult {
   canDisplayExecutionTarget: boolean;
   /** Whether this caller may open the execution-target selector. */
   canSelectExecutionTarget: boolean;
+  /**
+   * The device this caller had picked was removed, so `agencyConfig` shows the
+   * fallback (the shared target, or the platform default) instead.
+   */
+  deviceBindingRemoved: boolean;
   /**
    * The caller's own per-agent execution target applies instead of the shared
    * default: a member's pick under the member-selection policy, or a manager's
@@ -129,13 +134,37 @@ export const useEffectiveAgencyConfig = (
   )();
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
-  const override = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
-  const agentAgencyConfig = applySoleOwnDeviceDefault(
-    resolveAgentAgencyConfig(sharedAgencyConfig, override, {
+  const storedOverride = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
+  // A pick whose device was removed counts as no pick: the chip then shows the
+  // default the run will take, instead of an "unknown device" nothing can run
+  // on. Booleans, so an unrelated device-list write does not re-render.
+  const overrideDeviceRemoved = useDeviceStore(
+    deviceSelectors.isDeviceRemoved(storedOverride?.boundDeviceId),
+  );
+  const sharedDeviceRemoved = useDeviceStore(
+    deviceSelectors.isDeviceRemoved(sharedAgencyConfig?.boundDeviceId),
+  );
+  const {
+    agencyConfig: callerAgencyConfig,
+    deviceBindingRemoved,
+    deviceOverride: override,
+  } = resolveCallerAgencyConfig(
+    sharedAgencyConfig,
+    storedOverride,
+    {
       canManage: canManageAgent,
       visibility: agent?.visibility,
       workspaceId: agent?.workspaceId,
-    }),
+    },
+    {
+      isDeviceRemoved: (deviceId) =>
+        (overrideDeviceRemoved && deviceId === storedOverride?.boundDeviceId) ||
+        (sharedDeviceRemoved && deviceId === sharedAgencyConfig?.boundDeviceId),
+      localExecutionAvailable: isDesktop,
+    },
+  );
+  const agentAgencyConfig = applySoleOwnDeviceDefault(
+    callerAgencyConfig,
     soleOwnDeviceId,
     isModelOnlyHetero,
   );
@@ -210,6 +239,8 @@ export const useEffectiveAgencyConfig = (
       !isProjectDirectoryTopic &&
       !isPreferenceLoading &&
       agencyConfig?.executionTargetSelectionPolicy !== 'fixed',
+    // A conversation pinned to its own machine does not run on the fallback.
+    deviceBindingRemoved: deviceBindingRemoved && boundAgencyConfig === agentAgencyConfig,
     executionTargetOverridden,
     isPreferenceLoading,
     topicDeviceUnknown,

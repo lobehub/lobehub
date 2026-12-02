@@ -251,6 +251,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     agencyConfig,
     canDisplayExecutionTarget,
     canSelectExecutionTarget,
+    deviceBindingRemoved,
     isPreferenceLoading: isWorkspacePreferenceLoading,
     topicDeviceUnknown,
     workspaceScoped,
@@ -744,6 +745,10 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </a>
         )}
       </div>
+      {/* The chip already shows the fallback; say why the earlier pick is gone. */}
+      {deviceBindingRemoved && canShowExecutionTargetSelector ? (
+        <div {...stylex.props(styles.empty)}>{t('heteroAgent.executionTarget.deviceRemoved')}</div>
+      ) : null}
       {/* This computer, alone at the top: on desktop the default is to run
           right here, so it is not one more machine in a remote list. `local`
           pins this desktop's personal `deviceId`; a workspace-agent `local`

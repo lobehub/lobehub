@@ -1067,6 +1067,8 @@ export default {
   'heteroAgent.executionTarget.reconnectFailed':
     'Could not reconnect this device. Make sure the desktop app is running, then try again.',
   'heteroAgent.executionTarget.cloudMachinesGroup': 'Cloud machines',
+  'heteroAgent.executionTarget.deviceRemoved':
+    'The device you selected was removed. Choose another one below.',
   'heteroAgent.executionTarget.otherDevicesGroup': 'Personal devices',
   'heteroAgent.executionTarget.personalGroup': 'Private Devices',
   'heteroAgent.executionTarget.sandbox': 'Cloud Sandbox',

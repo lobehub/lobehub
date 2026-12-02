@@ -1,5 +1,5 @@
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { type ConversationContext, resolveAgentAgencyConfig } from '@lobechat/types';
+import { type ConversationContext } from '@lobechat/types';
 
 import {
   ensureAgentManagementAccess,
@@ -10,6 +10,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { readCallerAgencyConfig } from '@/helpers/removedDeviceBinding';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -72,19 +73,13 @@ export const shouldUseConfiguredGatewayResume = async (
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  const deviceOverride = agent?.workspaceId
-    ? useUserStore.getState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
-    : undefined;
-  // Same topic machine binding as sendMessage, so the resume takes the path
-  // the paused run was dispatched on.
+  // Same removed-device fallback and topic machine binding as sendMessage, so
+  // the resume takes the path the paused run was dispatched on.
+  const caller = readCallerAgencyConfig(agentId, agentConfig?.agencyConfig, agent, canManage);
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
-      agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
-        canManage,
-        visibility: agent?.visibility,
-        workspaceId: agent?.workspaceId,
-      }),
-      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+      agencyConfig: caller.agencyConfig,
+      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, caller.deviceOverride),
     },
     getTopicBoundDeviceId(
       context.topicId ? topicSelectors.getTopicById(context.topicId)(get()) : undefined,

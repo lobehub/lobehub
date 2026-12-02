@@ -1644,6 +1644,7 @@
   "heteroAgent.executionTarget.cloudMachineCardTitle": "Use a Cloud Machine",
   "heteroAgent.executionTarget.cloudMachineRecommended": "Recommended",
   "heteroAgent.executionTarget.cloudMachinesGroup": "Cloud machines",
+  "heteroAgent.executionTarget.deviceRemoved": "The device you selected was removed. Choose another one below.",
   "heteroAgent.executionTarget.downloadDesktop": "Get Desktop App",
   "heteroAgent.executionTarget.downloadDesktopDesc": "Run agents with access to your computer",
   "heteroAgent.executionTarget.downloadDesktopTitle": "Get the desktop app",

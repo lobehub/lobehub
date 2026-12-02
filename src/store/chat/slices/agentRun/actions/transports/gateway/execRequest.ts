@@ -9,7 +9,6 @@ import type {
   PageSelection,
   RuntimeMentionedAgent,
 } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { isDesktop } from '@/const/version';
 import {
@@ -22,6 +21,7 @@ import {
   resolveExecutionTarget,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { readCallerAgencyConfig } from '@/helpers/removedDeviceBinding';
 import type { QueuedFollowUpRequest } from '@/services/aiAgent';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
 import { getAgentStoreState } from '@/store/agent';
@@ -97,27 +97,20 @@ export const resolveDesktopDeviceHints = async (
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
-  const deviceOverride = agent?.workspaceId
-    ? userState.workspaceUserPreference.agentDeviceOverrides?.[agentId]
-    : undefined;
+  // A pick whose device was removed counts as no pick, as on the server: an
+  // unset target is `local` here, so this desktop is still offered to the run.
+  const caller = readCallerAgencyConfig(
+    agentId,
+    agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
+    agent,
+    canManage,
+  );
   // A conversation pinned to another machine must not be preset to this one —
   // the server then routes it by the topic's own binding.
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
-      agencyConfig: resolveAgentAgencyConfig(
-        agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
-        deviceOverride,
-        {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        },
-      ),
-      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+      agencyConfig: caller.agencyConfig,
+      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, caller.deviceOverride),
     },
     getTopicBoundDeviceId(topic, agentId),
     getElectronStoreState().gatewayDeviceInfo?.deviceId,
