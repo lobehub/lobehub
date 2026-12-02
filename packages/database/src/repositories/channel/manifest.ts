@@ -7,6 +7,7 @@ import {
   channelMessageReceipt,
   channelMessageReplyError,
   channelMessageVia,
+  channelMessageVoice,
 } from '@lobechat/types';
 import {
   and,
@@ -177,6 +178,7 @@ export const readManifestMessages = async (
       username: users.username,
       content: channelMessages.content,
       id: channelMessages.id,
+      kind: channelMessages.kind,
       metadata: channelMessages.metadata,
       sequence: channelMessages.sequence,
       replyToId: channelMessages.replyToId,
@@ -200,6 +202,8 @@ export const readManifestMessages = async (
     const via = isAgent ? undefined : channelMessageVia(message.metadata);
     const postedFor = isAgent ? channelMessagePostedFor(message.metadata) : undefined;
     const receipt = channelMessageReceipt(message.metadata);
+    const voice =
+      message.kind === 'voice' && !isAgent ? channelMessageVoice(message.metadata) : undefined;
     const name = isAgent
       ? message.agentId
         ? agentDisplayName({ name: message.agentName, title: message.agentTitle }, 'Agent')
@@ -224,6 +228,7 @@ export const readManifestMessages = async (
       ...(postedFor && { postedFor: { name: postedFor.name, userId: postedFor.userId } }),
       ...(receipt && { receipt }),
       ...(via && { via }),
+      ...(voice && { voice: { durationMs: voice.durationMs } }),
     };
   });
 };

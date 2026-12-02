@@ -12,6 +12,7 @@ import type {
   ChannelMessageSurface,
 } from './channelMessageCard';
 import type { ChannelReplyError } from './channelReplyError';
+import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import { getWorkingDirEffectivePath } from './device';
 import type { UIChatMessage } from './message/ui/chat';
@@ -479,6 +480,8 @@ export interface ChannelContextMessage {
   threadId: string | null;
   /** Set on a request an Agent relayed for its author. */
   via?: ChannelMessageVia;
+  /** Set on a voice message, whose `content` is the transcript of its attached recording. */
+  voice?: Pick<ChannelMessageVoice, 'durationMs'>;
 }
 
 /** Read-only history of the current Channel operation; scope is never supplied by the model. */
@@ -773,6 +776,8 @@ export interface ChannelLastMessage {
   card?: { name: string | null; type: ContactCardType } | null;
   content: string;
   createdAt: Date;
+  /** What the message is, so a list can mark a voice message (`[Voice] 0:12`) or a card. */
+  kind: ChannelMessageKind;
   /**
    * An Agent's acknowledgement posted before its run ("got it, checking the logs first"): it says
    * the work started, not what came of it, so it raises no desktop notification.
@@ -783,6 +788,8 @@ export interface ChannelLastMessage {
    * null for the main conversation.
    */
   thread: { id: string; title: string | null } | null;
+  /** A voice message's length; its `content` is the transcript. Null for any other message. */
+  voice?: Pick<ChannelMessageVoice, 'durationMs'> | null;
 }
 
 /** The newest message in a Thread that @mentions the caller. */
@@ -976,6 +983,11 @@ export interface ChannelPublicMessage {
   userId: string | null;
   /** The Agent that relayed this request (or answered it, on a receipt); null otherwise. */
   via?: (ChannelMessageVia & { avatar: string | null }) | null;
+  /**
+   * A voice message's recording details (`metadata.voice`); the audio is its one file and
+   * `content` the transcript. Null for any other message and once the message is deleted.
+   */
+  voice?: ChannelMessageVoice | null;
   /**
    * Works a reply's run touched, as the conversation's work summaries. Every member gets the
    * external ones, without the ids that link them to the requester's Work, topic and run. A shared

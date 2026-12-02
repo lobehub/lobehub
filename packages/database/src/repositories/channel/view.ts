@@ -11,6 +11,7 @@ import {
   channelMessageReplyError,
   channelMessageSurfaces,
   channelMessageVia,
+  channelMessageVoice,
   type ChannelReplyError,
   type ChatMessageError,
   contactCardOf,
@@ -183,6 +184,11 @@ export const publicMessage = (
           const via = channelMessageVia(message.metadata);
           return via ? { ...via, avatar: null as string | null } : null;
         })(),
+    // A voice message's recording, to draw its bubble; a tombstone keeps nothing to play.
+    voice:
+      message.kind === 'voice' && !channelMessageDeletedAt(message.metadata)
+        ? (channelMessageVoice(message.metadata) ?? null)
+        : null,
   };
 };
 

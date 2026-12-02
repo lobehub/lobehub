@@ -1,4 +1,5 @@
 import type { ChannelLastMessage, ContactCardType } from '@lobechat/types';
+import { channelMessageVoice } from '@lobechat/types';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -73,6 +74,7 @@ export const channelLastMessages = async (
       content: sql<string>`left(${channelMessages.content}, ${LIST_PREVIEW_LENGTH})`,
       createdAt: channelMessages.createdAt,
       id: channelMessages.id,
+      kind: channelMessages.kind,
       metadata: channelMessages.metadata,
       opening: sql<boolean>`coalesce(${isOpeningAck}, false)`.mapWith(Boolean),
       routingStatus: channelMessages.routingStatus,
@@ -119,6 +121,7 @@ export const channelLastMessages = async (
   return new Map(
     latest.map((row) => {
       const isAgent = isAgentAuthored(row);
+      const voice = row.kind === 'voice' ? channelMessageVoice(row.metadata) : undefined;
       return [
         row.channelId,
         {
@@ -132,8 +135,10 @@ export const channelLastMessages = async (
           card: row.cardType ? { name: row.cardName, type: row.cardType } : null,
           content: row.content,
           createdAt: row.createdAt,
+          kind: row.kind,
           opening: row.opening,
           thread: row.threadId ? { id: row.threadId, title: row.threadTitle } : null,
+          voice: voice ? { durationMs: voice.durationMs } : null,
         },
       ];
     }),

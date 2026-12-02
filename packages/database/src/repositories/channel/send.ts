@@ -1,10 +1,21 @@
-import type { ChannelMessageMetadata, ChannelRoutingMode, ContactCardInput } from '@lobechat/types';
-import { CHANNEL_LIMITS, ChatErrorType, contactCardOf, contactCardText } from '@lobechat/types';
+import type {
+  ChannelMessageMetadata,
+  ChannelMessageVoice,
+  ChannelRoutingMode,
+  ContactCardInput,
+} from '@lobechat/types';
+import {
+  CHANNEL_LIMITS,
+  ChatErrorType,
+  contactCardOf,
+  contactCardText,
+  isValidChannelVoice,
+} from '@lobechat/types';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { ChannelMessageItem } from '../../schemas';
 import { channelMembers, channelMessages, channelThreads, files } from '../../schemas';
-import type { Transaction } from '../../type';
+import type { LobeChatDatabase, Transaction } from '../../type';
 import { isUuid } from '../../utils/uuid';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { sharedAgentOwner } from './agent';
@@ -56,6 +67,13 @@ export interface ChannelSendInput {
    */
   silent?: boolean;
   threadId?: string | null;
+  /**
+   * Send a recorded voice note (`kind: 'voice'`): its audio is the one file in `fileIds`, and
+   * `content` its transcript, which the caller writes before sending (empty for silence). A retry
+   * matches the original by its recording, not its transcript, which a second pass may word
+   * differently.
+   */
+  voice?: ChannelMessageVoice;
 }
 
 const sameList = (a: string[], b: string[]) =>
@@ -80,6 +98,16 @@ export const validateSendInput = (input: ChannelSendInput) => {
   const fileIds = [...new Set(input.fileIds ?? [])];
   if (input.card && fileIds.length)
     throw new ChannelError('BAD_REQUEST', 'A card goes without attachments');
+  if (input.voice) {
+    if (input.card) throw new ChannelError('BAD_REQUEST', 'A voice message is not a card');
+    if (fileIds.length !== 1)
+      throw new ChannelError('BAD_REQUEST', 'A voice message attaches exactly its one recording');
+    if (!isValidChannelVoice(input.voice))
+      throw new ChannelError(
+        'BAD_REQUEST',
+        'A voice message needs a duration within limits and a waveform of samples from 0 to 1',
+      );
+  }
   if (
     (!input.card && !input.content.trim() && !fileIds.length) ||
     !input.requestKey ||
@@ -116,7 +144,7 @@ export const sendMessage = async (
 ): Promise<ChannelMessageItem> => {
   const { fileIds, mentions } = validateSendInput(input);
   const author = await requestAuthor(tx, channel, input.authorAgentMemberId);
-  if (author && (mentions.includes(author.id) || fileIds.length || input.card))
+  if (author && (mentions.includes(author.id) || fileIds.length || input.card || input.voice))
     throw new ChannelError('BAD_REQUEST', 'An Agent asks the other Agent, without attachments');
   const [replyTo] = input.replyToId
     ? await tx
@@ -180,7 +208,9 @@ export const sendMessage = async (
       existing.agentId !== (author?.agentId ?? null) ||
       !(input.card
         ? sameCard(existing.metadata, input.card)
-        : existing.content === input.content) ||
+        : input.voice
+          ? existing.kind === 'voice'
+          : existing.content === input.content) ||
       existing.replyToId !== (input.replyToId ?? null) ||
       existing.threadId !== threadId ||
       !sameList(existingFileIds, fileIds) ||
@@ -215,7 +245,7 @@ export const sendMessage = async (
       (!!channel.agentId && !!(await sharedAgentOwner(tx, channel, member.userId!)));
     // Lock in a stable order so concurrent sends and file cleanup cannot deadlock.
     const accessible = await tx
-      .select({ id: files.id })
+      .select({ fileType: files.fileType, id: files.id })
       .from(files)
       .where(
         and(
@@ -232,6 +262,8 @@ export const sendMessage = async (
       .for('update');
     if (accessible.length !== fileIds.length)
       throw new ChannelError('BAD_REQUEST', ChatErrorType.ChannelAttachmentUnavailable);
+    if (input.voice && !accessible[0].fileType.startsWith('audio/'))
+      throw new ChannelError('BAD_REQUEST', 'A voice message attaches an audio file');
   }
 
   const mentioned = quoteOnly ? [] : await activeMembers(tx, channel.id, mentions);
@@ -326,13 +358,22 @@ export const sendMessage = async (
   // Resolved only for a new message: a retry returns the original card as it was sent.
   const card =
     input.card && (await contacts.resolveCard(tx, member.userId!, channel.workspaceId, input.card));
-  const metadata = card ? { ...input.metadata, card } : input.metadata;
+  const voice = input.voice && {
+    durationMs: input.voice.durationMs,
+    waveform: input.voice.waveform,
+  };
+  const metadata = card
+    ? { ...input.metadata, card }
+    : voice
+      ? { ...input.metadata, voice }
+      : input.metadata;
 
   const message = await appendMessage(tx, {
     ...(author ? { agentId: author.agentId } : { userId: member.userId }),
     channelId: channel.id,
     content: card ? contactCardText(card) : input.content,
     ...(card && { kind: 'contact' as const }),
+    ...(voice && { kind: 'voice' as const }),
     mentions,
     ...(metadata && { metadata }),
     requestKey: input.requestKey,
@@ -371,6 +412,30 @@ export const sendMessage = async (
   });
 
   return message;
+};
+
+/**
+ * Whether this person already sent a message with this retry key in the Channel. A hint read
+ * without the Channel lock, so work done before a send (transcribing a voice message) is skipped
+ * on a retry; `sendMessage` still decides whether the retry matches. It reveals only the caller's
+ * own messages.
+ */
+export const hasSentRequest = async (
+  db: LobeChatDatabase,
+  { channelId, requestKey, userId }: { channelId: string; requestKey: string; userId: string },
+): Promise<boolean> => {
+  const [row] = await db
+    .select({ id: channelMessages.id })
+    .from(channelMessages)
+    .where(
+      and(
+        eq(channelMessages.channelId, channelId),
+        eq(channelMessages.requestKey, requestKey),
+        eq(channelMessages.userId, userId),
+      ),
+    )
+    .limit(1);
+  return !!row;
 };
 
 /**

@@ -247,6 +247,28 @@ describe('Channel request prompt', () => {
     ).toMatchObject({ via: 'Project Agent' });
   });
 
+  it('marks a voice request as spoken, with its length, in the prompt and the history', () => {
+    const spoken = message('current', 'Check the deploy logs', caller, {
+      fileIds: ['audio'],
+      voice: { durationMs: 12_400 },
+    });
+    expect(buildChannelPrompt(manifest, [spoken], { boundary: 'b0' })).toContain(
+      '<channel_request from="Mia" type="user" voice="12s" id="current" attachments="1" to="Codex" boundary="b0">\nCheck the deploy logs\n',
+    );
+    // A recording under half a second still reads as one, not as nothing.
+    expect(
+      buildChannelPrompt(manifest, [{ ...spoken, voice: { durationMs: 300 } }], { boundary: 'b0' }),
+    ).toContain('voice="1s"');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`voice` marks a voice message');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...spoken, contentLength: 21, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ voice: '12s' });
+  });
+
   it('points at the full message only when the excerpt is not enough', () => {
     const request = message('current', 'Read this', caller, { fileIds: ['f3'] });
     const prompt = buildChannelPrompt(manifest, [request], {

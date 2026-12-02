@@ -1,5 +1,4 @@
 import { hasApiKeyScope, isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
-import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -7,12 +6,9 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { FileModel } from '@/database/models/file';
-import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
-import { FileService } from '@/server/services/file';
+import { AsrService } from '@/server/services/asr';
 
 // Transcription spends provider quota — workspace viewers (read-only, no model
 // invoke permission) are gated out; personal mode passes through unrestricted.
@@ -28,12 +24,6 @@ const MAX_INLINE_AUDIO_BYTES = 3 * 1024 * 1024;
 // base64 length ≈ ceil(bytes / 3) * 4; validating the string length lets us
 // reject oversized payloads before allocating/decoding them.
 const MAX_INLINE_AUDIO_BASE64_CHARS = Math.ceil(MAX_INLINE_AUDIO_BYTES / 3) * 4;
-
-interface ResolvedAudio {
-  bytes: Uint8Array;
-  fileName: string;
-  mimeType?: string;
-}
 
 export const asrRouter = router({
   /**
@@ -100,86 +90,17 @@ export const asrRouter = router({
         });
       }
 
-      const { bytes, fileName, mimeType } = await resolveAudio(ctx, input, workspaceId);
+      const asr = new AsrService(ctx.serverDB, ctx.userId, workspaceId);
+      const audio = input.fileId
+        ? await asr.readStoredAudio(input.fileId)
+        : {
+            bytes: new Uint8Array(Buffer.from(input.audioBase64!, 'base64')),
+            fileName: input.fileName || 'audio',
+            mimeType: input.mimeType,
+          };
 
-      // Resolve the user's provider config (key + baseURL) from the database,
-      // falling back to server env keys, exactly like chat/embeddings do.
-      const runtime = await initModelRuntimeFromDB(
-        ctx.serverDB,
-        ctx.userId,
-        input.provider,
-        workspaceId,
-      );
-
-      // `Uint8Array` is a valid BlobPart at runtime; the cast sidesteps the
-      // `Uint8Array<ArrayBufferLike>` vs BlobPart generic mismatch in lib.dom.
-      const file = new File([bytes as BlobPart], fileName, {
-        type: mimeType || 'application/octet-stream',
-      });
-
-      const result = await runtime.transcribe(
-        {
-          file,
-          fileName,
-          language: input.language,
-          model: input.model,
-          prompt: input.prompt,
-          responseFormat: input.responseFormat,
-        },
-        { metadata: { trigger: RequestTrigger.Asr }, user: ctx.userId },
-      );
-
-      if (!result) {
-        throw new TRPCError({
-          code: 'NOT_IMPLEMENTED',
-          message: `Provider "${input.provider}" does not support ASR.`,
-        });
-      }
-
-      return result;
+      return asr.transcribe(audio, input);
     }),
 });
-
-/**
- * Turn the request into raw audio bytes + metadata, from either a stored file
- * (downloaded from S3, ownership enforced by the userId-scoped FileModel) or the
- * inline base64 payload.
- */
-async function resolveAudio(
-  ctx: { serverDB: LobeChatDatabase; userId: string },
-  input: { audioBase64?: string; fileId?: string; fileName?: string; mimeType?: string },
-  workspaceId?: string,
-): Promise<ResolvedAudio> {
-  if (input.fileId) {
-    const fileModel = new FileModel(ctx.serverDB, ctx.userId, workspaceId);
-    const fileItem = await fileModel.findById(input.fileId);
-
-    if (!fileItem) {
-      throw new TRPCError({ code: 'NOT_FOUND', message: `File "${input.fileId}" not found.` });
-    }
-
-    const fileService = new FileService(ctx.serverDB, ctx.userId, workspaceId);
-    let bytes: Uint8Array;
-    try {
-      bytes = await fileService.getFileByteArray(fileItem.url);
-    } catch (error) {
-      if ((error as { Code?: string }).Code === 'NoSuchKey') {
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: `File "${input.fileId}" is no longer available in storage.`,
-        });
-      }
-      throw error;
-    }
-
-    return { bytes, fileName: fileItem.name, mimeType: fileItem.fileType };
-  }
-
-  return {
-    bytes: new Uint8Array(Buffer.from(input.audioBase64!, 'base64')),
-    fileName: input.fileName || 'audio',
-    mimeType: input.mimeType,
-  };
-}
 
 export type AsrRouter = typeof asrRouter;

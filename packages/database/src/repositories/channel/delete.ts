@@ -19,12 +19,16 @@ import { OPEN_JOB_STATUSES } from './writer';
  *
  * Returns the jobs whose writer is still held: the caller must stop them physically.
  */
-/** A shared card and an Agent's drawn cards are the message's payload: they go with the text. */
+/**
+ * A shared card, an Agent's drawn cards and a voice message's recording are the message's
+ * payload: they go with the text.
+ */
 const omitCard = (metadata: ChannelMessageMetadata | null) => {
   const {
     card: _card,
     surfaces: _surfaces,
     surfacesBodyLength: _surfacesBodyLength,
+    voice: _voice,
     ...rest
   } = metadata ?? {};
   return rest;
