@@ -446,4 +446,60 @@ describe('the classified error a client renders the card from', () => {
     expect(card.kind).toBe('dispatch');
     expect(card).not.toHaveProperty('error');
   });
+
+  it('explains missing cloud sandbox credentials and offers switching device without leaking to share visitors', () => {
+    const op = {
+      error: {
+        body: {
+          dispatch: {
+            agentType: 'claude-code',
+            missingCredential: 'CLAUDE_CODE_OAUTH_TOKEN',
+            stage: 'sandbox_spawn',
+          },
+        },
+        message: 'Hetero sandbox spawn failed',
+        type: 'ServerAgentRuntimeError',
+      },
+    };
+    const zh = ruleBasedReplyError(facts(op, { deviceId: null }), 'zh-CN', NOW);
+    expect(zh.actions).toEqual(['switch_device', 'retry']);
+    expect(zh.summary).toContain('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(zh.summary).toContain('绑定在线本地设备');
+
+    const en = ruleBasedReplyError(facts(op, { deviceId: null }), 'en-US', NOW);
+    expect(en.actions).toEqual(['switch_device', 'retry']);
+    expect(en.summary).toContain('CLAUDE_CODE_OAUTH_TOKEN');
+
+    const shared = ruleBasedReplyError(
+      facts(op, { deviceId: null, share: { showErrorDetails: false } }),
+      'zh-CN',
+      NOW,
+    );
+    expect(shared.summary).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(shared.actions).not.toContain('switch_device');
+  });
+
+  it('explains unbound hetero agent dispatch failures and recommends binding a device', () => {
+    const op = {
+      error: {
+        message: 'No bound device for hetero agent',
+        type: 'ServerAgentRuntimeError',
+      },
+    };
+    const zh = ruleBasedReplyError(
+      facts(op, { deviceId: null }, { acceptedAt: null }),
+      'zh-CN',
+      NOW,
+    );
+    expect(zh.actions).toEqual(['switch_device', 'retry']);
+    expect(zh.summary).toContain('还没有绑定可执行设备');
+
+    const en = ruleBasedReplyError(
+      facts(op, { deviceId: null }, { acceptedAt: null }),
+      'en-US',
+      NOW,
+    );
+    expect(en.actions).toEqual(['switch_device', 'retry']);
+    expect(en.summary).toContain('no bound device');
+  });
 });

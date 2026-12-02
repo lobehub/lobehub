@@ -33,3 +33,47 @@ export const getDeviceListState = ({
  */
 export const isListableDevice = (device: DeviceListItem, restrictToWorkspace: boolean) =>
   !restrictToWorkspace || device.scope === 'workspace';
+
+export interface ConnectTargetPlan {
+  createTarget: { deviceId: string; kind: 'device' } | { deviceId?: string; kind: 'local' };
+  /**
+   * When creating a local agent inside a workspace where this machine is a personal
+   * or private device, the shared agent row stays unbound (to avoid
+   * `WorkspaceAgentRequiresWorkspaceDevice`) and the caller's per-user device override
+   * records this deviceId instead.
+   */
+  workspaceOverrideDeviceId?: string;
+}
+
+export const resolveConnectTargetPlan = (params: {
+  activeWorkspaceId?: string | null;
+  localDeviceId?: string;
+  localRow?: Pick<DeviceListItem, 'deviceId' | 'scope' | 'visibility'>;
+  target: { device: Pick<DeviceListItem, 'deviceId'>; kind: 'device' } | { kind: 'local' };
+}): ConnectTargetPlan => {
+  const { activeWorkspaceId, localDeviceId, localRow, target } = params;
+  if (target.kind === 'device') {
+    return { createTarget: { deviceId: target.device.deviceId, kind: 'device' } };
+  }
+
+  const localIsPublicWorkspaceDevice =
+    Boolean(activeWorkspaceId) &&
+    localRow?.scope === 'workspace' &&
+    localRow?.visibility === 'public' &&
+    Boolean(localRow?.deviceId);
+
+  if (localIsPublicWorkspaceDevice && localRow?.deviceId) {
+    return { createTarget: { deviceId: localRow.deviceId, kind: 'device' } };
+  }
+
+  if (activeWorkspaceId) {
+    return {
+      createTarget: { kind: 'local' },
+      ...(localDeviceId ? { workspaceOverrideDeviceId: localDeviceId } : {}),
+    };
+  }
+
+  return {
+    createTarget: localDeviceId ? { deviceId: localDeviceId, kind: 'local' } : { kind: 'local' },
+  };
+};
