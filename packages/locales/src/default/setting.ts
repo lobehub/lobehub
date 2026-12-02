@@ -1598,7 +1598,7 @@ export default {
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
     'Keeps its files, keeps running while you are away, sleeps when idle.',
-  'settingAgent.device.cloudHost.soon': 'Coming soon',
+  'settingAgent.device.cloudHost.locked': 'Plus and up',
   'settingAgent.device.sandbox.title': 'Cloud sandbox',
   'settingAgent.device.sandbox.desc':
     'A temporary environment; its files are discarded when the session ends.',

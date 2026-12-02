@@ -897,6 +897,8 @@
   "plansModal.artifactDeploymentLimit.title": "Increase Artifact hosting capacity",
   "plansModal.autoModelAccess.desc": "Auto Model picks a suitable model for each conversation and has a limit of its own. Your legacy plan doesn't include it; upgrade to a new plan to use it.",
   "plansModal.autoModelAccess.title": "Auto Model comes with the new plans",
+  "plansModal.cloudHost.desc": "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
+  "plansModal.cloudHost.title": "Run your agent on a cloud host",
   "plansModal.creditLimit.desc": "Upgrade your plan to raise your usage limit and keep working without interruption.",
   "plansModal.creditLimit.title": "You’ve reached your usage limit",
   "plansModal.default.desc": "Unlock more capacity and advanced features.",

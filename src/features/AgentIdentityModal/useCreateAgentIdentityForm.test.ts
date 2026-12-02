@@ -6,6 +6,10 @@ import { useUserStore } from '@/store/user';
 import { MAX_AVATAR_SIZE, useCreateAgentIdentityForm } from './useCreateAgentIdentityForm';
 
 const mocks = vi.hoisted(() => ({
+  cloudHost: { state: 'hidden' } as {
+    provision?: ReturnType<typeof vi.fn>;
+    state: 'available' | 'hidden' | 'locked';
+  },
   confirmAgentSlug: vi.fn(),
   createAgent: vi.fn(),
   gatewayDeviceId: undefined as string | undefined,
@@ -28,6 +32,10 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
     return mocks.isDesktop;
   },
   randomAgentName: () => '小朵',
+}));
+
+vi.mock('@/business/client/hooks/useBusinessCreateAgentCloudHost', () => ({
+  useBusinessCreateAgentCloudHost: () => mocks.cloudHost,
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
@@ -96,6 +104,7 @@ const setup = (options: { groupId?: string; visibility?: 'private' | 'public' } 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isDesktop = false;
+  mocks.cloudHost = { state: 'hidden' };
   mocks.gatewayDeviceId = undefined;
   mocks.workspaceId = null;
   mocks.createAgent.mockResolvedValue({ agentId: 'agent-new' });
@@ -112,11 +121,36 @@ beforeEach(() => {
 });
 
 describe('useCreateAgentIdentityForm', () => {
-  it('starts with a drawn name so the agent never lands nameless', () => {
+  it('starts with a drawn name and stable initial avatar persisted on submit', async () => {
     const { result } = setup();
 
     expect(result.current.name).toBe('小朵');
     expect(result.current.slug).toBe('');
+    expect(result.current.initialAvatar).toMatch(/^agent-avatar:/);
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          avatar: result.current.initialAvatar,
+        }),
+      }),
+    );
+  });
+
+  it('restores the initial drawn avatar when cleared', () => {
+    const { result } = setup();
+    const initial = result.current.initialAvatar;
+
+    act(() => result.current.setAvatar('🦊'));
+    expect(result.current.avatar).toBe('🦊');
+
+    act(() => result.current.setAvatar(undefined));
+    expect(result.current.avatar).toBe(initial);
   });
 
   it('starts chat-only, so an untouched form puts no agent in a sandbox', () => {
@@ -281,7 +315,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledOnce();
     expect(mocks.updateAgentMeta).toHaveBeenCalledExactlyOnceWith('agent-new', {
-      avatar: null,
+      avatar: result.current.initialAvatar,
       description: '',
       name: '小艾',
       title: '',
@@ -359,7 +393,7 @@ describe('useCreateAgentIdentityForm', () => {
     });
 
     expect(outcomes).toEqual(['failed', 'failed']);
-    expect(result.current.avatar).toBeUndefined();
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
     expect(result.current.uploading).toBe(false);
   });
 
@@ -374,6 +408,70 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(outcome).toBe('tooLarge');
     expect(mocks.uploadWithProgress).not.toHaveBeenCalled();
-    expect(result.current.avatar).toBeUndefined();
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
+  });
+});
+
+describe('useCreateAgentIdentityForm cloud host', () => {
+  it('creates the agent chat-only, then binds the host the deployment provisions for it', async () => {
+    const provision = vi.fn().mockResolvedValue('dev-cloud');
+    mocks.cloudHost = { provision, state: 'available' };
+    const { result, onCreated } = setup({ visibility: 'public' });
+
+    act(() => result.current.setDevice('cloudHost'));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    // Chat-only until the host exists: an unset target would fall back to a machine.
+    const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
+    expect(created.config.agencyConfig).toEqual({ executionTarget: 'none' });
+    expect(provision).toHaveBeenCalledExactlyOnceWith({
+      agentId: 'agent-new',
+      name: result.current.name,
+      visibility: 'public',
+    });
+    expect(mocks.updateAgentConfigById).toHaveBeenCalledWith(
+      'agent-new',
+      { agencyConfig: { boundDeviceId: 'dev-cloud', executionTarget: 'device' } },
+      { rethrow: true },
+    );
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'cloudHost' });
+  });
+
+  it('retries only the bind after it failed, never asking for a second host', async () => {
+    const provision = vi.fn().mockResolvedValue('dev-cloud');
+    mocks.cloudHost = { provision, state: 'available' };
+    mocks.updateAgentConfigById.mockRejectedValueOnce(new Error('offline'));
+    const { result, onCreated } = setup();
+
+    act(() => result.current.setDevice('cloudHost'));
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(result.current.error).toBeTruthy();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledTimes(1);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(mocks.updateAgentConfigById).toHaveBeenCalledTimes(2);
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'cloudHost' });
+  });
+
+  it('leaves the agent chat-only when the user leaves the provisioning without a host', async () => {
+    mocks.cloudHost = { provision: vi.fn().mockResolvedValue(undefined), state: 'available' };
+    const { result, onCreated } = setup();
+
+    act(() => result.current.setDevice('cloudHost'));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
   });
 });

@@ -93,6 +93,24 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('names whom an Agent’s post was sent for, so a reply to it goes back to them', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to share this.', self),
+          postedFor: { name: 'Ada', userId: 'user-ada' },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
+  });
+
   it('tells a follow-up wake why it woke and that it may stay silent', () => {
     const request = [message('current', 'Anyone around?', caller)];
     const wake = {
