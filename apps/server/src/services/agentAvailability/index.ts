@@ -4,7 +4,7 @@ import {
   isAccountPoolRouted,
 } from '@lobechat/heterogeneous-agents/quota';
 import type { AgentAvailability, LobeAgentAgencyConfig, ManagedDevicePhase } from '@lobechat/types';
-import { resolveAgencyConfig } from '@lobechat/types';
+import { resolveAgentAgencyConfig } from '@lobechat/types';
 import debug from 'debug';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -109,7 +109,11 @@ export class AgentAvailabilityService {
       : {};
     const poolByAgent = new Map<string, string>();
     for (const agent of visible) {
-      const effective = resolveAgencyConfig(agent.agencyConfig, memberOverrides[agent.id]);
+      // Same rule as dispatch: the author's own pick applies even under a fixed policy.
+      const effective = resolveAgentAgencyConfig(agent.agencyConfig, memberOverrides[agent.id], {
+        canManage: agent.userId === this.userId,
+        workspaceId: this.workspaceId,
+      });
       if (isAccountPoolRouted(effective)) poolByAgent.set(agent.id, effective!.accountPoolId!);
     }
     const deviceByAgent = await loadAgentDeviceBindings({

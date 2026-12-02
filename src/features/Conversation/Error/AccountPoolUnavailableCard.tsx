@@ -52,11 +52,12 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(
     const { t } = useTranslation('chat');
     const navigate = useWorkspaceAwareNavigate();
     const { reason, resetsAt } = data;
-    const { canManage, saving, setMode } = useAgentAccountPool(agentId ?? '');
+    const { canManage, hasDeviceRoute, saving, setMode } = useAgentAccountPool(agentId ?? '');
 
     // No automatic fallback: the user decides to leave the pool, then re-sends.
     const switchToDevice = async () => {
-      if (await setMode('device')) onRetry?.();
+      // With no device to run on a retry would only fail again: leave the pick to the user.
+      if ((await setMode('device')) && hasDeviceRoute) onRetry?.();
     };
 
     const desc =

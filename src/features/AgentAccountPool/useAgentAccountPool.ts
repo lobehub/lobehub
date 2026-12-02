@@ -43,6 +43,8 @@ export const useAgentAccountPool = (agentId: string) => {
   );
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const updateWorkspaceUserPreference = useUserStore((s) => s.updateWorkspaceUserPreference);
+  // The SWR value is keyed by the active workspace; the store bucket is not, and can still hold the previous one.
+  const { data: fetchedPreference } = useUserStore((s) => s.useFetchWorkspaceUserPreference)();
   const agentWorkspaceId = useAgentStore((s) => s.agentMap[agentId]?.workspaceId);
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const [saving, setSaving] = useState(false);
@@ -66,7 +68,10 @@ export const useAgentAccountPool = (agentId: string) => {
     if (isPreferenceLoading) return false;
     setSaving(true);
     try {
-      const preference = useUserStore.getState().workspaceUserPreference;
+      const preference =
+        fetchedPreference === undefined
+          ? useUserStore.getState().workspaceUserPreference
+          : (fetchedPreference ?? {});
       const own = preference.agentDeviceOverrides?.[agentId];
       if (canManageAgent || !agentWorkspaceId) {
         const previous = agentByIdSelectors.getAgencyConfigById(agentId)(useAgentStore.getState());
@@ -129,6 +134,8 @@ export const useAgentAccountPool = (agentId: string) => {
     /** Whether the caller may switch: the agent's managers, or a member while the shared config allows a personal pick. */
     canManage: !isPreferenceLoading && (canManageAgent || canSelectExecutionTarget),
     /** A member picking for themselves: their choice is personal. */
+    /** Switching to the device leaves a route to run on: a bound device or a non-device target. */
+    hasDeviceRoute: agencyConfig?.executionTarget !== 'device' || !!agencyConfig?.boundDeviceId,
     isPersonalPick: !canManageAgent && !!agentWorkspaceId,
     /** The agent's env picks its own login: the pool option is unavailable. */
     envPicksLogin,
