@@ -111,7 +111,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--json', 'Print structured JSON')
     .action(async (threadId: string, options: { reason?: string }) => {
       const channel = await getChannelApi();
-      outputJson(await channel.archiveThread.mutate({ reason: options.reason, threadId }));
+      outputJson(await channel.archiveOtherThread.mutate({ reason: options.reason, threadId }));
     });
   channel
     .command('list')

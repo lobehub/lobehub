@@ -36,7 +36,7 @@ const {
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
-      archiveThread: { mutate: archiveThread },
+      archiveOtherThread: { mutate: archiveThread },
       listChannels: { query: listChannels },
       listThreads: { query: listThreads },
       readMessages: { query: readMessages },
