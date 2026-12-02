@@ -717,8 +717,10 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const sweepOrphanRuns = createOrphanRunSweeper({
     enabled: !managed,
     info,
+    // The entry records the run's own scope (no workspace: personal), which
+    // need not be this connection's.
     interrupt: (entry) =>
-      createLambdaClient(auth, entry.workspaceId ?? workspaceId).aiAgent.interruptTask.mutate({
+      createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
         operationId: entry.operationId,
         topicId: entry.topicId,
       }),
