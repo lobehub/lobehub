@@ -1,6 +1,7 @@
 import {
   PROJECT_CREATOR_TRANSFER_FIRST,
   PROJECT_MEMBER_ROLES,
+  PROJECT_PRIVATE_TRANSFER,
   type ProjectMemberRole,
 } from '@lobechat/types';
 import { normalizeSiteOrigin } from '@lobechat/utils/siteOrigin';
@@ -216,7 +217,7 @@ export class ProjectReviewService {
    * usual case is a creator who has left, so there is nobody to send a transfer
    * request. The previous creator keeps the project role they already had
    * (inherited or overridden) and only loses what is reserved for the creator,
-   * such as changing visibility, or seeing the project at all when it is private.
+   * such as changing visibility.
    */
   async transferProject(projectId: string, userId: string) {
     const project = await findProjectReviewScope(this.db, projectId);
@@ -230,13 +231,11 @@ export class ProjectReviewService {
         code: 'BAD_REQUEST',
         message: 'Only a workspace project can be transferred',
       });
-    // A private project is hidden from everyone but its creator, admins included,
-    // so only the creator may give it away.
-    if (project.visibility === 'private' && project.userId !== this.userId)
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message: 'Only the creator can transfer a private project',
-      });
+    // A private project's main agent, tasks and libraries are private to its
+    // creator too; moving only the project would leave the new owner a project
+    // with those pieces missing. It has to be made public first.
+    if (project.visibility === 'private')
+      throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
     if (project.userId === userId)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'This member already owns the project' });
     const transferred = await new ProjectOwnershipRepository(

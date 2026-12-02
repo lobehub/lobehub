@@ -9,7 +9,7 @@ import {
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { PROJECT_CREATOR_TRANSFER_FIRST } from '@lobechat/types';
+import { PROJECT_CREATOR_TRANSFER_FIRST, PROJECT_PRIVATE_TRANSFER } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -362,14 +362,13 @@ describe('ProjectReviewService', () => {
       expect(await ownerOf(projectId)).toBe(ownerId);
     });
 
-    it('lets only the creator give away a private project', async () => {
+    it('refuses a private project, whose private resources would stay with the creator', async () => {
       await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
-      await expect(as(adminId).transferProject(projectId, adminId)).rejects.toMatchObject({
-        code: 'FORBIDDEN',
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: PROJECT_PRIVATE_TRANSFER,
       });
-      await expect(as(ownerId).transferProject(projectId, memberId)).resolves.toMatchObject({
-        userId: memberId,
-      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
     });
 
     it('does not transfer a personal project', async () => {

@@ -7,6 +7,8 @@ import { MembersSettings } from './MembersSettings';
 const mocks = vi.hoisted(() => ({
   confirmModal: vi.fn(),
   data: undefined as unknown,
+  openTransfer: vi.fn(),
+  toastInfo: vi.fn(),
   mutate: vi.fn(),
   removeMember: vi.fn(),
 }));
@@ -14,14 +16,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   confirmModal: mocks.confirmModal,
+  toast: { error: vi.fn(), info: mocks.toastInfo, success: vi.fn() },
 }));
+
+vi.mock('./TransferProjectModal', () => ({ openTransferProjectModal: mocks.openTransfer }));
 
 vi.mock('@/services/projectReview', () => ({
   projectReviewService: { removeMember: mocks.removeMember, setMemberRole: vi.fn() },
-}));
-
-vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
-  useWorkspaceAwareNavigate: () => vi.fn(),
 }));
 
 vi.mock('@/store/project', () => ({
@@ -70,7 +71,7 @@ const project = {
   createdAt: '2026-10-01T08:00:00Z',
   id: 'proj_1',
   userId: 'user_creator',
-  visibility: 'public' as const,
+  visibility: 'public' as 'public' | 'private',
 };
 
 beforeEach(() => {
@@ -150,5 +151,24 @@ describe('MembersSettings', () => {
     await options.onOk();
     expect(mocks.removeMember).toHaveBeenCalledWith('proj_1', 'user_gone');
     expect(mocks.mutate).toHaveBeenCalled();
+  });
+
+  it('asks to make a private project public instead of opening the transfer', () => {
+    mocks.data = { availableMembers: [], creatorLeft: false, members: [], workspaceId: 'ws_1' };
+
+    render(<MembersSettings project={{ ...project, visibility: 'private' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'review.transfer.title' }));
+
+    expect(mocks.toastInfo).toHaveBeenCalledWith('review.transfer.privateBlocked');
+    expect(mocks.openTransfer).not.toHaveBeenCalled();
+  });
+
+  it('opens the transfer picker for a public project', () => {
+    mocks.data = { availableMembers: [], creatorLeft: false, members: [], workspaceId: 'ws_1' };
+
+    render(<MembersSettings project={project} />);
+    fireEvent.click(screen.getByRole('button', { name: 'review.transfer.title' }));
+
+    expect(mocks.openTransfer).toHaveBeenCalled();
   });
 });

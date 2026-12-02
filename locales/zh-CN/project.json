@@ -543,7 +543,7 @@
   "review.transfer.description": "选择一位在职的工作区成员接手该项目。对方将成为项目创建人，原创建人保留当前的项目角色。",
   "review.transfer.empty": "没有可转让的其他在职工作区成员",
   "review.transfer.error": "项目转让失败",
-  "review.transfer.privateDescription": "选择一位在职的工作区成员接手这个私有项目。对方将成为项目创建人，转让后你将无法再看到该项目。",
+  "review.transfer.privateBlocked": "请先把项目设为公开再转让。私有项目的主 Agent 和任务只属于创建人，不会随项目一起转让。",
   "review.transfer.success": "已转让给 {{name}}",
   "review.transfer.title": "转让项目",
   "runnerPicker.auto": "自动",

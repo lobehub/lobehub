@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import SkeletonBar from '@/components/Skeleton/Bar';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { projectReviewService } from '@/services/projectReview';
 import type { ProjectDetail } from '@/store/project';
 import { useProjectStore } from '@/store/project';
@@ -33,7 +32,6 @@ export function MembersSettings({ project }: MembersSettingsProps) {
   const { data, error, mutate } = useProjectMembers(projectId);
   const actorId = useUserStore(userProfileSelectors.userId);
   const transferProject = useProjectStore((s) => s.transferProject);
-  const navigate = useWorkspaceAwareNavigate();
   const [busyId, setBusyId] = useState<string>();
 
   if (isForbidden(error)) return <Empty description={t('review.accessForbidden')} />;
@@ -86,16 +84,20 @@ export function MembersSettings({ project }: MembersSettingsProps) {
     }
   };
 
-  // Only its creator sees a private project, so handing one over takes it out of their reach.
+  // A private project's agents and tasks stay private to its creator, so it is made public first.
   const isPrivate = project.visibility === 'private';
   const openTransfer = () => {
+    if (isPrivate) {
+      toast.info(t('review.transfer.privateBlocked'));
+      return;
+    }
     const candidates = transferCandidates(data, project.userId);
     openTransferProjectModal({
       candidates,
-      isPrivate,
       onTransfer: async (userId) => {
         try {
-          await transferProject(projectId, userId, { losesAccess: isPrivate });
+          await transferProject(projectId, userId);
+          await mutate();
         } catch (error) {
           console.error('Failed to transfer project', error);
           toast.error(t('review.transfer.error'));
@@ -103,8 +105,6 @@ export function MembersSettings({ project }: MembersSettingsProps) {
         }
         const name = candidates.find((member) => member.userId === userId)?.name;
         toast.success(t('review.transfer.success', { name }));
-        if (isPrivate) navigate('/projects', { replace: true });
-        else await mutate();
       },
     });
   };

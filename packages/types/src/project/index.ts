@@ -54,4 +54,7 @@ export const PROJECT_MEMBER_ROLES = ['viewer', 'member', 'admin'] as const;
 /** Error message when removing a project's creator, who must hand the project over first. */
 export const PROJECT_CREATOR_TRANSFER_FIRST = 'PROJECT_CREATOR_TRANSFER_FIRST';
 
+/** Error message when transferring a private project, whose private resources would stay behind. */
+export const PROJECT_PRIVATE_TRANSFER = 'PROJECT_PRIVATE_TRANSFER';
+
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];

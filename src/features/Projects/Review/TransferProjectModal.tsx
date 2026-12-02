@@ -11,18 +11,12 @@ import { filterMemberCandidates } from './memberSearch';
 
 interface TransferProjectContentProps {
   candidates: MemberCandidate[];
-  /** The previous creator loses sight of a private project once it is handed over. */
-  isPrivate?: boolean;
   /** Resolves once the project has a new creator; rejects to keep the dialog open. */
   onTransfer: (userId: string) => Promise<void>;
 }
 
 /** Pick the one active workspace member who takes the project over. */
-function TransferProjectContent({
-  candidates,
-  isPrivate,
-  onTransfer,
-}: TransferProjectContentProps) {
+function TransferProjectContent({ candidates, onTransfer }: TransferProjectContentProps) {
   const { t } = useTranslation('project');
   const { close } = useModalContext();
   const [query, setQuery] = useState('');
@@ -46,9 +40,7 @@ function TransferProjectContent({
   return (
     <Flexbox>
       <Flexbox gap={12} {...stylex.props(memberPickerStyles.header)}>
-        <Text type="secondary">
-          {t(isPrivate ? 'review.transfer.privateDescription' : 'review.transfer.description')}
-        </Text>
+        <Text type="secondary">{t('review.transfer.description')}</Text>
         <SearchBar
           autoFocus
           placeholder={t('review.members.search')}

@@ -412,8 +412,8 @@ export default {
   'review.transfer.empty': 'No other active workspace members to transfer to',
   'review.transfer.error': 'Could not transfer the project',
   'review.transfer.success': 'Transferred to {{name}}',
-  'review.transfer.privateDescription':
-    'Choose an active workspace member to take over this private project. They become its creator, and you will no longer see it once it is handed over.',
+  'review.transfer.privateBlocked':
+    'Make this project public before transferring it. Its main agent and tasks are private to the creator and would not move with it.',
   'review.transfer.title': 'Transfer project',
   'review.members.inheritRole': 'Follow workspace role',
   'review.members.roleInheritance':
