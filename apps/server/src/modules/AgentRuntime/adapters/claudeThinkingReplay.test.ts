@@ -15,6 +15,7 @@
  * byte-identical to the stored reasoning, ahead of that step's `tool_use`.
  * @see https://platform.claude.com/docs/en/build-with-claude/thinking#preserving-thinking-blocks
  */
+import Anthropic from '@anthropic-ai/sdk';
 import { InvokeModelWithResponseStreamCommand } from '@aws-sdk/client-bedrock-runtime';
 import type { CallLLMPayload } from '@lobechat/agent-runtime';
 import { parse } from '@lobechat/conversation-flow';
@@ -196,13 +197,28 @@ const TOOLS = [
   },
 ];
 
-const anthropicRequest = async (dbRows: unknown[]) => {
+// What Claude returns once `system`, `tools` or an earlier message changed after a block was
+// signed (history-editing check), e.g. a chat resumed the next day under a new system date.
+const PREFIX_MISMATCH =
+  'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.';
+
+const anthropicRequest = async (dbRows: unknown[], { refuseReplayOnce = false } = {}) => {
   const source = { model: ANTHROPIC_MODEL, provider: 'anthropic' };
   const { hints, messages } = await buildStepMessages(dbRows, source);
   const runtime = new LobeAnthropicAI({ apiKey: 'test' });
   const create = vi
     .spyOn(runtime['client'].messages, 'create')
     .mockResolvedValue(new ReadableStream() as any);
+  if (refuseReplayOnce) {
+    create.mockRejectedValueOnce(
+      new Anthropic.BadRequestError(
+        400,
+        { error: { message: PREFIX_MISMATCH, type: 'invalid_request_error' }, type: 'error' },
+        undefined,
+        new Headers(),
+      ),
+    );
+  }
 
   await runtime.chat({
     messages: messages as any,
@@ -213,7 +229,11 @@ const anthropicRequest = async (dbRows: unknown[]) => {
     tools: TOOLS,
   });
 
-  return { body: create.mock.calls[0][0] as any, hints };
+  return {
+    bodies: create.mock.calls.map(([body]) => body as any),
+    body: create.mock.calls[0][0] as any,
+    hints,
+  };
 };
 
 const bedrockRequest = async (dbRows: unknown[]) => {
@@ -321,6 +341,24 @@ describe('Claude thinking replay across tool-calling steps', () => {
       expect(body).not.toHaveProperty('preserveThinking');
       expect(body).not.toHaveProperty('preserve_thinking');
     });
+  });
+
+  it('keeps a chat completing when Claude refuses the replayed thinking', async () => {
+    const rows = toolLoopRows({ model: ANTHROPIC_MODEL, provider: 'anthropic' }).slice(
+      0,
+      STEP_3_ROWS,
+    );
+    const { bodies } = await anthropicRequest(rows, { refuseReplayOnce: true });
+
+    expect(bodies).toHaveLength(2);
+    // The first attempt replays the signed thinking; the retry sends the same turns without it.
+    expectSignedThinkingBeforeToolUse(turnFor(bodies[0], 'tool-1'), 'tool-1', rows[1].reasoning!);
+    const retry = bodies[1];
+    expect(turnFor(retry, 'tool-1').map((block) => block.type)).toEqual(['tool_use']);
+    expect(turnFor(retry, 'tool-2').map((block) => block.type)).toEqual(['tool_use']);
+    expect(JSON.stringify(retry)).not.toContain(SIG_STEP_1);
+    expect(JSON.stringify(retry)).not.toContain(SIG_STEP_2);
+    expect(retry.system).toEqual(bodies[0].system);
   });
 
   it('replays an earlier finished turn and skips a DeepSeek turn in the same topic', async () => {

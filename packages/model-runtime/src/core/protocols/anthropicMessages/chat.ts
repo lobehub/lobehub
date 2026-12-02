@@ -4,6 +4,7 @@ import debug from 'debug';
 
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
 import { isAlwaysThinkingClaudeModel } from '../../../providers/anthropic/modelId';
+import { sendWithThinkingSignatureRecovery } from '../../../providers/anthropic/thinkingSignatureRecovery';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugStream } from '../../../utils/debugStream';
@@ -81,26 +82,37 @@ export const chatViaMessages = async (
     ...requestPayload,
     metadata: options?.user ? { user_id: options.user } : undefined,
   };
-  const providerRequestStartedAt = Date.now();
-  const providerResponseDiagnostics = initializeAnthropicDiagnostics({
-    diagnostics: options?.diagnostics,
-    endpoint: desensitizeUrl(runtime.baseURL),
-    payload: providerRequestPayload,
-    sentAt: providerRequestStartedAt,
-  });
-  const responsePromise = runtime.client.messages.create(providerRequestPayload, {
-    headers,
-    signal: options?.signal,
-  });
-  /**
-   * Custom Anthropic-compatible clients may return a plain Promise instead
-   * of the SDK's APIPromise. Prefer withResponse() for request IDs and safe
-   * headers, while preserving compatibility with those clients.
-   */
-  const responseWithMetadata =
-    typeof responsePromise.withResponse === 'function'
+  const initializeDiagnostics = (body: typeof providerRequestPayload) =>
+    initializeAnthropicDiagnostics({
+      diagnostics: options?.diagnostics,
+      endpoint: desensitizeUrl(runtime.baseURL),
+      payload: body,
+      sentAt: Date.now(),
+    });
+  let providerResponseDiagnostics = initializeDiagnostics(providerRequestPayload);
+  const sendRequest = async (body: typeof providerRequestPayload) => {
+    const responsePromise = runtime.client.messages.create(body, {
+      headers,
+      signal: options?.signal,
+    });
+    /**
+     * Custom Anthropic-compatible clients may return a plain Promise instead
+     * of the SDK's APIPromise. Prefer withResponse() for request IDs and safe
+     * headers, while preserving compatibility with those clients.
+     */
+    return typeof responsePromise.withResponse === 'function'
       ? await responsePromise.withResponse()
       : { data: await responsePromise };
+  };
+  // A Claude refusal of replayed thinking (history-editing check) retries once without it.
+  const responseWithMetadata = await sendWithThinkingSignatureRecovery({
+    models: [providerRequestPayload.model, payload.model],
+    onRetry: (retryPayload) => {
+      providerResponseDiagnostics = initializeDiagnostics(retryPayload);
+    },
+    payload: providerRequestPayload,
+    send: sendRequest,
+  });
   const response = responseWithMetadata.data;
   recordAnthropicResponseMetadata(providerResponseDiagnostics, {
     requestId: 'request_id' in responseWithMetadata ? responseWithMetadata.request_id : undefined,

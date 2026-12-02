@@ -51,6 +51,7 @@ import { StreamingResponse } from '../../utils/response';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
 import { rejectsDisabledThinkingAtEffort, resolveAnthropicEffort } from '../anthropic/modelId';
+import { sendWithThinkingSignatureRecovery } from '../anthropic/thinkingSignatureRecovery';
 import { recordBedrockResponseEvent } from './providerDiagnostics';
 
 /**
@@ -384,23 +385,37 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       };
     }
 
-    const command = new InvokeModelWithResponseStreamCommand({
-      accept: 'application/json',
-      body: JSON.stringify(anthropicPayload),
-      contentType: 'application/json',
-      modelId: this.resolveModelId(model),
-    });
-    const providerResponseDiagnostics = initializeProviderDiagnostics({
-      apiMode: 'bedrock_claude_messages',
-      diagnostics: options?.diagnostics,
-      endpoint: `bedrock:${this.region}`,
-      payload: anthropicPayload,
-      sentAt: Date.now(),
-    });
+    const modelId = this.resolveModelId(model);
+    const initializeDiagnostics = (body: typeof anthropicPayload) =>
+      initializeProviderDiagnostics({
+        apiMode: 'bedrock_claude_messages',
+        diagnostics: options?.diagnostics,
+        endpoint: `bedrock:${this.region}`,
+        payload: body,
+        sentAt: Date.now(),
+      });
+    let providerResponseDiagnostics = initializeDiagnostics(anthropicPayload);
 
     try {
-      // Ask Claude for a streaming chat completion given the prompt
-      const res = await this.client.send(command, { abortSignal: options?.signal });
+      // Ask Claude for a streaming chat completion given the prompt. A refusal of replayed
+      // thinking (history-editing check) retries once without it.
+      const res = await sendWithThinkingSignatureRecovery({
+        models: [modelId, model],
+        onRetry: (retryPayload) => {
+          providerResponseDiagnostics = initializeDiagnostics(retryPayload);
+        },
+        payload: anthropicPayload,
+        send: (body) =>
+          this.client.send(
+            new InvokeModelWithResponseStreamCommand({
+              accept: 'application/json',
+              body: JSON.stringify(body),
+              contentType: 'application/json',
+              modelId,
+            }),
+            { abortSignal: options?.signal },
+          ),
+      });
 
       if (providerResponseDiagnostics) {
         providerResponseDiagnostics.requestId = res.$metadata?.requestId;
