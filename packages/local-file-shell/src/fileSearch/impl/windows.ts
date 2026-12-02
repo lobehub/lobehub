@@ -304,9 +304,12 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
         return this.globWithFastGlob(params);
       }
 
+      // `fd` is a Rust binary and writes `\n` on every platform; splitting on the Windows
+      // `\r\n` collapsed the whole listing into one concatenated path, which then failed
+      // `stat()` in getFilesWithStats and was reported as a single bogus file.
       const files = stdout
         .trim()
-        .split('\r\n')
+        .split(/\r?\n/)
         .filter((line) => line.trim());
       const limitedFiles = limit ? files.slice(0, limit) : files;
 
