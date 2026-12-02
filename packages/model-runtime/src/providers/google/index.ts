@@ -50,6 +50,7 @@ import {
   createSignatureScope,
   getRuntimeSignatureScopeSource,
 } from '../../utils/signatureScope';
+import { systemPromptText } from '../../utils/systemPromptText';
 import { createGoogleImage } from './createImage';
 import { createGeminiSpeech } from './createSpeech';
 import { createGoogleVideo, isGeminiOmniVideoModel, pollGoogleVideoOperation } from './createVideo';
@@ -648,13 +649,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   }
 
   private buildPayload(payload: ChatStreamPayload) {
-    const system_message = payload.messages.find((m) => m.role === 'system');
     const user_messages = payload.messages.filter((m) => m.role !== 'system');
 
     return {
       ...payload,
       messages: user_messages,
-      system: system_message?.content,
+      system: systemPromptText(payload.messages),
     };
   }
 

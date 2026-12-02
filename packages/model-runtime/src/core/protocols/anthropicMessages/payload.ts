@@ -3,6 +3,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
 import { rejectsDisabledThinkingAtEffort } from '../../../providers/anthropic/modelId';
 import type { ChatStreamPayload } from '../../../types';
+import { systemPromptText as joinSystemPrompts } from '../../../utils/systemPromptText';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
 import { type ComputeChatCostOptions } from '../../usageConverters/utils/computeChatCost';
 import { buildAnthropicMessages, buildAnthropicTools, buildSearchTool } from './messages';
@@ -40,13 +41,8 @@ export const buildDefaultAnthropicPayload = async (
     thinking,
   });
 
-  // Filter out empty/whitespace-only system prompts — Anthropic API rejects them
-  const systemMessage = messages.find((message) => message.role === 'system');
   const userMessages = messages.filter((message) => message.role !== 'system');
-  const systemPromptText =
-    typeof systemMessage?.content === 'string' && systemMessage.content.trim()
-      ? systemMessage.content
-      : undefined;
+  const systemPromptText = joinSystemPrompts(messages);
 
   const systemPrompts = systemPromptText
     ? ([
