@@ -118,6 +118,20 @@ describe('extractSkillImportRoutes', () => {
       ).toEqual([{ method: 'readPage', url: 'https://docs.acme.com/agent-skills/release-notes' }]);
     });
 
+    // A repo or archive that names a skill is an importSkill source; reading it as a page told
+    // the model it was not installable.
+    it('routes a GitHub repo that names a skill to importSkill without install intent', () => {
+      expect(extractSkillImportRoutes('Use this skill https://github.com/acme/pdf-skill')).toEqual([
+        { method: 'importSkill', type: 'url', url: 'https://github.com/acme/pdf-skill' },
+      ]);
+    });
+
+    it('routes a ZIP that names a skill to importSkill without install intent', () => {
+      expect(extractSkillImportRoutes('Use this skill https://example.com/skills/pdf.zip')).toEqual(
+        [{ method: 'importSkill', type: 'zip', url: 'https://example.com/skills/pdf.zip' }],
+      );
+    });
+
     it('ignores a page that does not name a skill', () => {
       expect(extractSkillImportRoutes('read https://example.com/blog/post')).toEqual([]);
     });

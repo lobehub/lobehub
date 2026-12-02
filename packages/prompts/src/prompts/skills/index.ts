@@ -30,6 +30,11 @@ export interface SkillsPromptOptions {
    * filesystem skill by reading its SKILL.md. Defaults to true.
    */
   canActivateSkill?: boolean;
+  /**
+   * Whether the Skill Store is enabled or discoverable this run, so a linked
+   * skill can be installed. Defaults to true.
+   */
+  canInstallSkill?: boolean;
 }
 
 /**
@@ -128,12 +133,20 @@ const compactSkillTags = (
  * reads as "use the matching entry", and activateSkill either misses or loads a
  * different installed skill that shares its name.
  */
-const skillsIntro = (canActivateSkill: boolean, hasFilesystemSkill: boolean) => {
+const skillsIntro = (
+  canActivateSkill: boolean,
+  canInstallSkill: boolean,
+  hasFilesystemSkill: boolean,
+) => {
   const head =
     'The following skills are installed and provide specialized instructions for specific tasks.';
   if (canActivateSkill)
     return `${head}
-Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.`;
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, ${
+      canInstallSkill
+        ? 'so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.'
+        : 'and it cannot be installed in this run, so do not activate a listed skill in its place.'
+    }`;
   return hasFilesystemSkill
     ? `${head}
 activateSkill is not available in this run, so only the skills with source="project" or source="device" can be loaded.`
@@ -147,7 +160,7 @@ const COMPACT_HEADER_RESERVE = 1200;
 export const skillsPrompts = (skills: SkillItem[], options: SkillsPromptOptions = {}) => {
   if (skills.length === 0) return '';
 
-  const { canActivateSkill = true } = options;
+  const { canActivateSkill = true, canInstallSkill = true } = options;
 
   const hasFilesystemSkill = skills.some(isFilesystemSkill);
   // Activation records the skill for the run, which is how `execScript` finds
@@ -160,7 +173,7 @@ export const skillsPrompts = (skills: SkillItem[], options: SkillsPromptOptions 
       : `\nFor a skill with source="project" or source="device", load it by calling the readFile tool on its \`location\` path and resolve relative paths against its parent directory (parent of SKILL.md).`;
 
   const skillTags = skills.map((skill) => skillPrompt(skill)).join('\n');
-  const full = `${skillsIntro(canActivateSkill, hasFilesystemSkill)}${filesystemHint}
+  const full = `${skillsIntro(canActivateSkill, canInstallSkill, hasFilesystemSkill)}${filesystemHint}
 
 <available_skills>
 ${skillTags}
@@ -193,7 +206,7 @@ ${skillTags}
     );
   }
 
-  return `${skillsIntro(canActivateSkill, hasFilesystemSkill)}
+  return `${skillsIntro(canActivateSkill, canInstallSkill, hasFilesystemSkill)}
 ${notes.join('\n')}
 
 <available_skills>

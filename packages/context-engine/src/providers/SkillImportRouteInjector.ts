@@ -91,7 +91,7 @@ const MAX_ROUTES = 5;
  * LobeHub pages are left out: a skill page there is resolved to `importFromMarket` above, and the
  * rest (the marketplace index) is browsed with `searchSkill`, not read.
  */
-const isSkillPage = (url: string): boolean => {
+const namesSkill = (url: string): boolean => {
   try {
     const { host, pathname } = new URL(url);
     if (/(?:^|\.)lobehub\.com$/i.test(host)) return false;
@@ -115,8 +115,10 @@ const classify = (url: string, hasInstallIntent: boolean): SkillImportRoute | nu
     return { method: 'importSkill', type: 'url', url };
   }
 
-  // Ambiguous sources: a repo or an archive is only a skill when the user says so.
-  if (hasInstallIntent) {
+  // Ambiguous sources: a repo or an archive is only a skill when the user says so or its URL
+  // names a skill.
+  const isNamedSkill = namesSkill(url);
+  if (hasInstallIntent || isNamedSkill) {
     if (GITHUB_URL.test(url)) return { method: 'importSkill', type: 'url', url };
     if (ZIP_URL.test(url)) return { method: 'importSkill', type: 'zip', url };
   }
@@ -124,7 +126,7 @@ const classify = (url: string, hasInstallIntent: boolean): SkillImportRoute | nu
   // Any other page whose host or path names a skill (a skill directory site, a docs page):
   // not installable as is, but still a linked skill the model must not look up in
   // <available_skills>.
-  if (isSkillPage(url)) return { method: 'readPage', url };
+  if (isNamedSkill) return { method: 'readPage', url };
 
   return null;
 };

@@ -128,6 +128,15 @@ For a skill with source="project" or source="device", load it with activateSkill
     expect(prompt).not.toContain('do not bypass activation with readFile');
   });
 
+  it('does not send a linked skill to the Skill Store when the run cannot reach it', () => {
+    const skills: SkillItem[] = [{ description: 'PDF tools', identifier: 'pdf', name: 'pdf' }];
+
+    const prompt = skillsPrompts(skills, { canInstallSkill: false });
+
+    expect(prompt).not.toContain('lobe-skill-store');
+    expect(prompt).toContain('cannot be installed in this run');
+  });
+
   it('should return empty string for empty skills array', () => {
     expect(skillsPrompts([])).toBe('');
   });

@@ -33,7 +33,7 @@ export const formatSelectedSkills = (selectedSkills: RuntimeSelectedSkill[]): st
       loaded &&
         'The instructions of a skill below that has content are already loaded: do NOT call activateSkill for it, use the provided content directly.',
       unloaded &&
-        'A skill below without content is not loaded yet: load it with activateSkill by its name.',
+        'A skill below without content is not loaded yet: load it by its name the way <available_skills> describes.',
     ]
       .filter(Boolean)
       .join(' '),
