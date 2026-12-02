@@ -127,3 +127,13 @@ it('uses the trusted visitor scope for a file and its own shared topic', async (
     'topic:topic',
   ]);
 });
+it('checks each repeated source once and stays linear for a long topic', async () => {
+  mocks.file.mockImplementation(async (id: string) => (id.startsWith('f-0-') ? undefined : { id }));
+  const unique = Array.from({ length: 2000 }, (_, index) => `file:f-${index % 10}-${index}`);
+  const sourceIds = Array.from({ length: 20 }, () => unique).flat();
+  const started = performance.now();
+  const revoked = await revokedContextSources(ctx, sourceIds);
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(mocks.file).toHaveBeenCalledTimes(unique.length);
+  expect(revoked).toEqual(sourceIds.filter((source) => source.startsWith('file:f-0-')));
+});
