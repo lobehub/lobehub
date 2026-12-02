@@ -3827,6 +3827,7 @@
   "workspace.billingPage.unifiedPlans.seats.updated": "席位已更新。",
   "workspace.billingPage.unifiedPlans.wizard.free": "从免费版开始",
   "workspace.billingPage.unifiedPlans.wizard.freeDesc": "无套餐费用，包含 {{included}} 个席位。",
+  "workspace.billingPage.unifiedPlans.wizard.loadFailed": "套餐加载失败，请检查网络后重试。",
   "workspace.billingPage.unifiedPlans.wizard.seatsHint": "前 {{included}} 名成员免费，可以现在或之后增加席位。",
   "workspace.billingPage.unifiedPlans.wizard.select": "选择",
   "workspace.billingPage.unifiedPlans.wizard.selected": "已选择",

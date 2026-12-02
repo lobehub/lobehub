@@ -3175,6 +3175,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
+  'workspace.billingPage.unifiedPlans.wizard.loadFailed':
+    "Couldn't load the plans. Check your connection and try again.",
   'workspace.billingPage.unifiedPlans.wizard.seatsHint':
     'The first {{included}} members are free. Add seats now or later.',
   'workspace.billingPage.unifiedPlans.wizard.select': 'Select',
