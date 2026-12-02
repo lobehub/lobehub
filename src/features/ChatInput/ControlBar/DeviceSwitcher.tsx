@@ -5,6 +5,7 @@ import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { deviceService } from '@/services/device';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -17,6 +18,7 @@ import HeteroDeviceSwitcher from './HeteroDeviceSwitcher';
 import ProjectDeviceSwitcher from './ProjectDeviceSwitcher';
 import { type ProjectDeviceTarget } from './projectDeviceTargets';
 import { wakeManagedDeviceAndWait } from './reconnectDevice';
+import { showManagedDeviceWakeError } from './showManagedDeviceWakeError';
 import { useBlankProjectAuto } from './useBlankProjectAuto';
 import {
   useActiveProjectDirectoryTopicId,
@@ -38,6 +40,7 @@ const ProjectTopicDeviceSwitcher = ({
   topicId,
 }: DeviceSwitcherProps & { topicId: string }) => {
   const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
   const { directories, directoryId } = useProjectTopicDirectory(topicId);
   const moveTopic = useProjectDirectoryStore((s) => s.moveTopic);
   const refreshTopic = useChatStore((s) => s.refreshTopic);
@@ -52,8 +55,8 @@ const ProjectTopicDeviceSwitcher = ({
       }),
       okText: t('heteroAgent.executionTarget.switchTopic.ok'),
       onOk: async () => {
-        try {
-          if (device && isWakeableManagedDevice(device)) {
+        if (device && isWakeableManagedDevice(device)) {
+          try {
             const outcome = await wakeManagedDeviceAndWait(device, {
               refreshDevices: async () =>
                 (await refreshDevices())?.filter((d) => d.scope === device.scope),
@@ -63,7 +66,12 @@ const ProjectTopicDeviceSwitcher = ({
               toast.info(t('workingDirectory.deviceWakeSlow', { ns: 'device' }));
               return;
             }
+          } catch (error) {
+            showManagedDeviceWakeError(error, t, navigate);
+            return;
           }
+        }
+        try {
           await moveTopic({ directoryId: directory.id, topicId });
           await refreshTopic();
         } catch (error) {

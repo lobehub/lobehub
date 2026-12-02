@@ -34,7 +34,9 @@ const pickerProps = vi.hoisted(() => ({ current: undefined as any }));
 
 const move = vi.hoisted(() => ({
   confirm: vi.fn<(options: { onOk: () => Promise<void> }) => void>(),
+  error: vi.fn(),
   moveTopic: vi.fn(),
+  navigate: vi.fn(),
   refreshDevices: vi.fn(),
   wake: vi.fn(),
 }));
@@ -42,6 +44,10 @@ const move = vi.hoisted(() => ({
 vi.mock('@lobehub/ui', async (original) => ({
   ...(await original<object>()),
   confirmModal: move.confirm,
+  toast: { error: move.error },
+}));
+vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
+  useWorkspaceAwareNavigate: () => move.navigate,
 }));
 vi.mock('@/services/device', () => ({ deviceService: { wakeManagedDevice: move.wake } }));
 vi.mock('@/store/device/useDeviceList', () => ({
@@ -179,6 +185,36 @@ describe('DeviceSwitcher', () => {
     presence.resolve([{ ...device, online: true }]);
     await confirmed;
     expect(move.moveTopic).toHaveBeenCalledWith({ directoryId: 'dir-b', topicId: 'topic-1' });
+  });
+
+  it.each([
+    ['MANAGED_DEVICE_FUNDS_EXHAUSTED', 'wakeNoDeviceTime'],
+    ['MANAGED_DEVICE_QUOTA_EXCEEDED', 'wakeRunningLimit'],
+  ])('explains %s and offers usage settings without moving the topic', async (code, key) => {
+    state.activeTopicId = 'topic-1';
+    state.topics = { 'topic-1': { projectId: 'project-1', projectWorkingDirectoryId: 'dir-a' } };
+    move.wake.mockRejectedValueOnce(new Error(code));
+    move.moveTopic.mockClear();
+
+    render(<DeviceSwitcher agentId="agent-1" />);
+    pickerProps.current.onSelect({
+      device: {
+        deviceId: 'device-b',
+        identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+        online: false,
+        scope: 'workspace',
+      },
+      directory: directories[1],
+      label: 'Device B',
+    });
+    await move.confirm.mock.lastCall![0].onOk();
+
+    expect(move.moveTopic).not.toHaveBeenCalled();
+    const notification = move.error.mock.lastCall![0];
+    expect(notification.title).toBe(`heteroAgent.executionTarget.${key}`);
+    expect(notification.actions[0].label).toBe('heteroAgent.executionTarget.wakeUpgradeAction');
+    notification.actions[0].onClick();
+    expect(move.navigate).toHaveBeenCalledWith('/settings/usage');
   });
 
   // Acceptance (T-14984): a project conversation running on the agent's own

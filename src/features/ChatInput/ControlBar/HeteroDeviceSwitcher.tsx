@@ -59,18 +59,13 @@ import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
+import { reconnectDevice } from './reconnectDevice';
+import { showManagedDeviceWakeError } from './showManagedDeviceWakeError';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
 import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
-
-/** Toast for each wake refusal the user can act on. */
-const WAKE_REFUSAL_MESSAGE_KEYS = {
-  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
-  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
-} as const;
 
 const styles = stylex.create({
   button: {
@@ -311,27 +306,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
-        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
-        if (refusal) {
-          toast.error({
-            actions: [
-              {
-                label: t('heteroAgent.executionTarget.wakeUpgradeAction'),
-                onClick: () => navigate('/settings/usage'),
-              },
-            ],
-            duration: 8000,
-            title: t(WAKE_REFUSAL_MESSAGE_KEYS[refusal]),
-          });
-        } else {
-          toast.error(
-            t(
-              managed
-                ? 'heteroAgent.executionTarget.wakeFailed'
-                : 'heteroAgent.executionTarget.reconnectFailed',
-            ),
-          );
-        }
+        if (managed) showManagedDeviceWakeError(error, t, navigate);
+        else toast.error(t('heteroAgent.executionTarget.reconnectFailed'));
       } finally {
         setReconnectingDeviceId(undefined);
       }
