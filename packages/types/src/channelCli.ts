@@ -41,7 +41,11 @@ interface WithRequestKey {
  * without channels has none of them.
  */
 export interface ChannelCliApi {
-  archiveOtherThread: Mutation<ChannelArchiveThreadParams, ChannelArchivedThread>;
+  /**
+   * Optional while servers that serve channels add it: the overlay type check runs this contract
+   * against servers released before it. The CLI reports a server without it.
+   */
+  archiveOtherThread?: Mutation<ChannelArchiveThreadParams, ChannelArchivedThread>;
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;

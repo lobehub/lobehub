@@ -110,8 +110,9 @@ export const registerChannelCommand = (program: Command) => {
     .option('--reason <text>', 'One short sentence on why')
     .option('--json', 'Print structured JSON')
     .action(async (threadId: string, options: { reason?: string }) => {
-      const channel = await getChannelApi();
-      outputJson(await channel.archiveOtherThread.mutate({ reason: options.reason, threadId }));
+      const { archiveOtherThread } = await getChannelApi();
+      if (!archiveOtherThread) throw new Error('This server cannot archive Threads yet');
+      outputJson(await archiveOtherThread.mutate({ reason: options.reason, threadId }));
     });
   channel
     .command('list')
