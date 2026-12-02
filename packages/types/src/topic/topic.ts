@@ -126,6 +126,11 @@ export interface ChatTopicBotContext {
 export interface OnboardingSessionSnapshot {
   finishedAt?: string;
   lastActiveAt: string;
+  /**
+   * Written by Cloud's diagnostic onboarding topics, read by nothing. Kept so
+   * Cloud type-checks against both sides of this change; remove once Cloud stops writing it.
+   */
+  phase?: string;
   startedAt: string;
   taskRecommendations?: OnboardingTaskRecommendationSession;
   understanding?: OnboardingUnderstandingSession;
