@@ -7,6 +7,7 @@ import {
   confirmModal,
   createStaticStyles,
   cssVar,
+  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -16,6 +17,7 @@ import {
 } from '@lobehub/ui';
 import { useInViewport } from 'ahooks';
 import {
+  CloudIcon,
   EyeOffIcon,
   GlobeIcon,
   MoreVerticalIcon,
@@ -90,6 +92,7 @@ const styles = createStaticStyles(({ css }) => ({
     white-space: nowrap;
   `,
   footer: css`
+    min-height: 46px;
     margin-block-start: auto;
     padding-block: ${densityVars.contentGap};
     padding-inline: 20px;
@@ -110,6 +113,10 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTileCloud: css`
+    color: ${cssVar.colorInfoText};
+    background: ${cssVar.colorInfoBg};
   `,
   infoGrid: css`
     display: grid;
@@ -263,7 +270,9 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
     >
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
-          <div className={styles.iconTile}>{getDeviceIcon(device.platform, 22)}</div>
+          <div className={cx(styles.iconTile, isManaged && styles.iconTileCloud)}>
+            {isManaged ? <Icon icon={CloudIcon} size={22} /> : getDeviceIcon(device.platform, 22)}
+          </div>
 
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>

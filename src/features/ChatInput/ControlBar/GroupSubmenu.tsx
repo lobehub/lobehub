@@ -5,7 +5,6 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
 
 import OptionRow from './OptionRow';
-import SubmenuHeader from './SubmenuHeader';
 
 const styles = stylex.create({
   list: {
@@ -55,8 +54,7 @@ const GroupSubmenu = memo<GroupSubmenuProps>(
       styles={SUBMENU_STYLES}
       trigger={['hover', 'click']}
       content={
-        <Flexbox gap={2} style={{ maxWidth: 280, minWidth: 240 }}>
-          <SubmenuHeader title={label} />
+        <Flexbox gap={2} style={{ maxWidth: 280, minWidth: 220 }}>
           <div {...stylex.props(styles.list)}>{children}</div>
         </Flexbox>
       }

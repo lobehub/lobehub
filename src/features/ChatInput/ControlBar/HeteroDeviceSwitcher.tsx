@@ -477,7 +477,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     },
   );
   const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(otherDevices);
-  const privateDevices = isWorkspaceAgent ? privateWorkspace : [];
+  const privateDevices = isWorkspaceAgent
+    ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
+    : [];
   // A manager's pick on a published fixed Agent writes the shared contract,
   // which the server only accepts with a public device
   // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
@@ -493,7 +495,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
       : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
+  const workspaceCloudDevices = isWorkspaceAgent
+    ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
+    : [];
+  const workspaceOwnDevices = workspaceDevices.filter((d) => !isManagedCloudDevice(d));
   const personalOnlyDevices = isWorkspaceAgent ? [] : personal;
+  const personalCloudDevices = personalOnlyDevices.filter(isManagedCloudDevice);
+  const personalOwnDevices = personalOnlyDevices.filter((d) => !isManagedCloudDevice(d));
   // Workspace agents always render the Private / Workspace group split (even
   // when one side is empty — the labels tell the user which pool they're
   // looking at). Personal mode stays flat.
@@ -575,7 +583,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
   } else if (chipExecutionTarget === 'device') {
-    chipIcon = <ExecutionTargetIcon devicePlatform={boundDevice?.platform} target={'device'} />;
+    chipIcon = (
+      <ExecutionTargetIcon
+        devicePlatform={boundDevice?.platform}
+        isCloud={!!boundDevice && isManagedCloudDevice(boundDevice)}
+        target={'device'}
+      />
+    );
     chipLabel = canShowExecutionTargetSelector
       ? (boundDevice?.friendlyName ??
         boundDevice?.hostname ??
@@ -817,6 +831,19 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ) : null}
       {/* Devices sit one level down too, a row per group: the list keeps
           growing, and the environments above should not scroll away with it. */}
+      {showDeviceGroups && workspaceCloudDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={workspaceCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
+          renderDevice={(d) =>
+            renderDeviceRow(d, {
+              blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
+            })
+          }
+        />
+      ) : null}
       {showDeviceGroups && privateDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
@@ -826,19 +853,28 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           renderDevice={(d) => renderDeviceRow(d, { blockedReason: privateDeviceBlockedReason })}
         />
       ) : null}
-      {showDeviceGroups && workspaceDevices.length > 0 ? (
+      {showDeviceGroups && workspaceOwnDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={workspaceDevices}
+          devices={workspaceOwnDevices}
           kind={'workspace'}
           label={t('heteroAgent.executionTarget.workspaceGroup')}
           renderDevice={renderDeviceRow}
         />
       ) : null}
-      {!showDeviceGroups && personalOnlyDevices.length > 0 ? (
+      {!showDeviceGroups && personalCloudDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={personalOnlyDevices}
+          devices={personalCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
+          renderDevice={renderDeviceRow}
+        />
+      ) : null}
+      {!showDeviceGroups && personalOwnDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={personalOwnDevices}
           kind={'devices'}
           renderDevice={renderDeviceRow}
           label={t(
