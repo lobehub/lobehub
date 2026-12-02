@@ -64,7 +64,11 @@ import type {
 } from '../types/run.type';
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
 import type { ToolResultImage } from './client-tool-resume.responses';
-import { ClientToolResumeError, resumeParkedClientTools } from './client-tool-resume.responses';
+import {
+  ClientToolResumeError,
+  resumeParkedClientTools,
+  stopParkedClientTools,
+} from './client-tool-resume.responses';
 import { assertReasoningEffortLevel } from './reasoning-effort';
 import { toContextFragments } from './run-context';
 
@@ -602,12 +606,27 @@ export class RunRestService extends BaseService {
         { batchId: batch!.id, operationId: id, toolMessageIds, topicId: row.topicId! },
       );
     } else {
-      const result = await aiAgentService.interruptTask({
-        operationId: id,
-        topicId: row.topicId ?? undefined,
-      });
-      if (!result.success) {
-        throw this.createConflictError('The run could not be cancelled; try again.');
+      const stopped =
+        status === 'waiting_for_tool_results' && row.topicId
+          ? await stopParkedClientTools({
+              agentRuntimeService: new AgentRuntimeService(this.db, this.userId, {
+                workspaceId: this.workspaceId,
+              }),
+              db: this.db,
+              operationId: id,
+              topicId: row.topicId,
+              userId: row.userId,
+              workspaceId: this.workspaceId,
+            })
+          : undefined;
+      if (!stopped) {
+        const result = await aiAgentService.interruptTask({
+          operationId: id,
+          topicId: row.topicId ?? undefined,
+        });
+        if (!result.success) {
+          throw this.createConflictError('The run could not be cancelled; try again.');
+        }
       }
     }
 
