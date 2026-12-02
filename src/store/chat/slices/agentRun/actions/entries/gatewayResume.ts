@@ -75,7 +75,10 @@ export const shouldUseConfiguredGatewayResume = async (
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
   // Same removed-device fallback and topic machine binding as sendMessage, so
   // the resume takes the path the paused run was dispatched on.
-  const caller = readCallerAgencyConfig(agentId, agentConfig?.agencyConfig, agent, canManage);
+  const override = agent?.workspaceId
+    ? useUserStore.getState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    : undefined;
+  const caller = readCallerAgencyConfig(agentConfig?.agencyConfig, override, agent, canManage);
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
       agencyConfig: caller.agencyConfig,

@@ -100,8 +100,10 @@ export const resolveDesktopDeviceHints = async (
   // A pick whose device was removed counts as no pick, as on the server: an
   // unset target is `local` here, so this desktop is still offered to the run.
   const caller = readCallerAgencyConfig(
-    agentId,
     agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
+    agent?.workspaceId
+      ? userState.workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      : undefined,
     agent,
     canManage,
   );

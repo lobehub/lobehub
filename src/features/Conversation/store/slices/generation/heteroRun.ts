@@ -103,7 +103,10 @@ export const getEffectiveAgencyConfig = (agentId: string, topic?: ChatTopic | nu
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
   // A pick whose device was removed counts as no pick, as in the composer.
-  const caller = readCallerAgencyConfig(agentId, sharedAgencyConfig, agent, canManage);
+  const storedOverride = agent?.workspaceId
+    ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    : undefined;
+  const caller = readCallerAgencyConfig(sharedAgencyConfig, storedOverride, agent, canManage);
 
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {

@@ -404,7 +404,10 @@ export class ConversationLifecycleActionImpl {
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
     // A pick whose device was removed counts as no pick, as in the composer.
-    const caller = readCallerAgencyConfig(agentId, agentConfig?.agencyConfig, agent, canManage);
+    const override = agent?.workspaceId
+      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      : undefined;
+    const caller = readCallerAgencyConfig(agentConfig?.agencyConfig, override, agent, canManage);
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);
     // an existing conversation then stays on the machine it already ran on.

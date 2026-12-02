@@ -1,8 +1,7 @@
 import { isDesktop } from '@lobechat/const';
-import type { LobeAgentAgencyConfig } from '@lobechat/types';
+import type { AgentDeviceOverride, LobeAgentAgencyConfig } from '@lobechat/types';
 
 import { deviceSelectors, getDeviceStoreState } from '@/store/device';
-import { getUserStoreState } from '@/store/user';
 
 import {
   type CallerAgencyConfig,
@@ -24,11 +23,10 @@ export const getRemovedDeviceBindingOptions = (): RemovedDeviceBindingOptions =>
 };
 
 /**
- * An agent's config as this caller runs it, read from the stores at dispatch
- * time: the shared row merged with the caller's own workspace override, minus
- * a pick whose device was removed. The non-reactive counterpart of
- * `useEffectiveAgencyConfig`, so a request is built from the target the
- * composer shows.
+ * An agent's config as this caller runs it at dispatch time: the shared row
+ * merged with the caller's own workspace override, minus a pick whose device
+ * was removed. The non-reactive counterpart of `useEffectiveAgencyConfig`, so
+ * a request is built from the target the composer shows.
  *
  * Every workspace caller's override matters — a manager's / private owner's
  * `local` pick also lives in `agentDeviceOverrides` (the shared row must never
@@ -36,16 +34,14 @@ export const getRemovedDeviceBindingOptions = (): RemovedDeviceBindingOptions =>
  * applies per role.
  */
 export const readCallerAgencyConfig = (
-  agentId: string,
   sharedAgencyConfig: LobeAgentAgencyConfig | null | undefined,
+  deviceOverride: AgentDeviceOverride | undefined,
   agent: { visibility?: 'private' | 'public'; workspaceId?: string | null } | undefined,
   canManage: boolean,
 ): CallerAgencyConfig =>
   resolveCallerAgencyConfig(
     sharedAgencyConfig,
-    agent?.workspaceId
-      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
-      : undefined,
+    deviceOverride,
     { canManage, visibility: agent?.visibility, workspaceId: agent?.workspaceId },
     getRemovedDeviceBindingOptions(),
   );
