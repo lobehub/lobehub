@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   /** Agents bound to the account pool `pool-1`. */
   pooled: [] as string[],
   poolStatus: undefined as unknown,
+  poolStatusCalls: [] as unknown[],
+  /** Agents bound to the device pool `dpool-1` (Codex), or to both pools (Claude Code). */
+  devicePooled: [] as string[],
+  bothPooled: [] as string[],
+  devicePoolStatus: undefined as unknown,
   quota: {} as Record<string, { resetsAt?: number; status: string }>,
   quotaCalls: [] as { agentId: string; deviceId?: string; provider?: string }[],
   /** Agents that run Claude Code through bound accounts. */
@@ -21,18 +26,26 @@ vi.mock('@/database/models/agent', () => ({
       ids
         .filter((id) => mocks.visible.includes(id))
         .map((id) => ({
-          agencyConfig: mocks.pooled.includes(id)
-            ? { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } }
-            : mocks.routed.includes(id)
-              ? { heterogeneousProvider: { type: 'claude-code' } }
-              : id === 'own-login'
-                ? {
-                    heterogeneousProvider: {
-                      env: { ANTHROPIC_API_KEY: 'sk' },
-                      type: 'claude-code',
-                    },
-                  }
-                : null,
+          agencyConfig: mocks.bothPooled.includes(id)
+            ? {
+                accountPoolId: 'pool-1',
+                devicePoolId: 'dpool-1',
+                heterogeneousProvider: { type: 'claude-code' },
+              }
+            : mocks.devicePooled.includes(id)
+              ? { devicePoolId: 'dpool-1', heterogeneousProvider: { type: 'codex' } }
+              : mocks.pooled.includes(id)
+                ? { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } }
+                : mocks.routed.includes(id)
+                  ? { heterogeneousProvider: { type: 'claude-code' } }
+                  : id === 'own-login'
+                    ? {
+                        heterogeneousProvider: {
+                          env: { ANTHROPIC_API_KEY: 'sk' },
+                          type: 'claude-code',
+                        },
+                      }
+                    : null,
           id,
         }));
   },
@@ -60,17 +73,26 @@ vi.mock('@/server/services/agentQuota', () => ({
 }));
 vi.mock('@/server/services/agentQuota/accountPool', () => ({
   AgentAccountPoolService: class {
-    getStatus = async () => {
+    getStatus = async (_poolId: string, options: unknown) => {
+      mocks.poolStatusCalls.push(options);
       if (mocks.poolStatus instanceof Error) throw mocks.poolStatus;
       return mocks.poolStatus;
     };
+  },
+}));
+vi.mock('@/server/services/agentDevicePool', () => ({
+  AgentDevicePoolService: class {
+    getStatus = async () => mocks.devicePoolStatus;
   },
 }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
   getScopedOnlineDevices: async () => mocks.online,
 }));
 vi.mock('@/business/server/managedDevice', () => ({
-  managedDeviceProvider: { isAvailable: async () => false, listStates: async () => ({}) },
+  managedDeviceProvider: {
+    isAvailable: async () => Object.keys(mocks.managedPhases).length > 0,
+    listStates: async () => mocks.managedPhases,
+  },
 }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
@@ -101,6 +123,11 @@ beforeEach(() => {
   mocks.online = [];
   mocks.pooled = [];
   mocks.poolStatus = undefined;
+  mocks.poolStatusCalls = [];
+  mocks.devicePooled = [];
+  mocks.bothPooled = [];
+  mocks.devicePoolStatus = undefined;
+  mocks.managedPhases = {};
   mocks.quota = {};
   mocks.quotaCalls = [];
   mocks.routed = [];
@@ -225,5 +252,64 @@ describe('AgentAvailabilityService', () => {
     expect((await service().getAvailability(['pooled'], now)).pooled).toMatchObject({
       status: 'offline',
     });
+  });
+
+  it('judges a device-pool-bound agent by its pool’s online devices', async () => {
+    mocks.visible = ['dp'];
+    mocks.devicePooled = ['dp'];
+    mocks.deviceByAgent = { dp: 'old-device' };
+    mocks.devicePoolStatus = {
+      devices: [
+        { deviceId: 'box-a', rank: 0 },
+        { deviceId: 'box-off', skipReason: 'offline' },
+      ],
+      next: 'box-a',
+    };
+    expect((await service().getAvailability(['dp'], now)).dp).toMatchObject({
+      dispatchable: true,
+      status: 'idle',
+    });
+
+    mocks.devicePoolStatus = { devices: [{ deviceId: 'box-off', skipReason: 'offline' }] };
+    expect((await service().getAvailability(['dp'], now)).dp).toMatchObject({
+      status: 'offline',
+    });
+  });
+
+  it('reads a device pool whose only device is a sleeping managed one as sleeping', async () => {
+    mocks.visible = ['dp'];
+    mocks.devicePooled = ['dp'];
+    mocks.devicePoolStatus = {
+      devices: [
+        { deviceId: 'box-off', skipReason: 'offline' },
+        { deviceId: 'cloud-box', skipReason: 'offline' },
+      ],
+    };
+    mocks.managedPhases = { 'cloud-box': 'suspended' };
+
+    expect((await service().getAvailability(['dp'], now)).dp).toMatchObject({
+      dispatchable: true,
+      status: 'sleeping',
+    });
+  });
+
+  it('judges an agent bound to both pools by the accounts on the pool devices', async () => {
+    mocks.visible = ['both'];
+    mocks.bothPooled = ['both'];
+    mocks.devicePoolStatus = { devices: [{ deviceId: 'box-a', rank: 0 }], next: 'box-a' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'box-a' } };
+
+    expect((await service().getAvailability(['both'], now)).both).toMatchObject({
+      status: 'idle',
+    });
+    expect(mocks.poolStatusCalls).toEqual([{ allowedDeviceIds: ['box-a'], now }]);
+
+    // No pool device online: offline without asking the account pool.
+    mocks.poolStatusCalls = [];
+    mocks.devicePoolStatus = { devices: [] };
+    expect((await service().getAvailability(['both'], now)).both).toMatchObject({
+      status: 'offline',
+    });
+    expect(mocks.poolStatusCalls).toEqual([]);
   });
 });

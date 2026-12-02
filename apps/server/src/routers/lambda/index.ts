@@ -65,6 +65,7 @@ import { connectorRouter } from './connector';
 import { dashboardRouter } from './dashboard';
 import { deviceRouter } from './device';
 import { deviceMetricRouter } from './deviceMetric';
+import { devicePoolRouter } from './devicePool';
 import { documentRouter } from './document';
 import { documentCommentRouter } from './documentComment';
 import { documentLikeRouter } from './documentLike';
@@ -182,6 +183,7 @@ export const lambdaRouter = router({
   connector: connectorRouter,
   dashboard: dashboardRouter,
   device: deviceRouter,
+  devicePool: devicePoolRouter,
   deviceMetric: deviceMetricRouter,
   document: documentRouter,
   documentComment: documentCommentRouter,

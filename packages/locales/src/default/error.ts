@@ -355,4 +355,6 @@ export default {
   'upload.title': 'File upload failed. Please check your network connection or try again later',
   'upload.unknownError': 'Error reason: {{reason}}',
   'upload.uploadFailed': 'File upload failed.',
+  'response.DevicePoolUnavailable':
+    'No device in the device pool can take this run right now. Check the pool, then try again.',
 };

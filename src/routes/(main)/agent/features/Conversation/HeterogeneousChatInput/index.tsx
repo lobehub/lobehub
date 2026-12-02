@@ -1,7 +1,6 @@
 'use client';
 
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { isHeteroSelectorAvailable } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
@@ -24,6 +23,7 @@ import {
   isProjectDirectoryTargetDecided,
   resolveExecutionTarget,
 } from '@/helpers/executionTarget';
+import { isPoolRouted } from '@/helpers/poolRouting';
 import { resolveProviderBindingGuard } from '@/helpers/providerBinding';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
@@ -158,7 +158,7 @@ const HeterogeneousChatInput = memo(() => {
   // A pool-bound agent's run picks its own device: no device pick to ask for and
   // no bound device to wait on. A pool with nothing runnable fails the run with
   // its reason instead.
-  const poolRouted = isAccountPoolRouted(agencyConfig);
+  const poolRouted = isPoolRouted(agencyConfig);
   const deviceSelectionRequired =
     !poolRouted && (deviceOnlyTargetMissing || executionTargetUnselected);
 

@@ -562,6 +562,16 @@ export interface LobeAgentAgencyConfig {
    */
   boundDeviceId?: string;
   /**
+   * Device pool the agent runs on (`agent_device_pools.id`). When set, a local
+   * CLI agent no longer uses `boundDeviceId` for its own runs: each run picks
+   * an online, unpaused pool device (the conversation's device first, then
+   * priority, then load). Share visitors and bot channels granted only the
+   * agent's device keep `boundDeviceId`. With `accountPoolId` too, the device
+   * must also hold a login for the picked account. `null` clears the binding
+   * through a partial config update.
+   */
+  devicePoolId?: string | null;
+  /**
    * Whether to route this agent through a graph-style orchestration runtime
    * (Graph Agent). Undefined means the agent uses the default runtime path.
    *
