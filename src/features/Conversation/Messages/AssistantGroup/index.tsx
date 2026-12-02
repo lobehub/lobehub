@@ -36,6 +36,7 @@ import {
 import type { SteerContinuation } from '../../store/slices/data/steerChains';
 import InterruptedHint from '../Assistant/components/InterruptedHint';
 import ActionRowSpacer from '../components/ActionRowSpacer';
+import SubscriptionRoute from '../components/Extras/SubscriptionRoute';
 import Usage from '../components/Extras/Usage';
 import MessageBranch from '../components/MessageBranch';
 import RefreshingIndicator from '../components/RefreshingIndicator';
@@ -324,6 +325,11 @@ const GroupMessage = memo<GroupMessageProps>(
             )}
             {/* Model + token usage rides the action row instead of claiming a
                 band of its own between the answer and the round's artifacts. */}
+            {metadata?.subscriptionRoute && (
+              <Flexbox horizontal align={'center'} paddingInline={8}>
+                <SubscriptionRoute route={metadata.subscriptionRoute} />
+              </Flexbox>
+            )}
             {showMessageUsage && model && (
               <Flexbox horizontal align={'center'} paddingInline={8}>
                 <Usage model={model} performance={performance} provider={provider!} usage={usage} />

@@ -132,7 +132,10 @@ const createDeps = (overrides: Partial<HeteroDispatchDeps> = {}) => {
     bindTopicWorkingDirectory: vi.fn().mockResolvedValue(undefined),
     db: {} as any,
     getMarketService: vi.fn().mockRejectedValue(new Error('market unavailable')),
-    messageModel: { query: vi.fn().mockResolvedValue([]) } as any,
+    messageModel: {
+      query: vi.fn().mockResolvedValue([]),
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
+    } as any,
     resolveDeviceWorkspaceId: vi.fn().mockResolvedValue(undefined),
     topicModel: topicModel as any,
     userId: 'user-1',
@@ -227,6 +230,8 @@ describe('dispatchHeteroAgent — account pool runs', () => {
     expect(params.claudeAccountRouting).toEqual({
       candidates: [{ externalAccountId: 'ext-1', name: 'Team 20x' }],
       mode: 'pinned',
+      // The device drops its env API keys for a pool run.
+      poolRouted: true,
     });
   });
 
@@ -261,6 +266,7 @@ describe('dispatchHeteroAgent — account pool runs', () => {
     expect(params.codexAccountRouting).toEqual({
       candidates: [{ externalAccountId: 'seat-1', name: 'seat@example.com' }],
       mode: 'pinned',
+      poolRouted: true,
     });
     expect(params).not.toHaveProperty('claudeAccountRouting');
     // Only the connection the pool checked may take the run.
@@ -332,5 +338,62 @@ describe('dispatchHeteroAgent — account pool runs', () => {
       errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'offline' },
       errorType: ChatErrorType.AccountPoolUnavailable,
     });
+  });
+
+  it('keeps a device-mode agent on its device and leaves the pool unscheduled', async () => {
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx(
+        {
+          accountPoolId: 'pool-1',
+          boundDeviceId: 'dev-1',
+          executionTarget: 'device',
+          heterogeneousProvider: { type: 'claude-code' },
+          subscriptionMode: 'device',
+        },
+        { deviceAccessReason: 'first-party' },
+      ),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.poolSchedule).not.toHaveBeenCalled();
+    const [params] = mocks.dispatchAgentRun.mock.calls[0];
+    expect(params.deviceId).toBe('dev-1');
+    expect(params.claudeAccountRouting?.poolRouted).toBeUndefined();
+  });
+
+  it('records the pool account and device on the assistant message', async () => {
+    mocks.poolSchedule.mockResolvedValueOnce({
+      assignment: {
+        accountId: 'acc-row',
+        deviceId: 'pool-box',
+        poolId: 'pool-1',
+        routed: { externalAccountId: 'ext-1', name: 'Team 20x' },
+      },
+      ok: true,
+    });
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx(
+        { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } },
+        { deviceAccessReason: 'first-party' },
+      ),
+      createInput('claude-code'),
+    );
+
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        subscriptionRoute: expect.objectContaining({
+          accountName: 'Team 20x',
+          deviceId: 'pool-box',
+          mode: 'pool',
+        }),
+      }),
+    );
   });
 });

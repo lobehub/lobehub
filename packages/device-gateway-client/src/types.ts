@@ -384,6 +384,8 @@ export interface AgentRunRequestMessage {
   claudeAccountRouting?: {
     candidates: Array<{ externalAccountId: string; name?: string }>;
     mode: 'balanced' | 'pinned';
+    /** An account pool placed this run: the device drops its env API keys. */
+    poolRouted?: boolean;
   };
   /**
    * Claude Code launch source. The server sends `lobehub` when enabled and an
@@ -400,6 +402,8 @@ export interface AgentRunRequestMessage {
   codexAccountRouting?: {
     candidates: Array<{ externalAccountId: string; name?: string }>;
     mode: 'balanced' | 'pinned';
+    /** An account pool placed this run: the device drops its env API keys. */
+    poolRouted?: boolean;
   };
   /**
    * Codex Plan switch, forwarded into the same

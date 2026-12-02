@@ -1,7 +1,7 @@
 import type { PartialDeep } from 'type-fest';
 import { z } from 'zod';
 
-import type { DeviceExecutionTarget } from '../agent/agencyConfig';
+import type { AgentSubscriptionMode, DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
@@ -28,10 +28,14 @@ import type { NotificationSettings } from './settings/notification';
  * routes it*.
  */
 export interface AgentDeviceOverride {
+  /** The pool this member's runs use while their `subscriptionMode` is `pool`. */
+  accountPoolId?: string | null;
   boundDeviceId?: string;
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /** This member's choice between their device login and the account pool. */
+  subscriptionMode?: AgentSubscriptionMode;
 }
 
 /**

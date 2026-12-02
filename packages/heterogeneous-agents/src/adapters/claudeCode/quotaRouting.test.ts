@@ -101,3 +101,33 @@ describe('isAccountPoolRouted', () => {
     expect(isAccountPoolRouted(undefined)).toBe(false);
   });
 });
+
+describe('isAccountPoolRouted subscription mode', () => {
+  const claude = { type: 'claude-code' };
+
+  it('does not route a device-mode agent, and keeps its pool binding', () => {
+    expect(
+      isAccountPoolRouted({
+        accountPoolId: 'pool-1',
+        heterogeneousProvider: claude,
+        subscriptionMode: 'device',
+      }),
+    ).toBe(false);
+  });
+
+  it('routes an explicit pool-mode agent', () => {
+    expect(
+      isAccountPoolRouted({
+        accountPoolId: 'pool-1',
+        heterogeneousProvider: claude,
+        subscriptionMode: 'pool',
+      }),
+    ).toBe(true);
+  });
+
+  it('never routes pool mode without a bound pool', () => {
+    expect(isAccountPoolRouted({ heterogeneousProvider: claude, subscriptionMode: 'pool' })).toBe(
+      false,
+    );
+  });
+});

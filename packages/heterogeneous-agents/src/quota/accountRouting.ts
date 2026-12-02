@@ -13,8 +13,14 @@ export interface RoutedSubscriptionAccount {
  * - `pinned`: the run must use `candidates[0]`, or not run at all.
  * - `balanced`: the run uses the first candidate (best headroom first) the
  *   device holds a login for.
+ *
+ * `poolRouted` marks a run an account pool placed (agent in pool mode): the
+ * device then drops the API keys in its env so the assigned subscription is
+ * the one that is spent. Absent for the device's own account selection, where
+ * those keys keep working.
  */
 export interface SubscriptionAccountRouting {
   candidates: RoutedSubscriptionAccount[];
   mode: 'balanced' | 'pinned';
+  poolRouted?: boolean;
 }

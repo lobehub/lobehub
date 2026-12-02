@@ -1,44 +1,23 @@
 'use client';
 
-import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { LayersIcon } from 'lucide-react';
+import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import AccountPoolSelect from '@/features/AgentAccountPool/AccountPoolSelect';
+import SubscriptionModeSwitch from '@/features/AgentAccountPool/SubscriptionModeSwitch';
 import { useAgentAccountPool } from '@/features/AgentAccountPool/useAgentAccountPool';
 
 /**
- * Bind an agent to a subscription account pool of its type. A bound agent no
- * longer runs on its own device and account choice: each run takes the pool
- * account with the most headroom, on a device signed in to it.
+ * The agent's run mode inside the quota menu: its bound device's login, or a
+ * subscription account pool of its type. Stays out of the way when the agent
+ * type has no pool to choose and none is bound.
  */
 const AccountPoolBinding = memo<{ agentId: string }>(({ agentId }) => {
-  const { t } = useTranslation('chat');
-  const { poolId, poolSkipped, pools, provider } = useAgentAccountPool(agentId);
-  // Nothing to choose from and nothing bound: stay out of the way.
-  if (!provider || (pools.length === 0 && !poolId)) return null;
+  const { mode, poolId, pools, provider } = useAgentAccountPool(agentId);
+  if (!provider || (pools.length === 0 && !poolId && mode !== 'pool')) return null;
 
   return (
-    <Flexbox gap={6} style={{ marginBlockEnd: 8 }}>
-      {/* The label keeps its width: a narrow modal squeezes the select, not the label. */}
-      <Flexbox horizontal align={'center'} gap={12}>
-        <Flexbox horizontal align={'center'} gap={6} style={{ flexShrink: 0 }}>
-          <Icon color={cssVar.colorTextSecondary} icon={LayersIcon} size={14} />
-          <span style={{ fontSize: 13, whiteSpace: 'nowrap', wordBreak: 'keep-all' }}>
-            {t('heteroAgent.claudeQuota.manage.pool.label')}
-          </span>
-        </Flexbox>
-        <AccountPoolSelect agentId={agentId} style={{ flex: 1 }} />
-      </Flexbox>
-      <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {poolSkipped
-          ? t('heteroAgent.claudeQuota.manage.pool.envOverride')
-          : poolId
-            ? t('heteroAgent.claudeQuota.manage.pool.boundHint')
-            : t('heteroAgent.claudeQuota.manage.pool.hint')}
-      </Text>
+    <Flexbox style={{ marginBlockEnd: 8 }}>
+      <SubscriptionModeSwitch agentId={agentId} />
     </Flexbox>
   );
 });

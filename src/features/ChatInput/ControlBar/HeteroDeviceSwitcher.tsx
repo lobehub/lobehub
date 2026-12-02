@@ -11,6 +11,7 @@ import {
   ChevronDownIcon,
   ExternalLinkIcon,
   InfoIcon,
+  LayersIcon,
   MonitorDownIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -20,6 +21,8 @@ import { useTranslation } from 'react-i18next';
 
 import InstantSwitch from '@/components/InstantSwitch';
 import { DOWNLOAD_URL } from '@/const/url';
+import SubscriptionModeSwitch from '@/features/AgentAccountPool/SubscriptionModeSwitch';
+import { useAgentAccountPool } from '@/features/AgentAccountPool/useAgentAccountPool';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
@@ -228,6 +231,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   } = useEffectiveAgencyConfig(agentId, { topicId });
   const canShowExecutionTarget = canUseResource && canDisplayExecutionTarget;
   const canShowExecutionTargetSelector = canShowExecutionTarget && canSelectExecutionTarget;
+  const {
+    mode: subscriptionMode,
+    bound: subscriptionPool,
+    poolId: subscriptionPoolId,
+    pools: subscriptionPools,
+    provider: subscriptionProvider,
+  } = useAgentAccountPool(agentId);
+  // Only an agent whose type has a pool to run on, or is already bound to one, has a mode to show.
+  const poolModeAvailable =
+    !!subscriptionProvider &&
+    (subscriptionPools.length > 0 || !!subscriptionPoolId || subscriptionMode === 'pool');
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;
   const boundDeviceId = agencyConfig?.boundDeviceId;
@@ -614,6 +628,19 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     chipLabel = t('heteroAgent.executionTarget.unselected');
   }
 
+  // The run mode leads the chip, so the user sees whether the next turn spends
+  // the device's login or a pool account without opening the menu.
+  if (poolModeAvailable && canShowExecutionTarget) {
+    if (subscriptionMode === 'pool') {
+      chipIcon = <Icon icon={LayersIcon} size={14} />;
+      chipLabel = subscriptionPool
+        ? t('heteroAgent.subscriptionMode.chip.pool', { name: subscriptionPool.name })
+        : t('heteroAgent.subscriptionMode.chip.poolUnnamed');
+    } else if (!targetUnselected && chipLabel) {
+      chipLabel = t('heteroAgent.subscriptionMode.chip.device', { name: chipLabel });
+    }
+  }
+
   // Tag the row that runs this topic, so it reads as the conversation's own
   // machine rather than the agent default. A `fixed` target may point
   // elsewhere, in which case nothing is tagged.
@@ -666,6 +693,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
 
   const content = (
     <Flexbox style={{ maxWidth: 280, minWidth: 240 }}>
+      {poolModeAvailable ? (
+        <div style={{ padding: '8px 12px' }}>
+          <SubscriptionModeSwitch hideLabel agentId={agentId} />
+        </div>
+      ) : null}
       <div {...stylex.props(styles.header)}>
         <Flexbox horizontal align={'center'} gap={4}>
           <span {...stylex.props(styles.headerTitle)}>

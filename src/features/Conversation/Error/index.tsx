@@ -558,6 +558,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     if (accountPoolUnavailable)
       return (
         <AccountPoolUnavailableCard
+          agentId={conversationAgentId}
           data={accountPoolUnavailable}
           onRetry={canRetry ? handleManualRetry : undefined}
         />

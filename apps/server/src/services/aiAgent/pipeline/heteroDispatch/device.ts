@@ -221,7 +221,7 @@ export const dispatchToCliDevice = async (
     ),
     traceHeteroStage('device account_routing', async () =>
       poolAssignment
-        ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
+        ? { candidates: [poolAssignment.routed], mode: 'pinned' as const, poolRouted: true }
         : resolveClaudeAccountRouting(deps, {
             agentId: resolvedAgentId,
             deviceId: dispatchDeviceId,
@@ -495,6 +495,20 @@ export const dispatchToCliDevice = async (
         deviceWorkspaceId: dispatchWorkspaceId,
         heteroType,
       });
+    }
+    // The message records where the turn spends, so the user can tell the
+    // device login from a pool account without opening the pool.
+    if (dispatchDeviceId && run.assistantMessageId) {
+      await deps.messageModel
+        .updateMetadata(run.assistantMessageId, {
+          subscriptionRoute: {
+            ...(poolAssignment && { accountName: poolAssignment.routed.name }),
+            deviceId: dispatchDeviceId,
+            deviceName: boundDevice?.friendlyName ?? boundDevice?.hostname ?? undefined,
+            mode: poolAssignment ? 'pool' : 'device',
+          },
+        })
+        .catch((error: unknown) => log('execAgent: record subscription route failed: %O', error));
     }
     log(
       'execAgent: patch runningOperation device info=%s deviceId=%s heteroType=%s op=%s',

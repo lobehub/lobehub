@@ -1,4 +1,5 @@
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { resolveSubscriptionMode } from '@lobechat/types';
 import pMap from 'p-map';
 
 import {
@@ -41,7 +42,8 @@ const resolveSoleOnlineUnboundDevice = async (
     params.localDeviceId ||
     params.agencyConfig?.executionTarget !== undefined ||
     params.agencyConfig?.boundDeviceId ||
-    params.agencyConfig?.accountPoolId ||
+    (params.agencyConfig?.accountPoolId &&
+      resolveSubscriptionMode(params.agencyConfig) === 'pool') ||
     params.agencyConfig?.executionTargetSelectionPolicy === 'fixed'
   ) {
     return undefined;
