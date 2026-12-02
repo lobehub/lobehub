@@ -96,7 +96,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
           )}
         </Flexbox>
         <IdentityFields form={form} withDescription={false} withSlug={false} />
-        <DeviceField value={form.device} onChange={form.setDevice} />
+        <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
         <CreateVisibilityField state={visibilityState} />
         {/* The slug field, which carries the form error on the edit form, is not
           shown here, so a failed create reports itself beside the button that
