@@ -2826,6 +2826,28 @@ When I am ___, I need ___
     'Basic workspace · shared monthly pool · no paid seats',
   'workspace.billingPage.billing.basic.title': 'Basic workspace',
   'workspace.billingPage.billing.basic.upgradeCta': 'Upgrade to Pro',
+  'workspace.billingPage.billing.cancelPlanModal.keepSeatsCta': 'Keep seats',
+  'workspace.billingPage.billing.cancelPlanModal.limitDescWithSeats':
+    'Free does not include monthly workspace credits. With the extra seats you keep, the workspace has up to {{maxSeats}} seats.',
+  'workspace.billingPage.billing.cancelPlanModal.overLimitSeatsDesc':
+    'This workspace currently has {{currentSeats}} billable members, and without extra seats it has {{maxSeats}} seats. Remove members or change them to {{viewerRole}} before removing all seats.',
+  'workspace.billingPage.billing.cancelPlanModal.periodEnd': 'the end of this billing period',
+  'workspace.billingPage.billing.cancelPlanModal.planCta': 'Cancel plan',
+  'workspace.billingPage.billing.cancelPlanModal.planEndsSubscriptionBody':
+    'Your {{plan}} plan stays active until {{date}}. This workspace has no extra seats, so the subscription then ends and the workspace moves to Free.',
+  'workspace.billingPage.billing.cancelPlanModal.planKeepsSeatsBody_one':
+    'Your {{plan}} plan stays active until {{date}}. The workspace then moves to Free and keeps its {{count}} extra seat, which keeps renewing on the same subscription.',
+  'workspace.billingPage.billing.cancelPlanModal.planKeepsSeatsBody_other':
+    'Your {{plan}} plan stays active until {{date}}. The workspace then moves to Free and keeps its {{count}} extra seats, which keep renewing on the same subscription.',
+  'workspace.billingPage.billing.cancelPlanModal.planTitle': 'Cancel the {{plan}} plan?',
+  'workspace.billingPage.billing.cancelPlanModal.seatsBody_one':
+    'Your {{count}} extra seat stays available until {{date}}. The subscription then ends, and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.billing.cancelPlanModal.seatsBody_other':
+    'Your {{count}} extra seats stay available until {{date}}. The subscription then ends, and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.billing.cancelPlanModal.seatsCta': 'Remove all seats',
+  'workspace.billingPage.billing.cancelPlanModal.seatsTitle': 'Remove all seats?',
+  'workspace.billingPage.billing.cancelPlanSuccess':
+    'Plan cancellation scheduled. Your extra seats are kept.',
   'workspace.billingPage.billing.free.subtitle':
     'Free workspace · shared monthly pool · no paid seats',
   'workspace.billingPage.billing.free.title': 'Free workspace',
@@ -5822,11 +5844,45 @@ When I am ___, I need ___
     "Couldn't open the billing portal. Check your network and try again.",
   'workspace.billingPage.billing.changeFailedRetry':
     "Couldn't update the subscription. Check your connection and try again.",
+  'workspace.billingPage.billing.keepPlanSuccess':
+    'Plan cancellation undone. Your plan will renew normally.',
+  'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',
+  'workspace.billingPage.billing.manage.keepPlanItem': 'Keep {{plan}}',
+  'workspace.billingPage.billing.manage.removeSeatsItem': 'Remove all seats',
+  'workspace.billingPage.billing.pending.planEndDesc_one':
+    '{{plan}} ends on {{date}}. The workspace then moves to Free and keeps its {{count}} extra seat.',
+  'workspace.billingPage.billing.pending.planEndDesc_other':
+    '{{plan}} ends on {{date}}. The workspace then moves to Free and keeps its {{count}} extra seats.',
+  'workspace.billingPage.billing.pending.planEndTitle': '{{plan}} cancellation scheduled',
+  'workspace.billingPage.billing.removeSeatsSuccess':
+    'Seat removal scheduled. The subscription ends at the end of this billing period.',
   'workspace.billingPage.credits.autoTopUp.saveFailed':
     "Couldn't save auto top-up settings. Check your connection and try again.",
   'workspace.billingPage.credits.autoTopUp.toggleFailed': "Couldn't change auto top-up. Try again.",
   'workspace.billingPage.credits.topUp.purchaseFailed':
     "Couldn't complete the top-up. Check your connection and try again.",
+  'workspace.billingPage.unifiedPlans.confirm.action.cancelPlan': 'Cancel plan',
+  'workspace.billingPage.unifiedPlans.confirm.action.removeAllSeats': 'Remove all seats',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanEndSubscription':
+    'Your {{plan}} plan ends at the end of this billing period. With no extra seats, the subscription ends too and the workspace moves to Free.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanKeepSeats_one':
+    'Your {{plan}} plan ends at the end of this billing period and the workspace moves to Free. Its {{count}} extra seat is kept and keeps renewing.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanKeepSeats_other':
+    'Your {{plan}} plan ends at the end of this billing period and the workspace moves to Free. Its {{count}} extra seats are kept and keep renewing.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanTitle': 'Cancel the {{plan}} plan?',
+  'workspace.billingPage.unifiedPlans.confirm.endSeatsSubscription_one':
+    'Remove your {{count}} extra seat at the end of this billing period. With no plan, the subscription then ends and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.unifiedPlans.confirm.endSeatsSubscription_other':
+    'Remove your {{count}} extra seats at the end of this billing period. With no plan, the subscription then ends and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeatsTitle': 'Remove all seats?',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeats_one':
+    'Remove your {{count}} extra seat from the next billing period. Your plan continues with its {{included}} included seats.',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeats_other':
+    'Remove your {{count}} extra seats from the next billing period. Your plan continues with its {{included}} included seats.',
+  'workspace.billingPage.unifiedPlans.seats.endHint':
+    'Removing every seat ends this seats-only subscription at the end of the billing period.',
+  'workspace.billingPage.unifiedPlans.seats.removeAllHint':
+    'Removes every extra seat from the next billing period. Your plan continues.',
   'workspace.upgradeModal.payFailedRetry':
     "Couldn't start checkout. Check your connection and try again.",
   'workspace.wizard.step2.createFailedRetry':
