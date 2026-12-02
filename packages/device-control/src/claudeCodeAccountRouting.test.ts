@@ -18,7 +18,7 @@ describe('resolveClaudeAccountSpawnEnv API keys', () => {
     const result = await resolveClaudeAccountSpawnEnv(routing(true), deps());
     expect(result).toMatchObject({
       kind: 'spawn',
-      unsetEnv: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      unsetEnv: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'],
     });
   });
 

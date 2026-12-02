@@ -38,6 +38,8 @@ export type ClaudeAccountSpawnEnv =
 export const CLAUDE_POOL_ROUTED_RUN_UNSET_ENV = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
+  // A setup token outranks the selected profile's own login too.
+  'CLAUDE_CODE_OAUTH_TOKEN',
 ] as const;
 
 const NO_OVERRIDE: ClaudeAccountSpawnEnv = { env: {}, kind: 'spawn' };

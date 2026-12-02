@@ -37,9 +37,10 @@ export const useAgentAccountPool = (agentId: string) => {
   const sync = useFetchQuotaPools();
   const allPools = useAgentQuotaStore(agentQuotaSelectors.pools);
   // The caller's effective config: the shared row with their own override on top.
-  const { agencyConfig, canSelectExecutionTarget } = useEffectiveAgencyConfig(agentId, {
-    topicId: null,
-  });
+  const { agencyConfig, canSelectExecutionTarget, isPreferenceLoading } = useEffectiveAgencyConfig(
+    agentId,
+    { topicId: null },
+  );
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const updateWorkspaceUserPreference = useUserStore((s) => s.updateWorkspaceUserPreference);
   const agentWorkspaceId = useAgentStore((s) => s.agentMap[agentId]?.workspaceId);
@@ -61,6 +62,8 @@ export const useAgentAccountPool = (agentId: string) => {
         : false;
 
   const write = async (patch: SubscriptionPatch): Promise<boolean> => {
+    // Until the workspace preference hydrates, a personal override may exist unseen.
+    if (isPreferenceLoading) return false;
     setSaving(true);
     try {
       const preference = useUserStore.getState().workspaceUserPreference;
@@ -124,7 +127,7 @@ export const useAgentAccountPool = (agentId: string) => {
     /** The bound pool, when the list holds it (it may have been deleted). */
     bound,
     /** Whether the caller may switch: the agent's managers, or a member while the shared config allows a personal pick. */
-    canManage: canManageAgent || canSelectExecutionTarget,
+    canManage: !isPreferenceLoading && (canManageAgent || canSelectExecutionTarget),
     /** A member picking for themselves: their choice is personal. */
     isPersonalPick: !canManageAgent && !!agentWorkspaceId,
     /** The agent's env picks its own login: the pool option is unavailable. */

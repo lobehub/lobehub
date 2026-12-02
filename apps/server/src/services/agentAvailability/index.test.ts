@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   online: [] as { deviceId: string; online: boolean }[],
   /** Agents bound to the account pool `pool-1`. */
   pooled: [] as string[],
+  /** The caller's workspace overrides, by agent id. */
+  overrides: {} as Record<string, Record<string, unknown>>,
   poolStatus: undefined as unknown,
   quota: {} as Record<string, { resetsAt?: number; status: string }>,
   quotaCalls: [] as { agentId: string; deviceId?: string; provider?: string }[],
@@ -38,6 +40,11 @@ vi.mock('@/database/models/agent', () => ({
   },
 }));
 vi.mock('@/database/models/device', () => ({ DeviceModel: class {} }));
+vi.mock('@/database/models/workspaceUserSettings', () => ({
+  WorkspaceUserSettingsModel: class {
+    getPreference = async () => ({ agentDeviceOverrides: mocks.overrides });
+  },
+}));
 vi.mock('@/server/services/agentQuota/resolveDeviceRowId', () => ({
   resolveDeviceRowId: async (_model: unknown, _ws: unknown, deviceId: string) => `row-${deviceId}`,
 }));
@@ -100,6 +107,7 @@ beforeEach(() => {
   mocks.deviceByAgent = {};
   mocks.online = [];
   mocks.pooled = [];
+  mocks.overrides = {};
   mocks.poolStatus = undefined;
   mocks.quota = {};
   mocks.quotaCalls = [];
@@ -225,5 +233,22 @@ describe('AgentAvailabilityService', () => {
     expect((await service().getAvailability(['pooled'], now)).pooled).toMatchObject({
       status: 'offline',
     });
+  });
+
+  it("judges a member's own device pick instead of the shared pool default", async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.overrides = { pooled: { subscriptionMode: 'device' } };
+    mocks.deviceByAgent = { pooled: 'my-device' };
+    mocks.online = [{ deviceId: 'my-device', online: true }];
+    // a pool that would read as offline must not bench the member's device run
+    mocks.poolStatus = { accounts: [] };
+
+    const result = await new AgentAvailabilityService(db, 'user-1', 'ws-1').getAvailability(
+      ['pooled'],
+      now,
+    );
+
+    expect(result.pooled).toMatchObject({ dispatchable: true });
   });
 });
