@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -91,7 +91,7 @@ describe('heteroPrewarm', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'puts an lh running this connector first on the spare PATH',
+    'puts an lh running this connector first on the spare PATH, kept past a stop',
     async () => {
       mod.rememberAgentRunLaunch(dispatch);
       await mod.prewarmHeteroAgent(prewarmParams);
@@ -102,8 +102,10 @@ describe('heteroPrewarm', () => {
       expect(shim).toContain(process.execPath);
       expect(shim).toContain(process.argv[1]);
 
+      // Claimed runs outlive the connector and still run `lh` through it.
       mod.disposeHeteroPrewarm();
-      expect(existsSync(shimDir)).toBe(false);
+      expect(existsSync(shimDir)).toBe(true);
+      rmSync(shimDir, { force: true, recursive: true });
     },
   );
 
@@ -161,6 +163,36 @@ describe('heteroPrewarm', () => {
     expect(
       await mod.claimPrewarmedAgentRun({ ...dispatch, systemPrompt: 'Answer briefly.' }, 'hi'),
     ).toBeUndefined();
+  });
+
+  it('retires a spare of the topic when a credential run of it moves the session on', async () => {
+    mod.rememberAgentRunLaunch(dispatch);
+    await mod.prewarmHeteroAgent(prewarmParams);
+    const spare = spawnMock.mock.results[0].value as ReturnType<typeof fakeWrapper>;
+
+    mod.rememberAgentRunLaunch({
+      ...dispatch,
+      runCredential: { kind: 'oauth' },
+      topicId: 'tpc_other',
+    } as unknown as SpawnHeteroAgentRunParams);
+    expect(spare.stdin.writableEnded).toBe(true);
+
+    expect(
+      await mod.claimPrewarmedAgentRun({ ...dispatch, topicId: 'tpc_other' }, 'hi'),
+    ).toBeUndefined();
+  });
+
+  it('starts no spare once the connector stopped during a pending prewarm', async () => {
+    mod.rememberAgentRunLaunch(dispatch);
+    let lookedUp!: (value: { kind: 'none' }) => void;
+    credentialMock.mockReturnValue(new Promise((resolve) => (lookedUp = resolve)));
+
+    const prewarming = mod.prewarmHeteroAgent(prewarmParams);
+    mod.disposeHeteroPrewarm();
+    lookedUp({ kind: 'none' });
+
+    expect(await prewarming).toMatchObject({ status: 'skipped' });
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it('misses a dispatch launched differently from the spare', async () => {

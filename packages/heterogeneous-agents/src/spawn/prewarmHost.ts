@@ -72,6 +72,7 @@ const skipped = (reason: string): PrewarmHeteroAgentResult => ({ reason, status:
  */
 export class HeteroPrewarmHost {
   private pool?: HeteroPrewarmPool;
+  private disposed = false;
   /** When each topic last started a dispatch here. */
   private readonly dispatchedAt = new Map<string, number>();
   private readonly templates = new Map<string, LaunchTemplate>();
@@ -81,6 +82,9 @@ export class HeteroPrewarmHost {
   /** Learn how this dispatch launches its agent, for the next spare. */
   remember(launch: PrewarmDispatchLaunch): void {
     this.markDispatched(launch.topicId);
+    // It never claims, yet moves the session on: a spare of its topic resumed
+    // the session before it, and a later run on the device login must not get it.
+    if (launch.usesCredential) this.pool?.dropTopic(launch.topicId);
     if (launch.agentType !== 'claude-code' || !launch.agentId) return;
     const template: LaunchTemplate = {
       args: launch.args ?? [],
@@ -99,6 +103,7 @@ export class HeteroPrewarmHost {
 
   /** Device RPC `prewarmHeteroAgent`: start (or keep alive) a spare for the next dispatch. */
   async prewarm(params: PrewarmHeteroAgentParams): Promise<PrewarmHeteroAgentResult> {
+    if (this.disposed) return skipped('the host is stopping');
     if (params.agentType !== 'claude-code') return skipped('only Claude Code is prewarmed');
     const template =
       (params.topicId && this.templates.get(templateKey(params.agentId, params.topicId))) ||
@@ -109,6 +114,8 @@ export class HeteroPrewarmHost {
     if (template.excluded) return skipped('runs use a credential or account routing');
     if (await this.options.hasInstalledCredential())
       return skipped('an installed credential applies');
+    // `dispose` may have run while the lookup above was pending.
+    if (this.disposed) return skipped('the host is stopping');
     if (params.topicId && this.isTopicBusy(params.topicId)) return skipped('the topic is running');
 
     const status = this.getPool().warm(
@@ -148,6 +155,7 @@ export class HeteroPrewarmHost {
 
   /** Drop every spare (the host is stopping). */
   dispose(): void {
+    this.disposed = true;
     this.pool?.dispose();
   }
 

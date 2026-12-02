@@ -100,6 +100,28 @@ const parseStdinMessage = (line: string): HeteroPrewarmStdinMessage | undefined 
 };
 
 /**
+ * Keep the host's own `lh` first on the agent's PATH.
+ *
+ * A spare's agent reads its run identity from files written at the claim,
+ * which only an `lh` as new as the host's reads, so both hosts put their `lh`
+ * first on the spare's PATH (`apps/cli/src/device/heteroPrewarm.ts`, Desktop's
+ * `withEmbeddedCliEnv`). When the Claude Code binary was found only through
+ * the login shell (a daemon or a Finder-launched Desktop), the spawn PATH puts
+ * the login shell's entries ahead, and an older global `lh` there would ignore
+ * those files and use the machine's own sign-in.
+ */
+export const keepHostLhFirst = (
+  env: Record<string, string> | undefined,
+  inheritedPath: string | undefined = process.env.PATH,
+): void => {
+  const hostLhDir = inheritedPath?.split(path.delimiter)[0];
+  if (!env?.PATH || !hostLhDir) return;
+  env.PATH = [hostLhDir, ...env.PATH.split(path.delimiter).filter((dir) => dir !== hostLhDir)].join(
+    path.delimiter,
+  );
+};
+
+/**
  * `lh hetero exec --prewarm`: start Claude Code before anyone sends a message,
  * then wait for the dispatcher to claim this wrapper for a run.
  *
@@ -174,6 +196,7 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
     options,
     uploadImage: createLambdaImageUploader(),
   });
+  keepHostLhFirst(spawnOptions.env);
 
   let rawChunks: Buffer[] | undefined = [];
   let rawBytes = 0;
@@ -184,6 +207,8 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
   });
   const startupAbort = new AbortController();
   let claimed = false;
+  // Once set, a claim is never acknowledged: the process is about to exit.
+  let shuttingDown = false;
 
   const handlePromise = spawnAgent({
     ...spawnOptions,
@@ -199,7 +224,9 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
     signal: startupAbort.signal,
   });
 
-  const shutdown = async (reason: string): Promise<never> => {
+  const shutdown = async (reason: string): Promise<void> => {
+    if (claimed || shuttingDown) return;
+    shuttingDown = true;
     log.info(`Prewarmed agent not claimed (${reason}), exiting`);
     startupAbort.abort(new Error(`Prewarm ended: ${reason}`));
     await handlePromise.then(
@@ -227,11 +254,14 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
       );
       // spawnAgent settles before the prompt only when Claude Code is gone.
       void handlePromise.then(
-        () => !claimed && void shutdown('agent exited'),
-        () => !claimed && void shutdown('agent failed to start'),
+        () => void shutdown('agent exited'),
+        () => void shutdown('agent failed to start'),
       );
       void (async () => {
         for await (const line of { [Symbol.asyncIterator]: () => stdinLines }) {
+          // A claim after shutdown began goes unacknowledged, so the
+          // dispatcher starts the run cold instead of losing it to the exit.
+          if (shuttingDown) continue;
           const message = parseStdinMessage(line);
           if (message?.type === 'keepalive') armTimer();
           if (message?.type !== 'claim') continue;
@@ -240,7 +270,7 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
           clearTimeout(lifetime);
           return resolve(message);
         }
-        if (!claimed) void shutdown('stdin ended');
+        void shutdown('stdin ended');
       })();
     },
   );
