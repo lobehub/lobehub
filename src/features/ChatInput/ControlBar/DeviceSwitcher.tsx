@@ -1,11 +1,14 @@
 'use client';
 
+import { isWakeableManagedDevice } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { deviceService } from '@/services/device';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { useDeviceList } from '@/store/device/useDeviceList';
 import { useProjectDirectories, useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import { useTopicId } from '../hooks/useTopicId';
@@ -13,6 +16,7 @@ import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import HeteroDeviceSwitcher from './HeteroDeviceSwitcher';
 import ProjectDeviceSwitcher from './ProjectDeviceSwitcher';
 import { type ProjectDeviceTarget } from './projectDeviceTargets';
+import { wakeManagedDeviceAndWait } from './reconnectDevice';
 import { useBlankProjectAuto } from './useBlankProjectAuto';
 import {
   useActiveProjectDirectoryTopicId,
@@ -37,8 +41,9 @@ const ProjectTopicDeviceSwitcher = ({
   const { directories, directoryId } = useProjectTopicDirectory(topicId);
   const moveTopic = useProjectDirectoryStore((s) => s.moveTopic);
   const refreshTopic = useChatStore((s) => s.refreshTopic);
+  const { mutate: refreshDevices } = useDeviceList();
 
-  const handleSelect = ({ directory, label }: ProjectDeviceTarget) => {
+  const handleSelect = ({ device, directory, label }: ProjectDeviceTarget) => {
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
       content: t('heteroAgent.executionTarget.switchProjectTopic.content', {
@@ -48,6 +53,17 @@ const ProjectTopicDeviceSwitcher = ({
       okText: t('heteroAgent.executionTarget.switchTopic.ok'),
       onOk: async () => {
         try {
+          if (device && isWakeableManagedDevice(device)) {
+            const outcome = await wakeManagedDeviceAndWait(device, {
+              refreshDevices: async () =>
+                (await refreshDevices())?.filter((d) => d.scope === device.scope),
+              wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
+            });
+            if (outcome !== 'connected') {
+              toast.info(t('workingDirectory.deviceWakeSlow', { ns: 'device' }));
+              return;
+            }
+          }
           await moveTopic({ directoryId: directory.id, topicId });
           await refreshTopic();
         } catch (error) {
