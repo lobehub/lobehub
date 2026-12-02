@@ -1458,8 +1458,6 @@
   "heteroAgent.antigravityQuota.error": "Could not query Antigravity quota. Check the device and try again.",
   "heteroAgent.antigravityQuota.fiveHour": "5 hours",
   "heteroAgent.antigravityQuota.remainingAmount": "{{amount}} remaining",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "Reset time reached. Refresh to check the latest quota.",
-  "heteroAgent.antigravityQuota.stale": "Showing the last query. Refresh to confirm current quota.",
   "heteroAgent.antigravityQuota.timeout": "The quota query timed out. Check the device connection and try again.",
   "heteroAgent.antigravityQuota.title": "Antigravity quota",
   "heteroAgent.antigravityQuota.tooltip": "View Antigravity model quotas",

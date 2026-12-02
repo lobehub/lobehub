@@ -15,9 +15,6 @@ export default {
   'heteroAgent.antigravityQuota.remainingAmount': '{{amount}} remaining',
   'heteroAgent.antigravityQuota.unknown': 'Unknown',
   'heteroAgent.antigravityQuota.disabled': 'Unavailable',
-  'heteroAgent.antigravityQuota.resetUnconfirmed':
-    'Reset time reached. Refresh to check the latest quota.',
-  'heteroAgent.antigravityQuota.stale': 'Showing the last query. Refresh to confirm current quota.',
   'heteroAgent.antigravityQuota.authRequired':
     'Sign in with agy on the execution device, then try again.',
   'heteroAgent.antigravityQuota.cliNotFound':

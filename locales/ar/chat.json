@@ -1439,8 +1439,6 @@
   "heteroAgent.antigravityQuota.error": "تعذر الاستعلام عن حصة Antigravity. تحقق من الجهاز وحاول مرة أخرى.",
   "heteroAgent.antigravityQuota.fiveHour": "5 ساعات",
   "heteroAgent.antigravityQuota.remainingAmount": "المتبقي {{amount}}",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "حان وقت إعادة التعيين. حدّث للتحقق من أحدث حصة.",
-  "heteroAgent.antigravityQuota.stale": "يُعرض آخر استعلام. حدّث لتأكيد الحصة الحالية.",
   "heteroAgent.antigravityQuota.timeout": "انتهت مهلة استعلام الحصة. تحقق من اتصال الجهاز وحاول مرة أخرى.",
   "heteroAgent.antigravityQuota.title": "حصة Antigravity",
   "heteroAgent.antigravityQuota.tooltip": "عرض حصص نماذج Antigravity",

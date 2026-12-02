@@ -1458,8 +1458,6 @@
   "heteroAgent.antigravityQuota.error": "无法查询 Antigravity 额度，请检查设备后重试。",
   "heteroAgent.antigravityQuota.fiveHour": "5 小时",
   "heteroAgent.antigravityQuota.remainingAmount": "剩余 {{amount}}",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "已到重置时间，请刷新确认最新额度。",
-  "heteroAgent.antigravityQuota.stale": "当前显示上次查询结果，请刷新确认最新额度。",
   "heteroAgent.antigravityQuota.timeout": "额度查询超时，请检查设备连接后重试。",
   "heteroAgent.antigravityQuota.title": "Antigravity 额度",
   "heteroAgent.antigravityQuota.tooltip": "查看 Antigravity 模型额度",
