@@ -1805,7 +1805,7 @@
   "settingAgent.description.placeholder": "请输入助理描述",
   "settingAgent.description.title": "助理描述",
   "settingAgent.device.cloudHost.desc": "文件持久保留，你不在线时也能运行，空闲时自动休眠。",
-  "settingAgent.device.cloudHost.soon": "待上线",
+  "settingAgent.device.cloudHost.locked": "Plus 及以上",
   "settingAgent.device.cloudHost.title": "云端主机",
   "settingAgent.device.hint": "助理在这里读写文件、运行命令，之后可在档案页更改。",
   "settingAgent.device.label": "设备",

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useBusinessCreateAgentCloudHost } from '@/business/client/hooks/useBusinessCreateAgentCloudHost';
 import { cacheScope } from '@/libs/replica';
 import { agentService } from '@/services/agent';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
@@ -24,7 +25,11 @@ import {
 /** Uploaded avatars go through a server action, which caps the body at 1MB. */
 export const MAX_AVATAR_SIZE = 1024 * 1024;
 
-/** What the form decided about the new agent, for the caller to pick where it lands. */
+/**
+ * What the form decided about the new agent, for the caller to pick where it
+ * lands. `device` is where the agent runs now: a cloud host pick whose
+ * provisioning the user left reports `none`, as the agent is then chat-only.
+ */
 export interface CreatedAgentIdentity {
   device: CreateAgentDevice;
 }
@@ -86,6 +91,7 @@ export const useCreateAgentIdentityForm = ({
   visibility,
 }: UseCreateAgentIdentityFormOptions) => {
   const { t } = useTranslation('setting');
+  const cloudHost = useBusinessCreateAgentCloudHost();
 
   const createAgent = useAgentStore((s) => s.createAgent);
   const refreshAgentConfig = useAgentStore((s) => s.internal_refreshAgentConfig);
@@ -124,6 +130,26 @@ export const useCreateAgentIdentityForm = ({
     } finally {
       setUploading(false);
     }
+  };
+
+  /**
+   * Provision the cloud host for an agent that exists and bind it. Resolves to
+   * where the agent runs afterwards: `none` when the user left the
+   * provisioning without a host.
+   */
+  const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice> => {
+    const deviceId = await cloudHost.provision?.({ agentId, name: name.trim(), visibility });
+    if (!deviceId) {
+      setCreatedDevice('none');
+      return 'none';
+    }
+    await updateAgentConfigById(
+      agentId,
+      { agencyConfig: createAgentDeviceAgencyConfig('cloudHost', deviceId) },
+      { rethrow: true },
+    );
+    setCreatedDevice('cloudHost');
+    return 'cloudHost';
   };
 
   /** Write the device pick onto an agent that already exists. */
@@ -167,18 +193,20 @@ export const useCreateAgentIdentityForm = ({
           await agentService.setAgentVisibility(agentId, visibility);
           setCreatedVisibility(visibility);
         }
-        if (device !== createdDevice) await persistDevice(agentId);
+        if (device !== createdDevice && device !== 'cloudHost') await persistDevice(agentId);
       } else {
         // The device is part of the create itself, so the agent never exists
         // without it; only a member's own machine has to follow in a second
-        // write, to the member's override.
+        // write, to the member's override, and a cloud host is provisioned
+        // once the agent it is for exists (below, after the slug).
         const workspaceLocal = isWorkspaceLocalDevice(device);
-        const agencyConfig = workspaceLocal
-          ? undefined
-          : createAgentDeviceAgencyConfig(
-              device,
-              device === 'local' ? await resolveLocalDeviceId() : undefined,
-            );
+        const agencyConfig =
+          workspaceLocal || device === 'cloudHost'
+            ? undefined
+            : createAgentDeviceAgencyConfig(
+                device,
+                device === 'local' ? await resolveLocalDeviceId() : undefined,
+              );
         ({ agentId } = await createAgent({
           config: agencyConfig ? { ...meta, agencyConfig } : meta,
           groupId,
@@ -187,7 +215,7 @@ export const useCreateAgentIdentityForm = ({
         setCreatedAgentId(agentId);
         setCreatedVisibility(visibility);
         if (workspaceLocal) await persistDevice(agentId);
-        else setCreatedDevice(device);
+        else if (device !== 'cloudHost') setCreatedDevice(device);
       }
 
       const nextSlug = slug.trim().toLowerCase();
@@ -204,8 +232,15 @@ export const useCreateAgentIdentityForm = ({
         await refreshAgentConfig(agentId);
       }
 
+      // The host comes last: its dialog is the one step that is not the form's
+      // own, and the agent it is for must be complete before it opens.
+      const landedDevice =
+        device === 'cloudHost' && createdDevice !== 'cloudHost'
+          ? await provisionCloudHost(agentId)
+          : device;
+
       await refreshAgentList();
-      onCreated(agentId, { device });
+      onCreated(agentId, { device: landedDevice });
     } catch {
       setError(t('settingAgent.identity.createFailed'));
     } finally {
@@ -215,6 +250,7 @@ export const useCreateAgentIdentityForm = ({
 
   return {
     avatar,
+    cloudHost,
     description,
     device,
     error,
