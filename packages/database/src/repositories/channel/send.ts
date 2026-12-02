@@ -262,7 +262,7 @@ export const sendMessage = async (
       .for('update');
     if (accessible.length !== fileIds.length)
       throw new ChannelError('BAD_REQUEST', ChatErrorType.ChannelAttachmentUnavailable);
-    if (input.voice && !accessible[0].fileType.startsWith('audio/'))
+    if (input.voice && !accessible[0].fileType.toLowerCase().startsWith('audio/'))
       throw new ChannelError('BAD_REQUEST', 'A voice message attaches an audio file');
   }
 

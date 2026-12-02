@@ -36,7 +36,8 @@ const voice = { durationMs: 12_400, waveform: [0, 0.25, 1] };
 describe('a voice message', () => {
   it('stores its kind and recording, and reads back with them everywhere a client looks', async () => {
     const { asMember, channel } = await fixture.createTeamChannel();
-    const audio = await createFile('voice.m4a');
+    // iOS stores its recording as `audio/x-m4a`.
+    const audio = await createFile('voice.m4a', 'audio/x-m4a');
 
     const sent = await asMember.send(channel.id, {
       content: 'Ship it today',
@@ -56,7 +57,7 @@ describe('a voice message', () => {
     expect(
       (await asMember.list()).find((item) => item.id === channel.id)?.lastMessage,
     ).toMatchObject({
-      attachments: { count: 1, fileType: 'audio/mp4' },
+      attachments: { count: 1, fileType: 'audio/x-m4a' },
       content: 'Ship it today',
       kind: 'voice',
       voice: { durationMs: 12_400 },

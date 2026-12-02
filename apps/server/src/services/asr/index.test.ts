@@ -2,7 +2,7 @@
 import { DEFAULT_SYSTEM_AGENT_CONFIG } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AsrService } from './index';
+import { AsrService, audioFileName, isAudioMimeType } from './index';
 
 const transcribeMock = vi.fn();
 const initModelRuntimeFromDBMock = vi.fn(async () => ({ transcribe: transcribeMock }));
@@ -135,5 +135,38 @@ describe('AsrService.transcribe', () => {
         { model: 'm', provider: 'nope' },
       ),
     ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+  });
+});
+
+describe('audio file names', () => {
+  it('adds the extension a recording stored without one implies', () => {
+    expect(audioFileName('voice', 'audio/x-m4a')).toBe('voice.m4a');
+    expect(audioFileName('voice', 'audio/mp4')).toBe('voice.m4a');
+    expect(audioFileName('voice', 'audio/M4A')).toBe('voice.m4a');
+    expect(audioFileName('note.recording', 'audio/mpeg')).toBe('note.recording.mp3');
+  });
+
+  it('keeps a known extension and an unknown type', () => {
+    expect(audioFileName('voice.m4a', 'audio/x-m4a')).toBe('voice.m4a');
+    expect(audioFileName('clip.mp3', 'audio/mp4')).toBe('clip.mp3');
+    expect(audioFileName('audio', undefined)).toBe('audio');
+    expect(audioFileName('audio', 'audio/x-unknown')).toBe('audio');
+  });
+
+  it('hands the provider the name with its extension', async () => {
+    await service.transcribe(
+      { bytes: new Uint8Array([1]), fileName: 'voice', mimeType: 'audio/x-m4a' },
+      { model: 'm', provider: 'openai' },
+    );
+    const [payload] = transcribeMock.mock.calls[0];
+    expect(payload.fileName).toBe('voice.m4a');
+    expect(payload.file.name).toBe('voice.m4a');
+  });
+
+  it('recognizes audio types whatever their case', () => {
+    expect(isAudioMimeType('audio/x-m4a')).toBe(true);
+    expect(isAudioMimeType('Audio/MP4')).toBe(true);
+    expect(isAudioMimeType('video/mp4')).toBe(false);
+    expect(isAudioMimeType(undefined)).toBe(false);
   });
 });
