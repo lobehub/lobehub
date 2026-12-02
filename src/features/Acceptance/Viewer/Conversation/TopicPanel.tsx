@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
 
+import DeferredFallback from '../DeferredFallback';
 import type { OriginTopicPanelProps } from './originConversation';
 
 // The conversation body pulls in the whole chat stack; keep it out of the
@@ -55,7 +56,7 @@ const TopicPanel = memo<OriginTopicPanelProps>(
           />
         </Flexbox>
         <Flexbox flex={1} style={{ minHeight: 0, overflow: 'hidden' }}>
-          <Suspense fallback={null}>
+          <Suspense fallback={<DeferredFallback />}>
             <TopicChatDrawerBody
               defaultInputExpanded
               disableInputCollapse

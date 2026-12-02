@@ -12,6 +12,7 @@ import { extractUuid } from '../utils';
 import { AcceptanceOverview } from './AcceptanceOverview';
 import { AcceptanceBundleGate, AcceptanceScope } from './AcceptanceScope';
 import CollaboratorConversationRail from './Conversation/CollaboratorConversationRail';
+import DeferredFallback from './DeferredFallback';
 import { FlowPanelHostContext } from './Flow/FlowPanelHost';
 import AcceptanceLedgerRail from './History/AcceptanceLedgerRail';
 import { RunsPanelContext } from './History/runsPanel';
@@ -82,7 +83,7 @@ const AcceptancePage = ({
                     style={{ minHeight: focused ? 0 : undefined, width: '100%' }}
                   >
                     {focused ? (
-                      <Suspense fallback={null}>
+                      <Suspense fallback={<DeferredFallback />}>
                         <AcceptanceFocusWorkspace />
                       </Suspense>
                     ) : null}

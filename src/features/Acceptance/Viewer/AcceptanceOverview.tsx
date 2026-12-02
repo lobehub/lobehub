@@ -19,6 +19,7 @@ import { countDiscussionMessages } from './Comments/discussionTimeline';
 import { useAcceptanceComments } from './Comments/hooks';
 import ReviewerApprovalBar from './Comments/ReviewerApprovalBar';
 import AcceptanceOriginTopic from './Conversation/AcceptanceOriginTopic';
+import DeferredFallback from './DeferredFallback';
 import AcceptanceResources from './Evidence/AcceptanceResources';
 import { collectResources } from './Evidence/resources';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
@@ -156,7 +157,7 @@ export const AcceptanceOverview = ({
         {tab === 'discussion' ? (
           <AcceptanceDiscussion onOpenChecks={() => setTab('checks')} />
         ) : tab === 'flow' ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<DeferredFallback />}>
             <AcceptanceFlow />
           </Suspense>
         ) : tab === 'checks' && gateDossier ? (

@@ -12,6 +12,7 @@ import { AcceptanceDrawer } from '../../AcceptanceDrawer';
 import { resolveRoundParam } from '../../utils';
 import { useAcceptanceScope } from '../AcceptanceScope';
 import { originTopicPanelProps } from '../Conversation/originConversation';
+import DeferredFallback from '../DeferredFallback';
 import { useAcceptanceBundle } from '../useAcceptanceBundle';
 import { canViewAcceptanceHistory } from '../visibility';
 import AcceptanceInteractionCost from './AcceptanceInteractionCost';
@@ -177,7 +178,7 @@ const AcceptanceLedgerRail = () => {
       >
         {reportRound && (
           <Flexbox style={{ height: '100%', position: 'relative' }}>
-            <Suspense fallback={null}>
+            <Suspense fallback={<DeferredFallback />}>
               <ReportViewer runId={reportRound.run.id} />
             </Suspense>
           </Flexbox>
