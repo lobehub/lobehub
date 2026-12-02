@@ -72,6 +72,7 @@ export interface StartOperationInput {
   /** See InternalExecAgentParams.markTopicRunning. */
   markTopicRunning?: boolean;
   maxSteps?: number;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   /**
    * Called once the first step is queued. A later startup failure (a marker
@@ -133,6 +134,7 @@ export const startOperation = async (
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
     apiKeyId,
+    oauthClientId,
     approvalClaim,
     approvalSourceOperationId,
     approvalSourceToolMessageIds,
@@ -318,6 +320,7 @@ export const startOperation = async (
         // attribution.
         apiKeyId,
         clientIp,
+        oauthClientId,
         userAgent,
         // When scope === 'agent_builder', agentId stays as the builder builtin so
         // message ownership and queryUiMessages remain correct. editingAgentId

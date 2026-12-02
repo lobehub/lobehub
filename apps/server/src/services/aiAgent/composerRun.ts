@@ -63,6 +63,7 @@ export interface ComposerRunContext {
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
+  oauthClientId?: string;
   /**
    * Whether the start may take the topic over from a run that still owns it,
    * as a person at the composer does (default). A server-started follow-up
@@ -136,6 +137,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     agentId: input.agentId,
     apiKeyId: ctx.apiKeyId,
     appContext,
+    oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
     clientIds: input.clientIds,
     clientRunSnapshot: {

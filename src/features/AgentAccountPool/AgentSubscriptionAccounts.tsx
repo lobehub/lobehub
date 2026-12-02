@@ -187,7 +187,7 @@ export const ManagePoolsButton = memo(() => {
     <Button
       icon={ExternalLinkIcon}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => navigate(POOLS_TAB_PATH)}
     >
       {t('settingAgent.subscriptionAccounts.managePools')}

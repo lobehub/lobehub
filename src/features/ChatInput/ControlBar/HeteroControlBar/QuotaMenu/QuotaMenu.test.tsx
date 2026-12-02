@@ -11,6 +11,7 @@ import { openQuotaCalendarModal } from '@/features/AgentQuotaCalendar';
 import { cacheScope } from '@/libs/replica';
 import { hashQuotaSourceKey, quotaPanelResource } from '@/store/agentQuota/projection';
 
+import { AntigravityQuotaMenu } from './AntigravityQuotaMenu';
 import ClaudeCodeQuotaMenu from './ClaudeCodeQuotaMenu';
 import CodexQuotaMenu from './CodexQuotaMenu';
 import KimiCodeQuotaMenu from './KimiCodeQuotaMenu';
@@ -19,6 +20,7 @@ import { claudeSnapshot, codexSnapshot, isolateQuotaReplica, kimiCodeSnapshot } 
 
 const mockService = vi.hoisted(() => ({
   consumeCodexRateLimitResetCredit: vi.fn(),
+  getAntigravityQuota: vi.fn(),
   getClaudeCodeQuota: vi.fn(),
   getCodexQuota: vi.fn(),
   getKimiCodeQuota: vi.fn(),
@@ -200,6 +202,7 @@ beforeEach(() => {
   isolateQuotaReplica();
   confirmModalMock.mockReset();
   mockService.consumeCodexRateLimitResetCredit.mockReset();
+  mockService.getAntigravityQuota.mockReset();
   mockService.getClaudeCodeQuota.mockReset();
   mockService.getCodexQuota.mockReset();
   mockService.getKimiCodeQuota.mockReset();
@@ -239,6 +242,58 @@ describe('quota panels sharing the account pool', () => {
     }
     expect(mockQuotaService.listAccounts).toHaveBeenCalledTimes(1);
     expect(mockQuotaService.listBindings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AntigravityQuotaMenu', () => {
+  it('renders native Antigravity groups, unknown buckets and a reset that needs confirmation', async () => {
+    const sample = {
+      error: null,
+      groups: [
+        {
+          buckets: [
+            {
+              disabled: false,
+              id: 'weekly',
+              name: 'Weekly',
+              remainingAmount: null,
+              remainingFraction: 0.939,
+              resetsAt: Date.now() - 1000,
+              window: 'weekly',
+            },
+            {
+              disabled: false,
+              id: 'future',
+              name: 'Dynamic limit',
+              remainingAmount: null,
+              remainingFraction: null,
+              resetsAt: null,
+              window: 'dynamic',
+            },
+          ],
+          name: 'Gemini Models',
+        },
+      ],
+      provider: 'antigravity',
+      status: 'ok',
+      updatedAt: Date.now(),
+    };
+    mockService.getAntigravityQuota.mockResolvedValue(sample);
+    render(<AntigravityQuotaMenu command="/custom/agy" />);
+    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' }));
+    expect(await screen.findByText('Gemini Models')).toBeTruthy();
+    expect(screen.getByText('93.9%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.antigravityQuota.resetUnconfirmed')).toBeTruthy();
+    expect(mockService.getAntigravityQuota).toHaveBeenCalledWith({
+      command: '/custom/agy',
+      env: undefined,
+      force: undefined,
+    });
+    mockService.getAntigravityQuota.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
+    expect(await screen.findByText('heteroAgent.antigravityQuota.error')).toBeTruthy();
+    expect(screen.getByText('93.9%')).toBeTruthy();
   });
 });
 

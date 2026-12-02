@@ -45,15 +45,17 @@ import {
  */
 export class ResponsesService extends BaseService {
   private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
   constructor(
     db: LobeChatDatabase,
     userId: string | null,
     workspaceId?: string,
-    caller: { apiKeyId?: string } = {},
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
   ) {
     super(db, userId, workspaceId);
     this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
   }
 
   /**
@@ -416,6 +418,7 @@ export class ResponsesService extends BaseService {
       additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
       agentId: params.model,
       apiKeyId: this.apiKeyId,
+      oauthClientId: this.oauthClientId,
       appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
       autoStart: false,
       exclusivePluginIds: params.tools_mode === 'exclusive' ? additionalPluginIds : undefined,

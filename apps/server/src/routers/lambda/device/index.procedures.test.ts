@@ -53,6 +53,7 @@ function expected(): Array<
     ['getAgentDeviceBindings', 'query', 13],
     ['getAgentProfile', 'query', 13],
     ['getAgentRunRuntimes', 'query', 13],
+    ['getAntigravityQuota', 'query', 13],
     ['getAppUpdateState', 'query', 13],
     ['getClaudeCodeQuota', 'query', 13],
     ['getCliUpdateState', 'query', 13],

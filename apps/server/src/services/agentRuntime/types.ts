@@ -530,6 +530,8 @@ export interface OperationCreationParams {
      */
     agentSignal?: AgentSignalOperationMarker;
     apiKeyId?: string;
+    /** OAuth client whose token started the run; server-derived, never client input. */
+    oauthClientId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**

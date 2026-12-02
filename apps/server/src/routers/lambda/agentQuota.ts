@@ -130,18 +130,14 @@ export const agentQuotaRouter = router({
         userId: ctx.userId,
         workspaceId: ctx.workspaceId ?? undefined,
       });
-      if (
-        snapshot?.status !== 'ok' ||
-        !snapshot.identity?.externalAccountId ||
-        !snapshot.readings?.length
-      )
+      if (snapshot?.status !== 'ok' || !snapshot.identity?.externalAccountId)
         return snapshot ?? null;
       const account = await ctx.accountModel.findByExternalId(
         'codex',
         snapshot.identity.externalAccountId,
       );
       const latest = account ? await ctx.quotaService.listLatestReadings(account.id) : [];
-      const readings = snapshot.readings.filter(
+      const readings = (snapshot.readings ?? []).filter(
         (reading) =>
           !latest.some(
             (previous) =>
@@ -150,18 +146,20 @@ export const agentQuotaRouter = router({
               previous.capturedAt >= reading.capturedAt,
           ),
       );
-      if (readings.length) {
-        const device =
-          (ctx.workspaceId
-            ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-            : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      const device =
+        (ctx.workspaceId
+          ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+          : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      // Ingest even when every reading is already stored (a cached sample): the
+      // sample still proves the login is on this device, which the account pool
+      // routes by, and the ingest records it.
+      if (readings.length || device)
         await ctx.quotaService.ingestSnapshot({
           deviceId: device?.id,
           identity: snapshot.identity,
           provider: 'codex',
           readings,
         });
-      }
       return snapshot;
     }),
 
