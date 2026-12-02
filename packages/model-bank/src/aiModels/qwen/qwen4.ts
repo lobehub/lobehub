@@ -1,5 +1,9 @@
 import type { AIChatModelCard } from '../../types/aiModel';
 
+/**
+ * Qwen4 chat cards. Kept outside `./index.ts`, which is over the 1200-line
+ * source limit and must not grow; `index.ts` spreads these first.
+ */
 export const qwen4ChatModels: AIChatModelCard[] = [
   {
     abilities: {
