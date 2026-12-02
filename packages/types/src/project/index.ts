@@ -51,4 +51,7 @@ export type ProjectCompletionDecision = (typeof PROJECT_COMPLETION_DECISIONS)[nu
 
 export const PROJECT_MEMBER_ROLES = ['viewer', 'member', 'admin'] as const;
 
+/** Error message when removing a project's creator, who must hand the project over first. */
+export const PROJECT_CREATOR_TRANSFER_FIRST = 'PROJECT_CREATOR_TRANSFER_FIRST';
+
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];

@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
 import { ProjectRepository } from '../../repositories/project';
-import { projectMembers, projectSites, users, workspaceMembers, workspaces } from '../../schemas';
+import {
+  projectMembers,
+  projects,
+  projectSites,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { ProjectMemberModel, ProjectSiteModel } from '../projectReview';
 import { WorkspaceMemberModel } from '../workspaceMember';
@@ -164,6 +171,39 @@ describe('ProjectMemberModel', () => {
     await serverDB.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));
     await expect(members.add({ projectId, userId: guestId, role: 'member' })).resolves.toBeNull();
     expect(await serverDB.select().from(projectMembers)).toEqual([]);
+  });
+
+  it('flags a leftover override whose workspace membership is gone', async () => {
+    await members.add({ projectId, userId: guestId, role: 'admin' });
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: false, userId: guestId }),
+    ]);
+    await serverDB
+      .update(workspaceMembers)
+      .set({ deletedAt: new Date() })
+      .where(eq(workspaceMembers.userId, guestId));
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: true, userId: guestId }),
+    ]);
+    expect(await members.listByProject(projectId)).toEqual([]);
+  });
+
+  it('transfers a workspace project only to an active member of that workspace', async () => {
+    await expect(members.transferOwner(workspaceId, projectId, guestId)).resolves.toEqual({
+      id: projectId,
+      userId: guestId,
+    });
+    const [project] = await serverDB.select().from(projects).where(eq(projects.id, projectId));
+    expect(project.userId).toBe(guestId);
+
+    const personal = await createProject();
+    await expect(members.transferOwner(workspaceId, personal.id, guestId)).resolves.toBeNull();
+
+    await serverDB
+      .update(workspaceMembers)
+      .set({ deletedAt: new Date() })
+      .where(eq(workspaceMembers.userId, ownerId));
+    await expect(members.transferOwner(workspaceId, projectId, ownerId)).resolves.toBeNull();
   });
 
   it('revokes project access on workspace departure and does not restore it on rejoin', async () => {

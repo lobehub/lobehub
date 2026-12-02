@@ -1,3 +1,4 @@
+import { PROJECT_CREATOR_TRANSFER_FIRST } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 
 import { useClientDataSWR } from '@/libs/swr';
@@ -18,3 +19,7 @@ export const useProjectMembers = (projectId: string) =>
 
 export const isForbidden = (error: unknown) =>
   error instanceof TRPCClientError && error.data?.code === 'FORBIDDEN';
+
+/** The server refused to remove the creator: the project has to be transferred first. */
+export const isCreatorTransferFirst = (error: unknown) =>
+  error instanceof TRPCClientError && error.message === PROJECT_CREATOR_TRANSFER_FIRST;

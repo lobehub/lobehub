@@ -118,6 +118,53 @@ export class ProjectMemberModel {
     return rows.map(({ member }) => member);
   }
 
+  /**
+   * Every role override of the project, flagging the people who no longer hold
+   * an active membership of its workspace. Leaving a workspace normally deletes
+   * these rows; the flag lets an admin clear any that remain. A flagged row
+   * grants nothing: `findActive` still requires an active membership.
+   */
+  async listWithDepartures(projectId: string) {
+    const rows = await this.db
+      .select({ activeMemberId: workspaceMembers.userId, member: projectMembers })
+      .from(projectMembers)
+      .leftJoin(
+        workspaceMembers,
+        and(
+          eq(workspaceMembers.workspaceId, projectMembers.workspaceId),
+          eq(workspaceMembers.userId, projectMembers.userId),
+          isNull(workspaceMembers.deletedAt),
+        ),
+      )
+      .where(eq(projectMembers.projectId, projectId))
+      .orderBy(asc(projectMembers.createdAt));
+    return rows.map(({ activeMemberId, member }) => ({ ...member, left: !activeMemberId }));
+  }
+
+  /**
+   * Hands a workspace project to another active member of its workspace. The
+   * target's membership row is locked so a concurrent removal cannot leave the
+   * project owned by someone who just left. Returns `null` when the project is
+   * not in that workspace or the target cannot own it: not an active member, or
+   * a viewer, who could neither edit the project nor hand it back (the same rule
+   * as member-to-member resource transfers).
+   */
+  async transferOwner(workspaceId: string, projectId: string, userId: string) {
+    return this.db.transaction(async (tx) => {
+      const member = await new WorkspaceMemberModel(tx, userId).getMemberForUpdate(
+        workspaceId,
+        userId,
+      );
+      if (!member || member.role === 'viewer') return null;
+      const [project] = await tx
+        .update(projects)
+        .set({ updatedAt: new Date(), userId })
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
+        .returning({ id: projects.id, userId: projects.userId });
+      return project ?? null;
+    });
+  }
+
   async findById(id: string) {
     const [member] = await this.db
       .select()

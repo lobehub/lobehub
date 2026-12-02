@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { actorLast, filterMemberCandidates } from './memberSearch';
+import { actorLast, filterMemberCandidates, transferCandidates } from './memberSearch';
 
 const candidates = [
   { email: 'arvinx@foxmail.com', name: 'Arvin Xu', userId: 'u1' },
@@ -28,5 +28,25 @@ describe('actorLast', () => {
   it('keeps the order when the actor is not selected or unknown', () => {
     expect(actorLast(['a', 'b'], 'me')).toEqual(['a', 'b']);
     expect(actorLast(['a', 'b'])).toEqual(['a', 'b']);
+  });
+});
+
+describe('transferCandidates', () => {
+  it('offers active members with or without a project role, except the owner, viewers and leavers', () => {
+    const result = transferCandidates(
+      {
+        availableMembers: [
+          { name: 'Neko', role: 'member', userId: 'u2' },
+          { name: 'Owner', role: 'owner', userId: 'owner' },
+          { name: 'Reader', role: 'viewer', userId: 'u3' },
+        ],
+        members: [
+          { left: false, user: { name: 'Arvin Xu', userId: 'u1' } },
+          { left: true, user: null },
+        ],
+      },
+      'owner',
+    );
+    expect(result.map(({ userId }) => userId)).toEqual(['u1', 'u2']);
   });
 });
