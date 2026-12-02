@@ -318,7 +318,7 @@ export default {
   'overview.context.target.noneTooltip':
     'This agent has nowhere to run yet. Switch to the cloud sandbox so it can work on the code.',
   'overview.context.target.sandboxTooltip':
-    'Runs in the cloud sandbox, so none of your devices need to be online.',
+    'Runs in a temporary cloud sandbox without needing your own computer online. For persistent files, add a Cloud Machine.',
   'overview.context.target.switchFailed': "Couldn't change where this agent runs",
   'overview.sendHint': '⌘ ↵ to send',
   'overview.startConversation': 'Start moving',
@@ -721,7 +721,7 @@ export default {
     'What a run needs from a machine. The agent reads these when it picks where to work; nothing enforces them.',
   'settings.environmentNotesPlaceholder': 'For example: running dev needs at least 8 GB of memory',
   'settings.runners': 'Runners',
-  'settings.sandboxRunnerDesc': 'A temporary cloud machine, removed after use',
+  'settings.sandboxRunnerDesc': 'A temporary cloud sandbox, removed after use',
   'settings.envSandboxOnly':
     'These variables are set only in the cloud sandbox, never on your devices. For runs on a device, set the variables you need on that device yourself.',
   'runnerPicker.auto': 'Auto',

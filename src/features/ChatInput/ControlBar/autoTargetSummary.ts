@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import { type DeviceListItem, isWakeableManagedDevice } from '@lobechat/types';
 
 import { devicePoolForAgent, groupExecutionTargetDevices } from '@/features/ExecutionTargetPicker';
 
@@ -63,7 +63,10 @@ export const autoDispatchPool = ({
  * - `multiple` when several are online, and the Agent picks one per run
  * - `none` when nothing is online, and the run gets no device
  */
-export const summarizeAutoTarget = <D extends Pick<DeviceListItem, 'online' | 'onlineUnknown'>>({
+export const summarizeAutoTarget = <
+  D extends Pick<DeviceListItem, 'online' | 'onlineUnknown'> &
+    Partial<Pick<DeviceListItem, 'identitySource' | 'managedPhase'>>,
+>({
   isConfirmed,
   pool,
 }: {
@@ -72,9 +75,9 @@ export const summarizeAutoTarget = <D extends Pick<DeviceListItem, 'online' | 'o
 }): AutoTargetSummary<D> => {
   if (!isConfirmed || pool.some((device) => device.onlineUnknown)) return { kind: 'pending' };
 
-  const online = pool.filter((device) => device.online);
-  if (online.length === 1) return { device: online[0], kind: 'single' };
-  if (online.length > 1) return { kind: 'multiple' };
+  const reachable = pool.filter((device) => device.online || isWakeableManagedDevice(device));
+  if (reachable.length === 1) return { device: reachable[0], kind: 'single' };
+  if (reachable.length > 1) return { kind: 'multiple' };
 
   return { kind: 'none' };
 };

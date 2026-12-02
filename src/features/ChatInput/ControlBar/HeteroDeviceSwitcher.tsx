@@ -9,9 +9,11 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ChevronDownIcon,
+  CloudIcon,
   ExternalLinkIcon,
   InfoIcon,
   MonitorDownIcon,
+  PlusIcon,
   SettingsIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
@@ -119,6 +121,33 @@ const styles = stylex.create({
     paddingInline: '8px',
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
+  },
+  cloudCard: {
+    alignItems: 'center',
+    backgroundColor: { 'default': cssVar.colorInfoBg, ':hover': cssVar.colorInfoBgHover },
+    backgroundImage: 'none',
+    borderColor: cssVar.colorInfoBorder,
+    borderRadius: cssVar.borderRadius,
+    borderStyle: 'solid',
+    borderWidth: 1,
+    cursor: 'pointer',
+    display: 'flex',
+    gap: '8px',
+    marginBlockStart: '4px',
+    paddingBlock: '8px',
+    paddingInline: '8px',
+    textAlign: 'start',
+    transition: 'background-color 0.2s',
+    width: '100%',
+  },
+  cloudCardIcon: {
+    alignItems: 'center',
+    color: cssVar.colorInfo,
+    display: 'flex',
+    flex: 'none',
+    height: '16px',
+    justifyContent: 'center',
+    width: '16px',
   },
   downloadCard: {
     cursor: 'pointer',
@@ -283,20 +312,31 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       } catch (error) {
         console.error('Device reconnect failed:', error);
         const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
-        toast.error(
-          t(
-            refusal
-              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
-              : managed
+        if (refusal) {
+          toast.error({
+            actions: [
+              {
+                label: t('heteroAgent.executionTarget.wakeUpgradeAction'),
+                onClick: () => navigate('/settings/usage'),
+              },
+            ],
+            duration: 8000,
+            title: t(WAKE_REFUSAL_MESSAGE_KEYS[refusal]),
+          });
+        } else {
+          toast.error(
+            t(
+              managed
                 ? 'heteroAgent.executionTarget.wakeFailed'
                 : 'heteroAgent.executionTarget.reconnectFailed',
-          ),
-        );
+            ),
+          );
+        }
       } finally {
         setReconnectingDeviceId(undefined);
       }
     },
-    [localMachineDeviceIds, refreshDevices, t],
+    [localMachineDeviceIds, navigate, refreshDevices, t],
   );
 
   // A member's explicit target override may resolve `local`; without one the
@@ -522,6 +562,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     rowCount: deviceRows.length,
   });
   const isPoolEmpty = poolStatus === 'empty';
+  const hasCloudMachine = deviceRows.some(isManagedCloudDevice);
+  const showCloudMachineCard =
+    !hasCloudMachine && poolStatus !== 'loading' && poolStatus !== 'error';
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
   // enroll hint instead: downloading the desktop app wouldn't help until the
@@ -909,6 +952,40 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             cmd: `lh connect --workspace ${agentWorkspaceId}`,
           })}
         </div>
+      ) : null}
+      {/* Highlight Cloud Machine whenever the user has none yet — positioned
+          above desktop download on web so cloud conversion leads the flow. */}
+      {showCloudMachineCard ? (
+        <button
+          type={'button'}
+          {...stylex.props(styles.cloudCard)}
+          onClick={() => {
+            setOpen(false);
+            navigate('/settings/devices');
+          }}
+        >
+          <div {...stylex.props(styles.cloudCardIcon)}>
+            <Icon icon={CloudIcon} size={15} />
+          </div>
+          <div {...stylex.props(styles.optionMeta)}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              <div {...stylex.props(styles.optionTitle)}>
+                {t('heteroAgent.executionTarget.cloudMachineCardTitle')}
+              </div>
+              <Tag color={'info'} size={'small'} style={{ flex: 'none' }}>
+                {t('heteroAgent.executionTarget.cloudMachineRecommended')}
+              </Tag>
+            </Flexbox>
+            <div {...stylex.props(styles.desc)}>
+              {t('heteroAgent.executionTarget.cloudMachineCardDesc')}
+            </div>
+          </div>
+          <Icon
+            className={stylex.props(styles.downloadCardArrow).className}
+            icon={PlusIcon}
+            size={13}
+          />
+        </button>
       ) : null}
       {/* On web with no remote device, guide the user to the desktop app (which
           unlocks local execution + `lh connect`) rather than a muted dead-end. */}

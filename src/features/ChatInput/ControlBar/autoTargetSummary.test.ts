@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import { type DeviceListItem, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { autoDispatchPool, summarizeAutoTarget } from './autoTargetSummary';
@@ -30,6 +30,19 @@ describe('summarizeAutoTarget', () => {
       kind: 'none',
     });
     expect(summarizeAutoTarget({ isConfirmed: true, pool: [] })).toEqual({ kind: 'none' });
+  });
+
+  it('treats sleeping managed cloud machines as reachable in auto mode', () => {
+    const cloud = {
+      ...device('cloud-1', false),
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      managedPhase: 'suspended' as const,
+    };
+
+    expect(summarizeAutoTarget({ isConfirmed: true, pool: [cloud] })).toEqual({
+      device: cloud,
+      kind: 'single',
+    });
   });
 
   // A stored copy's `online: false` is a placeholder: claiming "no device

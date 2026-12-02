@@ -17,7 +17,7 @@ import {
 } from '@lobechat/types';
 import { Alert, Flexbox, Switch, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint, LayersIcon, MonitorSmartphone } from 'lucide-react';
+import { Fingerprint, LayersIcon } from 'lucide-react';
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,7 +26,7 @@ import AgentSubscriptionAccounts, {
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
-import { HeteroExecutionTargetSelect } from '@/features/HeterogeneousAgent/ExecutionEnvironment/HeteroExecutionTargetSelect';
+import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useProfileExecutionTarget } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useProfileExecutionTarget';
 import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/modelPicker';
 import { usePermission } from '@/hooks/usePermission';
@@ -38,6 +38,7 @@ import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentSta
 import RemoteAgentConfigCard from '../ProfileEditor/RemoteAgentConfigCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
+import AgentEnvironmentPanel from './AgentEnvironmentPanel';
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -245,13 +246,28 @@ const EnvironmentEditor = memo(() => {
     );
   };
 
+  const targetHint = getTargetHint({
+    isOverridden: executionTarget.isOverridden,
+    isSelectable: executionTarget.isSelectable,
+  });
+
   return (
     <Flexbox gap={32} paddingBlock={'8px 48px'}>
       <Flexbox gap={4}>
         <Text fontSize={24} weight={600}>
           {t('settingAgent.environment.title')}
         </Text>
-        <Text type={'secondary'}>{t('settingAgent.environment.desc')}</Text>
+        <Text type={'secondary'}>
+          {isRemoteHetero
+            ? t('settingAgent.environment.desc')
+            : t(
+                targetHint === 'fixed'
+                  ? 'heterogeneousStatus.target.fixed'
+                  : targetHint === 'overridden'
+                    ? 'heterogeneousStatus.target.overridden'
+                    : 'heterogeneousStatus.target.desc',
+              )}
+        </Text>
       </Flexbox>
       <Flexbox gap={8} style={{ containerType: 'inline-size' }}>
         {isRemoteHetero && heterogeneousProvider ? (
@@ -266,21 +282,14 @@ const EnvironmentEditor = memo(() => {
         ) : isHeterogeneous && heterogeneousProvider ? (
           // CLI agents: pick where new topics run, then configure that environment.
           <>
-            <WorkspaceAgentPolicyCard
-              fullWidth
-              icon={MonitorSmartphone}
-              title={t('settingAgent.devicePolicy.title')}
-            >
-              <HeteroExecutionTargetSelect
-                agentId={agentId}
-                deviceId={executionTarget.deviceId}
-                isOverridden={executionTarget.isOverridden}
-                isPending={executionTarget.isPending}
-                isSelectable={executionTarget.isSelectable}
-                providerType={heterogeneousProvider.type}
-                target={executionTarget.target}
-              />
-            </WorkspaceAgentPolicyCard>
+            <AgentEnvironmentPanel
+              agentId={agentId}
+              deviceId={executionTarget.deviceId}
+              isPending={executionTarget.isPending}
+              isSelectable={executionTarget.isSelectable}
+              providerType={heterogeneousProvider.type}
+              target={executionTarget.target}
+            />
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
             {accountPoolProviderOf(heterogeneousProvider.type) && (
               <WorkspaceAgentPolicyCard
@@ -322,21 +331,14 @@ const EnvironmentEditor = memo(() => {
             )}
           </>
         ) : (
-          // A LobeHub agent: the model runs here, its tools reach the device picked here.
-          <WorkspaceAgentPolicyCard
-            fullWidth
-            icon={MonitorSmartphone}
-            title={t('settingAgent.devicePolicy.title')}
-          >
-            <HeteroExecutionTargetSelect
-              agentId={agentId}
-              deviceId={executionTarget.deviceId}
-              isOverridden={executionTarget.isOverridden}
-              isPending={executionTarget.isPending}
-              isSelectable={executionTarget.isSelectable}
-              target={executionTarget.target}
-            />
-          </WorkspaceAgentPolicyCard>
+          // A LobeHub agent: the model runs here, its tools reach the environment picked here.
+          <AgentEnvironmentPanel
+            agentId={agentId}
+            deviceId={executionTarget.deviceId}
+            isPending={executionTarget.isPending}
+            isSelectable={executionTarget.isSelectable}
+            target={executionTarget.target}
+          />
         )}
       </Flexbox>
     </Flexbox>

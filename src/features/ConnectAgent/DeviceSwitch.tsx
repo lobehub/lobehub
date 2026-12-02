@@ -1,8 +1,12 @@
 'use client';
 
-import type { DeviceListItem } from '@lobechat/types';
+import {
+  type DeviceListItem,
+  isManagedCloudDevice,
+  isWakeableManagedDevice,
+} from '@lobechat/types';
 import { Flexbox, Icon, Select, Tag, Text } from '@lobehub/ui';
-import { LaptopIcon } from 'lucide-react';
+import { CloudIcon, LaptopIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,21 +47,29 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
       showOffline ||
       (target.kind === 'device' && offline.some((d) => d.deviceId === target.device.deviceId));
 
-    const deviceOption = (device: DeviceListItem) => ({
-      disabled: !device.online,
-      label: (
-        <Flexbox horizontal align={'center'} gap={8}>
-          {getDeviceIcon(device.platform, 14)}
-          <span>{deviceLabel(device)}</span>
-          {!device.online && (
-            <Text fontSize={12} type={'secondary'}>
-              {t('connectAgent.create.offline')}
-            </Text>
-          )}
-        </Flexbox>
-      ),
-      value: device.deviceId,
-    });
+    const deviceOption = (device: DeviceListItem) => {
+      const wakeable = isWakeableManagedDevice(device);
+      const isCloud = isManagedCloudDevice(device);
+      return {
+        disabled: !device.online && !wakeable,
+        label: (
+          <Flexbox horizontal align={'center'} gap={8}>
+            {isCloud ? <Icon icon={CloudIcon} size={14} /> : getDeviceIcon(device.platform, 14)}
+            <span>{deviceLabel(device)}</span>
+            {!device.online && (
+              <Text fontSize={12} type={'secondary'}>
+                {t(
+                  wakeable
+                    ? 'heteroAgent.executionTarget.wakesWhenUsed'
+                    : 'connectAgent.create.offline',
+                )}
+              </Text>
+            )}
+          </Flexbox>
+        ),
+        value: device.deviceId,
+      };
+    };
 
     return (
       <Flexbox horizontal align={'center'} gap={8}>

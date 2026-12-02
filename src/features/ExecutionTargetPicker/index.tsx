@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import {
   BoxIcon,
@@ -34,6 +34,16 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorSuccess};
     box-shadow: 0 0 0 2px ${cssVar.colorSuccessBg};
+  `,
+  dotSleeping: css`
+    flex: none;
+
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+
+    background: ${cssVar.colorInfo};
+    box-shadow: 0 0 0 2px ${cssVar.colorInfoBg};
   `,
   status: css`
     display: inline-flex;
@@ -294,6 +304,9 @@ interface ExecutionTargetDeviceStatusProps {
   offlineLabel: string;
   online: boolean;
   onlineLabel: string;
+  /** Sleeping managed cloud machine that wakes on demand. */
+  sleeping?: boolean;
+  sleepingLabel?: string;
   /**
    * Shown instead of offline for a row restored from the persisted device list
    * (`onlineUnknown`): its `online: false` is a placeholder until the server
@@ -304,13 +317,29 @@ interface ExecutionTargetDeviceStatusProps {
 }
 
 export const ExecutionTargetDeviceStatus = memo<ExecutionTargetDeviceStatusProps>(
-  ({ offlineLabel, online, onlineLabel, unknown, unknownLabel }) => (
+  ({ offlineLabel, online, onlineLabel, sleeping, sleepingLabel, unknown, unknownLabel }) => (
     <span className={styles.status}>
       <span
         aria-hidden
-        className={unknown ? styles.dotOffline : online ? styles.dotOnline : styles.dotOffline}
+        className={
+          unknown
+            ? styles.dotOffline
+            : online
+              ? styles.dotOnline
+              : sleeping
+                ? styles.dotSleeping
+                : styles.dotOffline
+        }
       />
-      <span>{unknown ? unknownLabel : online ? onlineLabel : offlineLabel}</span>
+      <span>
+        {unknown
+          ? unknownLabel
+          : online
+            ? onlineLabel
+            : sleeping && sleepingLabel
+              ? sleepingLabel
+              : offlineLabel}
+      </span>
     </span>
   ),
 );
@@ -331,12 +360,24 @@ interface ExecutionTargetLabelProps {
   label: string;
   offlineLabel: string;
   onlineLabel: string;
+  sleepingLabel?: string;
   target: DeviceExecutionTarget;
   unknownLabel: string;
 }
 
 export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
-  ({ compact, description, device, label, offlineLabel, onlineLabel, target, unknownLabel }) => {
+  ({
+    compact,
+    description,
+    device,
+    label,
+    offlineLabel,
+    onlineLabel,
+    sleepingLabel,
+    target,
+    unknownLabel,
+  }) => {
+    const sleeping = !!device && isWakeableManagedDevice(device);
     const icon = (
       <ExecutionTargetIcon
         devicePlatform={device?.platform}
@@ -349,6 +390,8 @@ export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
         offlineLabel={offlineLabel}
         online={device.online}
         onlineLabel={onlineLabel}
+        sleeping={sleeping}
+        sleepingLabel={sleepingLabel}
         unknown={device.onlineUnknown}
         unknownLabel={unknownLabel}
       />

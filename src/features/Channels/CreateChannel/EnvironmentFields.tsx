@@ -1,7 +1,11 @@
-import type { DeviceListItem } from '@lobechat/types';
-import { Button, Flexbox, Select, Tag, Text } from '@lobehub/ui';
+import {
+  type DeviceListItem,
+  isManagedCloudDevice,
+  isWakeableManagedDevice,
+} from '@lobechat/types';
+import { Button, Flexbox, Icon, Select, Tag, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { FolderOpen } from 'lucide-react';
+import { CloudIcon, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -39,7 +43,7 @@ export const EnvironmentFields = ({
   devices: DeviceListResult;
   name: string;
 }) => {
-  const { t } = useTranslation(['channel', 'device']);
+  const { t } = useTranslation(['channel', 'device', 'chat']);
   const currentMachine = useCurrentMachine();
   const [showOffline, setShowOffline] = useState(false);
   // This computer first, then reachable devices; offline ones fold into one
@@ -50,21 +54,25 @@ export const EnvironmentFields = ({
   const visibleDevices = [...available, ...offline].filter((device) => !folds(device));
   const foldedDevices = offline.filter(folds);
   const deviceOption = (device: DeviceListItem) => {
+    const wakeable = isWakeableManagedDevice(device);
+    const isCloud = isManagedCloudDevice(device);
     const suffix =
       !devices.isConfirmed || device.onlineUnknown
         ? t('environment.checkingDevice')
         : device.online
           ? ''
-          : t('offline');
+          : wakeable
+            ? t('heteroAgent.executionTarget.wakesWhenUsed', { ns: 'chat' })
+            : t('offline');
     return {
       disabled:
         !devices.isConfirmed ||
-        !device.online ||
+        (!device.online && !wakeable) ||
         !!device.onlineUnknown ||
         (device.scope === 'workspace' && device.visibility !== 'public'),
       label: (
         <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-          {getDeviceIcon(device.platform, 14)}
+          {isCloud ? <Icon icon={CloudIcon} size={14} /> : getDeviceIcon(device.platform, 14)}
           <Text ellipsis>{deviceLabel(device)}</Text>
           {isCurrentMachineDevice(device, currentMachine) && (
             <Tag size={'small'} style={{ flex: 'none' }}>
@@ -87,7 +95,10 @@ export const EnvironmentFields = ({
     draft.deviceId &&
     devices.isConfirmed &&
     devices.data?.some(
-      (item) => item.deviceId === draft.deviceId && item.online && !item.onlineUnknown,
+      (item) =>
+        item.deviceId === draft.deviceId &&
+        (item.online || isWakeableManagedDevice(item)) &&
+        !item.onlineUnknown,
     );
 
   if (remote)

@@ -1557,6 +1557,45 @@ export default {
   'settingAgent.engine.title': 'Engine',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
+  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
+  'settingAgent.envPage.modes.cloud.title': 'Cloud Machine',
+  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
+  'settingAgent.envPage.modes.cloud.desc':
+    'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
+  'settingAgent.envPage.modes.sandbox.title': 'Cloud Sandbox',
+  'settingAgent.envPage.modes.sandbox.badge': 'Free for now',
+  'settingAgent.envPage.modes.sandbox.desc':
+    'Temporary cloud workspace. Files clear when the session ends.',
+  'settingAgent.envPage.modes.device.title': 'My Devices',
+  'settingAgent.envPage.modes.device.desc':
+    'Runs on your own computer. Pauses when offline or asleep.',
+  'settingAgent.envPage.modes.none.title': 'Chat Only',
+  'settingAgent.envPage.modes.none.desc': 'Text conversation only. No file access or commands.',
+  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
+  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
+  'settingAgent.envPage.cloud.createAction': 'Create Cloud Machine',
+  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated Cloud Machine',
+  'settingAgent.envPage.cloud.emptyDesc':
+    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
+  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
+  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
+  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
+  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
+  'settingAgent.envPage.cloud.manageDetail': 'Manage',
+  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
+  'settingAgent.envPage.cloud.sleepingNote':
+    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
+  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.fixedNotice':
+    'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
+  'settingAgent.readiness.localDesc':
+    'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a Cloud Machine for 24/7 availability.',
+  'settingAgent.readiness.sandboxTitle': 'Running in temporary Cloud Sandbox',
+  'settingAgent.readiness.sandboxDesc':
+    'Files are discarded after each session. Switch to a Cloud Machine to keep files and workspace state across triggers.',
+  'settingAgent.readiness.switchToCloud': 'Switch to Cloud Machine',
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
