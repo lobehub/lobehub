@@ -21,8 +21,18 @@ interface SubscriptionModeSwitchProps {
  */
 const SubscriptionModeSwitch = memo<SubscriptionModeSwitchProps>(({ agentId, hideLabel }) => {
   const { t } = useTranslation('chat');
-  const { bind, canManage, envPicksLogin, mode, poolId, pools, provider, saving, setMode } =
-    useAgentAccountPool(agentId);
+  const {
+    bind,
+    canManage,
+    envPicksLogin,
+    isPersonalPick,
+    mode,
+    poolId,
+    pools,
+    provider,
+    saving,
+    setMode,
+  } = useAgentAccountPool(agentId);
   // A type no pool can schedule has nothing to choose.
   if (!provider) return null;
 
@@ -35,8 +45,9 @@ const SubscriptionModeSwitch = memo<SubscriptionModeSwitchProps>(({ agentId, hid
 
   const handleChange = (next: string | number) => {
     if (next === 'pool') {
-      // First time in pool mode: bind the only pool so the switch alone is enough.
-      if (!poolId && pools.length === 1) return void bind(pools[0].id);
+      // First time in pool mode: bind the first pool so the switch alone is enough.
+      // Pool mode without a pool would quietly run on the device login, so never save it bare.
+      if (!poolId) return void bind(pools[0].id);
       return void setMode('pool');
     }
     return void setMode('device');
@@ -71,6 +82,11 @@ const SubscriptionModeSwitch = memo<SubscriptionModeSwitchProps>(({ agentId, hid
           ? t('heteroAgent.subscriptionMode.poolDesc')
           : t('heteroAgent.subscriptionMode.deviceDesc')}
       </Text>
+      {isPersonalPick && (
+        <Text fontSize={12} type={'secondary'}>
+          {t('heteroAgent.subscriptionMode.memberHint')}
+        </Text>
+      )}
       {poolLockReason && (
         <Text fontSize={12} type={'warning'}>
           {poolLockReason}

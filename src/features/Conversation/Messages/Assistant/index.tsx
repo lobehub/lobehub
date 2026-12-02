@@ -215,6 +215,7 @@ const AssistantMessage = memo<AssistantMessageProps>(
               model={model!}
               performance={performance! || metadata}
               provider={provider!}
+              subscriptionRoute={metadata?.subscriptionRoute}
               tools={tools}
               usage={usage! || metadata}
             />

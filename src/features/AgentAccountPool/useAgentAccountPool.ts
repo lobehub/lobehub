@@ -59,13 +59,21 @@ export const useAgentAccountPool = (agentId: string) => {
         ? codexAgentEnvPicksLogin(providerEnv)
         : false;
 
-  const write = async (patch: SubscriptionPatch) => {
+  const write = async (patch: SubscriptionPatch): Promise<boolean> => {
     setSaving(true);
     try {
+      const preference = useUserStore.getState().workspaceUserPreference;
+      const own = preference.agentDeviceOverrides?.[agentId];
       if (canManageAgent || !agentWorkspaceId) {
         await updateAgentConfigById(agentId, { agencyConfig: patch });
+        // A manager's own earlier pick would keep shadowing the default they just set.
+        if (agentWorkspaceId && own && ('subscriptionMode' in own || 'accountPoolId' in own)) {
+          const { accountPoolId: _pool, subscriptionMode: _mode, ...rest } = own;
+          await updateWorkspaceUserPreference({
+            agentDeviceOverrides: { ...preference.agentDeviceOverrides, [agentId]: rest },
+          });
+        }
       } else {
-        const preference = useUserStore.getState().workspaceUserPreference;
         await updateWorkspaceUserPreference({
           agentDeviceOverrides: {
             ...preference.agentDeviceOverrides,
@@ -75,8 +83,10 @@ export const useAgentAccountPool = (agentId: string) => {
       }
       // The pools list names the agents bound to each pool.
       await refreshQuotaPools().catch(() => {});
+      return true;
     } catch {
       toast.error(t('saveAgentConfigFail'));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -84,7 +94,7 @@ export const useAgentAccountPool = (agentId: string) => {
 
   /** Switch the run mode; the pool binding stays, so switching back needs no re-pick. */
   const setMode = (next: AgentSubscriptionMode) =>
-    next === mode ? Promise.resolve() : write({ subscriptionMode: next });
+    next === mode ? Promise.resolve(true) : write({ subscriptionMode: next });
 
   /** Bind (or, with `null`, clear) the pool. Picking a pool also selects pool mode. */
   const bind = (next: string | null) =>
@@ -96,6 +106,8 @@ export const useAgentAccountPool = (agentId: string) => {
     bound,
     /** Whether the caller may switch: the agent's managers, or a member while the shared config allows a personal pick. */
     canManage: canManageAgent || canSelectExecutionTarget,
+    /** A member picking for themselves: their choice is personal. */
+    isPersonalPick: !canManageAgent && !!agentWorkspaceId,
     /** The agent's env picks its own login: the pool option is unavailable. */
     envPicksLogin,
     loadError: sync.error,

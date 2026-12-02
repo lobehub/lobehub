@@ -77,7 +77,7 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(
             </Button>
             {agentId && canManage && (
               <Button loading={saving} onClick={() => void switchToDevice()}>
-                {t('heteroAgent.accountPool.error.switchToDevice')}
+                {t('heteroAgent.accountPool.error.useDevice')}
               </Button>
             )}
             {onRetry && (
