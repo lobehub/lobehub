@@ -31,6 +31,7 @@ const sessionProviders = new Set([
   'AgentDocumentMessageInjector',
   'AgentDocumentChangesInjector',
   'SkillChangesInjector',
+  'SandboxChangesInjector',
   'ProjectContextInjector',
   'ActiveTopicDocumentContextInjector',
   'TaskManagerContextInjector',

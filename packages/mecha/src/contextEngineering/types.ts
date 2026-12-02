@@ -16,6 +16,7 @@ import type {
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SandboxChangesByMessage,
   SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
@@ -110,6 +111,8 @@ export interface ContextToolsSnapshot {
   enabledSkills?: SkillMeta[];
   enabledToolIds?: string[];
   manifests?: LobeToolManifest[];
+  /** Change notes for the cloud-sandbox prompt blocks, keyed by the user message each belongs to. */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills the user pinned for this request. */
   selectedSkills?: RuntimeSelectedSkill[];
   /** Tools the user pinned for this request. */

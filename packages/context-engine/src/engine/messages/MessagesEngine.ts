@@ -64,6 +64,7 @@ import {
   ProjectContextInjector,
   ProjectInstructionsInjector,
   RuntimeAdditionalContextProvider,
+  SandboxChangesInjector,
   selectActivatedSkills,
   SelectedSkillInjector,
   selectToolPromptManifests,
@@ -223,6 +224,7 @@ export class MessagesEngine {
       agentDocuments,
       agentDocumentChanges,
       skillChanges,
+      sandboxChanges,
       revokedDocumentReads,
       planTodo,
       userMemory,
@@ -521,6 +523,10 @@ export class MessagesEngine {
         changes: skillChanges,
         enabled: isAgentMode && !!skillChanges,
       }),
+      // Cloud-sandbox change notes → the user message each belongs to (the
+      // sandbox workspace / uploaded-files blocks render a snapshot; these say
+      // what changed since).
+      new SandboxChangesInjector({ changes: sandboxChanges, enabled: !!sandboxChanges }),
       // Active topic document → last user message, for continuing document work outside page scope
       new ActiveTopicDocumentContextInjector({
         activeTopicDocument: initialContext?.activeTopicDocument,
