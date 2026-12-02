@@ -300,3 +300,26 @@ export const useCreateAgentIdentityForm = ({
     uploading,
   };
 };
+
+/**
+ * Coordinates switching between the native create form and the embedded
+ * third-party runtime picker, locking mode switches while runtime creation is
+ * in flight so pending writes cannot be abandoned mid-request.
+ */
+export const useCreateRuntimeMode = (onModeChange?: (mode: 'create' | 'runtime') => void) => {
+  const [pickingRuntime, setPickingRuntime] = useState(false);
+  const [runtimeCreating, setRuntimeCreating] = useState(false);
+
+  const setRuntimeMode = (next: boolean) => {
+    if (runtimeCreating) return;
+    setPickingRuntime(next);
+    onModeChange?.(next ? 'runtime' : 'create');
+  };
+
+  return {
+    pickingRuntime,
+    runtimeCreating,
+    setRuntimeCreating,
+    setRuntimeMode,
+  };
+};

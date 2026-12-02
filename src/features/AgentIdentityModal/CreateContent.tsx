@@ -21,6 +21,7 @@ import IdentityFields from './IdentityFields';
 import {
   useCreateAgentIdentityForm,
   type UseCreateAgentIdentityFormOptions,
+  useCreateRuntimeMode,
 } from './useCreateAgentIdentityForm';
 
 const styles = stylex.create({
@@ -68,7 +69,8 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
     const visibilityState = useCreateVisibility({ groupId, visibility });
     /** Shown under the identity row: the modal stays open, so the refusal belongs next to the control. */
     const [avatarError, setAvatarError] = useState('');
-    const [pickingRuntime, setPickingRuntime] = useState(false);
+    const { pickingRuntime, runtimeCreating, setRuntimeCreating, setRuntimeMode } =
+      useCreateRuntimeMode(onModeChange);
     const form = useCreateAgentIdentityForm({
       groupId,
       onCreated: (agentId, created) => {
@@ -77,11 +79,6 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
       },
       visibility: visibilityState.value,
     });
-
-    const setRuntimeMode = (next: boolean) => {
-      setPickingRuntime(next);
-      onModeChange?.(next ? 'runtime' : 'create');
-    };
 
     if (pickingRuntime) {
       const customAvatar = form.runtimeIdentity.avatar;
@@ -104,7 +101,12 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
               >
                 {customName || t('settingAgent.avatar.title', { ns: 'setting' })}
               </Text>
-              <Button size={'small'} variant={'text'} onClick={() => setRuntimeMode(false)}>
+              <Button
+                disabled={runtimeCreating}
+                size={'small'}
+                variant={'text'}
+                onClick={() => setRuntimeMode(false)}
+              >
                 {t('edit', { ns: 'common' })}
               </Button>
             </div>
@@ -119,6 +121,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                 close();
                 onCreated(id, { device });
               },
+              onCreatingChange: setRuntimeCreating,
             }}
           />
         </Flexbox>

@@ -399,6 +399,7 @@ interface ConnectAgentContentProps extends OpenConnectAgentModalOptions {
     name?: string;
     onBack: () => void;
     onCreated: (id: string, device: ScanTarget['kind']) => void;
+    onCreatingChange?: (creating: boolean) => void;
     title: string;
   };
   onTitleChange?: (title: string) => void;
@@ -618,6 +619,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       async (overrides?: { description?: string; name?: string }) => {
         if (!target || selectedProviders.length === 0) return;
         setCreating(true);
+        draft?.onCreatingChange?.(true);
         setCreateError(undefined);
         try {
           const { createTarget, workspaceOverrideDeviceId } = await resolveConnectPlan({
@@ -671,6 +673,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
           setCreateError(error instanceof Error ? error.message : String(error));
         } finally {
           setCreating(false);
+          draft?.onCreatingChange?.(false);
         }
       },
       [
@@ -1179,16 +1182,10 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
 ConnectAgentContent.displayName = 'ConnectAgentContent';
 
 export const openConnectAgentModal = (options?: OpenConnectAgentModalOptions): ModalInstance => {
-  // The done view promotes the result into the modal title ("N agents
-  // connected") — content updates it through the instance, which only exists
-  // after createModal returns, hence the holder indirection.
-  const holder: { instance?: ModalInstance } = {};
-  holder.instance = createModal({
+  // The done view promotes the result into the modal title ("N agents connected").
+  const instance: ModalInstance = createModal({
     content: (
-      <ConnectAgentContent
-        {...options}
-        onTitleChange={(title) => holder.instance?.update({ title })}
-      />
+      <ConnectAgentContent {...options} onTitleChange={(title) => instance.update({ title })} />
     ),
     footer: null,
     maskClosable: true,
@@ -1196,5 +1193,5 @@ export const openConnectAgentModal = (options?: OpenConnectAgentModalOptions): M
     title: i18nT('connectAgent.create.title', { ns: 'chat' }),
     width: 520,
   });
-  return holder.instance;
+  return instance;
 };

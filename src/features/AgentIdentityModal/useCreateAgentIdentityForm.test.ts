@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useUserStore } from '@/store/user';
 
-import { MAX_AVATAR_SIZE, useCreateAgentIdentityForm } from './useCreateAgentIdentityForm';
+import {
+  MAX_AVATAR_SIZE,
+  useCreateAgentIdentityForm,
+  useCreateRuntimeMode,
+} from './useCreateAgentIdentityForm';
 
 const mocks = vi.hoisted(() => ({
   cloudHost: { state: 'hidden' } as {
@@ -492,5 +496,26 @@ describe('useCreateAgentIdentityForm cloud host', () => {
 
     expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+  });
+});
+
+describe('useCreateRuntimeMode', () => {
+  it('locks mode switching while third-party runtime creation is pending', () => {
+    const onModeChange = vi.fn();
+    const { result } = renderHook(() => useCreateRuntimeMode(onModeChange));
+
+    act(() => result.current.setRuntimeMode(true));
+    expect(result.current.pickingRuntime).toBe(true);
+    expect(onModeChange).toHaveBeenLastCalledWith('runtime');
+
+    act(() => result.current.setRuntimeCreating(true));
+    act(() => result.current.setRuntimeMode(false));
+    expect(result.current.pickingRuntime).toBe(true);
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.setRuntimeCreating(false));
+    act(() => result.current.setRuntimeMode(false));
+    expect(result.current.pickingRuntime).toBe(false);
+    expect(onModeChange).toHaveBeenLastCalledWith('create');
   });
 });
