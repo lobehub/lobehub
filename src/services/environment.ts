@@ -19,6 +19,10 @@ export interface SandboxEnvironmentSpecification {
   internetAccess?: boolean;
   kind?: EnvironmentKind;
   maintenanceCommand?: string;
+  /** See `EnvironmentConfiguration.managedDeviceEnvironmentId`. */
+  managedDeviceEnvironmentId?: string;
+  /** See `EnvironmentConfiguration.managedDeviceEnvRevisionId`. */
+  managedDeviceEnvRevisionId?: string;
   /** Free-text notes on what a run needs; read by whoever picks the machine, never enforced. */
   notes?: string;
   sources?: Extract<EnvironmentSource, { kind: 'git' }>[];

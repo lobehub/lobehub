@@ -2,9 +2,13 @@ import {
   type DeviceAttachment,
   RemoteDeviceIdentifier,
 } from '@lobechat/builtin-tool-remote-device';
-import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-device/executionRuntime';
+import {
+  RemoteDeviceExecutionRuntime,
+  type RemoteDeviceRuntimeService,
+} from '@lobechat/builtin-tool-remote-device/executionRuntime';
 import debug from 'debug';
 
+import * as managedDeviceBusiness from '@/business/server/managedDevice';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { startManagedDeviceForActivation } from '@/server/services/deviceGateway/managedDeviceWake';
 import {
@@ -21,6 +25,21 @@ import { type ServerRuntimeRegistration } from './types';
 
 // Enable with DEBUG=lobe-server:remote-device (works in prod via the env var).
 const log = debug('lobe-server:remote-device');
+
+// Optional EnvBuild diagnostic exports on the `@/business/server/managedDevice`
+// slot. Accessed via namespace import so deployments whose override module does
+// not yet export these helpers still type-check and fall back to unavailable.
+interface ManagedDeviceEnvBuildSlot {
+  getEnvironmentBuildLogs?: (
+    scope: { userId: string; workspaceId?: string },
+    buildId: string,
+    options?: { limitBytes?: number; logOffset?: string },
+  ) => ReturnType<NonNullable<RemoteDeviceRuntimeService['getEnvironmentBuildLogs']>>;
+  getEnvironmentBuildStatus?: (
+    scope: { userId: string; workspaceId?: string },
+    buildId: string,
+  ) => ReturnType<NonNullable<RemoteDeviceRuntimeService['getEnvironmentBuildStatus']>>;
+}
 
 /**
  * Registers remote-device discovery for a server-side agent tool execution.
@@ -50,7 +69,31 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
     const userId = context.userId;
     const serverDB = context.serverDB;
 
+    // Read-only EnvBuild diagnostics strictly scoped to the authenticated
+    // user's personal or workspace principal via the managedDevice slot.
+    const resolveManagedDeviceScope = async () => {
+      const workspaceId = await resolveContentWorkspaceId(context);
+      return { userId, ...(workspaceId ? { workspaceId } : {}) };
+    };
+
+    const envBuildSlot = managedDeviceBusiness as typeof managedDeviceBusiness &
+      ManagedDeviceEnvBuildSlot;
+    const getEnvironmentBuildLogs = envBuildSlot.getEnvironmentBuildLogs;
+    const getEnvironmentBuildStatus = envBuildSlot.getEnvironmentBuildStatus;
+
     return new RemoteDeviceExecutionRuntime({
+      ...(getEnvironmentBuildLogs
+        ? {
+            getEnvironmentBuildLogs: async (buildId, options) =>
+              getEnvironmentBuildLogs(await resolveManagedDeviceScope(), buildId, options),
+          }
+        : {}),
+      ...(getEnvironmentBuildStatus
+        ? {
+            getEnvironmentBuildStatus: async (buildId) =>
+              getEnvironmentBuildStatus(await resolveManagedDeviceScope(), buildId),
+          }
+        : {}),
       // Personal pool (user principal) ∪ the current workspace's shared pool
       // (workspace principal), surfaced the same way the device-settings page
       // (`device.ts` listDevices) does — DB rows merged with the live gateway
