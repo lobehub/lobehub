@@ -107,6 +107,11 @@ export const refreshProjectFiles = async (
  * electron-vs-lambda decision never leaks up. (Parallels `gitService`.)
  */
 class ProjectFileService {
+  async getMessageImagePreview(messageId: string, src: string): Promise<string> {
+    const image = await lambdaClient.device.getMessageImagePreview.query({ messageId, src });
+    return `data:${image.contentType};base64,${image.base64}`;
+  }
+
   /**
    * Project file index (tree) for a working directory.
    *

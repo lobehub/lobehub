@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { MAX_IMAGE_READ_BYTES } from '@lobechat/local-file-shell/read-image';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -11,6 +12,7 @@ import {
   EXTERNAL_PUBLISH_ASSET_MAX_BYTES,
   toLocalFilePreviewFailure,
 } from '../filePreview';
+import { getMessageImagePreview } from '../messageImage';
 
 const mockedHome = vi.hoisted(() => ({ dir: '' }));
 
@@ -241,5 +243,44 @@ describe('defaultCopyAssetForPublish', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('automatic message image reads', () => {
+  const preview = (file: string) =>
+    getMessageImagePreview({
+      path: path.join(root, file),
+      scratchpad: false,
+      workingDirectory: root,
+    });
+
+  it('returns only raster bytes from the approved project', async () => {
+    expect((await preview('pic.png')).preview).toMatchObject({
+      contentType: 'image/png',
+      type: 'image',
+    });
+    await writeFile(path.join(root, 'renamed.png'), 'not image data');
+    expect((await preview('renamed.png')).success).toBe(false);
+  });
+
+  it('refuses oversized files and symlinks escaping the root', async () => {
+    const big = path.join(root, 'big.png');
+    await writeFile(big, '');
+    await truncate(big, MAX_IMAGE_READ_BYTES + 1);
+    expect((await preview('big.png')).success).toBe(false);
+    await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.png'));
+    expect((await preview('escape.png')).code).toBe('forbidden');
+  });
+
+  it('never accepts an arbitrary root as a Claude Code scratchpad', async () => {
+    expect(
+      (
+        await getMessageImagePreview({
+          path: path.join(root, 'pic.png'),
+          scratchpad: true,
+          workingDirectory: root,
+        })
+      ).code,
+    ).toBe('forbidden');
   });
 });

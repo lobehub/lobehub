@@ -1,4 +1,4 @@
-import { messageStateSelectors, useConversationStore } from '../../store';
+import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
 import { useChatMarkdown } from '../useChatMarkdown';
 
 export const useMarkdown = (id: string, disableStreaming = false, content?: string) => {
@@ -6,7 +6,13 @@ export const useMarkdown = (id: string, disableStreaming = false, content?: stri
     messageStateSelectors.isAssistantGroupItemGenerating(id),
   );
 
+  const deviceImages = useConversationStore((state) => {
+    const metadata = dataSelectors.getBlockMetadata(id)(state);
+    return !!metadata?.operationId && !!metadata.heteroSessionId;
+  });
+
   return useChatMarkdown({
+    deviceImages,
     enableStream: !disableStreaming,
     content,
     id,

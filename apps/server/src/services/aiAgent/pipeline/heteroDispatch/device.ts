@@ -475,6 +475,7 @@ export const dispatchToCliDevice = async (
         deviceUserId: deps.userId,
         deviceWorkspaceId: dispatchWorkspaceId,
         heteroType,
+        workingDirectory: deviceCwd,
       });
     }
     log(
