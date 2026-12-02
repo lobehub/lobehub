@@ -22,15 +22,16 @@ This guide only describes behavior that exists in LobeHub source code. Each capa
 
 ## Guide Contents
 
-| Page                                                                              | What it covers                                                                              |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Authentication and Scopes](/docs/development/api/authentication)                 | API keys, OIDC with PKCE, OAuth apps, `X-Workspace-Id`, and the scope table                 |
-| [Errors, Pagination, Rate Limits, and Retries](/docs/development/api/conventions) | Error format and code catalog, pagination, rate limits, `Idempotency-Key`, and retry advice |
-| [Streaming, Runs, and Human Approval](/docs/development/api/streaming)            | `POST /responses` stream events, Agent run events, approvals, and client tool results       |
-| [Webhooks](/docs/development/api/webhooks)                                        | Event catalog, delivery format, and signature verification                                  |
-| [MCP Server](/docs/development/api/mcp-server)                                    | Connecting Claude Code, Cursor, or Codex to LobeHub over MCP                                |
-| [SDKs and File Uploads](/docs/development/api/sdks)                               | TypeScript and Python SDK examples, and uploading files                                     |
-| [Versioning, Deprecation, and Changelog](/docs/development/api/versioning)        | Compatibility rules and the API changelog                                                   |
+| Page                                                                                 | What it covers                                                                              |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| [Authentication and Scopes](/docs/development/api/authentication)                    | API keys, OIDC with PKCE, OAuth apps, `X-Workspace-Id`, and the scope table                 |
+| [Errors, Pagination, Rate Limits, and Retries](/docs/development/api/conventions)    | Error format and code catalog, pagination, rate limits, `Idempotency-Key`, and retry advice |
+| [Text, Object, Image, Video, and Audio Generation](/docs/development/api/generation) | One-shot model calls: text, JSON objects, images, videos, speech, and transcription         |
+| [Streaming, Runs, and Human Approval](/docs/development/api/streaming)               | `POST /responses` stream events, Agent run events, approvals, and client tool results       |
+| [Webhooks](/docs/development/api/webhooks)                                           | Event catalog, delivery format, and signature verification                                  |
+| [MCP Server](/docs/development/api/mcp-server)                                       | Connecting Claude Code, Cursor, or Codex to LobeHub over MCP                                |
+| [SDKs and File Uploads](/docs/development/api/sdks)                                  | TypeScript and Python SDK examples, and uploading files                                     |
+| [Versioning, Deprecation, and Changelog](/docs/development/api/versioning)           | Compatibility rules and the API changelog                                                   |
 
 ## Availability at a Glance
 
@@ -40,9 +41,11 @@ This guide only describes behavior that exists in LobeHub source code. Each capa
 | API key and OIDC bearer authentication, `X-Workspace-Id`                     | Available   | `packages/openapi/src/middleware`                       |
 | TypeScript SDK `@lobehub/sdk` (`createLobeHub`, OAuth PKCE helpers)          | Available   | `packages/sdk`                                          |
 | `POST /responses` streaming, task runs, multipart file upload                | Available   | `packages/openapi/src/routes`                           |
-| Unified error codes, cursor pagination, rate limits, idempotency             | Coming soon | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
-| SDK retries, typed errors, `paginate`, `responses.stream`, `workspaceId`     | Coming soon | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
-| Agent runs API with event stream and human approval                          | Coming soon | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
+| Unified error codes, cursor pagination, rate limits, idempotency             | Available   | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
+| SDK retries, typed errors, `paginate`, `responses.stream`, `workspaceId`     | Available   | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
+| Text, object, image, video, speech, and transcription generation             | Available   | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
+| Agent runs API with event stream, human approval, and run contexts           | Available   | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
+| `llms.txt` and `llms-full.txt` for AI agents, generated from the spec        | Available   | `packages/openapi/src/llms.ts`                          |
 | Developer webhooks with HMAC signatures                                      | Coming soon | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
 | MCP server at `/api/v1/mcp`                                                  | Coming soon | [#23318](https://github.com/lobehub/lobehub/pull/23318) |
 | OAuth open platform (dynamic registration, `client_credentials`, API scopes) | Coming soon | [#23322](https://github.com/lobehub/lobehub/pull/23322) |
@@ -96,6 +99,7 @@ See [Workspace selection](/docs/development/api/authentication#workspace-selecti
 - Interactive reference: `https://app.lobehub.com/api/v1/docs`
 - Machine-readable spec: `https://app.lobehub.com/api/v1/openapi.json`
 - Source spec in the repository: [`packages/openapi/openapi.yml`](https://github.com/lobehub/lobehub/blob/canary/packages/openapi/openapi.yml)
+- For AI agents and LLMs: `https://app.lobehub.com/api/v1/llms.txt` and `https://app.lobehub.com/api/v1/llms-full.txt`, see [below](#for-ai-agents-and-llms)
 
 Internal application routes (`/trpc/*`, `/webapi/*`) are not part of the public API and can change without notice.
 
@@ -116,3 +120,16 @@ console.log(data.data.agents.map((agent) => agent.id));
 ```
 
 More examples are in [SDKs and File Uploads](/docs/development/api/sdks).
+
+## For AI Agents and LLMs
+
+Each deployment serves two plain-text files, in the [llms.txt](https://llmstxt.org) format, for coding assistants and agents that call the API:
+
+| File                    | Contents                                                                                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/v1/llms.txt`      | Rules for callers (authentication, the response envelope, error codes, scopes, workspaces, pagination, retries), links to this guide, and every endpoint with its operation id and scopes |
+| `/api/v1/llms-full.txt` | The same rules, plus every operation's description, parameters, request body, and response payload written as TypeScript types, and the shared types they reference                       |
+
+Both are generated from the live OpenAPI spec, so they always match the deployment that serves them, and their links point at that deployment's own origin. They need no API key.
+
+To give an assistant the whole API, add `https://app.lobehub.com/api/v1/llms-full.txt` to its context (about 210 KB). For a smaller context, start with `llms.txt` and let the assistant fetch the guide pages or the spec it needs.

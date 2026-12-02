@@ -1447,6 +1447,8 @@ export default {
   'settingAgent.identity.createFailed': 'Could not create the agent, please try again',
   'settingAgent.identity.done': 'Done',
   'settingAgent.identity.edit': 'Edit identity',
+  'settingAgent.identity.externalRuntime': 'Use a third-party agent',
+  'settingAgent.identity.externalRuntimeDesc': 'Runs on your personal device.',
   'settingAgent.identity.saved': 'Saved',
   'settingAgent.identity.saveFailed': 'Could not save the identity, please try again',
   'settingAgent.identity.untitled': 'Unnamed agent',
@@ -1638,8 +1640,6 @@ export default {
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',
-  'settingAgent.device.hint':
-    'Where this agent reads files and runs commands. You can change it later on its profile.',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
     'Keeps its files, keeps running while you are away, sleeps when idle.',

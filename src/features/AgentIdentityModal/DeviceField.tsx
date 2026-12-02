@@ -161,9 +161,6 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
       >
         {options.map((option) => renderRow(option))}
       </div>
-      <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {t('settingAgent.device.hint')}
-      </Text>
     </Flexbox>
   );
 };

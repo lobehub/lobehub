@@ -112,11 +112,11 @@ vi.mock('@/features/Home/Recents', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
 }));
 
-vi.mock('@/features/Channels/ChannelList', () => ({
+vi.mock('@/business/client/channel/ChannelList', () => ({
   default: () => <div data-testid="sidebar-channels" />,
 }));
 
-vi.mock('@/features/Channels/useChannelsEnabled', () => ({
+vi.mock('@/hooks/useChannelsEnabled', () => ({
   useChannelsEnabled: () => true,
 }));
 

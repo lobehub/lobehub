@@ -1709,8 +1709,6 @@ export default {
   'newPiAgent': 'Add Pi',
   'newQoderAgent': 'Add Qoder',
   'newTraeAgent': 'Add TRAE CLI',
-  'newPlatformAgent': 'Connect External Agents',
-  'newPlatformAgentDesc': 'Connect Claude Code, OpenClaw, and other agents',
   'newGroupChat': 'Create Group',
   'agent.copyId': 'Copy Agent ID',
   'agent.copyIdSuccess': 'Agent ID copied',
@@ -1752,6 +1750,8 @@ export default {
   // Connect Agent wizard (device-first): pick a machine, auto-scan the agents
   // installed on it, connect the selected ones
   'connectAgent.create.title': 'Connect Agent',
+  'connectAgent.create.pickRuntimeDevice': 'Choose a personal device to see its installed agents.',
+  'connectAgent.create.noRuntimeDevices': 'No personal devices online',
   'connectAgent.create.stepDevice':
     'Step 1 of 3 · Pick the machine your agents run on — it will be scanned automatically.',
   'connectAgent.create.stepAgents': 'Step 2 of 3 · {{device}}',
@@ -1786,6 +1786,7 @@ export default {
   'connectAgent.create.detectedCount': '{{total}} detected — select the ones to connect',
   'connectAgent.create.notInstalled': 'Not installed',
   'connectAgent.create.selectFirst': 'Select at least one detected agent',
+  'connectAgent.create.selectRuntime': 'Choose an installed runtime',
   'connectAgent.create.customizeName': 'Customize Name…',
   'connectAgent.create.connect': 'Connect',
   'connectAgent.create.connectOne': 'Connect {{name}}',
