@@ -225,8 +225,11 @@ include published Agent answers, including when continuing a private topic. Exis
 Agent transcripts stay in their ordinary topic and are never exposed through these tools.
 
 `ChannelHistoryRepository` binds reads to the live operation and rechecks requester/Agent membership,
-workspace access, thread availability and revocation under the Channel lock. The caller cannot
-choose a Channel or Thread. History pages contain at most 20 messages with 2000-character excerpts;
+workspace access, thread availability and revocation under the Channel lock. The caller names
+no Channel but one: a conversation between Agents (`channelId`, the `receipt.channelId` of the
+report its Agent posted from there) that the run's Agent is an active member of and whose person
+is the run's own operation user, never through a shared Agent. That one, like another Thread of
+the run's Channel (`threadId`), reads live up to its latest message. History pages contain at most 20 messages with 2000-character excerpts;
 individual messages are read in 12000-character chunks. Names and attachments resolve at read time.
 External operation tokens receive `channel:read` only for a reserved Channel dispatch; ordinary
 runs and sub-agents do not inherit it.

@@ -481,19 +481,30 @@ export interface ChannelContextMessage {
   via?: ChannelMessageVia;
 }
 
-/** Read-only history of the current Channel operation; scope is never supplied by the model. */
+/**
+ * Read-only history of the current Channel operation. The model may name only another Thread of it,
+ * or a conversation between Agents its requester and Agent belong to; never an arbitrary Channel.
+ */
 export interface ChannelReadMessagesParams {
   /** Exclusive sequence cursor returned by the preceding page. */
   beforeSequence?: number;
+  /**
+   * A conversation between Agents the calling Agent took part in (a message's
+   * `receipt.channelId`), read live as the run's requester when it is that conversation's person.
+   * Omit for the run's own Channel.
+   */
+  channelId?: string;
   limit?: number;
   /**
-   * Another Thread of the current Channel (from `listThreads`), read live up to its latest
-   * message instead of the run's request cutoff. Omit for the run's own conversation.
+   * Another Thread of the current Channel (from `listThreads`), or of `channelId`, read live up
+   * to its latest message instead of the run's request cutoff. Omit for the run's own conversation.
    */
   threadId?: string;
 }
 
 export interface ChannelReadMessageParams {
+  /** The conversation between Agents `readMessages({ channelId })` returned the message from. */
+  channelId?: string;
   messageId: string;
   /** Character offset for reading a long message without flooding the context. */
   offset?: number;

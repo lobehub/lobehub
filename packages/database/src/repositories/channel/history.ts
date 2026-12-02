@@ -29,6 +29,7 @@ import {
   channelJobs,
   channelMembers,
   channelMessages,
+  channels,
   channelThreads,
   messages,
   users,
@@ -125,7 +126,13 @@ export class ChannelHistoryRepository {
 
   private async read<T>(
     operationId: string,
-    fn: (tx: Transaction, channelId: string, manifest: ChannelInputManifest) => Promise<T>,
+    fn: (
+      tx: Transaction,
+      channelId: string,
+      manifest: ChannelInputManifest,
+      /** The run is another person's shared Agent, executing as its owner. */
+      shared: boolean,
+    ) => Promise<T>,
     /**
      * Whether another person's shared Agent may use this read. History reads opt in, and so do
      * listing and posting where the Agent is itself a member, which narrow themselves to those
@@ -227,9 +234,105 @@ export class ChannelHistoryRepository {
               threadId: job.threadId,
               threadRootSequence: thread?.rootSequence ?? null,
             };
-      return fn(tx, channel.id, manifest);
+      return fn(tx, channel.id, manifest, !!share);
     });
   }
+
+  /**
+   * The scope of a read in a conversation between Agents (`channels.agentPairKey`) the run's
+   * Agent took part in, instead of the run's own conversation: what it asked another Agent and
+   * the published answers, so a run in a group can follow up on an exchange it reported there
+   * (`receipt.channelId`). Only that conversation's person reads it, and only through their own
+   * run of one of its Agents; a shared Agent runs as its owner, whose conversations they are not.
+   * Read live up to the latest message, like another Thread. Internal transcripts stay private.
+   */
+  private agentPairScope = async (
+    tx: Transaction,
+    runManifest: ChannelInputManifest,
+    shared: boolean,
+    channelId: string,
+    threadId?: string,
+  ): Promise<{ channelId: string; manifest: ChannelInputManifest }> => {
+    const notFound = () =>
+      new ChannelError('NOT_FOUND', 'No conversation between your Agents found with that id');
+    if (shared)
+      throw new ChannelError('FORBIDDEN', 'A shared Agent can only read its own conversation');
+    const [channel] = await tx
+      .select({
+        agentPairKey: channels.agentPairKey,
+        id: channels.id,
+        isDeleted: channels.isDeleted,
+        status: channels.status,
+        userId: channels.userId,
+        workspaceId: channels.workspaceId,
+      })
+      .from(channels)
+      .where(eq(channels.id, channelId))
+      .limit(1);
+    if (
+      !channel?.agentPairKey ||
+      channel.isDeleted ||
+      channel.status === 'archived' ||
+      channel.userId !== this.userId ||
+      normalizeWorkspaceId(channel.workspaceId) !== this.workspaceId
+    )
+      throw notFound();
+
+    const members = await tx
+      .select({
+        actorType: channelMembers.actorType,
+        agentId: channelMembers.agentId,
+        id: channelMembers.id,
+        name: channelMembers.name,
+        userId: channelMembers.userId,
+      })
+      .from(channelMembers)
+      .where(and(eq(channelMembers.channelId, channel.id), eq(channelMembers.status, 'active')));
+    const self = members.find(
+      (member) => member.actorType === 'agent' && member.agentId === runManifest.self.agentId,
+    );
+    const person = members.find(
+      (member) => member.actorType === 'user' && member.userId === this.userId,
+    );
+    if (!self || !person) throw notFound();
+
+    const base: ChannelInputManifest = {
+      cutoffSequence: LATEST_SEQUENCE,
+      // Unused on the main timeline; a Thread's root stands in below.
+      requestMessageId: '',
+      requesterMemberId: person.id,
+      self: { agentId: runManifest.self.agentId, memberId: self.id, name: self.name ?? 'Agent' },
+      threadId: null,
+      threadRootSequence: null,
+    };
+    const thread = threadId ? await findThread(tx, channel.id, threadId) : null;
+    return { channelId: channel.id, manifest: thread ? liveThreadManifest(base, thread) : base };
+  };
+
+  /** Where a history read looks: the run's conversation, another Thread, or an Agent exchange. */
+  private readScope = async (
+    tx: Transaction,
+    runChannelId: string,
+    runManifest: ChannelInputManifest,
+    shared: boolean,
+    params: { channelId?: string; threadId?: string },
+  ): Promise<{ channelId: string; live: boolean; manifest: ChannelInputManifest }> => {
+    if (params.channelId && params.channelId !== runChannelId)
+      return {
+        ...(await this.agentPairScope(tx, runManifest, shared, params.channelId, params.threadId)),
+        live: true,
+      };
+    // Another Thread is read as it is now; the run's own conversation keeps its cutoff.
+    const other =
+      params.threadId && params.threadId !== runManifest.threadId
+        ? await findThread(tx, runChannelId, params.threadId)
+        : null;
+    return {
+      channelId: runChannelId,
+      live: !!other,
+      manifest: other ? liveThreadManifest(runManifest, other) : runManifest,
+    };
+  };
 
   /**
    * The live run's Channel and request, under the same checks as a history read: what a run may
@@ -617,13 +720,14 @@ export class ChannelHistoryRepository {
         : integer(params.beforeSequence, 1, 1, Number.MAX_SAFE_INTEGER);
     return this.read(
       operationId,
-      async (tx, channelId, runManifest) => {
-        // Another Thread is read as it is now; the run's own conversation keeps its cutoff.
-        const other =
-          params.threadId && params.threadId !== runManifest.threadId
-            ? await findThread(tx, channelId, params.threadId)
-            : null;
-        const manifest = other ? liveThreadManifest(runManifest, other) : runManifest;
+      async (tx, runChannelId, runManifest, shared) => {
+        const { channelId, live, manifest } = await this.readScope(
+          tx,
+          runChannelId,
+          runManifest,
+          shared,
+          params,
+        );
         const rows = await readManifestMessages(tx, channelId, manifest, {
           beforeSequence,
           limit: limit + 1,
@@ -631,7 +735,7 @@ export class ChannelHistoryRepository {
         const hasMore = rows.length > limit;
         const page = rows.slice(-limit);
         return {
-          cutoffSequence: other ? (page.at(-1)?.sequence ?? 0) : manifest.cutoffSequence,
+          cutoffSequence: live ? (page.at(-1)?.sequence ?? 0) : manifest.cutoffSequence,
           messages: page.map((message) => excerpt(message, 0, EXCERPT_LENGTH)),
           nextBeforeSequence: hasMore ? page[0].sequence : null,
         };
@@ -648,13 +752,15 @@ export class ChannelHistoryRepository {
     const offset = integer(params.offset, 0, 0, Number.MAX_SAFE_INTEGER);
     return this.read(
       operationId,
-      async (tx, channelId, runManifest) => {
-        // A message `readMessages({ threadId })` returned is read in that same live scope.
-        const other =
-          params.threadId && params.threadId !== runManifest.threadId
-            ? await findThread(tx, channelId, params.threadId)
-            : null;
-        const manifest = other ? liveThreadManifest(runManifest, other) : runManifest;
+      async (tx, runChannelId, runManifest, shared) => {
+        // A message `readMessages({ channelId, threadId })` returned is read in that same scope.
+        const { channelId, manifest } = await this.readScope(
+          tx,
+          runChannelId,
+          runManifest,
+          shared,
+          params,
+        );
         // Message ids are uuids; anything else (a Thread id, say) would abort the query.
         const [message] = isUuid(params.messageId)
           ? await readManifestMessages(tx, channelId, manifest, { messageId: params.messageId })
