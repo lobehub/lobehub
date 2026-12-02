@@ -9,6 +9,37 @@ export const openrouterCnVendorModels: AIChatModelCard[] = [
       video: true,
       vision: true,
     },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Step 5 is StepFun’s flagship model for agentic work. It accepts text, image, and video input with a 1M context window and supports five reasoning effort levels.',
+    displayName: 'Step 5',
+    enabled: true,
+    family: 'step',
+    generation: 'step-5',
+    id: 'stepfun/step-5',
+    maxOutput: 64_000,
+    /** @see https://openrouter.ai/stepfun/step-5 */
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 2.7, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-01',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      video: true,
+      vision: true,
+    },
     contextWindowTokens: 1_048_576,
     description:
       'GLM-5.4 is Z.ai’s flagship model with native image and video understanding, always-on thinking, and strong coding and agentic capability.',
