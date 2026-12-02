@@ -34,6 +34,7 @@ import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
 import { resolveCompileCacheDir } from '../utils/compileCache';
 import { agentCredentialRootDir } from './agentCredentials';
 import {
+  canSettleUnsettledAgentRunExit,
   isAgentRunStopRequested,
   notifyUnsettledAgentRunExit,
   registerAgentRun,
@@ -318,8 +319,11 @@ function startHeteroAgentRun(
       // which the server leaves running for whoever stopped it. Unless the
       // server asked for this stop, nobody did: keep the entry so the daemon
       // stops the run on the server like one a previous daemon left behind.
+      // A daemon that cannot reach that path drops the entry as before.
       const unsettled =
-        !isAgentRunStopRequested(operationId) && (signal !== null || code === 130 || code === 143);
+        canSettleUnsettledAgentRunExit() &&
+        !isAgentRunStopRequested(operationId) &&
+        (signal !== null || code === 130 || code === 143);
       // Only remove the registry entry if the exiting PID still owns this
       // task — a newer run that reused the same operationId must not be
       // cleared by a stale exit event.

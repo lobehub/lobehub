@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type OrphanRunDeps, settleOrphanRuns } from './orphanRuns';
+import {
+  canSettleUnsettledAgentRunExit,
+  onUnsettledAgentRunExit,
+} from '../device/agentRunRegistry';
+import { createOrphanRunSweeper, type OrphanRunDeps, settleOrphanRuns } from './orphanRuns';
 import type { TaskEntry } from './taskRegistry';
 
 const entry = (id: string, pid: number, workspaceId?: string): TaskEntry => ({
@@ -67,5 +71,19 @@ describe('settleOrphanRuns', () => {
 
     await expect(settleOrphanRuns(deps)).resolves.toBe(0);
     expect(deps.removeTask).toHaveBeenCalledWith('op-done');
+  });
+});
+
+describe('createOrphanRunSweeper', () => {
+  it('settles wrappers that die while the daemon lives only when enabled', () => {
+    onUnsettledAgentRunExit(undefined);
+    const interrupt = vi.fn();
+
+    createOrphanRunSweeper({ enabled: false, info: vi.fn(), interrupt });
+    expect(canSettleUnsettledAgentRunExit()).toBe(false);
+
+    createOrphanRunSweeper({ enabled: true, info: vi.fn(), interrupt });
+    expect(canSettleUnsettledAgentRunExit()).toBe(true);
+    onUnsettledAgentRunExit(undefined);
   });
 });

@@ -463,6 +463,23 @@ describe('spawnHeteroAgentRun', () => {
     },
   );
 
+  it('drops the entry of a killed wrapper when the daemon cannot settle runs (managed device)', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    onUnsettledAgentRunExit(undefined);
+    const child = Object.assign(makeFakeChild(), { pid: 9955 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9955 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-managed-killed' });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-managed-killed');
+  });
+
   it('removes the entry of a wrapper the server stopped, without a settle request', async () => {
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });

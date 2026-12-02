@@ -1,4 +1,6 @@
-import type { TaskEntry } from './taskRegistry';
+import { onUnsettledAgentRunExit } from '../device/agentRunRegistry';
+import { isProcessAlive } from './manager';
+import { listTasks, removeTask, type TaskEntry } from './taskRegistry';
 
 export interface OrphanRunDeps {
   info: (message: string) => void;
@@ -53,4 +55,26 @@ export async function settleOrphanRuns(deps: OrphanRunDeps): Promise<number> {
 
   if (settled > 0) deps.info(`  Runs      : ${settled} run(s) whose process had exited stopped`);
   return settled;
+}
+
+/**
+ * The daemon's sweep: call it on every gateway connection. Sweeps are chained
+ * so two connections coming up together never interrupt the same run twice,
+ * and a wrapper that dies while the daemon lives triggers one right away.
+ * Disabled, it does nothing and killed wrappers drop their entries as before.
+ */
+export function createOrphanRunSweeper({
+  enabled,
+  info,
+  interrupt,
+}: Pick<OrphanRunDeps, 'info' | 'interrupt'> & { enabled: boolean }): () => void {
+  if (!enabled) return () => {};
+  let sweep: Promise<unknown> = Promise.resolve();
+  const run = () => {
+    sweep = sweep.then(() =>
+      settleOrphanRuns({ info, interrupt, isProcessAlive, listTasks, removeTask }),
+    );
+  };
+  onUnsettledAgentRunExit(run);
+  return run;
 }

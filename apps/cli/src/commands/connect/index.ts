@@ -40,11 +40,10 @@ import {
   stopDaemonAndWait,
   writeStatus,
 } from '../../daemon/manager';
-import { settleOrphanRuns } from '../../daemon/orphanRuns';
-import { listTasks, removeTask } from '../../daemon/taskRegistry';
+import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
+import { listTasks } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
-import { onUnsettledAgentRunExit } from '../../device/agentRunRegistry';
 import { createCodexLoginReporter } from '../../device/codexLogins';
 import {
   describeDeviceGateway,
@@ -712,31 +711,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         warn: info,
       });
 
-  // Runs a previous daemon process left behind (restart, upgrade, crash) are
-  // stopped through the server once a connection that can confirm their exit
-  // is up. Sweeps are chained so two connections coming up together never
-  // interrupt the same run twice.
-  let orphanRunSweep: Promise<unknown> = Promise.resolve();
-  const sweepOrphanRuns = () => {
-    orphanRunSweep = orphanRunSweep.then(() =>
-      settleOrphanRuns({
-        info,
-        interrupt: (entry) =>
-          createLambdaClient(
-            auth,
-            managed ? managedWorkspaceId : (entry.workspaceId ?? workspaceId),
-          ).aiAgent.interruptTask.mutate({
-            operationId: entry.operationId,
-            topicId: entry.topicId,
-          }),
-        isProcessAlive,
-        listTasks,
-        removeTask,
+  // Runs whose process died without ending them (restart, crash, a killed
+  // wrapper) are stopped through the server. Not on a managed device: its token
+  // only opens the gateway, so those stay with the server's silence sweep.
+  const sweepOrphanRuns = createOrphanRunSweeper({
+    enabled: !managed,
+    info,
+    interrupt: (entry) =>
+      createLambdaClient(auth, entry.workspaceId ?? workspaceId).aiAgent.interruptTask.mutate({
+        operationId: entry.operationId,
+        topicId: entry.topicId,
       }),
-    );
-  };
-  // A run whose wrapper dies while this daemon lives is settled the same way.
-  onUnsettledAgentRunExit(sweepOrphanRuns);
+  });
 
   client.on('connected', () => {
     managedAuthRetried = false;

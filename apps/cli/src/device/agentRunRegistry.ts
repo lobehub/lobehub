@@ -32,6 +32,11 @@ export function onUnsettledAgentRunExit(handler: (() => void) | undefined) {
   unsettledExitHandler = handler;
 }
 
+/** Whether this daemon can settle an unsettled run on the server (a managed device cannot). */
+export function canSettleUnsettledAgentRunExit() {
+  return unsettledExitHandler !== undefined;
+}
+
 export function notifyUnsettledAgentRunExit() {
   unsettledExitHandler?.();
 }
