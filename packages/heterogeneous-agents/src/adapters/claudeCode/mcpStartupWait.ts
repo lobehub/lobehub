@@ -176,10 +176,14 @@ export const waitForClaudeCodeMcpStartup = async ({
     if (signal.aborted) resolve('aborted');
     else signal.addEventListener('abort', abortWait, { once: true });
   });
-  const deadline = () =>
-    new Promise<'deadline'>((resolve) => {
-      setTimeout(() => resolve('deadline'), Math.max(0, startedAt + maxWaitMs - now())).unref?.();
-    });
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<'deadline'>((resolve) => {
+    deadlineTimer = setTimeout(
+      () => resolve('deadline'),
+      Math.max(0, startedAt + maxWaitMs - now()),
+    );
+    deadlineTimer.unref?.();
+  });
 
   try {
     while (true) {
@@ -192,7 +196,7 @@ export const waitForClaudeCodeMcpStartup = async ({
       // Claude Code answers only once it has booted (about 2.4s), and an old
       // build may never answer an unknown subtype: bound each answer by the
       // overall deadline.
-      const answer = await Promise.race([handle.response, aborted, deadline()]);
+      const answer = await Promise.race([handle.response, aborted, deadline]);
       if (answer === 'aborted') return result('skipped');
       if (answer === 'deadline') return result(answered ? 'timeout' : 'unsupported');
 
@@ -213,6 +217,7 @@ export const waitForClaudeCodeMcpStartup = async ({
       if (pause === 'aborted') return result('skipped');
     }
   } finally {
+    clearTimeout(deadlineTimer);
     if (abortWait) signal?.removeEventListener('abort', abortWait);
   }
 };

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -159,9 +159,11 @@ export const claimPrewarmedAgentRun = (
     input,
   });
 
-/** Drop every spare (the connector is stopping). */
+/**
+ * Drop every spare (the connector is stopping). The `lh` shim stays: claimed
+ * runs are detached and outlive the connector, and without it their `lh`
+ * would fall through to whatever else is on PATH.
+ */
 export const disposeHeteroPrewarm = (): void => {
   host?.dispose();
-  if (lhShimDir) rmSync(lhShimDir, { force: true, recursive: true });
-  lhShimDir = undefined;
 };

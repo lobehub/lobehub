@@ -54,13 +54,18 @@ describe('MCP startup memory', () => {
   });
 
   it('does not renew "no connectors" from a run that settled on the first answer', async () => {
+    const discoveredAt = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(discoveredAt);
     await saveClaudeAiConnectorsSeen(false, scope);
-    const before = await loadExpectClaudeAiConnectors(scope, Date.now() + DAY - 1000);
 
+    // Half a day later, a run settles on its first answer.
+    clock.mockReturnValue(discoveredAt + DAY / 2);
     expect(await settle('settled', false)).toBe(false);
-    expect(before).toBe(false);
+    clock.mockRestore();
+
     // Still expires a day after the full discovery, not after this run.
-    expect(await loadExpectClaudeAiConnectors(scope, Date.now() + DAY + 1000)).toBeUndefined();
+    expect(await loadExpectClaudeAiConnectors(scope, discoveredAt + DAY - 1000)).toBe(false);
+    expect(await loadExpectClaudeAiConnectors(scope, discoveredAt + DAY + 1000)).toBeUndefined();
   });
 
   it('forgets connectors that stopped showing up', async () => {
