@@ -224,12 +224,6 @@ export const getMyTaskViewOptions = (viewOptions: TaskListViewOptions): TaskList
  */
 export const PAGINATED_COLLECTION_PINNED_OPTIONS = ['ordering', 'showSubTasks'] as const;
 
-/** The views the scheduled tab offers: its calendar and its schedule table, no board. */
-export const SCHEDULED_TASK_VIEW_MODES = [
-  'calendar',
-  'list',
-] as const satisfies ScheduledTaskViewMode[];
-
 /**
  * Which surface a collection renders. Single-sourced because every collection
  * that is offered a view switch has to answer it: "My tasks" rendered its list
