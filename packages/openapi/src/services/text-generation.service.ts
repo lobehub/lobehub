@@ -164,6 +164,7 @@ export class TextGenerationRestService extends BaseService {
             schema: input.schema,
             strict: input.strict,
           },
+          thinking: input.thinking && { type: input.thinking },
         },
         {
           metadata: { trigger: RequestTrigger.Api },

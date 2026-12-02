@@ -343,6 +343,34 @@ describe('object generation', () => {
     });
   });
 
+  it('turns reasoning on or off only when the caller asks', async () => {
+    for (const thinking of ['enabled', 'disabled'] as const) {
+      const res = await post(
+        'objects',
+        { prompt: 'hi', schema: SCHEMA, thinking },
+        { key: KEYS.write },
+      );
+      expect(res.status).toBe(200);
+    }
+    await post('objects', { prompt: 'hi', schema: SCHEMA }, { key: KEYS.write });
+
+    expect(holder.calls.map((call) => call.input.thinking)).toEqual([
+      { type: 'enabled' },
+      { type: 'disabled' },
+      undefined,
+    ]);
+
+    for (const thinking of [true, 'adaptive']) {
+      const res = await post(
+        'objects',
+        { prompt: 'hi', schema: SCHEMA, thinking },
+        { key: KEYS.write },
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(holder.calls).toHaveLength(3);
+  });
+
   it('answers the tokens the call used, cached input included', async () => {
     holder.object = async (_input, options) => {
       await options.onUsage({

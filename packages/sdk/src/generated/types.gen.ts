@@ -16997,6 +16997,10 @@ export type PostApiV1ObjectsGenerationsData = {
          * Ask the provider to enforce the schema strictly (every property required, no extras).
          */
         strict?: boolean;
+        /**
+         * Turn the model's reasoning on or off for this request. Omit to keep the default for structured output, which is off on DeepSeek V4 models such as `deepseek-flash`: their thinking mode cannot be forced to call the schema tool, so `enabled` asks for the schema in the prompt instead. Models without a reasoning switch ignore it.
+         */
+        thinking?: 'enabled' | 'disabled';
     };
     headers?: {
         /**

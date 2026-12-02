@@ -128,6 +128,12 @@ export const ObjectGenerationRequestSchema = TextGenerationInputSchema.omit({
       .describe(
         'Ask the provider to enforce the schema strictly (every property required, no extras).',
       ),
+    thinking: z
+      .enum(['enabled', 'disabled'])
+      .optional()
+      .describe(
+        "Turn the model's reasoning on or off for this request. Omit to keep the default for structured output, which is off on DeepSeek V4 models such as `deepseek-flash`: their thinking mode cannot be forced to call the schema tool, so `enabled` asks for the schema in the prompt instead. Models without a reasoning switch ignore it.",
+      ),
   })
   .refine(needsInput, needsInputIssue);
 
