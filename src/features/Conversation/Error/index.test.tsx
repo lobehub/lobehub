@@ -1012,6 +1012,26 @@ describe('ErrorMessageExtra', () => {
     expect(screen.queryByText('response.DeviceRejected')).not.toBeInTheDocument();
   });
 
+  it('treats a bare DEVICE_REJECTED code as no reason', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED' },
+            message: 'DEVICE_REJECTED',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected-bare',
+        }}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: undefined }),
+    );
+  });
+
   it('keeps a truncated JSON gateway detail as the raw string', () => {
     render(
       <ErrorMessageExtra

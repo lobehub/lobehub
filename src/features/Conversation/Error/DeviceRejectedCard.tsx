@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Icon } from '@lobehub/ui';
+import { Button, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { CircleSlashIcon, RotateCw } from 'lucide-react';
 import { memo } from 'react';

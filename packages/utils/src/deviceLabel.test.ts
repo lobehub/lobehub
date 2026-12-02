@@ -12,6 +12,15 @@ describe('labelDevices', () => {
     expect(labels.get('bbbbbbbb')).toBe('Work');
   });
 
+  it('lengthens the id fragment when siblings share their first characters', () => {
+    const labels = labelDevices([
+      { deviceId: 'device-cli-1', hostname: 'box' },
+      { deviceId: 'device-cli-2', hostname: 'box' },
+    ]);
+    expect(labels.get('device-cli-1')).toBe('box (device-cli-1)');
+    expect(labels.get('device-cli-2')).toBe('box (device-cli-2)');
+  });
+
   it('tells apart connections on one host by client type and id', () => {
     const labels = labelDevices([
       { channels: [{ channel: 'cli' }], deviceId: 'a1b2c3ffff', hostname: 'mac' },

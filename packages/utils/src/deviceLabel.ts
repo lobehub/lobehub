@@ -38,7 +38,15 @@ export const labelDevices = <T extends DeviceLabelSource>(devices: T[]): Map<str
           .filter(Boolean),
       ),
     ];
-    const detail = [...kinds, device.deviceId.slice(0, 6)].join(' · ');
+    // Same-name siblings: the shortest id prefix (at least 6) no sibling shares.
+    const siblings = devices.filter((d) => baseDeviceName(d) === name && d !== device);
+    let length = 6;
+    while (
+      length < device.deviceId.length &&
+      siblings.some((d) => d.deviceId.startsWith(device.deviceId.slice(0, length)))
+    )
+      length += 1;
+    const detail = [...kinds, device.deviceId.slice(0, length)].join(' · ');
     labels.set(device.deviceId, `${name} (${detail})`);
   }
   return labels;

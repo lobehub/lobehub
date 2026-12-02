@@ -571,7 +571,12 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     if (error?.type === ChatErrorType.DeviceRejected)
       return (
         <DeviceRejectedCard
-          reason={typeof error.message === 'string' ? error.message : undefined}
+          reason={
+            // A rejection without a reason carries the bare code, which is no reason.
+            typeof error.message === 'string' && error.message !== 'DEVICE_REJECTED'
+              ? error.message
+              : undefined
+          }
           onRetry={canRetry ? handleManualRetry : undefined}
         />
       );
