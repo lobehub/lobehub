@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { AgentOperationModel } from '../../../models/agentOperation';
-import { channelJobs } from '../../../schemas';
+import { agents, channelJobs } from '../../../schemas';
+import type { Transaction } from '../../../type';
 import { ChannelExecutionRepository } from '..';
 import {
   createChannelFixture,
@@ -144,6 +145,7 @@ describe('Channel dispatch reservation', () => {
         userId: fixture.ownerId,
         workspaceId: fixture.workspaceId,
       }),
+      expect.anything(),
     );
     expect(await jobById(db, job.id)).toMatchObject({
       status: 'queued',
@@ -219,6 +221,40 @@ describe('Channel dispatch reservation', () => {
     ).toBeNull();
     expect(routedDevice).not.toHaveBeenCalled();
     expect(await jobById(db, job.id)).toMatchObject({ blockedCode: 'device_offline' });
+  });
+
+  it("resolves the routed device on the claim's own transaction", async () => {
+    const { asOwner, channel } = await fixture.createTeamChannel();
+    const member = await fixture.addAgent(channel.id, 'Claude Code', {
+      model: 'claude-code',
+      provider: 'claude-code',
+      runtime: 'claude-code',
+    });
+    const message = await asOwner.send(channel.id, {
+      content: 'Run on the bound device',
+      requestKey: 'agent-bound-tx',
+      routing: 'fallback',
+    });
+    const [job] = await jobsOf(db, message.id);
+    // Under the Channel lock the resolver may only read through the claim's transaction: a pool
+    // query there waits for a connection the queued claims hold (in PGlite, one transaction at a
+    // time, it never returns).
+    const routedDevice = vi.fn(async (_run: unknown, tx: Transaction) => {
+      const [agent] = await tx
+        .select({ id: agents.id })
+        .from(agents)
+        .where(eq(agents.id, member.agentId!));
+      return { deviceId: 'agent-device', online: !!agent };
+    });
+
+    const claimed = await executions.claim(channel.id, job.id, {
+      ...lease,
+      onlineDeviceIds: [],
+      routedDevice,
+    });
+
+    expect(claimed?.job.operationId).toBeTruthy();
+    expect(routedDevice).toHaveBeenCalledTimes(1);
   });
 
   it('fences a dispatcher that resumes after its reservation was retired', async () => {

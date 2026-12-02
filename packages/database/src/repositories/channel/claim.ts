@@ -58,8 +58,15 @@ export interface ChannelClaimOptions {
    * Agent-bound device wait like a Channel one. Its presence is that identity's, which may
    * include a personal device, so it stays out of `onlineDeviceIds`. Only consulted with
    * `onlineDeviceIds`.
+   *
+   * Called under the Channel lock with the claim's transaction: read through `tx` only, and take
+   * presence from a snapshot read before the claim. A pool query or gateway call here holds the
+   * lock while every claim and Channel write queued behind it holds a pool connection.
    */
-  routedDevice?: (run: ChannelRoutedDeviceInput) => Promise<ChannelRoutedDevice | undefined>;
+  routedDevice?: (
+    run: ChannelRoutedDeviceInput,
+    tx: Transaction,
+  ) => Promise<ChannelRoutedDevice | undefined>;
   /** Trusted server defaults from getServerDefaultAgentConfig(); use {} when unconfigured. */
   serverDefaultAgentConfig: PartialDeep<LobeAgentConfig>;
 }
@@ -587,23 +594,26 @@ export const claimJob = async (
   const channelDeviceId = member.config?.deviceId;
   const routed =
     options.onlineDeviceIds && !channelDeviceId
-      ? await options.routedDevice?.({
-          agentId: member.agentId!,
-          continuation:
-            resumed ??
-            (await continuationTopic(
-              tx,
-              channel,
-              job,
-              member,
-              scope,
-              request.sequence,
-              executionConfig,
-            )),
-          executionConfig,
-          userId: scope.userId,
-          workspaceId: scope.workspaceId,
-        })
+      ? await options.routedDevice?.(
+          {
+            agentId: member.agentId!,
+            continuation:
+              resumed ??
+              (await continuationTopic(
+                tx,
+                channel,
+                job,
+                member,
+                scope,
+                request.sequence,
+                executionConfig,
+              )),
+            executionConfig,
+            userId: scope.userId,
+            workspaceId: scope.workspaceId,
+          },
+          tx,
+        )
       : undefined;
   const offlineDeviceId = !options.onlineDeviceIds
     ? undefined
