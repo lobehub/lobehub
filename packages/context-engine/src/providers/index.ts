@@ -35,9 +35,6 @@ export { HistorySummaryProvider } from './HistorySummary';
 export { KnowledgeInjector } from './KnowledgeInjector';
 export { LocalSystemToolSnapshotInjector } from './LocalSystemToolSnapshotInjector';
 export { ModelInfoProvider } from './ModelInfoProvider';
-export { OnboardingActionHintInjector } from './OnboardingActionHintInjector';
-export { OnboardingContextInjector } from './OnboardingContextInjector';
-export { OnboardingSyntheticStateInjector } from './OnboardingSyntheticStateInjector';
 export { PlanInjector } from './PlanInjector';
 export { ProjectContextInjector } from './ProjectContextInjector';
 export { ProjectInstructionsInjector } from './ProjectInstructionsInjector';
@@ -144,11 +141,6 @@ export type { HistorySummaryConfig } from './HistorySummary';
 export type { KnowledgeInjectorConfig } from './KnowledgeInjector';
 export type { LocalSystemToolSnapshotInjectorConfig } from './LocalSystemToolSnapshotInjector';
 export type { ModelInfoProviderConfig } from './ModelInfoProvider';
-export type {
-  OnboardingContext,
-  OnboardingContextInjectorConfig,
-  OnboardingUserInfo,
-} from './OnboardingContextInjector';
 export type { Plan, PlanInjectorConfig } from './PlanInjector';
 export type { ProjectContextInjectorConfig } from './ProjectContextInjector';
 export type {

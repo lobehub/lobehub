@@ -27,7 +27,6 @@ import type { DocumentReferenceItem } from '../../providers/DocumentReferenceCon
 import type { EvalContext } from '../../providers/EvalContextSystemInjector';
 import type { GroupAgentBuilderContext } from '../../providers/GroupAgentBuilderContextInjector';
 import type { GroupMemberInfo } from '../../providers/GroupContextInjector';
-import type { OnboardingContext } from '../../providers/OnboardingContextInjector';
 import type { Plan } from '../../providers/PlanInjector';
 import type { ProjectInstructionFile } from '../../providers/ProjectInstructionsInjector';
 import type { SkillMeta } from '../../providers/SkillContextProvider';
@@ -368,8 +367,6 @@ export interface MessagesEngineParams {
   evalContext?: EvalContext;
   /** A project's root instruction files (`AGENTS.md` / `CLAUDE.md`). */
   projectInstructions?: ProjectInstructionFile[];
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
   /** Agent Management context */
   agentManagementContext?: AgentManagementContext;
   /** Agent group configuration for multi-agent scenarios */

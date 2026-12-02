@@ -42,15 +42,12 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('Recent conversation:\nUSER: Continue');
   });
 
-  it('adds onboarding policy to the follow-up contract', () => {
-    const { messages } = chainFollowUpAction({
-      assistantText: 'What should I call you?',
-      hint: { kind: 'onboarding', phase: 'agent_identity' },
-    });
+  it('builds the complete follow-up contract', () => {
+    const { messages } = chainFollowUpAction({ assistantText: 'What should I call you?' });
 
     expect(FOLLOW_UP_PROMPT_VERSION).toBe('v1.0');
     expect(FOLLOW_UP_JSON_SCHEMA.name).toBe('follow_up_suggestions');
-    expect(messages[0].content).toContain('Phase: agent_identity');
+    expect(messages[0].content).toContain('quick-reply suggestions');
     expect(messages[1].content).toContain('What should I call you?');
   });
 

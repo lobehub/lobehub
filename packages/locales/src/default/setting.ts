@@ -4609,9 +4609,6 @@ When I am ___, I need ___
   'tools.builtins.lobe-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-video-generation.title': 'Video Generation',
-  'tools.builtins.lobe-web-onboarding.description':
-    'Drive the web onboarding flow with a controlled agent runtime',
-  'tools.builtins.lobe-web-onboarding.title': 'Web Onboarding',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',

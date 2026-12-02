@@ -94,9 +94,6 @@ tool does not ship):
   Agent that runs locally (Claude Code, Codex and the other local CLIs) on that device; without it the run is refused,
   and a share run never falls back to the cloud sandbox.
 
-- `lobe-web-onboarding`: reads and WRITES the creator's own onboarding
-  `SOUL.md` document and persona.
-
 - `lobe-self-feedback-intent` / `agent-signal-reflection` /
   `agent-signal-feedback-intent`: hidden, system-only self-iteration tools
   whose write paths were never audited for share safety.

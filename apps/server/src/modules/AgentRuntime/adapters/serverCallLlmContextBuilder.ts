@@ -388,7 +388,6 @@ export const buildServerCallLlmContext = async ({
     ...(facts.step.documentReferences && {
       documentReferences: facts.step.documentReferences,
     }),
-    ...(facts.step.onboardingContext && { onboardingContext: facts.step.onboardingContext }),
   };
 
   const { messages: processedMessages, metadata: ceMetadata } =

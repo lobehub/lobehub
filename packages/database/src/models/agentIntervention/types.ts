@@ -14,7 +14,6 @@ import type {
   AgentInterventionStatus,
   AgentInterventionSurface,
   AgentInterventionSystemActionEligibility,
-  AgentMarketplaceInterventionDetail,
 } from '@lobechat/types';
 
 import type {
@@ -189,9 +188,7 @@ export type AgentInterventionBatchMutationResult =
 /** The existing approval/question surface does not deliver MCP protocol prompts. */
 export type StandardIntervention<T> = T extends AgentInterventionItem
   ? Omit<T, 'sanitizedRequest' | 'source'> & {
-      sanitizedRequest: Omit<T['sanitizedRequest'], 'customDetail'> & {
-        customDetail?: AgentMarketplaceInterventionDetail;
-      };
+      sanitizedRequest: Omit<T['sanitizedRequest'], 'customDetail'>;
       source: Exclude<T['source'], 'mcp'>;
     }
   : T extends { source: AgentInterventionSource }

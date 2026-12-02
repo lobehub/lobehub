@@ -1,13 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { deriveAgentInterventionActivityKey } from '@/business/server/agent-run/agentInterventionIdentity';
 
 import { buildRuntimeInterventionNotification } from '../agentInterventionNotification';
-
-vi.mock('@/business/server/agent-run/executeCustomIntervention', () => ({
-  getAgentMarketplaceInterventionReview: vi.fn(async () => []),
-}));
 
 const binaryTool = {
   apiName: 'editFile',
@@ -205,29 +201,30 @@ describe('buildRuntimeInterventionNotification', () => {
     });
   });
 
-  it('matches Web marketplace actions without advertising reserved cancel', async () => {
-    const marketplace = {
-      apiName: 'showAgentMarketplace',
-      arguments: '{"requestId":"request-1","categoryHints":["coding"]}',
-      id: 'call-marketplace',
-      identifier: 'lobe-web-onboarding',
+  it('emits custom form actions without advertising reserved cancel', async () => {
+    const permission = {
+      apiName: 'requestPermission',
+      arguments: '{}',
+      id: 'call-permission',
+      identifier: 'devin',
       type: 'builtin' as const,
     };
     const result = await buildRuntimeInterventionNotification({
       operationId: 'operation-1',
       state: buildState({
-        pendingToolMessageIds: { 'call-marketplace': 'tool-marketplace' },
-        pendingToolsCalling: [marketplace],
+        pendingToolMessageIds: { 'call-permission': 'tool-permission' },
+        pendingToolsCalling: [permission],
         toolManifestMap: {
-          'lobe-web-onboarding': {
-            api: [{ name: 'showAgentMarketplace' }],
-            identifier: 'lobe-web-onboarding',
+          devin: {
+            api: [{ name: 'requestPermission' }],
+            identifier: 'devin',
           },
         },
       }),
       userId: 'user-1',
     });
 
+    expect(result?.items[0].interactionKind).toBe('custom');
     expect(result?.items[0].allowedActions).toEqual(['submit_custom', 'skip_interaction', 'stop']);
     expect(result?.items[0].allowedActions).not.toContain('cancel_interaction');
     expect(result?.systemActionEligibility).toBe('review_only');

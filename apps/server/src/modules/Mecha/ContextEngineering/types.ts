@@ -13,7 +13,6 @@ import type {
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
   LobeToolManifest,
-  OnboardingContext,
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
@@ -136,9 +135,6 @@ export interface ServerMessagesEngineParams {
   /** A project's root instruction files, injected into the system message. */
   projectInstructions?: ProjectInstructionFile[];
   runtimePrompt?: 'none';
-  // ========== Onboarding context ==========
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
 
   // ========== Agent configuration ==========
   /**

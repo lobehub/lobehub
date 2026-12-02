@@ -60,9 +60,6 @@ import {
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
-  OnboardingActionHintInjector,
-  OnboardingContextInjector,
-  OnboardingSyntheticStateInjector,
   PlanInjector,
   ProjectContextInjector,
   ProjectInstructionsInjector,
@@ -219,7 +216,6 @@ export class MessagesEngine {
       connectorOwnershipNote,
       evalContext,
       projectInstructions,
-      onboardingContext,
       agentManagementContext,
       groupAgentBuilderContext,
       additionalContexts,
@@ -499,11 +495,6 @@ export class MessagesEngine {
         enabled: isGroupAgentBuilderEnabled,
         groupContext: groupAgentBuilderContext,
       }),
-      // Onboarding context (phase guidance + document contents — stable, cacheable)
-      new OnboardingContextInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
 
       // =============================================
       // Phase 4: User Message Augmentation
@@ -582,16 +573,6 @@ export class MessagesEngine {
       new GoalContextSyntheticInjector({
         enabled: !!initialContext?.goalOverview,
         overview: initialContext?.goalOverview,
-      }),
-      // Onboarding synthetic state (fake getOnboardingState tool call pair to drive action loop)
-      new OnboardingSyntheticStateInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
-      // Onboarding action hints (phase-specific tool call reminders)
-      new OnboardingActionHintInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
       }),
       // Todo list (standalone virtual tail message)
       new TodoInjector({

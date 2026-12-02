@@ -2832,8 +2832,6 @@
   "tools.builtins.lobe-web-browsing.description": "Search the web for current information and crawl web pages to extract content. Supports multiple search engines, categories, and time ranges.",
   "tools.builtins.lobe-web-browsing.readme": "Search the web for current information and crawl web pages to extract content. Supports multiple search engines, categories, and time ranges for comprehensive research.",
   "tools.builtins.lobe-web-browsing.title": "Web Browsing",
-  "tools.builtins.lobe-web-onboarding.description": "Drive the web onboarding flow with a controlled agent runtime",
-  "tools.builtins.lobe-web-onboarding.title": "Web Onboarding",
   "tools.builtins.lobehub.description": "Manage the LobeHub platform via CLI — knowledge bases, memory, agents, files, search, generation, and more.",
   "tools.builtins.lobehub.title": "LobeHub",
   "tools.builtins.notInstalled": "Not Installed",

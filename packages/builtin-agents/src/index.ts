@@ -99,8 +99,7 @@ export const getAgentRuntimeConfig = (slug: string, ctx: RuntimeContext) => {
   // Handle both function and plain object forms
   const runtime = agent.runtime;
   const config = typeof runtime === 'function' ? runtime(ctx) : runtime;
-  // Web onboarding also localizes its interactive choice labels in its own prompt.
-  if (!ctx.userLocale || slug === BUILTIN_AGENT_SLUGS.webOnboarding) return config;
+  if (!ctx.userLocale) return config;
 
   return {
     ...config,
