@@ -223,6 +223,7 @@ describe('a contact’s shared Agent in a direct conversation', () => {
       });
       expect(routedDevice).toHaveBeenCalledWith(
         expect.objectContaining({ agentId, userId: ownerId, workspaceId: null }),
+        expect.anything(),
       );
       expect(claim?.job).toMatchObject({ blockedCode: null });
     },
