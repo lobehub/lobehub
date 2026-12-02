@@ -14,19 +14,41 @@ const historyMessage = {
   truncated: false,
 };
 
-const { listChannels, listThreads, readMessages, readMessage, react, sendMessage, output } =
-  vi.hoisted(() => ({
-    listChannels: vi.fn(),
-    listThreads: vi.fn(),
-    readMessages: vi.fn(),
-    readMessage: vi.fn(),
-    react: vi.fn(),
-    sendMessage: vi.fn(),
-    output: vi.fn(),
-  }));
+const {
+  archiveThread,
+  detail,
+  hasOperationToken,
+  list,
+  listChannels,
+  listThreads,
+  readMessages,
+  readMessage,
+  react,
+  sendMessage,
+  unarchiveThread,
+  output,
+} = vi.hoisted(() => ({
+  archiveThread: vi.fn(),
+  detail: vi.fn(),
+  hasOperationToken: vi.fn(),
+  list: vi.fn(),
+  listChannels: vi.fn(),
+  listThreads: vi.fn(),
+  readMessages: vi.fn(),
+  readMessage: vi.fn(),
+  react: vi.fn(),
+  sendMessage: vi.fn(),
+  unarchiveThread: vi.fn(),
+  output: vi.fn(),
+}));
+vi.mock('./goal/reads', () => ({ hasOperationToken }));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
+      archiveThread: { mutate: archiveThread },
+      detail: { query: detail },
+      list: { query: list },
+      unarchiveThread: { mutate: unarchiveThread },
       listChannels: { query: listChannels },
       listThreads: { query: listThreads },
       readMessages: { query: readMessages },
@@ -39,7 +61,10 @@ vi.mock('../api/client', () => ({
 vi.mock('../utils/format', () => ({ outputJson: output }));
 
 describe('Channel CLI', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    hasOperationToken.mockReturnValue(true);
+  });
   const run = (args: string[]) => {
     const program = new Command();
     registerChannelCommand(program);
@@ -161,5 +186,129 @@ describe('Channel CLI', () => {
     });
     await run(['channel', 'send', 'channel-1', '--agent', 'agent-1', '-c', 'Hi']);
     expect(sendMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  describe('with your own login', () => {
+    beforeEach(() => hasOperationToken.mockReturnValue(false));
+
+    const channelView = {
+      channel: { displayTitle: 'General', id: 'chn_example00001' },
+      hasMore: true,
+      messages: [
+        {
+          author: { id: 'u1', name: 'Arvin', type: 'user' },
+          content: 'Ship the lock icon fix',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          fileIds: [],
+          id: 'msg-root',
+          sequence: 41,
+        },
+        {
+          author: { id: 'a1', name: 'Justin', type: 'agent' },
+          content: 'Done',
+          createdAt: '2026-12-01T00:01:00.000Z',
+          deletedAt: null,
+          fileIds: [],
+          id: 'msg-2',
+          sequence: 42,
+        },
+      ],
+      threads: [
+        {
+          id: 'cht_old000000001',
+          lastReply: { author: { name: 'Justin' }, content: 'Merged', createdAt: 'x', id: 'r' },
+          replyCount: 3,
+          rootMessageId: 'msg-root',
+          status: 'archived',
+        },
+        { id: 'cht_new000000001', rootMessageId: 'msg-gone', status: 'active', title: 'Lock' },
+      ],
+    };
+
+    it('refuses to guess a Channel without --channel instead of calling the run-only route', async () => {
+      await expect(run(['channel', 'history'])).rejects.toThrow('--channel <channelId>');
+      await expect(run(['channel', 'threads'])).rejects.toThrow('--channel <channelId>');
+      expect(readMessages).not.toHaveBeenCalled();
+      expect(listThreads).not.toHaveBeenCalled();
+    });
+
+    it('lists your own Channels through the member-authorised route', async () => {
+      list.mockResolvedValue({
+        data: [
+          {
+            agentId: null,
+            agentIds: ['agt-a'],
+            displayTitle: 'Lobot',
+            id: 'chn-1',
+            lastMessage: null,
+          },
+          { agentId: 'agt-b', displayTitle: 'Other', id: 'chn-2', lastMessage: null },
+        ],
+      });
+      await run(['channel', 'list', '--query', 'lob', '--json']);
+      expect(listChannels).not.toHaveBeenCalled();
+      expect(output).toHaveBeenCalledWith({
+        channels: [{ agentIds: ['agt-a'], id: 'chn-1', lastMessageAt: null, title: 'Lobot' }],
+        hasMore: false,
+      });
+    });
+
+    it('reads a Channel page oldest first with a cursor', async () => {
+      detail.mockResolvedValue({ data: channelView });
+      await run(['channel', 'history', '--channel', 'chn_example00001', '--limit', '2']);
+      expect(detail).toHaveBeenCalledWith({
+        before: undefined,
+        channelId: 'chn_example00001',
+        limit: 2,
+        threadId: undefined,
+      });
+      const page = output.mock.calls[0][0];
+      expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['msg-root', 'msg-2']);
+      expect(page.nextBeforeSequence).toBe(41);
+      expect(page.channel).toEqual({ id: 'chn_example00001', title: 'General' });
+    });
+
+    it('lists every Thread newest first, filtered by status', async () => {
+      detail.mockResolvedValue({ data: channelView });
+      await run(['channel', 'threads', '--channel', 'chn_example00001']);
+      expect(detail).toHaveBeenCalledWith({ channelId: 'chn_example00001', limit: 100 });
+      expect(output.mock.calls[0][0].threads).toEqual([
+        {
+          lastReply: null,
+          replyCount: null,
+          root: '',
+          status: 'active',
+          threadId: 'cht_new000000001',
+          title: 'Lock',
+        },
+        {
+          lastReply: { author: 'Justin', content: 'Merged', createdAt: 'x' },
+          replyCount: 3,
+          root: 'Ship the lock icon fix',
+          status: 'archived',
+          threadId: 'cht_old000000001',
+          title: null,
+        },
+      ]);
+
+      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'archived']);
+      expect(output.mock.calls[1][0].threads.map((t: { threadId: string }) => t.threadId)).toEqual([
+        'cht_old000000001',
+      ]);
+    });
+
+    it('archives and unarchives a Thread', async () => {
+      archiveThread.mockResolvedValue({ success: true });
+      unarchiveThread.mockResolvedValue({ success: true });
+      await run(['channel', 'archive-thread', 'cht_a', '--channel', 'chn_b']);
+      expect(archiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
+      expect(output).toHaveBeenLastCalledWith({
+        archived: true,
+        channelId: 'chn_b',
+        threadId: 'cht_a',
+      });
+      await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
+      expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
+    });
   });
 });

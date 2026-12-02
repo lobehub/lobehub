@@ -1,0 +1,127 @@
+import type { ChannelDetail, ChannelListItem, ChannelThreadStatus } from '@lobechat/types';
+
+import { type AnyProcedure, wrapChannelApi } from './channel';
+import { getTrpcClient } from './client';
+
+interface Query<Input, Output> {
+  query: (input: Input) => Promise<Output>;
+}
+
+interface Mutation<Input, Output> {
+  mutate: (input: Input) => Promise<Output>;
+}
+
+/**
+ * The ordinary, member-authorised `channel.*` procedures the app itself uses. They take the
+ * caller's own login (device login, `LOBEHUB_JWT` user token) and check Channel membership like
+ * the app does; a run's operation token is refused there, so a run keeps its own scoped twins.
+ */
+export interface ChannelUserApi {
+  archiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
+  detail: Query<
+    { before?: number; channelId: string; limit?: number; threadId?: string },
+    { data: ChannelDetail }
+  >;
+  list: Query<void, { data: ChannelListItem[] }>;
+  unarchiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
+}
+
+export const getChannelUserApi = async (): Promise<ChannelUserApi> => {
+  const client = await getTrpcClient();
+  return wrapChannelApi<ChannelUserApi>(
+    (client as unknown as { channel: Record<string, AnyProcedure> }).channel,
+  );
+};
+
+const EXCERPT_LENGTH = 280;
+
+const excerpt = (text: string | null | undefined) => {
+  if (!text) return '';
+  return text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text;
+};
+
+/** The caller's Channels, newest activity first, optionally narrowed like the run's `list`. */
+export const listOwnChannels = async (
+  api: ChannelUserApi,
+  options: { agentId?: string; limit?: number; query?: string },
+) => {
+  const { data } = await api.list.query();
+  const query = options.query?.trim().toLowerCase();
+  const matched = data.filter(
+    (channel) =>
+      (!options.agentId ||
+        channel.agentId === options.agentId ||
+        channel.agentIds?.includes(options.agentId)) &&
+      (!query || channel.displayTitle.toLowerCase().includes(query)),
+  );
+  const limit = options.limit ?? 20;
+  return {
+    channels: matched.slice(0, limit).map((channel) => ({
+      agentIds: channel.agentIds ?? (channel.agentId ? [channel.agentId] : []),
+      id: channel.id,
+      lastMessageAt: channel.lastMessage?.createdAt ?? null,
+      title: channel.displayTitle,
+    })),
+    hasMore: matched.length > limit,
+  };
+};
+
+/** One page of a Channel's main timeline, or of one of its Threads, read as the caller. */
+export const readOwnHistory = async (
+  api: ChannelUserApi,
+  options: { before?: number; channelId: string; limit?: number; threadId?: string },
+) => {
+  const { data } = await api.detail.query({
+    before: options.before,
+    channelId: options.channelId,
+    limit: options.limit ?? 10,
+    threadId: options.threadId,
+  });
+  const messages = [...data.messages].sort((a, b) => a.sequence - b.sequence);
+  return {
+    channel: { id: data.channel.id, title: data.channel.displayTitle },
+    messages: messages.map((message) => ({
+      author: { name: message.author.name, type: message.author.type },
+      content: message.deletedAt ? '' : message.content,
+      createdAt: message.createdAt,
+      deleted: !!message.deletedAt,
+      fileIds: message.fileIds,
+      id: message.id,
+    })),
+    nextBeforeSequence: data.hasMore && messages.length > 0 ? messages[0].sequence : null,
+    threadId: options.threadId ?? null,
+  };
+};
+
+/**
+ * Every Thread of a Channel, newest first, read as the caller: what each is about, whether it is
+ * archived and its latest reply, so a person or a scheduled run can decide what to archive.
+ */
+export const listOwnThreads = async (
+  api: ChannelUserApi,
+  options: { channelId: string; status?: ChannelThreadStatus },
+) => {
+  // The main timeline's newest page carries the roots and reply summaries of its Threads.
+  const { data } = await api.detail.query({ channelId: options.channelId, limit: 100 });
+  const roots = new Map(data.messages.map((message) => [message.id, message]));
+  const threads = [...data.threads]
+    .reverse()
+    .filter((thread) => !options.status || thread.status === options.status);
+  return {
+    channel: { id: data.channel.id, title: data.channel.displayTitle },
+    threads: threads.map((thread) => ({
+      lastReply: thread.lastReply
+        ? {
+            author: thread.lastReply.author.name,
+            content: excerpt(thread.lastReply.content),
+            createdAt: thread.lastReply.createdAt,
+          }
+        : null,
+      replyCount: thread.replyCount ?? null,
+      root: excerpt(roots.get(thread.rootMessageId)?.content),
+      status: thread.status,
+      threadId: thread.id,
+      title: thread.title ?? null,
+    })),
+  };
+};

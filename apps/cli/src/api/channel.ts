@@ -22,7 +22,7 @@ const guard = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
-type AnyProcedure = {
+export type AnyProcedure = {
   mutate: (input: unknown) => Promise<unknown>;
   query: (input: unknown) => Promise<unknown>;
 };
@@ -31,13 +31,13 @@ type AnyProcedure = {
  * The typed `channel.*` client the `channel`, `card` and `connector` commands use. A call to a
  * server without channels fails with {@link CHANNELS_NOT_ENABLED_MESSAGE}.
  */
-export const wrapChannelApi = (channel: Record<string, AnyProcedure>): ChannelCliApi =>
-  new Proxy({} as ChannelCliApi, {
+export const wrapChannelApi = <Api = ChannelCliApi>(channel: Record<string, AnyProcedure>): Api =>
+  new Proxy({} as object, {
     get: (_, name: string) => ({
       mutate: (input: unknown) => guard(() => channel[name].mutate(input)),
       query: (input: unknown) => guard(() => channel[name].query(input)),
     }),
-  });
+  }) as Api;
 
 export const getChannelApi = async (): Promise<ChannelCliApi> => {
   const client = await getTrpcClient();
