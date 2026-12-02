@@ -1,3 +1,4 @@
+import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 /**
@@ -128,12 +129,9 @@ export const ObjectGenerationRequestSchema = TextGenerationInputSchema.omit({
       .describe(
         'Ask the provider to enforce the schema strictly (every property required, no extras).',
       ),
-    thinking: z
-      .enum(['enabled', 'disabled'])
-      .optional()
-      .describe(
-        "Turn the model's reasoning on or off for this request. Omit to keep the default for structured output, which is off on DeepSeek V4 models such as `deepseek-flash`: their thinking mode cannot be forced to call the schema tool, so `enabled` asks for the schema in the prompt instead. Models without a reasoning switch ignore it.",
-      ),
+    reasoningEffort: ReasoningEffortLevelSchema.optional().describe(
+      'Reasoning effort, one of the levels the model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to send no effort: DeepSeek V4 structured output then runs without reasoning, since its thinking mode cannot be forced to call the schema tool.',
+    ),
   })
   .refine(needsInput, needsInputIssue);
 

@@ -343,32 +343,70 @@ describe('object generation', () => {
     });
   });
 
-  it('turns reasoning on or off only when the caller asks', async () => {
-    for (const thinking of ['enabled', 'disabled'] as const) {
-      const res = await post(
+  it('runs the reasoning effort the caller picks, as the app does for the model', async () => {
+    const generate = (reasoningEffort?: string) =>
+      post(
         'objects',
-        { prompt: 'hi', schema: SCHEMA, thinking },
+        {
+          model: 'deepseek-flash',
+          prompt: 'hi',
+          provider: 'lobehub',
+          reasoningEffort,
+          schema: SCHEMA,
+        },
         { key: KEYS.write },
       );
-      expect(res.status).toBe(200);
-    }
-    await post('objects', { prompt: 'hi', schema: SCHEMA }, { key: KEYS.write });
 
-    expect(holder.calls.map((call) => call.input.thinking)).toEqual([
-      { type: 'enabled' },
-      { type: 'disabled' },
-      undefined,
+    for (const level of ['none', 'high', undefined]) {
+      expect((await generate(level)).status).toBe(200);
+    }
+
+    expect(
+      holder.calls.map(({ input }) => ({
+        reasoning_effort: input.reasoning_effort,
+        thinking: input.thinking,
+      })),
+    ).toEqual([
+      { reasoning_effort: undefined, thinking: { type: 'disabled' } },
+      { reasoning_effort: 'high', thinking: { type: 'enabled' } },
+      { reasoning_effort: undefined, thinking: undefined },
     ]);
+  });
 
-    for (const thinking of [true, 'adaptive']) {
-      const res = await post(
-        'objects',
-        { prompt: 'hi', schema: SCHEMA, thinking },
-        { key: KEYS.write },
-      );
+  it('refuses an effort the model does not offer before calling it', async () => {
+    const medium = await post(
+      'objects',
+      {
+        model: 'deepseek-flash',
+        prompt: 'hi',
+        provider: 'lobehub',
+        reasoningEffort: 'medium',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const noControl = await post(
+      'objects',
+      {
+        model: 'no-such-model',
+        prompt: 'hi',
+        provider: 'openai',
+        reasoningEffort: 'high',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const unknown = await post(
+      'objects',
+      { prompt: 'hi', reasoningEffort: 'turbo', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+
+    for (const res of [medium, noControl, unknown]) {
       expect(res.status).toBe(400);
+      expect((await json(res)).code).toBe('validation_error');
     }
-    expect(holder.calls).toHaveLength(3);
+    expect(holder.calls).toEqual([]);
   });
 
   it('answers the tokens the call used, cached input included', async () => {
