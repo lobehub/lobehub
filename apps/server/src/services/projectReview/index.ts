@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { ProjectMemberModel, ProjectSiteModel } from '@/database/models/projectReview';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
+import { ProjectOwnershipRepository } from '@/database/repositories/projectOwnership';
 import { acceptances, projectSites, users, verifyRuns, workspaceMembers } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -238,7 +239,11 @@ export class ProjectReviewService {
       });
     if (project.userId === userId)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'This member already owns the project' });
-    const transferred = await this.members.transferOwner(project.workspaceId, projectId, userId);
+    const transferred = await new ProjectOwnershipRepository(
+      this.db,
+      this.userId,
+      project.workspaceId,
+    ).transfer(projectId, userId);
     if (!transferred)
       throw new TRPCError({
         code: 'BAD_REQUEST',
