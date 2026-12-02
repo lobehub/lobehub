@@ -14,3 +14,8 @@ export const rememberLocalImagePreview = (fileId: string, previewUrl: string) =>
 };
 
 export const getLocalImagePreview = (fileId: string): string | undefined => previews.get(fileId);
+
+/** Drops a file's preview when it was this URL, for an upload removed before it was sent. */
+export const forgetLocalImagePreview = (fileId: string, previewUrl: string) => {
+  if (previews.get(fileId) === previewUrl) previews.delete(fileId);
+};

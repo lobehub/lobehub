@@ -4,6 +4,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getLocalImagePreview } from '@/utils/localImagePreview';
+
 import { useAttachments } from './useAttachments';
 
 const upload = vi.hoisted(() => vi.fn());
@@ -41,6 +43,22 @@ describe('useAttachments local image previews', () => {
 
     act(() => result.current.remove(image.id));
     expect(revoke).toHaveBeenCalledWith('blob:shot');
+    expect(getLocalImagePreview('file-1')).toBeUndefined();
+  });
+
+  it('keeps a sent image’s local copy for the sent message', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sent');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    upload.mockResolvedValue({ id: 'file-sent', url: 'https://cdn/sent.webp' });
+    const { result } = renderHook(() => useAttachments('channel:ch-1:sent'));
+
+    await act(() => result.current.upload([new File(['x'], 'a.png', { type: 'image/png' })]));
+    act(() => result.current.clear());
+
+    // The message shows the image from this copy instead of an empty box while its URL loads.
+    expect(result.current.items).toHaveLength(0);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(getLocalImagePreview('file-sent')).toBe('blob:sent');
   });
 });
 

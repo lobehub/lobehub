@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FILE_UPLOAD_BLACKLIST } from '@/const/file';
 import { useFileStore } from '@/store/file';
+import { forgetLocalImagePreview, rememberLocalImagePreview } from '@/utils/localImagePreview';
 
 export type DraftFile = UploadFileItem & { fileId?: string };
 
@@ -20,11 +21,18 @@ export interface AttachmentLimits {
 
 const CHANNEL_ATTACHMENT_LIMITS: AttachmentLimits = { maxFiles: CHANNEL_LIMITS.attachments };
 
-/** An image is shown from the local file while it uploads; the URL lives as long as the draft. */
+/**
+ * An image is shown from the local file while it uploads. Once uploaded it is also remembered
+ * by file id, so the sent message shows the same local copy instead of an empty box while its
+ * uploaded URL downloads; a sent image keeps its URL for the page lifetime.
+ */
 const localPreview = (file: File) =>
   file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+/** Frees the local copy of an image that will not be sent. */
 const releasePreview = (item: DraftFile) => {
-  if (item.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+  if (!item.previewUrl?.startsWith('blob:')) return;
+  if (item.fileId) forgetLocalImagePreview(item.fileId, item.previewUrl);
+  URL.revokeObjectURL(item.previewUrl);
 };
 
 interface AttachmentDraft {
@@ -118,6 +126,7 @@ export function useAttachments(
         patch(item.id, { status: 'error', error: t('attachments.failed') });
         return;
       }
+      if (item.previewUrl) rememberLocalImagePreview(result.id, item.previewUrl);
       patch(item.id, { fileId: result.id, fileUrl: result.url, status: 'success' });
     } catch (cause) {
       console.error('Failed to upload Channel attachment', cause);
@@ -164,10 +173,7 @@ export function useAttachments(
       const item = draft.items.find((item) => item.id === id);
       if (item?.status === 'error') void run(item);
     },
-    // A sent draft's images are shown from their uploaded URLs; the local copies can go.
-    clear: () => {
-      for (const item of draft.items) releasePreview(item);
-      update([]);
-    },
+    // A sent draft's images keep their local copies: the sent message shows them.
+    clear: () => update([]),
   };
 }
