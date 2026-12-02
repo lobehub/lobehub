@@ -22,6 +22,8 @@ export interface RoutedDevicePresence {
   isOnline: (userId: string, deviceId: string, workspaceId: string | null) => Promise<boolean>;
   /** Reads the user's presence ahead of the claim, outside the channel lock. */
   prefetch: (userId: string, workspaceId: string | null) => Promise<void>;
+  /** The single online device reachable by `userId` in this scope, when unambiguous. */
+  soleOnlineDeviceId?: (userId: string, workspaceId: string | null) => Promise<string | undefined>;
 }
 
 /**
@@ -58,6 +60,13 @@ export const createRoutedDevicePresence = (db: LobeChatDatabase): RoutedDevicePr
     // At most two reads: the workspace's pool and, for a workspace run, the personal one.
     prefetch: async (userId, workspaceId) => {
       await Promise.all(scopes(workspaceId).map((scope) => pool(userId, scope)));
+    },
+    soleOnlineDeviceId: async (userId, workspaceId) => {
+      const onlineIds = new Set<string>();
+      for (const scope of scopes(workspaceId)) {
+        for (const id of await pool(userId, scope)) onlineIds.add(id);
+      }
+      return onlineIds.size === 1 ? [...onlineIds][0] : undefined;
     },
   };
 };
@@ -137,8 +146,24 @@ export const resolveChannelRoutedDevice = async (
       online: await presence.isOnline(userId, pinnedDeviceId, workspaceId),
     };
   }
+  const soleOnlineDeviceId =
+    !agencyConfig?.boundDeviceId &&
+    !agencyConfig?.accountPoolId &&
+    agencyConfig?.executionTarget === undefined &&
+    !fixedSelection &&
+    presence.soleOnlineDeviceId
+      ? await presence.soleOnlineDeviceId(userId, workspaceId)
+      : undefined;
+  const effectiveAgencyConfig = soleOnlineDeviceId
+    ? {
+        ...agencyConfig,
+        boundDeviceId: soleOnlineDeviceId,
+        executionTarget: 'local' as const,
+      }
+    : agencyConfig;
+
   const plan = resolveExecutionPlan({
-    agencyConfig,
+    agencyConfig: effectiveAgencyConfig,
     clientExecutionAvailable: false,
     isHetero: true,
     sandboxExecutionAvailable: supportsCloudHeterogeneousSandbox(heteroType),
