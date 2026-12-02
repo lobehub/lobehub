@@ -34,6 +34,9 @@ const map: ContextMap = {
       ],
       stablePrefixMessages: 1,
       stepIndex: 2,
+      toolsAdded: [],
+      toolsChanged: false,
+      toolsRemoved: [],
       totalTokens: 100,
       wastedTokens: 0,
     },
@@ -163,5 +166,22 @@ describe('renderContextMapHtml', () => {
     expect(html).toContain('Tool use <span class="num">0</span>');
     expect(html).toContain('<div class="fname">Marker</div>');
     expect(html).toContain('Injected block <span class="num">40</span>');
+  });
+
+  it('names the tools a call gained or lost next to its cache note', () => {
+    const html = renderContextMapHtml({
+      ...map,
+      calls: [
+        {
+          ...map.calls[0],
+          toolsAdded: ['browser'],
+          toolsChanged: true,
+          toolsRemoved: ['<calc>'],
+        },
+      ],
+    });
+
+    expect(html).toContain('tools changed +browser −&lt;calc&gt;');
+    expect(renderContextMapHtml(map)).not.toContain('tools changed');
   });
 });

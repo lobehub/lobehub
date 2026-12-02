@@ -1,6 +1,6 @@
 import { encode } from 'gpt-tokenizer';
 
-import type { ExecutionSnapshot } from '../types';
+import type { ExecutionSnapshot, StepSnapshot } from '../types';
 import { reconstructMessages } from '../utils/reconstruct';
 import { contentText, type PayloadMessage, resolvePayloads } from './contextLint';
 
@@ -58,6 +58,12 @@ export interface ContextCall {
   segments: ContextSegment[];
   stablePrefixMessages: number;
   stepIndex: number;
+  /** Tool ids offered at this call that the previous call did not have. */
+  toolsAdded: string[];
+  /** Whether the offered tool set differs from the previous call's. */
+  toolsChanged: boolean;
+  /** Tool ids the previous call had that this call no longer offers. */
+  toolsRemoved: string[];
   totalTokens: number;
   /**
    * Tokens that were byte-identical to the previous call yet sit behind the break —
@@ -242,6 +248,27 @@ function splitMessage(
   ].filter(Boolean) as ContextSegment[];
 }
 
+/**
+ * Tool ids offered to a call at `stepIndex`: the operation's enabled tools from the
+ * step-0 baseline plus every activation recorded by an earlier step. An activation
+ * lands after the step that made it, so the step's own delta is excluded.
+ */
+export function toolIdsAt(steps: readonly StepSnapshot[], stepIndex: number): string[] {
+  const baseline = steps.find((s) => s.toolsetBaseline)?.toolsetBaseline as
+    { enabledToolIds?: unknown } | undefined;
+  const ids = Array.isArray(baseline?.enabledToolIds)
+    ? baseline.enabledToolIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  for (const step of steps) {
+    if (step.stepIndex >= stepIndex) continue;
+    for (const tool of step.activatedStepToolsDelta ?? []) {
+      const id = (tool as { id?: unknown })?.id;
+      if (typeof id === 'string' && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids;
+}
+
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
@@ -266,6 +293,7 @@ export function buildContextMap(
   let prevSignatures: string[] = [];
   let prevTokens: number[] = [];
   let prevStepIndex = -1;
+  let prevToolIds: string[] | undefined;
 
   for (const [callIndex, payload] of payloads.entries()) {
     const dbKeys = dbMessageKeys(snapshot, payload.stepIndex);
@@ -331,6 +359,10 @@ export function buildContextMap(
       }
     }
 
+    const toolIds = toolIdsAt(snapshot.steps, payload.stepIndex);
+    const toolsAdded = prevToolIds ? toolIds.filter((id) => !prevToolIds!.includes(id)) : [];
+    const toolsRemoved = prevToolIds ? prevToolIds.filter((id) => !toolIds.includes(id)) : [];
+
     calls.push({
       breakMessageIndex: broke ? stablePrefixMessages : undefined,
       breakReason,
@@ -340,6 +372,9 @@ export function buildContextMap(
       segments,
       stablePrefixMessages,
       stepIndex: payload.stepIndex,
+      toolsAdded,
+      toolsChanged: toolsAdded.length > 0 || toolsRemoved.length > 0,
+      toolsRemoved,
       totalTokens,
       wastedTokens,
     });
@@ -347,6 +382,7 @@ export function buildContextMap(
     prevSignatures = signatures;
     prevTokens = messageTokens;
     prevStepIndex = payload.stepIndex;
+    prevToolIds = toolIds;
   }
 
   const kindTokens = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<SegmentKind, number>;
