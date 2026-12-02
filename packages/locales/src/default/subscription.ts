@@ -929,9 +929,16 @@ export default {
   'plansModal.modelAccess.desc':
     'This model is available on paid plans. Upgrade to use the full model lineup.',
   'plansModal.modelAccess.title': 'Unlock all models',
+  'plansModal.ownApiKey.desc':
+    'Basic pays for agent runs on your own API keys. Plus and above also include LobeHub-hosted model usage.',
+  'plansModal.ownApiKey.title': 'Plans for your own API keys',
   'plansModal.ultraModelAccess.desc':
     'Pro models are the most capable and most expensive ones, available on the Pro plan and above. Upgrade to use them.',
   'plansModal.ultraModelAccess.title': 'Pro models need the Pro plan or above',
+  'providerBasicEntry.action': 'View Basic',
+  'providerBasicEntry.desc':
+    'Basic ({{price}}/month) pays for agent runs on your own keys. LobeHub-hosted model usage not included.',
+  'providerBasicEntry.title': 'Using your own API keys?',
   'qa.desc':
     'If your question is not answered, check <1>Product Documentation</1> for more FAQs, or contact us.',
   'qa.detail': 'View details',
