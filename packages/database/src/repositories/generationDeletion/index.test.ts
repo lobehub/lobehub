@@ -81,6 +81,76 @@ afterEach(async () => {
 });
 
 describe('deleting generations releases file storage usage', () => {
+  it.each([false, true])(
+    'reclaims distinct objects with the same hash (reverse=%s)',
+    async (reverse) => {
+      const first = await seedGeneratedImage(1, 'same-content');
+      const second = await seedGeneratedImage(2, 'same-content');
+      const secondBatchId = `${batchId}-second`;
+      await serverDB.insert(generationBatches).values({
+        generationTopicId: topicId,
+        id: secondBatchId,
+        model: 'model',
+        prompt: 'prompt',
+        provider: 'provider',
+        userId,
+      });
+      await serverDB
+        .update(generations)
+        .set({ generationBatchId: secondBatchId })
+        .where(eq(generations.fileId, second.fileId));
+
+      const batchIds = reverse ? [secondBatchId, batchId] : [batchId, secondBatchId];
+      const firstDelete = await deletionRepo.deleteBatch(batchIds[0]);
+      const secondDelete = await deletionRepo.deleteBatch(batchIds[1]);
+
+      expect([
+        ...(firstDelete?.filesToDelete ?? []),
+        ...(secondDelete?.filesToDelete ?? []),
+      ]).toEqual(expect.arrayContaining([first.url, second.url]));
+      expect(await fileModel.countUsage()).toBe(0);
+    },
+  );
+
+  it('keeps a shared object when its thumbnail uses the main object key', async () => {
+    const generated = await seedGeneratedImage(1, 'shared-hash');
+    await serverDB
+      .update(generations)
+      .set({
+        asset: {
+          height: 1,
+          thumbnailUrl: generated.url,
+          type: 'image',
+          url: generated.url,
+          width: 1,
+        },
+      })
+      .where(eq(generations.fileId, generated.fileId));
+    await new FileModel(serverDB, otherUserId).create({
+      fileHash: 'shared-hash',
+      fileType: 'image/png',
+      name: 'shared.png',
+      size: 1000,
+      url: generated.url,
+    });
+
+    const result = await deletionRepo.deleteBatch(batchId);
+
+    expect(result?.filesToDelete).toEqual([]);
+    expect(await fileModel.countUsage()).toBe(0);
+    expect(await new FileModel(serverDB, otherUserId).countUsage()).toBe(1000);
+  });
+
+  it('releases usage without returning storage keys when removal is disabled', async () => {
+    await seedGeneratedImage(1);
+
+    const result = await deletionRepo.deleteTopic(topicId, false);
+
+    expect(await fileModel.countUsage()).toBe(0);
+    expect(result?.filesToDelete).toEqual([]);
+    expect(await serverDB.select().from(globalFiles)).toHaveLength(1);
+  });
+
   it('drops the generated files from usage when a generation batch is deleted', async () => {
     const first = await seedGeneratedImage(1);
     const second = await seedGeneratedImage(2);

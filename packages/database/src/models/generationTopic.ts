@@ -231,6 +231,8 @@ export class GenerationTopicModel {
       .where(and(eq(generationTopics.id, id), this.ownership()))
       .returning();
 
+    if (!deletedTopic) return undefined;
+
     return {
       deletedTopic,
       generations: topicWithBatches.batches.flatMap((batch) => batch.generations),

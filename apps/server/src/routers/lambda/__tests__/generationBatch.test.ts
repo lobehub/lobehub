@@ -55,6 +55,46 @@ describe('generationBatchRouter', () => {
     vi.clearAllMocks();
   });
 
+  it.each([
+    ['member', 'test-user', true],
+    ['member', 'another-member', false],
+    ['admin', 'another-member', false],
+    ['owner', 'another-member', true],
+  ] as const)(
+    'workspace %s deleting batch created by %s (allowed=%s)',
+    async (role, creator, allowed) => {
+      const batch = {
+        ...createDeletedBatch('workspace-batch'),
+        userId: creator,
+        workspaceId: 'workspace-1',
+      };
+      const remove = vi
+        .fn()
+        .mockResolvedValue({ deletedBatch: batch, filesToDelete: ['generated.png'] });
+      const deleteFiles = vi.fn().mockResolvedValue(undefined);
+      mockDeleteBatch(remove);
+      vi.mocked(GenerationBatchModel).mockImplementation(function () {
+        return { findById: vi.fn().mockResolvedValue(batch) } as unknown as GenerationBatchModel;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFiles } as unknown as FileService;
+      });
+      const ctx = { ...mockCtx, workspaceId: 'workspace-1', workspaceRole: role };
+      const operation = generationBatchRouter
+        .createCaller(ctx)
+        .deleteGenerationBatch({ batchId: batch.id });
+
+      if (allowed) {
+        await expect(operation).resolves.toEqual(batch);
+        expect(deleteFiles).toHaveBeenCalledWith(['generated.png']);
+      } else {
+        await expect(operation).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(remove).not.toHaveBeenCalled();
+        expect(deleteFiles).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('should get generation batches by topic id', async () => {
     const mockBatches = [
       {

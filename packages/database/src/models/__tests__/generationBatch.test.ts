@@ -583,6 +583,25 @@ describe('GenerationBatchModel', () => {
   });
 
   describe('delete', () => {
+    it('returns undefined if a concurrent delete removes the batch after it was read', async () => {
+      const [batch] = await serverDB.insert(generationBatches).values(testBatch).returning();
+      const query = serverDB.query.generationBatches.findFirst.bind(
+        serverDB.query.generationBatches,
+      );
+      const spy = vi
+        .spyOn(serverDB.query.generationBatches, 'findFirst')
+        .mockImplementationOnce(async (...args) => {
+          const snapshot = await query(...args);
+          await serverDB.delete(generationBatches).where(eq(generationBatches.id, batch.id));
+          return snapshot;
+        });
+      try {
+        await expect(generationBatchModel.delete(batch.id)).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('should delete a generation batch and return batch data with its generations', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)

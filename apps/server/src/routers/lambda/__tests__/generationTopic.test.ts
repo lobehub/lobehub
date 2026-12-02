@@ -42,6 +42,44 @@ describe('generationTopicRouter', () => {
     vi.clearAllMocks();
   });
 
+  it.each([
+    ['member', 'test-user', true],
+    ['member', 'another-member', false],
+    ['admin', 'another-member', false],
+    ['owner', 'another-member', true],
+  ] as const)(
+    'workspace %s deleting topic created by %s (allowed=%s)',
+    async (role, creator, allowed) => {
+      const topic = {
+        ...deletedTopicWithCover('workspace-topic', 'cover.png'),
+        userId: creator,
+        workspaceId: 'workspace-1',
+      };
+      const remove = vi
+        .fn()
+        .mockResolvedValue({ deletedTopic: topic, filesToDelete: ['cover.png'] });
+      const deleteFiles = vi.fn().mockResolvedValue(undefined);
+      mockDeleteTopic(remove);
+      vi.mocked(GenerationTopicModel).mockImplementation(function () {
+        return { findById: vi.fn().mockResolvedValue(topic) } as unknown as GenerationTopicModel;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFiles } as unknown as FileService;
+      });
+      const ctx = { ...mockCtx, workspaceId: 'workspace-1', workspaceRole: role };
+      const operation = generationTopicRouter.createCaller(ctx).deleteTopic({ id: topic.id });
+
+      if (allowed) {
+        await expect(operation).resolves.toEqual(topic);
+        expect(deleteFiles).toHaveBeenCalledWith(['cover.png']);
+      } else {
+        await expect(operation).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(remove).not.toHaveBeenCalled();
+        expect(deleteFiles).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('should create a new topic', async () => {
     const mockTopicId = 'topic-123';
     const mockCreatedTopic = {

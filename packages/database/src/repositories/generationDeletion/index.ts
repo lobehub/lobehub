@@ -1,6 +1,9 @@
+import { eq, inArray } from 'drizzle-orm';
+
 import { FileModel } from '../../models/file';
 import { GenerationBatchModel } from '../../models/generationBatch';
 import { GenerationTopicModel } from '../../models/generationTopic';
+import { files, globalFiles } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import type { DeletedGeneration } from '../../types/generation';
 
@@ -17,7 +20,7 @@ interface StoredGenerationAsset {
  * storage usage sums those rows. Removing only the stored object leaves the row counted forever,
  * and may delete bytes another `files` row still shares through `global_files`. The batch / topic
  * and the file rows are separate aggregates, so the unit of work lives here: the model deletes its
- * own rows, then `FileModel.deleteMany` releases the files, in one transaction.
+ * own rows, then `FileModel.deleteMany` releases only unreferenced files, in one transaction.
  *
  * Returns, for each delete, the storage keys safe to remove once the transaction has committed.
  */
@@ -50,38 +53,61 @@ export class GenerationDeletionRepo {
 
       return {
         deletedTopic: deleted.deletedTopic,
-        filesToDelete: coverUrl ? [coverUrl, ...generationKeys] : generationKeys,
+        filesToDelete:
+          removeGlobalFile && coverUrl ? [coverUrl, ...generationKeys] : generationKeys,
       };
     });
 
   /**
-   * Deletes the generations' `files` rows and collects the storage keys nothing references any
-   * more: objects whose global file became unreferenced, plus thumbnails and covers, which only
-   * the generation itself points at.
+   * Surviving content owns its files independently of the deleted generation. Storage keys are
+   * checked separately: identical bytes can have distinct upload keys, and a thumbnail can be
+   * the same object as the main image.
    */
   private releaseStorage = async (
     db: LobeChatDatabase,
     generations: DeletedGeneration[],
     removeGlobalFile: boolean,
   ): Promise<string[]> => {
-    const keys: string[] = [];
+    const keys = new Set<string>();
     const fileIds = new Set<string>();
 
     for (const { asset, fileId } of generations) {
       const stored = asset as StoredGenerationAsset | null;
       if (fileId) fileIds.add(fileId);
-      // Without a `files` row the main object is this generation's alone.
-      else if (stored?.url) keys.push(stored.url);
-      if (stored?.thumbnailUrl) keys.push(stored.thumbnailUrl);
-      if (stored?.coverUrl) keys.push(stored.coverUrl);
+      if (stored?.url) keys.add(stored.url);
+      if (stored?.thumbnailUrl) keys.add(stored.thumbnailUrl);
+      if (stored?.coverUrl) keys.add(stored.coverUrl);
     }
 
     if (fileIds.size > 0) {
+      // Preserve the canonical global key before its final file reference can remove that row.
+      const storedFiles = await db
+        .select({ globalUrl: globalFiles.url, url: files.url })
+        .from(files)
+        .leftJoin(globalFiles, eq(files.fileHash, globalFiles.hashId))
+        .where(inArray(files.id, [...fileIds]));
+      for (const file of storedFiles) {
+        if (file.url) keys.add(file.url);
+        if (file.globalUrl) keys.add(file.globalUrl);
+      }
       const fileModel = new FileModel(db, this.userId, this.workspaceId);
-      const released = await fileModel.deleteMany([...fileIds], removeGlobalFile);
-      for (const file of released) if (file.url) keys.push(file.url);
+      await fileModel.deleteMany([...fileIds], removeGlobalFile, { onlyUnreferenced: true });
     }
 
-    return keys;
+    if (!removeGlobalFile || keys.size === 0) return [];
+
+    // Deliberately unscoped: another workspace/user can still own the same object.
+    const referenced = await db
+      .select({ url: files.url })
+      .from(files)
+      .where(inArray(files.url, [...keys]))
+      .union(
+        db
+          .select({ url: globalFiles.url })
+          .from(globalFiles)
+          .where(inArray(globalFiles.url, [...keys])),
+      );
+    const usedKeys = new Set(referenced.map(({ url }) => url));
+    return [...keys].filter((key) => !usedKeys.has(key));
   };
 }

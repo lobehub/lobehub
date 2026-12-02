@@ -403,6 +403,23 @@ describe('GenerationTopicModel', () => {
   });
 
   describe('delete', () => {
+    it('returns undefined if a concurrent delete removes the topic after it was read', async () => {
+      const topic = await generationTopicModel.create('Concurrent delete');
+      const query = serverDB.query.generationTopics.findFirst.bind(serverDB.query.generationTopics);
+      const spy = vi
+        .spyOn(serverDB.query.generationTopics, 'findFirst')
+        .mockImplementationOnce(async (...args) => {
+          const snapshot = await query(...args);
+          await serverDB.delete(generationTopics).where(eq(generationTopics.id, topic.id));
+          return snapshot;
+        });
+      try {
+        await expect(generationTopicModel.delete(topic.id)).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('should delete a generation topic', async () => {
       const { id } = await generationTopicModel.create('Topic to Delete');
 

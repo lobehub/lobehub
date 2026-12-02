@@ -276,6 +276,8 @@ export class GenerationBatchModel {
       .where(and(eq(generationBatches.id, id), this.ownership()))
       .returning();
 
+    if (!deletedBatch) return undefined;
+
     log('Generation batch %s deleted successfully', id);
 
     return { deletedBatch, generations: batchWithGenerations.generations };
