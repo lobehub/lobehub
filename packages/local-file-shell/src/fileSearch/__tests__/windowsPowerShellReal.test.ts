@@ -27,6 +27,9 @@ const powershellDetector: ToolDetector = { getBestTool: async () => 'powershell'
 
 describe.skipIf(process.platform !== 'win32')(
   'WindowsSearchServiceImpl against real PowerShell',
+  // Each case spawns a real `powershell -NoProfile`; a cold one takes ~600ms and a busy
+  // runner pushes several of them past the 5s default.
+  { timeout: 30_000 },
   () => {
     // Not under os.tmpdir(): the impl excludes **/AppData/Local/Temp/** on Windows.
     // Under the package directory, so it is cleaned up with the rest of the workspace.

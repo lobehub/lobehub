@@ -3,21 +3,20 @@ import path from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ToolDetector } from '../../toolDetector';
+import type { ToolDetector } from '../../../toolDetector';
 
 const execaMock = vi.hoisted(() => vi.fn());
 vi.mock('execa', () => ({ execa: execaMock }));
 
-vi.mock('../../logger', () => ({
+vi.mock('../../../logger', () => ({
   createLogger: () => ({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }));
 
-const { WindowsSearchServiceImpl } = await import('../impl/windows');
+const { WindowsSearchServiceImpl } = await import('../windows');
 
 /**
  * The PowerShell backend builds one `-Command` string, so `onlyIn` and `keywords` are
- * parsed as PowerShell source rather than passed as argv. Two Windows path shapes broke
- * that, in different ways:
+ * parsed as PowerShell source rather than passed as argv. Three defects broke that:
  *
  * - `-Path` reads its value as a wildcard expression, so a directory named `[v2] builds`
  *   matched nothing. PowerShell exits 0 with empty stdout, so the
@@ -25,8 +24,13 @@ const { WindowsSearchServiceImpl } = await import('../impl/windows');
  * - A `'` in either value ended the quoted literal early, so `C:\Users\o'brien` failed
  *   the whole call with "The string is missing the terminator" (exit 1). That one takes
  *   the fast-glob fallback and pins `currentTool` there for the session.
+ * - Without an explicit UTF-8 console encoding, Windows PowerShell writes the system ANSI
+ *   code page into a pipe that Node decodes as UTF-8, so every non-ASCII path arrives as
+ *   mojibake and `processFilePaths` drops it.
  *
- * `windowsPowerShellReal.test.ts` covers the same shapes against the real engine.
+ * This file lives beside `impl/windows.ts` so `bun run check` selects it as a related
+ * test; `scripts/verify-windows-search.ts` exercises the same cases against real
+ * PowerShell on the Windows CI job.
  */
 const powershellDetector: ToolDetector = { getBestTool: vi.fn().mockResolvedValue('powershell') };
 
