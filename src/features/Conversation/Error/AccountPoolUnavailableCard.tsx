@@ -56,8 +56,7 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(
 
     // No automatic fallback: the user decides to leave the pool, then re-sends.
     const switchToDevice = async () => {
-      await setMode('device');
-      onRetry?.();
+      if (await setMode('device')) onRetry?.();
     };
 
     const desc =

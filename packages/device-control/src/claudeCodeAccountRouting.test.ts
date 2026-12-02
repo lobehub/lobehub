@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  CLAUDE_POOL_ROUTED_RUN_UNSET_ENV,
-  resolveClaudeAccountSpawnEnv,
-} from './claudeCodeAccountRouting';
+import { resolveClaudeAccountSpawnEnv } from './claudeCodeAccountRouting';
 
 const deps = (inheritedEnv: Record<string, string | undefined> = {}) => ({
   inheritedEnv,
@@ -19,8 +16,10 @@ const routing = (poolRouted?: boolean) => ({
 describe('resolveClaudeAccountSpawnEnv API keys', () => {
   it('drops the env API key and auth token of a pool-routed run', async () => {
     const result = await resolveClaudeAccountSpawnEnv(routing(true), deps());
-    expect(result).toMatchObject({ kind: 'spawn', unsetEnv: CLAUDE_POOL_ROUTED_RUN_UNSET_ENV });
-    expect(CLAUDE_POOL_ROUTED_RUN_UNSET_ENV).toEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
+    expect(result).toMatchObject({
+      kind: 'spawn',
+      unsetEnv: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+    });
   });
 
   it('keeps them for the device own account selection', async () => {

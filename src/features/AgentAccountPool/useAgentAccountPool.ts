@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { agentQuotaSelectors, useAgentQuotaStore } from '@/store/agentQuota';
 import { useUserStore } from '@/store/user';
 
@@ -65,13 +66,31 @@ export const useAgentAccountPool = (agentId: string) => {
       const preference = useUserStore.getState().workspaceUserPreference;
       const own = preference.agentDeviceOverrides?.[agentId];
       if (canManageAgent || !agentWorkspaceId) {
-        await updateAgentConfigById(agentId, { agencyConfig: patch });
+        const previous = agentByIdSelectors.getAgencyConfigById(agentId)(useAgentStore.getState());
+        // `rethrow`: a failed shared save has already rolled back and toasted, and must
+        // not go on to delete the manager's own valid override.
+        await updateAgentConfigById(agentId, { agencyConfig: patch }, { rethrow: true });
         // A manager's own earlier pick would keep shadowing the default they just set.
         if (agentWorkspaceId && own && ('subscriptionMode' in own || 'accountPoolId' in own)) {
           const { accountPoolId: _pool, subscriptionMode: _mode, ...rest } = own;
-          await updateWorkspaceUserPreference({
-            agentDeviceOverrides: { ...preference.agentDeviceOverrides, [agentId]: rest },
-          });
+          try {
+            await updateWorkspaceUserPreference({
+              agentDeviceOverrides: { ...preference.agentDeviceOverrides, [agentId]: rest },
+            });
+          } catch (error) {
+            // Others must not keep the new default while this manager stays on the old pick.
+            await updateAgentConfigById(
+              agentId,
+              {
+                agencyConfig: {
+                  accountPoolId: previous?.accountPoolId ?? null,
+                  subscriptionMode: previous?.subscriptionMode ?? resolveSubscriptionMode(previous),
+                },
+              },
+              { rethrow: true },
+            ).catch(() => {});
+            throw error;
+          }
         }
       } else {
         await updateWorkspaceUserPreference({
