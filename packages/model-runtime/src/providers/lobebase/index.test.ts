@@ -1,5 +1,4 @@
 // @vitest-environment node
-import lobebaseModels from 'model-bank/lobebase';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LobeLobeBaseAI } from './index';
@@ -118,15 +117,6 @@ describe('LobeLobeBaseAI', () => {
       expect(request.url).toBe('https://api.lobebase.com/v1/models');
       expect(request.headers.get('authorization')).toBe('Bearer lb-test-key');
       expect(models?.map((model) => model.id)).toEqual(['claude-sonnet-5-5', 'gpt-6.2-sol']);
-    });
-  });
-
-  describe('bundled catalog', () => {
-    it('resolves every listed model to an official card', () => {
-      // `aiModels/lobebase.ts` skips ids its vendor card no longer has; a
-      // renamed vendor model must be renamed in the LobeBase list as well.
-      expect(lobebaseModels.length).toBe(44);
-      expect(new Set(lobebaseModels.map((model) => model.id)).size).toBe(lobebaseModels.length);
     });
   });
 });

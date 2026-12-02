@@ -22,7 +22,7 @@ import zhipu from './zhipu';
  * `GET /v1/models` the same day. Models added later
  * still reach users through the model fetcher (`GET /v1/models`).
  */
-const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
+export const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
   [
     anthropic,
     [
