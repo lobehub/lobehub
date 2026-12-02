@@ -121,11 +121,36 @@ beforeEach(() => {
 });
 
 describe('useCreateAgentIdentityForm', () => {
-  it('starts with a drawn name so the agent never lands nameless', () => {
+  it('starts with a drawn name and stable initial avatar persisted on submit', async () => {
     const { result } = setup();
 
     expect(result.current.name).toBe('小朵');
     expect(result.current.slug).toBe('');
+    expect(result.current.initialAvatar).toMatch(/^agent-avatar:/);
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          avatar: result.current.initialAvatar,
+        }),
+      }),
+    );
+  });
+
+  it('restores the initial drawn avatar when cleared', () => {
+    const { result } = setup();
+    const initial = result.current.initialAvatar;
+
+    act(() => result.current.setAvatar('🦊'));
+    expect(result.current.avatar).toBe('🦊');
+
+    act(() => result.current.setAvatar(undefined));
+    expect(result.current.avatar).toBe(initial);
   });
 
   it('starts chat-only, so an untouched form puts no agent in a sandbox', () => {
@@ -290,7 +315,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledOnce();
     expect(mocks.updateAgentMeta).toHaveBeenCalledExactlyOnceWith('agent-new', {
-      avatar: null,
+      avatar: result.current.initialAvatar,
       description: '',
       name: '小艾',
       title: '',
@@ -368,7 +393,7 @@ describe('useCreateAgentIdentityForm', () => {
     });
 
     expect(outcomes).toEqual(['failed', 'failed']);
-    expect(result.current.avatar).toBeUndefined();
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
     expect(result.current.uploading).toBe(false);
   });
 
@@ -383,7 +408,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(outcome).toBe('tooLarge');
     expect(mocks.uploadWithProgress).not.toHaveBeenCalled();
-    expect(result.current.avatar).toBeUndefined();
+    expect(result.current.avatar).toBe(result.current.initialAvatar);
   });
 });
 
