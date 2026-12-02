@@ -9,9 +9,7 @@ import type { ModelUsage, OpenAIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import type { ReasoningEffortLevel } from 'model-bank/aiModel';
 
-import { AiModelModel } from '@/database/models/aiModel';
 import type { LobeChatDatabase } from '@/database/type';
-import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 
 import { BaseService } from '../common/base.service';
@@ -22,6 +20,7 @@ import type {
   TextGeneration,
   TextGenerationRequest,
 } from '../types/text-generation.type';
+import { assertReasoningEffortLevel } from './reasoning-effort';
 
 type Input = Pick<TextGenerationRequest, 'messages' | 'model' | 'prompt' | 'provider' | 'system'>;
 
@@ -135,26 +134,11 @@ export class TextGenerationRestService extends BaseService {
     { model, provider }: ModelTarget,
     level: ReasoningEffortLevel,
   ): Promise<ObjectTarget['reasoning']> {
-    const { modelReasoningEffort } = await resolveModelExtendParamsForUser({
-      aiModelModel: new AiModelModel(this.db, this.userId, this.workspaceId),
-      model,
-      provider,
-    });
-    if (!modelReasoningEffort?.levels.includes(level)) {
-      throw new ApiException(
-        400,
-        'validation_error',
-        `Invalid request: ${model} does not take reasoning effort ${level}`,
-        [
-          {
-            message: modelReasoningEffort
-              ? `One of: ${modelReasoningEffort.levels.join(', ')}`
-              : 'This model has no reasoning effort levels',
-            path: 'body.reasoningEffort',
-          },
-        ],
-      );
-    }
+    const modelReasoningEffort = await assertReasoningEffortLevel(
+      { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+      { model, provider },
+      level,
+    );
 
     const { reasoning_effort, thinking } = applyModelExtendParams({
       chatConfig: { reasoningEffort: level },
