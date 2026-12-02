@@ -42,14 +42,12 @@ const readPath = (value: unknown): string | undefined => {
 };
 
 export const collectCanvasFileRefs = (changes: CanvasChangeSet): CanvasFileRefWrite[] =>
-  (changes.writes ?? [])
-    .filter(isCanvasFileRefWrite)
-    .flatMap((write) => {
-      // A fileRef write with no usable path is refused by applyCanvasChanges; skipping it here
-      // keeps this pre-resolution pass from crashing on the missing path first.
-      const path = readPath(write);
-      return path ? [{ fileRef: write.fileRef, path: normalizeCanvasPath(path) ?? path }] : [];
-    });
+  (changes.writes ?? []).filter(isCanvasFileRefWrite).flatMap((write) => {
+    // A fileRef write with no usable path is refused by applyCanvasChanges; skipping it here
+    // keeps this pre-resolution pass from crashing on the missing path first.
+    const path = readPath(write);
+    return path ? [{ fileRef: write.fileRef, path: normalizeCanvasPath(path) ?? path }] : [];
+  });
 
 const countOccurrences = (text: string, search: string) => {
   let count = 0;
@@ -113,6 +111,14 @@ export const applyCanvasChanges = (
     if (typeof edit.oldText !== 'string' || typeof edit.newText !== 'string') {
       return {
         error: `edits[${index}] needs both "oldText" and "newText" strings.`,
+        ok: false,
+      };
+    }
+    // An empty oldText would match every position and send countOccurrences into a
+    // synchronous infinite loop (`indexOf('', n)` never returns -1 at the end of the file).
+    if (edit.oldText.length === 0) {
+      return {
+        error: `edits[${index}] has an empty "oldText" (it would match every position); use "writes" to replace the whole file.`,
         ok: false,
       };
     }
