@@ -20,6 +20,7 @@ const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 30_000;
  */
 export const buildPoolOptions = (env: {
   DATABASE_POOL_ACQUIRE_TIMEOUT?: number;
+  DATABASE_POOL_MAX?: number;
   DATABASE_STATEMENT_TIMEOUT?: number;
 }) => {
   // When DATABASE_STATEMENT_TIMEOUT is set, Postgres aborts any statement (and any
@@ -29,6 +30,8 @@ export const buildPoolOptions = (env: {
 
   return {
     connectionTimeoutMillis: env.DATABASE_POOL_ACQUIRE_TIMEOUT ?? DEFAULT_POOL_ACQUIRE_TIMEOUT_MS,
+    // Omit `max` when unset so pg / Neon keep their default of 10 connections per pool.
+    ...(env.DATABASE_POOL_MAX ? { max: env.DATABASE_POOL_MAX } : {}),
     ...(statementTimeout
       ? {
           idle_in_transaction_session_timeout: statementTimeout,
