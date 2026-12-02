@@ -32,15 +32,17 @@ describe('summarizeAutoTarget', () => {
     expect(summarizeAutoTarget({ isConfirmed: true, pool: [] })).toEqual({ kind: 'none' });
   });
 
-  it('treats sleeping managed cloud machines as reachable in auto mode', () => {
+  it('excludes sleeping machines even when there is just one other online candidate', () => {
     const cloud = {
       ...device('cloud-1', false),
       identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
       managedPhase: 'suspended' as const,
     };
 
-    expect(summarizeAutoTarget({ isConfirmed: true, pool: [cloud] })).toEqual({
-      device: cloud,
+    const laptop = device('laptop', true);
+    expect(summarizeAutoTarget({ isConfirmed: true, pool: [cloud] })).toEqual({ kind: 'none' });
+    expect(summarizeAutoTarget({ isConfirmed: true, pool: [cloud, laptop] })).toEqual({
+      device: laptop,
       kind: 'single',
     });
   });
