@@ -5,6 +5,12 @@ import FileListViewer from '@/features/Conversation/Messages/User/components/Fil
 import ImageFileListViewer from '@/features/Conversation/Messages/User/components/ImageFileListViewer';
 import FileViewer from '@/features/FileViewer';
 
+import {
+  freshAttachmentUrl,
+  refreshAttachmentUrl,
+  useFreshAttachmentUrls,
+} from './attachmentUrlRefresh';
+
 type Attachment = ChannelDetail['attachments'][number];
 
 const openFile = (file: {
@@ -41,11 +47,15 @@ const openFile = (file: {
 /** A Channel mounts no chat portal, so files open in the shared viewer inside a modal. */
 export function MessageAttachments({
   attachments,
+  channelId,
   fileIds,
 }: {
   attachments: Attachment[];
+  channelId: string;
   fileIds: string[];
 }) {
+  // The server signs attachment URLs for a day; a picture whose URL expired asks for a fresh one.
+  useFreshAttachmentUrls();
   const files = fileIds.map(
     (id) =>
       attachments.find((file) => file.id === id) ?? {
@@ -63,7 +73,15 @@ export function MessageAttachments({
     <Flexbox gap={8}>
       {images.length > 0 && (
         <ImageFileListViewer
-          items={images.map((file) => ({ alt: file.name, id: file.id, url: file.url }))}
+          items={images.map((file) => {
+            const url = freshAttachmentUrl(file);
+            return {
+              alt: file.name,
+              id: file.id,
+              url,
+              onError: () => refreshAttachmentUrl(channelId, file.id, url),
+            };
+          })}
         />
       )}
       {others.length > 0 && <FileListViewer items={others} onOpenFile={openFile} />}

@@ -2,8 +2,11 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
+import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
 import { assertCanUseAgentRunConversation, assertCanUseOperationAgent } from './guards';
 import { aiAgentWriteProcedure } from './procedures';
@@ -20,6 +23,41 @@ type InterruptTaskResult = {
   stopped?: number;
   success: boolean;
   threadId?: string;
+};
+
+/** Whether a stop confirmed the run ended — the same test the client applies. */
+const isConfirmedStop = (result: { deviceCancellationConfirmed?: boolean; success: boolean }) =>
+  result.deviceCancellationConfirmed ?? result.success;
+
+/**
+ * Settle the Task run a user just stopped from its conversation, so the Task
+ * reads `paused` right away rather than once the interrupted-run sweep finds
+ * it. A failure only defers to that sweep; the stop itself already succeeded.
+ */
+const parkStoppedRun = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  operationId: string,
+  topicId?: string,
+) => {
+  try {
+    const owner = { userId: ctx.userId, workspaceId: ctx.workspaceId };
+    const resolvedTopicId =
+      topicId ??
+      (
+        await new AgentOperationModel(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).findById(operationId)
+      )?.topicId;
+    if (!resolvedTopicId) return;
+    await parkStoppedTaskRun(ctx.serverDB, owner, { operationId, topicId: resolvedTopicId });
+  } catch (error) {
+    console.error('[aiAgent.interruptTask] parking the stopped task run failed', {
+      error,
+      operationId,
+    });
+  }
 };
 
 /**
@@ -84,6 +122,7 @@ export const runControlRouter = router({
         for (const runId of runIds) {
           const result = await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
           if (result.success) stopped += 1;
+          if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
         }
         // `success: false` when a run could not be confirmed stopped (a device
         // process that did not answer): it stays live so the stop can be retried.
@@ -96,7 +135,12 @@ export const runControlRouter = router({
       }
 
       try {
-        return await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
+        const result = await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
+        // A thread stop ends a sub-agent run, never the Task's own run.
+        if (!threadId && result.operationId && isConfirmedStop(result)) {
+          await parkStoppedRun(ctx, result.operationId, topicId);
+        }
+        return result;
       } catch (error: any) {
         if (error.message === 'Thread not found') {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Thread not found' });

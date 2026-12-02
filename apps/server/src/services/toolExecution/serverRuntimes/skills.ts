@@ -3,6 +3,7 @@ import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-too
 import {
   type CommandResult,
   type ExecScriptActivatedSkill,
+  SkillsApiName,
   SkillsIdentifier,
 } from '@lobechat/builtin-tool-skills';
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
+import { exportDeviceFile } from './exportDeviceFile';
 import { readSkillUserSettings } from './librarySkillGate';
 import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
@@ -151,6 +153,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   private sandboxMode?: SandboxMode;
   private sandboxSpecification?: SandboxSessionSpecification;
   private device?: SkillDeviceExecution;
+  private deviceExport?: SkillRuntimeService['exportFile'];
   private disabledSkillIds: Set<string>;
   private isLibrarySkillEnabled?: (identifier: string) => boolean;
   private resolveUserSkillArchive?: (
@@ -163,6 +166,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   constructor(options: {
     agentId?: string;
     device?: SkillDeviceExecution;
+    deviceExport?: SkillRuntimeService['exportFile'];
     /**
      * Identifiers the agent has explicitly disabled (`agents.plugins` tri-state)
      * — findById/findByName resolve to `undefined` for these, so a disabled
@@ -228,6 +232,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     this.sandboxMode = options.sandboxMode;
     this.sandboxSpecification = options.sandboxSpecification;
     this.device = options.device;
+    this.deviceExport = options.deviceExport;
     this.disabledSkillIds = options.disabledSkillIds ?? new Set();
     this.isLibrarySkillEnabled = options.isLibrarySkillEnabled;
     this.isSkillGranted = options.isSkillGranted;
@@ -808,21 +813,16 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     }
   };
 
-  exportFile = async (path: string, filename: string): Promise<ExportFileResult> =>
-    withoutReplay(await this.exportFileFromSandbox(path, filename));
+  exportFile = async (path: string, filename: string): Promise<ExportFileResult> => {
+    if (this.deviceExport) return withoutReplay(await this.deviceExport(path, filename));
+    if (this.device) throw new Error('File export is not enabled for this device run.');
+    return withoutReplay(await this.exportFileFromSandbox(path, filename));
+  };
 
   private exportFileFromSandbox = async (
     path: string,
     filename: string,
   ): Promise<ExportFileResult> => {
-    // Same manifest-hidden guard as `runCommand`: the message reaches the
-    // model through the ExecutionRuntime catch ("Failed to export file: ...").
-    if (this.device) {
-      throw new Error(
-        "exportFile pulls artifacts out of the cloud sandbox and is unavailable while a local device is routed — files created on the device are already on the user's machine.",
-      );
-    }
-
     if (!this.topicId) {
       throw new Error('topicId is required for exportFile');
     }
@@ -913,6 +913,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
     // Same resolution, same inputs as the cloud-sandbox runtime — see the
     // `sandboxMode` note on the service options for what a disagreement costs.
     const sandbox = await resolveSandboxSessionConfig({
+      forExecution: !context.activeDeviceId,
       isShareVisitorRun: Boolean(context.agentShareVisitor),
       serverDB: context.serverDB,
       topicId: context.topicId,
@@ -951,10 +952,34 @@ export const skillsRuntime: ServerRuntimeRegistration = {
         }
       : undefined;
 
+    // An already offered device export must not switch to a sandbox with a
+    // same-named file if its binding disappears before dispatch.
+    const offersDeviceExport = context.toolManifestMap[SkillsIdentifier]?.api.some(
+      (api) => api.name === SkillsApiName.exportFile && api.humanIntervention === 'required',
+    );
+    const { serverDB, userId } = context;
     const service = new SkillServerRuntimeService({
       wrapSandbox: pageSandboxWrapper(context, workspaceId),
       agentId: context.agentId,
       device,
+      deviceExport: offersDeviceExport
+        ? async (path, filename) => {
+            if (!device) throw new Error('The selected device is not available.');
+            if (!context.topicId || context.agentShareVisitor)
+              throw new Error('Device file export is unavailable in this conversation.');
+            return exportDeviceFile({
+              db: serverDB,
+              deviceId: device.deviceId,
+              deviceWorkspaceId: await resolveDeviceWorkspaceId(),
+              fileService,
+              filename,
+              path,
+              userId,
+              workingDirectory: device.workingDirectory,
+              workspaceId,
+            });
+          }
+        : undefined,
       disabledSkillIds,
       fileModel,
       fileService,

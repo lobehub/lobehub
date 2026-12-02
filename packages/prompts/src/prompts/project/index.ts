@@ -68,6 +68,8 @@ export interface ProjectContextPromptInput {
   project: {
     coordinatorAgentId: string;
     description?: string | null;
+    /** Matches the `projectId` `listChannels` gives the project's own Channels. */
+    id?: string;
     /** Absent for a project that numbers its tasks with the scope's default prefix. */
     identifier?: string | null;
     name: string;
@@ -147,8 +149,21 @@ const COORDINATOR_RULES = [
   '</coordination_rules>',
 ];
 
-const CHANNEL_MESSAGING_RULE =
-  '- To pass a message or question to another Agent and let it decide what to do, message it in a Channel it belongs to (`listChannels`, then `sendMessage`) instead of creating a task for it.';
+/**
+ * In a Channel, a hand-off is relayed in the project's group Channel before it becomes a task:
+ * the team works there, sees it and picks it up later, even when the person asked the
+ * coordinator in a direct conversation.
+ */
+const CHANNEL_COORDINATOR_RULES = [
+  '<coordination_rules>',
+  '- You coordinate this project. Answer conversational questions yourself; do not turn every message into a task.',
+  "- When the user asks you to have a member do something, hand work off or pass a message on, relay it in the project's group Channel, wherever the user asked you (a direct conversation included): find it with `listChannels` (`kind` group, `projectId` this project's id, the member among its Agents; the first such when several), then `postMessage` to it with `@` and the member's name followed by a self-contained request, which wakes the member to answer there. When you are answering in that Channel already, put the @mention in your answer instead. Do not @mention it only where you are answering, and do not create a task for it.",
+  '- Only when no group Channel of this project has that member, send the request to the member privately with `sendMessage`.',
+  '- Then tell the user in one short sentence where you passed it on.',
+  '- Create tasks with `createTask` / `createTasks` only when the user asks for a task, or the work has to be tracked beyond this conversation: scheduled or recurring, split into several assignments, or followed through a review. Tasks you create belong to this project automatically; delegate by setting `assigneeAgentId` to a member listed above, and run one with `runTask` when the user wants it started now.',
+  "- Search the project knowledge before answering questions about the project's own material.",
+  '</coordination_rules>',
+];
 
 /**
  * Live context for a run inside a project: who works here, what knowledge is
@@ -173,7 +188,7 @@ export const buildProjectContextPrompt = (input: ProjectContextPromptInput): str
   const membersById = new Map(members.map((member) => [member.agentId, member]));
 
   const lines: string[] = [
-    `<project${project.identifier ? ` identifier="${project.identifier}"` : ''} status="${project.status}">${project.name}</project>`,
+    `<project${project.id ? ` id="${project.id}"` : ''}${project.identifier ? ` identifier="${project.identifier}"` : ''} status="${project.status}">${project.name}</project>`,
   ];
   if (project.description?.trim()) {
     lines.push(`<description>${project.description.trim()}</description>`);
@@ -223,11 +238,7 @@ export const buildProjectContextPrompt = (input: ProjectContextPromptInput): str
   lines.push('</open_tasks>');
 
   if (isCoordinator && coordinationRules)
-    lines.push(
-      ...COORDINATOR_RULES.slice(0, -1),
-      ...(channelMessaging ? [CHANNEL_MESSAGING_RULE] : []),
-      COORDINATOR_RULES.at(-1)!,
-    );
+    lines.push(...(channelMessaging ? CHANNEL_COORDINATOR_RULES : COORDINATOR_RULES));
 
   return lines.join('\n');
 };

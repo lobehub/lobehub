@@ -107,7 +107,7 @@ const InlineErrorText = memo<InlineErrorTextProps>(({ children, detail, style })
         {detail && (
           <Button
             size={'small'}
-            type={'link'}
+            variant={'link'}
             {...stylex.props(styles.toggle)}
             onClick={() => setOpen((value) => !value)}
           >

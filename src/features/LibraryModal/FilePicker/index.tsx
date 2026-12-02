@@ -159,7 +159,7 @@ const FilePicker = memo<FilePickerProps>(({ onSelect }) => {
             />
           ))}
           {hasMore && (
-            <Button loading={isLoadingMore} type={'text'} onClick={loadMore}>
+            <Button loading={isLoadingMore} variant={'ghost'} onClick={loadMore}>
               {t('loadMore', { ns: 'file' })}
             </Button>
           )}

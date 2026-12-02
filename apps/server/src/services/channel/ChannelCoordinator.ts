@@ -91,9 +91,26 @@ const SHARE_REFUSAL_MESSAGES: Record<string, string> = {
   [ChatErrorType.ShareAttachmentTooLarge]: `A message to a shared Agent can carry up to ${SHARE_VISITOR_MAX_FILES_PER_TURN} files of ${SHARE_VISITOR_MAX_FILE_SIZE / 1024 / 1024} MB each`,
   [ChatErrorType.ShareFileStorageExceeded]: 'This shared Agent has no room for more attachments',
   [ChatErrorType.ShareSpendLimitExceeded]: 'This shared Agent reached its monthly usage limit',
+  [ChatErrorType.ShareFundingExhausted]:
+    'This shared Agent has run out of funds for visitor replies',
 };
 
 const shareRefusal = (type: string) => new ChannelDispatchError(type, SHARE_REFUSAL_MESSAGES[type]);
+
+const WORKING_DIRECTORY_NOT_FOUND = 'working_directory_not_found';
+
+/** The run could not start because its working directory no longer exists on the device. */
+const isWorkingDirectoryMissing = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false;
+  const { body, code, type } = error as { body?: unknown; code?: unknown; type?: unknown };
+  return (
+    type === WORKING_DIRECTORY_NOT_FOUND ||
+    code === WORKING_DIRECTORY_NOT_FOUND ||
+    (!!body &&
+      typeof body === 'object' &&
+      (body as { code?: unknown }).code === WORKING_DIRECTORY_NOT_FOUND)
+  );
+};
 
 /** The failure a refused dispatch records: its type and text, when the requester can act on it. */
 const dispatchFailure = (error: unknown): { message: string; type: string } | undefined => {
@@ -206,10 +223,12 @@ export class ChannelCoordinator {
       monthlySpendLimit: share.shareConfig.monthlySpendLimit,
       ownerUserId: share.ownerId,
       shareId: share.shareId,
+      tipsEnabled: share.shareConfig.tipsEnabled,
       visitorUserId: requesterId,
       workspaceId: share.workspaceId ?? undefined,
     });
-    if (!spend.allowed) throw shareRefusal(ChatErrorType.ShareSpendLimitExceeded);
+    if (!spend.allowed)
+      throw shareRefusal(spend.errorType ?? ChatErrorType.ShareSpendLimitExceeded);
     return {
       agentId,
       canUseDevice: granted.canUseDevice,
@@ -585,7 +604,11 @@ export class ChannelCoordinator {
     }
   }
 
-  /** Callbacks carry identity only; read the authoritative final reply from ordinary storage. */
+  /**
+   * Callbacks carry identity only; read the authoritative final reply from ordinary storage.
+   * Every outcome that settles the job notifies its viewers: the wake that follows a callback
+   * notifies only while work is left, so a settled job would otherwise show at work until a poll.
+   */
   complete = async (channelId: string, jobId: string, operationId?: string) => {
     const [row] = await this.db
       .select({ job: channelJobs, operation: agentOperations })
@@ -605,23 +628,20 @@ export class ChannelCoordinator {
       // initialise this now-terminal operation, even if it resumes after a process stall.
       const retired = await this.executions.retireReservation(channelId, jobId);
       if (job.executionConfig?.share) countShareAdmission(retired);
-      if (retired) await this.reportFailure(channelId, jobId);
+      if (retired) {
+        await this.reportFailure(channelId, jobId);
+        await notifyChannel(this.db, channelId);
+      }
       return;
     }
-    if (job.publicationRevoked && operation.status !== 'done') {
+    // Already settled in silence (no draft to publish), or its publication was revoked: there is
+    // only the writer to release.
+    if (job.publicationRevoked || (operation.status === 'done' && job.status === 'silent')) {
       await this.stopWriters([job]);
+      await notifyChannel(this.db, channelId);
       return;
     }
     if (operation.status === 'done') {
-      // Already settled in silence: there is no draft to publish, only the writer to release.
-      if (job.status === 'silent') {
-        await this.stopWriters([job]);
-        return;
-      }
-      if (job.publicationRevoked) {
-        await this.stopWriters([job]);
-        return;
-      }
       let reply = job.draft;
       const messages =
         operation.userId && job.topicId
@@ -707,12 +727,17 @@ export class ChannelCoordinator {
         workspaceId: operation.workspaceId,
       });
     } else if (['error', 'interrupted', 'abandoned'].includes(operation.status)) {
+      // The branch's worktree folder was removed on the device: forget it, so a retry runs in
+      // the configured directory or a fresh worktree instead of failing the same way again.
+      if (isWorkingDirectoryMissing(operation.error))
+        await this.executions.dropMissingWorktree(channelId, jobId);
       await this.executions.fail(channelId, jobId, {
         message: 'Agent execution ended without a reply',
       });
       await this.reportFailure(channelId, jobId);
       if (job.writerHeld) await this.stopWriters([job]);
       // Device cancellation/unknown outcomes keep the physical writer until confirmed by stop.
+      await notifyChannel(this.db, channelId);
     }
   };
 

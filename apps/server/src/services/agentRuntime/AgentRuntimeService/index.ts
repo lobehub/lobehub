@@ -15,6 +15,7 @@ import { mcpService } from '@/server/services/mcp';
 import type { ClientMcpStep } from '@/server/services/mcp/elicitation/clientStep';
 import { expireMcpElicitation } from '@/server/services/mcp/elicitation/expire';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
+import { ensureMcpRecoveryWorker } from '@/server/services/mcp/elicitation/recoveryBoot';
 import type { McpElicitationRuntime } from '@/server/services/mcp/elicitation/resume';
 import { MessageService } from '@/server/services/message';
 import { QueueService } from '@/server/services/queue';
@@ -105,8 +106,10 @@ import {
 } from './stepPolicy';
 import {
   completeSubAgentBridge,
+  handleSubAgentTimeout,
   isCallSubAgentToolMessage,
   publishSubAgentProgress,
+  scheduleSubAgentTimeout,
 } from './subAgentBridge';
 import type {
   AgentRuntimeDelegate,
@@ -210,6 +213,11 @@ export class AgentRuntimeService {
         }) ?? Promise.resolve(),
     });
     this.humanIntervention = new HumanInterventionHandler(db, this.messageModel);
+    // Self-hosted servers re-arm persisted MCP work the first time the runtime is used.
+    ensureMcpRecoveryWorker(
+      (runtimeDb, runtimeUserId, runtimeOptions) =>
+        new AgentRuntimeService(runtimeDb, runtimeUserId, runtimeOptions),
+    );
 
     // Initialize ToolExecutionService with dependencies
     const builtinToolsExecutor = new BuiltinToolsExecutor(db, userId);
@@ -374,6 +382,7 @@ export class AgentRuntimeService {
       getOperationStatus: (...args) => self.getOperationStatus(...args),
       getPendingInterventions: (...args) => self.getPendingInterventions(...args),
       handleGroupMemberTimeout: (...args) => self.handleGroupMemberTimeout(...args),
+      handleSubAgentTimeout: (...args) => self.handleSubAgentTimeout(...args),
       interruptOperation: (...args) => self.interruptOperation(...args),
       isCallSubAgentToolMessage: (...args) => self.isCallSubAgentToolMessage(...args),
       isOperationInterrupted: (...args) => self.isOperationInterrupted(...args),
@@ -408,6 +417,7 @@ export class AgentRuntimeService {
       revertClientWaitResumeWithRetry: (...args) => self.revertClientWaitResumeWithRetry(...args),
       scheduleContinuation: (...args) => self.scheduleContinuation(...args),
       scheduleGroupMemberTimeout: (...args) => self.scheduleGroupMemberTimeout(...args),
+      scheduleSubAgentTimeout: (...args) => self.scheduleSubAgentTimeout(...args),
       setQueuedMessages: (...args) => self.setQueuedMessages(...args),
       setupLocalExecutionCallback: (...args) => self.setupLocalExecutionCallback(...args),
       shouldContinueExecution: (...args) => self.shouldContinueExecution(...args),
@@ -628,6 +638,14 @@ export class AgentRuntimeService {
 
   completeSubAgentBridge(...args: MethodArgs<typeof completeSubAgentBridge>) {
     return completeSubAgentBridge(this.context, ...args);
+  }
+
+  scheduleSubAgentTimeout(...args: MethodArgs<typeof scheduleSubAgentTimeout>) {
+    return scheduleSubAgentTimeout(this.context, ...args);
+  }
+
+  private handleSubAgentTimeout(...args: MethodArgs<typeof handleSubAgentTimeout>) {
+    return handleSubAgentTimeout(this.context, ...args);
   }
 
   private isCallSubAgentToolMessage(...args: MethodArgs<typeof isCallSubAgentToolMessage>) {

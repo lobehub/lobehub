@@ -1,7 +1,6 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { getHeterogeneousAgentClientConfig } from '@lobechat/heterogeneous-agents/client';
 import type { HeterogeneousProviderConfig } from '@lobechat/types';
 import {
   ActionIcon,
@@ -22,6 +21,7 @@ import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getHeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent/clientConfig';
 import { electronSystemService } from '@/services/electron/system';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -170,7 +170,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
                   </Text>
                 }
               >
-                <Button size={'small'} type={'text'}>
+                <Button size={'small'} variant={'ghost'}>
                   {t('heterogeneousStatus.device.showDetails')}
                 </Button>
               </Popover>

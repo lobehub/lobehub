@@ -153,7 +153,7 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
                   style: { maxHeight: 360, maxWidth: 280, minWidth: 200, overflowY: 'auto' },
                 }}
               >
-                <Button type={'fill'}>{t('market.skills.addToAgent')}</Button>
+                <Button variant={'secondary'}>{t('market.skills.addToAgent')}</Button>
               </DropdownMenu>
               <DropdownMenu
                 placement={'bottomRight'}
@@ -171,7 +171,7 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
               </DropdownMenu>
             </Flexbox>
           ) : (
-            <Button loading={pending} type={'fill'} onClick={() => void install()}>
+            <Button loading={pending} variant={'secondary'} onClick={() => void install()}>
               {t('market.skills.install')}
             </Button>
           )}

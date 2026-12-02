@@ -249,6 +249,9 @@ export default defineConfig({
           // so CJS deps in the chunk (re-resizable) need the jsx runtimes listed.
           exclude: [
             'crypto',
+            // VFile needs Node's cwd() while Markdown runs in happy-dom.
+            'process',
+            'node:process',
             'util',
             'tty',
             'react/jsx-runtime',

@@ -1,4 +1,5 @@
 import { type DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
+import type { ManagedCredentialCommandResult } from '@lobechat/device-control';
 import {
   describeGatewayRequestFailure,
   type DeviceStatusResult,
@@ -102,6 +103,17 @@ export class DeviceGateway {
       () => client.queryDeviceStatus(userId, workspaceId),
       { deviceCount: 0, online: false },
     );
+  }
+
+  async runManagedCredentialCommand(
+    address: { deviceId: string; userId: string; workspaceId?: string },
+    ticket: string,
+  ) {
+    const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
+      { ...address, clientKinds: ['cli'], timeout: 55_000 },
+      { method: 'runManagedCredentialCommand', params: { ticket } },
+    );
+    return response?.success ? response.data : undefined;
   }
 
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
@@ -305,6 +317,10 @@ export class DeviceGateway {
     return agents.claudeCodeQuota(this.clientGetter, ...args);
   }
 
+  antigravityQuota(...args: DeviceRpcArgs<typeof agents.antigravityQuota>) {
+    return agents.antigravityQuota(this.clientGetter, ...args);
+  }
+
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }
@@ -397,6 +413,10 @@ export class DeviceGateway {
     return projectFiles.getLocalFilePreview(this.clientGetter, ...args);
   }
 
+  readFileForExport(...args: DeviceRpcArgs<typeof projectFiles.readFileForExport>) {
+    return projectFiles.readFileForExport(this.clientGetter, ...args);
+  }
+
   copyAssetForPublish(...args: DeviceRpcArgs<typeof projectFiles.copyAssetForPublish>) {
     return projectFiles.copyAssetForPublish(this.clientGetter, ...args);
   }
@@ -475,6 +495,10 @@ export class DeviceGateway {
 
   listMcpTools(...args: DeviceRpcArgs<typeof agents.listMcpTools>) {
     return agents.listMcpTools(this.clientGetter, ...args);
+  }
+
+  readMcpUiResource(...args: DeviceRpcArgs<typeof agents.readMcpUiResource>) {
+    return agents.readMcpUiResource(this.clientGetter, ...args);
   }
 
   executeMessageApi(...args: DeviceRpcArgs<typeof agents.executeMessageApi>) {

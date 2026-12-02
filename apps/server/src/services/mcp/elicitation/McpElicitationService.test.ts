@@ -18,6 +18,7 @@ import {
   users,
 } from '@/database/schemas';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
+import { AgentRuntimeService } from '@/server/services/agentRuntime';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import {
@@ -35,6 +36,7 @@ import {
   recoverMcpElicitationResume,
   scheduleMcpElicitationResume,
 } from './queue';
+import type { McpRecoveryRuntimeFactory } from './recoveryWorker';
 import { recoverPersistedMcpWork } from './recoveryWorker';
 import { resumeMcpElicitation as resumeSavedMcpElicitation } from './resume';
 
@@ -104,6 +106,8 @@ const db = await getTestDB();
 const owner = 'mcp-test-owner';
 const other = 'mcp-test-other';
 const service = new McpElicitationService(db, owner);
+const createRecoveryRuntime: McpRecoveryRuntimeFactory = (runtimeDb, userId, options) =>
+  new AgentRuntimeService(runtimeDb, userId, options);
 const messageModel = new MessageModel(db, owner);
 const identity = {
   apiName: 'form',
@@ -568,7 +572,7 @@ describe('durable MCP elicitation', () => {
       .update(agentInterventions)
       .set({ deadline: new Date(Date.now() - 10) })
       .where(eq(agentInterventions.id, pending.item.id));
-    await recoverPersistedMcpWork(db);
+    await recoverPersistedMcpWork(db, createRecoveryRuntime);
     expect((await messageModel.findById(pending.toolMessageId))?.content).toContain('timed out');
     expect(probes.resume).toHaveBeenCalledOnce();
     expect(probes.execute).not.toHaveBeenCalled();
@@ -905,6 +909,50 @@ it('authorizes a client-to-durable approval continuation only for its server-per
   ).rejects.toThrow('conversation');
 });
 
+it('anchors a view-initiated elicitation to its source tool after the model operation ended', async () => {
+  const sourceMessageId = await service.ensureToolMessage(identity);
+  await db
+    .update(agentOperations)
+    .set({ status: 'done' })
+    .where(eq(agentOperations.id, identity.operationId));
+  const viewIdentity = {
+    ...identity,
+    apiName: 'refresh',
+    sourceToolCallId: identity.toolCallId,
+    toolCallId: `${identity.toolCallId}:refresh:view-call`,
+  };
+
+  await expect(service.assertIdentity(viewIdentity)).resolves.toMatchObject({
+    tool: { apiName: 'refresh', id: viewIdentity.toolCallId },
+  });
+  const pending = await service.open(viewIdentity, {
+    deadline: Date.now() + 60_000,
+    legacy: true,
+    requests: { input: request },
+  });
+  expect(pending.toolMessageId).not.toBe(sourceMessageId);
+  expect(await messageModel.findMessagePlugin(pending.toolMessageId)).toMatchObject({
+    apiName: 'refresh',
+    identifier: identity.identifier,
+    toolCallId: viewIdentity.toolCallId,
+  });
+  await expect(service.loadContinuation(pending.toolMessageId)).resolves.toMatchObject({
+    identity: { sourceToolCallId: identity.toolCallId, toolCallId: viewIdentity.toolCallId },
+  });
+  expect(await service.invocations.listPending('mcp-topic')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        apiName: 'refresh',
+        toolCallId: viewIdentity.toolCallId,
+        toolMessageId: pending.toolMessageId,
+      }),
+    ]),
+  );
+  await expect(
+    service.assertIdentity({ ...viewIdentity, toolCallId: 'unrelated-view-call' }),
+  ).rejects.toThrow('view tool call identity');
+});
+
 it('settles a stopped queued continuation without sending tools/call', async () => {
   const { item, toolMessageId } = await open({
     legacy: false,
@@ -1072,7 +1120,7 @@ it('retains a timed-out receipt and its recovery projection after parent dispatc
   const recoverable = await McpInvocationModel.recoveryQueries(db).interactions;
   expect(recoverable.map((row) => row.itemId)).toContain(item.id);
   const fresh = new McpElicitationService(db, owner);
-  await recoverPersistedMcpWork(db);
+  await recoverPersistedMcpWork(db, createRecoveryRuntime);
   expect((await messageModel.findById(toolMessageId))?.content).toBe(receipt);
   expect((await messageModel.findMessagePlugin(toolMessageId))?.state?.mcpElicitation).toBeNull();
   expect((await messageModel.findMessagePlugin(toolMessageId))?.intervention?.status).toBe('none');

@@ -42,8 +42,8 @@ export const useProfileExecutionTarget = (agentId: string): ProfileExecutionTarg
     workspaceScoped,
   } = useEffectiveAgencyConfig(agentId, { topicId: null });
   const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
-  // A LobeHub agent resolves the way the chat input's switcher does (`auto` by default where a
-  // gateway can route); a heterogeneous one keeps its own local/sandbox fallback.
+  // A LobeHub agent resolves the way the chat input's switcher does (no device on the web, this
+  // computer on desktop by default); a heterogeneous one keeps its own local/sandbox fallback.
   const target = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
     deviceRoutingAvailable,

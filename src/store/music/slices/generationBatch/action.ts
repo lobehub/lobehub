@@ -9,6 +9,7 @@ import { type StoreSetter } from '@/store/types';
 import { getGenerationStatusPollingInterval } from '@/store/utils/generationStatusPolling';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 import { type GenerationBatch } from '@/types/generation';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { type MusicStore } from '../../store';
@@ -217,7 +218,7 @@ export class GenerationBatchActionImpl {
 
       const tick = async () => {
         // A hidden tab skips the request and checks again later, like SWR's refreshWhenHidden
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (!isPageVisible()) {
           timer = setTimeout(tick, getGenerationStatusPollingInterval({ hasError, requestCount }));
           return;
         }

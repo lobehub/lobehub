@@ -243,32 +243,23 @@ export class StreamEventManager {
   }
 
   /**
-   * Publish stream event to Redis Stream
+   * Fields of one stream entry, in the order XADD takes them. The chokepoint
+   * strip removes `data.finalState` from `step_complete` (and trims it
+   * elsewhere) before serialization, so a single xadd cannot blow past
+   * Upstash's 10 MB request limit on long topics.
    */
-  async publishStreamEvent(
+  private buildEntry(
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
-  ): Promise<string> {
-    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
-
+  ): { args: string[]; eventData: StreamEvent } {
     const eventData: StreamEvent = {
       ...event,
-      // Chokepoint strip — every event passing through here gets its
-      // `data.finalState` removed for step_complete, otherwise trimmed, before
-      // serialization so a single xadd can't blow past Upstash's 10 MB
-      // request limit on long topics.
       data: stripFinalStateInEventData(event.data, event.type),
       operationId,
       timestamp: Date.now(),
     };
-
-    try {
-      const xaddStart = Date.now();
-      const eventId = await this.redis.xadd(
-        streamKey,
-        // Retain every event until the stream's inactivity TTL expires.
-        // Count trimming makes a reconnect silently lose earlier output.
-        '*', // Auto-generate ID
+    return {
+      args: [
         'type',
         eventData.type,
         'stepIndex',
@@ -279,6 +270,40 @@ export class StreamEventManager {
         JSON.stringify(eventData.data),
         'timestamp',
         eventData.timestamp.toString(),
+      ],
+      eventData,
+    };
+  }
+
+  /**
+   * Rethrows with the message only. An ioredis `ReplyError` carries
+   * `command.args`, which holds the event payload (user conversation content),
+   * and a caller that logs the thrown error or its `cause` would write it out.
+   */
+  private scrubPublishError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[StreamEventManager] Failed to publish stream event:', message);
+    return new Error(message);
+  }
+
+  /**
+   * Publish stream event to Redis Stream
+   */
+  async publishStreamEvent(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): Promise<string> {
+    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
+    const { args, eventData } = this.buildEntry(operationId, event);
+
+    try {
+      const xaddStart = Date.now();
+      const eventId = await this.redis.xadd(
+        streamKey,
+        // Retain every event until the stream's inactivity TTL expires.
+        // Count trimming makes a reconnect silently lose earlier output.
+        '*', // Auto-generate ID
+        ...args,
       );
       const xaddEnd = Date.now();
 
@@ -303,8 +328,72 @@ export class StreamEventManager {
 
       return eventId as string;
     } catch (error) {
-      console.error('[StreamEventManager] Failed to publish stream event:', error);
-      throw error;
+      throw this.scrubPublishError(error);
+    }
+  }
+
+  /**
+   * Publish several events of one operation in one round trip: every XADD in
+   * order, then a single EXPIRE. `publishStreamEvent` per event costs two serial
+   * round trips each, 16 for an 8-event ingest batch.
+   *
+   * A plain pipeline, not MULTI: nothing here needs the batch to be atomic. An
+   * ingest batch has one writer per operation, and a stream entry that landed
+   * is valid on its own. Without MULTI a failing command does not abort the
+   * rest, and the reply says per command which XADD was stored. `onStored` is
+   * called with the index of each event of the contiguous successful prefix
+   * (stopping at the first failed XADD), before this rejects, so the caller
+   * latches exactly those as published. Entries stored after the failure are
+   * not reported: a retry republishes them after the failed event, keeping the
+   * stream in batch order (a chunk never lands before its stream_start). That
+   * may duplicate those entries, which is cheaper than reordering.
+   *
+   * Resolves once every XADD succeeded. A failed EXPIRE only logs: the stream's
+   * TTL was set by an earlier publish and the next one sets it again.
+   *
+   * @returns the stream ids, in the order of `events`
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    if (events.length === 0) return [];
+    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
+
+    try {
+      const pipeline = this.redis.pipeline();
+      for (const event of events) {
+        pipeline.xadd(streamKey, '*', ...this.buildEntry(operationId, event).args);
+      }
+      pipeline.expire(streamKey, this.STREAM_RETENTION);
+
+      // Per-command failures are in the reply, not a rejection.
+      const results = await pipeline.exec();
+      if (!results) throw new Error('Stream publish pipeline returned no reply');
+
+      const ids: string[] = [];
+      let firstFailure: Error | undefined;
+      for (let index = 0; index < events.length; index += 1) {
+        const [err, id] = results[index] ?? [new Error('Stream publish reply missing'), undefined];
+        if (err) {
+          firstFailure ??= err;
+          continue;
+        }
+        ids[index] = id as string;
+        // Only the contiguous prefix is reported: past a failure, a retry
+        // republishes the failed event, which must not land after later ones.
+        if (!firstFailure) onStored?.(index);
+      }
+      if (firstFailure) throw firstFailure;
+
+      const expireError = results[events.length]?.[0];
+      if (expireError) log('Failed to refresh stream retention: %s', expireError.message);
+
+      log('Published %d events for operation %s', events.length, operationId);
+      return ids;
+    } catch (error) {
+      throw this.scrubPublishError(error);
     }
   }
 

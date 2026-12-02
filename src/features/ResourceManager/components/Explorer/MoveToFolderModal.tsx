@@ -275,7 +275,6 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
               icon={<Icon icon={FolderIcon} />}
               loading={isCreatingFolder}
               size="small"
-              type="default"
               onClick={handleCreateNewFolder}
             >
               {t('header.actions.newFolder', { ns: 'file' })}
@@ -312,10 +311,8 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
         </Flexbox>
         <ModalFooter>
           <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-          <Button type="default" onClick={handleMoveToRoot}>
-            {t('FileManager.actions.moveToRoot')}
-          </Button>
-          <Button disabled={!selectedFolderId} type="primary" onClick={handleMove}>
+          <Button onClick={handleMoveToRoot}>{t('FileManager.actions.moveToRoot')}</Button>
+          <Button disabled={!selectedFolderId} variant="primary" onClick={handleMove}>
             {t('FileManager.actions.moveHere')}
           </Button>
         </ModalFooter>

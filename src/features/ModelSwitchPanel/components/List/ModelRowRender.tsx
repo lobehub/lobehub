@@ -1,4 +1,5 @@
-import { Tag } from '@lobehub/ui';
+import { Icon, Tag } from '@lobehub/ui';
+import { LockIcon } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
 import { memo } from 'react';
 
@@ -15,6 +16,8 @@ interface ModelRowRenderProps {
   activeEffortLabel?: string;
   /** Tag after the name, e.g. what sets a featured model apart. */
   badge?: string;
+  /** The viewer cannot pick this model: a lock marks the row the panel dims. */
+  disabled?: boolean;
   isActive?: boolean;
   model: AiModelForSelect;
   newLabel: string;
@@ -22,19 +25,29 @@ interface ModelRowRenderProps {
   pricePlaceholder?: string;
   proBadgeLabel?: string;
   provider: string;
+  /**
+   * The viewer's plan does not include this model. The row stays clickable for the upgrade
+   * prompt, so only its content is dimmed and the hover background keeps full strength.
+   */
+  restricted?: boolean;
 }
+
+/** Dims a model the viewer's plan does not include, as `rowDisabled` dims an inert one. */
+export const RESTRICTED_STYLE = { opacity: 0.5 };
 
 /** One model row of the switch panel: name, reasoning effort and comparison meta. */
 export const ModelRowRender = memo<ModelRowRenderProps>(
   ({
     activeEffortLabel,
     badge,
+    disabled,
     isActive,
     model,
     newLabel,
     pricePlaceholder,
     proBadgeLabel,
     provider,
+    restricted,
   }) => {
     const effortLabel = useModelEffortLabel(model.id, provider);
 
@@ -46,12 +59,14 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         proBadgeLabel={proBadgeLabel}
         provider={provider}
         secondaryText={(isActive && activeEffortLabel) || effortLabel}
+        style={restricted ? RESTRICTED_STYLE : undefined}
         extra={
           <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
         }
         nameSuffix={
           <>
             {model.abilities?.imageOutput && <ImageOutputMark />}
+            {disabled && <Icon aria-hidden icon={LockIcon} size={12} style={{ flex: 'none' }} />}
             {badge && (
               <Tag color="green" size="small" style={{ flex: 'none' }}>
                 {badge}

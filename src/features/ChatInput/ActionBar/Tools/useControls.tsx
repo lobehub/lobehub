@@ -48,6 +48,7 @@ import {
   pluginSelectors,
 } from '@/store/tool/selectors';
 import { ComposioServerStatus } from '@/store/tool/slices/composioStore';
+import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
 import { LobehubSkillStatus } from '@/store/tool/slices/lobehubSkillStore/types';
 
 import { useAgentId } from '../../hooks/useAgentId';
@@ -134,6 +135,7 @@ type SkillMenuItem = NonNullable<ItemType> & {
   popoverContent?: ReactNode;
   searchText?: string;
   canDisable?: boolean;
+  unavailableMcp?: ConnectorWithTools;
   optionTitle?: ReactNode;
   optionIcon?: ReactNode;
   detailContent?: ReactNode;
@@ -173,7 +175,7 @@ export const useControls = ({
     (s) =>
       resolveToolMode(agentByIdSelectors.getAgentConfigById(agentId)(s)?.chatConfig) === 'agent',
   );
-  const { connectorIds, disabledIdSet, optInIds } = useActivationSets(
+  const { connectedConnectorIds, connectorIds, disabledIdSet, optInIds } = useActivationSets(
     agentId,
     rawPlugins,
     discoverBuiltins,
@@ -916,7 +918,7 @@ export const useControls = ({
           />
         );
 
-        return createManagedSkillItem({
+        const item = createManagedSkillItem({
           badge: <Icon icon={McpIcon} size={12} />,
           configureConfig: getConfigure(connector),
           deleteConfig: {
@@ -933,8 +935,20 @@ export const useControls = ({
           searchText: `${title} ${connector.identifier}`,
           title,
         });
+        return {
+          ...item,
+          unavailableMcp: connectedConnectorIds.has(connector.identifier) ? undefined : connector,
+        };
       }),
-    [customConnectors, t, createManagedSkillItem, deleteConnector, getConfigure, unpinDeleted],
+    [
+      connectedConnectorIds,
+      customConnectors,
+      t,
+      createManagedSkillItem,
+      deleteConnector,
+      getConfigure,
+      unpinDeleted,
+    ],
   );
 
   // Distinguish community plugins and custom plugins.
@@ -1164,6 +1178,7 @@ export const useControls = ({
           : 'lobehub',
       icon: item.optionIcon,
       id: String(item.key),
+      unavailableMcp: item.unavailableMcp,
       connectionAction: item.optionTitle === undefined && 'label' in item ? item.label : undefined,
       detail: item.detailContent ?? item.popoverContent,
       searchText: item.searchText,

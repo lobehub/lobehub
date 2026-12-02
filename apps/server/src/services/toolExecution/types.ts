@@ -163,6 +163,22 @@ export interface ServerAgentMemberRunner {
   run: (params: ServerAgentMemberRunParams) => Promise<ServerAgentMemberRunResult>;
 }
 
+/** What the run already has on the active device, built from its state. */
+export interface RunAgentFiles {
+  /** The device the record below describes; discovery on another device starts over. */
+  deviceId?: string;
+  /**
+   * Skill ids the agent has turned off (`project:<name>` for a filesystem
+   * skill), so a discovered skill the user disabled is never offered.
+   */
+  disabledSkillIds?: string[];
+  instructionPaths: string[];
+  /** The bound working directory, its scanned parents, and every directory walked mid-run. */
+  knownDirs: string[];
+  /** Every skill name in the run's pool, so a discovered skill never shadows one. */
+  skillNames: string[];
+}
+
 export interface ToolExecutionContext {
   abortSignal?: AbortSignal;
   /**
@@ -185,6 +201,12 @@ export interface ToolExecutionContext {
    * mid-run activation always picks from the workspace pool).
    */
   activeDeviceScope?: 'personal' | 'workspace';
+  /**
+   * Agent files the run already has on the active device: the start-of-run
+   * scan plus every mid-run discovery. File tools compare against it before
+   * asking the device for a directory's `AGENTS.md` and skills.
+   */
+  agentFiles?: RunAgentFiles;
   /** Agent ID executing the tool call */
   agentId?: string;
   /**
@@ -231,6 +253,11 @@ export interface ToolExecutionContext {
    * `messageId`.
    */
   assistantMessageId?: string;
+  /**
+   * See `RuntimeExecutorContext.billingAgentId`. Tool runtimes that trigger
+   * their own billed work stamp it on `spendOrigin.billingAgentId`.
+   */
+  billingAgentId?: string;
   /**
    * Who started this run from an IM conversation (`state.principal.actor.bot`): the platform
    * sender of the message the run answers and whether they are the bot's owner. Built per inbound
@@ -299,6 +326,8 @@ export interface ToolExecutionContext {
   executionPlan?: ExecutionPlan;
   /** Per-call execution timeout resolved by the agent runtime. */
   executionTimeoutMs?: number;
+  /** Tools the run granted itself beyond the agent's plugins; see `OperationToolSet.grantedToolIds`. */
+  grantedToolIds?: string[];
   /** Current group ID for group chat context */
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */

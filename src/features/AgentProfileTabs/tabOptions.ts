@@ -68,6 +68,7 @@ export const buildAgentProfileTabOptions = ({
   automationsSupported = false,
   canConfigure,
   graphSupported = false,
+  instructionSupported,
   labels,
   mailSupported,
   openingSupported = false,
@@ -83,6 +84,11 @@ export const buildAgentProfileTabOptions = ({
   canConfigure: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
   graphSupported?: boolean;
+  /**
+   * The agent's core instruction reaches the model (`instruction`): every LobeHub agent, and a
+   * heterogeneous one that appends it to its own system prompt. Defaults to `!heterogeneous`.
+   */
+  instructionSupported?: boolean;
   labels: Record<AgentProfileTab, string>;
   mailSupported: boolean;
   /** This surface lists the opening page; mobile has its own settings screen. */
@@ -92,8 +98,8 @@ export const buildAgentProfileTabOptions = ({
   selfLearningSupported: boolean;
   shareSupported: boolean;
   /**
-   * Heterogeneous agents (Claude Code, Codex, …) bring their own system prompt, tools and skills,
-   * so the instruction, tools and skills pages have nothing to configure for them.
+   * Heterogeneous agents (Claude Code, Codex, …) bring their own tools and skills, so the tools,
+   * skills and knowledge pages have nothing to configure for them.
    */
   heterogeneous: boolean;
   /** Generic webhooks are switched on for this member (`webhook`). */
@@ -104,7 +110,8 @@ export const buildAgentProfileTabOptions = ({
   // they follow its gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
-  const showInstruction = (canConfigure && !heterogeneous) || active === 'instruction';
+  const showInstruction =
+    (canConfigure && (instructionSupported ?? !heterogeneous)) || active === 'instruction';
   // Where the agent runs and what it needs there. Every agent runs somewhere — a LobeHub agent's
   // tools reach a device just as a heterogeneous agent's CLI does — so every agent has the page.
   const showEnvironment = canConfigure || active === 'environment';

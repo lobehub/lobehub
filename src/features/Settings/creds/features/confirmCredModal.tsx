@@ -35,10 +35,10 @@ const ConfirmBody = ({ content, danger, okText, onOk }: ConfirmCredModalConfig) 
     <>
       {content && <div style={{ padding: '12px 16px' }}>{content}</div>}
       <ModalFooter>
-        <Button type={'fill'} onClick={close}>
+        <Button variant={'secondary'} onClick={close}>
           {t('cancel')}
         </Button>
-        <Button danger={danger} loading={loading} type={'primary'} onClick={handleOk}>
+        <Button danger={danger} loading={loading} variant={'primary'} onClick={handleOk}>
           {okText}
         </Button>
       </ModalFooter>

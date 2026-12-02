@@ -60,6 +60,10 @@ export class IoRedisRedisProvider implements BaseRedisProvider {
     return this.ensureClient().get(key);
   }
 
+  async getdel(key: RedisKey): Promise<string | null> {
+    return this.ensureClient().getdel(key);
+  }
+
   async set(key: RedisKey, value: RedisValue, options?: SetOptions): Promise<RedisSetResult> {
     const args = buildIORedisSetArgs(options);
 

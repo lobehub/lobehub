@@ -113,14 +113,14 @@ describe('planSkillsToolDeferral', () => {
     );
   });
 
-  it('has no shell to keep on a routed device', () => {
+  it('keeps only the file hand-off on a routed device', () => {
     const { manifestMap } = buildToolSet(
       resolveSkillsManifest({ executionEnv: 'device' }) as LobeToolManifest,
     );
     const deferral = planSkillsToolDeferral(manifestMap)!;
 
-    expect(deferral.shellManifest).toBeUndefined();
-    expect(deferral.removedToolNames.size).toBe(manifestMap[SkillsIdentifier].api.length);
+    expect(deferral.shellManifest?.api.map(({ name }) => name)).toEqual([SkillsApiName.exportFile]);
+    expect(deferral.removedToolNames.size).toBe(manifestMap[SkillsIdentifier].api.length - 1);
   });
 
   it('leaves a customised activator role alone', () => {

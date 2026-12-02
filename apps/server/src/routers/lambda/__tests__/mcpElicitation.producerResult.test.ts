@@ -190,6 +190,45 @@ it.each([32, 80000])(
   },
 );
 
+it('releases the durable producer claim after a native receipt is saved', async () => {
+  await caller().beginProducer({
+    identity,
+    deadline: Date.now() + 60_000,
+    fingerprint: 'a'.repeat(64),
+    producerId: randomUUID(),
+  });
+  await caller().producerResult({ identity, result: { content: 'saved once', success: true } });
+
+  const [operation] = await db
+    .select({ metadata: agentOperations.metadata })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, identity.operationId));
+  expect(operation.metadata?.mcpProducerClaims ?? {}).toEqual({});
+});
+
+it('releases a producer claim when the source operation is already terminal', async () => {
+  await caller().beginProducer({
+    identity,
+    deadline: Date.now() + 60_000,
+    fingerprint: 'b'.repeat(64),
+    producerId: randomUUID(),
+  });
+  await db
+    .update(agentOperations)
+    .set({ status: 'done' })
+    .where(eq(agentOperations.id, identity.operationId));
+
+  await expect(
+    caller().producerResult({ identity, result: { content: 'late view result', success: true } }),
+  ).resolves.toEqual({ ignored: true, success: true });
+
+  const [operation] = await db
+    .select({ metadata: agentOperations.metadata })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, identity.operationId));
+  expect(operation.metadata?.mcpProducerClaims ?? {}).toEqual({});
+});
+
 it('applies result control before archiving and never retains denied native content', async () => {
   probes.control.mockImplementationOnce(async () => ({
     result: {

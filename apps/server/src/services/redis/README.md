@@ -9,6 +9,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   as unknown and the caller does the live read.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
+- `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last
+  used by the agent, last reached alive, and found recycled — kept 30 days, so the Files panel can say
+  a sandbox is gone without starting a new one to find out. Reads answer `undefined` without Redis.
 - `skillTools.remember`: connection scoped tool lists, ten minutes; empty/failed results are not cached.
 - `workspaceRescan.claim`: one background scan per principal/device/directory for 45 seconds.
 - `steerQueue`: follow-ups a user queued behind a running agent turn, per topic/thread, held for
@@ -18,11 +21,19 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   operation, handed out through its `waitHeteroSteer` poll. At most once: a claim pops the message
   and nothing re-queues it; unclaimed past its expiry it reads `expired`, and the run's reported
   result stays readable for an hour. Writes throw without Redis; reads answer `undefined`.
+- `heteroTraceLog`: what a running heterogeneous agent printed, per operation — each ingest
+  batch appended as a compressed entry, read back once when the run finishes and its trace is
+  written, then deleted (a day after the last append at most). Its own `agentTrace` scope, so
+  its circuit never touches the run leases. Every method throws without Redis; the recorder then
+  keeps that batch in the snapshot store's partial instead.
 - `openapi`: the public REST API's per-caller rate-limit windows (fixed, epoch-aligned) and
   `Idempotency-Key` records — a five minute in-flight claim, then the first response for 24 hours,
   per user and hashed key. Every method returns `undefined` without Redis; the REST layer then
   admits the request (fail open).
 - `linear`: single-use OAuth state for "Connect Linear" (ten minutes, deleted on first read).
+- `managedCredentialCommand`: a command and its credential reference (never the resolved env),
+  bound to one device and principal for at most 60 seconds. Atomic `GETDEL` requires Redis 6.2+;
+  neither issuance nor redemption falls back to process-local state.
 - `gitHubRefs`: the commit a public GitHub ref points at, shared by every user's skill update
   check for five minutes. `record` replaces it with a commit an import just resolved live.
   Without Redis each check resolves live.

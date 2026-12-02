@@ -7,6 +7,8 @@ import type {
   DeviceCopyAssetForPublishResult,
   DeviceDirectoryBrowseResult,
   DeviceExternalAssetForPublishResult,
+  DeviceFileExportBytes,
+  DeviceFileExportParams,
   DeviceListClaudeCodeMemoryResult,
   DeviceListProjectSkillsResult,
   DeviceLocalFilePreviewResult,
@@ -247,6 +249,27 @@ export async function getLocalFilePreview(
     log('getLocalFilePreview: error for deviceId=%s — %O', deviceId, error);
     return { error: (error as Error).message, success: false };
   }
+}
+
+/** No preview fallback: legacy clients do not enforce both export roots. */
+export async function readFileForExport(
+  getClient: DeviceClientGetter,
+  {
+    deviceId,
+    userId,
+    workspaceId,
+    ...params
+  }: DeviceFileExportParams & { deviceId: string; userId: string; workspaceId?: string },
+): Promise<DeviceFileExportBytes> {
+  const result = await getClient()?.invokeRpc<DeviceFileExportBytes>(
+    { deviceId, timeout: 30_000, userId, workspaceId },
+    { method: 'readFileForExport', params },
+  );
+  if (!result?.success || !result.data)
+    throw new Error(
+      'Cannot export this file. Check the selected device is online, its client is up to date, and the file is inside the approved directory and at most 20 MiB.',
+    );
+  return result.data;
 }
 
 export async function copyAssetForPublish(

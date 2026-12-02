@@ -193,7 +193,7 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
             disabled={!!pending}
             icon={Undo2Icon}
             style={{ color: cssVar.colorTextDescription }}
-            type={'text'}
+            variant={'ghost'}
             onClick={handleBack}
           >
             {t('back')}
@@ -202,13 +202,13 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
           <span />
         )}
         <div className={styles.footerActions}>
-          <Button disabled={!!pending} type={'text'} onClick={() => void handleSkip()}>
+          <Button disabled={!!pending} variant={'ghost'} onClick={() => void handleSkip()}>
             {t('agentPicker.skip')}
           </Button>
           <Button
             disabled={selected.size === 0 || pending === 'skip'}
             loading={pending === 'continue'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleContinue()}
           >
             {`${t('agentPicker.continue')} (${selected.size})`}

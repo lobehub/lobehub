@@ -110,7 +110,7 @@ const LibraryGallery = memo(() => {
               disabled={!canCreate}
               icon={PlusIcon}
               title={canCreate ? undefined : reason}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleCreate}
             >
               {t('library.new')}

@@ -17,7 +17,7 @@ const ActionIconWithChevron = memo<ActionIconWithChevronProps>(
         disabled={disabled}
         style={{ paddingInline: 4, ...style }}
         title={title}
-        type={'text'}
+        variant={'ghost'}
       >
         <Flexbox horizontal align={'center'} gap={4}>
           <Icon color={cssVar.colorIcon} icon={icon} size={18} />

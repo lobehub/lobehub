@@ -313,7 +313,7 @@ const CommunityWorkspaceSettings = memo(() => {
 
   const renderHeader = () => (
     <Flexbox horizontal align="center" gap={8}>
-      <Button icon={ArrowLeft} type="text" onClick={handleBack}>
+      <Button icon={ArrowLeft} variant="ghost" onClick={handleBack}>
         {t('user.workspaceProfile.settings.back')}
       </Button>
     </Flexbox>
@@ -366,7 +366,7 @@ const CommunityWorkspaceSettings = memo(() => {
       <Button
         disabled={!canEdit || disabled || isLoading}
         loading={savingField === field}
-        type="primary"
+        variant="primary"
         onClick={onClick}
       >
         {t('user.workspaceProfile.save')}
@@ -716,7 +716,7 @@ const CommunityWorkspaceSettings = memo(() => {
                     danger
                     icon={<Trash2 size={12} />}
                     size="small"
-                    type="text"
+                    variant="ghost"
                     onClick={() => setBannerUrl(null)}
                   >
                     {t('user.workspaceProfile.fields.bannerUrl.remove')}

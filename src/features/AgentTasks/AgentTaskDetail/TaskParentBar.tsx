@@ -84,7 +84,7 @@ const TaskParentBar = memo(() => {
         icon={<TaskStatusIcon size={16} status={parentStatus} />}
         size={'small'}
         style={{ maxWidth: '100%', minWidth: 0 }}
-        type={'text'}
+        variant={'ghost'}
         onClick={() =>
           navigate(taskDetailPath(parent.identifier, parentAgentId ?? undefined, parent.name), {
             state: taskListOriginState,

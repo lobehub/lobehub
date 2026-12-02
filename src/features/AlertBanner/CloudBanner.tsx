@@ -94,7 +94,7 @@ const CloudBanner = memo<{ mobile?: boolean }>(({ mobile }) => {
           rel="noreferrer"
           target="_blank"
         >
-          <Button size={'small'} type="primary">
+          <Button size={'small'} variant="primary">
             {t('alert.cloud.action')} <Icon icon={ArrowRightIcon} />
           </Button>
         </a>

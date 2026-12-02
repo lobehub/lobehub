@@ -83,6 +83,11 @@ export interface CreateTaskContentProps {
    */
   schedule?: boolean;
   /**
+   * The cron pattern a scheduled task's form starts with, e.g. the weekday of
+   * the calendar day it was opened from; omitted, the daily default.
+   */
+  schedulePattern?: string;
+  /**
    * Whether to show the "minimize to inline entry" button. Only the list view has an
    * inline entry target, so contexts like the Kanban board pass `false` to hide it.
    */
@@ -98,6 +103,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     onCreated,
     projectId,
     schedule: isScheduled = false,
+    schedulePattern,
     showInlineToggle = true,
   }) => {
     const { t } = useTranslation('chat');
@@ -149,7 +155,9 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     // and going private stays one click away. In personal mode the field is
     // irrelevant and the chip is hidden anyway.
     const [visibility, setVisibility] = useState<'private' | 'public'>('public');
-    const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(createDefaultScheduleDraft);
+    const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(() =>
+      createDefaultScheduleDraft(schedulePattern),
+    );
 
     const assigneeVisibility = useAgentVisibility(assigneeAgentId);
     const isPrivateAgent = assigneeVisibility === 'private';
@@ -570,7 +578,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             shape={'round'}
             size={'small'}
             title={canCreateTask ? undefined : reason}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {t(isScheduled ? 'createTask.submitScheduled' : 'createTask.submit')}

@@ -34,10 +34,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       line-height: 20px;
     }
   `,
-  groupHeader: css`
-    width: 100%;
-    color: ${cssVar.colorTextSecondary};
-  `,
   list: css`
     position: relative;
     overflow: hidden auto;
@@ -79,6 +75,11 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       font-size: ${densityVars.fontSize};
       line-height: 20px;
     }
+  `,
+  // A listed model the viewer cannot pick: dimmed, and no pointer since a click does nothing.
+  rowDisabled: css`
+    cursor: not-allowed;
+    opacity: 0.5;
   `,
   menuItemActive: css`
     background: ${cssVar.colorFillTertiary};

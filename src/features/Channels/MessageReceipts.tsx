@@ -21,6 +21,7 @@ const RECEIPT_ERROR_KEYS = {
   [ChatErrorType.ChannelAttachmentUnavailable]: 'receipt.errorAttachmentUnavailable',
   [ChatErrorType.ShareAttachmentTooLarge]: 'receipt.errorShareAttachmentTooLarge',
   [ChatErrorType.ShareFileStorageExceeded]: 'receipt.errorShareFileStorage',
+  [ChatErrorType.ShareFundingExhausted]: 'receipt.errorShareFundingExhausted',
   [ChatErrorType.ShareHeteroDeviceUnavailable]: 'receipt.errorShareHeteroDevice',
   [ChatErrorType.ShareHeterogeneousAgentUnsupported]: 'receipt.errorShareHeteroUnsupported',
   [ChatErrorType.ShareMessageLimitExceeded]: 'receipt.errorShareMessageLimit',
@@ -117,11 +118,10 @@ export function ReplyDetail({
               aria-label={t('openAgentNamed', { name })}
               icon={ExternalLink}
               iconPosition="end"
-              outdent="start"
               size="small"
               style={{ alignSelf: 'flex-start', maxWidth: '100%', minWidth: 0 }}
               title={t('openAgentNamed', { name })}
-              type="text"
+              variant="text"
               onClick={openAgent}
             >
               <Text ellipsis as="span" style={{ minWidth: 0 }} weight={500}>
@@ -156,7 +156,7 @@ export function ReplyDetail({
           loading={stopping}
           size="small"
           style={{ alignSelf: 'flex-start' }}
-          type="text"
+          variant="ghost"
           onClick={() => void stop()}
         >
           {t('stopReply')}

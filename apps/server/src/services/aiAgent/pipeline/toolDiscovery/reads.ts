@@ -12,6 +12,7 @@ import { ConnectorModel, type DecryptedConnector } from '@/database/models/conne
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import type { UserConnectorToolItem } from '@/database/schemas';
+import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import {
@@ -27,6 +28,7 @@ import {
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import type { ExecRunContext } from '../../types';
@@ -96,19 +98,8 @@ export const readCredentialFacts = async (
 ): Promise<FrozenCredentialFacts | undefined> => {
   try {
     const marketService = await deps.getMarketService();
-    const result = deps.workspaceId
-      ? await marketService.market.organizations.creds({ workspaceId: deps.workspaceId }).list()
-      : await marketService.market.creds.list();
-    const creds = (result as any)?.data ?? [];
     return {
-      credentials: creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
+      credentials: await listCredentialFacts(marketService.market, deps.workspaceId),
       workspaceId: deps.workspaceId,
     };
   } catch (error) {
@@ -382,6 +373,12 @@ export interface DevicePool {
    * for routing, which wakes a bound one on its own.
    */
   sleepingCloud: DeviceAttachment[];
+  /**
+   * The user's only own online device, when exactly one is online
+   * (`resolveSoleOwnDeviceId`). A personal pool only: workspace devices are
+   * not the user's own. The web default for an agent with no stored target.
+   */
+  soleOwnDeviceId?: string;
 }
 
 const readDevicePool = async (
@@ -403,6 +400,9 @@ const readDevicePool = async (
     );
     let devices = scopedDevices.filter((d) => d.online);
     const sleepingCloud = scopedDevices.filter((d) => d.managed && !d.online);
+    // Online rows of the personal pool (a workspace pool is tagged `workspace`
+    // and never counts).
+    const soleOwnDeviceId = resolveSoleOwnDeviceId(scopedDevices);
 
     // A workspace run that targets one of the caller's PERSONAL devices
     // needs that device visible in this run's pool — otherwise
@@ -450,7 +450,7 @@ const readDevicePool = async (
       devices.length,
       sleepingCloud.length,
     );
-    return { online: devices, sleepingCloud };
+    return { online: devices, sleepingCloud, soleOwnDeviceId };
   } catch (error) {
     log('execAgent: failed to query device list: %O', error);
     return { online: [], sleepingCloud: [] };

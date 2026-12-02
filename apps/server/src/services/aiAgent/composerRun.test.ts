@@ -11,6 +11,14 @@ vi.mock('@/server/services/task/topicRun', () => ({
 }));
 vi.mock('@/server/services/task/runHooks', () => ({ createTaskRunHooks: vi.fn() }));
 
+const findTopicById = vi.hoisted(() => vi.fn());
+
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: vi.fn().mockImplementation(function () {
+    return { findById: findTopicById };
+  }),
+}));
+
 const run = (supersedeLiveRun?: boolean, replacesOperationId?: string) => {
   const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
   return startComposerRun(
@@ -29,6 +37,36 @@ const run = (supersedeLiveRun?: boolean, replacesOperationId?: string) => {
 };
 
 describe('startComposerRun', () => {
+  const runWithModel = async (topicExists: boolean) => {
+    findTopicById.mockResolvedValue(topicExists ? { id: 'tpc-new' } : undefined);
+    const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
+    await startComposerRun(
+      { aiAgentService: { execAgent } as any, db: {} as any, userId: 'user-1' },
+      {
+        agentId: 'agt-1',
+        appContext: { topicId: 'tpc-new' },
+        model: 'gemini-4-argon',
+        prompt: 'hi',
+        provider: 'lobehub',
+      },
+    );
+    return execAgent.mock.calls[0][0];
+  };
+
+  it('runs on the model the composer sends for a new topic', async () => {
+    expect(await runWithModel(false)).toMatchObject({
+      model: 'gemini-4-argon',
+      provider: 'lobehub',
+    });
+  });
+
+  it('ignores a sent model on an existing topic, which runs on its own pin', async () => {
+    const params = await runWithModel(true);
+
+    expect(params.model).toBeUndefined();
+    expect(params.provider).toBeUndefined();
+  });
+
   it('starts like a person at the composer by default, taking the topic over', async () => {
     await expect(run()).resolves.toMatchObject({ interactiveStart: true });
   });

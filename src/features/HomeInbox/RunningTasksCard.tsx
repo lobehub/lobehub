@@ -148,7 +148,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running })
       <Flexbox horizontal align={'center'}>
         <Button
           className={cx(styles.head, bare && styles.bareHead)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setOpen((v) => !v)}
         >
           <Flexbox horizontal align={'center'} gap={10} style={{ width: '100%' }}>

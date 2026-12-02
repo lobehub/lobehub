@@ -10,6 +10,7 @@ const detail = (
   sharedAgentOwner: typeof owner | null = owner,
 ) =>
   ({
+    channel: { agentId: 'agent', id: 'channel' },
     jobs: [{ id: 'job', messageId: 'msg', ...job }],
     sharedAgentOwner,
   }) as never;
@@ -20,13 +21,13 @@ describe('shareRefusalOf', () => {
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareMessageLimitExceeded, status: 'failed' }),
-        'msg',
+        'job',
       ),
     ).toEqual({ errorType: ChatErrorType.ShareMessageLimitExceeded, owner });
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareSpendLimitExceeded, status: 'failed' }),
-        'msg',
+        'job',
       ),
     ).toEqual({ errorType: ChatErrorType.ShareSpendLimitExceeded, owner });
   });
@@ -36,34 +37,53 @@ describe('shareRefusalOf', () => {
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareHeterogeneousAgentUnsupported, status: 'failed' }),
-        'msg',
+        'job',
       ),
     ).toEqual({ errorType: ChatErrorType.ShareHeterogeneousAgentUnsupported, owner });
+  });
+
+  // A tip lifts it, and the visitor can give one themselves; asking the owner is not the way on.
+  it('offers a tip to the Agent, not the owner, when its funds for visitors ran out', () => {
+    expect(
+      shareRefusalOf(
+        detail({ errorType: ChatErrorType.ShareFundingExhausted, status: 'failed' }),
+        'job',
+      ),
+    ).toEqual({
+      errorType: ChatErrorType.ShareFundingExhausted,
+      tip: { agentId: 'agent', channelId: 'channel', jobId: 'job' },
+    });
+    expect(
+      shareRefusalOf(
+        detail({ errorType: ChatErrorType.ShareSpendLimitExceeded, status: 'failed' }),
+        'job',
+      ),
+    ).not.toHaveProperty('tip');
   });
 
   it('only explains a message that is too long, which the visitor fixes themselves', () => {
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.SharePromptTooLong, status: 'failed' }),
-        'msg',
+        'job',
       ),
     ).toEqual({ errorType: ChatErrorType.SharePromptTooLong });
   });
 
   it('leaves other failures, other messages and other conversations to the failure mark', () => {
     expect(
-      shareRefusalOf(detail({ errorType: 'AgentRuntimeError', status: 'failed' }), 'msg'),
+      shareRefusalOf(detail({ errorType: 'AgentRuntimeError', status: 'failed' }), 'job'),
     ).toBeUndefined();
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareMessageLimitExceeded, status: 'failed' }),
-        'other',
+        'other-job',
       ),
     ).toBeUndefined();
     expect(
       shareRefusalOf(
         detail({ errorType: ChatErrorType.ShareMessageLimitExceeded, status: 'failed' }, null),
-        'msg',
+        'job',
       ),
     ).toBeUndefined();
   });
@@ -78,7 +98,7 @@ describe('withoutShareRefusals', () => {
   const crashed = { errorType: 'AgentRuntimeError', id: 'crashed', status: 'failed' };
 
   // A refused reply read both below the visitor's message and again as a failure card.
-  it("leaves a shared Agent's refusals to the notice below the request", () => {
+  it("leaves a shared Agent's refusals to its failure reply", () => {
     expect(withoutShareRefusals({ sharedAgentOwner: owner }, [refused, crashed])).toEqual([
       crashed,
     ]);

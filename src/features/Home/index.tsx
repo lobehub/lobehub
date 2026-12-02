@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cx, Flexbox } from '@lobehub/ui';
-import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useState } from 'react';
 
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useHomePromoLine } from '@/business/client/features/useHomePromoLine';
@@ -13,6 +13,8 @@ import { EntityLinkHostProvider } from '@/features/EntityLink/host';
  * every refresh, painting it empty before the cards arrived.
  */
 import HomeInbox from '@/features/HomeInbox';
+import type { RailContentState } from '@/features/HomeInbox/railContentState';
+import { useCacheScope } from '@/libs/swr/useCacheScope';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
@@ -38,29 +40,7 @@ import {
   HOME_PORTRAIT_INSET,
   HOME_PORTRAIT_WIDTH,
 } from './portraitFraming';
-import { RAIL_INBOX_PROPS, resolveRailVisibility } from './railVisibility';
-import type { HomeMode } from './types';
-
-export const DEFAULT_HOME_MODE: HomeMode = 'chat';
-export const ONBOARDING_HOME_MODE_PARAM = 'onboarding';
-export const ONBOARDING_HOME_MODE_TASK_VALUE = 'task';
-
-export const resolveInitialHomeMode = (search: string): HomeMode => {
-  const params = new URLSearchParams(search);
-  return params.get(ONBOARDING_HOME_MODE_PARAM) === ONBOARDING_HOME_MODE_TASK_VALUE
-    ? 'task'
-    : DEFAULT_HOME_MODE;
-};
-
-const clearOnboardingHomeModeParam = () => {
-  if (typeof window === 'undefined') return;
-
-  const url = new URL(window.location.href);
-  if (url.searchParams.get(ONBOARDING_HOME_MODE_PARAM) !== ONBOARDING_HOME_MODE_TASK_VALUE) return;
-
-  url.searchParams.delete(ONBOARDING_HOME_MODE_PARAM);
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-};
+import { RAIL_INBOX_PROPS, resolveRailEmpty, resolveRailVisibility } from './railVisibility';
 
 // The "View run" button on brief cards only writes drawer state to the task
 // store — some component must mount the drawer shell that reacts to it.
@@ -378,9 +358,6 @@ const Home = memo(() => {
     { hiddenWidgets, showPortrait: showHomePortrait },
     usageActive,
   );
-  const [mode, setMode] = useState<HomeMode>(() =>
-    resolveInitialHomeMode(typeof window === 'undefined' ? '' : window.location.search),
-  );
   const [inputValue, setInputValue] = useState('');
 
   const drawerTopicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
@@ -400,14 +377,27 @@ const Home = memo(() => {
    * judging by an empty DOM node also matched while the lazy inbox was
    * suspended and while its feeds were still loading, so every refresh painted one column first and
    * slid back once the cards arrived.
+   *
+   * While the feeds load, the last settled answer for this scope decides, so a
+   * rail that is usually empty does not show skeletons beside a narrowed page
+   * and slide it back on every reload.
    */
-  const [railEmpty, setRailEmpty] = useState(false);
+  const cacheScope = useCacheScope();
+  const railEmptyLastTime = useGlobalStore(systemStatusSelectors.homeRailEmpty(cacheScope));
+  const [railState, setRailState] = useState<RailContentState>('pending');
+  const railEmpty = resolveRailEmpty(railState, railEmptyLastTime);
   const contentCollapsed = railCollapsed || (isLogin && railEmpty);
+  const handleRailStateChange = useCallback(
+    (state: RailContentState) => {
+      setRailState(state);
+      if (state === 'pending') return;
+      useGlobalStore
+        .getState()
+        .updateSystemStatus({ homeRailEmptyByScope: { [cacheScope]: state === 'empty' } });
+    },
+    [cacheScope],
+  );
   const portraitVisible = Boolean(isLogin && showHomePortrait);
-
-  useEffect(() => {
-    clearOnboardingHomeModeParam();
-  }, []);
 
   const handleInputValueChange = useCallback((value: string) => {
     setInputValue(value);
@@ -448,12 +438,7 @@ const Home = memo(() => {
       <Flexbox className={styles.minimal} gap={minimalStackGap}>
         <HomeHeader centered />
         <div className={styles.inputArea}>
-          <InputArea
-            inputValue={inputValue}
-            mode={mode}
-            onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
-          />
+          <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </div>
         {drawers}
       </Flexbox>
@@ -491,31 +476,36 @@ const Home = memo(() => {
           <InputArea
             showNewModelShortcuts
             inputValue={inputValue}
-            mode={mode}
             onInputValueChange={handleInputValueChange}
-            onModeChange={setMode}
           />
         </Flexbox>
         <HomeModeContent
           inlineRail={railCollapsed && isLogin}
-          mode={mode}
           onSuggestionSelect={handleSuggestionSelect}
         />
       </Flexbox>
 
       {isLogin && (
+        // An empty rail collapses with the main column: the widened column runs
+        // under this aside, which would otherwise sit on top (z-index 1) as an
+        // invisible layer swallowing clicks on the column's right-hand buttons.
+        // The inbox stays mounted so it can report new cards and reopen the rail.
         <aside
-          aria-hidden={railCollapsed}
+          aria-hidden={contentCollapsed}
           className={cx(styles.rail, styles.railSurface)}
-          data-collapsed={railCollapsed}
+          data-collapsed={contentCollapsed}
           data-testid={'home-rail'}
           id={'home-rail'}
-          inert={railCollapsed}
+          inert={contentCollapsed}
         >
           {/* The inbox reads assistant replies, which carry internal entity
               links; only the acceptance drawer can show a detail here. */}
           <EntityLinkHostProvider portal={HOME_ENTITY_PORTAL_SCOPE}>
-            <HomeInbox {...RAIL_INBOX_PROPS} variant={'rail'} onRailEmptyChange={setRailEmpty} />
+            <HomeInbox
+              {...RAIL_INBOX_PROPS}
+              variant={'rail'}
+              onRailStateChange={handleRailStateChange}
+            />
           </EntityLinkHostProvider>
         </aside>
       )}

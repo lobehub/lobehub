@@ -8,7 +8,7 @@ import {
 } from './calibration';
 import { computeTurnCostUsd, totalTokens } from './cost';
 import { selectAccount, summarizeAvailability } from './loadBalancer';
-import { buildClaudeQuotaWindows, dropRetiredLimits } from './readings';
+import { buildClaudeQuotaWindows, dropRetiredLimits, isSessionLimit } from './readings';
 import type { QuotaLimitReading } from './types';
 import { CLAUDE_SESSION_WINDOW_SECONDS, windowSecondsForKind } from './types';
 import { findWindowAt, isWindowContaminated, projectWindows } from './windows';
@@ -218,6 +218,27 @@ describe('windowsToCalibrationIntervals', () => {
 });
 
 // ── readings → display windows ────────────────────────────────────────────────
+describe('isSessionLimit', () => {
+  const base: QuotaLimitReading = {
+    capturedAt: 0,
+    limitType: 'session',
+    resetsAt: null,
+    scopeKey: '',
+    utilization: 0,
+  };
+
+  it('matches the account-wide 5-hour window in either spelling', () => {
+    expect(isSessionLimit(base)).toBe(true);
+    expect(isSessionLimit({ ...base, limitType: 'five_hour' })).toBe(true);
+  });
+
+  it('does not take a scoped session bucket for the account session', () => {
+    // Codex reports a 5-hour window per metered bucket; `codex_other` must not
+    // stand in for (and overwrite) the main one.
+    expect(isSessionLimit({ ...base, scopeKey: 'codex_other' })).toBe(false);
+  });
+});
+
 describe('buildClaudeQuotaWindows', () => {
   const now = Date.parse('2026-07-12T18:00:00Z');
   const reading = (over: Partial<QuotaLimitReading> = {}): QuotaLimitReading => ({

@@ -40,7 +40,6 @@ import MarketAgentSkillPopoverContent from '@/features/ChatInput/ActionBar/Tools
 import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
 import ToolItemDetailPopover from '@/features/ChatInput/ActionBar/Tools/ToolItemDetailPopover';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
-import { createSkillStoreModal } from '@/features/SkillStore';
 import {
   getConnectedConnectorIds,
   getConnectorIdentifiers,
@@ -860,7 +859,7 @@ const AgentTool = memo<AgentToolProps>(
         loading={updating}
         size={'small'}
         style={variant === 'list' ? undefined : { color: cssVar.colorTextSecondary }}
-        type={'text'}
+        variant={'ghost'}
       >
         {kind === 'tools'
           ? t('settingAgent.agentTools.add')
@@ -1043,10 +1042,6 @@ const AgentTool = memo<AgentToolProps>(
               items={pickerItems}
               toolsOnly={kind === 'tools'}
               onClose={() => setDropdownOpen(false)}
-              onOpenStore={() => {
-                setDropdownOpen(false);
-                createSkillStoreModal();
-              }}
             />
           )}
           positionerProps={{

@@ -154,12 +154,12 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
           disabled={isNavigating}
           icon={Undo2Icon}
           style={{ color: cssVar.colorTextDescription }}
-          type={'text'}
+          variant={'ghost'}
           onClick={handleBack}
         >
           {t('back')}
         </Button>
-        <Button disabled={isNavigating} type={'primary'} onClick={handleNext}>
+        <Button disabled={isNavigating} variant={'primary'} onClick={handleNext}>
           {t('next')}
         </Button>
       </Flexbox>

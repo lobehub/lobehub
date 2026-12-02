@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { getErrorCodeSpec, StructuredOutputError } from '@lobechat/model-runtime';
-import type { OpenAIChatMessage } from '@lobechat/types';
+import type { ModelUsage, OpenAIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -17,12 +17,28 @@ import type {
 
 type Input = Pick<TextGenerationRequest, 'messages' | 'model' | 'prompt' | 'provider' | 'system'>;
 
+export interface ModelTarget {
+  model: string;
+  provider: string;
+}
+
 /**
  * Runtime statuses that describe the caller's request (budget, quota, input),
  * kept as they are. Others — provider auth, outages and the runtime's own 4xx
  * codes such as 471 — are the provider's problem and answer 502.
  */
 const CALLER_STATUSES = new Set([400, 402, 413, 422, 429]);
+
+const toUsage = (usage: ModelUsage | undefined): TextGeneration['usage'] =>
+  usage
+    ? {
+        cachedInputTokens: usage.inputCachedTokens ?? null,
+        inputTokens: usage.totalInputTokens ?? null,
+        outputTokens: usage.totalOutputTokens ?? null,
+        reasoningTokens: usage.outputReasoningTokens ?? null,
+        totalTokens: usage.totalTokens ?? null,
+      }
+    : null;
 
 const pickString = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value : undefined;
@@ -73,8 +89,11 @@ export class TextGenerationRestService extends BaseService {
     return new AiGenerationService(this.db, this.userId, this.workspaceId);
   }
 
-  /** Model and provider, defaulting both together so a bare `model` keeps its own provider. */
-  private async resolveModel(input: Input) {
+  /**
+   * Model and provider, defaulting both together so a bare `model` keeps its own provider.
+   * Refuses a model the caller may not use, before anything is spent.
+   */
+  async resolveModel(input: Input): Promise<ModelTarget> {
     const model = input.model ?? DEFAULT_MODEL;
     const provider = input.provider ?? (input.model ? undefined : DEFAULT_PROVIDER);
     if (!provider) {
@@ -100,8 +119,8 @@ export class TextGenerationRestService extends BaseService {
     ];
   }
 
-  async generateText(input: TextGenerationRequest): Promise<TextGeneration> {
-    const { model, provider } = await this.resolveModel(input);
+  async generateText(input: TextGenerationRequest, target?: ModelTarget): Promise<TextGeneration> {
+    const { model, provider } = target ?? (await this.resolveModel(input));
     try {
       const result = await this.ai.generateText(
         {
@@ -113,30 +132,26 @@ export class TextGenerationRestService extends BaseService {
         },
         { metadata: { trigger: RequestTrigger.Api } },
       );
-      const usage = result.usage;
       return {
         finishReason: result.finishReason ?? null,
         model,
         provider,
         reasoning: result.reasoning ?? null,
         text: result.text,
-        usage: usage
-          ? {
-              inputTokens: usage.totalInputTokens ?? null,
-              outputTokens: usage.totalOutputTokens ?? null,
-              reasoningTokens: usage.outputReasoningTokens ?? null,
-              totalTokens: usage.totalTokens ?? null,
-            }
-          : null,
+        usage: toUsage(result.usage),
       };
     } catch (error) {
       throw toApiError(error);
     }
   }
 
-  async generateObject(input: ObjectGenerationRequest): Promise<ObjectGeneration> {
-    const { model, provider } = await this.resolveModel(input);
+  async generateObject(
+    input: ObjectGenerationRequest,
+    target?: ModelTarget,
+  ): Promise<ObjectGeneration> {
+    const { model, provider } = target ?? (await this.resolveModel(input));
     let object: unknown;
+    let usage: ModelUsage | undefined;
     try {
       object = await this.ai.generateObject(
         {
@@ -150,7 +165,12 @@ export class TextGenerationRestService extends BaseService {
             strict: input.strict,
           },
         },
-        { metadata: { trigger: RequestTrigger.Api } },
+        {
+          metadata: { trigger: RequestTrigger.Api },
+          onUsage: (reported) => {
+            usage = reported;
+          },
+        },
       );
     } catch (error) {
       if (error instanceof StructuredOutputError) object = undefined;
@@ -164,6 +184,6 @@ export class TextGenerationRestService extends BaseService {
         'The model reply was not a JSON object matching the schema',
       );
     }
-    return { model, object: object as Record<string, unknown>, provider };
+    return { model, object: object as Record<string, unknown>, provider, usage: toUsage(usage) };
   }
 }

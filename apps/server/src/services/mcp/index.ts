@@ -48,8 +48,12 @@ import {
   getMCPLogOrigin,
 } from '@/libs/mcp/utils';
 
-import { type ProcessContentBlocksFn } from './contentProcessor';
-import { contentBlocksToString } from './contentProcessor';
+import {
+  contentBlocksToString,
+  type McpResultImage,
+  type ProcessContentBlocksFn,
+  toMcpResultState,
+} from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
 
 const log = debug('lobe-mcp:service');
@@ -75,6 +79,8 @@ export interface MCPToolCallProcessedResult {
   error?: Error;
   state: {
     content: any[];
+    /** Uploaded image blocks, for vision models (see `uploadedImagesOf`). */
+    images?: McpResultImage[];
     isError?: boolean;
     mcpApp?: McpAppToolState;
   };
@@ -131,7 +137,7 @@ export class MCPService {
     // Convert content blocks to string
     const content = contentBlocksToString(newContent);
 
-    const state = { ...result, content: newContent };
+    const state = toMcpResultState(result, newContent);
 
     return {
       content,
@@ -244,13 +250,17 @@ export class MCPService {
      * List on a session that announces MCP Apps (the user's `mcp_apps` flag):
      * a server may list the tools only its views call just to such a client.
      */
-    { mcpApps = false, mcpEvents = false }: MCPClientOptions = {},
+    {
+      mcpApps = false,
+      mcpEvents = false,
+      refreshCatalog = false,
+    }: MCPClientOptions & { refreshCatalog?: boolean } = {},
   ): Promise<McpTool[]> {
     return this.withSessionRetry(
       params,
       'listing tools',
       async (client) => {
-        const result = await client.listTools();
+        const result = await client.listTools({ refreshCatalog });
         log(`Tools listed successfully, result count: %d`, result.length);
         return result;
       },

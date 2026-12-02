@@ -70,7 +70,7 @@ const TraceIdError = memo<TraceIdErrorProps>(
                 disabled={!onRetry && disabled}
                 icon={<Icon icon={RotateCw} />}
                 loading={!onRetry && loading}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleRetry}
               >
                 {t('unknownError.retry')}

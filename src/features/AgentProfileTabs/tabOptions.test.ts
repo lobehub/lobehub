@@ -250,6 +250,23 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ]);
   });
 
+  it('lists instruction for a heterogeneous agent its core instruction reaches', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      heterogeneous: true,
+      instructionSupported: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'profile',
+      'instruction',
+      'engine',
+      'environment',
+      'channel',
+      'statistics',
+    ]);
+  });
+
   it('keeps tools when it owns the current page even if the agent has none', () => {
     const options = buildAgentProfileTabOptions({
       ...base,

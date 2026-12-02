@@ -10,17 +10,20 @@ import type {
   OnFinishData,
 } from '@lobechat/model-runtime';
 import {
+  cacheTTLToSeconds,
   consumeStreamUntilDone,
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
   ModelEmptyError,
   ModelRefusalError,
+  resolveImplicitCacheTTLSeconds,
 } from '@lobechat/model-runtime';
 import type {
   AgentShareVisitorIds,
   ChatImageItem,
   ChatToolPayload,
   GroundingSearch,
+  MessagePromptCache,
   MessageToolCall,
   ModelPerformance,
   ModelReasoning,
@@ -85,6 +88,8 @@ interface CreateServerCallLlmAttemptInput {
    */
   agentShareVisitorIds?: AgentShareVisitorIds;
   attempt: number;
+  /** See `RuntimeExecutorContext.billingAgentId`. */
+  billingAgentId?: string;
   blobStore?: BlobStore;
   chatPayload: ChatStreamPayload;
   /** Client IP of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
@@ -208,6 +213,7 @@ export class ServerCallLlmAttempt {
   private readonly onFirstChunk: () => void;
   private readonly operationLogId: string;
   private readonly provider: string;
+  private promptCache?: MessagePromptCache;
   private reasoning?: ModelReasoning;
   private readonly reasoningPartEvents: ContentPartData[] = [];
   private readonly resolved: ServerCallLlmTooling['resolved'];
@@ -227,6 +233,7 @@ export class ServerCallLlmAttempt {
   constructor({
     agentShareVisitorIds,
     attempt,
+    billingAgentId,
     blobStore,
     chatPayload,
     getToolActivationContext,
@@ -261,6 +268,7 @@ export class ServerCallLlmAttempt {
     this.resolved = resolved;
     this.runtimeMetadata = {
       agentShare: agentShareVisitorIds,
+      billingAgentId,
       clientIp,
       operationId: ctx.operationId,
       topicId,
@@ -331,6 +339,7 @@ export class ServerCallLlmAttempt {
       this.chatPayload.tools?.length ?? 0,
     );
 
+    const requestStartedAt = Date.now();
     const chatOptions: ChatMethodOptions = {
       callback: {
         onBase64Image: async ({ image }) => {
@@ -341,6 +350,14 @@ export class ServerCallLlmAttempt {
         onCompletion: async (data) => {
           this.completion = data;
           if (data.usage) this.usage = data.usage;
+          // Providers that cache on their own (OpenAI, Kimi, ...) state no lifetime; use the
+          // family's known one, but only once the reply shows the channel actually caches.
+          const ttlSeconds =
+            cacheTTLToSeconds(data.pricingOptions?.lookupParams?.ttl) ??
+            (data.usage?.inputCachedTokens
+              ? resolveImplicitCacheTTLSeconds(this.model)
+              : undefined);
+          this.promptCache = ttlSeconds ? { requestStartedAt, ttlSeconds } : undefined;
           if (data.speed) this.speed = data.speed;
           if (data.finishReason) this.finishReason = data.finishReason;
           if (data.reasoning) this.reasoning = data.reasoning;
@@ -475,6 +492,7 @@ export class ServerCallLlmAttempt {
       hasContentImages: this.streamSink.hasContentImages,
       hasReasoningImages: this.streamSink.hasReasoningImages,
       imageList: [...this.imageList],
+      promptCache: this.promptCache,
       reasoning: this.reasoning,
       reasoningParts: [...this.streamSink.reasoningParts],
       speed: this.speed,

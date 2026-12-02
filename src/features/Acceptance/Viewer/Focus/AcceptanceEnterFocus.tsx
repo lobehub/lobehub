@@ -34,7 +34,7 @@ const AcceptanceEnterFocus = () => {
       icon={<Icon icon={ChevronRight} size={14} />}
       size={'small'}
       style={{ alignSelf: 'center' }}
-      type={'text'}
+      variant={'ghost'}
       onClick={() =>
         navigate(
           acceptanceCheckPath(acceptanceId, checks[0]!.id, routeBase) +

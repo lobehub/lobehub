@@ -2,6 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  getSandboxStorageAccess: vi.fn(),
   driveFolderExists: vi.fn(),
   ensureDriveFolder: vi.fn(),
   findEnvironmentById: vi.fn(),
@@ -24,6 +25,10 @@ vi.mock('@/server/services/scm/cloneCredential', () => ({
     const credential = await mocks.resolveScmCloneCredential(params);
     return credential ? [credential] : [];
   },
+}));
+
+vi.mock('@/business/server/sandboxStorageAccess', () => ({
+  getSandboxStorageAccess: mocks.getSandboxStorageAccess,
 }));
 
 vi.mock('../entitlement', () => ({
@@ -72,6 +77,7 @@ const resolve = (overrides: Record<string, unknown> = {}) =>
 
 describe('resolveSandboxSessionConfig', () => {
   beforeEach(() => {
+    mocks.getSandboxStorageAccess.mockReset();
     resolveSandboxStorageClaim.mockReset();
     findById.mockReset();
     findInstanceById.mockReset();
@@ -117,6 +123,61 @@ describe('resolveSandboxSessionConfig', () => {
   // T-14825: the cloud sandbox is not set up from an environment any more. A
   // conversation still bound to a legacy environment directory runs in that
   // directory as a plain folder on the drive — its files stay where they are.
+  it('keeps a blocked legacy placement out of device preparation and refuses sandbox execution', async () => {
+    mocks.getSandboxStorageAccess.mockReturnValue({
+      quotaBytes: 5,
+      readOnly: true,
+      startsAt: '2026-01-10T00:00:00Z',
+    });
+    findById.mockResolvedValue({
+      createdAt: new Date('2026-01-01'),
+      metadata: { sandboxWorkingDirectory: '.' },
+    });
+    await expect(resolve()).resolves.toMatchObject({
+      claim: null,
+      executionBlocked: expect.any(String),
+    });
+    await expect(resolve({ forExecution: true })).rejects.toThrow('Choose a cloud machine');
+    expect(mocks.driveFolderExists).not.toHaveBeenCalled();
+  });
+
+  it.each(['.', 'files'])(
+    'keeps the same drive and folder across grace-period executions (%s)',
+    async (folder) => {
+      mocks.getSandboxStorageAccess.mockReturnValue({
+        quotaBytes: CLAIM.quotaBytes,
+        readOnly: false,
+        startsAt: '2026-01-10T00:00:00Z',
+      });
+      findById.mockResolvedValue({
+        createdAt: new Date('2026-01-01'),
+        metadata: { sandboxWorkingDirectory: folder },
+      });
+      for (let run = 0; run < 2; run++) {
+        const placement = await resolve({ forExecution: true });
+        expect(placement).toMatchObject({ claim: CLAIM, drive: 'personal', mode: 'drive' });
+        expect(placement.cwd).toBe(folder === '.' ? undefined : folder);
+      }
+    },
+  );
+
+  it('drops a stale drive binding on a newly created topic during the grace period', async () => {
+    mocks.getSandboxStorageAccess.mockReturnValue({
+      quotaBytes: 5,
+      readOnly: false,
+      startsAt: '2026-01-10T00:00:00Z',
+    });
+    findById.mockResolvedValue({
+      createdAt: new Date('2026-01-11'),
+      metadata: { sandboxWorkingDirectory: '.' },
+    });
+    await expect(resolve({ forExecution: true })).resolves.toMatchObject({
+      claim: null,
+      mode: 'ephemeral',
+    });
+    expect(resolveSandboxStorageClaim).not.toHaveBeenCalled();
+  });
+
   it('runs a legacy environment directory as a folder, without its environment', async () => {
     await expect(resolve()).resolves.toEqual({
       claim: CLAIM,

@@ -18,6 +18,8 @@ vi.mock('../../device/mcp', () => ({
 const createClient = () => {
   const handlers: Record<string, (...args: any[]) => Promise<void>> = {};
   const client = {
+    connectionStatus: 'connected',
+    off: vi.fn(),
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
     }),
@@ -79,13 +81,46 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
 
     expect(executeToolCall).not.toHaveBeenCalled();
     expect(executeDeviceMcpCall).toHaveBeenCalledWith(
-      { apiName: 'runCommand', arguments: '{"command":"id"}', params, timeout: 30_000 },
+      {
+        apiName: 'runCommand',
+        arguments: '{"command":"id"}',
+        cancelOn: expect.any(AbortSignal),
+        params,
+        timeout: 30_000,
+      },
       expect.any(Function),
     );
     expect(client.sendToolCallResponse).toHaveBeenCalledWith({
       requestId: 'req-1',
       result: expect.objectContaining({ content: 'mcp tool ran', success: true }),
     });
+  });
+
+  it('ends the questions of an MCP call once the connection that delivered it is lost', async () => {
+    let cancelOn: AbortSignal | undefined;
+    let finish!: () => void;
+    vi.mocked(executeDeviceMcpCall).mockImplementationOnce(async (call) => {
+      cancelOn = call.cancelOn;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return { content: 'mcp tool ran', success: true };
+    });
+    const params = {
+      args: [],
+      command: 'mcp-server',
+      name: 'some-mcp-server',
+      type: 'stdio' as const,
+    };
+    const running = handlers.tool_call_request(
+      toolCallRequest({ identifier: 'some-mcp-server', params, type: 'mcp' }),
+    );
+    await vi.waitFor(() => expect(cancelOn).toBeDefined());
+    expect(cancelOn!.aborted).toBe(false);
+    await handlers.status_changed('reconnecting');
+    expect(cancelOn!.aborted).toBe(true);
+    finish();
+    await running;
   });
 
   it('fails an MCP call that carries no connection params', async () => {

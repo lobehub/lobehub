@@ -83,11 +83,15 @@ const GithubAccessRecovery = memo<{ onResolved: () => void; recovery: 'access' |
             {t('market.skills.github.recovery.desc')}
             <Flexbox horizontal gap={8} wrap={'wrap'}>
               {!isAllConnected && (
-                <Button loading={isConnecting} type={'fill'} onClick={() => void connectGithub()}>
+                <Button
+                  loading={isConnecting}
+                  variant={'secondary'}
+                  onClick={() => void connectGithub()}
+                >
                   {t('market.skills.github.recovery.connect')}
                 </Button>
               )}
-              <Button icon={KeyRound} type={'fill'} onClick={() => void addToken()}>
+              <Button icon={KeyRound} variant={'secondary'} onClick={() => void addToken()}>
                 {t('market.skills.github.recovery.addToken')}
               </Button>
             </Flexbox>

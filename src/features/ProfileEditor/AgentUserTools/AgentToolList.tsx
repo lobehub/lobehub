@@ -1,7 +1,7 @@
 'use client';
 
 import { upsertConnectorEnabled } from '@lobechat/types';
-import { Button, type ItemType } from '@lobehub/ui';
+import { Button, Flexbox, type ItemType, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -15,7 +15,8 @@ import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDrop
 import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
 import { useControls } from '@/features/ChatInput/ActionBar/Tools/useControls';
 import { createStore, Provider } from '@/features/ChatInput/store';
-import { createSkillStoreModal } from '@/features/SkillStore';
+import { buildInstalledDetailPath } from '@/features/Marketplace/paths';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -32,7 +33,11 @@ import ToolListGroup, { type ToolGroupMeta } from '../ToolListGroup';
 import { buildAgentToolRows, countAvailableTools } from './agentToolRows';
 import CapabilitySettingsButton, { isConfigurableCapability } from './CapabilitySettingsButton';
 import ConnectionMenu from './ConnectionMenu';
-import { isAvailableLibraryConnection, isComposioConnection } from './useOwnConnection';
+import {
+  isAvailableLibraryConnection,
+  isComposioConnection,
+  ownConnectionSettingsPath,
+} from './useOwnConnection';
 
 interface Props extends Pick<AgentToolProps, 'onOpenDetail'> {
   agentId: string;
@@ -40,8 +45,9 @@ interface Props extends Pick<AgentToolProps, 'onOpenDetail'> {
 }
 
 const Tools = ({ agentId, group, onOpenDetail }: Props) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'tool']);
   const tools = useControls();
+  const navigate = useWorkspaceAwareNavigate();
   const [open, setOpen] = useState(false);
 
   const activeWorkspaceId = useActiveWorkspaceId();
@@ -118,6 +124,56 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
     });
   };
 
+  const pickerControl = (tool: (typeof tools.toolOptions)[number]) => {
+    if (tool.connectionAction) return tool.connectionAction;
+    if (tool.unavailableMcp) {
+      const connector =
+        agentConnectors.find((c) => c.agentId === agentId && c.identifier === tool.id) ??
+        tool.unavailableMcp;
+      return (
+        <Flexbox horizontal align="center" gap={8} justify="space-between">
+          <Flexbox style={{ minWidth: 0 }}>
+            <Text ellipsis>{tool.title}</Text>
+            <Text fontSize={12} type="secondary">
+              {connector.isEnabled
+                ? t('connector.notConnected', { ns: 'tool' })
+                : t('settingTool.item.disabled')}
+            </Text>
+          </Flexbox>
+          <Button
+            size="small"
+            variant="ghost"
+            onClick={() => {
+              setOpen(false);
+              navigate(
+                connector.agentId
+                  ? ownConnectionSettingsPath(connector.id)
+                  : buildInstalledDetailPath(
+                      'mcp',
+                      connector.identifier,
+                      'mcp-connector',
+                      connector.visibility,
+                    ),
+              );
+            }}
+          >
+            {t('settingAgent.tools.connection.manage')}
+          </Button>
+        </Flexbox>
+      );
+    }
+
+    return (
+      <ToolItem
+        checked={tool.enabled}
+        disabled={!tools.canEdit || !tool.canDisable}
+        id={tool.id}
+        label={tool.title}
+        onUpdate={(id, enabled) => tools.setPolicy(id, enabled ? 'auto' : 'disabled')}
+      />
+    );
+  };
+
   const items: ItemType[] = (['lobehub', 'community', 'custom'] as const).flatMap((source) => {
     const children = tools.toolOptions
       .filter((tool) => tool.group === source)
@@ -126,15 +182,7 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
         icon: tool.icon,
         searchText: tool.searchText,
         popoverContent: tool.detail,
-        label: tool.connectionAction ?? (
-          <ToolItem
-            checked={tool.enabled}
-            disabled={!tools.canEdit || !tool.canDisable}
-            id={tool.id}
-            label={tool.title}
-            onUpdate={(id, enabled) => tools.setPolicy(id, enabled ? 'auto' : 'disabled')}
-          />
-        ),
+        label: pickerControl(tool),
       }));
     return children.length
       ? [{ children, key: source, label: t(`skillStore.tabs.${source}`), type: 'group' as const }]
@@ -170,10 +218,6 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
                     }
                   : undefined
               }
-              onOpenStore={() => {
-                setOpen(false);
-                createSkillStoreModal();
-              }}
             />
           )}
           positionerProps={{
@@ -184,7 +228,7 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
           }}
           onOpenChange={setOpen}
         >
-          <Button disabled={!tools.canEdit} icon={PlusIcon} size="small" type="text">
+          <Button disabled={!tools.canEdit} icon={PlusIcon} size="small" variant="ghost">
             {t('settingAgent.agentTools.add')}
           </Button>
         </ActionDropdown>

@@ -186,7 +186,7 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
                 title={t('devices.connectWizard.desktop.step1')}
               >
                 <a href={DOWNLOAD_URL.default} rel="noreferrer" target="_blank">
-                  <Button icon={<Icon icon={DownloadIcon} />} type={'primary'}>
+                  <Button icon={<Icon icon={DownloadIcon} />} variant={'primary'}>
                     {t('devices.connectWizard.desktop.downloadLink')}
                   </Button>
                 </a>

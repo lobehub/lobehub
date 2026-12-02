@@ -1,8 +1,15 @@
-import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, open, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { buffer as readBuffer } from 'node:stream/consumers';
 
 import { WORKSPACE_HTML_ARTIFACT_MAX_FILE_BYTES } from '@lobechat/html-artifact/limits';
+import {
+  DEVICE_FILE_BYTES_LIMIT,
+  type DeviceFileExportBytes,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
 import { getMimeType, resolveMimeType } from '@lobechat/utils/mimeType';
 
 import type {
@@ -50,13 +57,6 @@ const DOCUMENT_PREVIEW_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
-/**
- * Documents above this raw size fall back to the content-less `binary` / `pdf`
- * variants: base64 inflates the payload ~4/3 and it must fit in a single
- * Gateway RPC response.
- */
-const MAX_DOCUMENT_PREVIEW_BYTES = 20 * 1024 * 1024;
-
 const serializePreviewFile = (buffer: Buffer, contentType: string): LocalFilePreview => {
   if (contentType.startsWith('image/')) {
     return { base64: buffer.toString('base64'), contentType, type: 'image' };
@@ -66,7 +66,7 @@ const serializePreviewFile = (buffer: Buffer, contentType: string): LocalFilePre
   }
   if (
     DOCUMENT_PREVIEW_MIME_TYPES.has(normalizeContentType(contentType)) &&
-    buffer.byteLength <= MAX_DOCUMENT_PREVIEW_BYTES
+    buffer.byteLength <= DEVICE_FILE_BYTES_LIMIT
   ) {
     return { base64: buffer.toString('base64'), contentType, type: 'document' };
   }
@@ -176,7 +176,7 @@ export const defaultGetLocalFilePreview = async (
     // Oversized documents can only ever produce the content-less fallback —
     // detect them by extension so the daemon never reads a 100 MB report into
     // memory just to discard it.
-    if (stats.size > MAX_DOCUMENT_PREVIEW_BYTES) {
+    if (stats.size > DEVICE_FILE_BYTES_LIMIT) {
       const extensionType = normalizeContentType(getMimeType(realFile));
       if (DOCUMENT_PREVIEW_MIME_TYPES.has(extensionType)) {
         if (accept === 'image') {
@@ -201,6 +201,54 @@ export const defaultGetLocalFilePreview = async (
     return { preview: serializePreviewFile(buffer, contentType), success: true };
   } catch (error) {
     return toLocalFilePreviewFailure(error);
+  }
+};
+
+/** A distinct gateway RPC so old clients cannot accidentally return a lossy or unchecked preview. */
+export const readFileForExport = async (
+  { approvedRoot, path: file, workingDirectory }: DeviceFileExportParams,
+  isRootApproved?: (realRoot: string) => boolean,
+): Promise<DeviceFileExportBytes> => {
+  if (
+    ![approvedRoot, workingDirectory, file].every(
+      (p) => typeof p === 'string' && path.isAbsolute(p),
+    )
+  )
+    throw new Error('Export requires absolute workspace paths');
+  const [root, cwd, target] = await Promise.all([
+    realpath(approvedRoot),
+    realpath(workingDirectory),
+    realpath(file),
+  ]);
+  const contains = (base: string, target: string) => {
+    const rel = path.relative(base, target);
+    return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
+  if (
+    !contains(root, cwd) ||
+    !contains(cwd, target) ||
+    (isRootApproved && !isRootApproved(root) && !isRootApproved(cwd))
+  )
+    throw new Error('File is outside the approved workspace');
+
+  // Do not block opening a FIFO. Size, type and bounded read use one fd.
+  const handle = await open(
+    target,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+  );
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) throw new Error('Export requires a regular file');
+    if (stats.size > DEVICE_FILE_BYTES_LIMIT)
+      throw new Error('File exceeds the 20 MiB device export limit');
+    const bytes = await readBuffer(
+      handle.createReadStream({ autoClose: false, end: DEVICE_FILE_BYTES_LIMIT }),
+    );
+    if (bytes.length > DEVICE_FILE_BYTES_LIMIT)
+      throw new Error('File exceeds the 20 MiB device export limit');
+    return { base64: bytes.toString('base64'), contentType: await resolveMimeType(target, bytes) };
+  } finally {
+    await handle.close();
   }
 };
 

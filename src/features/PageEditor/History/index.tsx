@@ -227,7 +227,7 @@ const HistoryPanel = memo(() => {
               className={styles.headerButton}
               icon={ArrowLeftIcon}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setRightPanelMode('copilot')}
             >
               {t('pageEditor.history.backToCopilot', { ns: 'file' })}

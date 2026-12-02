@@ -42,7 +42,7 @@ export const ErrorLine = memo<{ detail?: ReactNode; summary: ReactNode }>(({ sum
           {summary}
         </Text>
         {detail && (
-          <Button size={'small'} type={'text'} onClick={() => setOpen((value) => !value)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => setOpen((value) => !value)}>
             {open ? t('error.hideDetails') : t('error.showDetails')}
           </Button>
         )}

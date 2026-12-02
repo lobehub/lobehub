@@ -29,6 +29,7 @@ packages:
   - '../../packages/business/const'
   - '../../packages/types'
   - '../../packages/model-bank'
+  - '../../packages/token-estimator'
   - '../../packages/utils'
   - '.'
 
@@ -61,11 +62,16 @@ allowBuilds:
   node-mac-permissions: true
   protobufjs: false
 
+# Standalone installs relink the SDK used by the server's shared MCP client.
+patchedDependencies:
+  '@modelcontextprotocol/client@2.4.0': ../../patches/@modelcontextprotocol__client@2.4.0.patch
+
 overrides:
+  '@modelcontextprotocol/client@~2.4.0': 2.4.0
   node-gyp: ^12.4.0
   react: 19.2.7
   react-dom: 19.2.7
-  vitest: 5.0.3
+  vitest: 5.1.2
   'zod@^4': 4.6.5
 minimumReleaseAgeExclude:
   - '@auv-js/api-client@0.0.43'
@@ -79,3 +85,7 @@ minimumReleaseAgeExclude:
   - '@auv-js/sdk@0.0.43'
   - electron-sparkle-updater@0.5.3
   - '@lobehub/*'
+  - '@boxide/protocol-rbep@0.1.1'
+  - '@boxide/remote-exec@0.1.1'
+  - '@boxide/remote-fs@0.1.1'
+  - 'boxide-js@0.1.1'

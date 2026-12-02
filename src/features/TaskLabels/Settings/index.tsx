@@ -204,7 +204,7 @@ const TaskLabelsSettings = memo(() => {
           <Button
             disabled={!canManage}
             icon={PlusIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => openTaskLabelFormModal()}
           >
             {t('taskLabels.actions.create')}

@@ -1,4 +1,8 @@
-import { extractExecutionEnvironment, getShellSystemPrompt } from './systemRole';
+import {
+  deviceFileDelivery,
+  extractExecutionEnvironment,
+  getShellSystemPrompt,
+} from './systemRole';
 import { SkillsApiName } from './types';
 
 /**
@@ -23,8 +27,8 @@ export const SKILL_BOUND_API_NAMES: ReadonlySet<string> = new Set<string>([
  * Takes the manifest the run already resolved, so whatever the execution
  * environment or scope did to it (description preambles, hidden APIs, the
  * `<execution_environment>` fact) carries over. Returns `undefined` when
- * nothing is left, which is the case on a routed device and on an Agent Share
- * run: neither offers the sandbox shell through this tool.
+ * nothing is left (desktop-local or Agent Share). Remote devices retain file
+ * export without the sandbox shell.
  */
 export const resolveSkillsShellManifest = <
   T extends { api: { name: string }[]; systemRole?: string },
@@ -34,6 +38,16 @@ export const resolveSkillsShellManifest = <
   const api = manifest.api.filter(({ name }) => !SKILL_BOUND_API_NAMES.has(name));
   if (api.length === 0) return undefined;
 
+  // A device has no sandbox shell. Retain its file hand-off instructions,
+  // not the cloud sandbox instructions for the identically named export API.
+  if (
+    api.length === 1 &&
+    api[0].name === SkillsApiName.exportFile &&
+    'humanIntervention' in api[0] &&
+    api[0].humanIntervention === 'required'
+  ) {
+    return { ...manifest, api, systemRole: deviceFileDelivery };
+  }
   const offered = new Set(api.map(({ name }) => name));
   const role = getShellSystemPrompt({
     exportFile: offered.has(SkillsApiName.exportFile),

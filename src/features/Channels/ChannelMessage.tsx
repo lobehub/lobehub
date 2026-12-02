@@ -45,12 +45,13 @@ import { MessageAttachments } from './MessageAttachments';
 import { channelMessageTime, channelTimeFormatters } from './messagePresentation';
 import { MessageRoutingStatus } from './MessageReceipts';
 import { MessageSurfaces } from './MessageSurfaces';
+import PostedForLabel from './PostedForLabel';
 import { ReplyFailureCard } from './ReplyFailure';
 import { showsReplyQuote } from './replyQuote';
 import type { ReplyTopic } from './ReplyTopicPanel';
 import { ReplyWorks } from './ReplyWorks';
 import { shareRefusalOf } from './shareRefusal';
-import { ShareRefusalNotice } from './ShareRefusalNotice';
+import { ShareRefusalActions } from './ShareRefusalActions';
 import { styles } from './styles';
 import type { ChannelThreadDraft } from './threadDraft';
 import { ThreadPreviewCard } from './ThreadPreviewCard';
@@ -122,7 +123,9 @@ export const ChannelMessage = ({
   const timeFormats = useMemo(() => channelTimeFormatters(i18n.language), [i18n.language]);
   const date = new Date(message.createdAt);
   // Unassigned requests keep their identity row and recovery affordance.
-  const compact = continuation && !isRoot && message.routingStatus !== 'unassigned';
+  // A post for someone outside this Channel keeps its header, which says whom it is for.
+  const compact =
+    continuation && !isRoot && message.routingStatus !== 'unassigned' && !message.postedFor;
   // A continuation sits under its header, so its hover stamp only needs the clock.
   const timestamp = (
     <time
@@ -148,7 +151,10 @@ export const ChannelMessage = ({
       attachments: detail.attachments.filter((file) => message.fileIds.includes(file.id)),
     });
   const isRequest = message.author.type === 'user' && !isRoot;
-  const shareRefusal = isRequest && !delivery ? shareRefusalOf(detail, message.id) : undefined;
+  // A shared Agent's reply refused by a share limit: its text says why, the actions follow it.
+  const shareRefusal = message.replyError
+    ? shareRefusalOf(detail, message.replyError.jobId)
+    : undefined;
   const agentAuthorId = message.author.type === 'agent' ? message.author.id : null;
   const agentMember = agentAuthorId
     ? detail.members.find((member) => member.agentId === agentAuthorId)
@@ -250,18 +256,12 @@ export const ChannelMessage = ({
         placement="left"
         showHeader={!compact}
         style={{ paddingInlineStart: 48 }}
-        titleAddon={timestamp}
         avatar={{
           avatar: authorAvatar(message.author),
           title: message.author.name || t('deletedMember'),
         }}
         belowMessage={
-          delivery ??
-          (shareRefusal ? (
-            <ShareRefusalNotice {...shareRefusal} />
-          ) : isRequest ? (
-            <MessageRoutingStatus message={message} />
-          ) : undefined)
+          delivery ?? (isRequest ? <MessageRoutingStatus message={message} /> : undefined)
         }
         customAvatarRender={(_, avatar) => (
           <Flexbox {...stylex.props(styles.messageAvatar)}>
@@ -327,7 +327,7 @@ export const ChannelMessage = ({
                   icon={Reply}
                   size="small"
                   style={{ alignSelf: 'flex-start', maxWidth: '100%', minWidth: 0 }}
-                  type="text"
+                  variant="ghost"
                   onClick={() => onJumpToMessage?.(message.replyTo!)}
                 >
                   <Text ellipsis as="span" fontSize={12} type="secondary">
@@ -342,7 +342,11 @@ export const ChannelMessage = ({
                 </Text>
               ))}
             {message.fileIds.length > 0 && (
-              <MessageAttachments attachments={detail.attachments} fileIds={message.fileIds} />
+              <MessageAttachments
+                attachments={detail.attachments}
+                channelId={detail.channel.id}
+                fileIds={message.fileIds}
+              />
             )}
             {submittedAction ? (
               <ActionMessageCard fields={submittedAction.fields} title={submittedAction.title} />
@@ -368,6 +372,7 @@ export const ChannelMessage = ({
             )}
             {message.ask && <AskCard ask={message.ask} detail={detail} message={message} />}
             {!!message.works?.length && <ReplyWorks works={message.works} />}
+            {shareRefusal && <ShareRefusalActions {...shareRefusal} />}
             {failures?.map((job) => (
               <ReplyFailureCard job={job} key={job.id} />
             ))}
@@ -379,6 +384,16 @@ export const ChannelMessage = ({
               />
             )}
           </Flexbox>
+        }
+        titleAddon={
+          message.postedFor ? (
+            <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+              {timestamp}
+              <PostedForLabel postedFor={message.postedFor} />
+            </Flexbox>
+          ) : (
+            timestamp
+          )
         }
       />
       {hasToolbar && (

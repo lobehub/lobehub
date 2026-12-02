@@ -465,7 +465,7 @@ const MCPManifestForm = ({
               <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
                 <Button
                   loading={isTesting}
-                  type={!!mcpType ? 'primary' : undefined}
+                  variant={!!mcpType ? 'primary' : 'outline'}
                   onClick={isOAuth ? onAuthorizeOAuth : handleTestConnection}
                 >
                   {isOAuth ? t('dev.mcp.auth.oauth.authorize') : t('dev.mcp.testConnection')}

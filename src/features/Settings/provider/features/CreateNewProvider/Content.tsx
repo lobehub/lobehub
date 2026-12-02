@@ -171,7 +171,7 @@ const CreateNewProviderContent = memo(() => {
           />
         </Form.Field>
 
-        <Button block htmlType={'submit'} loading={loading} type={'primary'}>
+        <Button block htmlType={'submit'} loading={loading} variant={'primary'}>
           {t('createNewAiProvider.confirm')}
         </Button>
       </Flexbox>

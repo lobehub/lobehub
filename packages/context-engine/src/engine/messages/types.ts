@@ -2,6 +2,7 @@
 import type { AgentIdentityContext, FileContent, KnowledgeBaseInfo } from '@lobechat/prompts';
 import type {
   AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -230,6 +231,7 @@ export interface PlanTodoConfig {
  * MessagesEngine main parameters
  */
 export interface MessagesEngineParams {
+  contextReplay?: ContextReplayInput;
   enableMcpAppContext?: boolean;
   // ========== Required parameters ==========
   /** Original message list */
@@ -242,6 +244,9 @@ export interface MessagesEngineParams {
   modelKnowledgeCutoff?: string;
   /** Provider ID */
   provider: string;
+
+  /** Whether to inject the current model's name, cutoff and media capabilities (default: true) */
+  enableModelInfo?: boolean;
 
   // ========== System date ==========
   /** Whether to inject current date into system message (default: true) */

@@ -25,7 +25,7 @@
   "workingDirectory.checkoutFailed": "Checkout failed",
   "workingDirectory.chooseDifferentFolder": "Choose a folder...",
   "workingDirectory.clean": "clean",
-  "workingDirectory.clear": "Reset to default",
+  "workingDirectory.clear": "Clear selection",
   "workingDirectory.clearDefault": "Clear default",
   "workingDirectory.createBranchAction": "Checkout new branch…",
   "workingDirectory.createBranchTitle": "Create new branch",

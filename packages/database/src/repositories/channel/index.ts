@@ -30,8 +30,8 @@ import type { ChannelAddAgentInput } from './agent';
 import {
   addAgentMember,
   memberEnvironment,
-  requireAgentMember,
   requireChannelAgent,
+  requireManagedAgentMember,
   sharedAgentFields,
   sharedAgentView,
 } from './agent';
@@ -101,7 +101,7 @@ export type { ChannelErrorCode } from './error';
 export { ChannelError } from './error';
 export { ChannelExecutionRepository } from './execution';
 export { ChannelHistoryRepository } from './history';
-export { removeAgentFromProjectChannels } from './membership';
+export { projectChannelIds, removeAgentFromProjectChannels } from './membership';
 export type {
   ChannelCoAddressedAgent,
   ChannelOpeningCandidate,
@@ -166,6 +166,8 @@ export class ChannelRepository {
     userIds?: string[];
     /** The direct conversation binds another person's Agent through its live link share. */
     sharedAgent?: boolean;
+    /** Its Agent's owner opens it for this person by posting to them; see `requireChannelAgent`. */
+    openedByOwnerId?: string;
     visibility?: ChannelVisibility;
   }) =>
     this.db.transaction(async (tx) => {
@@ -182,10 +184,10 @@ export class ChannelRepository {
           'A direct conversation requires an Agent and private visibility',
         );
       if (agentId) {
-        // Only the service opens one with another person's shared Agent, after resolving the
-        // share the person reached; a plain Agent id never does.
+        // Only the services bind another person's Agent (a share, its owner's post); a bare id never.
         await requireChannelAgent(tx, this.workspaceId, this.userId, agentId, {
           allowShared: !!params.sharedAgent,
+          openedByOwnerId: params.openedByOwnerId,
         });
         const existing = await this.findDirect(tx, agentId);
         if (existing) return existing;
@@ -211,7 +213,7 @@ export class ChannelRepository {
       const member = await this.addOwner(tx, channel.id);
 
       if (agentId)
-        await addAgentMember(tx, channel, member, { agentId, config: params.agentConfig });
+        await addAgentMember(tx, channel, member, { agentId, config: params.agentConfig }, params);
       for (const agent of params.agents ?? []) await addAgentMember(tx, channel, member, agent);
       const access = { channel, member } satisfies ChannelAccess;
       for (const userId of new Set(params.userIds))
@@ -269,24 +271,18 @@ export class ChannelRepository {
       { minRole: 'admin' },
     );
 
-  /** Adds a usable Agent reference; a missing reference is allowed only for retained history. */
+  /** A usable Agent reference (missing only in retained history); see {@link addAgentMember}. */
   addAgent = async (channelId: string, input: ChannelAddAgentInput) =>
-    this.write(channelId, (tx, { channel, member }) => addAgentMember(tx, channel, member, input), {
-      minRole: 'admin',
-    });
+    this.write(channelId, (tx, { channel, member }) => addAgentMember(tx, channel, member, input));
 
-  /** The channel-local device and directory of one Agent member. */
+  /** The channel-local device and directory of one Agent member the caller manages. */
   agentEnvironment = async (channelId: string, memberId: string) =>
-    this.write(
-      channelId,
-      async (tx) => {
-        const member = await requireAgentMember(tx, channelId, memberId);
-        // The device owner is routing data, not something the editor chooses.
-        const { deviceId, workingDirectory } = memberEnvironment(member.config);
-        return { agentId: member.agentId, deviceId, workingDirectory };
-      },
-      { minRole: 'admin' },
-    );
+    this.write(channelId, async (tx, access) => {
+      const member = await requireManagedAgentMember(tx, access, channelId, memberId);
+      // The device owner is routing data, not something the editor chooses.
+      const { deviceId, workingDirectory } = memberEnvironment(member.config);
+      return { agentId: member.agentId, deviceId, workingDirectory };
+    });
 
   /**
    * Replaces one Agent member's channel-local environment. Claimed jobs keep the
@@ -297,28 +293,24 @@ export class ChannelRepository {
     memberId: string,
     config: ChannelMemberConfig,
   ) =>
-    this.write(
-      channelId,
-      async (tx, access) => {
-        const current = await requireAgentMember(tx, channelId, memberId);
-        const [member] = await tx
-          .update(channelMembers)
-          // The environment is replaced; the member's reply strategy is not part of it.
-          .set({
-            config: withMemberWake(
-              memberEnvironment(config),
-              current.config?.wake,
-              current.config?.muted,
-            ),
-          })
-          .where(eq(channelMembers.id, memberId))
-          .returning();
-        await audit(tx, channelId, 'member_environment_changed', memberId);
-        await syncMemberGrant(tx, access.channel, member, access.member);
-        return member;
-      },
-      { minRole: 'admin' },
-    );
+    this.write(channelId, async (tx, access) => {
+      const current = await requireManagedAgentMember(tx, access, channelId, memberId);
+      const [member] = await tx
+        .update(channelMembers)
+        // The environment is replaced; the member's reply strategy is not part of it.
+        .set({
+          config: withMemberWake(
+            memberEnvironment(config),
+            current.config?.wake,
+            current.config?.muted,
+          ),
+        })
+        .where(eq(channelMembers.id, memberId))
+        .returning();
+      await audit(tx, channelId, 'member_environment_changed', memberId);
+      await syncMemberGrant(tx, access.channel, member, access.member);
+      return member;
+    });
 
   /**
    * The channel's reply strategy and each active Agent member's own, as stored (not parsed):
@@ -422,7 +414,6 @@ export class ChannelRepository {
   removeMember = async (channelId: string, memberId: string): Promise<ChannelJobItem[]> =>
     this.write(channelId, (tx, access) => removeChannelMember(tx, access, memberId), {
       allowArchived: true,
-      minRole: 'admin',
     });
 
   /** The owner makes a person an admin or a plain member. See {@link setChannelMemberRole}. */

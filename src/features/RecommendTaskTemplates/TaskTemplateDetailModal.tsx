@@ -105,7 +105,7 @@ const TaskTemplateDetailContent = memo<TaskTemplateDetailContentProps>(
             disabled={disabled}
             loading={loading || pendingCreate}
             shape={'round'}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleAddTask}
           >
             {primaryButtonLabel}

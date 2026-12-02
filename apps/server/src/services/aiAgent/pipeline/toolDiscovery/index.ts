@@ -504,7 +504,12 @@ export const discoverTools = async (
     const gatewayConfigured = deviceGateway.isConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
-    ({ online: onlineDevices, sleepingCloud: sleepingCloudDevices } = await toolReads.devicePool);
+    let soleOwnDeviceId: string | undefined;
+    ({
+      online: onlineDevices,
+      sleepingCloud: sleepingCloudDevices,
+      soleOwnDeviceId,
+    } = await toolReads.devicePool);
     const deviceOnline = onlineDevices.length > 0;
 
     const toolsContext: ServerAgentToolsContext = {
@@ -591,6 +596,7 @@ export const discoverTools = async (
       boundDeviceId,
       gatewayConfigured,
       onlineDevices,
+      soleOwnDeviceId,
     });
     executionPlan = devicePlan.executionPlan;
     activeDeviceId = devicePlan.activeDeviceId;
@@ -921,6 +927,7 @@ export const discoverTools = async (
     agentPlugins,
     builtinModels,
     composioManifests,
+    configuredPluginIds,
     connectorManifests,
     connectorOwnershipNote,
     executionPlan,

@@ -1,14 +1,18 @@
 'use client';
 
 import { Avatar, confirmModal, cssVar, Icon } from '@lobehub/ui';
-import { Unplug } from 'lucide-react';
+import { KeyRound, Unplug } from 'lucide-react';
 import type React from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { canReplaceBorrowedAuthorization } from '@/features/Settings/skill/features/connectorRowState';
 import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import SkillListRow from '@/features/Settings/skill/features/SkillListRow';
+import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { usePermission } from '@/hooks/usePermission';
+import { useToolStore } from '@/store/tool';
+import { lobehubSkillStoreSelectors } from '@/store/tool/slices/lobehubSkillStore/selectors';
 
 import { useSkillConnect } from './useSkillConnect';
 
@@ -28,7 +32,13 @@ const Item = memo<ItemProps>(
   ({ description, icon, identifier, label, onOpenDetail, serverName, type }) => {
     const { t } = useTranslation('setting');
     const { allowed: canCreate } = usePermission('create_content');
-    const { allowed: canEdit } = usePermission('edit_own_content');
+    const { allowed: canEditContent } = usePermission('edit_own_content');
+    // Only workspace admins change a workspace's LobeHub Skill connection.
+    const lobehubServer = useToolStore(
+      lobehubSkillStoreSelectors.getServerByIdentifier(identifier),
+    );
+    const scope = useLobehubSkillScope(type === 'lobehub' ? lobehubServer : undefined, label);
+    const canEdit = canEditContent && (type !== 'lobehub' || scope.canManage);
 
     const { handleConnect, handleDisconnect, isConnected, isConnecting } = useSkillConnect({
       identifier,
@@ -48,7 +58,12 @@ const Item = memo<ItemProps>(
       if (!canEdit) return;
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        content: [
+          scope.disconnectNote,
+          t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        ]
+          .filter(Boolean)
+          .join(' '),
         okButtonProps: { danger: true },
         okText: t('tools.lobehubSkill.disconnect'),
         onOk: handleDisconnect,
@@ -56,14 +71,31 @@ const Item = memo<ItemProps>(
       });
     };
 
+    // The workspace uses a member's personal authorization: an admin replaces it
+    // with the workspace's own by authorizing it.
+    const replaceItems =
+      type === 'lobehub' && canReplaceBorrowedAuthorization(lobehubServer, canEdit)
+        ? [
+            {
+              disabled: !canCreate || isConnecting,
+              icon: <Icon icon={KeyRound} />,
+              key: 'replace',
+              label: t('tools.lobehubSkill.reference.replace'),
+              onClick: handleConnect,
+            },
+          ]
+        : [];
+
     return (
       <SkillListRow
+        description={isConnected ? scope.referenceNote : undefined}
         summary={localizedDescription}
         title={label}
         extra={
           isConnected ? (
             <RowMoreMenu
               items={[
+                ...replaceItems,
                 {
                   danger: true,
                   disabled: !canEdit,

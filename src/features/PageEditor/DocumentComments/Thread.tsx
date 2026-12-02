@@ -236,7 +236,7 @@ const Thread = memo<ThreadProps>(
                   <Button
                     loading={replies.isLoadingMore}
                     size={'small'}
-                    type={'text'}
+                    variant={'ghost'}
                     onClick={() => void replies.loadMore()}
                   >
                     {t('pageEditor.comments.loadMoreReplies')}

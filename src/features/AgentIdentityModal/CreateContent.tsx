@@ -11,7 +11,7 @@ import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVis
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 
-import BlindBoxAvatar from './BlindBoxAvatar';
+import DeviceField from './DeviceField';
 import IdentityFields from './IdentityFields';
 import {
   useCreateAgentIdentityForm,
@@ -21,9 +21,10 @@ import {
 export type CreateAgentIdentityContentProps = UseCreateAgentIdentityFormOptions;
 
 /**
- * Creating an agent is filling in who it is: avatar on top, then the same
- * identity fields the edit form has. Everything else (prompt, model, skills) is
- * configured on the profile page the new agent opens on.
+ * Creating an agent is saying who it is and where it works: avatar, name and
+ * role, then the device it runs on. The description and slug stay on the
+ * profile page, as does everything else (prompt, model, skills); an empty slug
+ * is generated.
  */
 const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
   ({ groupId, onCreated, visibility }) => {
@@ -37,9 +38,9 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
     const [avatarError, setAvatarError] = useState('');
     const form = useCreateAgentIdentityForm({
       groupId,
-      onCreated: (agentId) => {
+      onCreated: (agentId, created) => {
         close();
-        onCreated(agentId);
+        onCreated(agentId, created);
       },
       visibility: visibilityState.value,
     });
@@ -49,7 +50,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
         <Flexbox align={'center'} gap={8}>
           <EmojiPicker
             allowUpload
-            allowDelete={!!form.avatar}
+            allowDelete={form.avatar !== form.initialAvatar}
             customTabs={[createAgentCharacterTab()]}
             loading={form.uploading}
             locale={locale}
@@ -57,22 +58,16 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             shape={'square'}
             size={72}
             value={form.avatar}
-            // Same avatar the agent wears everywhere else. Without an emoji or
-            // image it is the generated character — which the agent's future id
-            // decides, so the preview cross-fades as a blind box rather than
-            // promising one character.
-            customRender={() =>
-              form.avatar ? (
-                <AgentAvatar
-                  avatar={form.avatar}
-                  className={'lobe-emoji-picker-avatar'}
-                  name={form.name}
-                  size={72}
-                />
-              ) : (
-                <BlindBoxAvatar className={'lobe-emoji-picker-avatar'} name={form.name} size={72} />
-              )
-            }
+            // Same avatar the agent will keep after creation: drawn once when
+            // the form opens and submitted directly unless the user picks another.
+            customRender={() => (
+              <AgentAvatar
+                avatar={form.avatar}
+                className={'lobe-emoji-picker-avatar'}
+                name={form.name}
+                size={72}
+              />
+            )}
             onDelete={() => form.setAvatar(undefined)}
             onChange={(avatar) => {
               setAvatarError('');
@@ -93,19 +88,25 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             </Text>
           )}
         </Flexbox>
-        <IdentityFields
-          form={form}
-          slugPlaceholder={t('settingAgent.slug.autoPlaceholder', { ns: 'setting' })}
-        />
+        <IdentityFields form={form} withDescription={false} withSlug={false} />
+        <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
         <CreateVisibilityField state={visibilityState} />
-        <Flexbox horizontal gap={8} justify={'flex-end'}>
+        {/* The slug field, which carries the form error on the edit form, is not
+          shown here, so a failed create reports itself beside the button that
+          caused it. */}
+        <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
+          {form.error && (
+            <Text fontSize={12} role={'alert'} style={{ flex: 1 }} type={'danger'}>
+              {form.error}
+            </Text>
+          )}
           <Button disabled={form.saving} onClick={() => close()}>
             {t('cancel', { ns: 'common' })}
           </Button>
           <Button
             disabled={form.saving || form.uploading}
             loading={form.saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               void form.submit();
             }}

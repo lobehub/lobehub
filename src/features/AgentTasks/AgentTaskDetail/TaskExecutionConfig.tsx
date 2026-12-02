@@ -11,15 +11,16 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import TaskExecutionControls from '../features/TaskExecutionControls';
+import AssigneeConfigPlaceholder from './AssigneeConfigPlaceholder';
+import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
+import { useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 /**
  * Where a task's runs go, on the task detail.
  *
- * Sits in the header's main column next to the assignee it inherits from, not
- * in the properties rail: the run location is what the run action above it will
- * do, and the directory follows from that target, so the three read as one
- * cluster. The rail keeps the independent properties (status, priority,
- * visibility, schedule).
+ * Sits in the properties rail's execution group, under the assignee it
+ * inherits from and the model it runs: the directory follows from the target,
+ * so the three read as one cluster.
  *
  * Read-only members still see it — knowing a task is pinned to another machine
  * is exactly the context they need — with the controls inert.
@@ -32,6 +33,8 @@ const TaskExecutionConfig = memo(() => {
   const { allowed: canEditTask } = usePermission('create_content');
   const userId = useUserStore(userProfileSelectors.userId);
   const createdByUserId = useTaskStore(taskDetailSelectors.activeTaskCreatedByUserId);
+  // The repo chip lists the assignee runtime's repositories.
+  const isAssigneeConfigResolving = useAssigneeConfigResolving(assigneeAgentId);
 
   // Derived from the raw `config` reference so the reader runs once per config
   // change: it builds a fresh object, which as a store selector would report a
@@ -46,6 +49,7 @@ const TaskExecutionConfig = memo(() => {
   );
 
   if (!assigneeAgentId) return null;
+  if (isAssigneeConfigResolving) return <AssigneeConfigPlaceholder width={180} />;
 
   // Keyed per task: a "not following" state with nothing picked yet belongs to
   // the task it was set on, not to the next one opened in this view.
@@ -53,6 +57,7 @@ const TaskExecutionConfig = memo(() => {
     <TaskExecutionControls
       assigneeAgentId={assigneeAgentId}
       canPinPrivateDevices={!!userId && createdByUserId === userId}
+      chipClassName={styles.propertyItem}
       disabled={!canEditTask}
       key={taskId}
       value={execution}

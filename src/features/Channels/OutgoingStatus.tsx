@@ -31,11 +31,11 @@ export function OutgoingStatus({
         {reasonKey ? t(reasonKey) : t('outgoing.failed')}
       </span>
       {canRetry && (
-        <Button size="small" type="text" onClick={() => onRetry(message)}>
+        <Button size="small" variant="ghost" onClick={() => onRetry(message)}>
           {t('outgoing.retry')}
         </Button>
       )}
-      <Button size="small" type="text" onClick={() => channelActions.discardSend(message)}>
+      <Button size="small" variant="ghost" onClick={() => channelActions.discardSend(message)}>
         {t('outgoing.discard')}
       </Button>
     </span>

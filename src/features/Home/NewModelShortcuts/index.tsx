@@ -155,7 +155,7 @@ export const NewModelShortcuts = () => {
                   disabled={(!!switchingKey && !isSwitching) || (item.type === 'chat' && !isReady)}
                   key={key}
                   loading={isSwitching}
-                  type={'text'}
+                  variant={'ghost'}
                   icon={
                     item.iconUrl ? (
                       <Avatar alt={''} avatar={item.iconUrl} size={16} />

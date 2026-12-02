@@ -6,26 +6,76 @@ import { type ListItem } from './types';
 
 export const menuKey = (provider: string, model: string) => `${provider}-${model}`;
 
+type ModelPredicate = (modelId: string, providerId: string) => boolean;
+
+/**
+ * Why a listed model cannot be picked from a provider, or `undefined` when it can. A
+ * restricted model keeps its upsell, so only an otherwise unrestricted one is disabled.
+ */
+export const resolveModelDisabledReason = (
+  {
+    getDisabledReason,
+    isModelRestricted,
+  }: {
+    getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
+    isModelRestricted?: ModelPredicate;
+  },
+  modelId: string,
+  providerId: string,
+): string | undefined =>
+  isModelRestricted?.(modelId, providerId) ? undefined : getDisabledReason?.(modelId, providerId);
+
+/**
+ * The switch panel's hide predicate: the business guard's `isModelHidden`, except that a
+ * model with a disabled reason stays listed (dimmed) so the viewer learns why it is out of
+ * reach. Other pickers keep hiding it.
+ */
+export const resolvePanelHiddenPredicate = (
+  isModelHidden?: ModelPredicate,
+  getModelDisabledReason?: (modelId: string, providerId: string) => string | undefined,
+): ModelPredicate | undefined =>
+  isModelHidden && getModelDisabledReason
+    ? (modelId, providerId) =>
+        isModelHidden(modelId, providerId) && !getModelDisabledReason(modelId, providerId)
+    : isModelHidden;
+
 export const getListItemKey = (item: ListItem): string => {
   switch (item.type) {
-    case 'model-item-single':
+    // One provider can list distinct models under the same display name (e.g. Higress's
+    // `gpt-35-turbo` and `gpt-35-turbo-16k`), so a single-provider row keys by its model id.
+    case 'model-item-single': {
+      return menuKey(item.data.providers[0].id, item.data.model.id);
+    }
+    // A merged row stands for every model sharing its display name.
     case 'model-item-multiple': {
       return item.data.displayName;
     }
-    case 'featured-model-item':
-    case 'provider-model-item': {
+    case 'featured-model-item': {
       return menuKey(item.provider.id, item.model.id);
-    }
-    case 'group-header': {
-      return `header-${item.provider.id}`;
-    }
-    case 'empty-model': {
-      return `empty-${item.provider.id}`;
     }
     case 'no-provider': {
       return 'no-provider';
     }
   }
+};
+
+interface VerticalEdges {
+  bottom: number;
+  top: number;
+}
+
+/**
+ * Scroll offset that brings `item` fully inside the scroll `container`, or the current offset when
+ * it is already visible. Edges are viewport coordinates, as `getBoundingClientRect` returns them.
+ */
+export const getRevealScrollTop = (
+  container: VerticalEdges,
+  item: VerticalEdges,
+  scrollTop: number,
+): number => {
+  if (item.top < container.top) return scrollTop - (container.top - item.top);
+  if (item.bottom > container.bottom) return scrollTop + (item.bottom - container.bottom);
+  return scrollTop;
 };
 
 /**

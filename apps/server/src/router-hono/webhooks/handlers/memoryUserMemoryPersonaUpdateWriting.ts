@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/server';
+import { appEnv } from '@/envs/app';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { MemoryExtractionWorkflowService } from '@/server/services/memory/userMemory/extract';
 import {
@@ -10,7 +11,6 @@ import {
 } from '@/server/services/memory/userMemory/persona/service';
 
 const userPersonaWebhookSchema = z.object({
-  baseUrl: z.string().url().optional(),
   mode: z.enum(['workflow', 'direct']).optional(),
   userId: z.string().optional(),
   userIds: z.array(z.string()).optional(),
@@ -18,12 +18,8 @@ const userPersonaWebhookSchema = z.object({
 
 type UserPersonaWebhookPayload = z.infer<typeof userPersonaWebhookSchema>;
 
-const normalizeUserPersonaPayload = (
-  payload: UserPersonaWebhookPayload,
-  fallbackBaseUrl?: string,
-) => {
+const normalizeUserPersonaPayload = (payload: UserPersonaWebhookPayload, baseUrl: string) => {
   const parsed = userPersonaWebhookSchema.parse(payload);
-  const baseUrl = parsed.baseUrl || fallbackBaseUrl;
 
   if (!baseUrl) throw new Error('Missing baseUrl for workflow trigger');
 
@@ -45,8 +41,8 @@ export const memoryUserMemoryPersonaUpdateWriting = async (c: Context) => {
 
   try {
     const json = await c.req.json();
-    const origin = new URL(c.req.url).origin;
-    const params = normalizeUserPersonaPayload(json, webhook.baseUrl || origin);
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
+    const params = normalizeUserPersonaPayload(json, baseUrl);
 
     if (params.userIds.length === 0) {
       return c.json({ error: 'userId or userIds is required' }, 400);

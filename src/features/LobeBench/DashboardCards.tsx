@@ -202,7 +202,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
               title={t('lobeBench.overview.card.noDataset')}
               action={
                 <WorkspaceLink style={{ textDecoration: 'none' }} to={to}>
-                  <Button size={'small'} type={'fill'}>
+                  <Button size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.card.openBenchmark')}
                   </Button>
                 </WorkspaceLink>
@@ -264,7 +264,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
                       : `${LOBE_BENCH_PATH}/experiments/new`
                   }
                 >
-                  <Button icon={Play} size={'small'} type={'fill'}>
+                  <Button icon={Play} size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.newExperiment')}
                   </Button>
                 </WorkspaceLink>

@@ -1,5 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 
+import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
   createLocalDirectory,
@@ -41,9 +42,20 @@ import type {
   CreateDirectoryParams,
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
-import { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE, type DeviceCliRestartParams } from '@lobechat/types';
+import {
+  AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCliRestartParams,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
+import { isPlainRecord } from '@lobechat/utils/object';
 
+import {
+  assertOutsideAgentCredentialRoot,
+  fileRpcGuardedPaths,
+} from './agentCredentials/pathGuard';
 import { toRedactedAgentCredentialError } from './agentCredentials/redact';
+import { defaultAgentCredentialRootDir } from './agentCredentials/store';
+import { getAntigravityQuota } from './antigravityQuota';
 import { listClaudeCodeMemory } from './claudeCodeMemory';
 import { getClaudeCodeQuota, type GetClaudeCodeQuotaParams } from './claudeCodeQuota';
 import { getCodexQuota, type GetCodexQuotaParams } from './codexQuota';
@@ -51,6 +63,7 @@ import {
   defaultCopyAssetForPublish,
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
+  readFileForExport,
 } from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
@@ -74,6 +87,7 @@ import type {
   ProjectDirectoryListParams,
   ProjectFileIndexParams,
   ProjectFileSearchParams,
+  ReadMcpUiResourceParams,
   ReadTerminalParams,
   ResizeTerminalParams,
   TrashLocalFilesParams,
@@ -95,6 +109,8 @@ export const DEVICE_RPC_METHODS = [
   'initWorkspace',
   'listHeterogeneousAgentModels',
   'listMcpTools',
+  'readMcpUiResource',
+  'getAntigravityQuota',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -107,6 +123,7 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'readFileForExport',
   'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
@@ -161,6 +178,7 @@ export const DEVICE_RPC_METHODS = [
   'installAgentCredential',
   'removeAgentCredential',
   'checkAgentCredential',
+  'runManagedCredentialCommand',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -191,7 +209,7 @@ const runAgentCredentialRpc = async <T>(
   }
 };
 
-/** Why a client that runs no MCP servers rejects `listMcpTools`. */
+/** Why a client that runs no MCP servers rejects `listMcpTools` and `readMcpUiResource`. */
 export const MCP_UNSUPPORTED_MESSAGE = 'This device client does not support MCP servers';
 
 /** Why a client without a recoverable trash (the CLI daemon) rejects `trashLocalFiles`. */
@@ -253,6 +271,16 @@ export const executeDeviceRpc = async (
   params: unknown,
   deps: DeviceControlDeps,
 ): Promise<unknown> => {
+  // No file RPC may read, list or write inside the agent-credential store,
+  // whatever `..` or symlink the path takes to get there.
+  const guardedPaths = fileRpcGuardedPaths(method, params);
+  if (guardedPaths.length > 0) {
+    await assertOutsideAgentCredentialRoot(
+      guardedPaths,
+      deps.agentCredentialRootDir ?? defaultAgentCredentialRootDir(),
+    );
+  }
+
   switch (method) {
     // Remote workspace share: the host owns the gateway connections, so both
     // handlers are host-injected. A host that can't manage a second connection
@@ -285,8 +313,17 @@ export const executeDeviceRpc = async (
       return deps.listMcpTools(params as ListMcpToolsParams);
     }
 
+    case 'readMcpUiResource': {
+      if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
+      return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
     case 'getClaudeCodeQuota': {
       return getClaudeCodeQuota(params as GetClaudeCodeQuotaParams);
+    }
+
+    case 'getAntigravityQuota': {
+      return getAntigravityQuota(params as AntigravityQuotaParams);
     }
 
     case 'getCodexQuota': {
@@ -335,6 +372,10 @@ export const executeDeviceRpc = async (
 
     case 'getLocalFilePreview': {
       return deps.getLocalFilePreview(params as LocalFilePreviewUrlParams);
+    }
+
+    case 'readFileForExport': {
+      return readFileForExport(params as DeviceFileExportParams, deps.isExportRootApproved);
     }
 
     case 'runWorktreeFileOperation': {
@@ -669,6 +710,25 @@ export const executeDeviceRpc = async (
 
     case 'checkAgentCredential': {
       return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runManagedCredentialCommand': {
+      if (!deps.runManagedCredentialCommand) throw new Error('This is not a managed device');
+      if (
+        !isPlainRecord(params) ||
+        Object.keys(params).length !== 1 ||
+        !Object.hasOwn(params, 'ticket') ||
+        typeof params.ticket !== 'string' ||
+        !params.ticket.length ||
+        params.ticket.length > 128
+      )
+        throw new Error('Invalid managed command request');
+      try {
+        return await deps.runManagedCredentialCommand(params.ticket);
+      } catch {
+        // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
+        throw new Error('Managed credential command unavailable');
+      }
     }
 
     default: {

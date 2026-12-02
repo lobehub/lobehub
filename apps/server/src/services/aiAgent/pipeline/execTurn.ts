@@ -25,6 +25,7 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
@@ -114,6 +115,8 @@ export const execAgentTurn = async (
     botSender,
     createdThreadId,
     externalOrigin,
+    apiKeyId,
+    oauthClientId,
     clientIp,
     userAgent,
     deviceId: requestedDeviceId,
@@ -139,9 +142,12 @@ export const execAgentTurn = async (
     webhookThread,
     openedByTopicId,
     taskId,
+    additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
     maxSteps,
+    timeLimitMs,
     disableLocalSystem,
     initialLlmCalls,
     initialStepCount,
@@ -336,6 +342,13 @@ export const execAgentTurn = async (
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
+    agentShare: requestedShareGate
+      ? {
+          agentId: requestedShareGate.agentId,
+          shareId: requestedShareGate.shareId,
+          visitorUserId: requestedShareGate.visitorUserId,
+        }
+      : undefined,
     hold: shouldHoldRunFee(params, { workspaceId: deps.workspaceId }),
     model: startingModel.model,
     provider: startingModel.provider,
@@ -404,6 +417,31 @@ export const execAgentTurn = async (
   );
 
   const onOperationCreated = async (id: string) => {
+    // Only the human-approved source rows can grant a credential. Model arguments,
+    // auto-run, and headless dispatch never enter this approval continuation.
+    const refs = shareGate
+      ? []
+      : await approvedCredentialReferences(
+          approvedToolEntries,
+          deps.userId,
+          deps.workspaceId,
+          approvalSourceOperationId,
+          async (sourceId) => {
+            const source = await deps.agentOperationModel.findOwnOperationById(sourceId);
+            if (
+              source?.topicId === appContext?.topicId &&
+              source?.userId === deps.userId &&
+              source.workspaceId === (deps.workspaceId ?? null)
+            )
+              return source.metadata;
+          },
+        );
+    if (
+      refs.length &&
+      !(await deps.agentOperationModel.mergeMetadata(id, { managedCredentialApprovals: refs }))
+    ) {
+      throw new Error('Could not record managed credential approval');
+    }
     // Approval continuations execute tools owned by an earlier assistant. Persist
     // those exact sources before dispatch; provider IDs and client operation IDs
     // alone cannot authorize an elicitation checkpoint.
@@ -882,6 +920,8 @@ export const execAgentTurn = async (
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
+        apiKeyId,
+        oauthClientId,
         approvalClaim,
         approvalSourceOperationId,
         approvalSourceToolMessageIds,
@@ -902,8 +942,10 @@ export const execAgentTurn = async (
         disabledPluginIds,
         discordContext,
         enableExpertise,
+        additionalContexts,
         evalContext,
         evalRuntime,
+        runtimePrompt,
         hooks,
         init,
         initialLlmCalls,
@@ -911,6 +953,7 @@ export const execAgentTurn = async (
         maxSteps,
         operationId,
         operationTaskId,
+        timeLimitMs,
         parentOperationId,
         providedApprovalResolutionRequestId,
         queueRetries,

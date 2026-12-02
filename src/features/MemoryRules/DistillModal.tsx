@@ -627,7 +627,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
           <Button
             disabled={kept.length === 0}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void save()}
           >
             {t('rules.distill.save', { count: kept.length })}
@@ -636,7 +636,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
           <Button
             disabled={!source || uploading}
             loading={step === 'reading'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void read()}
           >
             {t('rules.distill.read')}

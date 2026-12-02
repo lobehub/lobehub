@@ -84,7 +84,7 @@ export const ResetPasswordContent = ({
         />
       </Form.Field>
       {formError && <InlineErrorText style={{ marginBlockEnd: 12 }}>{formError}</InlineErrorText>}
-      <Button block htmlType="submit" loading={loading} size="large" type="primary">
+      <Button block htmlType="submit" loading={loading} size="large" variant="primary">
         {t('betterAuth.resetPassword.submit')}
       </Button>
     </Form>

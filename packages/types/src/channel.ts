@@ -11,6 +11,7 @@ import type {
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
+import type { ChannelReplyError } from './channelReplyError';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import { getWorkingDirEffectivePath } from './device';
 import type { BotWakeKind } from './signal';
@@ -160,6 +161,12 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * Worktrees per conversation branch that were dropped because their folder disappeared from
+   * the device. The next worktree for that branch gets a new git branch name, since the old
+   * branch still exists and `git worktree add -b` refuses it.
+   */
+  worktreeDrops?: Record<string, number>;
   /** Worktree per conversation branch: a Thread id, or `main` for the main timeline. */
   worktrees?: Record<string, ChannelMemberWorktree>;
   /** The configured directory could not host a worktree (e.g. not a git repo); retried later. */
@@ -187,42 +194,7 @@ export type ChannelMessageMetadata = Record<string, unknown> & {
   replyError?: ChannelReplyError;
 };
 
-/**
- * What the person can do about a failed reply, recommended first:
- * - `resume`: run it again in the same conversation (`channel.resumeJob`), continuing the
- *   Agent's session where it stopped.
- * - `retry`: run it again from the start (`channel.retryJob`).
- * - `switch_device`: the device was the cause; pick another one for the Agent, then retry.
- * - `request_access`: the requester may not use the Agent; ask its owner (`channel.requestAgentAccess`).
- */
-export type ChannelReplyErrorAction = 'request_access' | 'resume' | 'retry' | 'switch_device';
-
-/**
- * `metadata.replyError` of an Agent's message that stands in its reply slot (the request and the
- * Agent member) after the reply ended for a system reason. One per slot: a repeated failure
- * updates it (`attempts`), and the reply a later resume or retry publishes replaces it in place,
- * clearing this field. The message never wakes, mentions or routes anyone, and other Agents read
- * it only as a one-line note that the reply did not finish.
- */
-export interface ChannelReplyError {
-  actions: ChannelReplyErrorAction[];
-  /** Failures of this reply so far, counting this one. */
-  attempts: number;
-  /** The device that caused it, when it did. */
-  deviceId?: string | null;
-  /** Raw failure message, shown under "details"; redacted for a shared Agent's visitor. */
-  errorMessage?: string | null;
-  /** Raw failure type (a `ChatErrorType`, or a job-level cause such as `OperationAbandoned`). */
-  errorType?: string | null;
-  /** The failed job; its retry/resume procedures take this id. */
-  jobId: string;
-  /** ISO time of this failure. */
-  occurredAt: string;
-  /** The failed run; a repeated report of the same run changes nothing. */
-  operationId?: string | null;
-  /** One sentence explaining what happened, in the requester's language. */
-  summary: string;
-}
+export * from './channelReplyError';
 
 /** `metadata.replyError` of a failed reply's card, or undefined for anything else. */
 export const channelMessageReplyError = (
@@ -327,6 +299,37 @@ export const channelMessageEditedAt = (
 ): Date | null => {
   const editedAt = metadata?.editedAt;
   return typeof editedAt === 'string' ? new Date(editedAt) : null;
+};
+
+/**
+ * `metadata.postedFor` of an Agent's post (`lobe-channel.postMessage`) somewhere the person who
+ * asked for it is not: a shared Agent's post for a visitor in one of its owner's Channels, or any
+ * Agent's post in another person's direct conversation with it. Who asked, and, when they asked in
+ * a public Channel, a link back to it. Shown after the author's name, as "sent at <name>'s
+ * request"; the Agent reads it as `for` in its context, so a reply there goes back to them.
+ */
+export interface ChannelMessagePostedFor {
+  name: string;
+  /** Where they asked; set only when that Channel is public, so its readers can open it. */
+  source?: { channelId: string; title: string; url: string };
+  userId: string;
+}
+
+/** `metadata.postedFor` of an Agent's post, or undefined for anything else. */
+export const channelMessagePostedFor = (
+  metadata: ChannelMessageMetadata | null | undefined,
+): ChannelMessagePostedFor | undefined => {
+  const postedFor = metadata?.postedFor as Partial<ChannelMessagePostedFor> | undefined;
+  if (typeof postedFor?.userId !== 'string' || typeof postedFor.name !== 'string') return;
+  const source = postedFor.source;
+  return {
+    name: postedFor.name,
+    userId: postedFor.userId,
+    ...(typeof source?.channelId === 'string' &&
+      typeof source.url === 'string' && {
+        source: { channelId: source.channelId, title: source.title ?? '', url: source.url },
+      }),
+  };
 };
 
 /** `metadata.via` of a relayed request, or undefined for anything else. */
@@ -466,6 +469,8 @@ export interface ChannelContextMessage {
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
   id: string;
+  /** Set on an Agent's post made at someone's request (`metadata.postedFor`). */
+  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'userId'>;
   /** Set on a request that brings another Channel's reply back to the relaying Agent. */
   receipt?: ChannelMessageReceipt;
   replyToId?: string | null;
@@ -525,6 +530,11 @@ export interface ChannelDirectoryEntry {
    * other; `group`: everything else.
    */
   kind: 'agents' | 'direct' | 'group';
+  /**
+   * The people in it, by the names the Channel shows, so an Agent finds where it reaches someone,
+   * or posts to one of them directly by `userId`.
+   */
+  people?: Array<{ name: string; userId: string }>;
   projectId: string | null;
   title: string;
 }
@@ -794,7 +804,8 @@ export interface ChannelListItem {
   createdAt: Date;
   /**
    * What clients show as the Channel's name, computed by the server on every read: the project's
-   * name for a project's default Channel (`metadata.projectDefault`) while that project is live
+   * name for a project's default Channel (`metadata.projectDefault`, or an unmarked `General`
+   * Channel from before the mark in a project without a marked one) while that project is live
    * and named, otherwise `title`. Clients only read it; renaming still edits `title`.
    */
   displayTitle: string;
@@ -938,6 +949,8 @@ export interface ChannelPublicMessage {
   /** What the message is; its payload, if any, is in the field named after it. */
   kind?: ChannelMessageKind;
   mentions: string[];
+  /** The visitor a shared Agent posted this for, in a Channel they are not in; null otherwise. */
+  postedFor?: ChannelMessagePostedFor | null;
   /** Another Channel's reply this request brings back to the relaying Agent; null otherwise. */
   receipt?: ChannelMessageReceipt | null;
   recipientMemberIds: string[];
@@ -990,6 +1003,14 @@ export interface ChannelPublicJob {
   /** The acknowledgement the reply posted before its run, so its outcome can show under it. */
   openingMessageId?: string | null;
   publicationRevoked: boolean;
+  /**
+   * The request a reply still at work answers, as a bounded quote: who asked and what. Only on
+   * queued and running replies; null when that message is gone, absent from older servers.
+   */
+  request?: Pick<
+    ChannelPublicMessage,
+    'id' | 'author' | 'content' | 'deletedAt' | 'sequence' | 'threadId'
+  > | null;
   status: ChannelJobStatus;
   threadId: string | null;
   /**

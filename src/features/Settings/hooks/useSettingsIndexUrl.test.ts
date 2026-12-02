@@ -5,7 +5,10 @@ import { SettingsTabs } from '@/store/global/initialState';
 
 import { useSettingsIndexUrl } from './useSettingsIndexUrl';
 
-const mocks = vi.hoisted(() => ({ groups: [] as any[], serverConfigInit: false }));
+const mocks = vi.hoisted(() => ({
+  groups: [] as any[],
+  serverConfigInit: false,
+}));
 
 vi.mock('./useCategory', () => ({
   useCategory: () => mocks.groups,
@@ -17,14 +20,13 @@ vi.mock('@/store/serverConfig', () => ({
 }));
 
 describe('useSettingsIndexUrl', () => {
-  // Cold Electron load: flags arrive after the first render, and Plans only
-  // appears once they do. Redirecting on that first render would pick the
-  // wrong tab for the whole load.
-  it('waits for the server config, then picks the first space tab it reveals', () => {
+  // Cold Electron load: flags arrive after the first render. Redirecting on
+  // that first render could pick a tab the loaded config hides.
+  it('waits for the server config, then opens the first tab of the list', () => {
     mocks.serverConfigInit = false;
     mocks.groups = [
       { items: [{ key: SettingsTabs.Profile }], scope: 'account' },
-      { items: [{ key: SettingsTabs.ServiceModel }], scope: 'space' },
+      { items: [{ key: SettingsTabs.Plans }], scope: 'space' },
     ];
 
     const { rerender, result } = renderHook(() => useSettingsIndexUrl());
@@ -32,13 +34,8 @@ describe('useSettingsIndexUrl', () => {
     expect(result.current).toBeUndefined();
 
     mocks.serverConfigInit = true;
-    mocks.groups = [
-      { items: [{ key: SettingsTabs.Profile }], scope: 'account' },
-      { items: [{ key: SettingsTabs.Plans }], scope: 'space' },
-      { items: [{ key: SettingsTabs.ServiceModel }], scope: 'space' },
-    ];
     rerender();
 
-    expect(result.current).toBe('/settings/plans');
+    expect(result.current).toBe('/settings/profile');
   });
 });

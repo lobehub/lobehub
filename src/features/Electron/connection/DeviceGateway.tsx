@@ -180,7 +180,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, workspaceScoped }) => 
           </span>
           <Flexbox horizontal gap={4}>
             {failure.code !== 'not_signed_in' && failure.code !== 'invalid_gateway_url' && (
-              <Button outdent size="small" type="text" onClick={() => void connectGateway()}>
+              <Button size="small" variant="text" onClick={() => void connectGateway()}>
                 {t('gateway.retry')}
               </Button>
             )}

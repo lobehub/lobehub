@@ -103,6 +103,18 @@ describe('AiGenerationService.generateObject', () => {
     });
   });
 
+  it('hands the caller its usage callback, so the caller learns what the call used', async () => {
+    generateObject.mockResolvedValue({});
+    const onUsage = vi.fn();
+    const ai = new AiGenerationService({} as any, 'user-1');
+    await ai.generateObject(
+      { messages: [], model: 'gpt-4o', provider: 'openai' },
+      { metadata: { trigger: RequestTrigger.Chat }, onUsage },
+    );
+    const [, options] = generateObject.mock.calls[0];
+    expect(options.onUsage).toBe(onUsage);
+  });
+
   it('returns the runtime result with the typed cast applied', async () => {
     generateObject.mockResolvedValue({ completion: 'hello world' });
     const ai = new AiGenerationService({} as any, 'user-1');

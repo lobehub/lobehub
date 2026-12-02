@@ -62,7 +62,7 @@ const WorkspaceContent = memo(() => {
             <Text type="secondary">{t('user.workspaceProfile.setup.empty.description')}</Text>
           </Flexbox>
           {canEdit && onEditWorkspaceProfile && (
-            <Button type="primary" onClick={onEditWorkspaceProfile}>
+            <Button variant="primary" onClick={onEditWorkspaceProfile}>
               {t('user.workspaceProfile.setup.save')}
             </Button>
           )}
