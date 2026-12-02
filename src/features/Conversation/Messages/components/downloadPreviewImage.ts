@@ -1,5 +1,6 @@
 import { downloadFile } from '@lobechat/utils/client';
 
+import { resolveImageSource } from '@/components/ImageItem/imageDownload';
 import { getFileDownloadUrl } from '@/features/EditorCanvas/fileDownload';
 
 const fileNameFromUrl = (source: string) => {
@@ -11,7 +12,9 @@ const fileNameFromUrl = (source: string) => {
   }
 };
 
-export const downloadPreviewImage = async (source: string) => {
+export const downloadPreviewImage = async (previewSource: string) => {
+  // A remote image measured while it downloaded shows from an object URL; save the stored file.
+  const source = resolveImageSource(previewSource);
   const downloadUrl = getFileDownloadUrl(source, { appOrigin: window.location.origin });
 
   // The file proxy redirects to a presigned URL on an origin that sends no CORS

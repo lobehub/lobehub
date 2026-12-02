@@ -319,6 +319,13 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingUpload.cancel': 'Cancel',
+  'pendingUpload.discard': 'Discard',
+  'pendingUpload.retry': 'Retry',
+  'pendingUpload.status.sendFailed': 'Not sent. Retry, or discard this message.',
+  'pendingUpload.status.uploadFailed':
+    'An attachment failed to upload, so this message was not sent.',
+  'pendingUpload.status.uploading': 'Uploading attachments… {{progress}}%',
   'permission.configAccess.agentChatOnly':
     'You can only use this Agent, not configure it. You were returned to chat.',
   'permission.configAccess.agentManageRestricted':
@@ -1268,6 +1275,7 @@ export default {
   'mention.marketInstall.failed':
     '{{names}} isn’t available right now. The message was not sent; try again.',
   'mention.title': 'Mention Members',
+  'messageImage.loading': 'Loading image',
   'messageAction.codexEdit.alreadySubmitting': 'This edit is already being submitted',
   'messageAction.codexEdit.branchFailed':
     'Could not create the new topic. Your edit is kept; try sending again.',
