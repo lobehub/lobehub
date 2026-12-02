@@ -3,6 +3,7 @@
 import { isDesktop } from '@lobechat/const';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
+import { isWakeableManagedDevice } from '@lobechat/types';
 import type { SelectOption, SelectOptions } from '@lobehub/ui';
 import { Select, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
@@ -152,6 +153,11 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
             ? `${device.friendlyName || device.hostname || device.deviceId} · ${t('device:picker.thisDevice')}`
             : device.friendlyName || device.hostname || device.deviceId
         }
+        offlineLabel={
+          isWakeableManagedDevice(device)
+            ? t('chat:heteroAgent.executionTarget.wakesWhenUsed')
+            : statusLabels.offlineLabel
+        }
       />
     );
 
@@ -181,7 +187,10 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
     // group at the end unless one of them is the pick.
     const pickedDeviceId = target === 'device' ? deviceId : undefined;
     const folds = (device: DeviceListItem) =>
-      isConfirmed && isDeviceOffline(device) && device.deviceId !== pickedDeviceId;
+      isConfirmed &&
+      isDeviceOffline(device) &&
+      !isWakeableManagedDevice(device) &&
+      device.deviceId !== pickedDeviceId;
     const ordered = (rows: DeviceListItem[]) => {
       const { available, offline } = splitPickerDevices(rows, currentMachine);
       return [...available, ...offline].filter((device) => !folds(device));

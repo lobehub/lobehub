@@ -729,10 +729,10 @@ export default {
   'plans.limits.artifactSites': '{{value}} active Artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
-  'plans.limits.deviceMonthlySpend': 'Monthly cloud device time',
-  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud device time of {{plan}}',
+  'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
+  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
   'plans.limits.deviceMonthlySpend.tooltip':
-    'Cloud devices use it by the minute while they run. An idle device pauses after 5 minutes and uses nothing while paused. It resets each billing month; after it runs out, your balance can pay for more.',
+    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.earlyAccess.unavailable': 'Early access to new features',

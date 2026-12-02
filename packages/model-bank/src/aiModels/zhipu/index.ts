@@ -12,6 +12,40 @@ const zhipuChatModels: AIChatModelCard[] = [
       reasoning: true,
       search: true,
       structuredOutput: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
+      'GLM-5.4 is Zhipu’s flagship model with native image and video understanding. It keeps the GLM-5.3 text contract with always-on thinking and targets coding, agentic workflows, and long-context tasks.',
+    displayName: 'GLM-5.4',
+    enabled: true,
+    family: 'glm',
+    generation: 'glm-5.4',
+    id: 'glm-5.4',
+    isOfficial: true,
+    maxOutput: 131_072,
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.26, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 4.4, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-23',
+    settings: {
+      reasoningEffort: { controlsThinking: true, default: 'max', levels: ['low', 'high', 'max'] },
+      searchImpl: 'params',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
     },
     contextWindowTokens: 1_048_576,
     description:

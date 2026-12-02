@@ -1066,13 +1066,14 @@ export default {
   'heteroAgent.executionTarget.reconnect': 'Reconnect',
   'heteroAgent.executionTarget.reconnectFailed':
     'Could not reconnect this device. Make sure the desktop app is running, then try again.',
-  'heteroAgent.executionTarget.otherDevicesGroup': 'Other devices',
+  'heteroAgent.executionTarget.cloudMachinesGroup': 'Cloud machines',
+  'heteroAgent.executionTarget.otherDevicesGroup': 'Personal devices',
   'heteroAgent.executionTarget.personalGroup': 'Private Devices',
   'heteroAgent.executionTarget.sandbox': 'Cloud Sandbox',
   'heteroAgent.executionTarget.sandboxDesc': 'Runs in the cloud, no machine needed',
   'heteroAgent.executionTarget.sandboxFreeTag': 'Free for now',
   'heteroAgent.executionTarget.workspaceGroup': 'Workspace Devices',
-  'heteroAgent.executionTarget.myDevicesGroup': 'My devices',
+  'heteroAgent.executionTarget.myDevicesGroup': 'Personal devices',
   'heteroAgent.executionTarget.downloadDesktop': 'Get Desktop App',
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
@@ -1084,9 +1085,9 @@ export default {
   'heteroAgent.executionTarget.switchTopic.title': 'Move this topic to another environment?',
   'heteroAgent.executionTarget.unknownDevice': 'Unknown device',
   'heteroAgent.executionTarget.wake': 'Wake now',
-  'heteroAgent.executionTarget.wakeFailed': 'Could not wake this cloud device. Try again.',
+  'heteroAgent.executionTarget.wakeFailed': 'Could not wake this cloud machine. Try again.',
   'heteroAgent.executionTarget.wakeStarting':
-    'The cloud device is still starting. A run on it waits until it is ready.',
+    'The cloud machine is still starting. A run on it waits until it is ready.',
   'heteroAgent.executionTarget.wakesWhenUsed': 'Wakes when used',
   'hideForYou':
     "Direct message content is hidden. Please enable 'Show Direct Message Content' in settings to view.",
