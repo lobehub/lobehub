@@ -159,6 +159,26 @@ describe('useCreateAgentIdentityForm', () => {
     expect(result.current.device).toBe('none');
   });
 
+  it('only carries explicit identity choices into a third-party runtime', () => {
+    const { result } = setup();
+    expect(result.current.runtimeIdentity).toEqual({
+      avatar: undefined,
+      name: undefined,
+      title: '',
+    });
+
+    act(() => {
+      result.current.setAvatar('🦊');
+      result.current.setName('Ada');
+      result.current.setTitle('Reviewer');
+    });
+    expect(result.current.runtimeIdentity).toEqual({
+      avatar: '🦊',
+      name: 'Ada',
+      title: 'Reviewer',
+    });
+  });
+
   it('creates the agent with the whole identity and hands back its id', async () => {
     const { result, onCreated } = setup({ groupId: 'grp', visibility: 'private' });
 
@@ -205,12 +225,11 @@ describe('useCreateAgentIdentityForm', () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'sandbox' });
   });
 
-  it('pins this computer to the desktop gateway device for a personal agent', async () => {
+  it('uses this computer for a personal agent by default on desktop', async () => {
     mocks.isDesktop = true;
     mocks.gatewayDeviceId = 'desk-1';
     const { result } = setup();
 
-    act(() => result.current.setDevice('local'));
     await act(async () => {
       await result.current.submit();
     });

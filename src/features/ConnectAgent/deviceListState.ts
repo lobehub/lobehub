@@ -1,4 +1,5 @@
 import type { DeviceListItem } from '@lobechat/types';
+import { isManagedCloudDevice } from '@lobechat/types';
 
 export type DeviceListState = 'empty' | 'error' | 'loading' | 'ready';
 
@@ -31,8 +32,13 @@ export const getDeviceListState = ({
  * Whether the picker would list this device: inside a workspace only the
  * workspace's own devices are connectable.
  */
-export const isListableDevice = (device: DeviceListItem, restrictToWorkspace: boolean) =>
-  !restrictToWorkspace || device.scope === 'workspace';
+export const isListableDevice = (
+  device: DeviceListItem,
+  restrictToWorkspace: boolean,
+  ownMachinesOnly = false,
+) =>
+  (!restrictToWorkspace || device.scope === 'workspace') &&
+  (!ownMachinesOnly || !isManagedCloudDevice(device));
 
 export interface ConnectTargetPlan {
   createTarget: { deviceId: string; kind: 'device' } | { deviceId?: string; kind: 'local' };
