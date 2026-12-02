@@ -359,7 +359,7 @@ describe('resolveModelParams', () => {
       expect(qwen.shouldReplayAssistantReasoning).toBe(true);
     });
 
-    describe('Claude on anthropic / bedrock', () => {
+    describe('Claude on anthropic / bedrock / the branded provider', () => {
       // The bundled cards, unmodified: Claude carries no `preserveThinking`
       // extend param, so replay must not depend on the card or a user toggle.
       // Mapped the way the server's model-params providers read a bundled card.
@@ -384,6 +384,7 @@ describe('resolveModelParams', () => {
         { model: 'anthropic.claude-opus-5-5', provider: 'bedrock' },
         { model: 'claude-sonnet-4-5-20250929', provider: 'anthropic' },
         { model: 'claude-3-7-sonnet-20250219', provider: 'anthropic' },
+        { model: 'claude-opus-5-5', provider: 'lobehub' },
       ])('forces replay for $model on $provider', async ({ model, provider }) => {
         for (const chatConfig of [{}, { preserveThinking: false }, { preserveThinking: true }]) {
           const resolved = await resolveModelParams(
@@ -412,7 +413,7 @@ describe('resolveModelParams', () => {
 
       it.each([
         { model: 'anthropic/claude-opus-5-5', provider: 'openrouter' },
-        { model: 'claude-opus-5-5', provider: 'lobehub' },
+        { model: 'claude-3-5-sonnet-20240620', provider: 'lobehub' },
         { model: 'gpt-4', provider: 'openai' },
       ])('leaves $model on $provider as before', async ({ model, provider }) => {
         const resolved = await resolveModelParams(request({ model, provider }), withClaudeCards);

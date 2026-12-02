@@ -331,8 +331,12 @@ export const resolveModelParams = async (
   // reasoning, and multi-step tool runs degrade. This is an API contract, not a
   // user preference, so it is forced here instead of exposed as a card toggle.
   // https://platform.claude.com/docs/en/build-with-claude/thinking#preserving-thinking-blocks
+  // The branded provider is included because every hosted Claude route runs the
+  // Anthropic protocol, and the runtime filters replayed history by source model.
   const claudeForcesPreserveThinking =
-    (provider === ModelProvider.Anthropic || provider === ModelProvider.Bedrock) &&
+    (provider === ModelProvider.Anthropic ||
+      provider === ModelProvider.Bedrock ||
+      provider === BRANDING_PROVIDER) &&
     isThinkingWithToolClaudeModel(model);
   const modelForcesPreserveThinking =
     kimiForcesPreserveThinking ||
