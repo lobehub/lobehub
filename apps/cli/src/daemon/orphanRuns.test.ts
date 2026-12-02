@@ -7,8 +7,13 @@ import {
 import { createOrphanRunSweeper, type OrphanRunDeps, settleOrphanRuns } from './orphanRuns';
 import type { TaskEntry } from './taskRegistry';
 
-const entry = (id: string, pid: number, workspaceId?: string): TaskEntry => ({
-  agentType: 'antigravity',
+const entry = (
+  id: string,
+  pid: number,
+  workspaceId?: string,
+  agentType = 'antigravity',
+): TaskEntry => ({
+  agentType,
   operationId: `op-${id}`,
   pid,
   startedAt: '2026-12-02T07:37:22.637Z',
@@ -62,6 +67,14 @@ describe('settleOrphanRuns', () => {
     await expect(settleOrphanRuns(deps)).resolves.toBe(0);
     expect(deps.removeTask).not.toHaveBeenCalled();
     expect(deps.info).toHaveBeenCalledWith(expect.stringContaining('fetch failed'));
+  });
+
+  it('leaves remote-platform runs alone, since the server cannot confirm their stop', async () => {
+    const deps = setup([entry('remote', 2, 'ws-1', 'openclaw')]);
+
+    await expect(settleOrphanRuns(deps)).resolves.toBe(0);
+    expect(deps.interrupt).not.toHaveBeenCalled();
+    expect(deps.removeTask).not.toHaveBeenCalled();
   });
 
   it('drops the entry of a run the server already finished', async () => {

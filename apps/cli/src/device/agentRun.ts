@@ -12,6 +12,7 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
@@ -319,9 +320,11 @@ function startHeteroAgentRun(
       // which the server leaves running for whoever stopped it. Unless the
       // server asked for this stop, nobody did: keep the entry so the daemon
       // stops the run on the server like one a previous daemon left behind.
-      // A daemon that cannot reach that path drops the entry as before.
+      // A daemon that cannot reach that path drops the entry as before, and so
+      // does a remote-platform run, whose stop the server never confirms.
       const unsettled =
         canSettleUnsettledAgentRunExit() &&
+        isLocalHeterogeneousType(agentType) &&
         !isAgentRunStopRequested(operationId) &&
         (signal !== null || code === 130 || code === 143);
       // Only remove the registry entry if the exiting PID still owns this

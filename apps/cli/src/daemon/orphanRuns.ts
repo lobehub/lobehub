@@ -1,3 +1,5 @@
+import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
+
 import { onUnsettledAgentRunExit } from '../device/agentRunRegistry';
 import { isProcessAlive } from './manager';
 import { listTasks, removeTask, type TaskEntry } from './taskRegistry';
@@ -30,6 +32,10 @@ export interface OrphanRunDeps {
  * confirms the process gone, and the operation ends as interrupted. A wrapper
  * still alive keeps its entry — it is a run in progress, not an orphan.
  *
+ * Only local CLI runs are swept. The server confirms a device's exit only for
+ * those; a remote-platform run (Hermes, OpenClaw) answers an unconfirmed stop
+ * exactly like a finished one, so its entry is left for a later Stop to find.
+ *
  * The entry is dropped once the server has answered for the operation: stopped
  * now, or already finished (no running marker left to route a cancel to). It
  * stays only when the device could not confirm the exit — the connection that
@@ -37,7 +43,11 @@ export interface OrphanRunDeps {
  * retries it.
  */
 export async function settleOrphanRuns(deps: OrphanRunDeps): Promise<number> {
-  const orphans = deps.listTasks().filter((entry) => !deps.isProcessAlive(entry.pid));
+  const orphans = deps
+    .listTasks()
+    .filter(
+      (entry) => isLocalHeterogeneousType(entry.agentType) && !deps.isProcessAlive(entry.pid),
+    );
   let settled = 0;
 
   for (const entry of orphans) {

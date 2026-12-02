@@ -451,7 +451,11 @@ describe('spawnHeteroAgentRun', () => {
       const child = Object.assign(makeFakeChild(), { pid: 9977 });
       spawnMock.mockReturnValue(child);
       getTaskMock.mockReturnValue({ pid: 9977 });
-      const ack = spawnHeteroAgentRun({ ...baseParams, operationId: `op-unsettled-${code}` });
+      const ack = spawnHeteroAgentRun({
+        ...baseParams,
+        agentType: 'antigravity',
+        operationId: `op-unsettled-${code}`,
+      });
       child.emit('spawn');
       await ack;
 
@@ -462,6 +466,30 @@ describe('spawnHeteroAgentRun', () => {
       onUnsettledAgentRunExit(undefined);
     },
   );
+
+  it('drops the entry of a killed remote-platform wrapper, whose stop the server never confirms', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9944 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9944 });
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'openclaw',
+      operationId: 'op-remote-killed',
+    });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-remote-killed');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
+  });
 
   it('drops the entry of a killed wrapper when the daemon cannot settle runs (managed device)', async () => {
     vi.spyOn(process, 'kill').mockImplementation(() => {
