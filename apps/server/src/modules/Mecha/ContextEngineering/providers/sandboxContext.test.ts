@@ -62,6 +62,14 @@ describe('chooseSandboxContextBase', () => {
     ).toEqual({ pin: true, snapshot: { takenAt: now.toISOString() } });
   });
 
+  it('takes a fresh snapshot when the stored one has a malformed fact', () => {
+    const stored = { placement: { value: drive }, takenAt: at(0) };
+    expect(chooseSandboxContextBase({ cacheTtlMs: TTL, messages: turn2, now, stored })).toEqual({
+      pin: true,
+      snapshot: { takenAt: now.toISOString() },
+    });
+  });
+
   it('takes a fresh snapshot after a history compression, even mid-run', () => {
     const compressed = [...turn2, { id: 'c1', role: 'compressedGroup' }];
     expect(
@@ -113,6 +121,14 @@ describe('applySandboxFact', () => {
     const applied = applySandboxFact(start, 'uploadedFiles', [other, report], { visibleIds });
     expect(applied.tail).toBeUndefined();
   });
+
+  it('ignores a reordered file list with repeated names', () => {
+    const small = { name: 'image.png', size: 1 };
+    const large = { name: 'image.png', size: 2 };
+    const start = snapshot({ uploadedFiles: { notes: [], value: [small, large] } });
+    const applied = applySandboxFact(start, 'uploadedFiles', [large, small], { visibleIds });
+    expect(applied.tail).toBeUndefined();
+  });
 });
 
 describe('sandboxChangesByMessage', () => {
@@ -152,10 +168,12 @@ describe('createSandboxContextResolver', () => {
 
   const step = async ({
     files,
+    messages: turnMessages = messages,
     pinned,
     placement,
   }: {
-    files: { name: string; size?: number }[];
+    files: { name: string; size?: number; url?: string }[];
+    messages?: typeof messages;
     pinned?: SandboxContextSnapshot;
     placement: typeof drive | undefined;
   }) => {
@@ -165,7 +183,7 @@ describe('createSandboxContextResolver', () => {
       ctx: { bindSandboxContext } as never,
       now,
       state: { binding: pinned && { sandboxContext: pinned }, origin: { topicId: 't1' } } as never,
-      turn: { cacheTtlMs: TTL, messages },
+      turn: { cacheTtlMs: TTL, messages: turnMessages },
     });
     const facts = await gatherContextFacts(
       request as never,
@@ -201,6 +219,42 @@ describe('createSandboxContextResolver', () => {
       }),
       type: 'text',
     });
+  });
+
+  it('keeps only the rendered file fields, so a re-signed url is not a change', async () => {
+    const first = await step({
+      files: [{ ...report, url: 'https://s3/report.csv?sig=1' }],
+      placement: drive,
+    });
+    const pinned = first.bindSandboxContext.mock.calls[0][0];
+    expect(pinned.uploadedFiles).toEqual({ notes: [], value: [report] });
+
+    const second = await step({
+      files: [{ ...report, url: 'https://s3/report.csv?sig=2' }],
+      pinned,
+      placement: drive,
+    });
+    expect(second.outcome.tail).toBeUndefined();
+  });
+
+  it('pins a stored snapshot continued unchanged without writing it back', async () => {
+    const stored = snapshot();
+    redisGet.mockResolvedValue(stored);
+    const warmTurn = [
+      { createdAt: at(0), id: 'u1', role: 'user' },
+      { createdAt: at(1), id: 'a1', role: 'assistant' },
+      { createdAt: at(3), id: 'u2', role: 'user' },
+    ];
+
+    const { bindSandboxContext, outcome } = await step({
+      files: [],
+      messages: warmTurn,
+      placement: drive,
+    });
+
+    expect(bindSandboxContext).toHaveBeenCalledWith(stored);
+    expect(redisSet).not.toHaveBeenCalled();
+    expect(outcome).toEqual({});
   });
 
   it('reads and writes nothing when the step never asks for a sandbox fact', async () => {

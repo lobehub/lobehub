@@ -69,16 +69,29 @@ const toEpochMs = (value: TurnMessage['createdAt']): number | undefined => {
 const latestCompressionId = (messages: TurnMessage[]): string | undefined =>
   messages.findLast((m) => m.role === 'compressedGroup')?.id;
 
-const isSnapshot = (value: unknown): value is SandboxContextSnapshot =>
-  !!value &&
-  typeof value === 'object' &&
-  typeof (value as SandboxContextSnapshot).takenAt === 'string';
+const isFact = (value: unknown) =>
+  value === undefined ||
+  (!!value &&
+    typeof value === 'object' &&
+    Array.isArray((value as SandboxContextFact<unknown>).notes));
+
+const isSnapshot = (value: unknown): value is SandboxContextSnapshot => {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as SandboxContextSnapshot;
+  return typeof snapshot.takenAt === 'string' && FACT_KEYS.every((key) => isFact(snapshot[key]));
+};
+
+const toFileFacts = (files: SandboxUploadedFileFact[]): SandboxUploadedFileFact[] =>
+  files.map(({ name, size }) => ({ name, size }));
+
+const byNameThenSize = (a: SandboxUploadedFileFact, b: SandboxUploadedFileFact) =>
+  String(a.name).localeCompare(String(b.name)) || (a.size ?? -1) - (b.size ?? -1);
 
 /** Order-insensitive for file lists: a reordered query is not a change. */
 const comparable = (key: FactKey, value: unknown) =>
   JSON.stringify(
     key === 'uploadedFiles' && Array.isArray(value)
-      ? [...value].sort((a, b) => String(a.name).localeCompare(String(b.name)))
+      ? toFileFacts(value).sort(byNameThenSize)
       : (value ?? null),
   );
 
@@ -339,17 +352,19 @@ export const createSandboxContextResolver = ({
         }),
         ...(listSandboxFiles && {
           listSandboxFiles: async (id: string) =>
-            (await resolveFact('uploadedFiles', (await listSandboxFiles(id)) ?? [])) ?? undefined,
+            (await resolveFact('uploadedFiles', toFileFacts((await listSandboxFiles(id)) ?? []))) ??
+            undefined,
         }),
       };
     },
 
     finish: async (): Promise<SandboxContextOutcome> => {
       if (!base || !current) return {};
-      const { pin, snapshot: start } = await base;
+      const { continuingOn, pin, snapshot: start } = await base;
       if (pin || current !== start) {
         ctx.bindSandboxContext?.(current);
-        if (scope) await redisService.sandboxContext.set(scope, current);
+        const storedUnchanged = continuingOn !== undefined && current === start;
+        if (scope && !storedUnchanged) await redisService.sandboxContext.set(scope, current);
       }
       const changesByMessage = sandboxChangesByMessage(current);
       return {
