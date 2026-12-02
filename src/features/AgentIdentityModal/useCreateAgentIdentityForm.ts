@@ -204,16 +204,16 @@ export const useCreateAgentIdentityForm = ({
       } else {
         // The device is part of the create itself, so the agent never exists
         // without it; only a member's own machine has to follow in a second
-        // write, to the member's override, and a cloud host is provisioned
-        // once the agent it is for exists (below, after the slug).
+        // write, to the member's override. A cloud host is provisioned once
+        // the agent it is for exists (below, after the slug), so the agent is
+        // created chat-only: an unset target would fall back to a machine.
         const workspaceLocal = isWorkspaceLocalDevice(device);
-        const agencyConfig =
-          workspaceLocal || device === 'cloudHost'
-            ? undefined
-            : createAgentDeviceAgencyConfig(
-                device,
-                device === 'local' ? await resolveLocalDeviceId() : undefined,
-              );
+        const agencyConfig = workspaceLocal
+          ? undefined
+          : createAgentDeviceAgencyConfig(
+              device,
+              device === 'local' ? await resolveLocalDeviceId() : undefined,
+            );
         ({ agentId } = await createAgent({
           config: agencyConfig ? { ...meta, agencyConfig } : meta,
           groupId,

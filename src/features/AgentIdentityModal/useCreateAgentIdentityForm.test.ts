@@ -398,8 +398,9 @@ describe('useCreateAgentIdentityForm cloud host', () => {
       await result.current.submit();
     });
 
+    // Chat-only until the host exists: an unset target would fall back to a machine.
     const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
-    expect(created.config.agencyConfig).toBeUndefined();
+    expect(created.config.agencyConfig).toEqual({ executionTarget: 'none' });
     expect(provision).toHaveBeenCalledExactlyOnceWith({
       agentId: 'agent-new',
       name: result.current.name,
