@@ -681,13 +681,15 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               )}
               {/* A phone gets no scheduled calendar, so that tab has nothing to switch. */}
               {isScheduledCollection && !isMobile && (
-                <Segmented<ScheduledTaskViewMode>
-                  aria-label={t('taskList.view.title')}
-                  options={scheduledViewOptions}
-                  style={{ flex: 'none' }}
-                  value={scheduledViewMode}
-                  onChange={handleScheduledViewModeChange}
-                />
+                // Segmented does not forward `aria-label`, so the group is named on a wrapper;
+                // each icon-only option is named by its `title`.
+                <Flexbox aria-label={t('taskList.view.title')} flex={'none'} role={'group'}>
+                  <Segmented<ScheduledTaskViewMode>
+                    options={scheduledViewOptions}
+                    value={scheduledViewMode}
+                    onChange={handleScheduledViewModeChange}
+                  />
+                </Flexbox>
               )}
               {/* The scheduled tab has no display options: its only control is the switch above. */}
               {headerVisibility.showViewOptions && !isScheduledCollection && (
