@@ -1,6 +1,7 @@
 import {
   type AgentRunLlmExecutor,
   type AgentRuntimeContext,
+  type AgentRunToolChoice,
   type AgentState,
 } from '@lobechat/agent-runtime';
 import type {
@@ -712,6 +713,7 @@ export interface OperationCreationParams {
   stream?: boolean;
   /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
   timeLimitMs?: number;
+  toolChoice?: AgentRunToolChoice;
   toolSet: OperationToolSet;
   userId?: string;
   /**

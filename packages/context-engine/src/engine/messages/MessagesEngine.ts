@@ -60,13 +60,11 @@ import {
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
-  OnboardingActionHintInjector,
-  OnboardingContextInjector,
-  OnboardingSyntheticStateInjector,
   PlanInjector,
   ProjectContextInjector,
   ProjectInstructionsInjector,
   RuntimeAdditionalContextProvider,
+  SandboxChangesInjector,
   selectActivatedSkills,
   SelectedSkillInjector,
   selectToolPromptManifests,
@@ -219,7 +217,6 @@ export class MessagesEngine {
       connectorOwnershipNote,
       evalContext,
       projectInstructions,
-      onboardingContext,
       agentManagementContext,
       groupAgentBuilderContext,
       additionalContexts,
@@ -227,6 +224,7 @@ export class MessagesEngine {
       agentDocuments,
       agentDocumentChanges,
       skillChanges,
+      sandboxChanges,
       revokedDocumentReads,
       planTodo,
       userMemory,
@@ -423,6 +421,7 @@ export class MessagesEngine {
       // sees neither the manifests nor the discovery prompt.
       new SkillContextProvider({
         canActivateSkill,
+        canInstallSkill: isSkillStoreReachable,
         enabled:
           isAgentMode && !!(skillsConfig?.enabledSkills && skillsConfig.enabledSkills.length > 0),
         enabledSkills: skillsConfig?.enabledSkills,
@@ -498,11 +497,6 @@ export class MessagesEngine {
         enabled: isGroupAgentBuilderEnabled,
         groupContext: groupAgentBuilderContext,
       }),
-      // Onboarding context (phase guidance + document contents — stable, cacheable)
-      new OnboardingContextInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
 
       // =============================================
       // Phase 4: User Message Augmentation
@@ -529,6 +523,10 @@ export class MessagesEngine {
         changes: skillChanges,
         enabled: isAgentMode && !!skillChanges,
       }),
+      // Cloud-sandbox change notes → the user message each belongs to (the
+      // sandbox workspace / uploaded-files blocks render a snapshot; these say
+      // what changed since).
+      new SandboxChangesInjector({ changes: sandboxChanges, enabled: !!sandboxChanges }),
       // Active topic document → last user message, for continuing document work outside page scope
       new ActiveTopicDocumentContextInjector({
         activeTopicDocument: initialContext?.activeTopicDocument,
@@ -581,16 +579,6 @@ export class MessagesEngine {
       new GoalContextSyntheticInjector({
         enabled: !!initialContext?.goalOverview,
         overview: initialContext?.goalOverview,
-      }),
-      // Onboarding synthetic state (fake getOnboardingState tool call pair to drive action loop)
-      new OnboardingSyntheticStateInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
-      // Onboarding action hints (phase-specific tool call reminders)
-      new OnboardingActionHintInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
       }),
       // Todo list (standalone virtual tail message)
       new TodoInjector({

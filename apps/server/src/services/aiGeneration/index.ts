@@ -19,6 +19,7 @@ export interface AiGenerationObjectInput {
   messages: OpenAIChatMessage[] | GenerateObjectPayload['messages'];
   model: string;
   provider: string;
+  reasoning_effort?: GenerateObjectPayload['reasoning_effort'];
   schema?: GenerateObjectSchema;
   thinking?: GenerateObjectPayload['thinking'];
   tools?: ChatCompletionTool[];
@@ -106,6 +107,7 @@ export class AiGenerationService {
       {
         messages: input.messages as GenerateObjectPayload['messages'],
         model: input.model,
+        reasoning_effort: input.reasoning_effort,
         schema: input.schema,
         thinking: input.thinking,
         tools: input.tools,

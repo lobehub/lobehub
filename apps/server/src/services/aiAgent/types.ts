@@ -1,4 +1,4 @@
-import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
+import type { AgentRunLlmExecutor, AgentRunToolChoice } from '@lobechat/agent-runtime';
 import type { BotPlatformContext } from '@lobechat/context-engine';
 import type {
   AgentSenderMetadata,
@@ -396,6 +396,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * When undefined, falls back to prompt.slice(0, 50).
    */
   title?: string;
+  toolChoice?: AgentRunToolChoice;
   /**
    * Force the effective `chatConfig.toolMode` for this run. Set by IM bot
    * conversations where the user explicitly switched mode via `/mode` —

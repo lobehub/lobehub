@@ -729,10 +729,10 @@ export default {
   'plans.limits.artifactSites': '{{value}} active Artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
-  'plans.limits.deviceMonthlySpend': 'Monthly cloud device time',
-  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud device time of {{plan}}',
+  'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
+  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
   'plans.limits.deviceMonthlySpend.tooltip':
-    'Cloud devices use it by the minute while they run. An idle device pauses after 5 minutes and uses nothing while paused. It resets each billing month; after it runs out, your balance can pay for more.',
+    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.earlyAccess.unavailable': 'Early access to new features',
@@ -900,6 +900,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plansModal.cloudHost.desc':
+    "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
+  'plansModal.cloudHost.title': 'Run your agent on a cloud host',
   'plansModal.persistentSandbox.desc':
     'Files your agent writes in the cloud sandbox are discarded when the session ends. Upgrade to keep a persistent working directory that survives sessions and is shared across your topics.',
   'plansModal.persistentSandbox.title': 'Keep your sandbox files',
@@ -926,9 +929,16 @@ export default {
   'plansModal.modelAccess.desc':
     'This model is available on paid plans. Upgrade to use the full model lineup.',
   'plansModal.modelAccess.title': 'Unlock all models',
+  'plansModal.ownApiKey.desc':
+    'Basic pays for agent runs on your own API keys. Plus and above also include LobeHub-hosted model usage.',
+  'plansModal.ownApiKey.title': 'Plans for your own API keys',
   'plansModal.ultraModelAccess.desc':
     'Pro models are the most capable and most expensive ones, available on the Pro plan and above. Upgrade to use them.',
   'plansModal.ultraModelAccess.title': 'Pro models need the Pro plan or above',
+  'providerBasicEntry.action': 'View Basic',
+  'providerBasicEntry.desc':
+    'Basic ({{price}}/month) pays for agent runs on your own keys. LobeHub-hosted model usage not included.',
+  'providerBasicEntry.title': 'Using your own API keys?',
   'qa.desc':
     'If your question is not answered, check <1>Product Documentation</1> for more FAQs, or contact us.',
   'qa.detail': 'View details',
@@ -1091,7 +1101,7 @@ export default {
   'tab.billing': 'Billing',
   'tab.budget': 'Budget',
   'tab.credits': 'Balance',
-  'tab.plans': 'Plans',
+  'tab.plans': 'Subscription Plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
   'tab.usage': 'Usage',

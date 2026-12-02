@@ -848,7 +848,7 @@ export class AgentQuotaService {
     // Insert-if-absent rather than reading the choices first: another device's
     // first choice may commit concurrently, and the handed-down pin must not
     // replace it.
-    const logins = await this.logins.listByAccount(pinned.accountId);
+    const logins = await this.logins.listAllByAccount(pinned.accountId);
     await pMap(
       logins,
       (login) => this.deviceBindings.setIfAbsent(agentId, login.deviceId, pinned.accountId),

@@ -1,6 +1,6 @@
 import type { SFSymbol } from '@lobechat/electron-client-ipc';
 import type { ItemType } from '@lobehub/ui';
-import { Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Icon, toast } from '@lobehub/ui';
 import { GroupBotSquareIcon } from '@lobehub/ui/icons';
 import {
   BotIcon,
@@ -8,7 +8,6 @@ import {
   FolderCogIcon,
   FolderPlus,
   ListPlusIcon,
-  MonitorSmartphone,
   Store,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -18,7 +17,6 @@ import useSWRMutation from 'swr/mutation';
 import { useGroupTemplates } from '@/components/ChatGroupWizard/templates';
 import { DEFAULT_CHAT_GROUP_CHAT_CONFIG } from '@/const/settings';
 import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
-import { openConnectAgentModal } from '@/features/ConnectAgent';
 import { useOptionalAgentModal } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
 import { docsPagePath } from '@/features/ResourceHome/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -273,39 +271,6 @@ export const useCreateMenuItems = () => {
   );
 
   /**
-   * Connect Agent menu item — the unified device-first wizard for external
-   * agents installed on a local or connected machine.
-   */
-  const createConnectAgentMenuItem = useCallback(
-    (options?: CreateAgentOptions): MenuItem | null => {
-      return {
-        icon: <Icon icon={MonitorSmartphone} />,
-        disabled: !canCreate,
-        key: 'newPlatformAgent',
-        label: (
-          <Flexbox gap={1}>
-            <Text>{t('newPlatformAgent')}</Text>
-            <Text fontSize={12} type={'secondary'}>
-              {t('newPlatformAgentDesc')}
-            </Text>
-          </Flexbox>
-        ),
-        sfSymbol: 'laptopcomputer.and.iphone',
-        onClick: (info) => {
-          info.domEvent?.stopPropagation();
-          if (!canCreate) return;
-          openConnectAgentModal(
-            options?.groupId || options?.visibility
-              ? { groupId: options?.groupId, visibility: options?.visibility }
-              : undefined,
-          );
-        },
-      };
-    },
-    [t, canCreate],
-  );
-
-  /**
    * Create group chat menu item
    * Creates an empty group and navigates to its profile page
    */
@@ -421,12 +386,9 @@ export const useCreateMenuItems = () => {
    * so users had no visible entry to `/marketplace/agent`.
    */
   const createTopLevelMenuItems = useCallback((): ItemType[] => {
-    const connectItem = createConnectAgentMenuItem();
-
     return [
       createAgentMenuItem(),
       createGroupChatMenuItem(),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       { type: 'divider' as const },
       createAgentListMenuItem(),
       createMarketAgentMenuItem(),
@@ -434,7 +396,6 @@ export const useCreateMenuItems = () => {
   }, [
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
   ]);
@@ -443,7 +404,6 @@ export const useCreateMenuItems = () => {
     configMenuItem,
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createEmptyGroup,
     createGroupChatMenuItem,
     createGroupFromTemplate,

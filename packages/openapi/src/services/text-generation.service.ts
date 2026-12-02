@@ -1,7 +1,13 @@
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { getErrorCodeSpec, StructuredOutputError } from '@lobechat/model-runtime';
+import type { GenerateObjectPayload } from '@lobechat/model-runtime';
+import {
+  applyModelExtendParams,
+  getErrorCodeSpec,
+  StructuredOutputError,
+} from '@lobechat/model-runtime';
 import type { ModelUsage, OpenAIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
+import type { ReasoningEffortLevel } from 'model-bank/aiModel';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { AiGenerationService } from '@/server/services/aiGeneration';
@@ -14,12 +20,17 @@ import type {
   TextGeneration,
   TextGenerationRequest,
 } from '../types/text-generation.type';
+import { assertReasoningEffortLevel } from './reasoning-effort';
 
 type Input = Pick<TextGenerationRequest, 'messages' | 'model' | 'prompt' | 'provider' | 'system'>;
 
 export interface ModelTarget {
   model: string;
   provider: string;
+}
+
+export interface ObjectTarget extends ModelTarget {
+  reasoning: Pick<GenerateObjectPayload, 'reasoning_effort' | 'thinking'>;
 }
 
 /**
@@ -111,6 +122,36 @@ export class TextGenerationRestService extends BaseService {
     return { model, provider };
   }
 
+  async resolveObjectTarget(input: ObjectGenerationRequest): Promise<ObjectTarget> {
+    const target = await this.resolveModel(input);
+    return {
+      ...target,
+      reasoning: input.reasoningEffort ? await this.reasoningOf(target, input.reasoningEffort) : {},
+    };
+  }
+
+  private async reasoningOf(
+    { model, provider }: ModelTarget,
+    level: ReasoningEffortLevel,
+  ): Promise<ObjectTarget['reasoning']> {
+    const modelReasoningEffort = await assertReasoningEffortLevel(
+      { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+      { model, provider },
+      level,
+    );
+
+    const { reasoning_effort, thinking } = applyModelExtendParams({
+      chatConfig: { reasoningEffort: level },
+      extendParams: undefined,
+      model,
+      reasoningEffort: modelReasoningEffort,
+    });
+    return {
+      reasoning_effort: reasoning_effort as GenerateObjectPayload['reasoning_effort'],
+      thinking: thinking as GenerateObjectPayload['thinking'],
+    };
+  }
+
   private static messagesOf(input: Input): OpenAIChatMessage[] {
     return [
       ...(input.system ? [{ content: input.system, role: 'system' as const }] : []),
@@ -147,9 +188,9 @@ export class TextGenerationRestService extends BaseService {
 
   async generateObject(
     input: ObjectGenerationRequest,
-    target?: ModelTarget,
+    target?: ObjectTarget,
   ): Promise<ObjectGeneration> {
-    const { model, provider } = target ?? (await this.resolveModel(input));
+    const { model, provider, reasoning } = target ?? (await this.resolveObjectTarget(input));
     let object: unknown;
     let usage: ModelUsage | undefined;
     try {
@@ -158,6 +199,7 @@ export class TextGenerationRestService extends BaseService {
           messages: TextGenerationRestService.messagesOf(input),
           model,
           provider,
+          ...reasoning,
           schema: {
             description: input.schemaDescription,
             name: input.schemaName,

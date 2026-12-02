@@ -161,7 +161,6 @@ export const FeatureFlagsSchema = z.object({
   topic_preview: FeatureFlagValue.optional(),
 
   // internal flag
-  agent_onboarding: FeatureFlagValue.optional(),
   dev_dock: FeatureFlagValue.optional(),
   dev_dock_workspaces: z.array(z.string()).optional(),
   // Cloud feature flag. Keep here until cloud owns a separate runtime flag domain.
@@ -282,7 +281,6 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
 
-  agent_onboarding: isDev,
   dev_dock: isDev,
   auth_captcha: true,
   cloud_promotion: false,
@@ -369,7 +367,6 @@ export const mapFeatureFlagsEnvToState = (
 
     enableKnowledgeBase: evaluateFeatureFlag(config.knowledge_base, userId, 'knowledge_base'),
     enableRAGEval: evaluateFeatureFlag(config.rag_eval, userId, 'rag_eval'),
-    enableAgentOnboarding: evaluateFeatureFlag(config.agent_onboarding, userId, 'agent_onboarding'),
     enableDevDock: evaluateFeatureFlag(config.dev_dock, userId, 'dev_dock'),
     enableAuthCaptcha: evaluateFeatureFlag(config.auth_captcha, userId, 'auth_captcha'),
     enableOnboardingV2: evaluateFeatureFlag(config.onboarding_v2, userId, 'onboarding_v2'),

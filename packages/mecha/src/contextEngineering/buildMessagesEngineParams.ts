@@ -118,6 +118,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
     selectedSkills: tools?.selectedSkills,
     selectedTools: tools?.selectedTools,
     ...(withRuntimePrompt && tools?.skillChanges && { skillChanges: tools.skillChanges }),
+    ...(withRuntimePrompt && tools?.sandboxChanges && { sandboxChanges: tools.sandboxChanges }),
     toolDiscoveryConfig: withRuntimePrompt ? tools?.toolDiscoveryConfig : undefined,
     toolsConfig: {
       // Custom provider IDs use the OpenAI-compatible runtime. Defer the final
@@ -162,7 +163,6 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
         agentBuilderContext: step?.agentBuilderContext,
         agentManagementContext: step?.agentManagementContext,
         groupAgentBuilderContext: step?.groupAgentBuilderContext,
-        onboardingContext: step?.onboardingContext,
         workspaceContext: step?.workspaceContext,
       }),
       planTodo: step?.planTodo,

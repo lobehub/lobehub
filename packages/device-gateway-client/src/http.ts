@@ -341,6 +341,7 @@ export class GatewayHttpClient {
     args?: string[];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
+    codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
     /** Codex Plan switch; see `AgentRunRequestMessage.collaborationMode`. */

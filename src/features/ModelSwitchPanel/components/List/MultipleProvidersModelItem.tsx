@@ -148,7 +148,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
           />
         </DropdownMenuSubmenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+          <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
             <DropdownMenuPopup className={cx(styles.detailPopup, styles.dropdownMenu)}>
               {/* The reason of the provider whose details this popup shows. */}
               {popupDisabledReason && <DisabledModelReason reason={popupDisabledReason} />}

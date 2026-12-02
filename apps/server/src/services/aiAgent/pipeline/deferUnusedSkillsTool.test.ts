@@ -133,17 +133,16 @@ describe('deferUnusedSkillsTool', () => {
     expect(activatorRole).not.toContain('activateSkill');
   });
 
-  it('removes the tool entirely on a routed device, where it offers no sandbox shell', () => {
+  it('keeps only file export on a routed device without skills', () => {
     const deviceManifest = resolveSkillsManifest({ executionEnv: 'device' }) as LobeToolManifest;
     const params = buildParams({ toolSet: buildToolSet(deviceManifest) });
     const { toolSet } = params;
 
     expect(deferUnusedSkillsTool(params)).toBe(true);
 
-    expect(toolSet.enabledToolIds).toEqual([LobeActivatorIdentifier, 'lobe-web-browsing']);
-    expect(skillsToolNames(toolSet)).toEqual([]);
-    // Out of `manifestMap`, so the activator never lists it in <available_tools>.
-    expect(toolSet.manifestMap[SkillsIdentifier]).toBeUndefined();
+    expect(toolSet.enabledToolIds).toContain(SkillsIdentifier);
+    expect(skillsToolNames(toolSet)).toEqual([skillsTool(SkillsApiName.exportFile)]);
+    expect(toolSet.manifestMap[SkillsIdentifier].api[0].humanIntervention).toBe('required');
     expect(toolSet.deferredManifestMap).toEqual({ [SkillsIdentifier]: deviceManifest });
     // Routing stays in place for the promotion.
     expect(toolSet.sourceMap[SkillsIdentifier]).toBe('builtin');

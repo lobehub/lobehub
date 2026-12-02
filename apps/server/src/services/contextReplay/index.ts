@@ -81,6 +81,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
       resourceId: id,
     });
   };
+  // A long topic repeats the same sources across many snapshots: check each once.
   const uniqueSources = [...new Set(sourceIds)];
   // Agents can carry hundreds of documents, so resolve every bound document in one query.
   const documentRefs = uniqueSources
@@ -195,7 +196,8 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
     },
     { concurrency: 8 },
   );
-  return sourceIds.filter((source) => !checked[[...new Set(sourceIds)].indexOf(source)]);
+  const revoked = new Set(uniqueSources.filter((_, index) => !checked[index]));
+  return sourceIds.filter((source) => revoked.has(source));
 };
 
 export const redactRevokedSnapshots = (

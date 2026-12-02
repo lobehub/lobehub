@@ -23,6 +23,7 @@ import {
   assertCanUseOperationAgent,
 } from '@/server/routers/lambda/aiAgent/guards';
 import { stopPendingApprovalBatch } from '@/server/routers/lambda/aiAgent/intervention';
+import { AgentService } from '@/server/services/agent';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { startComposerRun } from '@/server/services/aiAgent/composerRun';
@@ -64,6 +65,7 @@ import type {
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
 import type { ToolResultImage } from './client-tool-resume.responses';
 import { ClientToolResumeError, resumeParkedClientTools } from './client-tool-resume.responses';
+import { assertReasoningEffortLevel } from './reasoning-effort';
 import { toContextFragments } from './run-context';
 
 /** Function tools the API caller supplied and runs itself (`lobe-client-fn____<name>`). */
@@ -278,6 +280,20 @@ export class RunRestService extends BaseService {
 
   // ==================== Create ====================
 
+  // Mirrors the turn setup's pick (topic pin, then agent): a level checked against another
+  // model would pass here and be ignored at run time.
+  private async runModelOf(
+    agentId: string,
+    topic: { model: string | null; provider: string | null } | null | undefined,
+  ) {
+    if (topic?.model && topic.provider) return { model: topic.model, provider: topic.provider };
+    const config = await new AgentService(this.db, this.userId, this.workspaceId).getAgentConfig(
+      agentId,
+    );
+    if (!config?.model || !config.provider) throw this.createNotFoundError('Agent not found');
+    return { model: config.model, provider: config.provider };
+  }
+
   async createRun(input: CreateRunRequest): ServiceResult<CreateRunResult> {
     const permission = await this.resolveOperationPermission(
       'MESSAGE_CREATE',
@@ -300,10 +316,10 @@ export class RunRestService extends BaseService {
       workspaceId: this.workspaceId,
     });
 
+    const topic = input.topicId
+      ? await new TopicModel(this.db, this.userId, this.workspaceId).findById(input.topicId)
+      : undefined;
     if (input.topicId) {
-      const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
-        input.topicId,
-      );
       if (!topic) throw this.createNotFoundError('Topic not found');
       if (input.groupId && topic.groupId !== input.groupId) {
         throw this.createConflictError('The conversation does not belong to this group');
@@ -325,6 +341,16 @@ export class RunRestService extends BaseService {
       }
     }
     const modelOverride = input.model ? { model: input.model, provider: input.provider } : {};
+
+    if (input.reasoningEffort) {
+      await assertReasoningEffortLevel(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        input.model && input.provider
+          ? { model: input.model, provider: input.provider }
+          : await this.runModelOf(agentId, topic),
+        input.reasoningEffort,
+      );
+    }
 
     if (input.fileIds?.length) {
       const accessible = await new FileModel(this.db, this.userId, this.workspaceId).findByIds(
@@ -382,6 +408,20 @@ export class RunRestService extends BaseService {
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               ...fileIds,
               ...modelOverride,
+              ...(input.reasoningEffort && {
+                chatConfigOverride: { reasoningEffort: input.reasoningEffort },
+              }),
+              ...(input.toolChoice && {
+                toolChoice:
+                  typeof input.toolChoice === 'object'
+                    ? {
+                        function: {
+                          name: `${CALLER_TOOL_IDENTIFIER}____${input.toolChoice.name}`,
+                        },
+                        type: 'function' as const,
+                      }
+                    : input.toolChoice,
+              }),
               ...(input.runtimePrompt === 'none' && {
                 exclusivePluginIds: [],
                 runtimePrompt: 'none' as const,

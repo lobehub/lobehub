@@ -24,7 +24,7 @@ export interface GoalContextSyntheticInjectorConfig {
  *
  * Injects a fake assistant(tool_call getGoalContext) + tool(result) pair after
  * the last user message, carrying the goal-page overview as environment
- * information (same topology as {@link OnboardingSyntheticStateInjector}).
+ * information.
  *
  * Why a tool pair rather than appending to the user message: environment state
  * the product injects is not something the user said. As a tool result it is

@@ -1,6 +1,9 @@
+import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 
+import { serverDBEnv } from '@/config/db';
 import { GenerationBatchModel } from '@/database/models/generationBatch';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { type GenerationBatchItem } from '@/database/schemas/generation';
 import { FileService } from '@/server/services/file';
 import { getVideoAvgLatencies } from '@/server/services/generation/latency';
@@ -8,12 +11,20 @@ import { getVideoAvgLatencies } from '@/server/services/generation/latency';
 import { generationBatchRouter } from '../generationBatch';
 
 vi.mock('@/database/models/generationBatch');
+vi.mock('@/database/repositories/generationDeletion');
 vi.mock('@/server/services/file');
 vi.mock('@/server/services/generation/latency', () => ({
   getVideoAvgLatencies: vi.fn(),
   getVideoLatencyKey: ({ model, provider }: { model: string; provider: string }) =>
     `${provider}\0${model}`,
 }));
+
+/** The delete runs through the repository; `findById` stays on the model. */
+const mockDeleteBatch = (deleteBatch: Mock) =>
+  vi.mocked(GenerationDeletionRepo).mockImplementation(function () {
+    // Partial mock: the router only calls `deleteBatch`.
+    return { deleteBatch } as unknown as GenerationDeletionRepo;
+  });
 
 const createDeletedBatch = (id: string, prompt = 'Test prompt'): GenerationBatchItem => ({
   id,
@@ -43,6 +54,46 @@ describe('generationBatchRouter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.each([
+    ['member', 'test-user', true],
+    ['member', 'another-member', false],
+    ['admin', 'another-member', false],
+    ['owner', 'another-member', true],
+  ] as const)(
+    'workspace %s deleting batch created by %s (allowed=%s)',
+    async (role, creator, allowed) => {
+      const batch = {
+        ...createDeletedBatch('workspace-batch'),
+        userId: creator,
+        workspaceId: 'workspace-1',
+      };
+      const remove = vi
+        .fn()
+        .mockResolvedValue({ deletedBatch: batch, filesToDelete: ['generated.png'] });
+      const deleteFiles = vi.fn().mockResolvedValue(undefined);
+      mockDeleteBatch(remove);
+      vi.mocked(GenerationBatchModel).mockImplementation(function () {
+        return { findById: vi.fn().mockResolvedValue(batch) } as unknown as GenerationBatchModel;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFiles } as unknown as FileService;
+      });
+      const ctx = { ...mockCtx, workspaceId: 'workspace-1', workspaceRole: role };
+      const operation = generationBatchRouter
+        .createCaller(ctx)
+        .deleteGenerationBatch({ batchId: batch.id });
+
+      if (allowed) {
+        await expect(operation).resolves.toEqual(batch);
+        expect(deleteFiles).toHaveBeenCalledWith(['generated.png']);
+      } else {
+        await expect(operation).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(remove).not.toHaveBeenCalled();
+        expect(deleteFiles).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('should get generation batches by topic id', async () => {
     const mockBatches = [
@@ -88,9 +139,9 @@ describe('generationBatchRouter', () => {
     });
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedBatch),
       } as any;
     });
@@ -105,7 +156,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).not.toHaveBeenCalled(); // no files to delete
   });
 
@@ -120,9 +171,9 @@ describe('generationBatchRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedBatch),
       } as any;
     });
@@ -137,7 +188,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
   });
 
@@ -155,9 +206,9 @@ describe('generationBatchRouter', () => {
     const mockDeleteFiles = vi.fn().mockRejectedValue(new Error('S3 thumbnail deletion failed'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedBatch),
       } as any;
     });
@@ -173,7 +224,7 @@ describe('generationBatchRouter', () => {
 
     // Database deletion should succeed even if thumbnail deletion fails
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
@@ -186,9 +237,9 @@ describe('generationBatchRouter', () => {
     const mockDelete = vi.fn().mockResolvedValue(undefined);
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(undefined),
       } as any;
     });
@@ -222,9 +273,9 @@ describe('generationBatchRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedBatch),
       } as any;
     });
@@ -239,7 +290,7 @@ describe('generationBatchRouter', () => {
     const result = await caller.deleteGenerationBatch({ batchId: mockBatchId });
 
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(mockDeleteFiles).toHaveBeenCalledTimes(1);
   });
@@ -292,9 +343,9 @@ describe('generationBatchRouter', () => {
       .mockRejectedValue(new Error('Some thumbnails could not be deleted from S3'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteBatch(mockDelete);
     vi.mocked(GenerationBatchModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedBatch),
       } as any;
     });
@@ -310,7 +361,7 @@ describe('generationBatchRouter', () => {
 
     // Even with partial thumbnail deletion failure, batch deletion should succeed
     expect(result).toEqual(mockDeletedBatch);
-    expect(mockDelete).toHaveBeenCalledWith(mockBatchId);
+    expect(mockDelete).toHaveBeenCalledWith(mockBatchId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith(mockThumbnailUrls);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 

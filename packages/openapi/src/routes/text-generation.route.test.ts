@@ -343,6 +343,72 @@ describe('object generation', () => {
     });
   });
 
+  it('runs the reasoning effort the caller picks, as the app does for the model', async () => {
+    const generate = (reasoningEffort?: string) =>
+      post(
+        'objects',
+        {
+          model: 'deepseek-flash',
+          prompt: 'hi',
+          provider: 'lobehub',
+          reasoningEffort,
+          schema: SCHEMA,
+        },
+        { key: KEYS.write },
+      );
+
+    for (const level of ['none', 'high', undefined]) {
+      expect((await generate(level)).status).toBe(200);
+    }
+
+    expect(
+      holder.calls.map(({ input }) => ({
+        reasoning_effort: input.reasoning_effort,
+        thinking: input.thinking,
+      })),
+    ).toEqual([
+      { reasoning_effort: undefined, thinking: { type: 'disabled' } },
+      { reasoning_effort: 'high', thinking: { type: 'enabled' } },
+      { reasoning_effort: undefined, thinking: undefined },
+    ]);
+  });
+
+  it('refuses an effort the model does not offer before calling it', async () => {
+    const medium = await post(
+      'objects',
+      {
+        model: 'deepseek-flash',
+        prompt: 'hi',
+        provider: 'lobehub',
+        reasoningEffort: 'medium',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const noControl = await post(
+      'objects',
+      {
+        model: 'no-such-model',
+        prompt: 'hi',
+        provider: 'openai',
+        reasoningEffort: 'high',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const unknown = await post(
+      'objects',
+      { prompt: 'hi', reasoningEffort: 'turbo', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+
+    for (const res of [medium, noControl, unknown]) {
+      expect(res.status).toBe(400);
+      expect((await json(res)).code).toBe('validation_error');
+    }
+    expect(holder.calls).toEqual([]);
+  });
+
   it('answers the tokens the call used, cached input included', async () => {
     holder.object = async (_input, options) => {
       await options.onUsage({

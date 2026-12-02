@@ -2,27 +2,9 @@ import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
-import {
-  WebOnboardingApiName,
-  WebOnboardingIdentifier,
-} from '@lobechat/builtin-tool-web-onboarding';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
 
 import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
-
-interface ToolRenderRuleTarget {
-  apiName: string;
-  identifier: string;
-}
-
-export const shouldRenderToolCall = ({ apiName, identifier }: ToolRenderRuleTarget) => {
-  // This call immediately ends onboarding and switches the UI to the completion state.
-  if (identifier === WebOnboardingIdentifier && apiName === WebOnboardingApiName.finishOnboarding) {
-    return false;
-  }
-
-  return true;
-};
 
 const hasUploadedImages = (state: unknown): boolean =>
   !!(state as { images?: { url?: string }[] } | undefined)?.images?.some((image) => !!image.url);

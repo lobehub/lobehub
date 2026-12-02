@@ -11,6 +11,7 @@ import {
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
+import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
@@ -18,7 +19,6 @@ import { inboundWebhooks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
-import { assertChannelDelivery } from '../../channelDelivery';
 import { receiveInboundWebhook } from '../../receiver';
 import { generateWebhookToken } from './token';
 
