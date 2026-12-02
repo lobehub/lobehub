@@ -1,8 +1,15 @@
 'use client';
 
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
+import { isManagedCloudDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
-import { BoxIcon, LaptopIcon, MonitorOffIcon, MonitorSmartphoneIcon } from 'lucide-react';
+import {
+  BoxIcon,
+  CloudIcon,
+  LaptopIcon,
+  MonitorOffIcon,
+  MonitorSmartphoneIcon,
+} from 'lucide-react';
 import { memo } from 'react';
 
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
@@ -251,12 +258,13 @@ export const findOwnWorkspaceDevice = (
 
 interface ExecutionTargetIconProps {
   devicePlatform?: string | null;
+  isCloud?: boolean;
   size?: number;
   target: DeviceExecutionTarget;
 }
 
 export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
-  ({ devicePlatform, size = 14, target }) => {
+  ({ devicePlatform, isCloud, size = 14, target }) => {
     switch (target) {
       case 'auto': {
         // A device family, not sparkles: `auto` picks among the user's
@@ -264,6 +272,7 @@ export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
         return <Icon icon={MonitorSmartphoneIcon} size={size} />;
       }
       case 'device': {
+        if (isCloud) return <Icon icon={CloudIcon} size={size} />;
         return <>{getDeviceIcon(devicePlatform, size)}</>;
       }
       case 'local': {
@@ -328,7 +337,13 @@ interface ExecutionTargetLabelProps {
 
 export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
   ({ compact, description, device, label, offlineLabel, onlineLabel, target, unknownLabel }) => {
-    const icon = <ExecutionTargetIcon devicePlatform={device?.platform} target={target} />;
+    const icon = (
+      <ExecutionTargetIcon
+        devicePlatform={device?.platform}
+        isCloud={!!device && isManagedCloudDevice(device)}
+        target={target}
+      />
+    );
     const secondary = device ? (
       <ExecutionTargetDeviceStatus
         offlineLabel={offlineLabel}
