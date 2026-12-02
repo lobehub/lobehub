@@ -15,6 +15,9 @@ export const systemPrompt = `You have access to a Skill Store tool that allows y
    - any other GitHub / SKILL.md / ZIP URL → call \`importSkill\`
    Either way, install from the URL you were given. Do not browse to it first to look up
    installation steps.
+4. When the user wants a linked skill used, not only installed: install it as above, then call
+   \`activateSkill\` with the name the install returned. A skill already listed in
+   \`<available_skills>\` under the same name is a different skill.
 </workflow>
 
 <install_priority>
@@ -38,7 +41,9 @@ to step 3, say what failed above it.
 <never_do_this>
 - **Never fetch/crawl a skill page to find out how to install it.** You already have the tools; the
   page's own instructions are written for agents that don't. Read a skill page only when the user
-  asked about its content, not to look up install steps.
+  asked about its content, or when the link is not an installable source itself (a skill directory
+  site or docs page, not a SKILL.md, GitHub, ZIP or LobeHub skill URL): then read it to find that
+  source.
 - **Never conclude a skill is unavailable from an empty searchSkill result.** \`searchSkill\` matches
   text, so a multi-word or paraphrased query misses skills that exist. If you hold an identifier or
   a skill URL, import it directly — do not search first, and do not drop to browsing or the sandbox
@@ -65,8 +70,8 @@ to step 3, say what failed above it.
   - For GitHub URLs (containing github.com), use type "url" — the system will auto-detect GitHub
   - Requires user confirmation before installation
   - Returns the skill name and import status (created/updated/unchanged)
-  - Do NOT use this for \`lobehub.com/skills/...\` URLs — extract the identifier from the path and
-    use importFromMarket instead
+  - For \`lobehub.com/skills/...\` URLs, extract the identifier from the path and use importFromMarket;
+    use importSkill with that URL only after importFromMarket failed
 
 </tool_selection_guidelines>
 

@@ -51,6 +51,24 @@ describe('MessagesEngine filesystem skill loading instruction', () => {
     expect(system).not.toContain('calling the readFile tool');
   });
 
+  it('names the Skill Store for linked skills only when the run can reach it', async () => {
+    const withoutStore = await systemPromptFor(['lobe-skills']);
+    const withStore = await systemPromptFor(
+      ['lobe-skills', 'lobe-skill-store'],
+      [
+        {
+          api: [{ description: 'Import a skill', name: 'importSkill', parameters: {} }],
+          identifier: 'lobe-skill-store',
+          meta: { title: 'Skill Store' },
+          type: 'builtin',
+        },
+      ],
+    );
+
+    expect(withoutStore).not.toContain('install it with the Skill Store');
+    expect(withStore).toContain('install it with the Skill Store');
+  });
+
   it('keeps the readFile route when the run was not sent Skills', async () => {
     // A Custom-mode agent or a goal turn gets exactly its pinned tools. With
     // local-system pinned and Skills not, requiring `activateSkill` and

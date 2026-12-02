@@ -423,6 +423,7 @@ export class MessagesEngine {
       // sees neither the manifests nor the discovery prompt.
       new SkillContextProvider({
         canActivateSkill,
+        canInstallSkill: isSkillStoreReachable,
         enabled:
           isAgentMode && !!(skillsConfig?.enabledSkills && skillsConfig.enabledSkills.length > 0),
         enabledSkills: skillsConfig?.enabledSkills,
