@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import AgentSubscriptionAccounts, {
   ManagePoolsButton,
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
+import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
@@ -38,7 +39,6 @@ import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentSta
 import RemoteAgentConfigCard from '../ProfileEditor/RemoteAgentConfigCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
-import AgentEnvironmentPanel from './AgentEnvironmentPanel';
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
