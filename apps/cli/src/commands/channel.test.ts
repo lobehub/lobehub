@@ -266,6 +266,37 @@ describe('Channel CLI', () => {
       expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['msg-root', 'msg-2']);
       expect(page.nextBeforeSequence).toBe(41);
       expect(page.channel).toEqual({ id: 'chn_example00001', title: 'General' });
+      expect(page).not.toHaveProperty('rootMessage');
+    });
+
+    it('reads a Thread with its opening message, even before any reply', async () => {
+      detail.mockResolvedValue({
+        data: {
+          ...channelView,
+          hasMore: false,
+          messages: [],
+          rootMessage: channelView.messages[0],
+          threads: [],
+        },
+      });
+      await run(['channel', 'history', '--channel', 'chn_example00001', '--thread', 'cht_a']);
+      expect(detail).toHaveBeenCalledWith({
+        before: undefined,
+        channelId: 'chn_example00001',
+        limit: 10,
+        threadId: 'cht_a',
+      });
+      const page = output.mock.calls[0][0];
+      expect(page.messages).toEqual([]);
+      expect(page.rootMessage).toEqual({
+        author: { name: 'Arvin', type: 'user' },
+        content: 'Ship the lock icon fix',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        deleted: false,
+        fileIds: [],
+        id: 'msg-root',
+      });
+      expect(page.threadId).toBe('cht_a');
     });
 
     it('lists every Thread newest first, reading Threads whose root is off the page', async () => {

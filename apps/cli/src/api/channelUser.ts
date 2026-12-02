@@ -66,7 +66,22 @@ export const listOwnChannels = async (
   };
 };
 
-/** One page of a Channel's main timeline, or of one of its Threads, read as the caller. */
+type PublicMessage = ChannelDetail['messages'][number];
+
+const projectMessage = (message: PublicMessage) => ({
+  author: { name: message.author.name, type: message.author.type },
+  content: message.deletedAt ? '' : message.content,
+  createdAt: message.createdAt,
+  deleted: !!message.deletedAt,
+  fileIds: message.fileIds,
+  id: message.id,
+});
+
+/**
+ * One page of a Channel's main timeline, or of one of its Threads, read as the caller. A Thread's
+ * opening message lives on the main timeline, so its page carries it as `rootMessage`: a Thread
+ * without replies still shows what it is about.
+ */
 export const readOwnHistory = async (
   api: ChannelUserApi,
   options: { before?: number; channelId: string; limit?: number; threadId?: string },
@@ -80,15 +95,11 @@ export const readOwnHistory = async (
   const messages = [...data.messages].sort((a, b) => a.sequence - b.sequence);
   return {
     channel: { id: data.channel.id, title: data.channel.displayTitle },
-    messages: messages.map((message) => ({
-      author: { name: message.author.name, type: message.author.type },
-      content: message.deletedAt ? '' : message.content,
-      createdAt: message.createdAt,
-      deleted: !!message.deletedAt,
-      fileIds: message.fileIds,
-      id: message.id,
-    })),
+    messages: messages.map(projectMessage),
     nextBeforeSequence: data.hasMore && messages.length > 0 ? messages[0].sequence : null,
+    ...(options.threadId
+      ? { rootMessage: data.rootMessage ? projectMessage(data.rootMessage) : null }
+      : {}),
     threadId: options.threadId ?? null,
   };
 };
