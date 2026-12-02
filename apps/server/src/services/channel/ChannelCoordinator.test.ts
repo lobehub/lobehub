@@ -9,6 +9,7 @@ const { executions, executeToolCall, interruptTask } = vi.hoisted(() => ({
   executions: {
     input: vi.fn(),
     deliverAnswerToAsker: vi.fn(),
+    dropMissingWorktree: vi.fn(),
     fail: vi.fn(),
     deliverReplyMentions: vi
       .fn()
@@ -74,6 +75,7 @@ describe('Channel completion physical writer confirmation', () => {
     topicId: string | null = null,
     deviceId: string | null = 'device',
     patch: Record<string, unknown> = {},
+    operationError: Record<string, unknown> | null = null,
   ) => {
     const job = {
       channelId: 'channel',
@@ -87,7 +89,13 @@ describe('Channel completion physical writer confirmation', () => {
       writerHeld: true,
       ...patch,
     };
-    const operation = { id: 'op', status, userId: 'user', workspaceId: null };
+    const operation = {
+      error: operationError,
+      id: 'op',
+      status,
+      userId: 'user',
+      workspaceId: null,
+    };
     const rows = [
       {
         ...job,
@@ -120,6 +128,48 @@ describe('Channel completion physical writer confirmation', () => {
       expect(executions.publish).toHaveBeenCalledTimes(revoked ? 0 : 1);
     },
   );
+
+  it('forgets the worktree of a run whose working directory was removed on the device', async () => {
+    executeToolCall.mockResolvedValue({ success: true, state: { exited: false } });
+    await coordinator(
+      false,
+      'codex',
+      null,
+      'error',
+      null,
+      'device',
+      {},
+      {
+        body: { agentType: 'claude-code', code: 'working_directory_not_found' },
+        message: 'The configured working directory no longer exists.',
+        type: 'AgentRuntimeError',
+      },
+    ).complete('channel', 'job', 'op');
+
+    expect(executions.dropMissingWorktree).toHaveBeenCalledWith('channel', 'job');
+    expect(executions.fail).toHaveBeenCalledWith('channel', 'job', expect.any(Object));
+  });
+
+  it('keeps the worktree of a run that failed for another reason', async () => {
+    executeToolCall.mockResolvedValue({ success: true, state: { exited: false } });
+    await coordinator(
+      false,
+      'codex',
+      null,
+      'error',
+      null,
+      'device',
+      {},
+      {
+        body: { code: 'rate_limit' },
+        message: 'Rate limited',
+        type: 'AgentRuntimeError',
+      },
+    ).complete('channel', 'job', 'op');
+
+    expect(executions.dropMissingWorktree).not.toHaveBeenCalled();
+    expect(executions.fail).toHaveBeenCalled();
+  });
 
   it.each(['abandoned', 'error', 'interrupted'])(
     'fails a run that ended %s and explains it in the reply slot',

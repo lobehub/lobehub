@@ -98,6 +98,49 @@ describe('channel worktrees', () => {
     expect(claim?.job.workingDirectory).toBe('/home/.lobehub/wt');
   });
 
+  it('forgets a worktree whose folder vanished and names the next one anew', async () => {
+    const { asMember, channel, second, secondJob } = await sharedDirectory();
+    const candidate = (await execution.worktreeCandidate(channel.id, secondJob.id))!;
+    await execution.assignWorktree(channel.id, candidate, '/home/.lobehub/wt');
+    await execution.claim(channel.id, secondJob.id, lease);
+
+    expect(await execution.dropMissingWorktree(channel.id, secondJob.id)).toBe(true);
+    expect(await memberMetadata(second.id)).toMatchObject({
+      worktreeDrops: { main: 1 },
+      worktrees: {},
+    });
+    // Already gone: nothing more to drop.
+    expect(await execution.dropMissingWorktree(channel.id, secondJob.id)).toBe(false);
+
+    // The first Agent still holds the directory, so the retry is offered a fresh worktree on a
+    // new branch: the old branch still exists on the device and `git worktree add -b` refuses it.
+    await execution.releaseWriter(channel.id, secondJob.id);
+    const retry = await asMember.send(channel.id, {
+      content: 'Again',
+      mentions: [second.id],
+      requestKey: 'req-2',
+      routing: 'decision',
+    });
+    const [retryJob] = await jobsOf(db, retry.id);
+    expect(await execution.claim(channel.id, retryJob.id, lease)).toBeNull();
+    expect(await execution.worktreeCandidate(channel.id, retryJob.id)).toMatchObject({
+      branch: `${candidate.branch}-r1`,
+    });
+  });
+
+  it('keeps a worktree reassigned since the failed run', async () => {
+    const { channel, second, secondJob } = await sharedDirectory();
+    const candidate = (await execution.worktreeCandidate(channel.id, secondJob.id))!;
+    await execution.assignWorktree(channel.id, candidate, '/home/.lobehub/wt');
+    await execution.claim(channel.id, secondJob.id, lease);
+    await execution.assignWorktree(channel.id, candidate, '/home/.lobehub/wt-other');
+
+    expect(await execution.dropMissingWorktree(channel.id, secondJob.id)).toBe(false);
+    expect(await memberMetadata(second.id)).toMatchObject({
+      worktrees: { main: { path: '/home/.lobehub/wt-other' } },
+    });
+  });
+
   it('ignores a worktree cut from a directory the member no longer uses', async () => {
     const { channel, second, secondJob } = await sharedDirectory();
     const candidate = (await execution.worktreeCandidate(channel.id, secondJob.id))!;
