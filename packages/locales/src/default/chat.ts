@@ -1074,6 +1074,10 @@ export default {
   'heteroAgent.executionTarget.sandboxFreeTag': 'Free for now',
   'heteroAgent.executionTarget.workspaceGroup': 'Workspace Devices',
   'heteroAgent.executionTarget.myDevicesGroup': 'Personal devices',
+  'heteroAgent.executionTarget.cloudMachineCardDesc':
+    'Persistent files, no install, auto-sleeps when idle',
+  'heteroAgent.executionTarget.cloudMachineCardTitle': 'Use a Cloud Machine',
+  'heteroAgent.executionTarget.cloudMachineRecommended': 'Recommended',
   'heteroAgent.executionTarget.downloadDesktop': 'Get Desktop App',
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
@@ -1088,6 +1092,7 @@ export default {
   'heteroAgent.executionTarget.wakeFailed': 'Could not wake this cloud machine. Try again.',
   'heteroAgent.executionTarget.wakeStarting':
     'The cloud machine is still starting. A run on it waits until it is ready.',
+  'heteroAgent.executionTarget.wakeUpgradeAction': 'View plans & balance',
   'heteroAgent.executionTarget.wakesWhenUsed': 'Wakes when used',
   'hideForYou':
     "Direct message content is hidden. Please enable 'Show Direct Message Content' in settings to view.",
@@ -4579,7 +4584,8 @@ export default {
   'workingPanel.files.download.preparing': 'Preparing {{name}}\u2026',
   'workingPanel.files.sandbox.expired': 'Sandbox recycled',
   'workingPanel.files.sandbox.expiredDesc':
-    "This conversation's temporary sandbox was recycled, and the files in it are no longer available. To keep files, pick a folder on your cloud drive in the sandbox menu below the input.",
+    "This conversation's temporary sandbox was recycled, and the files in it are no longer available. Switch this agent to a Cloud Machine to keep files persistently across sessions.",
+  'workingPanel.files.sandbox.switchToCloud': 'Use Cloud Machine',
   'workingPanel.files.sandbox.notStarted': 'Sandbox not started yet',
   'workingPanel.files.sandbox.notStartedDesc':
     'Files the agent writes in its temporary sandbox show up here while it runs.',

@@ -17,23 +17,19 @@ import { useAgentShareSupported } from '@/business/client/useAgentShareSupported
 import { ModelIcon } from '@/components/LobeIcons';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
-import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
-import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelPolicy';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
   const form = useForm();
-  const navigate = useWorkspaceAwareNavigate();
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
@@ -83,19 +79,6 @@ const EngineEditor = memo(() => {
         agentId={agentId}
         canEdit={canEdit && !isRemoteHetero && !isWorkspaceAgent}
       />
-    </Flexbox>
-  );
-
-  const environmentHint = (
-    <Flexbox horizontal align={'center'} gap={4}>
-      <Text type={'secondary'}>{t('settingAgent.engine.heteroHint', { name: driverName })}</Text>
-      <Button
-        size={'small'}
-        variant={'ghost'}
-        onClick={() => navigate(buildAgentProfileTabPath(agentId, 'environment'))}
-      >
-        {t('tab.environment', { ns: 'chat' })}
-      </Button>
     </Flexbox>
   );
 
@@ -192,14 +175,11 @@ const EngineEditor = memo(() => {
           {configHeading}
           <Flexbox horizontal gap={8} wrap={'wrap'}>
             <WorkspaceAgentModelPolicy agentId={agentId} />
-            <WorkspaceAgentDevicePolicy agentId={agentId} />
           </Flexbox>
         </>
       ) : (
         modelForm
       )}
-      {/* Where it runs lives on its own page for every driver, so say so here. */}
-      {environmentHint}
     </Flexbox>
   );
 });

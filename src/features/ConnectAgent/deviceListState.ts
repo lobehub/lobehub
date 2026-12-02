@@ -1,7 +1,16 @@
 import type { DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 
 export type DeviceListState = 'empty' | 'error' | 'loading' | 'ready';
+
+export const getScanDeviceOption = (device: DeviceListItem) => {
+  if (device.onlineUnknown)
+    return { disabled: true, label: 'heteroAgent.executionTarget.presenceChecking' } as const;
+  if (device.online) return { disabled: false, label: 'connectAgent.create.online' } as const;
+  if (isWakeableManagedDevice(device))
+    return { disabled: false, label: 'heteroAgent.executionTarget.wakesWhenUsed' } as const;
+  return { disabled: true, label: 'connectAgent.create.offline' } as const;
+};
 
 interface GetDeviceListStateOptions {
   /** The last device-list request failed. */
