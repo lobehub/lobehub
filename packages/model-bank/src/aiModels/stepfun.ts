@@ -19,7 +19,6 @@ const stepfunChatModels: AIChatModelCard[] = [
     family: 'step',
     generation: 'step-5',
     id: 'step-5',
-    // Vendor card: Cloud upstream cost and lobebase read official prices only from cards marked here.
     isOfficial: true,
     maxOutput: 64_000,
     /** @see https://platform.stepfun.ai/docs/en/guides/pricing/details */
