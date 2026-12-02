@@ -6,6 +6,8 @@ import { TraceTagMap } from '@lobechat/types';
 import { TraceClient } from '@/libs/traces';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
+import { splitModelParameters } from './splitModelParameters';
+
 export interface AgentChatOptions {
   enableTrace?: boolean;
   provider: string;
@@ -22,6 +24,10 @@ export const createTraceOptions = (
   const messageLength = messages.length;
   const systemRole = messages.find((message) => message.role === 'system')?.content;
 
+  const { modelParameters, structuredParameters } = splitModelParameters(
+    parameters as Record<string, unknown>,
+  );
+
   const trace = traceClient.createTrace({
     id: tracePayload?.traceId,
     input: messages,
@@ -36,9 +42,11 @@ export const createTraceOptions = (
 
   const generation = trace?.generation({
     input: messages,
-    metadata: { messageLength, model, provider },
+    metadata: { messageLength, model, provider, ...structuredParameters },
     model,
-    modelParameters: parameters as any,
+    // Only scalars: Langfuse's ingestion schema rejects a nested value here and drops the
+    // whole batch, so a single `thinking` object used to lose the entire trace.
+    modelParameters,
     name: `Chat Completion (${provider})`,
     startTime: new Date(),
   });
