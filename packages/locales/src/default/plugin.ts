@@ -60,6 +60,7 @@ export default {
   'builtins.lobe-channel.apiName.postMessage': 'Post to Channel',
   'builtins.lobe-channel.postError':
     "The message wasn't posted. Check that this Agent is still an active member of that Channel, then try again.",
+  'builtins.lobe-channel.postedAwaitingApproval': 'Their reply waits for your approval',
   'builtins.lobe-channel.postedCards': 'Cards: {{count}}',
   'builtins.lobe-channel.postedTo': 'Posted in #{{channel}}',
   'builtins.lobe-channel.postedToPerson': 'Sent to {{name}} privately',

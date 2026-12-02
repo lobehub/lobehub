@@ -13,6 +13,7 @@ import {
   agentOperations,
   agents,
   agentShares,
+  channelAgentGrants,
   channelJobs,
   channelMessages,
   channels,
@@ -185,13 +186,47 @@ describe('ChannelPostService.postMessage to a person', () => {
     expect((await directOf(fixture.ownerId, agentId))!.channel.id).toBe(ownerDm.id);
   });
 
-  it('refuses a private Agent the person cannot use, opening nothing', async () => {
+  it('reaches someone who cannot use the private Agent, holding their reply for the owner', async () => {
     const { agentId, service } = await setup();
     await db.update(agents).set({ visibility: 'private' }).where(eq(agents.id, agentId));
 
+    const posted = await service.postMessage(
+      { content: 'Olivia asked me to say hi.', userId: fixture.memberId },
+      'call-1',
+    );
+    expect(posted.awaitingApproval).toBe(true);
+    const dm = await directOf(fixture.memberId, agentId);
+    expect(dm!.channel).toMatchObject({ agentId, id: posted.channelId, userId: fixture.memberId });
+
+    // Mia's reply does not run on the owner's Agent: it waits for her approval.
+    const reply = await new ChannelRepository(db, fixture.memberId, fixture.workspaceId).send(
+      posted.channelId,
+      { content: 'Hi back', requestKey: 'mia-reply', routing: 'fallback' },
+    );
+    const [job] = await jobsOf(db, reply.id);
+    expect(await execution.claim(posted.channelId, job.id, lease)).toBeNull();
+    const [blocked] = await db.select().from(channelJobs).where(eq(channelJobs.id, job.id));
+    expect(blocked).toMatchObject({ blockedCode: 'access_request_pending', operationId: null });
+    const [grant] = await db
+      .select()
+      .from(channelAgentGrants)
+      .where(eq(channelAgentGrants.channelId, posted.channelId));
+    expect(grant).toMatchObject({ ownerId: fixture.ownerId, status: 'pending' });
+  });
+
+  it('refuses an Agent the person cannot use when its owner did not ask, opening nothing', async () => {
+    const { agentId } = await setup();
+    await db.update(agents).set({ visibility: 'private' }).where(eq(agents.id, agentId));
+
+    // Without the owner, opening Mia's conversation with the private Agent stays refused.
     await expect(
-      service.postMessage({ content: 'Hi', userId: fixture.memberId }, 'call-1'),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      new ChannelRepository(db, fixture.memberId, fixture.workspaceId).create({
+        agentConfig: {},
+        agentId,
+        openedByOwnerId: fixture.memberId,
+        title: 'Researcher',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await directOf(fixture.memberId, agentId)).toBeUndefined();
   });
 

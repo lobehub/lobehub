@@ -195,6 +195,11 @@ export interface ChannelPostMessageParams {
 
 /** Where a `postMessage` landed. */
 export interface ChannelPostedMessage {
+  /**
+   * With `userId`: the person cannot use the Agent yet, so their reply waits for its owner's
+   * approval (an access request card in the owner's direct conversation with it).
+   */
+  awaitingApproval?: boolean;
   /** How many cards went out with it. */
   cards: number;
   channelId: string;

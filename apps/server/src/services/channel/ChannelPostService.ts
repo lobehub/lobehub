@@ -47,8 +47,11 @@ import { runSurfaces, unpostedRunSurfaces } from './runSurfaces';
  * opened for them when there is none, so their reply comes to the Agent there and runs as their
  * own request. Only someone the requester could message one-on-one (`requirePeerRelation`) and
  * who can use the Agent themselves (as their own or their workspace's, or through its live share)
- * is reached; a private Agent is refused rather than handing its owner's Agent to someone else.
- * The post names the requester it was sent for (`metadata.postedFor`).
+ * is reached, or, when the requester is the Agent's owner, anyone else they could message: that
+ * person's replies then wait for the owner's approval (`awaitingApproval`, an access request filed
+ * at the claim), so the owner's Agent never runs for them unasked. Another person's Agent is never
+ * handed to a third person this way. The post names the requester it was sent for
+ * (`metadata.postedFor`).
  *
  * Another person's shared Agent runs for a visitor as its owner, so the Channels it reaches are
  * the owner's: it posts only where it is itself an active member, never to a person by `userId`
@@ -220,12 +223,16 @@ export class ChannelPostService {
           `${requester.name} cannot message that person here; reach them in a Channel you share with them`,
         );
       }
-      if (!(await this.usableBy(agentId, personId)))
-        throw new ChannelError(
-          'FORBIDDEN',
-          `That person cannot use you: your owner keeps you private and has not shared you. Tell ${requester.name}; they can share you or make you visible in the workspace`,
-        );
     }
+    // Someone who cannot use the Agent is still reached when its owner asked: their reply waits
+    // for the owner's approval (the claim files an access request), so nothing runs on the owner's
+    // account without it. Anyone else's Agent is never handed to a third person this way.
+    const usable = personId === requester.userId || (await this.usableBy(agentId, personId));
+    if (!usable && (await this.agentOwnerId(agentId)) !== requester.userId)
+      throw new ChannelError(
+        'FORBIDDEN',
+        `That person cannot use you, and only your owner can reach them anyway. Tell ${requester.name}; your owner can share you or make you visible in the workspace`,
+      );
 
     const person = new ChannelRepository(this.db, personId, this.workspaceId, channelContacts);
     const existing = await person.findDirectAccess(agentId);
@@ -241,7 +248,7 @@ export class ChannelPostService {
       (await person.create({
         agentConfig: {},
         agentId,
-        sharedAgent: true,
+        ...(usable ? { sharedAgent: true } : { openedByOwnerId: requester.userId }),
         title: run.manifest.self.name.slice(0, CHANNEL_LIMITS.titleLength),
       }));
     const channelId = access.channel.id;
@@ -270,6 +277,7 @@ export class ChannelPostService {
       : ((await findChannelRunRequester(this.db, channelId, access.member.id))?.name ?? '');
 
     return {
+      ...(!usable && { awaitingApproval: true }),
       cards: surfaces.length,
       channelId,
       channelTitle: access.channel.title,
@@ -314,6 +322,16 @@ export class ChannelPostService {
       .where(agentUsableByWhere(agentId, { userId, workspaceId: this.workspaceId }))
       .limit(1);
     return !!usable || !!(await findSharedChannelAgent(this.db, userId, agentId));
+  };
+
+  /** The Agent's owner, unless it is trashed or gone. */
+  private agentOwnerId = async (agentId: string) => {
+    const [agent] = await this.db
+      .select({ ownerId: agents.userId })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), notTrashed(agents.isDeleted)))
+      .limit(1);
+    return agent?.ownerId ?? undefined;
   };
 
   /**

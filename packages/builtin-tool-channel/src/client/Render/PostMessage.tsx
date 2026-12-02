@@ -38,6 +38,7 @@ export const PostMessageRender = memo<
             )}
         {pluginState.cards > 0 &&
           ` · ${t('builtins.lobe-channel.postedCards', { count: pluginState.cards })}`}
+        {pluginState.awaitingApproval && ` · ${t('builtins.lobe-channel.postedAwaitingApproval')}`}
       </Text>
       {args?.content && (
         <div style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>

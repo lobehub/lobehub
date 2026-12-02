@@ -321,6 +321,7 @@
   "builtins.lobe-channel.noChannels": "没有找到频道。",
   "builtins.lobe-channel.openChannel": "打开频道",
   "builtins.lobe-channel.postError": "消息没有发出。请确认此 Agent 仍是该频道的成员后重试。",
+  "builtins.lobe-channel.postedAwaitingApproval": "对方回复需你批准后才会处理",
   "builtins.lobe-channel.postedCards": "卡片：{{count}}",
   "builtins.lobe-channel.postedTo": "已发到 #{{channel}}",
   "builtins.lobe-channel.postedToPerson": "已私信发给 {{name}}",
