@@ -154,6 +154,13 @@ export const useCategory = () => {
     if (enableBusinessFeatures) {
       const subscriptionItems: CategoryItem[] = [
         { icon: Map, key: SettingsTabs.Plans, label: tSubscription('tab.plans') },
+        // An optional business tab, sold alongside the subscription: listed
+        // only where its slot supplies a label.
+        codingPlansTab && {
+          icon: CodeXmlIcon,
+          key: SettingsTabs.CodingPlans,
+          label: codingPlansTab.label,
+        },
         // One entry for usage and balance: `/settings/credits` redirects into it.
         {
           icon: ChartPieIcon,
@@ -217,12 +224,6 @@ export const useCategory = () => {
         icon: GaugeIcon,
         key: SettingsTabs.SubscriptionAccounts,
         label: t('tab.subscriptionAccounts'),
-      },
-      // An optional business tab: listed only where its slot supplies a label.
-      codingPlansTab && {
-        icon: CodeXmlIcon,
-        key: SettingsTabs.CodingPlans,
-        label: codingPlansTab.label,
       },
       // Environments & Vault, always there: what a run starts from and
       // the secrets it reads, in one place. An environment is a definition,
