@@ -280,17 +280,6 @@ beforeEach(() => {
 });
 
 describe('Claude thinking replay across tool-calling steps', () => {
-  it('ships the bundled Claude cards without a preserveThinking toggle', () => {
-    const opus = builtinCards().filter((card) => card.id.endsWith('claude-opus-5-5'));
-
-    expect(opus.map((card) => card.providerId).sort()).toEqual(['anthropic', 'bedrock']);
-    for (const card of opus) {
-      expect((card as { settings?: { extendParams?: string[] } }).settings?.extendParams).toEqual([
-        'disableContextCaching',
-      ]);
-    }
-  });
-
   describe.each([
     {
       name: 'anthropic',

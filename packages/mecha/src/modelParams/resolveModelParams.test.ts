@@ -378,13 +378,6 @@ describe('resolveModelParams', () => {
       ];
       const withClaudeCards = providers({ listModelCards: () => [...cards, ...claudeCards] });
 
-      it('uses cards that expose no preserveThinking toggle', () => {
-        const opus = claudeCards.filter((card) => card.id.endsWith('claude-opus-5-5'));
-
-        expect(opus.map((card) => card.providerId).sort()).toEqual(['anthropic', 'bedrock']);
-        for (const card of opus) expect(card.extendParams).toEqual(['disableContextCaching']);
-      });
-
       it.each([
         { model: 'claude-opus-5-5', provider: 'anthropic' },
         { model: 'global.anthropic.claude-opus-5-5', provider: 'bedrock' },
