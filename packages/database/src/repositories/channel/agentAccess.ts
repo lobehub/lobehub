@@ -37,6 +37,12 @@ interface AccessRequestMetadata {
    * requester (a link share).
    */
   coveredBy?: string;
+  /**
+   * Whether approving this request put the requester on the Agent's device allowlist, so taking
+   * the approval back may take them off it; false when they were already on it (the owner listed
+   * them by hand, or another approval did). Absent on approvals recorded before this was kept.
+   */
+  deviceListed?: boolean;
   /** Failed replies to run again once the owner decides (a refused CLI device, a declined ask). */
   jobIds?: string[];
   missing?: AgentAccessMissing[];
@@ -242,7 +248,59 @@ export const fileAgentAccessRequest = async (
 /** The failed replies a request asked to run again, and what it asked for. */
 export const accessRequestMetadata = (grant: Pick<ChannelAgentGrantItem, 'metadata'>) => {
   const metadata = (grant.metadata ?? {}) as AccessRequestMetadata;
-  return { jobIds: metadata.jobIds ?? [], missing: metadata.missing ?? [] };
+  return {
+    deviceListed: metadata.deviceListed,
+    jobIds: metadata.jobIds ?? [],
+    missing: metadata.missing ?? [],
+  };
+};
+
+/**
+ * Records that the requester's device listing now rests on this approval, when another approval
+ * that listed them hands the share grant over to it (`AgentShareModel.revokeRequestGrant`).
+ */
+export const markAccessRequestDeviceListed = async (
+  db: LobeChatDatabase | Transaction,
+  grantId: string,
+) => {
+  await db
+    .update(channelAgentGrants)
+    .set({
+      metadata: sql`coalesce(${channelAgentGrants.metadata}, '{}'::jsonb) || '{"deviceListed":true}'::jsonb`,
+    })
+    .where(eq(channelAgentGrants.id, grantId));
+};
+
+/**
+ * Another approval the requester holds for the Agent, still standing, that the person's share grant
+ * can rest on once `grantId` is revoked: the latest decided, never one approved on behalf of
+ * `grantId` itself (those are revoked along with it). Read under the Agent row lock, which every
+ * decision on these requests takes, so it cannot be revoked meanwhile.
+ */
+export const otherApprovedAgentAccessRequest = async (
+  db: LobeChatDatabase | Transaction,
+  params: { agentId: string; grantId: string; ownerId: string; requesterUserId: string },
+) => {
+  const agentMembers = alias(channelMembers, 'approved_access_agent_members');
+  const grantees = alias(channelMembers, 'approved_access_grantees');
+  const [row] = await db
+    .select({ channelId: channelAgentGrants.channelId, id: channelAgentGrants.id })
+    .from(channelAgentGrants)
+    .innerJoin(agentMembers, eq(agentMembers.id, channelAgentGrants.memberId))
+    .innerJoin(grantees, eq(grantees.id, channelAgentGrants.granteeMemberId))
+    .where(
+      and(
+        eq(agentMembers.agentId, params.agentId),
+        eq(grantees.userId, params.requesterUserId),
+        eq(channelAgentGrants.ownerId, params.ownerId),
+        eq(channelAgentGrants.status, 'approved'),
+        ne(channelAgentGrants.id, params.grantId),
+        sql`coalesce(${channelAgentGrants.metadata} ->> 'coveredBy', '') <> ${params.grantId}`,
+      ),
+    )
+    .orderBy(desc(channelAgentGrants.decidedAt))
+    .limit(1);
+  return row;
 };
 
 const NEXT_STATUS: Record<AgentAccessDecision, ChannelAgentGrantStatus> = {
@@ -276,6 +334,8 @@ export const decideAgentAccessGrant = async (
   options: AgentAccessDecisionOptions & {
     /** Approve on behalf of this approval for every Channel (`approvalsCoveredBy`). */
     coveredBy?: string;
+    /** Approving put the requester on the device allowlist (`AccessRequestMetadata`). */
+    deviceListed?: boolean;
     /** The caller's approval widened the share grant to every Channel (`grantByRequest`). */
     widened?: boolean;
   } = {},
@@ -301,6 +361,8 @@ export const decideAgentAccessGrant = async (
       // (`grantByRequest`'s `widened`) changed what it grants, so it is recorded all the same.
       if (decision === 'approve' && options.allChannels && options.widened)
         await audit(tx, grant.channelId, 'agent_access_widened', grant.id, { allChannels: true });
+      if (decision === 'approve' && options.deviceListed)
+        await markAccessRequestDeviceListed(tx, grant.id);
       return { changed: false, grant };
     }
     if (grant.status !== FROM_STATUS[decision])
@@ -314,11 +376,12 @@ export const decideAgentAccessGrant = async (
           ? { revokeReason: 'revoked_by_owner', revokedAt: now, status: to, updatedAt: now }
           : {
               decidedAt: now,
-              ...(options.coveredBy
+              ...(decision === 'approve'
                 ? {
                     metadata: {
                       ...(grant.metadata as AccessRequestMetadata | null),
-                      coveredBy: options.coveredBy,
+                      ...(options.coveredBy ? { coveredBy: options.coveredBy } : {}),
+                      deviceListed: !!options.deviceListed,
                     },
                   }
                 : {}),

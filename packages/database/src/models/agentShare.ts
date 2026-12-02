@@ -986,16 +986,51 @@ export class AgentShareModel {
   /**
    * Withdraw the grant a person holds because the owner approved their access request `grantId`
    * ({@link grantByRequest}), as {@link revokeGrant} does. A grant that came from anything else (a
-   * card the owner sent, a later request) is left alone. Returns whether one was withdrawn.
+   * card the owner sent, a later request) is left alone.
+   *
+   * `handOverTo` names, under the Agent row lock this takes, another approval of theirs still
+   * standing: the grant then rests on that one instead of being withdrawn (as one for a single
+   * Channel), since its Channel still admits them through it. Returns `withdrawn`, `handed_over`,
+   * or false when the grant did not rest on `grantId`.
    */
-  revokeRequestGrant = async (agentId: string, userId: string, grantId: string): Promise<boolean> =>
-    !!(await this.withScopedAgentLock(agentId, async (tx) => {
+  revokeRequestGrant = async (
+    agentId: string,
+    userId: string,
+    grantId: string,
+    options: {
+      handOverTo?: (
+        tx: LobeChatDatabase,
+      ) => Promise<{ channelId: string; grantId: string } | undefined>;
+    } = {},
+  ): Promise<'handed_over' | 'withdrawn' | false> =>
+    (await this.withScopedAgentLock(agentId, async (tx) => {
       const [share] = await tx
         .select({ id: agentShares.id })
         .from(agentShares)
         .where(eq(agentShares.agentId, agentId))
         .limit(1);
       if (!share) return false;
+      const onThisRequest = and(
+        eq(agentShareGrants.shareId, share.id),
+        eq(agentShareGrants.userId, userId),
+        isNull(agentShareGrants.revokedAt),
+        sql`${agentShareGrants.source} ->> 'type' = 'request'`,
+        sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
+      );
+      const [live] = await tx
+        .select({ id: agentShareGrants.id })
+        .from(agentShareGrants)
+        .where(onThisRequest)
+        .limit(1);
+      if (!live) return false;
+      const next = options.handOverTo && (await options.handOverTo(tx));
+      if (next) {
+        await tx
+          .update(agentShareGrants)
+          .set({ source: { channelId: next.channelId, grantId: next.grantId, type: 'request' } })
+          .where(eq(agentShareGrants.id, live.id));
+        return 'handed_over' as const;
+      }
       const removed = await tx
         .update(agentShareGrants)
         .set({ revokedAt: new Date() })
@@ -1018,8 +1053,8 @@ export class AgentShareModel {
         before: { shareId: share.id, source: grant.source.type, userId },
         shareId: share.id,
       });
-      return true;
-    }));
+      return 'withdrawn' as const;
+    })) ?? false;
 
   /**
    * Resolve public share metadata and derive ownership and billing scope from
