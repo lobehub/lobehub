@@ -123,12 +123,13 @@ describe('ChannelRepository.setMemberMuted', () => {
     expect(unmuted?.muted).toBe(false);
   });
 
-  it('is for admins, and not for the Agent of a direct conversation', async () => {
+  it('is for any member, and not for the Agent of a direct conversation', async () => {
     const { asMember, asOwner, channel } = await fixture.createTeamChannel();
     const agent = await fixture.addAgent(channel.id, 'Coder');
-    await expect(asMember.setMemberMuted(channel.id, agent.id, true)).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-    });
+    await asMember.setMemberMuted(channel.id, agent.id, true);
+    expect((await asMember.detail(channel.id)).members.find((m) => m.id === agent.id)?.muted).toBe(
+      true,
+    );
 
     const { channel: direct } = await asOwner.create({ agentId: agent.agentId!, title: 'DM' });
     const bound = (await asOwner.detail(direct.id)).members.find((m) => m.actorType === 'agent');

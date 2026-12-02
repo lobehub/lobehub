@@ -85,15 +85,15 @@ describe('a Channel’s reply strategy', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('lets only admins read or change it', async () => {
+  it('lets any member read it and set an Agent’s own, and only admins the channel’s', async () => {
     const team = await fixture.createTeamChannel();
     const agent = await fixture.addAgent(team.channel.id, 'Coder');
 
-    for (const call of [
-      () => team.asMember.wakeConfig(team.channel.id),
-      () => team.asMember.updateChannelWakeConfig(team.channel.id, { pace: 'calm' }),
-      () => team.asMember.updateMemberWakeConfig(team.channel.id, agent.id, { pace: 'calm' }),
-    ])
-      await expect(call()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await team.asMember.updateMemberWakeConfig(team.channel.id, agent.id, { pace: 'calm' });
+    const read = await team.asMember.wakeConfig(team.channel.id);
+    expect(read.members.find((m) => m.memberId === agent.id)?.wake).toEqual({ pace: 'calm' });
+    await expect(
+      team.asMember.updateChannelWakeConfig(team.channel.id, { pace: 'calm' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
