@@ -14,6 +14,7 @@ import type {
 import type { ChannelReplyError } from './channelReplyError';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import { getWorkingDirEffectivePath } from './device';
+import type { UIChatMessage } from './message/ui/chat';
 import type { BotWakeKind } from './signal';
 import type { WorkSummaryItem } from './work';
 
@@ -1121,6 +1122,13 @@ export interface ShareVisitorTopic {
   totalCost: number;
   totalTokens: number;
   updatedAt: Date;
+}
+
+/** A visitor's run topic with its transcript, read-only for the shared Agent's owner. */
+export interface ShareVisitorTopicDetail {
+  /** Visitor turns carry the visitor as their sender. */
+  messages: UIChatMessage[];
+  topic: ShareVisitorTopic & { agentId: string; visitor: ShareVisitorIdentity };
 }
 
 /** A visitor's run topics with a shared Agent, newest first, for its owner's sidebar. */

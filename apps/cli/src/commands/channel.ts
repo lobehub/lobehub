@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { projectChannelHistory } from '@lobechat/prompts/channel';
 import type { Command } from 'commander';
 
-import { getTrpcClient } from '../api/client';
+import { getChannelApi } from '../api/channel';
 import { outputJson } from '../utils/format';
 
 const numberOption = (value: string) => {
@@ -35,10 +35,10 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option('--json', 'Print structured JSON')
     .action(async (options: { before?: number; limit?: number; thread?: string }) => {
-      const client = await getTrpcClient();
+      const channel = await getChannelApi();
       outputJson(
         projectChannelHistory(
-          await client.channel.readMessages.query({
+          await channel.readMessages.query({
             beforeSequence: options.before,
             limit: options.limit,
             threadId: options.thread,
@@ -53,10 +53,10 @@ export const registerChannelCommand = (program: Command) => {
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
     .option('--json', 'Print structured JSON')
     .action(async (messageId: string, options: { offset?: number; thread?: string }) => {
-      const client = await getTrpcClient();
+      const channel = await getChannelApi();
       outputJson(
         projectChannelHistory(
-          await client.channel.readMessage.query({
+          await channel.readMessage.query({
             messageId,
             offset: options.offset,
             threadId: options.thread,
@@ -74,9 +74,9 @@ export const registerChannelCommand = (program: Command) => {
     .option('--json', 'Print structured JSON')
     .action(
       async (messageId: string, emoji: string, options: { remove?: boolean; thread?: string }) => {
-        const client = await getTrpcClient();
+        const channel = await getChannelApi();
         outputJson(
-          await client.channel.react.mutate({
+          await channel.react.mutate({
             emoji,
             messageId,
             remove: options.remove,
@@ -93,9 +93,9 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Threads per page (1–20, default 10)', numberOption)
     .option('--json', 'Print structured JSON')
     .action(async (options: { active?: boolean; before?: string; limit?: number }) => {
-      const client = await getTrpcClient();
+      const channel = await getChannelApi();
       outputJson(
-        await client.channel.listThreads.query({
+        await channel.listThreads.query({
           activeOnly: options.active,
           before: options.before,
           limit: options.limit,
@@ -112,9 +112,9 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Channels to return (1–20, default 10)', numberOption)
     .option('--json', 'Print structured JSON')
     .action(async (options: { agent?: string; limit?: number; query?: string }) => {
-      const client = await getTrpcClient();
+      const channel = await getChannelApi();
       outputJson(
-        await client.channel.listChannels.query({
+        await channel.listChannels.query({
           agentId: options.agent,
           limit: options.limit,
           query: options.query,
@@ -135,9 +135,9 @@ export const registerChannelCommand = (program: Command) => {
         channelId: string,
         options: { agent: string; content: string; requestKey?: string },
       ) => {
-        const client = await getTrpcClient();
+        const channel = await getChannelApi();
         outputJson(
-          await client.channel.sendMessage.mutate({
+          await channel.sendMessage.mutate({
             agentIds: [options.agent],
             channelId,
             content: options.content,
