@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import {
   isLocalHeterogeneousType,
+  isRemoteHeterogeneousType,
   type RemoteHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
 import { findOperationProcessGroups } from '@lobechat/heterogeneous-agents/heteroExecProcess';
@@ -18,7 +19,7 @@ import { sleep } from '@lobechat/utils/sleep';
 import { getTrpcClient } from '../api/client';
 import { CLI_PRODUCT_NAME, resolveCliDirName } from '../constants/identity';
 import { getTask, listTasks, removeTask, saveTask } from '../daemon/taskRegistry';
-import { cancelAgentRun } from '../device/agentRunRegistry';
+import { cancelAgentRun, markAgentRunStopRequested } from '../device/agentRunRegistry';
 import { log } from '../utils/logger';
 
 // ─── Hermes session persistence ───
@@ -660,6 +661,7 @@ export async function cancelHeteroTask(
   CancelHeteroTaskNotFoundResult | CancelHeteroTaskResult | CancelUntrackedHeteroTaskResult
 > {
   const { heteroType, signal = 'SIGINT', taskId } = params;
+  markAgentRunStopRequested(taskId);
   const entry = getTask(taskId);
 
   if (!entry) {
@@ -688,14 +690,20 @@ export async function cancelHeteroTask(
 
     // Process already exited — exit handler won't fire; clean up manually.
     removeTask(taskId);
-    await sendAutoNotify(
-      entry.topicId,
-      taskId,
-      'Task already completed or cancelled',
-      entry.agentId,
-      entry.operationId,
-      entry.workspaceId,
-    );
+    // A platform agent (OpenClaw, Hermes) reports through `lh notify`, so its
+    // run needs this closing message. A gateway-dispatched CLI run streams into
+    // its own assistant message, which a notify would overwrite; the server's
+    // stop settles that run on this confirmation alone.
+    if (isRemoteHeterogeneousType(entry.agentType)) {
+      await sendAutoNotify(
+        entry.topicId,
+        taskId,
+        'Task already completed or cancelled',
+        entry.agentId,
+        entry.operationId,
+        entry.workspaceId,
+      );
+    }
     return { exited: true, pid: entry.pid, signal, taskId };
   }
 

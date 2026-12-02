@@ -44,6 +44,7 @@ import { settleOrphanRuns } from '../../daemon/orphanRuns';
 import { listTasks, removeTask } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
+import { onUnsettledAgentRunExit } from '../../device/agentRunRegistry';
 import { createCodexLoginReporter } from '../../device/codexLogins';
 import {
   describeDeviceGateway,
@@ -734,6 +735,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       }),
     );
   };
+  // A run whose wrapper dies while this daemon lives is settled the same way.
+  onUnsettledAgentRunExit(sweepOrphanRuns);
 
   client.on('connected', () => {
     managedAuthRetried = false;

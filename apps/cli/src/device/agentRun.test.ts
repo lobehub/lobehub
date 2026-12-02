@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
+import { markAgentRunStopRequested, onUnsettledAgentRunExit } from './agentRunRegistry';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
@@ -434,6 +435,53 @@ describe('spawnHeteroAgentRun', () => {
     await ack;
     child.emit('exit', 0, null);
     expect(removeTaskMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['killed outright', null, 'SIGKILL'],
+    ['caught SIGTERM and reported only cancelled', 143, null],
+  ] as const)(
+    'keeps the entry and asks the daemon to settle a wrapper %s',
+    async (_label, code, signal) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+      });
+      const unsettled = vi.fn();
+      onUnsettledAgentRunExit(unsettled);
+      const child = Object.assign(makeFakeChild(), { pid: 9977 });
+      spawnMock.mockReturnValue(child);
+      getTaskMock.mockReturnValue({ pid: 9977 });
+      const ack = spawnHeteroAgentRun({ ...baseParams, operationId: `op-unsettled-${code}` });
+      child.emit('spawn');
+      await ack;
+
+      child.emit('exit', code, signal);
+
+      expect(removeTaskMock).not.toHaveBeenCalled();
+      expect(unsettled).toHaveBeenCalledTimes(1);
+      onUnsettledAgentRunExit(undefined);
+    },
+  );
+
+  it('removes the entry of a wrapper the server stopped, without a settle request', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9966 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9966 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-server-stop' });
+    child.emit('spawn');
+    await ack;
+
+    markAgentRunStopRequested('op-server-stop');
+    child.emit('exit', 130, null);
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-server-stop');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
   });
 
   it('does not remove the registry entry on exit when a newer PID replaced it', async () => {
