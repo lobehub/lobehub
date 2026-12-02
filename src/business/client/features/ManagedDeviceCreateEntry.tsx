@@ -7,8 +7,8 @@ export interface ManagedDeviceCreateEntryProps {
   /**
    * Where the device list renders the entry:
    * - `empty`: primary showcase in the empty state
-   * - `banner`: showcase card in the cloud section when the user has only self-connected devices
-   * - `card`: in-grid create / upgrade card alongside existing cloud devices
+   * - `banner`: showcase after a list of self-connected devices
+   * - `card`: create / upgrade card after the devices when the list includes a cloud device
    * - `toolbar`: action button in the page toolbar
    */
   placement: 'banner' | 'card' | 'empty' | 'toolbar';

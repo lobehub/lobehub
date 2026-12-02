@@ -1,8 +1,7 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import type { DeviceListItem, DeviceScope, DeviceVisibility } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
@@ -311,11 +310,18 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Workspace only: narrow the one list to private or shared devices; the
   // search (name / hostname / OS / enroller) stacks on top in both pools.
   const showVisibilityFilter = isWorkspace && devices.length > 0;
-  const { emptyKind, keyword, setKeyword, setVisibilityFilter, visibilityFilter, visibleDevices } =
-    useDeviceListFilter(devices, { visibility: showVisibilityFilter });
+  const {
+    emptyKind,
+    keyword,
+    managedCount,
+    managedDevices,
+    ownDevices,
+    setKeyword,
+    setVisibilityFilter,
+    visibilityFilter,
+    visibleDevices,
+  } = useDeviceListFilter(devices, { visibility: showVisibilityFilter });
   const isSearching = keyword.trim().length > 0;
-  const managedDevices = visibleDevices.filter(isManagedCloudDevice);
-  const ownDevices = visibleDevices.filter((d) => !isManagedCloudDevice(d));
   // A device connected from here starts private; its card menu publishes it.
   const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
@@ -540,6 +546,23 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <SettingsPageActions fallback={toolbar}>{renderActions()}</SettingsPageActions>
   );
 
+  const renderDevice = (device: DeviceListItem) => (
+    <DeviceCard
+      device={device}
+      isCurrent={isCurrent(device.deviceId)}
+      key={device.deviceId}
+      onOpen={() => onOpenDevice(device.deviceId)}
+    />
+  );
+  const companionCard = isManagedFeatured && !isSearching && managedDevices.length > 0 && (
+    <ManagedDeviceCreateEntry
+      key={managedCount}
+      placement={'card'}
+      scope={scope}
+      visibility={createVisibility}
+    />
+  );
+
   const list = (
     <AsyncBoundary
       data={boundary.data}
@@ -566,92 +589,62 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             style={{ paddingBlock: 48 }}
           />
         )
-      ) : isManagedFeatured ? (
+      ) : (
         <Flexbox gap={28}>
-          {(!isSearching || managedDevices.length > 0) && (
+          {managedDevices.length > 0 && (
             <Flexbox gap={12}>
               <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
                 <Icon icon={CloudIcon} size={15} style={{ color: cssVar.colorInfoText }} />
                 <Text fontSize={14} weight={600}>
                   {t('devices.sections.cloud')}
                 </Text>
-                {managedDevices.length > 0 && (
-                  <span className={styles.sectionCount}>{managedDevices.length}</span>
-                )}
+                <span className={styles.sectionCount}>{managedDevices.length}</span>
                 <Text color={cssVar.colorTextTertiary} fontSize={12}>
                   {t('devices.sections.cloudHint')}
                 </Text>
               </Flexbox>
 
-              {managedDevices.length > 0 ? (
-                <DeviceGrid>
-                  {managedDevices.map((device) => (
-                    <DeviceCard
-                      device={device}
-                      isCurrent={isCurrent(device.deviceId)}
-                      key={device.deviceId}
-                      onOpen={() => onOpenDevice(device.deviceId)}
-                    />
-                  ))}
-                  {!isSearching && (
-                    <ManagedDeviceCreateEntry
-                      key={devices.filter(isManagedCloudDevice).length}
-                      placement={'card'}
-                      scope={scope}
-                      visibility={createVisibility}
-                    />
-                  )}
-                </DeviceGrid>
-              ) : (
-                <ManagedDeviceCreateEntry
-                  placement={'banner'}
-                  scope={scope}
-                  visibility={createVisibility}
-                />
-              )}
+              <DeviceGrid>
+                {managedDevices.map(renderDevice)}
+                {ownDevices.length === 0 && companionCard}
+              </DeviceGrid>
             </Flexbox>
           )}
 
           {ownDevices.length > 0 && (
             <Flexbox gap={12}>
-              <Flexbox horizontal align={'center'} gap={8}>
-                <Icon
-                  icon={isWorkspace ? ServerIcon : LaptopIcon}
-                  size={15}
-                  style={{ color: cssVar.colorTextSecondary }}
-                />
-                <Text fontSize={14} weight={600}>
-                  {t(
-                    isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own',
-                  )}
-                </Text>
-                <span className={styles.sectionCount}>{ownDevices.length}</span>
-              </Flexbox>
-
-              <DeviceGrid>
-                {ownDevices.map((device) => (
-                  <DeviceCard
-                    device={device}
-                    isCurrent={isCurrent(device.deviceId)}
-                    key={device.deviceId}
-                    onOpen={() => onOpenDevice(device.deviceId)}
+              {managedCount > 0 && (
+                <Flexbox horizontal align={'center'} gap={8}>
+                  <Icon
+                    icon={isWorkspace ? ServerIcon : LaptopIcon}
+                    size={15}
+                    style={{ color: cssVar.colorTextSecondary }}
                   />
-                ))}
-              </DeviceGrid>
+                  <Text fontSize={14} weight={600}>
+                    {t(
+                      isWorkspace
+                        ? 'workspaceSetting.devices.sections.own'
+                        : 'devices.sections.own',
+                    )}
+                  </Text>
+                  <span className={styles.sectionCount}>{ownDevices.length}</span>
+                </Flexbox>
+              )}
+
+              <DeviceGrid>{ownDevices.map(renderDevice)}</DeviceGrid>
             </Flexbox>
           )}
-        </Flexbox>
-      ) : (
-        <DeviceGrid>
-          {visibleDevices.map((device) => (
-            <DeviceCard
-              device={device}
-              isCurrent={isCurrent(device.deviceId)}
-              key={device.deviceId}
-              onOpen={() => onOpenDevice(device.deviceId)}
+          {/* Creation eligibility and quota arrive independently of the device replica.
+              Keep late entries after the last device so they cannot push a section down. */}
+          {ownDevices.length > 0 && companionCard && <DeviceGrid>{companionCard}</DeviceGrid>}
+          {isManagedFeatured && !isSearching && managedCount === 0 && (
+            <ManagedDeviceCreateEntry
+              placement={'banner'}
+              scope={scope}
+              visibility={createVisibility}
             />
-          ))}
-        </DeviceGrid>
+          )}
+        </Flexbox>
       )}
     </AsyncBoundary>
   );

@@ -29,6 +29,22 @@ const devices = [
 const names = (list: DeviceListItem[]) => list.map((d) => d.friendlyName);
 
 describe('useDeviceListFilter', () => {
+  it('keeps device sections based on the inventory when a search hides the cloud host', () => {
+    const cloud = { ...devices[0], identitySource: 'managed-cloud-device' };
+    const { result } = renderHook(() =>
+      useDeviceListFilter([devices[1], cloud], { visibility: true }),
+    );
+
+    expect(result.current.managedCount).toBe(1);
+    expect(names(result.current.managedDevices)).toEqual(['Build Server']);
+    expect(names(result.current.ownDevices)).toEqual(['Design Mac']);
+
+    act(() => result.current.setKeyword('design'));
+    expect(result.current.managedCount).toBe(1);
+    expect(result.current.managedDevices).toEqual([]);
+    expect(names(result.current.ownDevices)).toEqual(['Design Mac']);
+  });
+
   it('filters by name and by hostname, and restores every device once cleared', () => {
     const { result } = renderHook(() => useDeviceListFilter(devices, { visibility: true }));
     expect(names(result.current.visibleDevices)).toEqual(['Build Server', 'Design Mac', 'GPU Box']);
