@@ -210,7 +210,7 @@ export const sendMessage = async (
         ? sameCard(existing.metadata, input.card)
         : input.voice
           ? existing.kind === 'voice'
-          : existing.content === input.content) ||
+          : existing.kind !== 'voice' && existing.content === input.content) ||
       existing.replyToId !== (input.replyToId ?? null) ||
       existing.threadId !== threadId ||
       !sameList(existingFileIds, fileIds) ||

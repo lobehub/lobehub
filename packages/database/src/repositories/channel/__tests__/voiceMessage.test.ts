@@ -138,13 +138,29 @@ describe('a voice message', () => {
         userId: fixture.ownerId,
       }),
     ).toBe(false);
+    const { channel: other } = await fixture.createTeamChannel('Other');
+    expect(
+      await hasSentRequest(db, {
+        channelId: other.id,
+        requestKey: 'retry',
+        userId: fixture.memberId,
+      }),
+    ).toBe(false);
     await expect(
       asMember.send(channel.id, { ...input, content: 'Ship it to day' }),
     ).resolves.toMatchObject({ content: 'Ship it today', id: sent.id });
     await expect(
       asMember.send(channel.id, { ...input, fileIds: [await createFile('other.m4a')] }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
-    // A text message sent under the same key is a different message.
+    // A text message sent under the same key is a different message, even with the same file.
+    await expect(
+      asMember.send(channel.id, {
+        content: 'Ship it today',
+        fileIds: [audio],
+        requestKey: 'retry',
+        routing: 'fallback',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(
       asMember.send(channel.id, {
         content: 'Ship it today',

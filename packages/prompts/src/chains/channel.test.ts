@@ -260,6 +260,8 @@ describe('Channel request prompt', () => {
       buildChannelPrompt(manifest, [{ ...spoken, voice: { durationMs: 300 } }], { boundary: 'b0' }),
     ).toContain('voice="1s"');
     expect(CHANNEL_INSTRUCTIONS).toContain('`voice` marks a voice message');
+    // Its one attachment is the recording, which the transcript already stands in for.
+    expect(CHANNEL_INSTRUCTIONS).toContain('the transcript already stands in for it');
     expect(
       projectChannelHistory({
         cutoffSequence: 1,
