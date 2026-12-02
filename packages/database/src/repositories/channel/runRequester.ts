@@ -41,19 +41,20 @@ export const findChannelRunRequester = async (
 };
 
 /**
- * The names of each Channel's active people, oldest member first, so an Agent can find where it
- * reaches someone by name.
+ * Each Channel's active people, oldest member first, by name and user id, so an Agent can find
+ * where it reaches someone by name, or post to them directly.
  */
-export const channelPeopleNames = async (
+export const channelPeople = async (
   db: LobeChatDatabase,
   channelIds: string[],
-): Promise<Map<string, string[]>> => {
-  const people = new Map<string, string[]>();
+): Promise<Map<string, ChannelRunRequester[]>> => {
+  const people = new Map<string, ChannelRunRequester[]>();
   if (!channelIds.length) return people;
   const rows = await db
     .select({
       channelId: channelMembers.channelId,
       name: channelUserNameSql(channelMembers.channelId, channelMembers.userId),
+      userId: users.id,
       username: users.username,
     })
     .from(channelMembers)
@@ -66,10 +67,10 @@ export const channelPeopleNames = async (
       ),
     )
     .orderBy(asc(channelMembers.createdAt));
-  for (const { channelId, name, username } of rows) {
+  for (const { channelId, name, userId, username } of rows) {
     const label = name || username;
     if (!label) continue;
-    people.set(channelId, [...(people.get(channelId) ?? []), label]);
+    people.set(channelId, [...(people.get(channelId) ?? []), { name: label, userId }]);
   }
   return people;
 };

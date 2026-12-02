@@ -3,6 +3,7 @@ import {
   agentDisplayName,
   CHANNEL_DELETED_AGENT_NAME,
   CHANNEL_DELETED_USER_NAME,
+  channelMessagePostedFor,
   channelMessageReceipt,
   channelMessageReplyError,
   channelMessageVia,
@@ -197,6 +198,7 @@ export const readManifestMessages = async (
   return visible.map((message) => {
     const isAgent = isAgentAuthored(message);
     const via = isAgent ? undefined : channelMessageVia(message.metadata);
+    const postedFor = isAgent ? channelMessagePostedFor(message.metadata) : undefined;
     const receipt = channelMessageReceipt(message.metadata);
     const name = isAgent
       ? message.agentId
@@ -219,6 +221,7 @@ export const readManifestMessages = async (
       sequence: message.sequence,
       replyToId: message.replyToId,
       threadId: message.threadId,
+      ...(postedFor && { postedFor: { name: postedFor.name, userId: postedFor.userId } }),
       ...(receipt && { receipt }),
       ...(via && { via }),
     };

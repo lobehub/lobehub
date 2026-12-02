@@ -124,7 +124,7 @@ export const ChannelManifest: BuiltinToolManifest = {
     {
       name: ChannelApiName.listChannels,
       description:
-        "List the Channels your requester belongs to, newest first, with each Channel's Agent members (agentId, name, description) and people (their names). Use it to find where to reach another Agent before sendMessage, or a person before postMessage. When you answer someone through your owner's share, it lists your owner's Channels you are a member of instead. The Channel you are answering in is marked current. Filter with agentId (Channels that Agent is in) or query (Channel title, Agent or person name). Default 10, maximum 20.",
+        "List the Channels your requester belongs to, newest first, with each Channel's Agent members (agentId, name, description) and people (name and userId). Use it to find where to reach another Agent before sendMessage, or a person before postMessage. When you answer someone through your owner's share, it lists your owner's Channels you are a member of instead. The Channel you are answering in is marked current. Filter with agentId (Channels that Agent is in) or query (Channel title, Agent or person name). Default 10, maximum 20.",
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -385,7 +385,7 @@ export const ChannelManifest: BuiltinToolManifest = {
     {
       name: ChannelApiName.postMessage,
       description:
-        "Post a message as yourself somewhere other than where you are answering: the main timeline or a Thread of the current Channel, or another Channel you are an active member of (from listChannels). It carries the cards you drew earlier in this run (lobe-a2ui renderUI) and have not posted yet, unless includeCards is false, so to put a card somewhere else, draw it first, then post it here; with cards, content may be empty. A card it posts is not posted again, neither by a later postMessage nor with your final answer; to post one again (say, redrawn with newer data), name it in surfaceIds. Use it when asked to publish a result elsewhere, e.g. a Thread run asked to post its summary on the main timeline, or a report that belongs in another Channel, or to say something to a person in a Channel you share with them (find it with listChannels by their name). `@` and a member's name in content mentions that member there: a person is notified, and an Agent is woken to answer in that Channel for the same requester, so @mention a member here with a self-contained request to hand it work in a Channel where everyone sees it (e.g. a project's group Channel). When you answer someone through a share of your owner, the post shows whom it was sent for, and wakes no Agent outside the Channel you answer in. Without an @mention it wakes no one; it answers no request; your final answer still goes where you are answering, so do not post there with this. Each call posts once.",
+        "Post a message as yourself somewhere other than where you are answering: the main timeline or a Thread of the current Channel, another Channel you are an active member of (from listChannels), or a person directly by userId (from listChannels people). It carries the cards you drew earlier in this run (lobe-a2ui renderUI) and have not posted yet, unless includeCards is false, so to put a card somewhere else, draw it first, then post it here; with cards, content may be empty. A card it posts is not posted again, neither by a later postMessage nor with your final answer; to post one again (say, redrawn with newer data), name it in surfaceIds. Use it when asked to publish a result elsewhere, e.g. a Thread run asked to post its summary on the main timeline, or a report that belongs in another Channel, or to say something to a person. To reach a person privately, or one you share no Channel with, pass their userId: the post lands in their direct conversation with you, opened for them when there is none, shows whom it was sent for, and their reply there comes to you. Anyone your requester can message one-on-one is reached when your requester is your owner, even when that person cannot use you yet; then their reply waits until your owner approves it (the result says awaitingApproval), so tell your requester that. It is refused when your requester is not your owner and the person cannot use you; then tell your requester so instead of posting their message elsewhere. In a Channel, `@` and a member's name in content mentions that member there: a person is notified, and an Agent is woken to answer in that Channel for the same requester, so @mention a member here with a self-contained request to hand it work in a Channel where everyone sees it (e.g. a project's group Channel). When you answer someone through a share of your owner, you can post only in Channels you are a member of, the post shows whom it was sent for, and it wakes no Agent outside the Channel you answer in. Without an @mention it wakes no one; it answers no request; your final answer still goes where you are answering, so do not post there with this. Each call posts once.",
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -394,6 +394,11 @@ export const ChannelManifest: BuiltinToolManifest = {
             type: 'string',
             description:
               'Another Channel from listChannels that you are a member of. Omit for the current Channel.',
+          },
+          userId: {
+            type: 'string',
+            description:
+              "A person's userId from listChannels people: post in their direct conversation with you instead of a Channel. Not with channelId or threadId.",
           },
           threadId: {
             type: 'string',

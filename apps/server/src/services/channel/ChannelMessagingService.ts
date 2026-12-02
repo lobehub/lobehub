@@ -15,7 +15,7 @@ import {
   memberEnvironment,
 } from '@/database/repositories/channel';
 import {
-  channelPeopleNames,
+  channelPeople,
   findChannelRunRequester,
 } from '@/database/repositories/channel/runRequester';
 import { channelMembers } from '@/database/schemas';
@@ -116,7 +116,7 @@ export class ChannelMessagingService {
         !forVisitor ||
         agents.some((agent) => agent.agentId === selfAgentId),
     );
-    const people = await channelPeopleNames(
+    const people = await channelPeople(
       this.db,
       directory.map(({ channel }) => channel.id),
     );
@@ -126,7 +126,7 @@ export class ChannelMessagingService {
         (!query ||
           (channel.title ?? '').toLowerCase().includes(query) ||
           agents.some((agent) => agent.name.toLowerCase().includes(query)) ||
-          (people.get(channel.id) ?? []).some((name) => name.toLowerCase().includes(query))),
+          (people.get(channel.id) ?? []).some(({ name }) => name.toLowerCase().includes(query))),
     );
     return {
       channels: matched.slice(0, limit).map(({ agents, channel }) => ({
