@@ -14,8 +14,8 @@ export const resolveConnectPlan = async ({
   localRow,
   target,
 }: {
-  activeWorkspaceId?: string;
-  currentDeviceId?: string;
+  activeWorkspaceId?: string | null;
+  currentDeviceId?: string | null;
   localRow?: DeviceListItem;
   target: ScanTarget;
 }) => {
@@ -27,8 +27,8 @@ export const resolveConnectPlan = async ({
   }
 
   return resolveConnectTargetPlan({
-    activeWorkspaceId,
-    localDeviceId: resolvedLocalDeviceId,
+    activeWorkspaceId: activeWorkspaceId ?? undefined,
+    localDeviceId: resolvedLocalDeviceId ?? undefined,
     localRow,
     target,
   });
@@ -52,5 +52,5 @@ export const persistWorkspaceDeviceOverrides = async (
       ...workspaceUserPreference.agentDeviceOverrides,
       ...Object.fromEntries(overrideEntries),
     },
-  }).catch(() => {});
+  });
 };

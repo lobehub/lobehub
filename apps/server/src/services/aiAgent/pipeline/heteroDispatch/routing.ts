@@ -1,4 +1,5 @@
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import pMap from 'p-map';
 
 import {
   type ExecutionPlan,
@@ -47,8 +48,10 @@ const resolveSoleOnlineUnboundDevice = async (
   }
 
   const scopes = deps.workspaceId ? [deps.workspaceId, undefined] : [undefined];
-  const pools = await Promise.all(
-    scopes.map((scope) => getScopedOnlineDevices(deps.db, deps.userId, scope).catch(() => [])),
+  const pools = await pMap(
+    scopes,
+    (scope) => getScopedOnlineDevices(deps.db, deps.userId, scope).catch(() => []),
+    { concurrency: 2 },
   );
   const onlineIds = new Set<string>();
   for (const devices of pools) {

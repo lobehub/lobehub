@@ -663,10 +663,10 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
               } satisfies CreatedAgent;
             }),
           );
+          await refreshAgentList();
           if (workspaceOverrideDeviceId) {
             await persistWorkspaceDeviceOverrides(created, workspaceOverrideDeviceId);
           }
-          await refreshAgentList();
           setDone(created);
           onTitleChange(
             created.length === 1
