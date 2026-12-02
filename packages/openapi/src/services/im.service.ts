@@ -161,15 +161,17 @@ const isDeliveredAgentRow = (row: {
 export class ImRestService extends BaseService {
   private readonly topicModel: TopicModel;
   private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
   constructor(
     db: LobeChatDatabase,
     userId: string | null,
     workspaceId?: string,
-    caller: { apiKeyId?: string } = {},
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
   ) {
     super(db, userId, workspaceId);
     this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
     this.topicModel = new TopicModel(db, this.userId, workspaceId);
   }
 
@@ -227,6 +229,7 @@ export class ImRestService extends BaseService {
           ? await aiAgentService.execGroupAgent({
               agentId: supervisorId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               clientIds,
               ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),
               groupId: input.groupId,
@@ -237,6 +240,7 @@ export class ImRestService extends BaseService {
           : await aiAgentService.execAgent({
               agentId: input.agentId,
               apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               clientIds,
               ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),

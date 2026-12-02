@@ -90,12 +90,10 @@ export const extractExecutionEnvironment = (role: string | undefined): string =>
   return index < 0 ? '' : role!.slice(index);
 };
 
-/**
- * System prompt for device-routed runs (`executionEnv: 'device' | 'local'`),
- * where `runCommand` and `exportFile` are stripped from the manifest and
- * `execScript` executes directly on the user's device rather than in the
- * cloud sandbox.
- */
+export const deviceFileDelivery =
+  'When processing a chat attachment, download the original from its <file> url on the selected device, following redirects, into the working directory. Use exportFile for the finished file and link its returned Download URL in your reply.';
+
+/** Device skills use the local-system shell, not the sandbox shell. */
 export const deviceSystemPrompt = `${intro}
 
 <guidelines>

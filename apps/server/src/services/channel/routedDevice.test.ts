@@ -168,6 +168,43 @@ describe('resolveChannelRoutedDevice', () => {
       online: false,
     });
   });
+
+  it('routes an unbound hetero Agent to the sole online device and skips when ambiguous or sandbox', async () => {
+    pools([], [online('desktop-win-1')]);
+    expect(
+      await resolveChannelRoutedDevice(
+        db(),
+        {
+          ...run({ heterogeneousProvider: { type: 'deepseek-harness' } }),
+          workspaceId: null,
+        },
+        presence(),
+      ),
+    ).toEqual({ deviceId: 'desktop-win-1', online: true });
+
+    expect(
+      await resolveChannelRoutedDevice(
+        db(),
+        {
+          ...run({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+          workspaceId: null,
+        },
+        presence(),
+      ),
+    ).toBeUndefined();
+
+    pools([], [online('desktop-1'), online('desktop-2')]);
+    expect(
+      await resolveChannelRoutedDevice(
+        db(),
+        {
+          ...run({ heterogeneousProvider: { type: 'claude-code' } }),
+          workspaceId: null,
+        },
+        presence(),
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe('createRoutedDevicePresence', () => {

@@ -11,6 +11,7 @@
     "./browser-input": "./src/browserInput.ts",
     "./claude-code-account-routing": "./src/claudeCodeAccountRouting.ts",
     "./claude-code-memory": "./src/claudeCodeMemory.ts",
+    "./codex-account-routing": "./src/codexAccountRouting.ts",
     "./codex-login-report": "./src/codexLoginReport.ts",
     "./computer-use": "./src/computerUse.ts",
     "./file-preview": "./src/filePreview.ts",

@@ -161,6 +161,12 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * Worktrees per conversation branch that were dropped because their folder disappeared from
+   * the device. The next worktree for that branch gets a new git branch name, since the old
+   * branch still exists and `git worktree add -b` refuses it.
+   */
+  worktreeDrops?: Record<string, number>;
   /** Worktree per conversation branch: a Thread id, or `main` for the main timeline. */
   worktrees?: Record<string, ChannelMemberWorktree>;
   /** The configured directory could not host a worktree (e.g. not a git repo); retried later. */
@@ -296,9 +302,11 @@ export const channelMessageEditedAt = (
 };
 
 /**
- * `metadata.postedFor` of a post a shared Agent made for a visitor in one of its owner's Channels
- * the visitor is not in (`lobe-channel.postMessage`): who asked, and, when they asked in a public
- * Channel, a link back to it. Shown after the author's name, as "sent at <name>'s request".
+ * `metadata.postedFor` of an Agent's post (`lobe-channel.postMessage`) somewhere the person who
+ * asked for it is not: a shared Agent's post for a visitor in one of its owner's Channels, or any
+ * Agent's post in another person's direct conversation with it. Who asked, and, when they asked in
+ * a public Channel, a link back to it. Shown after the author's name, as "sent at <name>'s
+ * request"; the Agent reads it as `for` in its context, so a reply there goes back to them.
  */
 export interface ChannelMessagePostedFor {
   name: string;
@@ -461,6 +469,8 @@ export interface ChannelContextMessage {
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
   id: string;
+  /** Set on an Agent's post made at someone's request (`metadata.postedFor`). */
+  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'userId'>;
   /** Set on a request that brings another Channel's reply back to the relaying Agent. */
   receipt?: ChannelMessageReceipt;
   replyToId?: string | null;
@@ -520,8 +530,11 @@ export interface ChannelDirectoryEntry {
    * other; `group`: everything else.
    */
   kind: 'agents' | 'direct' | 'group';
-  /** The people in it, by the names the Channel shows, so an Agent finds where it reaches someone. */
-  people?: string[];
+  /**
+   * The people in it, by the names the Channel shows, so an Agent finds where it reaches someone,
+   * or posts to one of them directly by `userId`.
+   */
+  people?: Array<{ name: string; userId: string }>;
   projectId: string | null;
   title: string;
 }

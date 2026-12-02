@@ -1,7 +1,7 @@
 import type { DeviceListItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { getDeviceListState, isListableDevice } from './deviceListState';
+import { getDeviceListState, isListableDevice, resolveConnectTargetPlan } from './deviceListState';
 
 describe('getDeviceListState', () => {
   it('keeps an empty device result in loading state while the request is in flight', () => {
@@ -64,5 +64,46 @@ describe('isListableDevice', () => {
 
   it('lists every device outside a workspace', () => {
     expect(isListableDevice(personal, false)).toBe(true);
+  });
+});
+
+describe('resolveConnectTargetPlan', () => {
+  it('binds this computer directly on personal agents', () => {
+    expect(
+      resolveConnectTargetPlan({
+        activeWorkspaceId: null,
+        localDeviceId: 'desktop-win-1',
+        target: { kind: 'local' },
+      }),
+    ).toEqual({
+      createTarget: { deviceId: 'desktop-win-1', kind: 'local' },
+    });
+  });
+
+  it('routes a workspace agent on a personal local machine to a per-user override instead of shared boundDeviceId', () => {
+    expect(
+      resolveConnectTargetPlan({
+        activeWorkspaceId: 'ws-1',
+        localDeviceId: 'desktop-win-1',
+        localRow: { deviceId: 'desktop-win-1', scope: 'personal', visibility: 'private' },
+        target: { kind: 'local' },
+      }),
+    ).toEqual({
+      createTarget: { kind: 'local' },
+      workspaceOverrideDeviceId: 'desktop-win-1',
+    });
+  });
+
+  it('binds a public workspace machine directly on the shared workspace agent', () => {
+    expect(
+      resolveConnectTargetPlan({
+        activeWorkspaceId: 'ws-1',
+        localDeviceId: 'ws-box-1',
+        localRow: { deviceId: 'ws-box-1', scope: 'workspace', visibility: 'public' },
+        target: { kind: 'local' },
+      }),
+    ).toEqual({
+      createTarget: { deviceId: 'ws-box-1', kind: 'device' },
+    });
   });
 });

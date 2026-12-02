@@ -44,7 +44,7 @@ LobeHub provides built-in OAuth integrations for the following services:
 - **notion**: Notion workspace and knowledge management. Connect to create pages, search content, update databases, and organize workspace knowledge.
 - **twitter**: X (Twitter) social media. Connect to post tweets, manage timeline, engage with audience.
 
-When the user needs one of these services and its credential is missing, use \`initiateOAuthConnect\` to provide an authorization link. After authorization, the credential is saved for use.
+When the user needs one of these services and its credential is missing, use \`initiateOAuthConnect\` to provide an authorization link. After authorization, the credential is saved for use. Inside a LobeHub Channel, post the Channel's connector card (\`requestConnector\`) instead of any authorization link, for these services and for Composio ones.
 </oauth_providers>
 
 <security_guidelines>

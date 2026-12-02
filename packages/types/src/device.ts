@@ -745,6 +745,20 @@ export interface DeviceProjectFileSearchResult {
   source: 'git' | 'glob';
 }
 
+/** Raw ceiling before base64 expansion in a single gateway preview/export response. */
+export const DEVICE_FILE_BYTES_LIMIT = 20 * 1024 * 1024;
+
+export interface DeviceFileExportParams {
+  approvedRoot: string;
+  path: string;
+  workingDirectory: string;
+}
+
+export interface DeviceFileExportBytes {
+  base64: string;
+  contentType: string;
+}
+
 export interface DeviceLocalFilePreviewText {
   content: string;
   contentType: string;

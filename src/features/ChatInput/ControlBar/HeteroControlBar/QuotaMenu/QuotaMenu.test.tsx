@@ -246,32 +246,38 @@ describe('quota panels sharing the account pool', () => {
 });
 
 describe('AntigravityQuotaMenu', () => {
-  it('renders native Antigravity groups, unknown buckets and a reset that needs confirmation', async () => {
+  const bucket = (overrides: Record<string, unknown>) => ({
+    disabled: false,
+    id: 'gemini-weekly',
+    name: 'Weekly Limit Remaining',
+    remainingAmount: null,
+    remainingFraction: 1,
+    resetsAt: null,
+    window: 'weekly',
+    ...overrides,
+  });
+
+  it('shows each group on the trigger and treats a passed reset as refilled', async () => {
     const sample = {
       error: null,
       groups: [
         {
           buckets: [
-            {
-              disabled: false,
-              id: 'weekly',
-              name: 'Weekly',
-              remainingAmount: null,
-              remainingFraction: 0.939,
+            bucket({ remainingFraction: 0.6847, resetsAt: Date.now() + 86_400_000 }),
+            bucket({
+              id: 'gemini-5h',
+              name: 'Five Hour Limit Remaining',
+              remainingFraction: 0.078,
               resetsAt: Date.now() - 1000,
-              window: 'weekly',
-            },
-            {
-              disabled: false,
-              id: 'future',
-              name: 'Dynamic limit',
-              remainingAmount: null,
-              remainingFraction: null,
-              resetsAt: null,
-              window: 'dynamic',
-            },
+              window: '5h',
+            }),
+            bucket({ id: 'future', name: 'Dynamic limit', remainingFraction: null }),
           ],
           name: 'Gemini Models',
+        },
+        {
+          buckets: [bucket({ id: '3p-weekly', remainingFraction: 0.5 })],
+          name: 'Claude and GPT models',
         },
       ],
       provider: 'antigravity',
@@ -280,20 +286,31 @@ describe('AntigravityQuotaMenu', () => {
     };
     mockService.getAntigravityQuota.mockResolvedValue(sample);
     render(<AntigravityQuotaMenu command="/custom/agy" />);
-    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' }));
-    expect(await screen.findByText('Gemini Models')).toBeTruthy();
-    expect(screen.getByText('93.9%')).toBeTruthy();
-    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
-    expect(screen.getByText('heteroAgent.antigravityQuota.resetUnconfirmed')).toBeTruthy();
+
+    // Visible without opening the panel, like Claude Code and Codex.
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' });
+    await waitFor(() => expect(trigger.textContent).toContain('Gemini'));
+    expect(trigger.textContent).toContain('compactLeft:68');
+    expect(trigger.textContent).toContain('Claude/GPT');
+    expect(trigger.textContent).toContain('compactLeft:50');
     expect(mockService.getAntigravityQuota).toHaveBeenCalledWith({
       command: '/custom/agy',
       env: undefined,
       force: undefined,
     });
+
+    fireEvent.click(trigger);
+    expect(await screen.findByText('Gemini Models')).toBeTruthy();
+    expect(screen.getByText('68%')).toBeTruthy();
+    // The 5-hour bucket reset a second ago: refilled, not its last 7.8%.
+    expect(screen.getByText('100%')).toBeTruthy();
+    expect(screen.queryByText('8%')).toBeNull();
+    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
+
     mockService.getAntigravityQuota.mockRejectedValue(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
     expect(await screen.findByText('heteroAgent.antigravityQuota.error')).toBeTruthy();
-    expect(screen.getByText('93.9%')).toBeTruthy();
+    expect(screen.getByText('68%')).toBeTruthy();
   });
 });
 

@@ -166,6 +166,8 @@ export class ChannelRepository {
     userIds?: string[];
     /** The direct conversation binds another person's Agent through its live link share. */
     sharedAgent?: boolean;
+    /** Its Agent's owner opens it for this person by posting to them; see `requireChannelAgent`. */
+    openedByOwnerId?: string;
     visibility?: ChannelVisibility;
   }) =>
     this.db.transaction(async (tx) => {
@@ -182,10 +184,10 @@ export class ChannelRepository {
           'A direct conversation requires an Agent and private visibility',
         );
       if (agentId) {
-        // Only the service opens one with another person's shared Agent, after resolving the
-        // share the person reached; a plain Agent id never does.
+        // Only the services bind another person's Agent (a share, its owner's post); a bare id never.
         await requireChannelAgent(tx, this.workspaceId, this.userId, agentId, {
           allowShared: !!params.sharedAgent,
+          openedByOwnerId: params.openedByOwnerId,
         });
         const existing = await this.findDirect(tx, agentId);
         if (existing) return existing;
@@ -211,7 +213,7 @@ export class ChannelRepository {
       const member = await this.addOwner(tx, channel.id);
 
       if (agentId)
-        await addAgentMember(tx, channel, member, { agentId, config: params.agentConfig });
+        await addAgentMember(tx, channel, member, { agentId, config: params.agentConfig }, params);
       for (const agent of params.agents ?? []) await addAgentMember(tx, channel, member, agent);
       const access = { channel, member } satisfies ChannelAccess;
       for (const userId of new Set(params.userIds))
@@ -269,10 +271,7 @@ export class ChannelRepository {
       { minRole: 'admin' },
     );
 
-  /**
-   * Adds a usable Agent reference; a missing reference is allowed only for retained history.
-   * Any member may add their own Agents; see {@link addAgentMember} for who adds which.
-   */
+  /** A usable Agent reference (missing only in retained history); see {@link addAgentMember}. */
   addAgent = async (channelId: string, input: ChannelAddAgentInput) =>
     this.write(channelId, (tx, { channel, member }) => addAgentMember(tx, channel, member, input));
 

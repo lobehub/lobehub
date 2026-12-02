@@ -70,7 +70,8 @@ export interface ConnectAgentProfile {
   title?: string;
 }
 
-export type ConnectAgentTarget = { deviceId: string; kind: 'device' } | { kind: 'local' };
+export type ConnectAgentTarget =
+  { deviceId: string; kind: 'device' } | { deviceId?: string; kind: 'local' };
 
 export interface BuildConnectAgentConfigOptions {
   overrides?: { description?: string; name?: string };
@@ -83,7 +84,10 @@ export const buildPlatformAgencyConfig = (
   type: RemoteHeterogeneousAgentType,
   target: ConnectAgentTarget,
 ) => ({
-  ...(target.kind === 'device'
+  // Platform agents (openclaw / hermes) always dispatch through the gateway, and
+  // `resolveExecutionPlan` ignores `boundDeviceId` when `executionTarget === 'local'`
+  // for platform tasks. Pin to `device` whenever a concrete deviceId is known.
+  ...(target.deviceId
     ? { boundDeviceId: target.deviceId, executionTarget: 'device' as const }
     : undefined),
   heterogeneousProvider: { type },
@@ -128,6 +132,20 @@ export const buildConnectAgentConfig = ({
       agencyConfig: {
         boundDeviceId: target.deviceId,
         executionTarget: 'device' as const,
+        heterogeneousProvider: { command, type: provider.type },
+      },
+    };
+  }
+
+  // Store `local` with the desktop's own `boundDeviceId` (mirroring `useSelectExecutionTarget`)
+  // so 1-on-1 desktop chat keeps fast in-process IPC while server-dispatched runs (Channels,
+  // group conversations, web, scheduled tasks) route back to this computer via the gateway.
+  if (target.deviceId) {
+    return {
+      ...base,
+      agencyConfig: {
+        boundDeviceId: target.deviceId,
+        executionTarget: 'local' as const,
         heterogeneousProvider: { command, type: provider.type },
       },
     };

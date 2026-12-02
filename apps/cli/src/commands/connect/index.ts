@@ -40,6 +40,7 @@ import {
   stopDaemonAndWait,
   writeStatus,
 } from '../../daemon/manager';
+import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
 import { listTasks } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
@@ -710,6 +711,21 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         warn: info,
       });
 
+  // Runs whose process died without ending them (restart, crash, a killed
+  // wrapper) are stopped through the server. Not on a managed device: its token
+  // only opens the gateway, so those stay with the server's silence sweep.
+  const sweepOrphanRuns = createOrphanRunSweeper({
+    enabled: !managed,
+    info,
+    // The entry records the run's own scope (no workspace: personal), which
+    // need not be this connection's.
+    interrupt: (entry) =>
+      createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
+        operationId: entry.operationId,
+        topicId: entry.topicId,
+      }),
+  });
+
   client.on('connected', () => {
     managedAuthRetried = false;
     updateStatus('connected');
@@ -722,6 +738,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         .device.drainWorktreeCleanups.mutate({ deviceId: connectedDeviceId })
         .catch((err) => info(`Worktree cleanup drain failed: ${(err as Error).message}`));
     if (connectedDeviceId) void codexLogins?.report({ deviceId: connectedDeviceId });
+    sweepOrphanRuns();
     // A (re)connection reprobes so an upgraded or downgraded Codex is reported, and
     // warms the cache before the gateway's first system_info_request.
     nativeRuntimes.invalidate();
@@ -794,6 +811,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
             info(`Worktree cleanup drain failed (${wsId}): ${(err as Error).message}`),
           );
       if (shareDeviceId) void codexLogins?.report({ deviceId: shareDeviceId, workspaceId: wsId });
+      sweepOrphanRuns();
     });
 
     const entry: WorkspaceShareConnection = { cancelRefresh: null, client: wsClient };

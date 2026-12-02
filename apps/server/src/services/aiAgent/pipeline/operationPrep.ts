@@ -30,6 +30,7 @@ import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngin
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { isDesktopChannel } from '@/server/services/deviceGateway/deviceChannels';
 import { FileService } from '@/server/services/file';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
@@ -255,6 +256,7 @@ const resolveWorkspaceInit = async (
   params: {
     activeDeviceId: string | undefined;
     agencyConfig?: LobeAgentAgencyConfig;
+    desktopConnection?: { channel?: string; connectedAt: string };
     /**
      * The device is not online yet (a managed cloud device that is waking).
      * The bound directory still resolves from the persisted rows, but the
@@ -334,7 +336,13 @@ const resolveWorkspaceInit = async (
 
     if (deviceWaking) return { ...resolved, workspace: cached?.workspace ?? empty };
 
-    if (isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
+    // A desktop restart clears the local roots that initWorkspace approves.
+    // A scan from before this connection can still supply instructions, but
+    // the first turn must finish a new scan before its tools can export files.
+    const needsApproval =
+      !!params.desktopConnection &&
+      (cached?.workspaceScannedAt ?? 0) < Date.parse(params.desktopConnection.connectedAt);
+    if (!needsApproval && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
       log('execAgent: reusing cached workspace init for %s', boundCwd);
       return { ...resolved, workspace: cached.workspace };
     }
@@ -351,7 +359,10 @@ const resolveWorkspaceInit = async (
     // would prepend a bare worktree recent and lose the source/worktree
     // metadata the picker relies on; upsert on the matched source path instead.
     const scanAndPersist = async (): Promise<WorkspaceInitResult | undefined> => {
+      const scannedAt = Date.now();
       const scanned = await deviceGateway.initWorkspace({
+        // On a mixed device only Electron can restore its process-local approvals.
+        channel: params.desktopConnection?.channel,
         deviceId: activeDeviceId,
         scope: boundCwd,
         userId: deps.userId,
@@ -376,7 +387,7 @@ const resolveWorkspaceInit = async (
         return scanned;
       }
 
-      const updated = upsertWorkspaceScan(current, cached?.path ?? boundCwd, scanned, Date.now());
+      const updated = upsertWorkspaceScan(current, cached?.path ?? boundCwd, scanned, scannedAt);
       if (deviceWorkspaceId) {
         await deviceModel.updateWorkspaceDevice(activeDeviceId, { workingDirs: updated });
       } else {
@@ -402,7 +413,7 @@ const resolveWorkspaceInit = async (
     // that read the same stale entry would each schedule their own 30s walk
     // and the same writeback. One of them wins the claim for the length of a
     // scan; the others leave the refresh to it.
-    if (cached?.workspace) {
+    if (!needsApproval && cached?.workspace) {
       log('execAgent: serving stale workspace init for %s, refreshing in background', boundCwd);
       afterUnscoped(async () => {
         try {
@@ -426,9 +437,7 @@ const resolveWorkspaceInit = async (
     }
 
     const scanned = await scanAndPersist();
-    // Scan failed (offline mid-run / parse error) and there is no cache to
-    // fall back to: the run proceeds without project skills + instructions.
-    return { ...resolved, workspace: scanned ?? empty };
+    return { ...resolved, workspace: scanned ?? cached?.workspace ?? empty };
   } catch (error) {
     log('execAgent: resolveWorkspaceInit failed: %O', error);
     return { workspace: empty };
@@ -815,9 +824,15 @@ export const prepareOperation = async (
   // its directory is known from the persisted rows, and the run will reach it.
   const wakingDeviceId =
     executionPlan?.kind === 'device-wakeable' ? executionPlan.deviceId : undefined;
+  const liveDevice = onlineDevices.find((d) => d.deviceId === activeDeviceId);
+  // Channels are newest-first. A legacy gateway only reports the live connection in lastSeen.
+  const desktopConnection = liveDevice?.channels?.length
+    ? liveDevice.channels.find((c) => isDesktopChannel(c.channel))
+    : liveDevice && { connectedAt: liveDevice.lastSeen };
   const workspaceInit = await resolveWorkspaceInit(deps, {
     activeDeviceId: activeDeviceId ?? wakingDeviceId,
     agencyConfig: agentConfig.agencyConfig ?? undefined,
+    desktopConnection,
     deviceWaking: !activeDeviceId && !!wakingDeviceId,
     topicId,
   });

@@ -2,7 +2,12 @@ import type { BuiltinManifestResolver, BuiltinToolResolveContext } from '@lobech
 
 import { SkillsManifest } from './manifest';
 import { execScriptDeviceCommandDescription } from './manifest.base';
-import { appendExecutionEnvironment, deviceSystemPrompt, pageSystemPrompt } from './systemRole';
+import {
+  appendExecutionEnvironment,
+  deviceFileDelivery,
+  deviceSystemPrompt,
+  pageSystemPrompt,
+} from './systemRole';
 import { SkillsApiName } from './types';
 
 /**
@@ -14,19 +19,6 @@ import { SkillsApiName } from './types';
  */
 const EXEC_API_NAMES = new Set<string>([
   SkillsApiName.execScript,
-  SkillsApiName.exportFile,
-  SkillsApiName.runCommand,
-]);
-
-/**
- * APIs hidden when a device is routed — the sandbox-oriented surface makes no
- * sense there. `runCommand` duplicates `lobe-local-system` runCommand on the
- * device, and `exportFile` exists to pull artifacts OUT of the sandbox; device
- * runs leave artifacts on the user's machine, where they already are. This
- * also restores the original desktop manifest shape, which only ever exposed
- * `execScript` (see `manifest.desktop.ts`).
- */
-const DEVICE_HIDDEN_API_NAMES = new Set<string>([
   SkillsApiName.exportFile,
   SkillsApiName.runCommand,
 ]);
@@ -120,14 +112,12 @@ const resolveUnroutedTexts = (
 /**
  * Context-aware manifest for the lobe-skills tool: prefixes the exec-class API
  * descriptions with where they actually run, derived from the resolved
- * execution plan (see `BuiltinToolResolveContext.executionEnv`). Device runs
- * additionally drop the sandbox-only APIs (`runCommand` / `exportFile`).
+ * execution plan (see `BuiltinToolResolveContext.executionEnv`). The remote
+ * device exports through the gateway, not through a sandbox or a CLI login.
  */
 export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
-  // `local` is a routed device too — the user's own desktop, kept distinct
-  // only so local-system can return images (`executionPlanToManifestExecutionEnv`).
-  // The server runtime gets the same `activeDeviceId` and refuses sandbox
-  // runCommand / exportFile, so the manifest must not offer them either.
+  // Desktop-local files need no gateway export. Both device modes use the
+  // local-system shell rather than the sandbox shell.
   const executionEnv = context.executionEnv === 'local' ? 'device' : context.executionEnv;
   const basePreamble = executionEnv && EXEC_ENV_PREAMBLES[executionEnv];
   const isPageScope = context.scope === 'page';
@@ -143,14 +133,18 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
 
   const isDeviceRun = executionEnv === 'device';
   const isHidden = (name: string) =>
-    (isDeviceRun && DEVICE_HIDDEN_API_NAMES.has(name)) ||
+    (isDeviceRun && name === SkillsApiName.runCommand) ||
+    (context.executionEnv === 'local' && name === SkillsApiName.exportFile) ||
     (isPageScope && PAGE_HIDDEN_API_NAMES.has(name));
   const unrouted =
     executionEnv === 'device-unrouted'
       ? resolveUnroutedTexts(context.executionEnvUnroutedReason)
       : {};
   const preamble = unrouted.preamble ?? basePreamble;
-  const fact = unrouted.fact ?? (executionEnv && EXEC_ENV_FACTS[executionEnv]);
+  const fact =
+    context.executionEnv === 'device'
+      ? `${EXEC_ENV_FACTS.device} ${deviceFileDelivery}`
+      : (unrouted.fact ?? (executionEnv && EXEC_ENV_FACTS[executionEnv]));
   const baseSystemRole = isDeviceRun
     ? deviceSystemPrompt
     : isPageScope
@@ -162,6 +156,13 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
     api: SkillsManifest.api
       .filter((api) => !isHidden(api.name))
       .map((api) => {
+        if (context.executionEnv === 'device' && api.name === SkillsApiName.exportFile)
+          return {
+            ...api,
+            description:
+              'Upload a finished file (up to 20 MiB) inside the selected device working directory. Returns a chat download URL; no device-side login is needed.',
+            humanIntervention: 'required' as const,
+          };
         if (!EXEC_API_NAMES.has(api.name)) return api;
         const described = { ...api, description: `${preamble} ${api.description}` };
         if (!isDeviceRun || api.name !== SkillsApiName.execScript) return described;

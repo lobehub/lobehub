@@ -1,5 +1,6 @@
 export {
   appendExecutionEnvironment,
+  deviceFileDelivery,
   deviceSystemPrompt,
   extractExecutionEnvironment,
   getShellSystemPrompt,

@@ -55,7 +55,12 @@ import type { ChannelStopScope } from './stop';
 import { stopScope } from './stop';
 import { audit, withChannelLock } from './transaction';
 import type { ChannelWorktreeCandidate } from './worktree';
-import { assignWorktree, findWorktreeCandidate, markWorktreeUnavailable } from './worktree';
+import {
+  assignWorktree,
+  dropMissingWorktree,
+  findWorktreeCandidate,
+  markWorktreeUnavailable,
+} from './worktree';
 import { advanceOperation, isolateWriter, isOpenJob, operationStatus } from './writer';
 
 /**
@@ -403,6 +408,22 @@ export class ChannelExecutionRepository {
     withChannelLock(this.db, channelId, (tx) =>
       markWorktreeUnavailable(tx, channelId, candidate, reason),
     );
+
+  /**
+   * The job's run found its worktree folder gone from the device; later replies in its branch
+   * stop being sent there. See {@link dropMissingWorktree}.
+   */
+  dropMissingWorktree = async (channelId: string, jobId: string) =>
+    withChannelLock(this.db, channelId, async (tx) => {
+      const [job] = await tx
+        .select()
+        .from(channelJobs)
+        .where(and(eq(channelJobs.channelId, channelId), eq(channelJobs.id, jobId)));
+      const branch = job?.executionConfig?.worktreeBranch;
+      const path = job?.executionConfig?.workingDirectory;
+      if (!job || !branch || !path) return false;
+      return dropMissingWorktree(tx, channelId, job.memberId, job.threadId, { branch, path });
+    });
 
   /**
    * The triggering requests (one, or a merged batch oldest first) and the messages they quote;

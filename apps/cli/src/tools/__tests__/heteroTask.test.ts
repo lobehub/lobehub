@@ -797,6 +797,33 @@ describe('cancelHeteroTask (process-group kill)', () => {
     killSpy.mockRestore();
   });
 
+  it.each([
+    ['antigravity', false],
+    ['openclaw', true],
+  ])(
+    'for a %s run already gone, posts the closing notify only for platform agents',
+    async (agentType, notifies) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      });
+      taskStore['op-gone'] = {
+        agentType,
+        operationId: 'op-gone',
+        pid: 4343,
+        startedAt: new Date().toISOString(),
+        taskId: 'op-gone',
+        topicId: 'tpc-gone',
+      };
+
+      const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
+
+      expect(result).toMatchObject({ exited: true, taskId: 'op-gone' });
+      expect(taskStore['op-gone']).toBeUndefined();
+      // A CLI run streams into its own assistant message; a notify would overwrite it.
+      expect(notifyMutateMock).toHaveBeenCalledTimes(notifies ? 1 : 0);
+    },
+  );
+
   it('kills the persisted process tree with taskkill on Windows', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
     let exitHandler: ((code: number) => void) | undefined;
@@ -1129,31 +1156,5 @@ describe('cancelHeteroTask (process-group kill)', () => {
       message: 'No task found with taskId: op-missing',
       success: false,
     });
-  });
-
-  it('cleans up the registry and notifies when the process already exited', async () => {
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-      throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
-    });
-    taskStore['op-gone'] = {
-      agentType: 'claude-code',
-      operationId: 'op-gone',
-      pid: 5555,
-      startedAt: new Date().toISOString(),
-      taskId: 'op-gone',
-      topicId: 'tpc-gone',
-    };
-
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
-
-    expect(removeTask).toHaveBeenCalledWith('op-gone');
-    expect(notifyMutateMock).toHaveBeenCalledWith(expect.objectContaining({ topicId: 'tpc-gone' }));
-    expect(result).toEqual({
-      exited: true,
-      pid: 5555,
-      signal: 'SIGINT',
-      taskId: 'op-gone',
-    });
-    killSpy.mockRestore();
   });
 });

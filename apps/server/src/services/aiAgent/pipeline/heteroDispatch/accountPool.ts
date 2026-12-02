@@ -1,6 +1,7 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import type { AccountPoolUnavailableErrorData, LobeAgentAgencyConfig } from '@lobechat/types';
+import { accountPoolProviderOf } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -35,8 +36,10 @@ export type PoolScheduleFailure = Extract<PoolScheduleResult, { ok: false }>;
  * not bound to a pool (or its env picks its own login, which a pool cannot
  * route), so the run keeps its device binding.
  *
- * Only Claude Code is scheduled. A failed read fails the run (`error`): a
- * pool-bound agent has no device of its own to fall back to.
+ * Claude Code and Codex are scheduled. A Codex run only goes to a device
+ * whose client checks the routed account against its single login: an older
+ * one would run on whichever account it holds. A failed read fails the run
+ * (`error`): a pool-bound agent has no device of its own to fall back to.
  */
 export const scheduleAccountPoolRun = async (
   deps: Pick<HeteroDispatchDeps, 'db' | 'userId' | 'workspaceId'>,
@@ -51,7 +54,11 @@ export const scheduleAccountPoolRun = async (
 ): Promise<PoolScheduleResult | undefined> => {
   const poolId = params.agencyConfig?.accountPoolId;
   // The request's runtime decides, not only the stored provider: same rule otherwise.
-  if (!poolId || params.heteroType !== 'claude-code' || !isAccountPoolRouted(params.agencyConfig))
+  if (
+    !poolId ||
+    !accountPoolProviderOf(params.heteroType) ||
+    !isAccountPoolRouted(params.agencyConfig)
+  )
     return;
   // A caller whose access reason is unknown is not trusted with the pool.
   if (params.shared || !params.deviceAccessReason || !POOL_CALLERS.has(params.deviceAccessReason))
@@ -112,6 +119,9 @@ export const describePoolScheduleFailure = (failure: PoolScheduleFailure): strin
     }
     case 'offline': {
       return 'No device signed in to an account with quota left in the pool is online.';
+    }
+    case 'outdated': {
+      return 'The devices signed in to the pool accounts run a LobeHub CLI or desktop app too old to route Codex accounts. Update it on those devices.';
     }
     case 'exhausted': {
       return failure.resetsAt

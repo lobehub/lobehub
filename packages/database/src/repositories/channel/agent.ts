@@ -9,7 +9,7 @@ import type {
 } from '@lobechat/types';
 import { agentDisplayName, isChannelRuntime } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { PartialDeep } from 'type-fest';
 
 import type { ChannelItem, ChannelMemberItem } from '../../schemas';
@@ -175,7 +175,16 @@ export const requireChannelAgent = async (
   workspaceId: string | null,
   userId: string,
   agentId: string,
-  options: { allowShared?: boolean } = {},
+  options: {
+    allowShared?: boolean;
+    /**
+     * The direct conversation its owner opens for `userId` by posting to them
+     * (`lobe-channel.postMessage` with `userId`): an Agent of this owner in this scope is bound
+     * although `userId` cannot use it, and every reply there waits for the owner's approval
+     * (`resolveChannelAgentAccess`). The caller checks that the owner could message them.
+     */
+    openedByOwnerId?: string;
+  } = {},
 ) => {
   const [agent] = await tx
     .select({
@@ -199,6 +208,33 @@ export const requireChannelAgent = async (
   const shared = options.allowShared
     ? await findSharedChannelAgent(tx, userId, agentId)
     : undefined;
+  if (!shared && options.openedByOwnerId && options.openedByOwnerId !== userId) {
+    const [owned] = await tx
+      .select({
+        name: agents.name,
+        ownerId: agents.userId,
+        slug: agents.slug,
+        title: agents.title,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.id, agentId),
+          eq(agents.userId, options.openedByOwnerId),
+          workspaceId ? eq(agents.workspaceId, workspaceId) : isNull(agents.workspaceId),
+          notTrashed(agents.isDeleted),
+        ),
+      )
+      .for('share');
+    if (owned)
+      return {
+        name: owned.name,
+        ownerId: owned.ownerId,
+        title: normalizeInboxAgentTitle(owned.title, owned),
+        visibility: owned.visibility,
+      };
+  }
   if (!shared) throw new ChannelError('NOT_FOUND', 'Agent not found');
   return { name: shared.name, ownerId: shared.ownerId, title: shared.title, visibility: null };
 };
@@ -241,6 +277,8 @@ export const addAgentMember = async (
   channel: ChannelItem,
   inviter: ChannelMemberItem,
   input: ChannelAddAgentInput,
+  /** See `requireChannelAgent`; only for the direct conversation bound to that Agent. */
+  options: { openedByOwnerId?: string } = {},
 ): Promise<ChannelMemberItem> => {
   const { id: invitedBy, userId } = inviter;
   if (!userId) throw new ChannelError('FORBIDDEN', 'Only a person adds an Agent');
@@ -260,6 +298,9 @@ export const addAgentMember = async (
     throw new ChannelError('BAD_REQUEST', 'An Agent reference is required');
   const agent = await requireChannelAgent(tx, channel.workspaceId, userId, input.agentId, {
     allowShared: acceptsSharedAgent(channel, input.agentId),
+    ...(acceptsSharedAgent(channel, input.agentId) && {
+      openedByOwnerId: options.openedByOwnerId,
+    }),
   });
   if (!managesChannel(inviter) && agent.ownerId !== userId)
     throw new ChannelError('FORBIDDEN', 'A member adds only their own Agents to a Channel');
