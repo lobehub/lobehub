@@ -4,11 +4,11 @@ import { DraggablePanel, Flexbox, Icon, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { PanelRightOpen } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router';
 
 import { AcceptanceDrawer } from '../../AcceptanceDrawer';
-import ReportViewer from '../../Report/ReportViewer';
 import { resolveRoundParam } from '../../utils';
 import { useAcceptanceScope } from '../AcceptanceScope';
 import { originTopicPanelProps } from '../Conversation/originConversation';
@@ -18,6 +18,9 @@ import AcceptanceInteractionCost from './AcceptanceInteractionCost';
 import LedgerPanel from './LedgerPanel';
 import { type AcceptanceRound, buildRoundCards } from './roundState';
 import { useAcceptanceRailState } from './useAcceptanceRailState';
+
+// The run report (evidence, terminal replays) loads when its drawer opens.
+const ReportViewer = lazy(() => import('../../Report/ReportViewer'));
 
 const styles = stylex.create({
   chipCount: {
@@ -174,7 +177,9 @@ const AcceptanceLedgerRail = () => {
       >
         {reportRound && (
           <Flexbox style={{ height: '100%', position: 'relative' }}>
-            <ReportViewer runId={reportRound.run.id} />
+            <Suspense fallback={null}>
+              <ReportViewer runId={reportRound.run.id} />
+            </Suspense>
           </Flexbox>
         )}
       </AcceptanceDrawer>

@@ -3,7 +3,7 @@
 import { Flexbox, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useLocation } from 'react-router';
 
 import { sx } from '@/styles/sx';
@@ -21,7 +21,6 @@ import ReviewerApprovalBar from './Comments/ReviewerApprovalBar';
 import AcceptanceOriginTopic from './Conversation/AcceptanceOriginTopic';
 import AcceptanceResources from './Evidence/AcceptanceResources';
 import { collectResources } from './Evidence/resources';
-import { AcceptanceFlow } from './Flow/AcceptanceFlow';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
 import AcceptanceEnterFocus from './Focus/AcceptanceEnterFocus';
 import GateReview from './Gate/GateReview';
@@ -39,6 +38,11 @@ import { AcceptanceRepair } from './Review/AcceptanceRepair';
 import { checksForTurn } from './turnChecks';
 import { useAcceptanceBundle } from './useAcceptanceBundle';
 import { useAcceptanceTurn } from './useAcceptanceTurn';
+
+// The flow canvas is only for the Flow tab.
+const AcceptanceFlow = lazy(() =>
+  import('./Flow/AcceptanceFlow').then((m) => ({ default: m.AcceptanceFlow })),
+);
 
 const styles = stylex.create({
   headerBand: {
@@ -152,7 +156,9 @@ export const AcceptanceOverview = ({
         {tab === 'discussion' ? (
           <AcceptanceDiscussion onOpenChecks={() => setTab('checks')} />
         ) : tab === 'flow' ? (
-          <AcceptanceFlow />
+          <Suspense fallback={null}>
+            <AcceptanceFlow />
+          </Suspense>
         ) : tab === 'checks' && gateDossier ? (
           <GateReview dossier={gateDossier} />
         ) : tab === 'checks' ? (
