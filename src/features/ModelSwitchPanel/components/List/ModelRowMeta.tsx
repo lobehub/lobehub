@@ -8,8 +8,9 @@ import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessMode
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
 
 import { getPrice } from '../../hooks/useModelDetailPanel';
-import { formatPriceMultiplier, getInputPriceMultiplier } from '../../utils';
+import { formatPriceMultiplier } from '../../utils';
 import {
+  getRowPriceMultiplier,
   META_COLUMN_GAP,
   PRICE_COLUMN_WIDTH,
   RATING_COLORS,
@@ -75,7 +76,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
   );
 
   const columns = useMetaColumns();
-  const multiplier = getInputPriceMultiplier(pricing);
+  const multiplier = getRowPriceMultiplier(provider, pricing);
   const bars = RATING_KEYS.map((key) => {
     const score = rating?.[key]?.score;
     return { key, score: typeof score === 'number' ? score : undefined };
