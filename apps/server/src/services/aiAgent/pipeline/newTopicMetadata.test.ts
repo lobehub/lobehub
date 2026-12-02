@@ -167,3 +167,48 @@ describe('buildNewTopicMetadata — cloud sandbox placement', () => {
     ).toMatchObject({ sandboxEnvironmentId: 'env-1', sandboxSeeded: true });
   });
 });
+
+describe('buildNewTopicMetadata — managed cloud device environment binding', () => {
+  it('propagates Agent Profile default managedDeviceEnvironmentId when targeting a device', () => {
+    const metadata = buildNewTopicMetadata({
+      agentManagedDeviceEnvRevisionId: 'rev-42',
+      agentManagedDeviceEnvironmentId: 'env-managed-1',
+      topicBoundDeviceId: 'dev-cloud-1',
+    });
+
+    expect(metadata).toMatchObject({
+      boundDeviceId: 'dev-cloud-1',
+      managedDeviceEnvRevisionId: 'rev-42',
+      managedDeviceEnvironmentId: 'env-managed-1',
+    });
+    expect(metadata).not.toHaveProperty('sandboxEnvironmentId');
+  });
+
+  it('prefers explicit session initialTopicMetadata over Agent Profile default without touching sandboxEnvironmentId', () => {
+    const metadata = buildNewTopicMetadata({
+      agentManagedDeviceEnvironmentId: 'env-agent-default',
+      appContext: {
+        initialTopicMetadata: {
+          managedDeviceEnvRevisionId: 'rev-session',
+          managedDeviceEnvironmentId: 'env-session-override',
+          sandboxEnvironmentId: 'env-sandbox-untouched',
+        },
+      } as any,
+      topicBoundDeviceId: 'dev-cloud-1',
+    });
+
+    expect(metadata).toMatchObject({
+      managedDeviceEnvRevisionId: 'rev-session',
+      managedDeviceEnvironmentId: 'env-session-override',
+      sandboxEnvironmentId: 'env-sandbox-untouched',
+    });
+  });
+
+  it('does not stamp Agent Profile managedDeviceEnvironmentId when no device is bound', () => {
+    const metadata = buildNewTopicMetadata({
+      agentManagedDeviceEnvironmentId: 'env-agent-default',
+    });
+
+    expect(metadata).toBeUndefined();
+  });
+});

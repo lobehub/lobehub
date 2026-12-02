@@ -8,7 +8,7 @@ import type { TopicModel } from '@/database/models/topic';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicConfig } from './precreatedTopic';
-import { resolveNewTopicSnapshot } from './turnSetup';
+import { resolveNewTopicSnapshot } from './topicSnapshot';
 
 const log = debug('lobe-server:ai-agent-service');
 

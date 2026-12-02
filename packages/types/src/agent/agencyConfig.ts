@@ -624,6 +624,17 @@ export interface LobeAgentAgencyConfig {
    */
   localSandboxNetwork?: boolean;
   /**
+   * Default Managed Cloud Device EnvSpec environment ID bound to this agent
+   * profile. Propagated to new sessions targeting a Managed Cloud Device without
+   * affecting the separate `Cloud Sandbox` (`sandboxEnvironmentId`) path.
+   */
+  managedDeviceEnvironmentId?: string;
+  /**
+   * Optional pinned EnvSpec revision ID for {@link managedDeviceEnvironmentId}.
+   * When omitted, the environment's latest built revision is used.
+   */
+  managedDeviceEnvRevisionId?: string;
+  /**
    * Workspace model-selection policy. `fixed` keeps the shared agent model
    * authoritative; `member` enables a per-user model override stored in
    * `workspace_user_settings.preference`. Missing values on public Workspace

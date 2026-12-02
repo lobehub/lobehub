@@ -121,6 +121,8 @@ describe('withRepositorySetup', () => {
     expect(
       toExecutionConfiguration({
         kind: 'code',
+        managedDeviceEnvRevisionId: 'rev-1',
+        managedDeviceEnvironmentId: 'env-managed-1',
         sources: [{ kind: 'git', setupCommand: 'npm ci', url: 'https://github.com/a/one' }],
       }),
     ).toEqual({

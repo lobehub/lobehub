@@ -1,8 +1,22 @@
 import { type BuiltinServerRuntimeOutput } from '@lobechat/types';
 
+import {
+  type EnvironmentBuildLogsChunk,
+  type EnvironmentBuildStatusSummary,
+  type EnvironmentBuildStepSummary,
+  type GetEnvironmentBuildLogsParams,
+  type GetEnvironmentBuildStatusParams,
+} from '../types';
 import { type DeviceAttachment, toAvailableDevices } from './types';
 
 export interface RemoteDeviceRuntimeService {
+  /** Read-only incremental environment build logs scoped to the authenticated principal. */
+  getEnvironmentBuildLogs?: (
+    buildId: string,
+    options?: { limitBytes?: number; logOffset?: string },
+  ) => Promise<EnvironmentBuildLogsChunk>;
+  /** Read-only environment build status scoped to the authenticated principal. */
+  getEnvironmentBuildStatus?: (buildId: string) => Promise<EnvironmentBuildStatusSummary>;
   queryDeviceList: () => Promise<DeviceAttachment[]>;
   /**
    * Called when the model activates a device that is not online. A host that
@@ -16,6 +30,61 @@ export interface RemoteDeviceRuntimeService {
     deviceId: string,
   ) => Promise<BuiltinServerRuntimeOutput | 'online' | 'starting' | undefined>;
 }
+
+/** A copy of `source` with only the listed keys that are set, in the listed order. */
+const pickDefined = <T extends object, K extends keyof T>(source: T, keys: readonly K[]) => {
+  const picked = {} as Pick<T, K>;
+  for (const key of keys) {
+    if (source[key] !== undefined) picked[key] = source[key];
+  }
+  return picked;
+};
+
+const BUILD_STATUS_KEYS = [
+  'buildKey',
+  'cacheStats',
+  'createdAt',
+  'deduplicated',
+  'deduplicatedFromBuildId',
+  'envId',
+  'envRevisionId',
+  'errorMessage',
+  'failedStep',
+  'finishedAt',
+  'id',
+  'phase',
+  'phaseDurations',
+  'startedAt',
+  'steps',
+  'updatedAt',
+] as const satisfies readonly (keyof EnvironmentBuildStatusSummary)[];
+
+const BUILD_STEP_KEYS = [
+  'cached',
+  'durationMs',
+  'errorMessage',
+  'name',
+  'status',
+] as const satisfies readonly (keyof EnvironmentBuildStepSummary)[];
+
+const BUILD_LOGS_KEYS = [
+  'archived',
+  'content',
+  'eof',
+  'nextOffset',
+] as const satisfies readonly (keyof EnvironmentBuildLogsChunk)[];
+
+const sanitizeBuildStatus = (build: EnvironmentBuildStatusSummary): EnvironmentBuildStatusSummary =>
+  pickDefined(
+    { ...build, steps: (build.steps ?? []).map((step) => pickDefined(step, BUILD_STEP_KEYS)) },
+    BUILD_STATUS_KEYS,
+  );
+
+const sanitizeBuildLogs = (logs: EnvironmentBuildLogsChunk): EnvironmentBuildLogsChunk =>
+  pickDefined(logs, BUILD_LOGS_KEYS);
+
+const BUILD_DIAGNOSTICS_UNAVAILABLE =
+  'Managed cloud device environment build diagnostics are not available in this deployment.';
 
 export class RemoteDeviceExecutionRuntime {
   private service: RemoteDeviceRuntimeService;
@@ -92,6 +161,79 @@ export class RemoteDeviceExecutionRuntime {
     } catch (error) {
       return {
         content: `Failed to activate device: ${error instanceof Error ? error.message : String(error)}`,
+        error,
+        success: false,
+      };
+    }
+  }
+
+  async getEnvironmentBuildStatus(
+    args: GetEnvironmentBuildStatusParams,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const buildId = args.buildId?.trim();
+    if (!buildId) {
+      return {
+        content: 'A non-empty buildId is required to inspect environment build status.',
+        success: false,
+      };
+    }
+
+    if (!this.service.getEnvironmentBuildStatus) {
+      return {
+        content: BUILD_DIAGNOSTICS_UNAVAILABLE,
+        success: false,
+      };
+    }
+
+    try {
+      const status = sanitizeBuildStatus(await this.service.getEnvironmentBuildStatus(buildId));
+      return {
+        content: JSON.stringify(status),
+        state: { build: status },
+        success: true,
+      };
+    } catch (error) {
+      return {
+        content: `Failed to get environment build status: ${error instanceof Error ? error.message : String(error)}`,
+        error,
+        success: false,
+      };
+    }
+  }
+
+  async getEnvironmentBuildLogs(
+    args: GetEnvironmentBuildLogsParams,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const buildId = args.buildId?.trim();
+    if (!buildId) {
+      return {
+        content: 'A non-empty buildId is required to read environment build logs.',
+        success: false,
+      };
+    }
+
+    if (!this.service.getEnvironmentBuildLogs) {
+      return {
+        content: BUILD_DIAGNOSTICS_UNAVAILABLE,
+        success: false,
+      };
+    }
+
+    try {
+      const logs = sanitizeBuildLogs(
+        await this.service.getEnvironmentBuildLogs(buildId, {
+          ...(args.limitBytes !== undefined ? { limitBytes: args.limitBytes } : {}),
+          ...(args.logOffset !== undefined ? { logOffset: args.logOffset } : {}),
+        }),
+      );
+      return {
+        content: JSON.stringify({ buildId, ...logs }),
+        state: { buildId, logs },
+        success: true,
+      };
+    } catch (error) {
+      return {
+        content: `Failed to get environment build logs: ${error instanceof Error ? error.message : String(error)}`,
         error,
         success: false,
       };

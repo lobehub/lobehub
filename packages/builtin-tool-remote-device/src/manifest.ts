@@ -29,6 +29,44 @@ export const RemoteDeviceManifest: BuiltinToolManifest = {
         type: 'object',
       },
     },
+    {
+      description:
+        'Inspect the read-only build status of a Managed Cloud Device environment build belonging to the current user or workspace. Returns phase, step progress, failedStep, errorMessage, cacheStats, and phaseDurations without exposing secrets.',
+      name: RemoteDeviceApiName.getEnvironmentBuildStatus,
+      parameters: {
+        properties: {
+          buildId: {
+            description: 'The unique identifier of the environment build to inspect',
+            type: 'string',
+          },
+        },
+        required: ['buildId'],
+        type: 'object',
+      },
+    },
+    {
+      description:
+        'Read incremental or archived logs for a Managed Cloud Device environment build belonging to the current user or workspace. Supports byte offset pagination via logOffset and limitBytes.',
+      name: RemoteDeviceApiName.getEnvironmentBuildLogs,
+      parameters: {
+        properties: {
+          buildId: {
+            description: 'The unique identifier of the environment build to read logs from',
+            type: 'string',
+          },
+          limitBytes: {
+            description: 'Maximum number of log bytes to return in this chunk (optional)',
+            type: 'number',
+          },
+          logOffset: {
+            description: 'Numeric byte offset to resume reading logs from (optional)',
+            type: 'string',
+          },
+        },
+        required: ['buildId'],
+        type: 'object',
+      },
+    },
   ],
   humanIntervention: 'never',
   identifier: RemoteDeviceIdentifier,

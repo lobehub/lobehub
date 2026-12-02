@@ -1,3 +1,4 @@
+import { Text } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -6,6 +7,8 @@ import EnvironmentForm, {
   type EnvironmentFormValue,
 } from '@/features/EnvironmentManager/EnvironmentForm';
 import EnvironmentSummary from '@/features/EnvironmentManager/EnvironmentSummary';
+import InlineField from '@/features/EnvironmentManager/InlineField';
+import PanelSection from '@/features/EnvironmentManager/PanelSection';
 import { EnvironmentListSkeleton } from '@/features/EnvironmentManager/Skeleton';
 import type { SandboxEnvironmentSpecification } from '@/services/environment';
 import { useProjectDirectoryStore, useProjectEnvironments } from '@/store/projectWorkingDirectory';
@@ -64,6 +67,10 @@ export function ProjectEnvironment({ canManage, projectId }: ProjectSettingsTabP
   if (!request.hasData || !environment) return <EnvironmentListSkeleton />;
 
   const value: EnvironmentFormValue = environment;
+  const managedDeviceEnvironmentId = environment.configuration?.managedDeviceEnvironmentId;
+  const managedDeviceEnvironmentTitle = t('settings.managedDeviceEnvironment', {
+    defaultValue: 'Managed Cloud Device Environment',
+  });
   const form: ReactNode = canManage ? (
     <EnvironmentForm
       hideBasics
@@ -79,6 +86,38 @@ export function ProjectEnvironment({ canManage, projectId }: ProjectSettingsTabP
   return (
     <>
       {form}
+      <PanelSection
+        title={managedDeviceEnvironmentTitle}
+        desc={t('settings.managedDeviceEnvironmentHint', {
+          defaultValue:
+            'Default Managed Cloud Device EnvSpec environment ID used when project runs target a Managed Cloud Device.',
+        })}
+      >
+        {canManage ? (
+          <InlineField
+            label={managedDeviceEnvironmentTitle}
+            value={managedDeviceEnvironmentId ?? ''}
+            placeholder={t('settings.managedDeviceEnvironmentPlaceholder', {
+              defaultValue: 'e.g. env_01abc... (optional)',
+            })}
+            onSave={(nextEnvironmentId) =>
+              save({
+                configuration: {
+                  ...(environment.configuration as SandboxEnvironmentSpecification),
+                  managedDeviceEnvironmentId: nextEnvironmentId.trim() || undefined,
+                },
+              })
+            }
+          />
+        ) : (
+          <Text type={managedDeviceEnvironmentId ? undefined : 'secondary'}>
+            {managedDeviceEnvironmentId ||
+              t('settings.managedDeviceEnvironmentEmpty', {
+                defaultValue: 'No Managed Cloud Device environment configured',
+              })}
+          </Text>
+        )}
+      </PanelSection>
       <EnvironmentNotes
         canManage={!!canManage}
         notes={environment.configuration?.notes}

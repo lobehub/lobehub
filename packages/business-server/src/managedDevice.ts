@@ -81,3 +81,97 @@ export interface ManagedDeviceRemoval extends ManagedDeviceScope {
  * workspace is deleted) do not call it. The deployment reconciles those.
  */
 export const onManagedDeviceRemoved = async (_removal: ManagedDeviceRemoval): Promise<void> => {};
+
+/** Lifecycle phases reported by a managed cloud device environment build. */
+export type ManagedDeviceEnvBuildPhase =
+  | 'ENV_BUILD_PHASE_UNSPECIFIED'
+  | 'ENV_BUILD_PHASE_PENDING'
+  | 'ENV_BUILD_PHASE_RUNNING'
+  | 'ENV_BUILD_PHASE_SUCCEEDED'
+  | 'ENV_BUILD_PHASE_FAILED'
+  | 'ENV_BUILD_PHASE_CANCELLED';
+
+export interface ManagedDeviceEnvBuildCacheStats {
+  hits?: number;
+  misses?: number;
+  restoredBytes?: string;
+  savedBytes?: string;
+}
+
+export interface ManagedDeviceEnvBuildPhaseDurations {
+  buildMs?: string;
+  pushMs?: string;
+  queuedMs?: string;
+  setupMs?: string;
+  totalMs?: string;
+}
+
+export interface ManagedDeviceEnvBuildStep {
+  cached?: boolean;
+  durationMs?: string;
+  errorMessage?: string;
+  name?: string;
+  status?: string;
+}
+
+/** Sanitized read-only summary of a managed cloud device environment build. */
+export interface ManagedDeviceEnvBuildStatusSummary {
+  buildKey?: string;
+  cacheStats?: ManagedDeviceEnvBuildCacheStats;
+  createdAt?: string;
+  deduplicated?: boolean;
+  deduplicatedFromBuildId?: string;
+  envId?: string;
+  envRevisionId?: string;
+  errorMessage?: string;
+  failedStep?: string;
+  finishedAt?: string;
+  id: string;
+  phase: ManagedDeviceEnvBuildPhase;
+  phaseDurations?: ManagedDeviceEnvBuildPhaseDurations;
+  startedAt?: string;
+  steps: ManagedDeviceEnvBuildStep[];
+  updatedAt?: string;
+}
+
+export interface ManagedDeviceEnvBuildLogsOptions {
+  limitBytes?: number;
+  logOffset?: string;
+}
+
+/**
+ * Read-only incremental build log chunk returned by the managed device slot.
+ * Never includes plaintext secret values.
+ */
+export interface ManagedDeviceEnvBuildLogsResult {
+  archived?: boolean;
+  content?: string;
+  eof?: boolean;
+  nextOffset?: string;
+}
+
+export const MANAGED_DEVICE_ENV_BUILD_UNSUPPORTED =
+  'Managed cloud device environment builds are not available in this deployment';
+
+/**
+ * Read-only EnvBuild status inspection for Agent diagnostic tools & `lh` CLI.
+ * The open-source default reports the capability as unavailable.
+ */
+export const getEnvironmentBuildStatus = async (
+  _scope: ManagedDeviceScope,
+  _buildId: string,
+): Promise<ManagedDeviceEnvBuildStatusSummary> => {
+  throw new Error(MANAGED_DEVICE_ENV_BUILD_UNSUPPORTED);
+};
+
+/**
+ * Read-only incremental EnvBuild log inspection for Agent diagnostic tools & `lh` CLI.
+ * The open-source default reports the capability as unavailable.
+ */
+export const getEnvironmentBuildLogs = async (
+  _scope: ManagedDeviceScope,
+  _buildId: string,
+  _options?: ManagedDeviceEnvBuildLogsOptions,
+): Promise<ManagedDeviceEnvBuildLogsResult> => {
+  throw new Error(MANAGED_DEVICE_ENV_BUILD_UNSUPPORTED);
+};

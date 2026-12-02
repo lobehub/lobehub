@@ -55,7 +55,7 @@ export const componentMap = {
   [SettingsTabs.Devices]: dynamic(() => import('../devices'), {
     loading: loading('Settings > Devices'),
   }),
-  [SettingsTabs.Environments]: dynamic(() => import('../environments'), {
+  [SettingsTabs.Environments]: dynamic(() => import('@/features/Settings/environments'), {
     loading: loading('Settings > Environments'),
   }),
   [SettingsTabs.SubscriptionAccounts]: dynamic(() => import('../subscription-accounts'), {

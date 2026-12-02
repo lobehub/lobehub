@@ -354,6 +354,14 @@ export interface ChatTopicMetadata {
    */
   lastSettledOperationId?: string;
   /**
+   * Managed Cloud Device EnvSpec environment ID bound to this session/topic.
+   * Kept separate from {@link ChatTopicMetadata.sandboxEnvironmentId} so the
+   * existing Cloud Sandbox path is unaffected.
+   */
+  managedDeviceEnvironmentId?: string;
+  /** Optional pinned EnvSpec revision ID for {@link ChatTopicMetadata.managedDeviceEnvironmentId}. */
+  managedDeviceEnvRevisionId?: string;
+  /**
    * Measured dominant model by token volume, written by the usage roll-up
    * (`topicUsage.recompute`). This is an analytics projection of "what actually
    * ran", NOT the topic's configured model — the pinned/config model lives in
@@ -847,6 +855,8 @@ export const chatTopicMetadataUpdateSchema = z.object({
   // lives only on `ChatTopicMetadata` writes nothing and still answers 200 —
   // the interface and this schema are two declarations the type checker never
   // compares.
+  managedDeviceEnvironmentId: z.string().max(255).optional(),
+  managedDeviceEnvRevisionId: z.string().max(255).optional(),
   sandboxDrive: z.enum(['personal', 'public']).optional(),
   sandboxEnvironmentId: z.string().max(255).optional(),
   sandboxInstanceId: z.string().optional(),

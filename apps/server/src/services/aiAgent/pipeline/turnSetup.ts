@@ -5,10 +5,8 @@ import type {
   AgentSenderMetadata,
   ChatAudioItem,
   ChatFileItem,
-  ChatTopicMetadata,
   ChatVideoItem,
   FileAccessScope,
-  HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
 } from '@lobechat/types';
@@ -16,18 +14,14 @@ import {
   agentShareFileAccessScope,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
-  resolveHeterogeneousProviderTopicModel,
-  resolveHeterogeneousTopicRuntimeSnapshot,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
-import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
-import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
@@ -50,6 +44,7 @@ import { createStageTracer, openStageMark } from './sendTracing';
 import { assertShareHeteroAllowed } from './shareHeteroGate';
 import { pickTopicModelPin } from './topicModelPin';
 import { resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { resolveNewTopicSnapshot } from './topicSnapshot';
 import { withUserTurnConversationMode } from './userTurnConversationMode';
 import { buildUserTurnMetadata } from './userTurnMetadata';
 
@@ -74,77 +69,6 @@ export interface RunAttachments {
   videoList?: ChatVideoItem[];
   warnings: string[];
 }
-
-/**
- * Build the reasoning snapshot for a topic being created — see
- * `ChatTopicMetadata.reasoningConfig` / `heteroEffort` / `heteroSpeed`. Returns
- * undefined when there is nothing to pin (non-reasoning model, hetero agent
- * without effort or speed), leaving metadata untouched. Never throws: a failed
- * lookup means the topic follows the user-level config until the user pins one.
- */
-const resolveTopicReasoningSnapshot = async ({
-  deps,
-  heterogeneousProvider,
-  isHeteroTopic,
-  model,
-  provider,
-}: {
-  deps: Pick<TurnSetupDeps, 'db' | 'userId' | 'workspaceId'>;
-  heterogeneousProvider: HeterogeneousProviderConfig | undefined;
-  isHeteroTopic: boolean;
-  model: string;
-  provider: string;
-}): Promise<
-  Pick<ChatTopicMetadata, 'heteroEffort' | 'heteroSpeed' | 'reasoningConfig'> | undefined
-> => {
-  if (isHeteroTopic) {
-    const snapshot = resolveHeterogeneousTopicRuntimeSnapshot(heterogeneousProvider);
-    return Object.keys(snapshot).length === 0 ? undefined : snapshot;
-  }
-
-  try {
-    const aiModelModel = new AiModelModel(deps.db, deps.userId, deps.workspaceId);
-    const { modelHasReasoningControls } = await resolveModelExtendParamsForUser({
-      aiModelModel,
-      model,
-      provider,
-    });
-    if (!modelHasReasoningControls) return undefined;
-
-    const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
-    return { reasoningConfig: reasoningConfig ?? {} };
-  } catch (error) {
-    log('execAgent: failed to snapshot topic reasoning config for %s: %O', model, error);
-    return undefined;
-  }
-};
-
-/** Snapshot only newly created topics, including callers that pre-create before setupTurn. */
-export const resolveNewTopicSnapshot = async (
-  deps: Pick<TurnSetupDeps, 'db' | 'userId' | 'workspaceId'>,
-  agentConfig: AgentConfigWithId,
-  overrides?: { model?: string; provider?: string },
-) => {
-  const model = overrides?.model ?? agentConfig.model!;
-  const provider = overrides?.provider ?? agentConfig.provider!;
-  const heterogeneousProvider = agentConfig.agencyConfig?.heterogeneousProvider;
-  const heteroType =
-    heterogeneousProvider?.type ?? (isHeterogeneousAgentModelId(model) ? model : undefined);
-  const heteroModel = heterogeneousProvider
-    ? resolveHeterogeneousProviderTopicModel(heterogeneousProvider)
-    : undefined;
-  return {
-    metadata: await resolveTopicReasoningSnapshot({
-      deps,
-      heterogeneousProvider,
-      isHeteroTopic: !!heteroType,
-      model,
-      provider,
-    }),
-    model: heteroModel?.model ?? (heteroType ? undefined : model),
-    provider: heteroModel?.provider ?? heteroType ?? provider,
-  };
-};
 
 /**
  * Resolve a run's attachments into the lists the message + context layers
@@ -652,6 +576,8 @@ export const setupTurn = async (
 
       const openedBy = await resolveTopicOpenedBy(deps.topicModel, openedByTopicId);
       const metadata = buildNewTopicMetadata({
+        agentManagedDeviceEnvironmentId: agentConfig.agencyConfig?.managedDeviceEnvironmentId,
+        agentManagedDeviceEnvRevisionId: agentConfig.agencyConfig?.managedDeviceEnvRevisionId,
         appContext,
         botContext,
         cronJobId,

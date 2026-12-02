@@ -1,11 +1,15 @@
 'use client';
 
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import type { DeviceListItem, LobeAgentAgencyConfig } from '@lobechat/types';
+import {
+  type DeviceListItem,
+  isManagedCloudDevice,
+  type LobeAgentAgencyConfig,
+} from '@lobechat/types';
 import type { SelectOption, SelectOptions } from '@lobehub/ui';
-import { Select } from '@lobehub/ui';
+import { Flexbox, Input, Select, Text } from '@lobehub/ui';
 import { MonitorSmartphone } from 'lucide-react';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -226,12 +230,31 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
     const selectedValue = selectedTarget
       ? executionTargetValue(selectedTarget.target, selectedTarget.deviceId)
       : undefined;
+    const selectedDevice =
+      selectedTarget?.target === 'device'
+        ? selectableDevices.find((item) => item.deviceId === selectedTarget.deviceId)
+        : undefined;
+    const showManagedDeviceEnvironment =
+      (selectedDevice && isManagedCloudDevice(selectedDevice)) ||
+      Boolean(selectedTarget?.target === 'device' && agencyConfig?.managedDeviceEnvironmentId);
+    const [envIdDraft, setEnvIdDraft] = useState<string | undefined>(undefined);
+    const displayedEnvId = envIdDraft ?? agencyConfig?.managedDeviceEnvironmentId ?? '';
 
     const saveAgencyConfig = useCallback(
       (patch: Partial<LobeAgentAgencyConfig>) =>
         updateAgentConfigById(agentId, { agencyConfig: patch }),
       [agentId, updateAgentConfigById],
     );
+
+    const commitManagedDeviceEnvironmentId = useCallback(() => {
+      if (envIdDraft === undefined) return;
+      const trimmed = envIdDraft.trim();
+      setEnvIdDraft(undefined);
+      if (trimmed === (agencyConfig?.managedDeviceEnvironmentId ?? '')) return;
+      void saveAgencyConfig({
+        managedDeviceEnvironmentId: trimmed || undefined,
+      });
+    }, [agencyConfig?.managedDeviceEnvironmentId, envIdDraft, saveAgencyConfig]);
 
     if (!config?.workspaceId) return null;
 
@@ -274,6 +297,26 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
               });
             }}
           />
+        ) : null}
+
+        {showManagedDeviceEnvironment ? (
+          <Flexbox gap={6} style={{ marginTop: 12 }}>
+            <Text fontSize={12} type={'secondary'}>
+              {t('settingAgent.devicePolicy.managedDeviceEnvironment', {
+                defaultValue: 'Managed Cloud Device Environment ID',
+              })}
+            </Text>
+            <Input
+              aria-label="Managed Cloud Device Environment ID"
+              value={displayedEnvId}
+              placeholder={t('settingAgent.devicePolicy.managedDeviceEnvironmentPlaceholder', {
+                defaultValue: 'e.g. env_01abc... (optional)',
+              })}
+              onBlur={commitManagedDeviceEnvironmentId}
+              onChange={(e) => setEnvIdDraft(e.target.value)}
+              onPressEnter={commitManagedDeviceEnvironmentId}
+            />
+          </Flexbox>
         ) : null}
 
         {error ? (

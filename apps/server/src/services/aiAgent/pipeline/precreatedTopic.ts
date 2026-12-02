@@ -8,7 +8,7 @@ import { AgentService } from '@/server/services/agent';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { resolveRunAgentConfig } from './resolveRunAgentConfig';
-import { resolveNewTopicSnapshot } from './turnSetup';
+import { resolveNewTopicSnapshot } from './topicSnapshot';
 
 /**
  * A topic can be written before `setupTurn` ever runs for it: a scheduled run,
