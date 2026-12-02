@@ -92,6 +92,7 @@ export interface StartOperationInput {
   signal?: AbortSignal;
   stream?: boolean;
   timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
+  toolChoice?: InternalExecAgentParams['toolChoice'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
@@ -150,6 +151,7 @@ export const startOperation = async (
     evalContext,
     evalRuntime,
     runtimePrompt,
+    toolChoice,
     hooks,
     init,
     initialLlmCalls,
@@ -376,6 +378,7 @@ export const startOperation = async (
       evalContext,
       evalRuntime,
       runtimePrompt,
+      toolChoice,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,

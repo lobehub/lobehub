@@ -163,6 +163,26 @@ describe('POST /runs', () => {
       'runtimePrompt on a scheduled run',
       { agentId: 'agt-1', input: 'hi', runtimePrompt: 'none', scheduledAt: '2030-01-01T00:00:00Z' },
     ],
+    [
+      'a toolChoice naming a tool the run does not have',
+      {
+        agentId: 'agt-1',
+        input: 'hi',
+        toolChoice: { name: 'g', type: 'function' },
+        tools: [{ name: 'f', type: 'function' }],
+      },
+    ],
+    ['an unknown toolChoice', { agentId: 'agt-1', input: 'hi', toolChoice: 'always' }],
+    ['toolChoice on a group run', { groupId: 'grp-1', input: 'hi', toolChoice: 'required' }],
+    [
+      'toolChoice on a scheduled run',
+      {
+        agentId: 'agt-1',
+        input: 'hi',
+        scheduledAt: '2030-01-01T00:00:00Z',
+        toolChoice: 'required',
+      },
+    ],
     ['an unknown reasoningEffort', { agentId: 'agt-1', input: 'hi', reasoningEffort: 'huge' }],
     ['reasoningEffort on a group run', { groupId: 'grp-1', input: 'hi', reasoningEffort: 'high' }],
     [

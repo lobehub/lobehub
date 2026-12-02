@@ -433,6 +433,9 @@ export interface DiscoveredAgentFiles {
  * Agent's serializable state.
  * This is the "passport" that can be persisted and transferred.
  */
+export type AgentRunToolChoice =
+  'auto' | 'none' | 'required' | { function: { name: string }; type: 'function' };
+
 export interface AgentState {
   /** Cumulative record of skills activated at step level */
   activatedStepSkills?: ActivatedStepSkill[];
@@ -461,8 +464,8 @@ export interface AgentState {
    * needs the user's device and no client was there to run it.
    */
   clientLlmWait?: AgentRunClientLlmWait;
-
   cost: Cost;
+
   /**
    * Optional cost limits configuration.
    * If set, execution will stop when limits are exceeded.
@@ -512,7 +515,6 @@ export interface AgentState {
     canResume: boolean;
   };
   lastModified: string;
-
   /**
    * User-facing count of LLM calls made by this operation.
    *
@@ -573,6 +575,7 @@ export interface AgentState {
       provider: string;
     };
   };
+
   /**
    * Credentials this run listed once when it was created. A step renders
    * `{{CREDS_LIST}}` from here instead of asking the Market API again; absent
@@ -583,13 +586,13 @@ export interface AgentState {
   operationId: string;
   /** Operation-level tool set snapshot (immutable after creation) */
   operationToolSet?: OperationToolSet;
-
   // --- Origin ---
   /**
    * Where this run came from and where it sits in the run tree. Frozen when
    * the operation is created.
    */
   origin?: AgentRunOrigin;
+
   pendingApprovalBatch?: {
     assistantMessageId: string;
     id: string;
@@ -617,8 +620,8 @@ export interface AgentState {
    * Cleared once consumed.
    */
   pendingAssistantMessageId?: string;
-
   pendingHumanPrompt?: { metadata?: Record<string, unknown>; prompt: string };
+
   pendingHumanSelect?: {
     metadata?: Record<string, unknown>;
     multi?: boolean;
@@ -651,7 +654,6 @@ export interface AgentState {
    * this is the residue those slots have no claim on.
    */
   request?: AgentRunInitRequest;
-
   /** @deprecated Use `principal.policy.securityBlacklist`. */
   securityBlacklist?: SecurityBlacklistConfig;
 
@@ -679,6 +681,7 @@ export interface AgentState {
   stepCount: number;
 
   systemRole?: string;
+
   /**
    * Wall-clock budget fixed at creation. The first step that starts after
    * `deadline` sets {@link forceFinish}, so the run wraps up with a summary
@@ -717,6 +720,8 @@ export interface AgentState {
      */
     stoppedByRepeatLimit?: boolean;
   };
+  /** Sent as `tool_choice` on every model call of the run (Runs API). */
+  toolChoice?: AgentRunToolChoice;
 
   /**
    * Legacy mirrors of {@link OperationToolSet}, kept only so operations that

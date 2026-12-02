@@ -411,6 +411,17 @@ export class RunRestService extends BaseService {
               ...(input.reasoningEffort && {
                 chatConfigOverride: { reasoningEffort: input.reasoningEffort },
               }),
+              ...(input.toolChoice && {
+                toolChoice:
+                  typeof input.toolChoice === 'object'
+                    ? {
+                        function: {
+                          name: `${CALLER_TOOL_IDENTIFIER}____${input.toolChoice.name}`,
+                        },
+                        type: 'function' as const,
+                      }
+                    : input.toolChoice,
+              }),
               ...(input.runtimePrompt === 'none' && {
                 exclusivePluginIds: [],
                 runtimePrompt: 'none' as const,
