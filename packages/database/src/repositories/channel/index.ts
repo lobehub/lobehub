@@ -315,9 +315,10 @@ export class ChannelRepository {
   /**
    * The channel's reply strategy and each active Agent member's own, as stored (not parsed):
    * `null` means the defaults apply. Validation belongs to the shared wake schema in the caller.
+   * Any member reads it, since any member sets an Agent's reply level.
    */
   wakeConfig = async (channelId: string) =>
-    this.write(channelId, (tx, { channel }) => readWakeConfig(tx, channel), { minRole: 'admin' });
+    this.write(channelId, (tx, { channel }) => readWakeConfig(tx, channel));
 
   /**
    * Whose records one Agent member's wake decisions are filed under: its Agent's owner, in the
@@ -336,16 +337,13 @@ export class ChannelRepository {
 
   /**
    * Replaces one Agent member's own reply strategy over the channel's; `null` removes it. Its
-   * environment is kept as it is.
+   * environment is kept as it is. Any member sets it; the channel's own strategy stays with admins.
    */
   updateMemberWakeConfig = async (
     channelId: string,
     memberId: string,
     wake: Record<string, unknown> | null,
-  ) =>
-    this.write(channelId, (tx) => replaceMemberWake(tx, channelId, memberId, wake), {
-      minRole: 'admin',
-    });
+  ) => this.write(channelId, (tx) => replaceMemberWake(tx, channelId, memberId, wake));
 
   rename = async (channelId: string, title: string) =>
     this.write(
@@ -1079,11 +1077,12 @@ export class ChannelRepository {
       { minRole: 'admin' },
     );
 
-  /** Mutes or unmutes an Agent member; see `setMemberMuted`. Returns writers to stop. */
+  /**
+   * Mutes or unmutes an Agent member, for any member; see `setMemberMuted`. Returns writers to
+   * stop.
+   */
   setMemberMuted = async (channelId: string, memberId: string, muted: boolean) =>
-    this.write(channelId, (tx, { channel }) => setMemberMuted(tx, channel, memberId, muted), {
-      minRole: 'admin',
-    });
+    this.write(channelId, (tx, { channel }) => setMemberMuted(tx, channel, memberId, muted));
   /** Rewrites the text of the caller's own message; see `editMessage`. */
   editMessage = async (channelId: string, messageId: string, content: string) =>
     this.write(channelId, (tx) => editMessage(tx, channelId, this.userId, messageId, content));
