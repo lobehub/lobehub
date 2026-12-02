@@ -1,28 +1,36 @@
-import type { AntigravityQuotaSnapshot } from '@lobechat/heterogeneous-agents/quota';
+import type { HeteroQuotaWindow } from '@lobechat/electron-client-ipc';
+import type {
+  AntigravityQuotaBucket,
+  AntigravityQuotaGroup,
+} from '@lobechat/heterogeneous-agents/quota';
 
-/** Old readings remain visible in the panel but never masquerade as a current badge. */
-export const isAntigravityQuotaStale = (quota: AntigravityQuotaSnapshot, now: number) =>
-  now - quota.updatedAt >= 120_000 ||
-  quota.groups.some((group) =>
-    group.buckets.some(
-      (bucket) => !bucket.disabled && bucket.resetsAt !== null && bucket.resetsAt <= now,
-    ),
-  );
+const WINDOW_MINUTES: Record<string, number> = { '5h': 300, 'weekly': 10_080 };
 
-export const antigravityQuotaCompact = (quota: AntigravityQuotaSnapshot, now = Date.now()) => {
-  if (quota.status !== 'ok' || isAntigravityQuotaStale(quota, now)) return [];
-  const fractions = quota.groups.flatMap((group) =>
-    group.buckets.flatMap((bucket) =>
-      !bucket.disabled && bucket.remainingFraction !== null ? [bucket.remainingFraction] : [],
-    ),
-  );
-  if (!fractions.length) return [];
-  const remaining = Math.min(...fractions);
-  return [
-    {
-      key: 'antigravity',
-      ...(remaining > 0 && remaining < 0.001 ? { label: '<' } : {}),
-      leftPercent: remaining === 0 ? 0 : Math.max(0.1, Math.round(remaining * 1000) / 10),
-    },
-  ];
+/**
+ * One native bucket as a shared quota window, so Antigravity reads like Claude Code and Codex.
+ *
+ * agy states a bucket fully refreshes at `reset_time`, so a bucket whose reset has passed renders
+ * as refilled instead of replaying its last remaining fraction (same as Claude/Codex windows that
+ * rolled over). A bucket with quota left never rounds down to "exhausted".
+ */
+export const toAntigravityWindow = (
+  bucket: AntigravityQuotaBucket,
+  now: number,
+): HeteroQuotaWindow | null => {
+  if (bucket.disabled || bucket.remainingFraction === null) return null;
+  const rolledOver = bucket.resetsAt !== null && bucket.resetsAt <= now;
+  const leftPercent = rolledOver ? 100 : bucket.remainingFraction * 100;
+
+  return {
+    resetsAt: rolledOver ? null : bucket.resetsAt,
+    usedPercent: 100 - (leftPercent > 0 ? Math.max(leftPercent, 1) : 0),
+    windowMinutes: (bucket.window && WINDOW_MINUTES[bucket.window]) || 0,
+  };
+};
+
+/** Short group name for the trigger badge: `Gemini 69% · Claude/GPT 100%`. */
+export const antigravityGroupLabel = (group: AntigravityQuotaGroup) => {
+  if (group.buckets.some((bucket) => bucket.id.startsWith('gemini-'))) return 'Gemini';
+  if (group.buckets.some((bucket) => bucket.id.startsWith('3p-'))) return 'Claude/GPT';
+  return group.name.replace(/\s+models?$/i, '');
 };
