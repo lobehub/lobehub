@@ -38,7 +38,6 @@ export enum SettingsGroupKey {
   Agent = 'agent',
   Connection = 'connection',
   General = 'general',
-  Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
 }
@@ -83,6 +82,14 @@ export const useCategory = (): CategoryGroup[] => {
     const subscription: CategoryItem[] = enableBusinessFeatures
       ? [
           makeItem({ icon: Map, key: SettingsTabs.Plans, label: t('subscription:tab.plans') }),
+          // An optional business tab, sold alongside the subscription: listed
+          // only where its slot supplies a label.
+          codingPlansTab &&
+            makeItem({
+              icon: CodeXmlIcon,
+              key: SettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            }),
           makeItem({
             icon: ChartPieIcon,
             key: SettingsTabs.Usage,
@@ -117,19 +124,6 @@ export const useCategory = (): CategoryGroup[] => {
         makeItem({ icon: Wrench, key: SettingsTabs.Tools, label: t('setting:tab.tools') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
-    // Runtime, as on desktop: the optional business tab, listed only where its
-    // slot supplies a label (the other Runtime pages have no mobile version).
-    const resource: CategoryItem[] =
-      enableBusinessFeatures && codingPlansTab
-        ? [
-            makeItem({
-              icon: CodeXmlIcon,
-              key: SettingsTabs.CodingPlans,
-              label: codingPlansTab.label,
-            }),
-          ]
-        : [];
-
     const connection: CategoryItem[] = [
       makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
     ];
@@ -155,7 +149,6 @@ export const useCategory = (): CategoryGroup[] => {
         title: t('setting:group.subscription'),
       },
       { items: agent, key: SettingsGroupKey.Agent, title: t('setting:group.aiConfig') },
-      { items: resource, key: SettingsGroupKey.Resource, title: t('setting:group.resource') },
       { items: connection, key: SettingsGroupKey.Connection, title: t('setting:group.connection') },
       { items: system, key: SettingsGroupKey.System, title: t('setting:group.systemDeveloper') },
     ].filter((group) => group.items.length > 0);
