@@ -4,6 +4,7 @@ import { ProjectModel } from '../../models/project';
 import { WorkspaceMemberModel } from '../../models/workspaceMember';
 import {
   agents,
+  environments,
   knowledgeBases,
   projectAgents,
   projectKnowledgeBases,
@@ -46,7 +47,15 @@ export class ProjectOwnershipRepository {
         projectId,
         userId,
       );
-      return project ? { project, status: 'transferred' } : { status: 'notFound' };
+      if (!project) return { status: 'notFound' };
+      // The project's own environment belongs to its creator: once the project is
+      // deleted, a built environment outlives it as a standalone row that only its
+      // owner can manage, so it has to follow the project to the new owner.
+      await tx
+        .update(environments)
+        .set({ updatedAt: new Date(), userId })
+        .where(eq(environments.projectId, projectId));
+      return { project, status: 'transferred' };
     });
   }
 

@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { deleteTestUsers } from '../../../core/testCleanup';
+import { ProjectModel } from '../../../models/project';
 import {
   agents,
+  devices,
+  environmentInstances,
+  environments,
   knowledgeBases,
   projectAgents,
   projectKnowledgeBases,
@@ -15,6 +19,7 @@ import {
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { ProjectRepository } from '../../project';
+import { ProjectEnvironmentRepository } from '../../projectEnvironment';
 import { ProjectOwnershipRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -97,6 +102,40 @@ describe('ProjectOwnershipRepository', () => {
       new ProjectOwnershipRepository(serverDB, memberId, workspaceId).transfer(projectId, memberId),
     ).resolves.toEqual({ status: 'notFound' });
     expect(await ownerOf(projectId)).toBe(ownerId);
+  });
+
+  it('hands over the project environment, so a built one stays manageable after deletion', async () => {
+    const [project] = await serverDB.select().from(projects).where(eq(projects.id, projectId));
+    const environment = await ProjectEnvironmentRepository.ensure(serverDB, project);
+    const [device] = await serverDB
+      .insert(devices)
+      .values({
+        deviceId: 'ownership-device',
+        identitySource: 'fallback',
+        platform: 'linux',
+        userId: ownerId,
+      })
+      .returning();
+    await serverDB.insert(environmentInstances).values({
+      configurationSnapshot: {},
+      deviceId: device.id,
+      environmentId: environment.id,
+      kind: 'device',
+      name: 'built',
+      workingDirectory: '/work/built',
+    });
+
+    await new ProjectOwnershipRepository(serverDB, ownerId, workspaceId).transfer(
+      projectId,
+      memberId,
+    );
+    await new ProjectModel(serverDB, memberId, workspaceId).delete(projectId);
+
+    const [kept] = await serverDB
+      .select()
+      .from(environments)
+      .where(eq(environments.id, environment.id));
+    expect(kept).toMatchObject({ projectId: null, userId: memberId });
   });
 
   // Making a project public does not re-check what it binds, so the transfer does.
