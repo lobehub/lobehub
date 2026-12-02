@@ -1,15 +1,9 @@
-import {
-  ActionIcon,
-  confirmModal,
-  createStaticStyles,
-  EditableText,
-  SortableList,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, EditableText, SortableList, toast } from '@lobehub/ui';
 import { PencilLine, Trash } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useHomeStore } from '@/store/home';
 import { type SessionGroupItemBase } from '@/types/session';
 

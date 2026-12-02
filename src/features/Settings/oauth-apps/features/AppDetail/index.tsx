@@ -1,16 +1,6 @@
 'use client';
 
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  confirmModal,
-  Flexbox,
-  Tabs,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Alert, Button, Flexbox, Tabs, Tag, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
@@ -21,6 +11,7 @@ import { useSearchParams } from 'react-router';
 
 import OAuthAppStats from '@/business/client/OAuthAppStats';
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { oauthAppSelectors, useOAuthAppStore } from '@/store/oauthApp';
 import { densityTokens } from '@/styles/density.stylex';

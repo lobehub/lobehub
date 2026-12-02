@@ -1,21 +1,12 @@
 import type { DocumentCommentItem } from '@lobechat/types';
 import { ChatInput, ChatInputActionBar, useEditor } from '@lobehub/editor/react';
-import {
-  ActionIcon,
-  Avatar,
-  Button,
-  confirmModal,
-  cx,
-  Flexbox,
-  Markdown,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Avatar, Button, cx, Flexbox, Markdown, Text, toast } from '@lobehub/ui';
 import { ChevronRight, MessageCircle, Pencil, Trash } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
+import { confirmModal } from '@/components/ConfirmModal';
 import { AttachmentMenu } from '@/features/AttachmentInput';
 import RichTextMessage from '@/features/Conversation/Messages/User/components/RichTextMessage';
 import { TypoBar } from '@/features/EditorCanvas';

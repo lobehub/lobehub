@@ -1,6 +1,7 @@
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { scmService } from '@/services/scm';
 
 import { useInstallResult } from '../useInstallResult';

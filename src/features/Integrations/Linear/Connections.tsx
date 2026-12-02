@@ -5,7 +5,6 @@ import {
   Avatar,
   Block,
   Button,
-  confirmModal,
   createStaticStyles,
   DropdownMenu,
   Flexbox,
@@ -18,6 +17,7 @@ import { ChevronDownIcon, PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { linearService } from '@/services/linear';
 import { densityVars } from '@/styles/densityVars';
 

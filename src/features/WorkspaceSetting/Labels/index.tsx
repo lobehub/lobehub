@@ -4,7 +4,6 @@ import { type AgentLabelListItem } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
-  confirmModal,
   DropdownMenu,
   Empty,
   Flexbox,
@@ -32,6 +31,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { LabelsListSkeleton } from '@/components/Skeleton/Settings/tabs/Labels';
 import { useFetchAgentLabels } from '@/hooks/useFetchAgentLabels';
 import { usePermission } from '@/hooks/usePermission';

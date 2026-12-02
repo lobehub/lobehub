@@ -1,10 +1,11 @@
 'use client';
 
 import type { AgentInboxMessageSummary } from '@lobechat/types';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { agentAccountService, type AgentAccountView } from '@/services/agentAccount';
 
 import type { IdentityChannel } from './const';

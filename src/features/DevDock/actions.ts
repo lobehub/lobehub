@@ -1,5 +1,6 @@
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { isDesktop } from '@/const/version';
 import { getUserStoreState } from '@/store/user';
 

@@ -1,7 +1,7 @@
 import { CUSTOM_FOLDER_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import type { SFSymbol } from '@lobechat/electron-client-ipc';
 import type { ItemType } from '@lobehub/ui';
-import { confirmModal, copyToClipboard, Icon, toast } from '@lobehub/ui';
+import { copyToClipboard, Icon, toast } from '@lobehub/ui';
 import {
   BookMinusIcon,
   BookPlusIcon,
@@ -19,6 +19,7 @@ import { shallow } from 'zustand/shallow';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { confirmModal } from '@/components/ConfirmModal';
 import RepoIcon from '@/components/LibIcon';
 import { useSendToMessengerMenuItem } from '@/features/Messenger/PushResourceModal/useSendToMessengerMenuItem';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';

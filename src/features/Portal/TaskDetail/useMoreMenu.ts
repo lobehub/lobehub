@@ -1,6 +1,6 @@
-import { confirmModal } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { useTaskCopyActions } from '@/features/AgentTasks/AgentTaskDetail/useTaskCopyActions';
 import { type PortalMoreMenuConfig } from '@/features/Portal/components/PortalMoreMenu/types';

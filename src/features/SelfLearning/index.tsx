@@ -6,7 +6,6 @@ import {
   Block,
   Button,
   Center,
-  confirmModal,
   createStaticStyles,
   DropdownMenu,
   Empty,
@@ -22,6 +21,7 @@ import { Link, useParams } from 'react-router';
 import urlJoin from 'url-join';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { confirmModal } from '@/components/ConfirmModal';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';

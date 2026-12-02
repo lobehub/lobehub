@@ -1,7 +1,8 @@
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { refreshConnectorManagePolicy } from '@/services/connectorManagePolicy';
 import { useToolStore } from '@/store/tool';

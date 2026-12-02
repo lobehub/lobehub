@@ -5,7 +5,6 @@ import {
   ActionIcon,
   Block,
   Button,
-  confirmModal,
   cssVar,
   type DropdownItem,
   DropdownMenu,
@@ -19,6 +18,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import { mentionPlainClassName } from '@/features/ChatInput/InputEditor/mentionStyle';
 import { richTextImageRenderers } from '@/features/Conversation/Messages/User/components/richTextImageRenderers';

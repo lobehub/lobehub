@@ -5,7 +5,6 @@ import {
   ActionIcon,
   Alert,
   Button,
-  confirmModal,
   createStaticStyles,
   Drawer,
   Flexbox,
@@ -19,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useClientDataSWR } from '@/libs/swr';

@@ -11,9 +11,7 @@ import type {
 import {
   Button,
   Center,
-  confirmModal,
-  controlHeight,
-  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- LiteTable body rows and title cells take no className
+  controlHeight, // oxlint-disable-next-line stylex-migration/no-emotion-styles -- LiteTable body rows and title cells take no className
   createStaticStyles,
   Empty,
   Flexbox,
@@ -34,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 
 import { loadTrashPurgeNotice } from '@/business/client/loadTrashPurgeNotice';
 import Avatar from '@/components/Avatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';

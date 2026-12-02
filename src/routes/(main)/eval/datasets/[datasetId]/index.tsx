@@ -1,20 +1,13 @@
 'use client';
 
-import {
-  Button,
-  confirmModal,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { Button, createStaticStyles, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import { ArrowLeft, Database, Pencil, Plus, Trash2 } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { confirmModal } from '@/components/ConfirmModal';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { DatasetConnections } from '@/features/AgentEval/ConnectorBindings/DatasetConnections';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';

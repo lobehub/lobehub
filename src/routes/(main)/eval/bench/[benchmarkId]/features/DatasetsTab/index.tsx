@@ -3,7 +3,6 @@
 import {
   Block,
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -15,6 +14,7 @@ import { Plus } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { agentEvalService } from '@/services/agentEval';
 import { testCaseSelectors, useEvalStore } from '@/store/eval';
 import { densityVars } from '@/styles/densityVars';

@@ -4,7 +4,6 @@ import {
   ActionIcon,
   Avatar,
   Button,
-  confirmModal,
   cx,
   DropdownMenu,
   Flexbox,
@@ -18,6 +17,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
+import { confirmModal } from '@/components/ConfirmModal';
 import RichTextMessage from '@/features/Conversation/Messages/User/components/RichTextMessage';
 import MemberProfilePopup from '@/features/MemberProfileCard/MemberProfilePopup';
 import { useTopicCommentMutations } from '@/features/TopicComment/hooks';

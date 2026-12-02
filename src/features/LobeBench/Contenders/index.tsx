@@ -1,13 +1,14 @@
 'use client';
 
 import { evalCaseVersionOf } from '@lobechat/types';
-import { Block, Button, confirmModal, Empty, Flexbox, Text, toast } from '@lobehub/ui';
+import { Block, Button, Empty, Flexbox, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Plus } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { rankContenders } from '@/features/LobeBench/benchmarkRanking';
 import { openContenderModal } from '@/features/LobeBench/ContenderForm';
 import {

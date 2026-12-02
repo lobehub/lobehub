@@ -4,7 +4,6 @@ import type { EnvironmentVisibility } from '@lobechat/types';
 import { layoutRepositorySources } from '@lobechat/types';
 import {
   Button,
-  confirmModal,
   createModal,
   Flexbox,
   Input,
@@ -16,6 +15,7 @@ import { t as translate } from 'i18next';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { buildConnectorPagePath } from '@/features/Integrations/connectorPage';
 import { parseGithubRepository } from '@/features/Projects/CreateFromGithub/githubRepository';
 import RepositoryField, {

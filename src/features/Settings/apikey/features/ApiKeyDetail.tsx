@@ -1,12 +1,13 @@
 'use client';
 
-import { Button, confirmModal, Drawer, Flexbox, Switch, Text } from '@lobehub/ui';
+import { Button, Drawer, Flexbox, Switch, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Pencil, Trash } from 'lucide-react';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import {
   API_KEY_FULL_ACCESS_SCOPE,
   type ApiKeyScope,

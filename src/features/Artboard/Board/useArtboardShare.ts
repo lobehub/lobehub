@@ -1,7 +1,8 @@
-import { confirmModal, copyToClipboard, toast } from '@lobehub/ui';
+import { copyToClipboard, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openPublishConfirm } from '@/components/PublishConfirmModal';
 import { artboardService } from '@/services/artboard';
 

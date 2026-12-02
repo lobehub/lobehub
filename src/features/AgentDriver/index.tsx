@@ -2,13 +2,14 @@
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
-import { confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
+import { cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ProductLogo } from '@/components/Branding';
+import { confirmModal } from '@/components/ConfirmModal';
 import { CONNECTABLE_PROVIDERS, getConnectableProvider } from '@/features/ConnectAgent/providers';
 import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
 import { useAgentStore } from '@/store/agent';

@@ -1,9 +1,10 @@
 'use client';
 
-import { Checkbox, confirmModal, createStaticStyles, Text } from '@lobehub/ui';
+import { Checkbox, createStaticStyles, Text } from '@lobehub/ui';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { PRIVACY_URL, TERMS_URL } from '@/const/url';
 
 /**

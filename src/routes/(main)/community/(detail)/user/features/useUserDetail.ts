@@ -1,9 +1,10 @@
 'use client';
 
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { marketApiService } from '@/services/marketApi';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';

@@ -4,7 +4,6 @@ import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem, DeviceWorkspaceShare } from '@lobechat/types';
 import {
   ActionIcon,
-  confirmModal,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -40,6 +39,7 @@ import {
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';

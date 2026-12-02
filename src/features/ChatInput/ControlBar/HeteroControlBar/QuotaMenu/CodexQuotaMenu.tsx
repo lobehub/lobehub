@@ -6,13 +6,14 @@ import type {
   CodexRateLimitResetCredit,
 } from '@lobechat/electron-client-ipc';
 import { uuid } from '@lobechat/utils';
-import { Accordion, Button, confirmModal, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Accordion, Button, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { RotateCcwIcon, WalletIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { createCodexQuotaReader } from '@/services/codexQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';

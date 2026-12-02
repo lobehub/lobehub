@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  confirmModal,
   copyToClipboard,
   cssVar,
   Flexbox,
@@ -17,6 +16,7 @@ import { AiModelSourceEnum } from 'model-bank/aiModel';
 import React, { memo, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import NewModelBadge from '@/components/ModelSelect/NewModelBadge';

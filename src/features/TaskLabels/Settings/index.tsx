@@ -4,7 +4,6 @@ import type { TaskLabelWithUsage } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
-  confirmModal,
   DropdownMenu,
   Empty,
   Flexbox,
@@ -21,6 +20,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { usePermission } from '@/hooks/usePermission';

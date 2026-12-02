@@ -1,7 +1,7 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Button, confirmModal, Icon, Switch, toast } from '@lobehub/ui';
+import { Button, Icon, Switch, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { HardDriveDownload } from 'lucide-react';
 import { useCallback } from 'react';
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import AccountDeletion from '@/business/client/features/AccountDeletion';
 import { useTransferAgentsFormItem } from '@/business/client/hooks/useTransferAgentsFormItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { useDataExportItem } from '@/features/DataExporter/useDataExportItem';
 import DataImporter from '@/features/DataImporter';

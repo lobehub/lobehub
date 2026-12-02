@@ -1,12 +1,13 @@
 'use client';
 
-import { Button, confirmModal, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Forward, Trash2, X } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { messageStateSelectors, useConversationStore, useConversationStoreApi } from '../store';

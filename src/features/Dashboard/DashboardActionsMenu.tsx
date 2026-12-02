@@ -1,18 +1,12 @@
 'use client';
 
 import type { WidgetLevelFilter } from '@lobechat/types';
-import {
-  ActionIcon,
-  confirmModal,
-  type DropdownItem,
-  DropdownMenu,
-  Icon,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, type DropdownItem, DropdownMenu, Icon, toast } from '@lobehub/ui';
 import { MoreHorizontalIcon, Settings2Icon, TrashIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import type { DashboardListItem } from '@/services/dashboard';
 import { useDashboardStore } from '@/store/dashboard';

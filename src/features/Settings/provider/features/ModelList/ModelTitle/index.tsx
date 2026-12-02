@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Button,
-  confirmModal,
   cssVar,
   DropdownMenu,
   Flexbox,
@@ -14,6 +13,7 @@ import { CircleX, EllipsisVertical, LucideRefreshCcwDot, PlusIcon } from 'lucide
 import { memo, use, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useAiInfraStore } from '@/store/aiInfra';

@@ -1,9 +1,10 @@
 import type { CanvasStorageItem } from '@lobechat/types';
 import { formatSize } from '@lobechat/utils/format';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { swrKeys } from '@/libs/swr/keys';
 import { canvasService } from '@/services/canvas';

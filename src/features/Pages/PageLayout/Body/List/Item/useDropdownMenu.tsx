@@ -1,5 +1,5 @@
 import { type DropdownItem } from '@lobehub/ui';
-import { confirmModal, Icon, toast } from '@lobehub/ui';
+import { Icon, toast } from '@lobehub/ui';
 import { CopyPlus, EyeOffIcon, PanelTop, Pencil, Trash2, UsersIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useDocumentTransferMenuItem } from '@/business/client/hooks/useDocumentTransferMenuItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { isDesktop } from '@/const/version';
 import { useFavoriteMenuItem } from '@/features/Favorites';
 import { docsPagePath } from '@/features/ResourceHome/paths';

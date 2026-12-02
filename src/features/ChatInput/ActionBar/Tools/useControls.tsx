@@ -10,7 +10,7 @@ import {
   upsertPluginMode,
 } from '@lobechat/types';
 import type { ItemType } from '@lobehub/ui';
-import { Avatar, confirmModal, Icon, Popover, Tag, Tooltip } from '@lobehub/ui';
+import { Avatar, Icon, Popover, Tag, Tooltip } from '@lobehub/ui';
 import { McpIcon, SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
@@ -29,6 +29,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import { openLegacyPluginMigrationModal } from '@/features/Connectors/CustomConnectorModal/imperative';
 import { useConnectorConfigure } from '@/features/Connectors/CustomConnectorModal/useConnectorConfigure';

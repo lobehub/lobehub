@@ -1,11 +1,12 @@
 'use client';
 
-import { ActionIcon, Button, confirmModal, Icon, toast, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Button, Icon, toast, Tooltip } from '@lobehub/ui';
 import { Trash2Icon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useUserMemoryStore } from '@/store/userMemory';
 import { useHeaderActionSize } from '@/styles/density';
 

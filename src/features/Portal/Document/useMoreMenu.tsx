@@ -1,7 +1,8 @@
-import { confirmModal, Icon, toast } from '@lobehub/ui';
+import { Icon, toast } from '@lobehub/ui';
 import { DownloadIcon, Maximize2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { type PortalMoreMenuConfig } from '@/features/Portal/components/PortalMoreMenu/types';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';

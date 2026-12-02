@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Block,
-  confirmModal,
   cssVar,
   type DropdownItem,
   DropdownMenu,
@@ -14,6 +13,7 @@ import { Check, ChevronDownIcon, ChevronUpIcon, MoreHorizontal, Trash } from 'lu
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';

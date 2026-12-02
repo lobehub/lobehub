@@ -1,11 +1,12 @@
 'use client';
 
-import { Avatar, confirmModal, cssVar, Icon } from '@lobehub/ui';
+import { Avatar, cssVar, Icon } from '@lobehub/ui';
 import { KeyRound, Unplug } from 'lucide-react';
 import type React from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { canReplaceBorrowedAuthorization } from '@/features/Settings/skill/features/connectorRowState';
 import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import SkillListRow from '@/features/Settings/skill/features/SkillListRow';

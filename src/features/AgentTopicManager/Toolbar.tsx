@@ -2,7 +2,6 @@
 
 import {
   ActionIcon,
-  confirmModal,
   createStaticStyles,
   cssVar,
   type DropdownItem,
@@ -38,6 +37,7 @@ import {
 import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';

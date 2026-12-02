@@ -1,17 +1,8 @@
-import {
-  ActionIcon,
-  Block,
-  Button,
-  confirmModal,
-  cssVar,
-  Flexbox,
-  Switch,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Block, Button, cssVar, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { LinkIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import KnowledgeIcon from '@/components/KnowledgeIcon';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import type { ProjectDetail } from '@/store/project';

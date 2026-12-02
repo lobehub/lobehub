@@ -1,8 +1,9 @@
-import { confirmModal, Icon } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
 import { Unplug } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { useSkillConnect } from '@/features/SkillStore/SkillList/LobeHub/useSkillConnect';

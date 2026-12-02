@@ -2,7 +2,6 @@
 
 import { isDesktop } from '@lobechat/const';
 import {
-  confirmModal,
   ContextMenuTrigger,
   createStaticStyles,
   type DropdownItem,
@@ -14,6 +13,7 @@ import { XIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import FileIcon from '@/components/FileIcon';
 import { localFileService } from '@/services/electron/localFileService';
 import { useChatStore } from '@/store/chat';

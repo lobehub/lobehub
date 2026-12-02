@@ -3,7 +3,6 @@
 import type { AgentEvalExperimentDetail } from '@lobechat/types';
 import {
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   type DropdownItem,
@@ -16,6 +15,7 @@ import { Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEvalStore } from '@/store/eval';
 

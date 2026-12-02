@@ -1,20 +1,13 @@
 'use client';
 
-import {
-  Button,
-  confirmModal,
-  type DropdownItem,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  toast,
-} from '@lobehub/ui';
+import { Button, type DropdownItem, DropdownMenu, Flexbox, Icon, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Edit, EllipsisVertical, type LucideIcon, Server, Trash2, User } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEvalStore } from '@/store/eval';
 

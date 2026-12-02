@@ -3,7 +3,6 @@
 import type { DeviceListItem, DeviceVisibility } from '@lobechat/types';
 import {
   Button,
-  confirmModal,
   createModal,
   createStaticStyles,
   cssVar,
@@ -21,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceOptionLabel } from '@/business/client/hooks/useWorkspaceOptionLabel';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import { confirmModal } from '@/components/ConfirmModal';
 import InlineErrorText from '@/components/InlineErrorText';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';

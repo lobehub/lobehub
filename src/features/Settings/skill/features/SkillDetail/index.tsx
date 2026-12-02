@@ -2,16 +2,7 @@
 
 import { getLobehubSkillProviderById, hasCallableMcpEndpoint } from '@lobechat/const';
 import { agentDisplayName, type ConnectorVisibility } from '@lobechat/types';
-import {
-  Avatar,
-  Button,
-  confirmModal,
-  Flexbox,
-  Markdown,
-  Skeleton,
-  toast,
-  Tooltip,
-} from '@lobehub/ui';
+import { Avatar, Button, Flexbox, Markdown, Skeleton, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
@@ -22,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { confirmModal } from '@/components/ConfirmModal';
 import { ConnectorDetail, CustomConnectorModal } from '@/features/Connectors';
 import { asLegacyMigrationPlugin } from '@/features/Connectors/legacyMigrationPlugin';
 import { type ConnectorPageId, hasConnectorPage } from '@/features/Integrations/connectorPage';

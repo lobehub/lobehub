@@ -1,11 +1,12 @@
 import { type DropdownItem } from '@lobehub/ui';
-import { confirmModal, css, cx, Icon, toast, Upload } from '@lobehub/ui';
+import { css, cx, Icon, toast, Upload } from '@lobehub/ui';
 import { Archive, Hash, Import, LucideCheck, Trash } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useIsWorkspaceOwner } from '@/business/client/hooks/useIsWorkspaceOwner';
+import { confirmModal } from '@/components/ConfirmModal';
 import { archiveMergedPullRequestTopics } from '@/features/AgentSidebar/Topic/archiveMergedPullRequestTopics';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
 import { usePermission } from '@/hooks/usePermission';

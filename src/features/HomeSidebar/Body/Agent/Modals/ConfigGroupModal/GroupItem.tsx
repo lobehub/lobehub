@@ -1,9 +1,10 @@
-import { ActionIcon, confirmModal, EditableText, SortableList, toast } from '@lobehub/ui';
+import { ActionIcon, EditableText, SortableList, toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { Eye, EyeOff, PencilLine, Trash } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useHomeStore } from '@/store/home';
 import type { SessionGroupItemBase } from '@/types/session';
 

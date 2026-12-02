@@ -1,8 +1,9 @@
 import type { WorkListBaseItem } from '@lobechat/types';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { workService } from '@/services/work';
 import { workActions } from '@/store/work';
 

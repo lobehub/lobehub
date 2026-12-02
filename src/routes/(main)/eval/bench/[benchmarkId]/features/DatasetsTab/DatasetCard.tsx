@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Block,
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   DropdownMenu,
@@ -15,6 +14,7 @@ import { ArrowRight, ChevronRight, Database, Ellipsis, Pencil, Play, Trash2 } fr
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';

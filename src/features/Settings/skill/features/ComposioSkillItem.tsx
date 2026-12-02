@@ -5,7 +5,6 @@ import {
   Avatar,
   Button,
   Button as LobeButton,
-  confirmModal,
   cssVar,
   DropdownMenu,
   Flexbox,
@@ -17,6 +16,7 @@ import { MoreHorizontalIcon, RotateCcw, SquareArrowOutUpRight, Trash2, Unplug } 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';

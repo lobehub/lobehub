@@ -5,7 +5,6 @@ import {
   ActionIcon,
   Block,
   Button,
-  confirmModal,
   createModal,
   DropdownMenu,
   Flexbox,
@@ -18,6 +17,7 @@ import { MoreHorizontalIcon, Plus, Trash2 } from 'lucide-react';
 import React, { memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import MCPTag from '@/components/Plugins/MCPTag';
 import PluginAvatar from '@/components/Plugins/PluginAvatar';
 import McpDetail from '@/features/MCP/MCPDetail';

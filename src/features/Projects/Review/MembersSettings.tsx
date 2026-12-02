@@ -1,10 +1,11 @@
 import type { ProjectMemberRole } from '@lobechat/types';
-import { Block, Button, confirmModal, Empty, Flexbox, Text, toast } from '@lobehub/ui';
+import { Block, Button, Empty, Flexbox, Text, toast } from '@lobehub/ui';
 import { ArrowLeftRightIcon, UserPlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import { projectReviewService } from '@/services/projectReview';
 import type { ProjectDetail } from '@/store/project';

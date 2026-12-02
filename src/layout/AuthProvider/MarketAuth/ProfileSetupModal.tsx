@@ -2,7 +2,6 @@
 
 import {
   Center,
-  confirmModal,
   cssVar,
   Flexbox,
   Icon,
@@ -19,6 +18,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import EmojiPicker from '@/components/EmojiPicker';
 import ImperativeModal from '@/components/ImperativeModal';
 import InlineErrorText from '@/components/InlineErrorText';

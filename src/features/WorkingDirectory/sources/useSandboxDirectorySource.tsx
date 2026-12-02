@@ -1,13 +1,14 @@
 'use client';
 
 import type { SandboxDrive } from '@lobechat/builtin-tool-cloud-sandbox';
-import { ActionIcon, confirmModal, DropdownMenu, Icon, Tag, toast } from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Icon, Tag, toast } from '@lobehub/ui';
 import { FolderGit2Icon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { useSWRConfig } from 'swr';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { describeError } from '@/features/EnvironmentManager/errorMessage';
 import { sandboxStorageService } from '@/services/sandboxStorage';
 

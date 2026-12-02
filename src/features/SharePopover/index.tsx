@@ -4,7 +4,6 @@ import {
   Button,
   Center,
   Checkbox,
-  confirmModal,
   copyToClipboard,
   cx,
   Flexbox,
@@ -32,6 +31,7 @@ import { type ReactNode, type RefObject } from 'react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import SocialShare from '@/features/SocialShare';
 import { useAppOrigin } from '@/hooks/useAppOrigin';

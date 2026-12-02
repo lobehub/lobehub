@@ -3,7 +3,6 @@
 import {
   ActionIcon,
   Block,
-  confirmModal,
   cssVar,
   DropdownMenu,
   Flexbox,
@@ -14,6 +13,7 @@ import { Loader2, MoreVerticalIcon, Plus, Unplug } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { itemStyles } from '@/features/SkillStore/SkillList/style';
 import { usePermission } from '@/hooks/usePermission';
 

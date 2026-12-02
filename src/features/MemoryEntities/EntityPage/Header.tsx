@@ -1,4 +1,4 @@
-import { ActionIcon, confirmModal, DropdownMenu, Icon, Tag, toast } from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Icon, Tag, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { memo } from 'react';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { densityTokens } from '@/styles/density.stylex';
 
 import KindIcon from '../components/KindIcon';

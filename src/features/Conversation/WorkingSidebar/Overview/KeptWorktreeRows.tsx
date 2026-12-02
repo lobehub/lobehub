@@ -6,12 +6,13 @@ import {
   resolveOwnedWorktrees,
   SUBMODULE_COMMITS_REASON,
 } from '@lobechat/types';
-import { Button, confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
+import { Button, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { GitBranchIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useSingleton } from '@/hooks/useSingleton';
 import { useClientDataSWR } from '@/libs/swr';
 import { discardOwnedWorktree, keepOwnedWorktree } from '@/services/ownedWorktree';

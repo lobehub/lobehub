@@ -1,7 +1,6 @@
 import type { TaskStatus } from '@lobechat/types';
 import { isTaskArchiveBlocked } from '@lobechat/types';
 import {
-  confirmModal,
   type ContextMenuItem,
   copyToClipboard,
   cssVar,
@@ -24,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useTaskTransferMenuItem } from '@/business/client/hooks/useTaskTransferMenuItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { usePermission } from '@/hooks/usePermission';

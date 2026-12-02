@@ -1,9 +1,10 @@
 import { FileSource } from '@lobechat/types';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { nanoid } from 'nanoid';
 import { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { FILE_UPLOAD_BLACKLIST } from '@/const/file';
 import { useSingleton } from '@/hooks/useSingleton';
 import { agentDocumentService } from '@/services/agentDocument';

@@ -5,7 +5,6 @@ import { Github } from '@lobehub/icons';
 import {
   Avatar,
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -22,6 +21,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
   canRemoveClaudeCodeToken,

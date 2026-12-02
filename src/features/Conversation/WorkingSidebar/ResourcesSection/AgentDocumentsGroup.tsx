@@ -4,7 +4,7 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import { ActionIcon, Center, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';

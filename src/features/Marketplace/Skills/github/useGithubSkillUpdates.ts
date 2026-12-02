@@ -1,9 +1,9 @@
 import type { GitHubSkillCheck } from '@lobechat/types';
-import { confirmModal } from '@lobehub/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { agentSkillService } from '@/services/skill';
 import { useToolStore } from '@/store/tool';
 

@@ -4,7 +4,6 @@ import type { GitFileDiffStatus } from '@lobechat/electron-client-ipc';
 import { nanoid } from '@lobechat/utils';
 import {
   ActionIcon,
-  confirmModal,
   copyToClipboard,
   cssVar as themeCssVar,
   Flexbox,
@@ -19,6 +18,7 @@ import path from 'path-browserify-esm';
 import { memo, type MouseEvent, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import FileIcon from '@/components/FileIcon';
 import { gitService } from '@/services/git';
 import { useFileStore } from '@/store/file';

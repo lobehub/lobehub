@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, confirmModal, DropdownMenu, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
@@ -8,6 +8,7 @@ import { MoreVerticalIcon, PowerIcon, PowerOffIcon, Trash2Icon } from 'lucide-re
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useOAuthAppStore } from '@/store/oauthApp';
 import { densityTokens } from '@/styles/density.stylex';
 import { type OAuthAppItem } from '@/types/oauthApp';

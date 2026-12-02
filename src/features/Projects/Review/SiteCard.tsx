@@ -4,7 +4,6 @@ import {
   Alert,
   Block,
   Button,
-  confirmModal,
   CopyButton,
   type DropdownItem,
   DropdownMenu,
@@ -21,6 +20,7 @@ import { ExternalLinkIcon, MoreHorizontalIcon, PencilIcon, TrashIcon } from 'luc
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { projectReviewService, type ProjectSiteItem } from '@/services/projectReview';
 

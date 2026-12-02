@@ -3,7 +3,6 @@ import {
   ActionIcon,
   Block,
   Collapsible,
-  confirmModal,
   cssVar,
   type DropdownItem,
   DropdownMenu,
@@ -18,6 +17,7 @@ import { FileLock2Icon, FileTextIcon, MoreHorizontal, Package, Trash } from 'luc
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openDocumentModal } from '@/features/DocumentModal/loader';
 import Time from '@/features/Home/components/Time';
 import { useTaskStore } from '@/store/task';

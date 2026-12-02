@@ -1,17 +1,10 @@
 import { parsePluginEntry } from '@lobechat/types';
-import {
-  Button,
-  confirmModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  stopPropagation,
-  toast,
-} from '@lobehub/ui';
+import { Button, DropdownMenu, Flexbox, Icon, stopPropagation, toast } from '@lobehub/ui';
 import { MoreHorizontalIcon, Trash2 } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import CustomConnectorModal from '@/features/Connectors/CustomConnectorModal';
 import { asLegacyMigrationPlugin } from '@/features/Connectors/legacyMigrationPlugin';
 import { createPluginDetailModal } from '@/features/PluginDetailModal';

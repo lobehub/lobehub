@@ -1,10 +1,11 @@
 import { type NotebookDocument } from '@lobechat/types';
-import { ActionIcon, confirmModal, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
 import { FileTextIcon, Trash2Icon } from 'lucide-react';
 import { type MouseEvent } from 'react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useChatStore } from '@/store/chat';
 import { useNotebookStore } from '@/store/notebook';
 import { densityVars } from '@/styles/densityVars';

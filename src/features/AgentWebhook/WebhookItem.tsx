@@ -5,7 +5,6 @@ import {
   ActionIcon,
   Button,
   Center,
-  confirmModal,
   CopyButton,
   type DropdownItem,
   DropdownMenu,
@@ -32,6 +31,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import {
   AutomationStatusReason,
   AutomationStatusTag,

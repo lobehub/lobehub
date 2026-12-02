@@ -1,12 +1,13 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { confirmModal, Switch } from '@lobehub/ui';
+import { Switch } from '@lobehub/ui';
 import { type FormFieldProps, type FormValues } from '@lobehub/ui/form';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
 import { desktopSettingsService } from '@/services/electron/settings';
 

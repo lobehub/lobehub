@@ -4,7 +4,6 @@ import {
   ActionIcon,
   Block,
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -15,6 +14,7 @@ import { PencilIcon, PlusIcon, XIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openCriterionEditModal } from '@/features/Acceptance';
 import { useGoalCriteria } from '@/features/Acceptance/hooks';
 import { usePermission } from '@/hooks/usePermission';

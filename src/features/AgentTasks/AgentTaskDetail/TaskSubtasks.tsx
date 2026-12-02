@@ -1,16 +1,6 @@
 import type { TaskDetailSubtask } from '@lobechat/types';
 import type { TreeDataNode } from '@lobehub/ui';
-import {
-  ActionIcon,
-  Collapsible,
-  confirmModal,
-  cssVar,
-  Flexbox,
-  Icon,
-  Text,
-  toast,
-  Tree,
-} from '@lobehub/ui';
+import { ActionIcon, Collapsible, cssVar, Flexbox, Icon, Text, toast, Tree } from '@lobehub/ui';
 import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArchiveIcon, ListTodoIcon, PlayCircle, Plus } from 'lucide-react';
@@ -19,6 +9,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { showContextMenu } from '@/libs/contextMenu';

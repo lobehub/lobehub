@@ -1,15 +1,7 @@
 'use client';
 
 import { agentDisplayName, isTaskArchiveBlocked } from '@lobechat/types';
-import {
-  confirmModal,
-  copyToClipboard,
-  cssVar,
-  Icon,
-  stopPropagation,
-  Tag,
-  toast,
-} from '@lobehub/ui';
+import { copyToClipboard, cssVar, Icon, stopPropagation, Tag, toast } from '@lobehub/ui';
 import { Command } from 'cmdk';
 import {
   ArchiveIcon,
@@ -30,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AgentAvatar from '@/components/AgentAvatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import { styles } from '@/features/CommandMenu/styles';
 import { usePermission } from '@/hooks/usePermission';

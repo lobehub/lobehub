@@ -2,7 +2,6 @@ import type { DeviceListItem } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
-  confirmModal,
   cssVar,
   Flexbox,
   Icon,
@@ -17,6 +16,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { useSingleton } from '@/hooks/useSingleton';
 import { deviceSelectors, useDeviceStore } from '@/store/device';

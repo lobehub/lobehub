@@ -1,6 +1,5 @@
 import type { DeviceGitWorktreeListItem } from '@lobechat/types';
 import {
-  confirmModal,
   copyToClipboard,
   DropdownMenuFooter,
   DropdownMenuHeader,
@@ -42,6 +41,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { gitService } from '@/services/git';
 import { useFetchGitWorkingTreeStatus } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';

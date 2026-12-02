@@ -1,9 +1,10 @@
 import { type LobeToolCustomPlugin } from '@lobechat/types';
-import { Button, confirmModal, Flexbox, Modal, toast } from '@lobehub/ui';
+import { Button, Flexbox, Modal, toast } from '@lobehub/ui';
 import { useForm, useWatch } from '@lobehub/ui/form';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import InlineErrorText from '@/components/InlineErrorText';
 import { openConnectorOAuthPopup } from '@/utils/connectorOAuth';
 

@@ -3,7 +3,6 @@
 import { agentDisplayName } from '@lobechat/types';
 import {
   ActionIcon,
-  confirmModal,
   DropdownMenu,
   Flexbox,
   Select,
@@ -19,6 +18,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
   agentQuotaSelectors,

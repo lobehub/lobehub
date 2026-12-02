@@ -4,10 +4,12 @@ import type {
   WorkspaceHtmlArtifactPublishResult,
 } from '@lobechat/html-artifact';
 import { isPathInsideWorkspace } from '@lobechat/html-artifact';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import debug from 'debug';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { confirmModal } from '@/components/ConfirmModal';
 
 import { copyWorkspaceHtmlArtifactIntoWorkspace } from './copyWorkspaceHtmlArtifactIntoWorkspace';
 import {

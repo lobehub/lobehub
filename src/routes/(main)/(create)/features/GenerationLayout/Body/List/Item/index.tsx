@@ -1,6 +1,6 @@
 'use client';
 
-import { confirmModal, Icon, toast, Tooltip } from '@lobehub/ui';
+import { Icon, toast, Tooltip } from '@lobehub/ui';
 import { type DropdownItem } from '@lobehub/ui';
 import { EyeOffIcon, Trash, UsersIcon } from 'lucide-react';
 import type { CSSProperties } from 'react';
@@ -8,6 +8,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useUserStore } from '@/store/user';

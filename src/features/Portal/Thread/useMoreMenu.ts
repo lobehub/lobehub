@@ -1,7 +1,7 @@
-import { confirmModal } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { isSubagentThread } from '@/features/AgentSidebar/Topic/TopicListContent/ThreadList/subagent';
 import { type PortalMoreMenuConfig } from '@/features/Portal/components/PortalMoreMenu/types';

@@ -3,7 +3,6 @@
 import type { LinearConnectionView, LinearSyncJobView, LinearSyncRuleView } from '@lobechat/types';
 import {
   ActionIcon,
-  confirmModal,
   type DropdownItem,
   Flexbox,
   Icon,
@@ -20,6 +19,7 @@ import useSWR from 'swr';
 
 import { useIsWorkspaceViewer } from '@/business/client/hooks/useIsWorkspaceViewer';
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import { linearKeys } from '@/features/Integrations/Linear/swrKeys';
 import { linearService } from '@/services/linear';
 import { densityTokens } from '@/styles/density.stylex';

@@ -6,7 +6,6 @@ import {
   Alert,
   Block,
   Button,
-  confirmModal,
   Flexbox,
   Input,
   InputNumber,
@@ -24,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { openContenderModal } from '@/features/LobeBench/ContenderForm';
 import { readExperimentDefaults } from '@/features/LobeBench/experimentDefaults';
 import {

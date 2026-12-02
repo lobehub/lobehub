@@ -5,7 +5,6 @@ import {
   Avatar,
   Button,
   Button as LobeButton,
-  confirmModal,
   cssVar,
   DropdownMenu,
   Flexbox,
@@ -23,6 +22,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { createLobehubSkillDetailModal } from '@/features/SkillStore/SkillDetail';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';

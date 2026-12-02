@@ -1,4 +1,4 @@
-import { confirmModal, copyToClipboard, type DropdownItem, Icon, toast } from '@lobehub/ui';
+import { copyToClipboard, type DropdownItem, Icon, toast } from '@lobehub/ui';
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -13,6 +13,7 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useGoalTransferMenuItem } from '@/business/client/hooks/useGoalTransferMenuItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import { renderMenuCheck } from '@/features/AgentTasks/features/menuExtra';
 import { usePermission } from '@/hooks/usePermission';

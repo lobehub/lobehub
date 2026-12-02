@@ -3,7 +3,7 @@ import {
   getLobehubSkillProviderById,
   hasCallableMcpEndpoint,
 } from '@lobechat/const';
-import { Button, confirmModal, Flexbox, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { PencilIcon, RefreshCwIcon, Trash2 } from 'lucide-react';
@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { createContext, memo, use, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import type { ConnectorToolPermission } from '@/database/schemas';
 import { ConnectorSourceType } from '@/database/schemas';
 import { useConnectorManageable } from '@/hooks/useConnectorManagePolicy';

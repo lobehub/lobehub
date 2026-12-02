@@ -1,9 +1,9 @@
 'use client';
 
-import { confirmModal } from '@lobehub/ui';
 import { t } from 'i18next';
 import type { ReactNode } from 'react';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { topicService } from '@/services/topic';
 
 import { DeleteTopicConfirmContent } from './Content';

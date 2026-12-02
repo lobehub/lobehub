@@ -1,7 +1,8 @@
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { getAgentPublishErrorKey } from '@/features/AgentVisibility/publishError';
 import { useRevealSidebarSection } from '@/features/HomeSidebar/hooks/useRevealSidebarSection';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';

@@ -2,16 +2,7 @@
 
 import { exportJSONFile } from '@lobechat/utils/client';
 import type { DropdownItem } from '@lobehub/ui';
-import {
-  ActionIcon,
-  confirmModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Switch,
-  Tag,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Flexbox, Icon, Switch, Tag, toast } from '@lobehub/ui';
 import {
   BookOpen,
   Download,
@@ -25,6 +16,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';

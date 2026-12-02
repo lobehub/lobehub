@@ -1,9 +1,10 @@
-import { ActionIcon, type ActionIconProps, confirmModal, DropdownMenu } from '@lobehub/ui';
+import { ActionIcon, type ActionIconProps, DropdownMenu } from '@lobehub/ui';
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useUserMemoryStore } from '@/store/userMemory';
 
 interface PreferenceDropdownProps {

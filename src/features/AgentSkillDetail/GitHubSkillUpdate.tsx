@@ -5,7 +5,6 @@ import { Github } from '@lobehub/icons';
 import {
   ActionIcon,
   Button,
-  confirmModal,
   cssVar,
   Flexbox,
   Icon,
@@ -19,6 +18,7 @@ import { GitBranch, GitCommitHorizontal, RefreshCw } from 'lucide-react';
 import { memo, type MouseEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useToolStore } from '@/store/tool';

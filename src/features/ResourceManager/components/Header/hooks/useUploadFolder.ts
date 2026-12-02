@@ -1,8 +1,9 @@
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { type TFunction } from 'i18next';
 import { type ChangeEvent } from 'react';
 import { useCallback } from 'react';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { type FileManageAction } from '@/store/file/slices/fileManager/action';
 import {
   filterFilesByBuiltInBlockList,

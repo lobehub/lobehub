@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, Center, confirmModal, createStaticStyles, cssVar, Spin, Text } from '@lobehub/ui';
+import { Button, Center, createStaticStyles, cssVar, Spin, Text } from '@lobehub/ui';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { getFileDownloadUrl } from '@/features/EditorCanvas/fileDownload';
 import { downloadFile } from '@/utils/client/downloadFile';
 

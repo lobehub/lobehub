@@ -1,9 +1,10 @@
 import { hasCallableMcpEndpoint } from '@lobechat/const';
 import { getConnectorMode, upsertConnectorEnabled, upsertPluginMode } from '@lobechat/types';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { createAgentSkillStoreModal } from '@/features/AgentSkillStore';
 import { MARKETPLACE_INSTALLED_CONNECTORS_PATH } from '@/features/Marketplace/paths';
 import { useItemDetailStore } from '@/features/ProfileEditor/itemDetailStore';

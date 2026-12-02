@@ -1,11 +1,12 @@
 import { isDesktop } from '@lobechat/const';
-import { confirmModal, css, cx, type DropdownItem, Icon, toast, Upload } from '@lobehub/ui';
+import { css, cx, type DropdownItem, Icon, toast, Upload } from '@lobehub/ui';
 import { Archive, HardDriveDownload, Hash, Import, LucideCheck, Timer, Trash } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useIsWorkspaceOwner } from '@/business/client/hooks/useIsWorkspaceOwner';
+import { confirmModal } from '@/components/ConfirmModal';
 import { openHeteroSessionImportModal } from '@/features/HeteroSessionImport';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
 import { usePermission } from '@/hooks/usePermission';

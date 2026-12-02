@@ -2,22 +2,13 @@
 
 import type { AcceptanceCommentItem } from '@lobechat/types';
 import type { DropdownItem } from '@lobehub/ui';
-import {
-  ActionIcon,
-  Avatar,
-  confirmModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Avatar, DropdownMenu, Flexbox, Icon, Tag, Text, toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { Link2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useAcceptanceOrigin } from '@/features/Acceptance/origin';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useUserStore } from '@/store/user';

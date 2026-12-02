@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, confirmModal, Empty, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Empty, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ImportIcon, Pencil, Trash2 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { DatasetConnections } from '@/features/AgentEval/ConnectorBindings/DatasetConnections';
 import CaseTable from '@/features/LobeBench/CaseTable';
 import { refreshLobeBenchDatasets } from '@/features/LobeBench/datasetCases';

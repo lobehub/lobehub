@@ -5,7 +5,6 @@ import {
   Alert,
   Block,
   Button,
-  confirmModal,
   type DropdownItem,
   DropdownMenu,
   Flexbox,
@@ -23,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
+import { confirmModal } from '@/components/ConfirmModal';
 import { ExperimentCaseDetails } from '@/features/LobeBench/ExperimentCaseDetails';
 import { ExperimentCaseRow, verdictStyle } from '@/features/LobeBench/ExperimentCaseRow';
 import { openExperimentEditModal } from '@/features/LobeBench/ExperimentEditModal';

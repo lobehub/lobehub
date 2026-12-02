@@ -1,21 +1,14 @@
 'use client';
 
 import { type SkillListItem } from '@lobechat/types';
-import {
-  Button,
-  confirmModal,
-  createModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  stopPropagation,
-} from '@lobehub/ui';
+import { Button, createModal, DropdownMenu, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
 import { DownloadIcon, MoreHorizontalIcon, Trash2 } from 'lucide-react';
 import { lazy, memo, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import MarketSkillIcon from '@/components/MarketSkillIcon';
 import {
   GitHubSkillUpdate,

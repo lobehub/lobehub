@@ -1,8 +1,9 @@
-import { Button, confirmModal, createStaticStyles, Flexbox, Text, toast } from '@lobehub/ui';
+import { Button, createStaticStyles, Flexbox, Text, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { useUserMemoryStore } from '@/store/userMemory';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({

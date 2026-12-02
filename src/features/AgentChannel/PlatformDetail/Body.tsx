@@ -1,9 +1,7 @@
 'use client';
 
 import {
-  Button,
-  confirmModal,
-  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Form.Group renders its header without a slot
+  Button, // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Form.Group renders its header without a slot
   createStaticStyles,
   Flexbox,
   Text,
@@ -13,6 +11,7 @@ import { RotateCcw } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import type {
   FieldSchema,
   SerializedPlatformDefinition,

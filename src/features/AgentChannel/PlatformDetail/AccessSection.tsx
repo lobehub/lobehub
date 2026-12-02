@@ -1,10 +1,11 @@
 'use client';
 
-import { confirmModal, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import type { FieldSchema } from '@/server/services/bot/platforms/types';
 
 import {

@@ -1,8 +1,10 @@
 'use client';
 
-import { Button, confirmModal, Text } from '@lobehub/ui';
+import { Button, Text } from '@lobehub/ui';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { confirmModal } from '@/components/ConfirmModal';
 
 import { type AppUpdateView, getAppUpdateAction } from './deriveAppUpdateView';
 import type { DeviceAppUpdate } from './useDeviceAppUpdate';

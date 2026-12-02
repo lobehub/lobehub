@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  Avatar,
-  Button,
-  confirmModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Text,
-  useResponsive,
-} from '@lobehub/ui';
+import { Avatar, Button, DropdownMenu, Flexbox, Icon, Text, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { media } from '@lobehub/ui/stylex/media.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -17,6 +8,7 @@ import { CheckCircle2, CheckIcon, ChevronDown, Trash2 } from 'lucide-react';
 import { memo, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import PublishedTime from '@/components/PublishedTime';
 import Rate from '@/components/RatingOverview/Rate';
 import { usePermission } from '@/hooks/usePermission';

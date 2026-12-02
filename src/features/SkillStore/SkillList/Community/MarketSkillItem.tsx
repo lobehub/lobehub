@@ -4,7 +4,6 @@ import {
   ActionIcon,
   Avatar,
   Block,
-  confirmModal,
   createModal,
   createStaticStyles,
   cssVar,
@@ -17,6 +16,7 @@ import { DownloadIcon, Loader2, MoreHorizontalIcon, Plus, Trash2 } from 'lucide-
 import { lazy, memo, Suspense, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import { agentSkillService } from '@/services/skill';
 import { useToolStore } from '@/store/tool';

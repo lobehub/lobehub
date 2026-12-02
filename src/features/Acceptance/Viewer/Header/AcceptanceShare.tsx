@@ -1,9 +1,10 @@
 import type { AcceptanceVisibility } from '@lobechat/const/verify';
 import type { DropdownItem } from '@lobehub/ui';
-import { Button, confirmModal, DropdownMenu, Icon, toast } from '@lobehub/ui';
+import { Button, DropdownMenu, Icon, toast } from '@lobehub/ui';
 import { Check, Share2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useAcceptanceOrigin } from '@/features/Acceptance/origin';
 import { verifyService } from '@/services/verify';
 import { useVerifyStore } from '@/store/verify';

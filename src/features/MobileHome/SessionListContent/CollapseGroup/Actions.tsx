@@ -4,11 +4,12 @@ import {
   type MenuInfo,
   type MenuItemType,
 } from '@lobehub/ui';
-import { ActionIcon, confirmModal, DropdownMenu, Icon, toast } from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Icon, toast } from '@lobehub/ui';
 import { MoreVertical, PencilLine, Plus, Settings2, Trash, UsersRound } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { MemberSelectionModal } from '@/components/MemberSelectionModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';

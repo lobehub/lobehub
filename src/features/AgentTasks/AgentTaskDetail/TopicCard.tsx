@@ -4,7 +4,6 @@ import {
   ActionIcon,
   Avatar,
   Block,
-  confirmModal,
   cssVar,
   type DropdownItem,
   DropdownMenu,
@@ -33,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import CollapsibleContent from '@/components/CollapsibleContent';
+import { confirmModal } from '@/components/ConfirmModal';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { usePermission } from '@/hooks/usePermission';

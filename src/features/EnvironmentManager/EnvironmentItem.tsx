@@ -3,7 +3,6 @@
 import { Github } from '@lobehub/icons';
 import {
   Button,
-  confirmModal,
   createStaticStyles,
   cssVar,
   cx,
@@ -20,6 +19,7 @@ import { EyeOffIcon, GlobeIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-re
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';

@@ -1,10 +1,10 @@
 import { IYjsService, ReactYjsPlugin } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
-import { confirmModal } from '@lobehub/ui';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { analyticsClient } from '@/libs/analytics/client';
 import { getGatewayMux } from '@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry';
 import { useDocumentStore } from '@/store/document';

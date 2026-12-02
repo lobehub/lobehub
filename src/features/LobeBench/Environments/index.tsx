@@ -4,7 +4,6 @@ import type { EvalCaseEnvironment, EvalMemoryFixture } from '@lobechat/types';
 import {
   Block,
   Button,
-  confirmModal,
   Drawer,
   Empty,
   Flexbox,
@@ -23,6 +22,7 @@ import { Plus } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { isBuiltInRow } from '@/features/LobeBench/lobeBench';
 import { agentEvalService } from '@/services/agentEval';
 import { useEvalStore } from '@/store/eval';

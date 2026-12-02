@@ -1,17 +1,7 @@
 'use client';
 
 import type { CompressionGroupMetadata, UIChatMessage } from '@lobechat/types';
-import {
-  ActionIcon,
-  confirmModal,
-  cx,
-  Divider,
-  Flexbox,
-  Icon,
-  Markdown,
-  Tabs,
-  type TabsItem,
-} from '@lobehub/ui';
+import { ActionIcon, cx, Divider, Flexbox, Icon, Markdown, Tabs, type TabsItem } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
@@ -19,6 +9,7 @@ import { ChevronDown, ChevronUp, History, Sparkles, Undo2 } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';

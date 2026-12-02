@@ -1,7 +1,9 @@
-import { ActionIcon, Button, confirmModal, Flexbox, Popover, Text } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Popover, Text } from '@lobehub/ui';
 import { DownloadIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { confirmModal } from '@/components/ConfirmModal';
 
 import { useDeviceCliUpdate } from './useDeviceCliUpdate';
 

@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, confirmModal, createStaticStyles, cssVar, cx, Icon, toast } from '@lobehub/ui';
+import { Button, createStaticStyles, cssVar, cx, Icon, toast } from '@lobehub/ui';
 import { Brain, ChartBar, MessageSquare, Play } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useEvalStore } from '@/store/eval';
 
 const styles = createStaticStyles(({ css }) => ({

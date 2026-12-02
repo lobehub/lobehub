@@ -1,18 +1,7 @@
 'use client';
 
 import { MAX_WIDTH } from '@lobechat/const';
-import {
-  Avatar,
-  Button,
-  confirmModal,
-  CopyButton,
-  cssVar,
-  Flexbox,
-  Icon,
-  Modal,
-  Spin,
-  Text,
-} from '@lobehub/ui';
+import { Avatar, Button, CopyButton, cssVar, Flexbox, Icon, Modal, Spin, Text } from '@lobehub/ui';
 import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleCheckIcon, LogOutIcon, UnplugIcon } from 'lucide-react';
@@ -20,6 +9,7 @@ import { type ReactNode } from 'react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { densityTokens } from '@/styles/density.stylex';

@@ -1,9 +1,10 @@
-import { ActionIcon, confirmModal, createModal, DropdownMenu, Icon, Text } from '@lobehub/ui';
+import { ActionIcon, createModal, DropdownMenu, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { lazy, memo, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { useToolStore } from '@/store/tool';
 import { agentSkillsSelectors } from '@/store/tool/selectors';
 import type { AgentSkillListItem } from '@/store/tool/slices/agentSkills/projection';

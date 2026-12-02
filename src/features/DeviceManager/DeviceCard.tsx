@@ -4,7 +4,6 @@ import type { DeviceListItem } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
 import {
   ActionIcon,
-  confirmModal,
   createStaticStyles,
   cssVar,
   cx,
@@ -28,6 +27,7 @@ import {
 import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';

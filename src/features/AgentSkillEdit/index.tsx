@@ -3,19 +3,12 @@
 import { isDesktop } from '@lobechat/const';
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { type SkillResourceTreeNode } from '@lobechat/types';
-import {
-  Alert,
-  Button,
-  confirmModal,
-  createStaticStyles,
-  Drawer,
-  Flexbox,
-  toast,
-} from '@lobehub/ui';
+import { Alert, Button, createStaticStyles, Drawer, Flexbox, toast } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import ContentViewer from '@/features/AgentSkillDetail/ContentViewer';
 import FileTree from '@/features/FileTree';

@@ -2,12 +2,13 @@ import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
 import { isDesktop } from '@lobechat/const';
 import { useEditor } from '@lobehub/editor/react';
 import type { DropdownItem } from '@lobehub/ui';
-import { confirmModal, cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
+import { cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
 import { Download, Link2, Maximize2, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { confirmModal } from '@/components/ConfirmModal';
 import { formatPageEditorInfoTime } from '@/features/PageEditor/formatPageEditorInfoTime';
 import { useIsHtmlPage } from '@/features/PageEditor/HtmlPageBody';
 import { useAppOrigin } from '@/hooks/useAppOrigin';

@@ -1,12 +1,4 @@
-import {
-  ActionIcon,
-  confirmModal,
-  cssVar,
-  type DropdownItem,
-  DropdownMenu,
-  Icon,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, cssVar, type DropdownItem, DropdownMenu, Icon, toast } from '@lobehub/ui';
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -23,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useTaskTransferMenuItem } from '@/business/client/hooks/useTaskTransferMenuItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { FavoriteButton, useFavoriteMenuItem } from '@/features/Favorites';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';

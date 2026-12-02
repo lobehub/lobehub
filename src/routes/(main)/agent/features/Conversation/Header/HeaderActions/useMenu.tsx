@@ -3,7 +3,6 @@
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import {
   Block,
-  confirmModal,
   copyToClipboard,
   type DropdownItem,
   Flexbox,
@@ -32,6 +31,7 @@ import { useLocation, useParams } from 'react-router';
 
 import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
 import { useTopicBugReportMenuItem } from '@/business/client/hooks/useTopicBugReportMenuItem';
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { DOCUMENT_HISTORY_QUERY_LIST_LIMIT } from '@/const/documentHistory';
 import { isDesktop } from '@/const/version';

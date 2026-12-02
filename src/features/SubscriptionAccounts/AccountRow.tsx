@@ -4,7 +4,6 @@ import { displayPlanTier } from '@lobechat/heterogeneous-agents/quota';
 import { ClaudeCode, Codex, Kimi } from '@lobehub/icons';
 import {
   ActionIcon,
-  confirmModal,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -29,6 +28,7 @@ import {
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import { formatPercent, usageLevel } from '@/features/DeviceManager/DeviceHealth/format';
 import { usageTextColor } from '@/features/DeviceManager/DeviceHealth/shared';

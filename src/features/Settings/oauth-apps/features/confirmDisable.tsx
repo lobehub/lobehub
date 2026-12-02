@@ -1,5 +1,6 @@
-import { confirmModal } from '@lobehub/ui';
 import { t } from 'i18next';
+
+import { confirmModal } from '@/components/ConfirmModal';
 
 /**
  * Disabling makes the provider treat the client as unknown: new sign-ins and

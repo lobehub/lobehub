@@ -1,10 +1,11 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { type SidebarVisibility } from '@lobechat/types';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import { getAgentPublishErrorKey } from '@/features/AgentVisibility/publishError';
 import { useRevealSidebarSection } from '@/features/HomeSidebar/hooks/useRevealSidebarSection';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';

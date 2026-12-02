@@ -5,7 +5,6 @@ import type { AgentEvalRunDetail } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
-  confirmModal,
   copyToClipboard,
   createStaticStyles,
   cssVar,
@@ -30,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import AgentAvatar from '@/components/AgentAvatar';
+import { confirmModal } from '@/components/ConfirmModal';
 import { benchmarkDatasetPath, runBackPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';

@@ -3,7 +3,6 @@
 import {
   Block,
   Button,
-  confirmModal,
   createStaticStyles,
   Flexbox,
   Icon,
@@ -17,6 +16,7 @@ import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerActions, messengerSelectors, useMessengerStore } from '@/store/messenger';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';

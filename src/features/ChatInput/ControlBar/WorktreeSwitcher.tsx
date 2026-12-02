@@ -1,6 +1,5 @@
 import { deriveWorktreePath, type DeviceGitWorktreeListItem } from '@lobechat/types';
 import {
-  confirmModal,
   DropdownMenuItem,
   DropdownMenuPopup,
   DropdownMenuPortal,
@@ -36,6 +35,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { gitService } from '@/services/git';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 

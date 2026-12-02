@@ -5,7 +5,6 @@ import {
   Block,
   Button,
   Checkbox,
-  confirmModal,
   Drawer,
   Empty,
   Flexbox,
@@ -21,6 +20,7 @@ import type { TFunction } from 'i18next';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import CaseEditor, { type CaseDraft } from '@/features/LobeBench/CaseEditor';
 import { openConversationPicker } from '@/features/LobeBench/ConversationPicker';
 import {

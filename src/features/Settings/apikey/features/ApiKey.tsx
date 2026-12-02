@@ -5,7 +5,6 @@ import {
   ActionIcon,
   Button,
   Center,
-  confirmModal,
   DropdownMenu,
   Empty,
   Flexbox,
@@ -24,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import LiteTable from '@/components/LiteTable';
 import { type LiteTableColumn } from '@/components/LiteTable';
 import { isFullAccessApiKey } from '@/const/apiKeyScope';

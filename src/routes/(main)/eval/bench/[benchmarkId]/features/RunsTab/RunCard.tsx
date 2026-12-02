@@ -1,6 +1,5 @@
 import type { AgentEvalRunListItem } from '@lobechat/types';
 import {
-  confirmModal,
   createStaticStyles,
   cssVar,
   type DropdownItem,
@@ -23,6 +22,7 @@ import {
 import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
 import { densityVars } from '@/styles/densityVars';

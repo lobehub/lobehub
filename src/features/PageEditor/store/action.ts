@@ -1,9 +1,10 @@
 import { EDITOR_DEBOUNCE_TIME, EDITOR_MAX_WAIT, isDesktop } from '@lobechat/const';
-import { confirmModal, toast } from '@lobehub/ui';
+import { toast } from '@lobehub/ui';
 import debug from 'debug';
 import { debounce } from 'es-toolkit/compat';
 import { type StateCreator } from 'zustand';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { type EditLockHealth } from '@/features/EditLock';
 import { focusEditorStartLine } from '@/features/EditorCanvas/focusEditorStartLine';
 import { useDocumentStore } from '@/store/document';

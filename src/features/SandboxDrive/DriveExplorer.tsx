@@ -1,17 +1,7 @@
 'use client';
 
 import type { SandboxDrive } from '@lobechat/builtin-tool-cloud-sandbox';
-import {
-  ActionIcon,
-  Button,
-  confirmModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Text,
-  toast,
-  Tooltip,
-} from '@lobehub/ui';
+import { ActionIcon, Button, DropdownMenu, Flexbox, Icon, Text, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -30,6 +20,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { confirmModal } from '@/components/ConfirmModal';
 import FileIcon from '@/components/FileIcon';
 import { describeError } from '@/features/EnvironmentManager/errorMessage';
 import {

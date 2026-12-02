@@ -1,9 +1,10 @@
 import { type DropdownItem } from '@lobehub/ui';
-import { confirmModal, Icon } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
 import { PencilLine, Trash } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { confirmModal } from '@/components/ConfirmModal';
 import { openRenameModal } from '@/components/RenameModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useChatStore } from '@/store/chat';
