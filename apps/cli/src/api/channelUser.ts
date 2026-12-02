@@ -93,32 +93,90 @@ export const readOwnHistory = async (
   };
 };
 
+/** Concurrent Thread reads when filling in Threads the main page does not summarise. */
+const THREAD_READ_CONCURRENCY = 5;
+/** Replies read per Thread to fill its summary; more than this reports `replyCount: null`. */
+const THREAD_REPLY_PAGE = 100;
+
+interface ThreadFacts {
+  lastReply: { author: string | null; content: string; createdAt: Date | string } | null;
+  replyCount: number | null;
+  root: string;
+}
+
+const mapLimit = async <T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) => {
+  const results: R[] = Array.from({ length: items.length });
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+};
+
 /**
  * Every Thread of a Channel, newest first, read as the caller: what each is about, whether it is
  * archived and its latest reply, so a person or a scheduled run can decide what to archive.
+ *
+ * The Channel view lists every Thread but summarises only those whose root is on the main
+ * timeline page it loaded; each older Thread is read on its own, so no Thread is reported
+ * without its root and latest reply.
  */
 export const listOwnThreads = async (
   api: ChannelUserApi,
   options: { channelId: string; status?: ChannelThreadStatus },
 ) => {
-  // The main timeline's newest page carries the roots and reply summaries of its Threads.
   const { data } = await api.detail.query({ channelId: options.channelId, limit: 100 });
   const roots = new Map(data.messages.map((message) => [message.id, message]));
   const threads = [...data.threads]
     .reverse()
     .filter((thread) => !options.status || thread.status === options.status);
-  return {
-    channel: { id: data.channel.id, title: data.channel.displayTitle },
-    threads: threads.map((thread) => ({
-      lastReply: thread.lastReply
+
+  const facts = await mapLimit(threads, THREAD_READ_CONCURRENCY, async (thread) => {
+    const root = roots.get(thread.rootMessageId);
+    if (root && thread.lastReply !== undefined)
+      return {
+        lastReply: thread.lastReply
+          ? {
+              author: thread.lastReply.author.name,
+              content: excerpt(thread.lastReply.content),
+              createdAt: thread.lastReply.createdAt,
+            }
+          : null,
+        replyCount: thread.replyCount ?? null,
+        root: excerpt(root.content),
+      } satisfies ThreadFacts;
+
+    const { data: view } = await api.detail.query({
+      channelId: options.channelId,
+      limit: THREAD_REPLY_PAGE,
+      threadId: thread.id,
+    });
+    const replies = view.messages.filter((message) => message.id !== thread.rootMessageId);
+    const last = replies.reduce<(typeof replies)[number] | undefined>(
+      (newest, message) => (!newest || message.sequence > newest.sequence ? message : newest),
+      undefined,
+    );
+    return {
+      lastReply: last
         ? {
-            author: thread.lastReply.author.name,
-            content: excerpt(thread.lastReply.content),
-            createdAt: thread.lastReply.createdAt,
+            author: last.author.name,
+            content: excerpt(last.deletedAt ? '' : last.content),
+            createdAt: last.createdAt,
           }
         : null,
-      replyCount: thread.replyCount ?? null,
-      root: excerpt(roots.get(thread.rootMessageId)?.content),
+      replyCount: view.hasMore ? null : replies.length,
+      root: excerpt(view.rootMessage?.content),
+    } satisfies ThreadFacts;
+  });
+
+  return {
+    channel: { id: data.channel.id, title: data.channel.displayTitle },
+    threads: threads.map((thread, index) => ({
+      ...facts[index],
       status: thread.status,
       threadId: thread.id,
       title: thread.title ?? null,

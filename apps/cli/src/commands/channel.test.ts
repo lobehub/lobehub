@@ -268,15 +268,55 @@ describe('Channel CLI', () => {
       expect(page.channel).toEqual({ id: 'chn_example00001', title: 'General' });
     });
 
-    it('lists every Thread newest first, filtered by status', async () => {
-      detail.mockResolvedValue({ data: channelView });
+    it('lists every Thread newest first, reading Threads whose root is off the page', async () => {
+      // `cht_new…` has its root beyond the main page: the view lists it without a summary.
+      const olderThreadView = {
+        channel: channelView.channel,
+        hasMore: false,
+        messages: [
+          {
+            author: { id: 'u1', name: 'Arvin', type: 'user' },
+            content: 'Still on it',
+            createdAt: '2026-12-02T00:00:00.000Z',
+            deletedAt: null,
+            fileIds: [],
+            id: 'reply-1',
+            sequence: 7,
+          },
+          {
+            author: { id: 'a1', name: 'Justin', type: 'agent' },
+            content: 'PR merged',
+            createdAt: '2026-12-02T01:00:00.000Z',
+            deletedAt: null,
+            fileIds: [],
+            id: 'reply-2',
+            sequence: 9,
+          },
+        ],
+        rootMessage: { content: 'Shrink the private lock icon', id: 'msg-gone' },
+        threads: [],
+      };
+      detail.mockImplementation(async (input: { threadId?: string }) => ({
+        data: input.threadId ? olderThreadView : channelView,
+      }));
       await run(['channel', 'threads', '--channel', 'chn_example00001']);
       expect(detail).toHaveBeenCalledWith({ channelId: 'chn_example00001', limit: 100 });
+      expect(detail).toHaveBeenCalledWith({
+        channelId: 'chn_example00001',
+        limit: 100,
+        threadId: 'cht_new000000001',
+      });
+      // The summarised Thread needs no extra read.
+      expect(detail).toHaveBeenCalledTimes(2);
       expect(output.mock.calls[0][0].threads).toEqual([
         {
-          lastReply: null,
-          replyCount: null,
-          root: '',
+          lastReply: {
+            author: 'Justin',
+            content: 'PR merged',
+            createdAt: '2026-12-02T01:00:00.000Z',
+          },
+          replyCount: 2,
+          root: 'Shrink the private lock icon',
           status: 'active',
           threadId: 'cht_new000000001',
           title: 'Lock',
@@ -291,10 +331,26 @@ describe('Channel CLI', () => {
         },
       ]);
 
+      detail.mockClear();
       await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'archived']);
       expect(output.mock.calls[1][0].threads.map((t: { threadId: string }) => t.threadId)).toEqual([
         'cht_old000000001',
       ]);
+      expect(detail).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves replyCount unknown when a Thread has more replies than one read returns', async () => {
+      detail.mockImplementation(async (input: { threadId?: string }) => ({
+        data: input.threadId
+          ? { ...channelView, hasMore: true, messages: [], rootMessage: null, threads: [] }
+          : channelView,
+      }));
+      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'active']);
+      expect(output.mock.calls[0][0].threads[0]).toMatchObject({
+        lastReply: null,
+        replyCount: null,
+        root: '',
+      });
     });
 
     it('archives and unarchives a Thread', async () => {
