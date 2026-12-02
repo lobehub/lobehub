@@ -18,7 +18,12 @@ import { openAddMemberModal } from './AddMemberModal';
 import { MemberRow } from './MemberRow';
 import { actorLast, transferCandidates } from './memberSearch';
 import { openTransferProjectModal } from './TransferProjectModal';
-import { isCreatorTransferFirst, isForbidden, useProjectMembers } from './useProjectReview';
+import {
+  isCreatorTransferFirst,
+  isForbidden,
+  isPrivateTransfer,
+  useProjectMembers,
+} from './useProjectReview';
 
 interface MembersSettingsProps {
   project: Pick<ProjectDetail['project'], 'createdAt' | 'id' | 'userId' | 'visibility'>;
@@ -84,7 +89,7 @@ export function MembersSettings({ project }: MembersSettingsProps) {
     }
   };
 
-  // A private project's agents and tasks stay private to its creator, so it is made public first.
+  // A private project's agents and libraries stay private to its creator, so it is made public first.
   const isPrivate = project.visibility === 'private';
   const openTransfer = () => {
     if (isPrivate) {
@@ -100,7 +105,11 @@ export function MembersSettings({ project }: MembersSettingsProps) {
           await mutate();
         } catch (error) {
           console.error('Failed to transfer project', error);
-          toast.error(t('review.transfer.error'));
+          toast.error(
+            t(
+              isPrivateTransfer(error) ? 'review.transfer.privateBlocked' : 'review.transfer.error',
+            ),
+          );
           throw error;
         }
         const name = candidates.find((member) => member.userId === userId)?.name;

@@ -413,7 +413,7 @@ export default {
   'review.transfer.error': 'Could not transfer the project',
   'review.transfer.success': 'Transferred to {{name}}',
   'review.transfer.privateBlocked':
-    'Make this project public before transferring it. Its main agent and tasks are private to the creator and would not move with it.',
+    'Only a public project whose main agent, agents and knowledge bases are all public can be transferred. Make them public first; anything private would stay with the creator.',
   'review.transfer.title': 'Transfer project',
   'review.members.inheritRole': 'Follow workspace role',
   'review.members.roleInheritance':

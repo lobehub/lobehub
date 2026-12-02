@@ -3,7 +3,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { deleteTestUsers } from '../../../core/testCleanup';
-import { projects, users, workspaceMembers, workspaces } from '../../../schemas';
+import {
+  agents,
+  knowledgeBases,
+  projectAgents,
+  projectKnowledgeBases,
+  projects,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { ProjectRepository } from '../../project';
 import { ProjectOwnershipRepository } from '../index';
@@ -49,7 +58,7 @@ describe('ProjectOwnershipRepository', () => {
   it('hands a workspace project to an active member', async () => {
     await expect(
       new ProjectOwnershipRepository(serverDB, ownerId, workspaceId).transfer(projectId, memberId),
-    ).resolves.toEqual({ id: projectId, userId: memberId });
+    ).resolves.toEqual({ project: { id: projectId, userId: memberId }, status: 'transferred' });
     expect(await ownerOf(projectId)).toBe(memberId);
   });
 
@@ -59,12 +68,16 @@ describe('ProjectOwnershipRepository', () => {
       .update(workspaceMembers)
       .set({ role: 'viewer' })
       .where(eq(workspaceMembers.userId, memberId));
-    await expect(repo.transfer(projectId, memberId)).resolves.toBeNull();
+    await expect(repo.transfer(projectId, memberId)).resolves.toEqual({
+      status: 'recipientCannotOwn',
+    });
     await serverDB
       .update(workspaceMembers)
       .set({ deletedAt: new Date(), role: 'member' })
       .where(eq(workspaceMembers.userId, memberId));
-    await expect(repo.transfer(projectId, memberId)).resolves.toBeNull();
+    await expect(repo.transfer(projectId, memberId)).resolves.toEqual({
+      status: 'recipientCannotOwn',
+    });
     expect(await ownerOf(projectId)).toBe(ownerId);
   });
 
@@ -74,7 +87,7 @@ describe('ProjectOwnershipRepository', () => {
       name: 'Personal',
     });
     const repo = new ProjectOwnershipRepository(serverDB, ownerId, workspaceId);
-    await expect(repo.transfer(personal.id, memberId)).resolves.toBeNull();
+    await expect(repo.transfer(personal.id, memberId)).resolves.toEqual({ status: 'notFound' });
 
     await serverDB
       .update(projects)
@@ -82,7 +95,43 @@ describe('ProjectOwnershipRepository', () => {
       .where(eq(projects.id, projectId));
     await expect(
       new ProjectOwnershipRepository(serverDB, memberId, workspaceId).transfer(projectId, memberId),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ status: 'notFound' });
+    expect(await ownerOf(projectId)).toBe(ownerId);
+  });
+
+  // Making a project public does not re-check what it binds, so the transfer does.
+  it('refuses while the main agent, a bound agent or a knowledge base is private', async () => {
+    const repo = new ProjectOwnershipRepository(serverDB, ownerId, workspaceId);
+    const [project] = await serverDB.select().from(projects).where(eq(projects.id, projectId));
+    const setCoordinator = (visibility: 'private' | 'public') =>
+      serverDB.update(agents).set({ visibility }).where(eq(agents.id, project.coordinatorAgentId!));
+
+    await setCoordinator('private');
+    await expect(repo.transfer(projectId, memberId)).resolves.toEqual({
+      status: 'privateBindings',
+    });
+    await setCoordinator('public');
+
+    const [agent] = await serverDB
+      .insert(agents)
+      .values({ title: 'Helper', userId: ownerId, visibility: 'private', workspaceId })
+      .returning();
+    await serverDB.insert(projectAgents).values({ agentId: agent.id, projectId, workspaceId });
+    await expect(repo.transfer(projectId, memberId)).resolves.toEqual({
+      status: 'privateBindings',
+    });
+    await serverDB.delete(projectAgents).where(eq(projectAgents.agentId, agent.id));
+
+    const [knowledgeBase] = await serverDB
+      .insert(knowledgeBases)
+      .values({ name: 'Notes', userId: ownerId, visibility: 'private', workspaceId })
+      .returning();
+    await serverDB
+      .insert(projectKnowledgeBases)
+      .values({ knowledgeBaseId: knowledgeBase.id, projectId, workspaceId });
+    await expect(repo.transfer(projectId, memberId)).resolves.toEqual({
+      status: 'privateBindings',
+    });
     expect(await ownerOf(projectId)).toBe(ownerId);
   });
 });

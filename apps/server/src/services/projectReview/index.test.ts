@@ -2,6 +2,8 @@
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   acceptances,
+  agents,
+  projectAgents,
   projects,
   users,
   verifyRuns,
@@ -364,6 +366,19 @@ describe('ProjectReviewService', () => {
 
     it('refuses a private project, whose private resources would stay with the creator', async () => {
       await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: PROJECT_PRIVATE_TRANSFER,
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+
+    it('refuses a public project that still binds a private agent', async () => {
+      const [agent] = await db
+        .insert(agents)
+        .values({ title: 'Helper', userId: ownerId, visibility: 'private', workspaceId })
+        .returning();
+      await db.insert(projectAgents).values({ agentId: agent.id, projectId, workspaceId });
       await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
         code: 'BAD_REQUEST',
         message: PROJECT_PRIVATE_TRANSFER,

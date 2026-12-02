@@ -34,6 +34,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('./useProjectReview', () => ({
   isForbidden: () => false,
   isCreatorTransferFirst: () => false,
+  isPrivateTransfer: () => false,
   useProjectMembers: () => ({ data: mocks.data, error: undefined, mutate: mocks.mutate }),
 }));
 

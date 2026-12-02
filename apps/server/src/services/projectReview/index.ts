@@ -231,24 +231,36 @@ export class ProjectReviewService {
         code: 'BAD_REQUEST',
         message: 'Only a workspace project can be transferred',
       });
-    // A private project's main agent, tasks and libraries are private to its
-    // creator too; moving only the project would leave the new owner a project
-    // with those pieces missing. It has to be made public first.
+    // A private project's main agent and libraries are private to its creator
+    // too; moving only the project would leave the new owner a project with
+    // those pieces missing. It has to be made public first, and the repository
+    // refuses a public one that still binds anything private.
     if (project.visibility === 'private')
       throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
     if (project.userId === userId)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'This member already owns the project' });
-    const transferred = await new ProjectOwnershipRepository(
+    const result = await new ProjectOwnershipRepository(
       this.db,
       this.userId,
       project.workspaceId,
     ).transfer(projectId, userId);
-    if (!transferred)
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Select an active workspace member who can edit',
-      });
-    return transferred;
+    switch (result.status) {
+      case 'transferred': {
+        return result.project;
+      }
+      case 'privateBindings': {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
+      }
+      case 'recipientCannotOwn': {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Select an active workspace member who can edit',
+        });
+      }
+      case 'notFound': {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+      }
+    }
   }
 
   /**
