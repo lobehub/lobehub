@@ -288,6 +288,16 @@ async function runClaim(
       await settle('ignored', 'feature_disabled');
       return { outcome: 'ignored' };
     }
+    // A webhook that delivers to a Channel posts the run's answer there once it completes. When this
+    // server has nowhere to post (no Channel implementation), running would end in an answer no one
+    // receives while the event reads as delivered, so the delivery is reported as unavailable instead.
+    const delivery = claim.row.config.delivery;
+    const reportHook = delivery ? createWebhookChannelReportHook(db, id) : undefined;
+    if (delivery && !reportHook) {
+      await model.update(id, { lastError: 'channel_unavailable' });
+      await settle('failed', 'channel_unavailable');
+      return { outcome: 'failed' };
+    }
     const intervention = deps.intervention ?? resolveForegroundInterventionConfig;
     const plan = await kind.planWake({
       batch,
@@ -317,8 +327,6 @@ async function runClaim(
         await model.releaseWake(id, reserved);
         return { outcome: 'deferred' };
       }
-      // A webhook that delivers to a Channel posts the run's answer there once it completes.
-      const delivery = claim.row.config.delivery;
       const result = await execute({
         agentId: row.agentId,
         ...(run.topicId ? { appContext: { topicId: run.topicId } } : {}),
@@ -328,7 +336,7 @@ async function runClaim(
         ...(delivery && {
           // Its answer may be a card; the cards it draws are posted with it, like a Channel reply's.
           additionalPluginIds: [A2uiIdentifier],
-          hooks: [createWebhookChannelReportHook(db, id)].filter((hook) => !!hook),
+          hooks: reportHook ? [reportHook] : [],
           instructions: CHANNEL_DELIVERY_INSTRUCTION,
         }),
         prompt: run.prompt,

@@ -392,20 +392,16 @@ describe('generic webhook wakes', () => {
     expect(await model.findById(id)).toBeUndefined();
   });
 
-  it('runs a stored Channel delivery headless, with no post hook when channels are off', async () => {
+  it('reports a stored Channel delivery as unavailable instead of running it when channels are off', async () => {
     await seedWebhook({ autoApprove: true, delivery: { channelId: 'chn_1', threadId: 'cht_1' } });
     await seedSignal();
 
-    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
-
-    const [params] = execute.mock.calls[0];
-    // Nobody can approve a tool in the Channel: never park, whatever the user's settings.
-    expect(params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
-    // The slot defaults have no channels: nothing is told about a post, and no hook posts.
-    expect(params.instructions).toBe('');
-    // It may answer with a card, so the card tool is in the run.
-    expect(params.additionalPluginIds).toEqual(['lobe-a2ui']);
-    expect(params.hooks).toEqual([]);
+    // The slot defaults have no channels: a run would answer into nowhere while the event read as
+    // delivered, so nothing runs and the webhook shows why.
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'failed' });
+    expect(execute).not.toHaveBeenCalled();
+    expect(await signalRows()).toMatchObject([{ error: 'channel_unavailable', status: 'failed' }]);
+    expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
 
   it('runs a webhook without a Channel delivery with no report hook', async () => {

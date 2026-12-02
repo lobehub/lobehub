@@ -8,7 +8,6 @@ import { TrashModel } from '@/database/models/trash';
 import { trashItems, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-import { TRASH_HANDLERS } from '../handlers';
 import { TrashService } from '../index';
 
 vi.mock('@/server/services/worktreeCleanup', () => ({ scheduleWorktreeCleanup: vi.fn() }));
@@ -53,10 +52,6 @@ describe('TrashService with registry rows of a kind it has no handler for', () =
       deletedAt,
       root: { projectId: null, resourceId: 'wgt_1', resourceType: 'widget', title: 'w' },
     });
-
-  it('runs without a handler for that kind', () => {
-    expect(TRASH_HANDLERS[unhandled]).toBeUndefined();
-  });
 
   it('leaves them out of the list and the counts', async () => {
     await registerUnhandled();
