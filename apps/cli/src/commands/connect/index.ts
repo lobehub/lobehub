@@ -40,7 +40,8 @@ import {
   stopDaemonAndWait,
   writeStatus,
 } from '../../daemon/manager';
-import { listTasks } from '../../daemon/taskRegistry';
+import { settleOrphanRuns } from '../../daemon/orphanRuns';
+import { listTasks, removeTask } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
 import { createCodexLoginReporter } from '../../device/codexLogins';
@@ -710,6 +711,30 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         warn: info,
       });
 
+  // Runs a previous daemon process left behind (restart, upgrade, crash) are
+  // stopped through the server once a connection that can confirm their exit
+  // is up. Sweeps are chained so two connections coming up together never
+  // interrupt the same run twice.
+  let orphanRunSweep: Promise<unknown> = Promise.resolve();
+  const sweepOrphanRuns = () => {
+    orphanRunSweep = orphanRunSweep.then(() =>
+      settleOrphanRuns({
+        info,
+        interrupt: (entry) =>
+          createLambdaClient(
+            auth,
+            managed ? managedWorkspaceId : (entry.workspaceId ?? workspaceId),
+          ).aiAgent.interruptTask.mutate({
+            operationId: entry.operationId,
+            topicId: entry.topicId,
+          }),
+        isProcessAlive,
+        listTasks,
+        removeTask,
+      }),
+    );
+  };
+
   client.on('connected', () => {
     managedAuthRetried = false;
     updateStatus('connected');
@@ -722,6 +747,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         .device.drainWorktreeCleanups.mutate({ deviceId: connectedDeviceId })
         .catch((err) => info(`Worktree cleanup drain failed: ${(err as Error).message}`));
     if (connectedDeviceId) void codexLogins?.report({ deviceId: connectedDeviceId });
+    sweepOrphanRuns();
     // A (re)connection reprobes so an upgraded or downgraded Codex is reported, and
     // warms the cache before the gateway's first system_info_request.
     nativeRuntimes.invalidate();
@@ -794,6 +820,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
             info(`Worktree cleanup drain failed (${wsId}): ${(err as Error).message}`),
           );
       if (shareDeviceId) void codexLogins?.report({ deviceId: shareDeviceId, workspaceId: wsId });
+      sweepOrphanRuns();
     });
 
     const entry: WorkspaceShareConnection = { cancelRefresh: null, client: wsClient };
