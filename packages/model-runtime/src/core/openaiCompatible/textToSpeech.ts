@@ -128,12 +128,20 @@ export const createOpenAICompatibleSpeech = async (
     ? toFishAudioCatalogModel(fishCatalogModel).toLowerCase()
     : undefined;
   // A free tier without a card of its own falls back to its published zero rate.
-  const pricing =
-    (await getModelPricing(payload.model, context.provider, options?.pricingContext)) ??
-    (catalogId
+  const fishPricing = async () =>
+    catalogId
       ? ((await getModelPricing(catalogId, 'fishaudio', options?.pricingContext)) ??
         FISH_AUDIO_FREE_TIER_PRICING[catalogId])
-      : undefined);
+      : undefined;
+  const aliasPricing = () =>
+    getModelPricing(payload.model, context.provider, options?.pricingContext);
+  // When the alias is mapped to a different Fish model, the mapped model sets the price:
+  // a lookup by the alias could borrow another provider's card for the alias name, e.g.
+  // the paid `s3-pro` card for an `s3-pro` alias mapped to `fish-audio/s3-pro-free`.
+  const pricing =
+    fishCatalogModel && fishCatalogModel !== payload.model
+      ? ((await fishPricing()) ?? (await aliasPricing()))
+      : ((await aliasPricing()) ?? (await fishPricing()));
   const streamUsage = isTokenBilledTextToSpeech(pricing);
 
   // Fish Audio returns the whole audio inline; a longer input would be billed and then

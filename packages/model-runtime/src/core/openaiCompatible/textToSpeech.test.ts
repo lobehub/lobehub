@@ -183,6 +183,30 @@ describe('createOpenAICompatibleSpeech', () => {
     },
   );
 
+  it.each([
+    ['s3-pro', 's3-pro-free'],
+    ['s2.1-pro', 's2.1-pro-free'],
+  ])(
+    'prices an alias %s mapped to gateway %s by the mapped free tier, not by another card',
+    async (alias, mapped) => {
+      create.mockResolvedValue(audioResponse([0]));
+      // The cross-provider fallback finds the paid card for the alias name.
+      vi.mocked(getModelPricing).mockImplementation(async (id) =>
+        id === alias ? characterPricing : undefined,
+      );
+
+      const result = await createOpenAICompatibleSpeech(
+        client,
+        { input: '你好', model: alias, voice: 'default' },
+        undefined,
+        { ...context, provider: 'openrouter', requestModel: `fish-audio/${mapped}` },
+      );
+
+      expect(create.mock.calls[0][0]).toMatchObject({ model: `fish-audio/${mapped}` });
+      expect(result.usage).toEqual({ cost: 0, inputCharacters: 6 });
+    },
+  );
+
   it('caps a gateway S3 Pro input at the Fish Audio limit', async () => {
     await expect(
       createOpenAICompatibleSpeech(

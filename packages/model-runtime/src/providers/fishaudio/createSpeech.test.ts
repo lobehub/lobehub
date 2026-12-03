@@ -168,16 +168,16 @@ describe('createFishAudioSpeech', () => {
     },
   );
 
-  it('reports a zero cost for s3-pro-free, which has no card of its own', async () => {
-    vi.mocked(getModelPricing).mockResolvedValue(undefined);
+  it.each(['s3-pro-free', 's2.1-pro-free'])(
+    'reports a zero cost for %s, which has no card of its own',
+    async (model) => {
+      vi.mocked(getModelPricing).mockResolvedValue(undefined);
 
-    const result = await createFishAudioSpeech(
-      { input: '你好', model: 's3-pro-free', voice: VOICE },
-      options,
-    );
+      const result = await createFishAudioSpeech({ input: '你好', model, voice: VOICE }, options);
 
-    expect(result.usage).toEqual({ cost: 0, inputCharacters: 6 });
-  });
+      expect(result.usage).toEqual({ cost: 0, inputCharacters: 6 });
+    },
+  );
 
   it('bills UTF-8 bytes: a Han character costs three', async () => {
     const onUsage = vi.fn();

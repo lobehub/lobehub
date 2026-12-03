@@ -422,15 +422,20 @@ export const FISH_AUDIO_MODEL_IDS = [
   'drama-3',
 ] as const;
 
+const FISH_AUDIO_FREE_TIER_RATE: Pricing = {
+  units: [{ name: 'textInput', rate: 0, strategy: 'fixed', unit: 'millionCharacters' }],
+};
+
 /**
- * Pricing of free tiers that have no card of their own. Fish Audio publishes `s3-pro-free`
- * at $0 per million UTF-8 bytes, so its usage reports a zero cost instead of none.
+ * Pricing of free tiers that have no card of their own, so their usage reports a zero cost
+ * instead of none. Fish Audio publishes `s3-pro-free` at $0 per million UTF-8 bytes and
+ * routes `s2.1-pro-free` requests to `s3-pro-free`.
  * @see https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits
+ * @see https://docs.fish.audio/developer-guide/models-pricing/deprecations
  */
 export const FISH_AUDIO_FREE_TIER_PRICING: Readonly<Record<string, Pricing>> = {
-  's3-pro-free': {
-    units: [{ name: 'textInput', rate: 0, strategy: 'fixed', unit: 'millionCharacters' }],
-  },
+  's2.1-pro-free': FISH_AUDIO_FREE_TIER_RATE,
+  's3-pro-free': FISH_AUDIO_FREE_TIER_RATE,
 };
 
 /**
