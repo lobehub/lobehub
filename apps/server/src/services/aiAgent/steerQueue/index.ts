@@ -61,6 +61,14 @@ export interface QueuedFollowUp extends SteerQueueEntry {
    * mentions). Never used to run it.
    */
   composer?: { editorData?: Record<string, unknown>; filesPreview?: Record<string, unknown>[] };
+  /**
+   * Queued to join the run it waits behind, never to start a turn after it.
+   * When that run ends without taking it, it goes back to the queue for
+   * whoever queued it to take out and deliver their own way (a Channel answers
+   * a Thread message as its own request), instead of starting a turn they
+   * would not see.
+   */
+  joinOnly?: true;
   request: QueuedFollowUpRequest;
   /**
    * Queued by a parent agent for its running `callSubAgent` child (see
@@ -365,13 +373,19 @@ export const startQueuedFollowUp = async (
   const drained = await drainOwnFollowUps(ctx, scope, params.operationId);
   if (drained.entries.length === 0) return;
 
+  // A join-only follow-up the run never took belongs to whoever queued it.
+  const joinOnly = drained.entries.filter((entry) => entry.joinOnly);
+  await returnFollowUps(scope, drained, joinOnly, 'joins a running turn only');
+  const startable = drained.entries.filter((entry) => !entry.joinOnly);
+  if (startable.length === 0) return;
+
   // One author per turn; the run this starts picks the others up when it ends.
   // Queue mode starts one follow-up per turn the same way.
-  const sameSender = takeSameSenderFollowUps(drained.entries);
+  const sameSender = takeSameSenderFollowUps(startable);
   const { agentSender } = sameSender;
   const oneEach = (await readFollowUpMode(ctx.db, ctx.userId)) === 'queue';
   const entries = oneEach ? sameSender.taken.slice(0, 1) : sameSender.taken;
-  const rest = drained.entries.filter((entry) => !entries.includes(entry));
+  const rest = startable.filter((entry) => !entries.includes(entry));
   await returnFollowUps(scope, drained, rest, oneEach ? 'one turn each' : 'sent by another author');
 
   const merged = mergeQueuedFollowUps(entries);
