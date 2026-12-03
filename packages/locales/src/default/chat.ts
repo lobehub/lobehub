@@ -4537,6 +4537,11 @@ export default {
   'workingPanel.skills.convert.title': 'Convert document to skill',
   'workingPanel.skills.convert.titleLabel': 'Title',
   'workingPanel.skills.convert.titlePlaceholder': 'e.g. Weekly Report',
+  'workingPanel.skills.delete.content':
+    'This will delete the skill and all its files from this agent.',
+  'workingPanel.skills.delete.error': 'Could not delete the skill.',
+  'workingPanel.skills.delete.success': 'Skill deleted',
+  'workingPanel.skills.delete.title': 'Delete “{{name}}”?',
   'workingPanel.skills.detail.title': 'Skill details',
   'workingPanel.skills.empty': 'No skills available',
   'workingPanel.skills.noSearchResults': 'No matching skills',
