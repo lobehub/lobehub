@@ -9,6 +9,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import AsyncError from '@/components/AsyncError';
 import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
 import MessageItem from '@/features/Conversation/Messages';
@@ -34,7 +35,7 @@ const ChannelRunTopicView = () => {
   const { t } = useTranslation('topic');
   const navigate = useWorkspaceAwareNavigate();
   const { aid, topicId } = useParams<{ aid: string; topicId: string }>();
-  const { data, isLoading } = useChannelRunTopic(topicId);
+  const { data, error, isLoading, mutate } = useChannelRunTopic(topicId);
   const context = useMemo<ConversationContext>(
     () => ({
       agentId: aid ?? '',
@@ -45,6 +46,9 @@ const ChannelRunTopicView = () => {
   );
 
   if (isLoading && !data) return <ReadOnlyConversationSkeleton />;
+  // A failed read is not a missing run: offer a retry rather than calling it gone.
+  if (error && !data)
+    return <AsyncError error={error} variant={'page'} onRetry={() => void mutate()} />;
   // Not found, or no longer readable: the viewer left the Channel, or the topic was deleted.
   if (!data) {
     return (
