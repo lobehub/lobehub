@@ -46,6 +46,19 @@ describe('useManagedDeviceWake', () => {
     expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1);
   });
 
+  it('stops polling once the last surface waiting on the machine has left', async () => {
+    vi.mocked(deviceService.wakeManagedDevice).mockResolvedValue(undefined);
+    const { unmount } = renderHook(() => useManagedDeviceWake('cloud-1'));
+    await waitFor(() => expect(refreshDevices).toHaveBeenCalled());
+
+    unmount();
+    const callsAtLeave = refreshDevices.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+
+    // At most the poll already in flight finishes; no new loop iterations follow.
+    expect(refreshDevices.mock.calls.length).toBeLessThanOrEqual(callsAtLeave + 1);
+  }, 10_000);
+
   it('keeps the refusal reason when the wake is refused', async () => {
     vi.mocked(deviceService.wakeManagedDevice).mockRejectedValueOnce(
       new Error('MANAGED_DEVICE_FUNDS_EXHAUSTED'),

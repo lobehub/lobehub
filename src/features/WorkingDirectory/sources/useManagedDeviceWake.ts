@@ -37,7 +37,12 @@ export interface ManagedDeviceWake {
  * the folder picker) can need the same machine at once; they share one wake request and one
  * polling loop instead of each starting their own.
  */
-const inflightWakes = new Map<string, ReturnType<typeof wakeManagedDeviceAndWait>>();
+interface InflightWake {
+  promise: ReturnType<typeof wakeManagedDeviceAndWait>;
+  subscribers: number;
+}
+
+const inflightWakes = new Map<string, InflightWake>();
 
 /** Forget wakes in flight; for tests that leave a wake pending. */
 export const resetInflightWakes = () => inflightWakes.clear();
@@ -69,21 +74,30 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
     let stopped = false;
 
     const key = `${scope}:${deviceId}`;
-    let wakePromise = inflightWakes.get(key);
-    if (!wakePromise) {
-      // The loop belongs to the shared wake, not to the surface that started it: one surface
-      // unmounting must not stop the others waiting on the same machine.
-      wakePromise = wakeManagedDeviceAndWait(
-        { deviceId, scope },
-        {
-          refreshDevices: mutate,
-          wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
-        },
-      ).finally(() => inflightWakes.delete(key));
-      inflightWakes.set(key, wakePromise);
+    let wake = inflightWakes.get(key);
+    if (!wake) {
+      // The loop belongs to the shared wake, not to the surface that started it: it keeps going
+      // while any surface still waits on the machine, and stops once the last one has left.
+      const created: InflightWake = {
+        promise: wakeManagedDeviceAndWait(
+          { deviceId, scope },
+          {
+            refreshDevices: mutate,
+            shouldStop: () => created.subscribers === 0,
+            wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
+          },
+        ).finally(() => {
+          if (inflightWakes.get(key) === created) inflightWakes.delete(key);
+        }),
+        subscribers: 0,
+      };
+      inflightWakes.set(key, created);
+      wake = created;
     }
+    const shared = wake;
+    shared.subscribers += 1;
 
-    wakePromise
+    shared.promise
       .then((result) => {
         // `connected` needs no state: the refreshed list shows the device online.
         if (!stopped && result === 'starting')
@@ -103,6 +117,7 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
 
     return () => {
       stopped = true;
+      shared.subscribers -= 1;
     };
   }, [attempt, deviceId, mutate, scope, wakeable]);
 

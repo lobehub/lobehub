@@ -307,6 +307,7 @@ const HeterogeneousChatInput = memo(() => {
   };
 
   const renderDeviceWakeGuard = () => {
+    // Waking is routine, so it gets a quiet one-line hint; anything that went wrong is a warning.
     if (deviceWaking)
       return <DeviceWakeHint shiny text={t('platformAgent.deviceGuard.waking.title')} />;
     if (!deviceWakeStalled) return null;
@@ -315,13 +316,13 @@ const HeterogeneousChatInput = memo(() => {
     // to usage instead of offering a retry.
     if (wake.refusal) {
       return (
-        <DeviceWakeHint
+        <GuardBanner
           action={
-            <Button size={'small'} type={'link'} onClick={() => navigate('/settings/usage')}>
+            <Button size={'small'} variant={'primary'} onClick={() => navigate('/settings/usage')}>
               {t('heteroAgent.executionTarget.wakeUpgradeAction')}
             </Button>
           }
-          text={t(
+          title={t(
             wake.refusal === 'funds'
               ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
               : 'heteroAgent.executionTarget.wakeRunningLimit',
@@ -330,16 +331,16 @@ const HeterogeneousChatInput = memo(() => {
       );
     }
 
+    const kind = wake.status === 'failed' ? 'wakeFailed' : 'wakeStarting';
     return (
-      <DeviceWakeHint
+      <GuardBanner
+        hint={t(`platformAgent.deviceGuard.${kind}.desc`)}
+        title={t(`platformAgent.deviceGuard.${kind}.title`)}
         action={
-          <Button size={'small'} type={'link'} onClick={wake.retry}>
+          <Button size={'small'} variant={'primary'} onClick={wake.retry}>
             {t('platformAgent.deviceGuard.wakeRetry')}
           </Button>
         }
-        text={t(
-          `platformAgent.deviceGuard.${wake.status === 'failed' ? 'wakeFailed' : 'wakeStarting'}.title`,
-        )}
       />
     );
   };
