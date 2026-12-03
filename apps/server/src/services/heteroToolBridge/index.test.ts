@@ -7,12 +7,27 @@ const mocks = vi.hoisted(() => ({
   getAgentVisibility: vi.fn(),
   queryByConnector: vi.fn(),
   resolveByIdentifiers: vi.fn(),
+  resolveTopicWorkspace: vi.fn(),
   resolveToolSets: vi.fn(),
   skillManifests: vi.fn(),
 }));
 
+vi.mock('@/server/routers/lambda/aiAgent/guards', () => ({
+  resolveHeteroTopicWorkspace: mocks.resolveTopicWorkspace,
+}));
 vi.mock('@lobechat/builtin-tools', () => ({
   builtinTools: [
+    ...[
+      { discoverable: false, identifier: 'agent-signal-review' },
+      { identifier: 'lobe-agent' },
+    ].map((tool) => ({
+      ...tool,
+      manifest: {
+        api: [{ description: 'Internal', name: 'run', parameters: {} }],
+        identifier: tool.identifier,
+        meta: { title: tool.identifier },
+      },
+    })),
     {
       identifier: 'lobe-knowledge-base',
       manifest: {
@@ -209,6 +224,60 @@ describe('HeteroToolBridge', () => {
         expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
       ]),
       kind: 'categories',
+    });
+  });
+
+  it.each(['agent-signal-review', 'lobe-agent'])(
+    'neither lists nor runs %s, which only a native run can host',
+    async (identifier) => {
+      const result = await bridge().search({});
+      expect(result).toMatchObject({ kind: 'categories' });
+      expect(JSON.stringify(result)).not.toContain(identifier);
+      await expect(bridge().exec({ api: 'run', identifier })).rejects.toThrow('not available');
+      expect(mocks.executeTool).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('HeteroToolBridge.resolveRun', () => {
+  const dbWith = (rows: unknown[]) =>
+    ({ select: () => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }) }) as any;
+  const operation = {
+    agentId: 'agt_1',
+    status: 'running',
+    topicId: 'tpc_1',
+    trigger: 'chat',
+    userId: 'u_1',
+    workspaceId: null,
+  };
+  const unrecorded = {
+    operationId: 'op_local',
+    unrecordedRun: { agentId: 'agt_1', topicId: 'tpc_1' },
+    userId: 'u_1',
+  };
+
+  it('scopes an unrecorded desktop run to its topic’s workspace', async () => {
+    mocks.resolveTopicWorkspace.mockResolvedValue('ws_1');
+    await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).resolves.toMatchObject({
+      agentId: 'agt_1',
+      workspaceId: 'ws_1',
+    });
+  });
+
+  it('refuses an unrecorded run in a topic outside the user’s scope', async () => {
+    mocks.resolveTopicWorkspace.mockRejectedValue(new Error('Topic is outside the caller scope'));
+    await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).rejects.toThrow(
+      'outside the caller scope',
+    );
+  });
+
+  it('refuses a bot run, whose sender may not be the owner', async () => {
+    const params = { operationId: 'op_1', userId: 'u_1' };
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'bot' }]), params),
+    ).rejects.toThrow('bot conversations');
+    await expect(HeteroToolBridge.resolveRun(dbWith([operation]), params)).resolves.toMatchObject({
+      agentId: 'agt_1',
     });
   });
 });

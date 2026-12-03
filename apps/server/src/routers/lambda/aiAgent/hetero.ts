@@ -336,7 +336,6 @@ const resolveToolBridge = async (
     > | null;
     serverDB: LobeChatDatabase;
     userId: string;
-    workspaceId?: string | null;
   },
   input: { agentId?: string; operationId: string; topicId?: string },
 ) => {
@@ -370,11 +369,7 @@ const resolveToolBridge = async (
       // Only a user session may name the conversation of a run the server never recorded.
       unrecordedRun:
         ctx.heteroAuthKind === 'user' && input.agentId
-          ? {
-              agentId: input.agentId,
-              topicId: input.topicId,
-              workspaceId: ctx.workspaceId ?? undefined,
-            }
+          ? { agentId: input.agentId, topicId: input.topicId }
           : undefined,
       userId,
     });

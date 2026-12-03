@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
+import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
 
@@ -19,6 +20,7 @@ import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
+import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
 import { ComposioService } from '@/server/services/composio';
 import { callConnectorToolById } from '@/server/services/connector/exec';
 import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDispatch';
@@ -36,11 +38,13 @@ const log = debug('lobe-server:hetero-tool-bridge');
 /**
  * Builtins a heterogeneous agent already has natively (shell, files, browser, its own
  * sandbox), or that only make sense inside LobeHub's own runtime (tool activation, asking
- * the user, the page editor). They stay out of the bridge.
+ * the user, the page editor, or `lobe-agent`, whose plans, sub-agents and media analysis are
+ * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
   'claude-code',
   'lobe-activator',
+  'lobe-agent',
   'lobe-browser',
   'lobe-canvas',
   'lobe-cloud-sandbox',
@@ -145,13 +149,14 @@ export class HeteroToolBridge {
   /**
    * Resolve the agent and topic of a running operation the user owns. A desktop runs its
    * agent without a server operation row; only a full user session may then name the
-   * conversation itself (`unrecordedRun`), which the tool policy re-checks it may use.
+   * conversation itself (`unrecordedRun`), which the tool policy re-checks it may use. Its
+   * workspace is the topic's, checked against the user's membership, never the client's claim.
    */
   static resolveRun = async (
     db: LobeChatDatabase,
     params: {
       operationId: string;
-      unrecordedRun?: { agentId: string; topicId?: string; workspaceId?: string };
+      unrecordedRun?: { agentId: string; topicId?: string };
       userId: string;
     },
   ): Promise<HeteroToolRun> => {
@@ -160,6 +165,7 @@ export class HeteroToolBridge {
         agentId: agentOperations.agentId,
         status: agentOperations.status,
         topicId: agentOperations.topicId,
+        trigger: agentOperations.trigger,
         userId: agentOperations.userId,
         workspaceId: agentOperations.workspaceId,
       })
@@ -168,16 +174,27 @@ export class HeteroToolBridge {
       .limit(1);
 
     if (!operation && params.unrecordedRun) {
+      const { topicId } = params.unrecordedRun;
       return {
         ...params.unrecordedRun,
         operationId: params.operationId,
         userId: params.userId,
+        workspaceId: topicId
+          ? await resolveHeteroTopicWorkspace({ db, topicId, userId: params.userId })
+          : undefined,
       };
     }
     if (!operation || operation.userId !== params.userId)
       throw new HeteroToolBridgeError('Operation not found', 'NOT_FOUND');
     if (operation.status !== 'running')
       throw new HeteroToolBridgeError('Operation has already ended', 'FORBIDDEN');
+    // An IM message may come from someone other than the bot's owner. Native tools check that
+    // sender (`botContext`); the operation row does not record it, so nothing runs here.
+    if (operation.trigger === RequestTrigger.Bot)
+      throw new HeteroToolBridgeError(
+        'LobeHub tools are not available in bot conversations yet',
+        'FORBIDDEN',
+      );
     if (!operation.agentId)
       throw new HeteroToolBridgeError('Operation has no agent to run tools for', 'FORBIDDEN');
 
@@ -423,7 +440,12 @@ export class HeteroToolBridge {
       const allowed = await this.getDispatchFilter();
       return builtinTools
         .filter(
-          (tool) => !EXCLUDED_BUILTIN_IDS.has(tool.identifier) && hasServerRuntime(tool.identifier),
+          (tool) =>
+            // Undiscoverable builtins belong to LobeHub's own runs (self-review, goal supervisor,
+            // verifier, …), which inject them explicitly; no agent picks them up by itself.
+            tool.discoverable !== false &&
+            !EXCLUDED_BUILTIN_IDS.has(tool.identifier) &&
+            hasServerRuntime(tool.identifier),
         )
         .map((tool) => {
           const manifest = tool.manifest as LobeToolManifest;
