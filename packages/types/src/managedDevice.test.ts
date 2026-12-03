@@ -41,10 +41,24 @@ describe('isWakeableManagedDevice', () => {
 });
 
 describe('isCodingPlanDevice', () => {
-  it('is true only for a device the cloud service marked as bought with a coding plan', () => {
-    expect(isCodingPlanDevice({ metadata: { source: 'coding-plan' } })).toBe(true);
-    expect(isCodingPlanDevice({ metadata: { cliVersion: '1.0.0' } })).toBe(false);
-    expect(isCodingPlanDevice({ metadata: null })).toBe(false);
-    expect(isCodingPlanDevice({})).toBe(false);
+  const managed = MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE;
+
+  it('is true only for a managed device the cloud service marked as bought with a coding plan', () => {
+    expect(
+      isCodingPlanDevice({ identitySource: managed, metadata: { source: 'coding-plan' } }),
+    ).toBe(true);
+    expect(isCodingPlanDevice({ identitySource: managed, metadata: { cliVersion: '1.0.0' } })).toBe(
+      false,
+    );
+    expect(isCodingPlanDevice({ identitySource: managed, metadata: null })).toBe(false);
+    expect(isCodingPlanDevice({ identitySource: managed })).toBe(false);
+  });
+
+  it('ignores the mark on a device that is not a managed cloud device', () => {
+    // Metadata is client-reported: an ordinary CLI or desktop can write any key.
+    expect(isCodingPlanDevice({ identitySource: 'cli', metadata: { source: 'coding-plan' } })).toBe(
+      false,
+    );
+    expect(isCodingPlanDevice({ metadata: { source: 'coding-plan' } })).toBe(false);
   });
 });

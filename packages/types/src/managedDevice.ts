@@ -45,9 +45,13 @@ export const isManagedCloudDevice = (device: { identitySource?: string | null })
 /**
  * Whether a device came with a coding plan. The cloud service marks such a
  * device in `metadata.source`; a client's own reports are merged around it.
+ * Metadata is client-writable, so only a managed cloud device, whose identity the
+ * server protects, can carry the mark.
  */
-export const isCodingPlanDevice = (device: { metadata?: Record<string, string> | null }): boolean =>
-  device.metadata?.source === 'coding-plan';
+export const isCodingPlanDevice = (device: {
+  identitySource?: string | null;
+  metadata?: Record<string, string> | null;
+}): boolean => isManagedCloudDevice(device) && device.metadata?.source === 'coding-plan';
 
 /** Phases from which the provider cannot bring a managed device online. */
 const UNWAKEABLE_MANAGED_DEVICE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
