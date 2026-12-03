@@ -186,6 +186,17 @@ describe('resolveAgentWorkingDirectory', () => {
     ).toBe('/Users/me/Desktop');
   });
 
+  it('keeps this computer’s paths while its own device id is not known yet', () => {
+    expect(
+      resolveAgentWorkingDirectory({
+        agencyConfig: cfg({ boundDeviceId: 'some-device', executionTarget: 'device' }),
+        currentDeviceId: undefined,
+        fallback: '/Users/me',
+        legacyAgentWorkingDirectory: '/Users/me/Desktop',
+      }),
+    ).toBe('/Users/me/Desktop');
+  });
+
   it('uses the active worktree from the per-device source entry as the effective cwd', () => {
     const agencyConfig = cfg({
       executionTarget: 'local',

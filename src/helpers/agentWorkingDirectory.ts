@@ -89,7 +89,10 @@ export const resolveAgentWorkingDirectoryConfig = (params: {
   // device (or sandbox), where only shared/device-scoped paths are meaningful,
   // and when the run targets another device (such as a cloud machine): a path
   // from this computer, like `/Users/me/Desktop`, does not exist there.
-  const targetsOtherDevice = !!targetDeviceId && targetDeviceId !== currentDeviceId;
+  // Until this machine's own id resolves (and on web, which has none) nothing says the target is
+  // another device, so the paths are kept.
+  const targetsOtherDevice =
+    !!targetDeviceId && !!currentDeviceId && targetDeviceId !== currentDeviceId;
   const usesThisMachinePaths = !workspaceScoped && !targetsOtherDevice;
   if (usesThisMachinePaths && legacyAgentWorkingDirectory) {
     return { path: legacyAgentWorkingDirectory };
