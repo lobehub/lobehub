@@ -23,6 +23,8 @@ describe('inline visuals marks', () => {
       'gpt-5.4-mini',
       'gpt-4.1-mini',
       'gpt-6.2-astra',
+      'claude-haiku-5-5',
+      'claude-fable-5-2',
     ]) {
       const cards = chatCards.filter((card) => card.id === id);
       expect(cards.some((card) => card.abilities?.inlineVisuals)).toBe(false);
