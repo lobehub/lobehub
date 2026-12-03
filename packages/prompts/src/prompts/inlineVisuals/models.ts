@@ -1,6 +1,6 @@
 // A model joins only after the inline visuals evaluation shows it writes valid cards and keeps
 // plain-text answers plain; a newer sibling of a listed model is not assumed to qualify.
-export const INLINE_VISUALS_MODEL_IDS: ReadonlySet<string> = new Set([
+const evaluatedModelIds: ReadonlySet<string> = new Set([
   'claude-opus-5-5',
   'claude-sonnet-5-5',
   'claude-sonnet-5',
@@ -15,4 +15,4 @@ export const INLINE_VISUALS_MODEL_IDS: ReadonlySet<string> = new Set([
   'deepseek-flash',
 ]);
 
-export const isInlineVisualsModel = (id: string) => INLINE_VISUALS_MODEL_IDS.has(id);
+export const isInlineVisualsModel = (model: string) => evaluatedModelIds.has(model);

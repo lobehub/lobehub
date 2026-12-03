@@ -48,7 +48,6 @@ export interface ModelCapabilityChecker {
   isCanUseAudio?: (model: string, provider: string) => boolean;
   /** Check if function calling is supported */
   isCanUseFC?: (model: string, provider: string) => boolean;
-  isCanUseInlineVisuals?: (model: string, provider: string) => boolean;
   /** Check if video is supported */
   isCanUseVideo?: (model: string, provider: string) => boolean;
   /** Check if vision is supported */

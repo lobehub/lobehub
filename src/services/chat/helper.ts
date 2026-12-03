@@ -1,5 +1,4 @@
 import type { EnabledAiModel } from 'model-bank';
-import { isInlineVisualsModel } from 'model-bank/inlineVisuals';
 import { ModelProvider } from 'model-bank/modelProvider';
 
 import { getAiInfraStoreState } from '@/store/aiInfra';
@@ -33,10 +32,6 @@ export const isCanUseVideo = (model: string, provider: string): boolean => {
 
 export const isCanUseAudio = (model: string, provider: string): boolean => {
   return getModelAbilities(model, provider)?.audio || false;
-};
-
-export const isCanUseInlineVisuals = (model: string, provider: string): boolean => {
-  return getModelAbilities(model, provider)?.inlineVisuals ?? isInlineVisualsModel(model);
 };
 
 export const getRuntimeModelKnowledgeCutoff = (

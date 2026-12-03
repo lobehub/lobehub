@@ -380,28 +380,6 @@ describe('resolveModelParams', () => {
       expect(card.capabilities.isCanUseAudio('gpt-4', 'openai')).toBe(false);
     });
 
-    it('opens inline visuals for an evaluated model on any provider, unless its card opts out', async () => {
-      const facts = await resolveModelParams(
-        request({ model: 'gemini-3.8-flash', provider: 'lobehub' }),
-        providers({
-          listModelCards: () => [
-            { abilities: {}, id: 'gemini-3.8-flash', providerId: 'lobehub' },
-            { abilities: { inlineVisuals: false }, id: 'gemini-3.8-flash', providerId: 'proxy' },
-            { abilities: { inlineVisuals: true }, id: 'custom-model', providerId: 'self-hosted' },
-            { abilities: { functionCall: true }, id: 'plain', providerId: 'openai' },
-          ],
-        }),
-      );
-      const { isCanUseInlineVisuals } = facts.capabilities;
-
-      expect(isCanUseInlineVisuals('gemini-3.8-flash', 'lobehub')).toBe(true);
-      expect(isCanUseInlineVisuals('gemini-3.8-flash', 'openrouter')).toBe(true);
-      expect(isCanUseInlineVisuals('gemini-3.8-flash', 'proxy')).toBe(false);
-      expect(isCanUseInlineVisuals('custom-model', 'self-hosted')).toBe(true);
-      expect(isCanUseInlineVisuals('plain', 'openai')).toBe(false);
-      expect(isCanUseInlineVisuals('unknown', 'openai')).toBe(false);
-    });
-
     it('assumes function calling for an unknown model and honors an explicit false', async () => {
       const facts = await resolveModelParams(request(), providers());
       expect(facts.capabilities.isCanUseFC('unknown', 'openai')).toBe(true);

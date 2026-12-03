@@ -17,8 +17,7 @@ const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngine
       updatedAt: 1_700_000_000_000,
     } as UIChatMessage,
   ],
-  capabilities: { isCanUseInlineVisuals: () => true },
-  model: 'gemini-4-neon',
+  model: 'gemini-3.8-flash',
   provider: 'lobehub',
   systemRole: 'You are a helpful assistant.',
   ...overrides,
@@ -71,19 +70,6 @@ describe('MessagesEngine inline visuals', () => {
     expect(system).not.toContain('<inline_visuals>');
   });
 
-  it('leaves the guide out for a model not cleared for inline visuals', async () => {
-    const discoverable = { toolDiscoveryConfig: { availableTools: [a2uiTool] } };
-
-    expect(
-      await systemOf(
-        createParams({ ...discoverable, capabilities: { isCanUseInlineVisuals: () => false } }),
-      ),
-    ).not.toContain('<inline_visuals>');
-    expect(await systemOf(createParams({ ...discoverable, capabilities: {} }))).not.toContain(
-      '<inline_visuals>',
-    );
-  });
-
   it('leaves the guide out when the reply is shown somewhere that does not draw fences', async () => {
     const system = await systemOf(
       createParams({ inlineVisuals: false, toolDiscoveryConfig: { availableTools: [a2uiTool] } }),
@@ -98,6 +84,14 @@ describe('MessagesEngine inline visuals', () => {
         botPlatformContext: { platformName: 'Discord', supportsMarkdown: true },
         toolDiscoveryConfig: { availableTools: [a2uiTool] },
       }),
+    );
+
+    expect(system).not.toContain('<inline_visuals>');
+  });
+
+  it('leaves the guide out for a model not evaluated for inline visuals', async () => {
+    const system = await systemOf(
+      createParams({ model: 'gpt-5.4-nano', toolDiscoveryConfig: { availableTools: [a2uiTool] } }),
     );
 
     expect(system).not.toContain('<inline_visuals>');

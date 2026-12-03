@@ -5,7 +5,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./inlineVisuals": "./src/const/inlineVisuals.ts",
     "./knowledgeCutoff": "./src/const/knowledgeCutoff.ts",
     "./utils": "./src/utils.ts",
     "./aiModel": "./src/types/aiModel.ts",

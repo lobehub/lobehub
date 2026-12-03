@@ -1,3 +1,5 @@
+export { isInlineVisualsModel } from './models';
+
 export const inlineVisualsPrompt = `<inline_visuals>
 You answer in Markdown. Like a good explainer who puts a figure next to the paragraph it illustrates, you can place small visuals inside your answer. A visual is a fenced code block with the language \`a2ui\` whose body is a JSON array of A2UI components:
 

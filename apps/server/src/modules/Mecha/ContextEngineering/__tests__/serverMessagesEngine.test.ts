@@ -924,12 +924,11 @@ describe('serverMessagesEngine', () => {
     const toolDiscoveryConfig = {
       availableTools: [{ description: 'Draw a card', identifier: 'lobe-a2ui', name: 'Cards' }],
     };
-    const systemOf = async (inlineVisuals?: boolean, cleared = true) => {
+    const systemOf = async (inlineVisuals?: boolean, model = 'gpt-6-luna') => {
       const { messages } = await serverMessagesEngine({
-        capabilities: { isCanUseInlineVisuals: () => cleared },
         inlineVisuals,
         messages: createBasicMessages(),
-        model: 'gpt-4',
+        model,
         provider: 'openai',
         toolDiscoveryConfig,
       });
@@ -940,12 +939,12 @@ describe('serverMessagesEngine', () => {
       expect(await systemOf()).toContain('<inline_visuals>');
     });
 
-    it('leaves the guide out for a model not cleared for inline visuals', async () => {
-      expect(await systemOf(undefined, false)).not.toContain('<inline_visuals>');
-    });
-
     it('leaves the guide out when the run turns inline visuals off', async () => {
       expect(await systemOf(false)).not.toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out for a model not evaluated for inline visuals', async () => {
+      expect(await systemOf(undefined, 'gpt-4')).not.toContain('<inline_visuals>');
     });
   });
 

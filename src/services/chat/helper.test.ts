@@ -6,7 +6,6 @@ import { useAiInfraStore } from '@/store/aiInfra';
 import {
   getRuntimeModelKnowledgeCutoff,
   isCanUseAudio,
-  isCanUseInlineVisuals,
   isCanUseVideo,
   isCanUseVision,
 } from './helper';
@@ -31,33 +30,6 @@ describe('chat helper', () => {
     expect(isCanUseVision('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
     expect(isCanUseVideo('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
     expect(isCanUseAudio('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
-  });
-
-  it('opens inline visuals for an evaluated model, unless its card opts out', () => {
-    useAiInfraStore.setState({
-      enabledAiModels: [
-        { abilities: {}, id: 'gemini-3.8-flash', providerId: ModelProvider.LobeHub, type: 'chat' },
-        {
-          abilities: { inlineVisuals: false },
-          id: 'gemini-3.8-flash',
-          providerId: 'proxy',
-          type: 'chat',
-        },
-        {
-          abilities: { inlineVisuals: true },
-          id: 'custom-model',
-          providerId: 'self-hosted',
-          type: 'chat',
-        },
-        { abilities: { functionCall: true }, id: 'plain', providerId: 'anthropic', type: 'chat' },
-      ] as any,
-    });
-
-    expect(isCanUseInlineVisuals('gemini-3.8-flash', ModelProvider.LobeHub)).toBe(true);
-    expect(isCanUseInlineVisuals('gemini-3.8-flash', 'proxy')).toBe(false);
-    expect(isCanUseInlineVisuals('custom-model', 'self-hosted')).toBe(true);
-    expect(isCanUseInlineVisuals('plain', 'anthropic')).toBe(false);
-    expect(isCanUseInlineVisuals('missing', 'anthropic')).toBe(false);
   });
 
   it('should not fallback across non-LobeHub providers', () => {
