@@ -17,6 +17,7 @@
     "./ai360": "./src/aiModels/ai360.ts",
     "./aihubmix": "./src/aiModels/aihubmix/index.ts",
     "./akashchat": "./src/aiModels/akashchat.ts",
+    "./uncensoredlabs": "./src/aiModels/uncensoredlabs.ts",
     "./antgroup": "./src/aiModels/antgroup.ts",
     "./anthropic": "./src/aiModels/anthropic.ts",
     "./azureai": "./src/aiModels/azureai.ts",

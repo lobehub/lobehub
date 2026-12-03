@@ -6,6 +6,7 @@ import Ai302Provider from './ai302';
 import Ai360Provider from './ai360';
 import AiHubMixProvider from './aihubmix';
 import AkashChatProvider from './akashchat';
+import UncensoredLabsProvider from './uncensoredlabs';
 import AntGroupProvider from './antgroup';
 import AnthropicProvider from './anthropic';
 import AzureProvider from './azure';
@@ -227,6 +228,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   Search1APIProvider,
   InfiniAIProvider,
   AkashChatProvider,
+  UncensoredLabsProvider,
   QiniuProvider,
   ReplicateProvider,
   NebiusProvider,
@@ -316,6 +318,7 @@ export { default as Ai302ProviderCard } from './ai302';
 export { default as Ai360ProviderCard } from './ai360';
 export { default as AiHubMixProviderCard } from './aihubmix';
 export { default as AkashChatProviderCard } from './akashchat';
+export { default as UncensoredLabsProviderCard } from './uncensoredlabs';
 export { default as AntGroupProviderCard } from './antgroup';
 export { default as AnthropicProviderCard } from './anthropic';
 export { default as AzureProviderCard } from './azure';

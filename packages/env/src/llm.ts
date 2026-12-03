@@ -236,6 +236,9 @@ export const getLLMConfig = () => {
       ENABLED_AKASHCHAT: z.boolean(),
       AKASHCHAT_API_KEY: z.string().optional(),
 
+      ENABLED_UNCENSOREDLABS: z.boolean(),
+      UNCENSOREDLABS_API_KEY: z.string().optional(),
+
       ENABLED_COMETAPI: z.boolean(),
       COMETAPI_KEY: z.string().optional(),
 
@@ -509,6 +512,9 @@ export const getLLMConfig = () => {
 
       ENABLED_AKASHCHAT: !!process.env.AKASHCHAT_API_KEY,
       AKASHCHAT_API_KEY: process.env.AKASHCHAT_API_KEY,
+
+      ENABLED_UNCENSOREDLABS: !!process.env.UNCENSOREDLABS_API_KEY,
+      UNCENSOREDLABS_API_KEY: process.env.UNCENSOREDLABS_API_KEY,
 
       ENABLED_COMETAPI: !!process.env.COMETAPI_KEY,
       COMETAPI_KEY: process.env.COMETAPI_KEY,

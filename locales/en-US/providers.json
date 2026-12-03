@@ -79,6 +79,7 @@
   "upstage.description": "Upstage builds AI models for business needs, including Solar LLM and Document AI, with chat APIs that support function calling, translation, embeddings, and domain-specific use cases.",
   "v0.description": "v0 is a pair-programming assistant that turns natural-language ideas into code and UI for your project.",
   "vercelaigateway.description": "Vercel AI Gateway provides a unified API for 100+ models across OpenAI, Anthropic, Google, and more, with budgeting, usage monitoring, load balancing, and failover.",
+  "uncensoredlabs.description": "Privacy-first OpenAI- and Anthropic-compatible API gateway serving abliterated and standard DeepSeek, GLM, Kimi, and MiniMax models with zero prompt retention.",
   "vertexai.description": "Google's Gemini family is its most advanced general-purpose AI, built by Google DeepMind for multimodal use across text, code, images, audio, and video. It scales from data centers to mobile devices, improving efficiency and deployment flexibility.",
   "vllm.description": "vLLM is a fast, easy-to-use library for LLM inference and serving.",
   "volcengine.description": "ByteDance’s model service platform offers secure, feature-rich, cost-competitive model access plus end-to-end tooling for data, fine-tuning, inference, and evaluation.",
