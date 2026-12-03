@@ -3,20 +3,44 @@ import { homedir, platform } from 'node:os';
 import path from 'node:path';
 
 import { detectDshCommand } from '../adapters/deepseekHarness/session';
-import type { RemoteHeterogeneousAgentDescriptor, RemoteHeterogeneousAgentType } from '../config';
+import type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+} from '../config';
 import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
+  getExternalAgentPreset,
   HETEROGENEOUS_AGENT_CONFIGS,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from '../config';
+import {
+  listExternalAgentRegistrations,
+  readExternalAgentRegistration,
+  resolveExternalAgentRegistryDir,
+} from '../external/registry';
+import { invocationFromRegistration } from '../externalAgentInvocation';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
 import type { CliCommandStatus } from '../spawn/resolveCliCommand';
 import {
   detectHeterogeneousCliCommand,
   detectValidatedCommandCandidates,
   invalidateLoginShellPathCache,
+  locateUserCommand,
+  resolveUserSpawnPath,
 } from '../spawn/resolveCliCommand';
 import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './types';
+
+// Hosts that run external agents (the desktop main process) import from this Node-only subpath
+// alone, so the pure turn helpers they need are re-exported here.
+export { CUSTOM_EXTERNAL_AGENT_TYPE, isExternalAgentType } from '../config';
+export {
+  buildExternalAgentCommandLine,
+  captureExternalAgentSessionId,
+  readExternalAgentReply,
+} from '../externalAgentInvocation';
 
 /**
  * Host-side scanner behind the `scanHeterogeneousAgents` device tool: probes
@@ -26,12 +50,7 @@ import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './
  * (`@lobechat/heterogeneous-agents/scanHost`), never from a browser bundle.
  */
 
-const getRemotePlatformConfig = (type: string): RemoteHeterogeneousAgentDescriptor | undefined =>
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS.find((config) => config.type === type);
-
-const getRemotePlatformCommandCandidates = (
-  config: RemoteHeterogeneousAgentDescriptor,
-): string[] => {
+const getExternalAgentCommandCandidates = (config: ExternalAgentDescriptor): string[] => {
   if (platform() !== 'darwin' && platform() !== 'linux') return [config.cli.command];
 
   return [
@@ -42,7 +61,7 @@ const getRemotePlatformCommandCandidates = (
   ];
 };
 
-const buildRemotePlatformEnvironment = (
+const buildExternalAgentEnvironment = (
   status: CliCommandStatus,
   baseEnv: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv => ({
@@ -54,17 +73,21 @@ const isUnresolvedWindowsShim = (command: string): boolean =>
   platform() === 'win32' && /\.(?:bat|cmd)$/i.test(command);
 
 /**
- * Resolve and validate a notify-based platform executable using the same
+ * Resolve and validate a built-in external agent's executable using the same
  * login-shell PATH and Windows npm-shim handling as the CLI agent resolver.
  * This is the detection/capability boundary; execution sites must use
- * `resolveRemotePlatformRuntime` so the validated path and environment cannot
+ * `resolveExternalAgentRuntime` so the validated path and environment cannot
  * be separated.
  */
-export const resolveRemotePlatformCommand = async (type: string): Promise<CliCommandStatus> => {
-  const config = getRemotePlatformConfig(type);
-  if (!config) return { available: false, error: `Unknown platform: ${type}` };
+export const resolveExternalAgentCommand = async (type: string): Promise<CliCommandStatus> => {
+  const config = getExternalAgentPreset(type);
+  if (!config) return { available: false, error: `Unknown external agent: ${type}` };
 
-  const { helpKeywords, keywords, pattern: validationPattern } = config.cli.validation;
+  const {
+    helpKeywords,
+    keywords,
+    pattern: validationPattern,
+  }: ExternalAgentDescriptor['cli']['validation'] = config.cli.validation;
   const validation = {
     ...(helpKeywords && { validateHelpKeywords: [...helpKeywords] }),
     ...(keywords && { validateKeywords: [...keywords] }),
@@ -72,7 +95,7 @@ export const resolveRemotePlatformCommand = async (type: string): Promise<CliCom
   };
 
   const status = await detectValidatedCommandCandidates(
-    getRemotePlatformCommandCandidates(config),
+    getExternalAgentCommandCandidates(config),
     validation,
   );
   if (status.available && status.path) {
@@ -80,7 +103,7 @@ export const resolveRemotePlatformCommand = async (type: string): Promise<CliCom
       const spawnPlan = await resolveCliSpawnPlan(
         status.path,
         [],
-        buildRemotePlatformEnvironment(status, process.env),
+        buildExternalAgentEnvironment(status, process.env),
       );
       if (!isUnresolvedWindowsShim(spawnPlan.command)) return status;
     } catch {
@@ -96,18 +119,21 @@ export const resolveRemotePlatformCommand = async (type: string): Promise<CliCom
   };
 };
 
-export interface RemotePlatformCommandOutput {
+/** @deprecated Use `resolveExternalAgentCommand`. */
+export const resolveRemotePlatformCommand = resolveExternalAgentCommand;
+
+export interface ExternalAgentCommandOutput {
   stderr: string;
   stdout: string;
 }
 
-export interface RemotePlatformSpawnPlan {
+export interface ExternalAgentSpawnPlan {
   args: string[];
   command: string;
   env: NodeJS.ProcessEnv;
 }
 
-export type RemotePlatformCommandRuntime =
+export type ExternalAgentCommandRuntime =
   | {
       available: false;
       error: string;
@@ -117,15 +143,22 @@ export type RemotePlatformCommandRuntime =
       execute: (
         args: string[],
         options?: { timeout?: number },
-      ) => Promise<RemotePlatformCommandOutput>;
-      prepareSpawn: (args: string[]) => Promise<RemotePlatformSpawnPlan>;
+      ) => Promise<ExternalAgentCommandOutput>;
+      prepareSpawn: (args: string[]) => Promise<ExternalAgentSpawnPlan>;
       version?: string;
     };
 
+/** @deprecated Use `ExternalAgentCommandOutput`. */
+export type RemotePlatformCommandOutput = ExternalAgentCommandOutput;
+/** @deprecated Use `ExternalAgentSpawnPlan`. */
+export type RemotePlatformSpawnPlan = ExternalAgentSpawnPlan;
+/** @deprecated Use `ExternalAgentCommandRuntime`. */
+export type RemotePlatformCommandRuntime = ExternalAgentCommandRuntime;
+
 const executeSpawnPlan = (
-  spawnPlan: RemotePlatformSpawnPlan,
+  spawnPlan: ExternalAgentSpawnPlan,
   timeout = 5000,
-): Promise<RemotePlatformCommandOutput> =>
+): Promise<ExternalAgentCommandOutput> =>
   new Promise((resolve, reject) => {
     execFile(
       spawnPlan.command,
@@ -147,28 +180,13 @@ const executeSpawnPlan = (
     );
   });
 
-/**
- * Resolve one validated platform executable and bind every execution to the
- * exact PATH that validated it. Consumers keep their own task lifecycle, but
- * cannot accidentally fall back to a bare command or skip Windows shim
- * expansion when preparing a child process.
- */
-export const resolveRemotePlatformRuntime = async (
-  type: string,
-  baseEnv: NodeJS.ProcessEnv = process.env,
-): Promise<RemotePlatformCommandRuntime> => {
-  const status = await resolveRemotePlatformCommand(type);
-  if (!status.available || !status.path) {
-    return {
-      available: false,
-      error: status.error ?? `${type} was not found or failed validation`,
-    };
-  }
-
-  const validatedPath = status.path;
-  const env = buildRemotePlatformEnvironment(status, baseEnv);
-  const prepareSpawn = async (args: string[]): Promise<RemotePlatformSpawnPlan> => {
-    const plan = await resolveCliSpawnPlan(validatedPath, args, env);
+const runtimeFor = (
+  executablePath: string,
+  env: NodeJS.ProcessEnv,
+  version?: string,
+): ExternalAgentCommandRuntime => {
+  const prepareSpawn = async (args: string[]): Promise<ExternalAgentSpawnPlan> => {
+    const plan = await resolveCliSpawnPlan(executablePath, args, env);
     return { ...plan, env: plan.env ?? env };
   };
 
@@ -176,18 +194,135 @@ export const resolveRemotePlatformRuntime = async (
     available: true,
     execute: async (args, options) => executeSpawnPlan(await prepareSpawn(args), options?.timeout),
     prepareSpawn,
-    version: status.version,
+    version,
   };
 };
 
-export const probeRemotePlatform = async (
-  type: RemoteHeterogeneousAgentType,
+/**
+ * Resolve one validated built-in external agent executable and bind every
+ * execution to the exact PATH that validated it. Consumers keep their own task
+ * lifecycle, but cannot accidentally fall back to a bare command or skip Windows
+ * shim expansion when preparing a child process.
+ */
+export const resolveExternalAgentPresetRuntime = async (
+  type: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): Promise<ExternalAgentCommandRuntime> => {
+  const status = await resolveExternalAgentCommand(type);
+  if (!status.available || !status.path) {
+    return {
+      available: false,
+      error: status.error ?? `${type} was not found or failed validation`,
+    };
+  }
+
+  return runtimeFor(status.path, buildExternalAgentEnvironment(status, baseEnv), status.version);
+};
+
+/** @deprecated Use `resolveExternalAgentPresetRuntime`. */
+export const resolveRemotePlatformRuntime = resolveExternalAgentPresetRuntime;
+
+/**
+ * A registered agent's command is the person's own, so there is no version banner to validate:
+ * finding it on the login-shell PATH is the check.
+ */
+const resolveRegisteredCommandRuntime = async (
+  command: string,
+  baseEnv: NodeJS.ProcessEnv,
+): Promise<ExternalAgentCommandRuntime> => {
+  const userPath = await resolveUserSpawnPath(baseEnv.PATH);
+  const env = { ...baseEnv, ...(userPath && { PATH: userPath }) };
+  const located = await locateUserCommand(command, env);
+  if (!located) return { available: false, error: `\`${command}\` was not found on PATH` };
+  return runtimeFor(located.path, env);
+};
+
+export interface ExternalAgentTarget {
+  /** `externalAgentId` of the agent row: a registry id, or an OpenClaw agent name. */
+  externalAgentId?: string;
+  /** Override for tests and for hosts that keep the registry elsewhere. */
+  registryDir?: string;
+  type: string;
+}
+
+export type ResolvedExternalAgent =
+  | { available: false; error: string }
+  | {
+      available: true;
+      /** The id to put in `{agentId}`; a registered agent runs as itself, so none. */
+      agentId?: string;
+      invocation: ExternalAgentInvocation;
+      runtime: Extract<ExternalAgentCommandRuntime, { available: true }>;
+    };
+
+/**
+ * Everything a device needs to run one external agent: how to invoke it, and the executable to
+ * invoke. A built-in preset comes from the catalog; a registered agent from this machine's
+ * registry — and only from there, whatever the dispatch asked for.
+ */
+export const resolveExternalAgent = async (
+  { externalAgentId, registryDir, type }: ExternalAgentTarget,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): Promise<ResolvedExternalAgent> => {
+  if (type === CUSTOM_EXTERNAL_AGENT_TYPE) {
+    const id = externalAgentId?.trim();
+    if (!id) return { available: false, error: 'No external agent id was given' };
+    const registration = readExternalAgentRegistration(id, registryDir);
+    if (!registration) {
+      return {
+        available: false,
+        error: `External agent "${id}" is not registered on this device`,
+      };
+    }
+    const runtime = await resolveRegisteredCommandRuntime(registration.command, baseEnv);
+    if (runtime.available === false) return runtime;
+    return { available: true, invocation: invocationFromRegistration(registration), runtime };
+  }
+
+  const preset = getExternalAgentPreset(type);
+  if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+  const runtime = await resolveExternalAgentPresetRuntime(type, baseEnv);
+  if (runtime.available === false) return runtime;
+  return {
+    agentId: externalAgentId,
+    available: true,
+    invocation: preset.invocation,
+    runtime,
+  };
+};
+
+export const probeExternalAgent = async (
+  type: ExternalAgentPresetType,
 ): Promise<HeterogeneousAgentScanStatus> => {
-  const status = await resolveRemotePlatformCommand(type);
+  const status = await resolveExternalAgentCommand(type);
   return status.available
     ? { available: true, version: status.version }
     : { available: false, reason: status.error };
 };
+
+/** @deprecated Use `probeExternalAgent`. */
+export const probeRemotePlatform = probeExternalAgent;
+
+/**
+ * The external agents registered on this machine, with whether each one's command can be found
+ * now. Identity only — the command never leaves the device.
+ */
+export const scanRegisteredExternalAgents = async (
+  registryDir = resolveExternalAgentRegistryDir(),
+): Promise<ExternalAgentListing[]> =>
+  Promise.all(
+    listExternalAgentRegistrations(registryDir).map(async ({ id, registration }) => {
+      const runtime = await resolveRegisteredCommandRuntime(registration.command, process.env);
+      return {
+        available: runtime.available,
+        ...(registration.avatar && { avatar: registration.avatar }),
+        ...(registration.description && { description: registration.description }),
+        id,
+        ...(runtime.available === false && { reason: runtime.error }),
+        title: registration.title,
+      };
+    }),
+  );
 
 /**
  * The detector leaves `error` unset for a missing `dsh`, so the row needs its own
@@ -235,8 +370,8 @@ export const scanHeterogeneousAgentsOnHost = async (): Promise<HeterogeneousAgen
         } satisfies HeterogeneousAgentScanStatus,
       ] as const;
     }),
-    ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(async (config) => {
-      const status = await probeRemotePlatform(config.type);
+    ...EXTERNAL_AGENT_CONFIGS.map(async (config) => {
+      const status = await probeExternalAgent(config.type);
       return [config.type, status] as const;
     }),
     ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(

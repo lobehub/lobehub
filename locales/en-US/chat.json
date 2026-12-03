@@ -333,6 +333,7 @@
   "connectAgent.providerDesc.deepseek-harness": "DeepSeek Harness agent (dsh CLI) with tools and subagents",
   "connectAgent.providerDesc.devin": "Cognition coding agent CLI",
   "connectAgent.providerDesc.droid": "Factory coding agent CLI",
+  "connectAgent.providerDesc.external": "An agent registered on the device",
   "connectAgent.providerDesc.grok-build": "xAI coding agent CLI",
   "connectAgent.providerDesc.hermes": "Personal agent platform",
   "connectAgent.providerDesc.kimi-code": "Moonshot AI coding agent CLI",

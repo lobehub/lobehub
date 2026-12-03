@@ -2,7 +2,6 @@
 
 import {
   HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import { Alert, Button, Flexbox, Text } from '@lobehub/ui';
@@ -49,10 +48,6 @@ const EngineEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
-  const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
   const driverName = heterogeneousProvider
     ? HETEROGENEOUS_TYPE_LABELS[heterogeneousProvider.type]
     : t('settingAgent.driver.harness');
@@ -75,10 +70,7 @@ const EngineEditor = memo(() => {
           )}
         </Text>
       </Flexbox>
-      <AgentDriverSelect
-        agentId={agentId}
-        canEdit={canEdit && !isRemoteHetero && !isWorkspaceAgent}
-      />
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit && !isWorkspaceAgent} />
     </Flexbox>
   );
 

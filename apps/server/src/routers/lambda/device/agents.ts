@@ -1,6 +1,8 @@
 import {
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  type ExternalAgentListing,
   type HeterogeneousAgentScanMap,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from '@lobechat/heterogeneous-agents';
 import { z } from 'zod';
 
@@ -9,14 +11,15 @@ import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { deviceProcedure } from './procedures';
 
-// Derive the zod enum from the canonical config so new platforms are
+// Derive the zod enums from the canonical config so new external agents are
 // automatically covered without touching this file.
-const remotePlatformEnum = z.enum(
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map((c) => c.type) as [
-    (typeof REMOTE_HETEROGENEOUS_AGENT_CONFIGS)[number]['type'],
-    ...(typeof REMOTE_HETEROGENEOUS_AGENT_CONFIGS)[number]['type'][],
+const externalAgentPresetEnum = z.enum(
+  EXTERNAL_AGENT_CONFIGS.map((c) => c.type) as [
+    (typeof EXTERNAL_AGENT_CONFIGS)[number]['type'],
+    ...(typeof EXTERNAL_AGENT_CONFIGS)[number]['type'][],
   ],
 );
+const externalAgentTypeEnum = z.enum(EXTERNAL_AGENT_TYPES);
 
 const CAPABILITY_TIMEOUT_MS = 5_000;
 
@@ -28,7 +31,7 @@ const SCAN_TIMEOUT_MS = 10_000;
 
 export const agentsRouter = router({
   /**
-   * Probe whether a specific agent platform (openclaw / hermes) is available
+   * Probe whether a built-in external agent (openclaw / hermes) is available
    * on the given device. Dispatches a `checkPlatformCapability` tool call to
    * the device via the gateway and waits up to 5 s for a response.
    */
@@ -36,7 +39,7 @@ export const agentsRouter = router({
     .input(
       z.object({
         deviceId: z.string(),
-        platform: remotePlatformEnum,
+        platform: externalAgentPresetEnum,
         scope: z.enum(['personal', 'workspace']).optional(),
       }),
     )
@@ -77,32 +80,41 @@ export const agentsRouter = router({
    * returns an empty map plus the error so the client can distinguish
    * "nothing installed" from "scan failed".
    */
-  scanAgents: deviceProcedure
-    .input(z.object({ deviceId: z.string() }))
-    .query(
-      async ({ ctx, input }): Promise<{ agents: HeterogeneousAgentScanMap; error?: string }> => {
-        const result = await deviceGateway.executeToolCall(
-          { deviceId: input.deviceId, userId: ctx.userId, workspaceId: ctx.workspaceId },
-          {
-            apiName: 'scanHeterogeneousAgents',
-            arguments: JSON.stringify({}),
-            identifier: 'local',
-          },
-          SCAN_TIMEOUT_MS,
-        );
+  scanAgents: deviceProcedure.input(z.object({ deviceId: z.string() })).query(
+    async ({
+      ctx,
+      input,
+    }): Promise<{
+      agents: HeterogeneousAgentScanMap;
+      error?: string;
+      /** External agents registered on the device; absent from older device clients. */
+      externalAgents: ExternalAgentListing[];
+    }> => {
+      const result = await deviceGateway.executeToolCall(
+        { deviceId: input.deviceId, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        {
+          apiName: 'scanHeterogeneousAgents',
+          arguments: JSON.stringify({}),
+          identifier: 'local',
+        },
+        SCAN_TIMEOUT_MS,
+      );
 
-        if (!result.success) {
-          return { agents: {}, error: result.error ?? 'Device tool call failed' };
-        }
+      if (!result.success) {
+        return { agents: {}, error: result.error ?? 'Device tool call failed', externalAgents: [] };
+      }
 
-        try {
-          const parsed = JSON.parse(result.content) as { agents?: HeterogeneousAgentScanMap };
-          return { agents: parsed.agents ?? {} };
-        } catch {
-          return { agents: {}, error: 'Invalid response from device' };
-        }
-      },
-    ),
+      try {
+        const parsed = JSON.parse(result.content) as {
+          agents?: HeterogeneousAgentScanMap;
+          externalAgents?: ExternalAgentListing[];
+        };
+        return { agents: parsed.agents ?? {}, externalAgents: parsed.externalAgents ?? [] };
+      } catch {
+        return { agents: {}, error: 'Invalid response from device', externalAgents: [] };
+      }
+    },
+  ),
   getAntigravityQuota: deviceProcedure
     .input(
       z.object({
@@ -183,15 +195,17 @@ export const agentsRouter = router({
       }),
     ),
   /**
-   * Fetch the agent profile (title, description, avatar) from the platform
-   * installed on the given device. Used to pre-fill the creation modal.
-   * Returns an empty object on failure or when the platform has no profile.
+   * Fetch an external agent's profile (title, description, avatar) from the
+   * device it is installed or registered on. Used to pre-fill the creation modal.
+   * `agentId` picks the OpenClaw agent, or names a registered agent.
+   * Returns an empty object on failure or when the agent has no profile.
    */
   getAgentProfile: deviceProcedure
     .input(
       z.object({
+        agentId: z.string().optional(),
         deviceId: z.string(),
-        platform: remotePlatformEnum,
+        platform: externalAgentTypeEnum,
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -199,7 +213,7 @@ export const agentsRouter = router({
         { deviceId: input.deviceId, userId: ctx.userId, workspaceId: ctx.workspaceId },
         {
           apiName: 'getAgentProfile',
-          arguments: JSON.stringify({ platform: input.platform }),
+          arguments: JSON.stringify({ agentId: input.agentId, platform: input.platform }),
           identifier: 'local',
         },
         PROFILE_TIMEOUT_MS,

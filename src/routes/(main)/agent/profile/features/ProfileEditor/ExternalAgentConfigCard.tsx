@@ -1,17 +1,13 @@
 'use client';
 
-import {
-  HETEROGENEOUS_TYPE_LABELS,
-  type RemoteHeterogeneousAgentType,
-} from '@lobechat/heterogeneous-agents';
+import { type ExternalAgentType, HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import type { HeterogeneousProviderConfig } from '@lobechat/types';
+import { resolveExternalAgentId } from '@lobechat/types';
 import {
   ActionIcon,
   Button as BaseButton,
   Button,
   createModal,
-  createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   Select,
@@ -20,6 +16,8 @@ import {
   Tooltip,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { t as i18nT } from 'i18next';
 import { BotIcon, CheckCircle2, MonitorSmartphone, RefreshCw, XCircle } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
@@ -27,81 +25,90 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import {
+  checkExternalAgentAvailability,
+  type ExternalAgentAvailability,
+} from '@/features/AgentDriver/externalAgentAvailability';
+import {
   getBoundDevicePresence,
   getDeviceSelectState,
 } from '@/features/HeterogeneousAgent/ExecutionEnvironment/boundDevicePresence';
-import { deviceService } from '@/services/device';
+import { useClientDataSWR } from '@/libs/swr';
 import { useAgentStore } from '@/store/agent';
 import { isDevicePresenceUnknown, useDeviceList } from '@/store/device';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    padding-block: ${densityVars.cardPadding} 4px;
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  cardHeader: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    justify-content: space-between;
-
-    padding-block-end: ${densityVars.contentGap};
-  `,
-  title: css`
-    font-size: ${densityVars.fontSize};
-    font-weight: 500;
-  `,
-  detailList: css`
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  detailRow: css`
-    display: flex;
-    gap: ${densityVars.sectionGap};
-    align-items: center;
-
-    min-height: 44px;
-    padding-block: 6px;
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  detailLabel: css`
-    flex-shrink: 0;
-    width: 96px;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  detailContent: css`
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-  `,
-  deviceItem: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  `,
-}));
+const styles = stylex.create({
+  card: {
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
+    paddingBlockEnd: '4px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardHeader: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+  },
+  title: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+  },
+  detailList: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  detailRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-section-gap'],
+    alignItems: 'center',
+    minHeight: '44px',
+    paddingBlock: '6px',
+  },
+  // Every row after the first is divided from the one above it.
+  detailRowDivided: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  detailLabel: {
+    flexShrink: 0,
+    width: '96px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  detailContent: {
+    display: 'flex',
+    flex: '1',
+    flexWrap: 'wrap',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  deviceItem: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+  },
+});
 
 interface ChangeDeviceContentProps {
   currentDeviceId?: string;
+  externalAgentId?: string;
   isWorkspaceAgent: boolean;
   onConfirm: (deviceId: string) => Promise<void> | void;
-  platform: RemoteHeterogeneousAgentType;
+  platform: ExternalAgentType;
 }
 
 const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
-  ({ currentDeviceId, isWorkspaceAgent, onConfirm, platform }) => {
+  ({ currentDeviceId, externalAgentId, isWorkspaceAgent, onConfirm, platform }) => {
     const { t } = useTranslation('setting');
     const { close, setCanDismissByClickOutside } = useModalContext();
 
@@ -146,18 +153,16 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
         setCheckingCapability(true);
         setCapabilityResult(undefined);
         try {
-          const result = await deviceService.checkCapability({
-            deviceId,
-            platform,
-          });
-          setCapabilityResult(result);
+          setCapabilityResult(
+            await checkExternalAgentAvailability({ deviceId, externalAgentId, type: platform }),
+          );
         } catch {
           setCapabilityResult({ available: false, reason: 'Check failed' });
         } finally {
           setCheckingCapability(false);
         }
       },
-      [platform],
+      [externalAgentId, platform],
     );
 
     const handleDeviceSelect = useCallback(
@@ -187,16 +192,16 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
         <Flexbox gap={12} paddingBlock={'12px 4px'}>
           <Select
             loading={selectState === 'loading'}
-            placeholder={t('platformAgentConfig.selectDevice')}
+            placeholder={t('externalAgentConfig.selectDevice')}
             style={{ width: '100%' }}
             value={selectedDeviceId}
             options={onlineDevices.map((d) => ({
               label: (
-                <div className={styles.deviceItem}>
+                <div {...stylex.props(styles.deviceItem)}>
                   <Icon icon={BotIcon} size={14} />
                   <span>{d.hostname}</span>
                   <Tag color="success" style={{ marginInlineEnd: 0 }}>
-                    {t('platformAgentConfig.device.online')}
+                    {t('externalAgentConfig.device.online')}
                   </Tag>
                 </div>
               ),
@@ -213,14 +218,14 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
           )}
           {checkingCapability && (
             <Tag style={{ marginInlineEnd: 0 }}>
-              {t('platformAgentConfig.availability.checking')}
+              {t('externalAgentConfig.availability.checking')}
             </Tag>
           )}
           {capabilityOk && (
             <Flexbox horizontal align="center" gap={4}>
               <Icon color="var(--lobe-color-success)" icon={CheckCircle2} size={14} />
               <Tag color="success" style={{ marginInlineEnd: 0 }}>
-                {capabilityResult?.version ?? t('platformAgentConfig.availability.available')}
+                {capabilityResult?.version ?? t('externalAgentConfig.availability.available')}
               </Tag>
             </Flexbox>
           )}
@@ -228,7 +233,7 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
             <Flexbox horizontal align="center" gap={4}>
               <Icon color="var(--lobe-color-error)" icon={XCircle} size={14} />
               <Tag color="error" style={{ marginInlineEnd: 0 }}>
-                {t('platformAgentConfig.availability.notInstalled')}
+                {t('externalAgentConfig.availability.notInstalled')}
               </Tag>
             </Flexbox>
           )}
@@ -243,7 +248,7 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
             variant={'primary'}
             onClick={handleSave}
           >
-            {t('platformAgentConfig.changeDevice')}
+            {t('externalAgentConfig.changeDevice')}
           </BaseButton>
         </Flexbox>
       </Flexbox>
@@ -255,9 +260,10 @@ ChangeDeviceContent.displayName = 'ChangeDeviceContent';
 
 interface OpenChangeDeviceModalOptions {
   currentDeviceId?: string;
+  externalAgentId?: string;
   isWorkspaceAgent: boolean;
   onConfirm: (deviceId: string) => Promise<void> | void;
-  platform: RemoteHeterogeneousAgentType;
+  platform: ExternalAgentType;
 }
 
 const openChangeDeviceModal = (options: OpenChangeDeviceModalOptions) =>
@@ -265,6 +271,7 @@ const openChangeDeviceModal = (options: OpenChangeDeviceModalOptions) =>
     content: (
       <ChangeDeviceContent
         currentDeviceId={options.currentDeviceId}
+        externalAgentId={options.externalAgentId}
         isWorkspaceAgent={options.isWorkspaceAgent}
         platform={options.platform}
         onConfirm={options.onConfirm}
@@ -272,16 +279,16 @@ const openChangeDeviceModal = (options: OpenChangeDeviceModalOptions) =>
     ),
     footer: null,
     maskClosable: true,
-    title: i18nT('platformAgentConfig.changeDevice', { ns: 'setting' }),
+    title: i18nT('externalAgentConfig.changeDevice', { ns: 'setting' }),
     width: 400,
   });
 
-interface RemoteAgentConfigCardProps {
+interface ExternalAgentConfigCardProps {
   onBoundDeviceChange?: (deviceId: string) => Promise<void> | void;
   provider: HeterogeneousProviderConfig;
 }
 
-const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
+const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
   ({ provider, onBoundDeviceChange }) => {
     const { t } = useTranslation('setting');
 
@@ -297,12 +304,8 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
     );
     const isWorkspaceAgent = Boolean(agentWorkspaceId);
 
-    const [capabilityResult, setCapabilityResult] = useState<
-      { available: boolean; reason?: string; version?: string } | undefined
-    >(undefined);
-    const [checkingCapability, setCheckingCapability] = useState(false);
-
     const platformName = HETEROGENEOUS_TYPE_LABELS[provider.type] ?? provider.type;
+    const externalAgentId = resolveExternalAgentId(provider);
 
     // The shared device replica — see the comment on the sibling call above.
     const { data: devices, isConfirmed } = useDeviceList();
@@ -311,63 +314,62 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
     const boundPresence = getBoundDevicePresence(boundDeviceId, boundDevice, isConfirmed);
     const boundPresenceUnknown = boundPresence === 'checking';
 
-    const checkCapability = useCallback(
-      async (deviceId: string) => {
-        setCheckingCapability(true);
-        setCapabilityResult(undefined);
+    // A live probe of the bound device, re-run by the re-detect button.
+    const {
+      data: capabilityResult,
+      isValidating: checkingCapability,
+      mutate: recheckCapability,
+    } = useClientDataSWR(
+      boundDeviceId && boundDevice?.online
+        ? ['external-agent-availability', provider.type, externalAgentId, boundDeviceId]
+        : null,
+      async (): Promise<ExternalAgentAvailability> => {
         try {
-          const result = await deviceService.checkCapability({
-            deviceId,
-            platform: provider.type as RemoteHeterogeneousAgentType,
+          return await checkExternalAgentAvailability({
+            deviceId: boundDeviceId!,
+            externalAgentId,
+            type: provider.type as ExternalAgentType,
           });
-          setCapabilityResult(result);
         } catch {
-          setCapabilityResult({ available: false, reason: 'Check failed' });
-        } finally {
-          setCheckingCapability(false);
+          return { available: false, reason: 'Check failed' };
         }
       },
-      [provider.type],
+      { revalidateOnFocus: false },
     );
-
-    useEffect(() => {
-      if (boundDeviceId && boundDevice?.online) {
-        void checkCapability(boundDeviceId);
-      }
-    }, [boundDeviceId, boundDevice?.online, checkCapability]);
 
     const handleOpenChangeDevice = useCallback(() => {
       openChangeDeviceModal({
         currentDeviceId: boundDeviceId,
+        externalAgentId,
         isWorkspaceAgent,
         onConfirm: async (deviceId) => {
           await onBoundDeviceChange?.(deviceId);
         },
-        platform: provider.type as RemoteHeterogeneousAgentType,
+        platform: provider.type as ExternalAgentType,
       });
-    }, [boundDeviceId, isWorkspaceAgent, onBoundDeviceChange, provider.type]);
+    }, [boundDeviceId, externalAgentId, isWorkspaceAgent, onBoundDeviceChange, provider.type]);
 
     const renderAvailability = () => {
       if (!boundDeviceId) {
         return (
-          <Tag style={{ marginInlineEnd: 0 }}>{t('platformAgentConfig.availability.noDevice')}</Tag>
+          <Tag style={{ marginInlineEnd: 0 }}>{t('externalAgentConfig.availability.noDevice')}</Tag>
         );
       }
       if (boundPresenceUnknown) {
         return (
-          <Tag style={{ marginInlineEnd: 0 }}>{t('platformAgentConfig.availability.checking')}</Tag>
+          <Tag style={{ marginInlineEnd: 0 }}>{t('externalAgentConfig.availability.checking')}</Tag>
         );
       }
       if (!boundDevice?.online) {
         return (
           <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-            {t('platformAgentConfig.device.offline')}
+            {t('externalAgentConfig.device.offline')}
           </Tag>
         );
       }
       if (checkingCapability) {
         return (
-          <Tag style={{ marginInlineEnd: 0 }}>{t('platformAgentConfig.availability.checking')}</Tag>
+          <Tag style={{ marginInlineEnd: 0 }}>{t('externalAgentConfig.availability.checking')}</Tag>
         );
       }
       if (!capabilityResult) return null;
@@ -376,7 +378,7 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
           <Flexbox horizontal align="center" gap={4}>
             <Icon color="var(--lobe-color-success)" icon={CheckCircle2} size={14} />
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
-              {capabilityResult.version ?? t('platformAgentConfig.availability.available')}
+              {capabilityResult.version ?? t('externalAgentConfig.availability.available')}
             </Tag>
           </Flexbox>
         );
@@ -385,42 +387,51 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
         <Flexbox horizontal align="center" gap={4}>
           <Icon color="var(--lobe-color-error)" icon={XCircle} size={14} />
           <Tag color="error" style={{ marginInlineEnd: 0 }}>
-            {t('platformAgentConfig.availability.notInstalled')}
+            {t('externalAgentConfig.availability.notInstalled')}
           </Tag>
         </Flexbox>
       );
     };
 
     return (
-      <Flexbox className={styles.card} gap={0}>
-        <div className={styles.cardHeader}>
+      <Flexbox {...stylex.props(styles.card)} gap={0}>
+        <div {...stylex.props(styles.cardHeader)}>
           <Flexbox horizontal align="center" gap={8}>
             <Icon icon={MonitorSmartphone} size={16} />
-            <Text strong className={styles.title}>
-              {t('platformAgentConfig.title')}
+            <Text strong {...stylex.props(styles.title)}>
+              {t('externalAgentConfig.title')}
             </Text>
           </Flexbox>
-          <Tooltip title={t('platformAgentConfig.redetect')}>
+          <Tooltip title={t('externalAgentConfig.redetect')}>
             <ActionIcon
-              aria-label={t('platformAgentConfig.redetect')}
+              aria-label={t('externalAgentConfig.redetect')}
               disabled={!boundDeviceId || checkingCapability}
               icon={RefreshCw}
               loading={checkingCapability}
               size="small"
-              onClick={() => boundDeviceId && void checkCapability(boundDeviceId)}
+              onClick={() => void recheckCapability()}
             />
           </Tooltip>
         </div>
-        <div className={styles.detailList}>
-          <div className={styles.detailRow}>
-            <Text className={styles.detailLabel}>{t('platformAgentConfig.platform.label')}</Text>
-            <div className={styles.detailContent}>
+        <div {...stylex.props(styles.detailList)}>
+          <div {...stylex.props(styles.detailRow)}>
+            <Text {...stylex.props(styles.detailLabel)}>
+              {t('externalAgentConfig.platform.label')}
+            </Text>
+            <div {...stylex.props(styles.detailContent)}>
               <Tag style={{ marginInlineEnd: 0 }}>{platformName}</Tag>
+              {externalAgentId && (
+                <Text code fontSize={12}>
+                  {externalAgentId}
+                </Text>
+              )}
             </div>
           </div>
-          <div className={styles.detailRow}>
-            <Text className={styles.detailLabel}>{t('platformAgentConfig.device.label')}</Text>
-            <div className={styles.detailContent}>
+          <div {...stylex.props(styles.detailRow, styles.detailRowDivided)}>
+            <Text {...stylex.props(styles.detailLabel)}>
+              {t('externalAgentConfig.device.label')}
+            </Text>
+            <div {...stylex.props(styles.detailContent)}>
               {boundDevice ? (
                 <Flexbox horizontal align="center" gap={6}>
                   <Text ellipsis style={{ fontSize: 14 }}>
@@ -433,30 +444,30 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
                     {boundPresenceUnknown
                       ? t('devices.status.checking')
                       : boundDevice.online
-                        ? t('platformAgentConfig.device.online')
-                        : t('platformAgentConfig.device.offline')}
+                        ? t('externalAgentConfig.device.online')
+                        : t('externalAgentConfig.device.offline')}
                   </Tag>
                 </Flexbox>
               ) : (
                 <Tag style={{ marginInlineEnd: 0 }}>
                   {boundPresenceUnknown
                     ? t('devices.status.checking')
-                    : t('platformAgentConfig.device.none')}
+                    : t('externalAgentConfig.device.none')}
                 </Tag>
               )}
             </div>
           </div>
-          <div className={styles.detailRow}>
-            <Text className={styles.detailLabel}>
-              {t('platformAgentConfig.availability.label')}
+          <div {...stylex.props(styles.detailRow, styles.detailRowDivided)}>
+            <Text {...stylex.props(styles.detailLabel)}>
+              {t('externalAgentConfig.availability.label')}
             </Text>
-            <div className={styles.detailContent}>{renderAvailability()}</div>
+            <div {...stylex.props(styles.detailContent)}>{renderAvailability()}</div>
           </div>
-          <div className={styles.detailRow}>
-            <div className={styles.detailLabel} />
-            <div className={styles.detailContent}>
+          <div {...stylex.props(styles.detailRow, styles.detailRowDivided)}>
+            <div {...stylex.props(styles.detailLabel)} />
+            <div {...stylex.props(styles.detailContent)}>
               <Button size="small" onClick={handleOpenChangeDevice}>
-                {t('platformAgentConfig.changeDevice')}
+                {t('externalAgentConfig.changeDevice')}
               </Button>
             </div>
           </div>
@@ -466,6 +477,6 @@ const RemoteAgentConfigCard = memo<RemoteAgentConfigCardProps>(
   },
 );
 
-RemoteAgentConfigCard.displayName = 'RemoteAgentConfigCard';
+ExternalAgentConfigCard.displayName = 'ExternalAgentConfigCard';
 
-export default RemoteAgentConfigCard;
+export default ExternalAgentConfigCard;

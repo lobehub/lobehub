@@ -1,4 +1,4 @@
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import pMap from 'p-map';
 
 import {
@@ -95,7 +95,7 @@ export const resolveHeteroRouting = async (
     requestTrigger,
     requestedDeviceId,
   } = input;
-  const isRemoteHetero = isRemoteHeterogeneousType(heteroType);
+  const isRemoteHetero = isExternalAgentType(heteroType);
 
   const soleOnlineDeviceId = await resolveSoleOnlineUnboundDevice(deps, {
     agencyConfig: agentConfig.agencyConfig,
@@ -192,7 +192,7 @@ export const resolveHeteroRouting = async (
 
   // Resolve CLI-device routing before persisting the marker. Cancellation
   // must address the same device even though local CLI agents use a different
-  // dispatch transport from notify-based platform agents.
+  // dispatch transport from notify-based external agents.
   // A bound managed cloud device that is offline resolves to
   // `device-wakeable`: it is woken and the dispatch waits for it.
   const wakeableCliDevices =

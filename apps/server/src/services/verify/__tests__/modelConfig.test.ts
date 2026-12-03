@@ -1,7 +1,4 @@
-import {
-  LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
-} from '@lobechat/types';
+import { EXTERNAL_AGENT_CONFIGS, LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -43,7 +40,7 @@ describe('resolveVerifyModelConfig', () => {
   it('recognizes heterogeneous providers that cannot run Verify LLM calls', () => {
     const heterogeneousProviders = [
       ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
-      ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+      ...EXTERNAL_AGENT_CONFIGS.map(({ type }) => type),
     ];
 
     for (const provider of heterogeneousProviders) {
