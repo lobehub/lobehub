@@ -1,7 +1,10 @@
 name: Auto Tag Release
 
 permissions:
+  actions: read
+  checks: read
   contents: write
+  pull-requests: read
 
 on:
   pull_request_target:
@@ -133,7 +136,7 @@ jobs:
         id: desktop-sources
         if: env.SHOULD_TAG == 'true' && steps.check-tag.outputs.exists == 'false' && !contains(env.VERSION, '-')
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ env.VERSION }}
         run: node .github/scripts/desktopReleaseCli.mjs prepare-release
 

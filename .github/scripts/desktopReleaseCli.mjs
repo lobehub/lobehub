@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 
 import { createGithubStore } from './desktopReleaseGithub.mjs';
 import {
@@ -63,25 +63,81 @@ export async function runReleaseCli(command, env = process.env) {
     return;
   }
   const store = storeFromEnv(env);
+  if (command === 'select-pr-sources' || command === 'record-pr-preflight') {
+    const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
+    const pr = await store.pullRequest(Number(env.PR_NUMBER || event.pull_request?.number));
+    if (pr.merged || pr.state !== 'open')
+      throw new Error('Desktop preflight requires an open release PR');
+    if (event.pull_request && event.pull_request.head.sha !== pr.head.sha)
+      throw new Error('PR head changed since this event; use the latest preflight run');
+    const intent = await validatePrIntent(pr, store);
+    if (!intent) {
+      await output(env, { release_mode: 'none', preflight_required: false });
+      return;
+    }
+    if (command === 'record-pr-preflight') {
+      if (intent.cloudSha && intent.cloudSha !== env.CLOUD_REF)
+        throw new Error('Requested Cloud changed during preflight; rerun against the current PR');
+      const approved = await store.recordPrPreflight(
+        pr,
+        {
+          headSha: env.PREFLIGHT_HEAD_SHA,
+          baseSha: env.PREFLIGHT_BASE_SHA,
+          treeSha: env.PREFLIGHT_TREE_SHA,
+          cloudSha: env.CLOUD_REF,
+        },
+        env.GITHUB_RUN_ID,
+      );
+      await output(env, {
+        cloud_sha: approved.cloudSha,
+        preflight_check_id: approved.preflight.checkRunId,
+      });
+      return;
+    }
+    const pair = await store.prSources(pr);
+    const approved = await store.approvedPrSources(pr, intent.cloudSha);
+    const cloudSha =
+      approved?.cloudSha || intent.cloudSha || (await store.findCloudForOss(pair.testMergeSha));
+    await output(env, {
+      release_mode: intent.mode,
+      preflight_required: !approved,
+      cloud_sha: cloudSha,
+      head_sha: pair.headSha,
+      base_sha: pair.baseSha,
+      tree_sha: pair.treeSha,
+      test_merge_sha: pair.testMergeSha,
+    });
+    return;
+  }
   if (command === 'check-pr' || command === 'prepare-release') {
     const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
-    const pr = event.pull_request;
-    if (!pr) throw new Error('A pull request event is required');
-    if (command === 'prepare-release' && pr.merged !== true)
+    const eventPr =
+      event.pull_request || (env.PR_NUMBER && (await store.pullRequest(Number(env.PR_NUMBER))));
+    if (!eventPr) throw new Error('A pull request event is required');
+    if (command === 'prepare-release' && eventPr.merged !== true)
       throw new Error('Release preparation requires a merged PR');
+    const pr = command === 'prepare-release' ? await store.pullRequest(eventPr.number) : eventPr;
+    if (
+      command === 'prepare-release' &&
+      (!pr.merged || pr.merge_commit_sha !== eventPr.merge_commit_sha)
+    )
+      throw new Error('Release event differs from the actual merged PR');
     const intent = await validatePrIntent(pr, store);
     if (command === 'check-pr') {
       await output(env, { release_mode: intent?.mode || 'none' });
       return;
     }
     if (!intent) throw new Error('This PR has no desktop release intent');
+    const approved = await store.approvedPrSources(pr, intent.cloudSha);
+    if (!approved)
+      throw new Error('Desktop sources must pass release PR preflight before publication');
     const bound = {
       ...intent,
+      cloudSha: approved.cloudSha,
+      preflight: approved.preflight,
       mergeSha: pr.merge_commit_sha,
       prNumber: pr.number,
-      ...(['hotfix', 'recovery'].includes(intent.mode) && {
-        prBaseSha: await store.resolvePrBase(pr),
-      }),
+      prBaseSha: approved.preflight.baseSha,
     };
     const file = path.join(env.RUNNER_TEMP, 'desktop-release-body.md');
     await writeFile(
@@ -206,6 +262,7 @@ export async function runReleaseCli(command, env = process.env) {
       baseSourcesHash: intent?.baseSourcesHash || env.BASE_SOURCES_HASH || undefined,
       overrideReason: intent?.overrideReason || env.CLOUD_OVERRIDE_REASON || undefined,
       recoveryBaseSha: intent?.recoveryBaseSha || env.RECOVERY_BASE_SHA || undefined,
+      preflight: intent?.preflight,
       evidence: {
         runId: mode === 'import' ? env.EVIDENCE_RUN_ID : env.GITHUB_RUN_ID,
         runAttempt: Number(mode === 'import' ? env.EVIDENCE_RUN_ATTEMPT : env.GITHUB_RUN_ATTEMPT),
@@ -213,7 +270,20 @@ export async function runReleaseCli(command, env = process.env) {
     },
     {
       store,
-      latestCloud: store.latestCloud,
+      assertPreflight: async () => {
+        if (!intent?.preflight) throw new Error('A bound release PR preflight is required');
+        await store.assertReleasePr(intent);
+        const pr = await store.pullRequest(intent.prNumber);
+        const approved = await store.approvedPrSources(
+          pr,
+          intent.cloudSha,
+          intent.preflight.checkRunId,
+        );
+        if (!approved || !isDeepStrictEqual(approved.preflight, intent.preflight))
+          throw new Error('Release sources differ from the approved PR preflight');
+        if (env.CLOUD_REF && env.CLOUD_REF !== approved.cloudSha)
+          throw new Error('Manual Cloud SHA conflicts with the approved PR preflight');
+      },
       assertCloudCommit: store.assertCloudCommit,
       assertImportEvidence: store.assertImportEvidence,
     },

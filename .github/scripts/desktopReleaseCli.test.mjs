@@ -9,6 +9,12 @@ import { promisify } from 'node:util';
 
 import { createGithubStore } from './desktopReleaseGithub.mjs';
 import { formatIntent, parseIntent } from './desktopReleaseIntent.mjs';
+import {
+  approveMergedPr,
+  mergedSha,
+  preflightFixture,
+  preflightRunId,
+} from './desktopReleasePreflight.testUtils.mjs';
 import { recordPublication, sourcesHash, stablePlatforms } from './desktopReleaseSources.mjs';
 import {
   fixtureCloud,
@@ -95,28 +101,32 @@ test('an explicit import records the original run but does not publish delivery 
   assert.equal(record.evidence.runAttempt, 1);
 });
 
-test('a dry-run ordinary candidate does not add a Release asset', async (t) => {
+test('an ordinary dry-run without preflight cannot add a Release asset', async (t) => {
   const { github, run } = await fixture(t);
-  await run({ RELEASE_MODE: 'initialize', FIRST_RELEASE: 'true', GITHUB_RUN_ATTEMPT: '1' });
+  await assert.rejects(
+    run({ RELEASE_MODE: 'initialize', FIRST_RELEASE: 'true', GITHUB_RUN_ATTEMPT: '1' }),
+    (error) => /preflight/i.test(error.stderr),
+  );
   assert.equal(github.releases.get('2.2.21').assets.length, 0);
 });
 
 test('prepare-release binds weekly intent once and automatic source resolution consumes it', async (t) => {
   const { github, root, run } = await fixture(t);
+  const checked = await preflightFixture(t, github);
+  await checked.store.recordPrPreflight(
+    checked.pr,
+    { ...(await checked.store.prSources(checked.pr)), cloudSha: fixtureCloud },
+    preflightRunId,
+  );
+  checked.pr.merged = true;
+  checked.pr.state = 'closed';
+  checked.pr.merge_commit_sha = mergedSha;
+  github.commits.set('v2.2.21', mergedSha);
   const eventPath = path.join(root, 'event.json');
   await writeFile(
     eventPath,
     JSON.stringify({
-      pull_request: {
-        number: 22000,
-        merged: true,
-        title: '🚀 release: 20261031',
-        body: 'Release notes',
-        html_url: 'https://example.test/pull/22000',
-        head: { ref: 'release/weekly-20261031' },
-        base: { ref: 'main', sha: fixtureOss },
-        merge_commit_sha: fixtureOss,
-      },
+      pull_request: checked.pr,
     }),
   );
   await run({ GITHUB_EVENT_PATH: eventPath }, 'prepare-release');
@@ -124,8 +134,18 @@ test('prepare-release binds weekly intent once and automatic source resolution c
   assert.deepEqual(parseIntent(body), {
     schemaVersion: 1,
     mode: 'initialize',
-    mergeSha: fixtureOss,
+    cloudSha: fixtureCloud,
+    mergeSha: mergedSha,
     prNumber: 22000,
+    prBaseSha: fixtureOss,
+    preflight: {
+      headSha: fixtureNextOss,
+      baseSha: fixtureOss,
+      treeSha: '3333333333333333333333333333333333333333',
+      runId: '7000',
+      jobId: 9000,
+      checkRunId: 88000,
+    },
   });
   await writeFile(eventPath, JSON.stringify({ action: 'published', release: { body } }));
   await run({
@@ -283,15 +303,26 @@ async function hotfixFixture(t) {
     prNumber: 22000,
     prBaseSha: fixtureCloud,
   };
-  // Raw transport, so the test does not depend on the production formatter preserving the base SHA.
-  const body = `<!-- desktop-release-request ${JSON.stringify(intent)} -->`;
-  github.releases.get('2.2.22').body = body;
-  github.state.pullRequest = {
+  const pr = {
     number: 22000,
     merged: true,
     merge_commit_sha: fixtureNextOss,
+    title: '🐛 fix: targeted repair',
+    head: { ref: 'hotfix/a-repair' },
+    body: formatIntent({
+      schemaVersion: 1,
+      mode: 'hotfix',
+      baseVersion: '2.2.21',
+      cloudSha: fixtureCloud,
+      baseSourcesHash: sourcesHash(fixtureSources),
+    }),
     base: { ref: 'main', sha: fixtureCloud },
   };
+  const checked = await approveMergedPr(t, github, pr);
+  intent.preflight = checked.approved.preflight;
+  // Raw transport keeps this independent of the production formatter preserving the base SHA.
+  const body = `<!-- desktop-release-request ${JSON.stringify(intent)} -->`;
+  github.releases.get('2.2.22').body = body;
   const eventPath = path.join(root, 'event.json');
   await writeFile(eventPath, JSON.stringify({ action: 'published', release: { body } }));
   const input = {
@@ -347,17 +378,20 @@ test('prepare-release binds the validated hotfix request to its actual PR base',
   const { github, root, run, eventPath } = await hotfixFixture(t);
   const bound = parseIntent(github.releases.get('2.2.22').body);
   const { mergeSha, prNumber, prBaseSha, ...request } = bound;
+  delete request.preflight;
   github.state.comparison = { status: 'ahead', total_commits: 1, files: [] };
+  const pr = {
+    ...github.state.pullRequest,
+    title: '🐛 fix: targeted repair',
+    head: { ref: 'hotfix/a-repair' },
+    html_url: 'https://example.test/pull/22000',
+    body: formatIntent(request),
+  };
+  await approveMergedPr(t, github, pr);
   await writeFile(
     eventPath,
     JSON.stringify({
-      pull_request: {
-        ...github.state.pullRequest,
-        title: '🐛 fix: targeted repair',
-        head: { ref: 'hotfix/a-repair' },
-        html_url: 'https://example.test/pull/22000',
-        body: formatIntent(request),
-      },
+      pull_request: pr,
     }),
   );
   await run({ GITHUB_EVENT_PATH: eventPath, RELEASE_VERSION: '2.2.22' }, 'prepare-release');
@@ -409,6 +443,8 @@ async function recoveryFixture(t) {
     body: rawIntent(request),
   };
   github.state.pullRequest = pr;
+  const checked = await approveMergedPr(t, github, pr);
+  bound.preflight = checked.approved.preflight;
   github.state.rejectHead = true;
   const eventPath = path.join(root, 'recovery-event.json');
   const setIntent = async (intent) => {
@@ -449,6 +485,7 @@ test('explicit recovery pins a new release without inventing a delivered baselin
 
 test('recovery PR validation freezes the actual main base before binding its merge identity', async (t) => {
   const { github, input, run, pr, eventPath, root } = await recoveryFixture(t);
+  const checked = await approveMergedPr(t, github, pr);
   await writeFile(eventPath, JSON.stringify({ pull_request: pr }));
   await run(input, 'check-pr');
   await run(input, 'prepare-release');
@@ -458,6 +495,7 @@ test('recovery PR validation freezes the actual main base before binding its mer
   assert.equal(intent.recoveryBaseSha, fixtureOss);
   assert.equal(intent.prBaseSha, fixtureOss);
   github.parents.set(fixtureNextOss, [fixtureCloud]);
+  checked.commits.get(fixtureNextOss).parents = [{ sha: fixtureCloud }];
   await writeFile(eventPath, JSON.stringify({ pull_request: pr }));
   await assert.rejects(run(input, 'check-pr'), (error) => /base|recovery/i.test(error.stderr));
 });
@@ -528,18 +566,21 @@ test('hotfix binding uses the actual merge parent rather than a stale PR base sn
   delete request.mergeSha;
   delete request.prNumber;
   delete request.prBaseSha;
+  delete request.preflight;
   github.parents.set(fixtureNextOss, [fixtureCloud, fixtureOss]);
   github.state.pullRequest.base.sha = fixtureOss;
   github.state.comparison = { status: 'ahead', total_commits: 1, files: [] };
+  const pr = {
+    ...github.state.pullRequest,
+    title: '🐛 fix: targeted repair',
+    head: { ref: 'hotfix/a-repair' },
+    body: formatIntent(request),
+  };
+  await approveMergedPr(t, github, pr);
   await writeFile(
     eventPath,
     JSON.stringify({
-      pull_request: {
-        ...github.state.pullRequest,
-        title: '🐛 fix: targeted repair',
-        head: { ref: 'hotfix/a-repair' },
-        body: formatIntent(request),
-      },
+      pull_request: pr,
     }),
   );
   await run({ ...input, GITHUB_EVENT_PATH: eventPath }, 'prepare-release');

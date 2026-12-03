@@ -12,13 +12,22 @@ const ossSha = '483c4a343e437bf6e812b5f71a9a47ce7b5c7be4';
 const cloudSha = 'bae4221819d5d3090a606610e6af3c28715749aa';
 const nextCloud = '1df42564c5b35f21b24bcca164d71183b0619525';
 const nextOss = '90659e0ed1327cd9bccb065d30b8edd09a8e9064';
+const preflight = {
+  headSha: ossSha,
+  baseSha: nextOss,
+  treeSha: '1111111111111111111111111111111111111111',
+  runId: '1234',
+  jobId: 4567,
+  checkRunId: 8901,
+};
 const source = {
   schemaVersion: 1,
   channel: 'stable',
   version: '2.2.21',
   ossSha,
   cloudSha,
-  selection: 'latest',
+  selection: 'pinned',
+  preflight,
   baseVersion: null,
   evidence: { runId: '40841847688', runAttempt: 1 },
 };
@@ -56,6 +65,8 @@ const request = (overrides = {}) => ({
   evidence: { runId: '40841847688', runAttempt: 1 },
   firstRelease: true,
   write: true,
+  cloudSha,
+  preflight,
   ...overrides,
 });
 const dependencies = (store, overrides = {}) => ({
@@ -63,6 +74,7 @@ const dependencies = (store, overrides = {}) => ({
   latestCloud: async () => cloudSha,
   assertCloudCommit: async () => {},
   assertImportEvidence: async () => {},
+  assertPreflight: async () => {},
   ...overrides,
 });
 const publish = (store, overrides = {}) =>

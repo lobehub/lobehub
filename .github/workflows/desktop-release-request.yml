@@ -4,30 +4,170 @@ on:
   pull_request_target:
     types: [opened, edited, synchronize, reopened]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open release PR to select and verify Desktop sources for'
+        required: true
+        type: number
 
 permissions:
   contents: read
+  actions: read
+  checks: read
+  pull-requests: read
 
 concurrency:
-  group: desktop-release-request-${{ github.event.pull_request.number }}
+  group: desktop-release-request-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   validate:
-    name: Validate desktop release baseline
+    name: Select desktop release sources
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    outputs:
+      tooling_sha: ${{ steps.tooling.outputs.sha }}
+      preflight_required: ${{ steps.sources.outputs.preflight_required }}
+      cloud_sha: ${{ steps.sources.outputs.cloud_sha }}
+      head_sha: ${{ steps.sources.outputs.head_sha }}
+      base_sha: ${{ steps.sources.outputs.base_sha }}
+      tree_sha: ${{ steps.sources.outputs.tree_sha }}
+      test_merge_sha: ${{ steps.sources.outputs.test_merge_sha }}
     steps:
+      - name: Require trusted dispatch revision
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo '::error::Run Desktop release preflight from the default branch'
+            exit 1
+          fi
       # Tooling follows the trusted workflow revision, independently of an older product base.
-      # PR text stays data; no PR-head scripts execute with the target event's token.
+      # Selection executes only trusted tooling; PR text remains data.
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
-          sparse-checkout: .github/scripts
+          sparse-checkout: .github
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24.16.0'
       - name: Validate release intent
+        id: intent
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
         run: node .github/scripts/desktopReleaseCli.mjs check-pr
+      - name: Record trusted tooling revision
+        id: tooling
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Create overlay token
+        id: overlay-token
+        if: steps.intent.outputs.release_mode != 'none'
+        uses: ./.github/actions/overlay-token
+        with:
+          app-id: ${{ vars.LOBEHUB_BOT_APP_ID }}
+          private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
+          repository: ${{ vars.OVERLAY_REPOSITORY }}
+      - name: Select PR sources
+        id: sources
+        if: steps.intent.outputs.release_mode != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          CLOUD_REPOSITORY: ${{ vars.OVERLAY_REPOSITORY }}
+          CLOUD_TOKEN: ${{ steps.overlay-token.outputs.token }}
+        run: node .github/scripts/desktopReleaseCli.mjs select-pr-sources
+
+  preflight:
+    name: Preflight desktop sources
+    needs: [validate]
+    if: needs.validate.outputs.preflight_required == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted release tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.tooling_sha }}
+          persist-credentials: false
+      - name: Preserve release tooling
+        run: |
+          mkdir -p "$RUNNER_TEMP/desktop-release-tooling"
+          cp -R .github "$RUNNER_TEMP/desktop-release-tooling/"
+      - name: Checkout PR merge preview
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.test_merge_sha }}
+          persist-credentials: false
+      - name: Verify merge preview and restore tooling
+        env:
+          PREFLIGHT_MERGE_SHA: ${{ needs.validate.outputs.test_merge_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$PREFLIGHT_MERGE_SHA" ] || { echo '::error::PR merge preview changed'; exit 1; }
+          cp -R "$RUNNER_TEMP/desktop-release-tooling/.github/." .github/
+      - name: Create overlay token
+        id: overlay-token
+        uses: ./.github/actions/overlay-token
+        with:
+          app-id: ${{ vars.LOBEHUB_BOT_APP_ID }}
+          private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
+          repository: ${{ vars.OVERLAY_REPOSITORY }}
+      - name: Type check selected Desktop sources
+        uses: ./.github/actions/overlay-type-check
+        with:
+          node-version: '24.16.0'
+          overlay-ref: ${{ needs.validate.outputs.cloud_sha }}
+          overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
+          overlay-token: ${{ steps.overlay-token.outputs.token }}
+
+  record:
+    # Preserve the existing required-check name, but report it only after preflight.
+    name: Validate desktop release baseline
+    needs: [validate, preflight]
+    if: always() && needs.validate.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require successful source validation
+        env:
+          SELECT_RESULT: ${{ needs.validate.result }}
+          PREFLIGHT_REQUIRED: ${{ needs.validate.outputs.preflight_required }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+        run: |
+          if [ "$SELECT_RESULT" != 'success' ] || { [ "$PREFLIGHT_REQUIRED" = 'true' ] && [ "$PREFLIGHT_RESULT" != 'success' ]; }; then
+            echo '::error::Desktop source selection or preflight did not succeed'
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        if: needs.validate.outputs.preflight_required == 'true'
+        with:
+          ref: ${{ needs.validate.outputs.tooling_sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        if: needs.validate.outputs.preflight_required == 'true'
+        with:
+          node-version: '24.16.0'
+      - name: Record PR preflight
+        if: needs.validate.outputs.preflight_required == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          CLOUD_REF: ${{ needs.validate.outputs.cloud_sha }}
+          PREFLIGHT_HEAD_SHA: ${{ needs.validate.outputs.head_sha }}
+          PREFLIGHT_BASE_SHA: ${{ needs.validate.outputs.base_sha }}
+          PREFLIGHT_TREE_SHA: ${{ needs.validate.outputs.tree_sha }}
+        run: node .github/scripts/desktopReleaseCli.mjs record-pr-preflight

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { preflightFixture, preflightRunId } from './desktopReleasePreflight.testUtils.mjs';
 import {
   fixtureCloud,
   fixtureNextCloud,
@@ -44,6 +45,81 @@ function shippedStep(source, name) {
   return lines.join('\n').trimEnd();
 }
 
+test('the final release PR gate rejects failed preflight and accepts a verified cached pair', async () => {
+  const gate = shippedStep(requestWorkflow, 'Require successful source validation');
+  for (const selectResult of ['failure', 'cancelled']) {
+    await assert.rejects(
+      exec('bash', ['-c', gate], {
+        env: {
+          ...process.env,
+          SELECT_RESULT: selectResult,
+          PREFLIGHT_REQUIRED: 'false',
+          PREFLIGHT_RESULT: 'skipped',
+        },
+      }),
+    );
+  }
+  for (const preflightResult of ['failure', 'cancelled', 'skipped']) {
+    await assert.rejects(
+      exec('bash', ['-c', gate], {
+        env: {
+          ...process.env,
+          SELECT_RESULT: 'success',
+          PREFLIGHT_REQUIRED: 'true',
+          PREFLIGHT_RESULT: preflightResult,
+        },
+      }),
+    );
+  }
+  await exec('bash', ['-c', gate], {
+    env: {
+      ...process.env,
+      SELECT_RESULT: 'success',
+      PREFLIGHT_REQUIRED: 'false',
+      PREFLIGHT_RESULT: 'skipped',
+    },
+  });
+});
+
+test('the shipped PR commands select a Cloud pair and lock the successful workflow job', async (t) => {
+  const { github, pr, job, store } = await preflightFixture(t);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-preflight-workflow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const eventPath = path.join(root, 'event.json');
+  await writeFile(eventPath, JSON.stringify({ pull_request: pr }));
+  const env = {
+    ...process.env,
+    GITHUB_REPOSITORY: 'example/lobehub',
+    GITHUB_API_URL: github.apiUrl,
+    GH_TOKEN: 'oss-test-token',
+    CLOUD_REPOSITORY: 'example/cloud',
+    CLOUD_TOKEN: 'cloud-test-token',
+    GITHUB_EVENT_PATH: eventPath,
+    GITHUB_RUN_ID: preflightRunId,
+    GITHUB_OUTPUT: path.join(root, 'output'),
+  };
+  const selected = JSON.parse(
+    (
+      await exec('bash', ['-c', shippedStep(requestWorkflow, 'Select PR sources')], {
+        cwd: repository,
+        env,
+      })
+    ).stdout,
+  );
+  job.name = requestWorkflow.match(/^ {2}preflight:\n {4}name: (.+)$/m)?.[1];
+  await exec('bash', ['-c', shippedStep(requestWorkflow, 'Record PR preflight')], {
+    cwd: repository,
+    env: {
+      ...env,
+      CLOUD_REF: selected.cloud_sha,
+      PREFLIGHT_HEAD_SHA: selected.head_sha,
+      PREFLIGHT_BASE_SHA: selected.base_sha,
+      PREFLIGHT_TREE_SHA: selected.tree_sha,
+    },
+  });
+  assert.equal((await store.approvedPrSources(pr)).cloudSha, fixtureCloud);
+});
+
 test('PR validation loads trusted workflow tooling even when the product base predates it', async (t) => {
   const github = await startGithubFixture();
   t.after(github.close);
@@ -75,7 +151,7 @@ test('PR validation loads trusted workflow tooling even when the product base pr
   await writeFile(path.join(repo, 'README.md'), 'Old product source without release tooling');
   const productSha = await commit();
   await mkdir(path.join(repo, '.github/scripts'), { recursive: true });
-  for (const name of ['Cli', 'Github', 'Intent', 'Sources'])
+  for (const name of ['Cli', 'Github', 'Intent', 'Sources', 'Preflight'])
     await copyFile(
       path.join(repository, `.github/scripts/desktopRelease${name}.mjs`),
       path.join(repo, `.github/scripts/desktopRelease${name}.mjs`),
@@ -221,6 +297,7 @@ test('the shipped source checkout guard validates the product SHA before restori
     'desktopReleaseGithub.mjs',
     'desktopReleaseIntent.mjs',
     'desktopReleaseCli.mjs',
+    'desktopReleasePreflight.mjs',
   ])
     await copyFile(
       path.join(repository, '.github/scripts', name),

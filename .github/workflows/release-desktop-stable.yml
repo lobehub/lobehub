@@ -110,6 +110,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      checks: read
       pull-requests: read
     outputs:
       cloud_ref: ${{ steps.cloud-ref.outputs.cloud_sha }}

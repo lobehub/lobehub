@@ -1,3 +1,4 @@
+import { createReleasePreflightStore } from './desktopReleasePreflight.mjs';
 import {
   assertSha,
   deliveredBaseline,
@@ -142,6 +143,19 @@ export function createGithubStore(options) {
   }
 
   const store = {
+    ...createReleasePreflightStore({
+      repository: options.repository,
+      resolvePrBase,
+      api: async (route, init) => (await request(`${root}/${route}`, init)).json(),
+      readCloud: async (route) => {
+        if (!options.cloudToken) throw new Error('A Cloud read token is required');
+        return (
+          await request(`${repositoryPath(options.cloudRepository)}/${route}`, {
+            token: options.cloudToken,
+          })
+        ).json();
+      },
+    }),
     release,
     listAssets,
     resolveCommit,
@@ -150,7 +164,6 @@ export function createGithubStore(options) {
     createSources: (version, record) => createAsset(version, sourceAssetName, record),
     readPublication: (version) => readAsset(version, publicationAssetName),
     createPublication: (version, receipt) => createAsset(version, publicationAssetName, receipt),
-    latestCloud: () => cloudCommit('HEAD'),
     async assertInstallerAssets(version) {
       const target = await release(version);
       if (target.draft || target.prerelease)

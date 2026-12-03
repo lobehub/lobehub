@@ -43,10 +43,31 @@ const validateEvidence = (value) => {
   return { runId: value.runId, runAttempt: value.runAttempt };
 };
 
+export function validatePreflight(value) {
+  if (
+    !value ||
+    typeof value.runId !== 'string' ||
+    !/^\d+$/.test(value.runId || '') ||
+    !Number.isSafeInteger(value.jobId) ||
+    value.jobId < 1 ||
+    !Number.isSafeInteger(value.checkRunId) ||
+    value.checkRunId < 1
+  )
+    throw new Error('A verified PR preflight record is required');
+  return {
+    headSha: assertSha(value.headSha, 'Preflight PR head'),
+    baseSha: assertSha(value.baseSha, 'Preflight PR base'),
+    treeSha: assertSha(value.treeSha, 'Preflight merge tree'),
+    runId: value.runId,
+    jobId: value.jobId,
+    checkRunId: value.checkRunId,
+  };
+}
+
 export function validateSources(value) {
   if (!value || value.schemaVersion !== 1 || value.channel !== 'stable')
     throw new Error('Unsupported stable source record schema/channel');
-  if (!['latest', 'inherit', 'historical-import', 'recovery'].includes(value.selection))
+  if (!['latest', 'pinned', 'inherit', 'historical-import', 'recovery'].includes(value.selection))
     throw new Error('Invalid source selection');
   const record = {
     schemaVersion: 1,
@@ -73,6 +94,8 @@ export function validateSources(value) {
       throw new Error('Recovery requires a new merged OSS commit');
     record.overrideReason = assertOverrideReason(value.overrideReason);
   }
+  if (record.selection === 'pinned' || value.preflight)
+    record.preflight = validatePreflight(value.preflight);
   return record;
 }
 
@@ -162,15 +185,14 @@ export async function resolveSources(input, dependencies) {
   let baseSourcesHash;
   let overrideReason;
   let recoveryBaseSha;
+  let preflight;
+  if (input.mode !== 'import') preflight = validatePreflight(input.preflight);
   if (input.mode === 'initialize') {
     if (input.firstRelease !== true || evidence.runAttempt !== 1)
       throw new Error('Missing record: only the initial release attempt may initialize sources');
-    if (input.cloudSha || input.baseVersion)
-      throw new Error(
-        'Ordinary initialization selects Cloud HEAD; explicit sources require import/hotfix',
-      );
-    cloudSha = await dependencies.latestCloud();
-    selection = 'latest';
+    if (input.baseVersion) throw new Error('Ordinary initialization cannot use a hotfix baseline');
+    cloudSha = assertSha(input.cloudSha, 'Preflight pinned Cloud');
+    selection = 'pinned';
   } else if (input.mode === 'hotfix') {
     const baseline = await deliveredBaseline(
       dependencies.store,
@@ -200,6 +222,7 @@ export async function resolveSources(input, dependencies) {
     selection = 'historical-import';
   }
   assertSha(cloudSha, 'Cloud');
+  if (preflight) await dependencies.assertPreflight(input);
   await dependencies.assertCloudCommit(cloudSha);
   const candidate = validateSources({
     schemaVersion: 1,
@@ -208,6 +231,7 @@ export async function resolveSources(input, dependencies) {
     ossSha,
     cloudSha,
     selection,
+    ...(preflight && { preflight }),
     baseVersion,
     evidence,
     ...(baseSourcesHash && { baseSourcesHash }),
