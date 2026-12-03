@@ -33,6 +33,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import SocialShare from '@/features/SocialShare';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -142,7 +143,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
               <Flexbox gap={12} paddingBlock={8}>
                 {PRIVACY_WARNING_ITEMS.map(({ icon: ItemIcon, labelKey }) => (
                   <Flexbox horizontal align="center" gap={8} key={labelKey}>
-                    <ItemIcon size={16} />
+                    <ItemIcon size="1em" />
                     <Text>{t(labelKey)}</Text>
                   </Flexbox>
                 ))}
@@ -236,7 +237,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
       <Flexbox className={styles.section} gap={tokens.spaceMd}>
         <Flexbox horizontal align={'center'} gap={tokens.spaceMd}>
           <Center className={cx(styles.badge, isLinkShared && styles.badgeActive)} flex={'none'}>
-            <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={16} />
+            <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={ICON_SIZE.md} />
           </Center>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
             <Text
@@ -294,10 +295,10 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
       <div className={styles.divider} />
 
       <button className={styles.exportRow} type={'button'} onClick={handleOpenModal}>
-        <Icon className={styles.exportIcon} icon={DownloadIcon} size={16} />
+        <Icon className={styles.exportIcon} icon={DownloadIcon} />
         <span className={styles.exportLabel}>{t('shareModal.popover.export')}</span>
         <span className={styles.exportHint}>{t('shareModal.popover.exportFormats')}</span>
-        <Icon className={styles.exportIcon} icon={ChevronRightIcon} size={14} />
+        <Icon className={styles.exportIcon} icon={ChevronRightIcon} />
       </button>
     </Flexbox>
   );

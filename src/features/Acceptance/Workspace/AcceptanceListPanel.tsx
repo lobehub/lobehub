@@ -37,6 +37,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { SkeletonList } from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
@@ -715,13 +716,17 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
                 type={'button'}
                 onClick={() => setExpand(false)}
               >
-                <Icon icon={PanelLeftClose} size={16} />
+                <Icon icon={PanelLeftClose} size={ICON_SIZE.md} />
               </button>
             </div>
           )}
           <div {...stylex.props(styles.searchRow)}>
             <label {...stylex.props(styles.search)}>
-              <Icon className={stylex.props(styles.searchIcon).className} icon={Search} size={13} />
+              <Icon
+                className={stylex.props(styles.searchIcon).className}
+                icon={Search}
+                size={ICON_SIZE.xs}
+              />
               <input
                 {...stylex.props(styles.searchInput)}
                 placeholder={t('workspace.search')}
@@ -857,7 +862,7 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
                       <span {...stylex.props(styles.groupTitle)}>
                         {/* The folder reads as "project"; a status or age
                               bucket is not a folder and must not wear one. */}
-                        {groupMode === 'project' && <Icon icon={FolderClosed} size={14} />}
+                        {groupMode === 'project' && <Icon icon={FolderClosed} />}
                         <span>
                           {group.name ??
                             t(group.labelKey as 'acceptance.workspace.groups.ungrouped')}

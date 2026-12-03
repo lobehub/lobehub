@@ -5,6 +5,7 @@ import { ImageOffIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import defaultErrorLocale from '@/locales/default/error';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
@@ -148,7 +149,7 @@ export const ErrorState = memo<ErrorStateProps>(
         onClick={onCopyError}
       >
         <Center gap={8}>
-          <Icon color={cssVar.colorTextDescription} icon={ImageOffIcon} size={24} />
+          <Icon color={cssVar.colorTextDescription} icon={ImageOffIcon} size={ICON_SIZE.xxl} />
           <Text strong align={'center'} type={'secondary'}>
             {isProviderContentModerationError
               ? errorMessage || tError('response.ProviderContentModeration')

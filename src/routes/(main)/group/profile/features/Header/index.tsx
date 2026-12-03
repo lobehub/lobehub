@@ -6,6 +6,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import AddGroupMemberModal from '@/features/AddAgentMemberModal';
 import MobileHeaderNav from '@/features/NavHeader/MobileHeaderNav';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
@@ -74,7 +75,7 @@ const Header = memo(() => {
   const tabItems = useMemo<ChromeTabItem[]>(() => {
     const items: ChromeTabItem[] = [
       {
-        icon: <Users size={16} />,
+        icon: <Users size={ICON_SIZE.xs} />,
         id: 'group',
         title: t('group.profile.groupSettings'),
       },
@@ -85,7 +86,7 @@ const Header = memo(() => {
       items.push({
         avatar: agent.isSupervisor ? undefined : agent.avatar || undefined,
         backgroundColor: agent.isSupervisor ? undefined : agent.backgroundColor || undefined,
-        icon: agent.isSupervisor ? <Crown size={16} /> : undefined,
+        icon: agent.isSupervisor ? <Crown size={ICON_SIZE.xs} /> : undefined,
         id: agent.id,
         isExternal: !agent.isSupervisor && !agent.virtual,
         title: agent.isSupervisor ? t('group.profile.supervisor') : agent.title || 'Untitled Agent',

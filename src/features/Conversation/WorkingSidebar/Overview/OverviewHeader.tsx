@@ -6,6 +6,7 @@ import { ChevronRightIcon, FolderGit2Icon, FolderIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
@@ -134,7 +135,7 @@ const OverviewHeader = memo<OverviewHeaderProps>(
           </span>
         </span>
         <span {...stylex.props(styles.chevron)}>
-          <Icon icon={ChevronRightIcon} size={14} />
+          <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} />
         </span>
       </Flexbox>
     );

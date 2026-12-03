@@ -402,7 +402,7 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
             }}
             onClick={() => setShowAdvanced((v) => !v)}
           >
-            {showAdvanced ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+            {showAdvanced ? <ChevronDownIcon size="1em" /> : <ChevronRightIcon size="1em" />}
             {t('connector.add.advanced', 'Advanced settings')}
           </div>
 

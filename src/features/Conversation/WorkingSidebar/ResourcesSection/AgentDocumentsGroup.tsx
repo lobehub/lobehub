@@ -20,6 +20,7 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import {
   type AgentDocumentListMutator,
@@ -516,7 +517,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         showContextMenu([
           {
             danger: true,
-            icon: <Trash2Icon size={14} />,
+            icon: <Trash2Icon size={ICON_SIZE.sm} />,
             key: 'delete',
             label: t('delete', { ns: 'common' }),
             onClick: () => {

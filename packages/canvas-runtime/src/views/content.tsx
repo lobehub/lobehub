@@ -63,7 +63,7 @@ export const contentViews: Record<string, CanvasView> = {
       <a data-lobe-canvas-link-card="" href={href} rel={'noopener noreferrer'} target={'_blank'}>
         <span data-lobe-canvas-link-card-text="">
           <span data-lobe-canvas-link-card-domain="">
-            <Globe aria-hidden size={13} />
+            <Globe aria-hidden size="1em" />
             {props.domain ?? hostOf(href)}
           </span>
           <span data-lobe-canvas-link-card-title="">{props.title}</span>
@@ -77,7 +77,7 @@ export const contentViews: Record<string, CanvasView> = {
   },
   'lobe-quote': ({ props, text }) => (
     <figure data-lobe-canvas-quote="">
-      <Quote aria-hidden data-lobe-canvas-quote-mark="" size={32} />
+      <Quote aria-hidden data-lobe-canvas-quote-mark="" />
       <blockquote>{text.trim()}</blockquote>
       {props.author && (
         <figcaption data-lobe-canvas-muted="">
@@ -93,7 +93,7 @@ export const contentViews: Record<string, CanvasView> = {
       <Section
         desc={context.props.description}
         eyebrow={context.props.eyebrow}
-        icon={Icon ? <Icon size={16} /> : undefined}
+        icon={Icon ? <Icon size="1em" /> : undefined}
         title={context.props.title}
       >
         <FlowSlot slot={context.slot} />

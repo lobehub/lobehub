@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { type ChatFileItem } from '@/types/index';
 import { formatSize } from '@/utils/format';
@@ -25,7 +26,7 @@ const InaccessibleFileItem = memo(() => {
       paddingInline={'12px 16px'}
       variant={'outlined'}
     >
-      <Icon icon={FileLock2Icon} size={32} style={{ opacity: 0.45 }} />
+      <Icon icon={FileLock2Icon} size={ICON_DISPLAY_SIZE.sm} style={{ opacity: 0.45 }} />
       <Flexbox style={{ overflow: 'hidden' }}>
         <Text ellipsis type={'secondary'}>
           {t('inaccessibleFile.name')}
@@ -59,7 +60,7 @@ const FileItem = memo<ChatFileItem & { onClick?: () => void }>(
           else openFilePreview({ fileId: id });
         }}
       >
-        <FileIcon fileName={name} fileType={fileType} size={32} />
+        <FileIcon fileName={name} fileType={fileType} size={ICON_DISPLAY_SIZE.sm} />
         <Flexbox style={{ overflow: 'hidden' }}>
           <Text ellipsis>{name}</Text>
           <Text fontSize={12} type={'secondary'}>

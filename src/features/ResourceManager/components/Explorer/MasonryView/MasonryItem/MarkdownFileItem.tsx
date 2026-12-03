@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
@@ -158,7 +159,7 @@ const MarkdownFileItem = memo<MarkdownFileItemProps>(
             <div className={styles.markdownPreview}>{contentPreview}</div>
           ) : (
             <div className={styles.iconWrapper}>
-              <FileIcon fileName={name} fileType={fileType} size={64} />
+              <FileIcon fileName={name} fileType={fileType} size={ICON_DISPLAY_SIZE.xl} />
             </div>
           )}
           {/* Hover overlay */}

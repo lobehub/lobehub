@@ -50,6 +50,7 @@ const styles = stylex.create({
   },
   grantRow: {
     paddingBlock: densityTokens['--lobe-density-content-gap'],
+    fontSize: '13px',
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: { 'default': 'solid', ':last-child': 'none' },
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -226,7 +227,7 @@ export const ScopeOverview: FC<ScopeOverviewProps> = ({ scopes }) => {
           gap={10}
           key={grant.key}
         >
-          <Check className={stylex.props(styles.grantCheck).className} size={16} />
+          <Check className={stylex.props(styles.grantCheck).className} size="1em" />
           <span style={{ fontSize: 13 }}>
             <strong>{grant.label}</strong>
             {t('apikey.scopes.grantJoin')}

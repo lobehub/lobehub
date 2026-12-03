@@ -5,6 +5,7 @@ import { ChevronDownIcon, Share2 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { type CanvasVersionDetail } from '@/services/canvas';
 
 import { useCanvasShareTrigger } from './useCanvasShareItems';
@@ -64,7 +65,7 @@ const CanvasShareButton = memo<CanvasShareButtonProps>(({ data, onShared }) => {
       >
         <Flexbox horizontal align={'center'} gap={2}>
           <Icon color={cssVar.colorIcon} icon={Share2} size={'small'} />
-          <Icon color={cssVar.colorIcon} icon={ChevronDownIcon} size={12} />
+          <Icon color={cssVar.colorIcon} icon={ChevronDownIcon} size={ICON_SIZE.xs} />
         </Flexbox>
       </Button>
     </DropdownMenu>

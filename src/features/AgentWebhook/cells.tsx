@@ -10,6 +10,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   AutomationStatusReason,
   AutomationStatusTag,
@@ -82,7 +83,7 @@ export const WebhookNameCell = memo<{ item: InboundWebhookItem }>(({ item }) => 
   return (
     <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0, overflow: 'hidden' }}>
       <Center {...stylex.props(styles.iconTile)}>
-        <Icon icon={WebhookIcon} size={18} />
+        <Icon icon={WebhookIcon} size={ICON_SIZE.lg} />
       </Center>
       <Flexbox gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis weight={500}>

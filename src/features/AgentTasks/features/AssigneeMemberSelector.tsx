@@ -9,6 +9,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { usePermission } from '@/hooks/usePermission';
@@ -251,7 +252,7 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
                   size={22}
                 />
               ) : (
-                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
               )
             }
             onClick={() => handleSelect(option)}

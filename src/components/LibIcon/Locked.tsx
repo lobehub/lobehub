@@ -6,6 +6,8 @@ import * as stylex from '@stylexjs/stylex';
 import { LockIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import LibIcon from './index';
 
 const styles = stylex.create({
@@ -35,7 +37,7 @@ interface LockedLibIconProps {
  * cannot open it. Use this everywhere a member-restricted KB renders an icon,
  * so the state reads the same across sidebar, cards, and pickers.
  */
-const LockedLibIcon = memo<LockedLibIconProps>(({ size = 20 }) => (
+const LockedLibIcon = memo<LockedLibIconProps>(({ size = ICON_SIZE.xl }) => (
   <span {...stylex.props(styles.root)}>
     <LibIcon size={size} />
     <span {...stylex.props(styles.badge)}>

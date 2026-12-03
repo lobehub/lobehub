@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { BadgeCheck, CircleAlert, Loader2, RotateCcw, Wrench } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 import { decisionBarStyles as styles } from './decisionBarStyles';
@@ -40,7 +41,7 @@ const RepairingMark = memo(() => {
         />
       </svg>
       <Flexbox align={'center'} justify={'center'} style={{ inset: 0, position: 'absolute' }}>
-        <Icon color={cssVar.colorWarning} icon={Wrench} size={12} />
+        <Icon color={cssVar.colorWarning} icon={Wrench} size={ICON_SIZE.xs} />
       </Flexbox>
     </div>
   );
@@ -142,7 +143,7 @@ export const DecisionStatusMark = ({
       <Icon
         color={stateMark.color}
         icon={stateMark.icon}
-        size={22}
+        size={ICON_SIZE.xl}
         spin={state === 'live'}
         style={{ flex: 'none' }}
       />
@@ -153,7 +154,7 @@ export const DecisionStatusMark = ({
       <Icon
         color={cssVar.colorSuccess}
         icon={BadgeCheck}
-        size={22}
+        size={ICON_SIZE.xl}
         {...sx(justCompleted && styles.completePop, { flex: 'none' })}
       />
     );
@@ -163,7 +164,7 @@ export const DecisionStatusMark = ({
       <Icon
         color={cssVar.colorWarning}
         icon={CircleAlert}
-        size={22}
+        size={ICON_SIZE.xl}
         {...sx(justCompleted && styles.completePop, { flex: 'none' })}
       />
     );

@@ -169,9 +169,9 @@ export const BackgroundTaskRow = ({
           <Tooltip title={statusLabel}>
             <span aria-label={statusLabel} role={'img'}>
               {running ? (
-                <RingLoadingIcon size={12} />
+                <RingLoadingIcon size={'1em'} />
               ) : (
-                <Icon icon={visual!.icon} size={14} style={{ color: visual!.color }} />
+                <Icon icon={visual!.icon} style={{ color: visual!.color }} />
               )}
             </span>
           </Tooltip>

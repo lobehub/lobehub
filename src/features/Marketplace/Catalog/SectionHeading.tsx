@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -64,7 +65,7 @@ const SectionHeading = ({ count, id, label, to }: SectionHeadingProps) => {
           to={to}
           {...stylex.props(styles.link)}
         >
-          <Icon aria-hidden icon={ChevronRight} size={16} />
+          <Icon aria-hidden icon={ChevronRight} size={ICON_SIZE.md} />
         </WorkspaceLink>
       )}
     </div>

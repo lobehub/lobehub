@@ -6,6 +6,7 @@ import { ArrowRight, Beaker } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
@@ -103,7 +104,7 @@ const SummaryCard = memo<SummaryCardProps>(({ experiment }) => {
           </Flexbox>
         </Flexbox>
         <WorkspaceLink className={styles.detailLink} to={`/eval/experiments/${experiment.id}`}>
-          <Icon icon={ArrowRight} size={16} />
+          <Icon icon={ArrowRight} size={ICON_SIZE.md} />
         </WorkspaceLink>
       </Flexbox>
 

@@ -102,9 +102,9 @@ const ChannelContext = memo<{ prompt: ChannelPrompt }>(({ prompt }) => {
         {...stylex.props(styles.toggle)}
         onClick={() => setOpen((value) => !value)}
       >
-        <MessagesSquare size={12} />
+        <MessagesSquare size="1em" />
         <span>{summary}</span>
-        <Chevron size={12} />
+        <Chevron size="1em" />
       </button>
       {open && (
         <Flexbox className={stylex.props(styles.rows).className} gap={10}>
@@ -149,7 +149,7 @@ const ChannelPromptContent = memo<{ markdownProps: Partial<MarkdownProps>; promp
         )}
         {opening && (
           <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
-            <Reply size={12} />
+            <Reply size="1em" />
             <span>{t('messages.channelPrompt.opening', { content: opening })}</span>
           </Flexbox>
         )}

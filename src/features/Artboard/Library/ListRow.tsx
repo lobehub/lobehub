@@ -8,6 +8,8 @@ import { FrameIcon, GlobeIcon, MessageSquareTextIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { ArtboardListItem } from './types';
 
 const styles = stylex.create({
@@ -110,7 +112,7 @@ const ListRow = memo<ListRowProps>(({ active, item, onOpen, onSelect }) => {
       onDoubleClick={() => onOpen(item.id)}
     >
       <span {...stylex.props(styles.icon)}>
-        <Icon icon={FrameIcon} size={18} />
+        <Icon icon={FrameIcon} size={ICON_SIZE.lg} />
       </span>
       <span {...stylex.props(styles.main)}>
         <span {...stylex.props(styles.titleLine)}>
@@ -126,7 +128,7 @@ const ListRow = memo<ListRowProps>(({ active, item, onOpen, onSelect }) => {
             <Icon
               color={cssVar.colorTextTertiary}
               icon={GlobeIcon}
-              size={13}
+              size={ICON_SIZE.xs}
               title={t('docs.artboards.visibility.shared')}
             />
           )}
@@ -136,7 +138,7 @@ const ListRow = memo<ListRowProps>(({ active, item, onOpen, onSelect }) => {
       <span {...stylex.props(styles.meta)}>
         {item.openCommentCount > 0 && (
           <span title={t('docs.artboards.detail.openComments')} {...stylex.props(styles.metaItem)}>
-            <Icon icon={MessageSquareTextIcon} size={12} />
+            <Icon icon={MessageSquareTextIcon} />
             {item.openCommentCount}
           </span>
         )}

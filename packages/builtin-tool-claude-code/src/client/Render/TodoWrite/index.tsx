@@ -37,7 +37,7 @@ const TodoRow = memo<TodoRowProps>(({ item }) => {
   if (status === 'in_progress') {
     return (
       <div {...stylex.props(styles.itemRow, styles.processingRow)}>
-        <Icon icon={CircleArrowRight} size={17} style={{ color: cssVar.colorInfo }} />
+        <Icon icon={CircleArrowRight} style={{ color: cssVar.colorInfo }} />
         <span {...stylex.props(styles.textProcessing)}>{activeForm || content}</span>
       </div>
     );

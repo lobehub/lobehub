@@ -6,6 +6,8 @@ import { CircleSlashIcon, RotateCw } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import BaseErrorForm from './BaseErrorForm';
 
 interface DeviceRejectedCardProps {
@@ -24,7 +26,7 @@ const DeviceRejectedCard = memo<DeviceRejectedCardProps>(({ reason, onRetry }) =
 
   return (
     <BaseErrorForm
-      avatar={<Icon color={cssVar.colorWarning} icon={CircleSlashIcon} size={24} />}
+      avatar={<Icon color={cssVar.colorWarning} icon={CircleSlashIcon} size={ICON_SIZE.xxl} />}
       desc={reason || t('heteroAgent.deviceRejected.fallback')}
       title={t('heteroAgent.deviceRejected.title')}
       action={

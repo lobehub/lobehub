@@ -30,6 +30,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   trigger: css`
     cursor: pointer;
     border-radius: 6px;
+    font-size: 12px;
 
     :hover {
       background: ${cssVar.colorFillTertiary};
@@ -73,7 +74,7 @@ const CopilotModelSelect = memo(() => {
     >
       <Flexbox horizontal align={'center'} gap={2}>
         <span className={styles.name}>{displayName}</span>
-        <ChevronDownIcon className={styles.chevron} size={12} />
+        <ChevronDownIcon className={styles.chevron} size="1em" />
       </Flexbox>
     </Center>
   );

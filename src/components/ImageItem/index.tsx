@@ -7,6 +7,7 @@ import { type CSSProperties } from 'react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePlatform } from '@/hooks/usePlatform';
 import { sx } from '@/styles/sx';
 import { thumbhashToDataUrl } from '@/utils/client/imageThumbhash';
@@ -210,7 +211,7 @@ const ImageItem = memo<ImageItemProps>(
                 role={'img'}
                 {...stylex.props(styles.failed)}
               >
-                <CircleAlert size={24} />
+                <CircleAlert size={ICON_SIZE.xxl} />
               </span>
             ) : (
               overlay.ringPercent !== undefined && (

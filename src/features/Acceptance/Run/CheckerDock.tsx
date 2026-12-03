@@ -54,6 +54,7 @@ const styles = stylex.create({
     borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
     borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
     borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
+    fontSize: '13px',
   },
   chevron: { flex: 'none', color: cssVar.colorTextQuaternary },
   clickable: {
@@ -85,6 +86,7 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     paddingBlock: '11px',
     paddingInline: densityTokens['--lobe-density-content-gap'],
+    fontSize: '13px',
   },
   inputPanel: {
     marginBlockStart: '10px',
@@ -209,7 +211,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
       >
         {result?.status === 'running' ? (
           <RingLoadingIcon
-            size={16}
+            size="1em"
             style={{ color: cssVar.colorWarning }}
             ringColor={
               isDarkMode
@@ -218,7 +220,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
             }
           />
         ) : (
-          <Icon color={cssVar[sIcon.color]} icon={sIcon.icon} size={16} spin={sIcon.spin} />
+          <Icon color={cssVar[sIcon.color]} icon={sIcon.icon} spin={sIcon.spin} />
         )}
         <span
           className={stylex.props(styles.title).className}
@@ -229,7 +231,6 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         <Icon
           className={stylex.props(styles.chevron).className}
           icon={ChevronRight}
-          size={16}
           style={{ marginBlockStart: 2 }}
         />
       </div>
@@ -345,7 +346,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
     <div {...stylex.props(styles.dock)}>
       <div {...stylex.props(styles.head)} onClick={() => setExpanded((v) => !v)}>
         <Flexbox horizontal align="center" gap={10} style={{ minWidth: 0 }}>
-          <Icon icon={headIcon} size={18} />
+          <Icon icon={headIcon} />
           <Flexbox style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
               <span {...stylex.props(styles.title)}>{t('dock.title')}</span>
@@ -353,11 +354,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
             <span {...stylex.props(styles.sub)}>{subText}</span>
           </Flexbox>
         </Flexbox>
-        <Icon
-          color={cssVar.colorTextTertiary}
-          icon={expanded ? ChevronDown : ChevronUp}
-          size={16}
-        />
+        <Icon color={cssVar.colorTextTertiary} icon={expanded ? ChevronDown : ChevronUp} />
       </div>
       {expanded && body}
     </div>
