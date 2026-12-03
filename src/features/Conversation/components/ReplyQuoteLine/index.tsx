@@ -1,7 +1,7 @@
-import { cssVar as lobeCssVar, Icon } from '@lobehub/ui';
+import { ActionIcon, cssVar as lobeCssVar, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { Reply } from 'lucide-react';
+import { Reply, XIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -41,18 +41,28 @@ const styles = stylex.create({
 interface ReplyQuoteLineProps {
   'data-testid'?: string;
   'onClick'?: () => void;
+  'onRemove'?: () => void;
   'sender': string;
   'text': string;
 }
 
 const ReplyQuoteLine = memo<ReplyQuoteLineProps>(
-  ({ sender, text, onClick, 'data-testid': testId }) => {
+  ({ sender, text, onClick, onRemove, 'data-testid': testId }) => {
     const { t } = useTranslation('chat');
     const content = (
       <>
         <Icon {...stylex.props(styles.icon)} icon={Reply} size={12} />
         <span {...stylex.props(styles.label)}>{t('messageReply.label', { sender })}</span>
         <span {...stylex.props(styles.text)}>{text}</span>
+        {onRemove && (
+          <ActionIcon
+            {...stylex.props(styles.icon)}
+            icon={XIcon}
+            size={'small'}
+            title={t('messageReply.remove')}
+            onClick={onRemove}
+          />
+        )}
       </>
     );
 

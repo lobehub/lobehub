@@ -1888,6 +1888,7 @@ export default {
   'owner': 'Group owner',
   'pageCopilot.title': 'Page Agent',
   'messageReply.label': 'Reply to {{sender}}:',
+  'messageReply.remove': 'Remove reply',
   'pageSelection.lines': 'Lines {{start}}-{{end}}',
   'pageSelection.reference': 'Selected Text',
   'textSelection.copied': 'Copied',

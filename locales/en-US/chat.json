@@ -2075,6 +2075,7 @@
   "messageLongCollapse.collapse": "Show less",
   "messageLongCollapse.expand": "Show more",
   "messageReply.label": "Reply to {{sender}}:",
+  "messageReply.remove": "Remove reply",
   "messages.channelPrompt.agent": "Agent",
   "messages.channelPrompt.context_one": "Channel context · {{count}} message",
   "messages.channelPrompt.context_other": "Channel context · {{count}} messages",
