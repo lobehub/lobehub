@@ -24,6 +24,7 @@ import {
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
@@ -239,7 +240,7 @@ const TrailItem = ({
     {...(onClick ? { onClick, type: 'button' as const } : {})}
   >
     <span className={styles.tile} style={{ background: tone.soft }}>
-      <Icon color={tone.line} icon={icon} size={16} />
+      <Icon color={tone.line} icon={icon} size={ICON_SIZE.md} />
     </span>
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
       <Text ellipsis weight={500}>
@@ -276,7 +277,7 @@ const TrailFinding = ({
       icon={KIND_ICON.finding}
       title={view.node.title}
       tone={KIND_COLOR.finding}
-      trailing={<Icon className={styles.arrow} icon={ChevronRight} size={14} />}
+      trailing={<Icon className={styles.arrow} icon={ChevronRight} />}
       subtitle={
         summary ? `${t('goalProcess.kind.finding')} · ${summary}` : t('goalProcess.kind.finding')
       }

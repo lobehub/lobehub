@@ -63,7 +63,7 @@ export const RunTasksInspector = memo<BuiltinInspectorProps<RunTasksParams, RunT
     if (isArgumentsStreaming && count === 0) {
       return (
         <div className={inspectorTextStyles.root}>
-          <Icon icon={Play} size={12} style={{ color: cssVar.colorWarning }} />
+          <Icon icon={Play} style={{ color: cssVar.colorWarning }} />
           <span className={shinyTextStyles.shinyText}>
             {t('builtins.lobe-task.apiName.runTasks')}
           </span>
@@ -73,7 +73,7 @@ export const RunTasksInspector = memo<BuiltinInspectorProps<RunTasksParams, RunT
 
     return (
       <div className={inspectorTextStyles.root} style={{ flexWrap: 'wrap', gap: 6 }}>
-        <Icon icon={Play} size={12} style={{ color: cssVar.colorWarning }} />
+        <Icon icon={Play} style={{ color: cssVar.colorWarning }} />
         <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
           {t('builtins.lobe-task.apiName.runTasks')}
         </span>

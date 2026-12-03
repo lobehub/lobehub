@@ -105,9 +105,9 @@ export const FolderTreeItemComponent = memo<FolderTreeItemProps>(
             align={'center'}
             flex={1}
             gap={8}
-            style={{ minHeight: 28, minWidth: 0 }}
+            style={{ fontSize: 14, minHeight: 28, minWidth: 0 }}
           >
-            <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} size={16} />
+            <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} />
             <span
               style={{
                 flex: 1,

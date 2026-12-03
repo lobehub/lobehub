@@ -42,14 +42,14 @@ const IdentityDropdown = memo<IdentityDropdownProps>(({ id, size = 'small' }) =>
 
   const menuItems = [
     {
-      icon: <Pencil size={14} />,
+      icon: <Pencil size="1em" />,
       key: 'edit',
       label: t('edit', { ns: 'common' }),
       onClick: handleMenuClick,
     },
     {
       danger: true,
-      icon: <Trash2 size={14} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: t('delete', { ns: 'common' }),
       onClick: handleMenuClick,

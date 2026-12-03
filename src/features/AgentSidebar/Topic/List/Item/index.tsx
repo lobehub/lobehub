@@ -31,6 +31,7 @@ import DotsLoading from '@/components/DotsLoading';
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RingLoadingIcon from '@/components/RingLoading';
 import UnreadDot from '@/components/UnreadDot';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { TopicMigrationIndicator } from '@/features/AgentTransferMigration';
@@ -397,7 +398,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     );
     const workingDirectoryNode = workingDirectoryDisplay ? (
       <Flexbox horizontal align={'center'} gap={4} style={{ overflow: 'hidden' }}>
-        <DirIcon repoType={workingDirectoryDisplay.repoType} size={13} />
+        <DirIcon repoType={workingDirectoryDisplay.repoType} size={ICON_SIZE.xs} />
         <Text ellipsis fontSize={12} style={{ color: cssVar.colorTextDescription }}>
           {workingDirectoryDisplay.label}
         </Text>
@@ -471,7 +472,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
             isLoading ? (
               <RingLoadingIcon
                 ringColor={loadingRingColor}
-                size={14}
+                size={ICON_SIZE.sm}
                 style={{ color: cssVar.colorWarning }}
               />
             ) : (
@@ -523,7 +524,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
         return (
           <RingLoadingIcon
             ringColor={loadingRingColor}
-            size={14}
+            size={ICON_SIZE.sm}
             style={{ color: cssVar.colorWarning }}
           />
         );
@@ -575,7 +576,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       if (metadata?.bot?.platform) {
         const ProviderIcon = getPlatformIcon(metadata.bot!.platform);
         if (ProviderIcon) {
-          return <ProviderIcon color={cssVar.colorTextDescription} size={16} />;
+          return <ProviderIcon color={cssVar.colorTextDescription} size={ICON_SIZE.sm} />;
         }
       }
       return null;

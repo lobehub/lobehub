@@ -80,7 +80,7 @@ const ElementItem = memo<ChatContextContent>(({ element, id, preview }) => {
   return (
     <Tag
       closable
-      icon={<SquareDashedMousePointer size={16} />}
+      icon={<SquareDashedMousePointer size="1em" />}
       size={'large'}
       onClose={() => {
         if (contextSelectionKey) removeSelection({ contextKey: contextSelectionKey, id });

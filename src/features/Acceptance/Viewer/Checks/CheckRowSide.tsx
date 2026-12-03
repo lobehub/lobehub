@@ -139,7 +139,6 @@ export const CheckRowSide = memo<CheckRowSideProps>(
             <span {...stylex.props(styles.historyToggle)} onClick={onHistoryToggle}>
               <Icon
                 icon={ChevronRight}
-                size={12}
                 style={{
                   transform: historyOpen ? 'rotate(90deg)' : 'none',
                   transition: 'transform 0.2s',
@@ -182,7 +181,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
           <div {...stylex.props(styles.verdictBar)}>
             <div {...stylex.props(styles.verdictLine)}>
               <span {...stylex.props(styles.verdictLabel)}>
-                <Icon color={headColor} icon={headIcon} size={16} style={{ flex: 'none' }} />
+                <Icon color={headColor} icon={headIcon} style={{ flex: 'none' }} />
                 <Text weight={500}>{verdictLabel}</Text>
               </span>
               {check.result?.toulmin?.evidence && (
@@ -304,7 +303,6 @@ export const CheckRowSide = memo<CheckRowSideProps>(
           <span {...stylex.props(styles.historyToggle)} onClick={onHistoryToggle}>
             <Icon
               icon={ChevronRight}
-              size={12}
               style={{
                 transform: historyOpen ? 'rotate(90deg)' : 'none',
                 transition: 'transform 0.2s',

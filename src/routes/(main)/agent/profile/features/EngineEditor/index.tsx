@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
@@ -117,9 +118,9 @@ const EngineEditor = memo(() => {
                       }}
                     >
                       <Button disabled={!canEdit}>
-                        <ModelIcon model={config?.model} size={20} />
+                        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
                         {selectedModel?.displayName || config?.model}
-                        <ChevronDown size={14} />
+                        <ChevronDown size="1em" />
                       </Button>
                     </ModelSwitchPanel>
                   ),

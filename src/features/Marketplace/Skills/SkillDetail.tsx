@@ -7,6 +7,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
 import { useToolStore } from '@/store/tool';
@@ -64,7 +65,7 @@ const Section = ({ children, title }: { children: ReactNode; title: string }) =>
 const ExternalLinkText = ({ href, label }: { href: string; label: string }) => (
   <a href={href} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
     <Text ellipsis>{label}</Text>
-    <Icon icon={ExternalLink} size={14} />
+    <Icon icon={ExternalLink} />
   </a>
 );
 
@@ -100,7 +101,7 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
       {onBack && <BackLink onClick={onBack} />}
       <Flexbox gap={24}>
         <Flexbox horizontal align={'center'} gap={16}>
-          <SkillIcon category={detail?.category} size={56} />
+          <SkillIcon category={detail?.category} size={ICON_DISPLAY_SIZE.lg} />
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8}>
               <Text ellipsis fontSize={18} weight={600}>

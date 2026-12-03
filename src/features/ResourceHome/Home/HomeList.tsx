@@ -20,6 +20,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import FileIcon from '@/components/FileIcon';
 import LibIcon from '@/components/LibIcon';
 import SkeletonBar from '@/components/Skeleton/Bar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useHomeStore } from '@/store/home';
 import type { DocsHomeRow, DocsHomeTab } from '@/store/home/slices/recent/projection';
@@ -203,7 +204,7 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
           <Fragment key={library.id}>
             {index > 0 && <span>,</span>}
             <LocationItem
-              icon={index === 0 ? <LibIcon size={14} /> : undefined}
+              icon={index === 0 ? <LibIcon size={ICON_SIZE.xs} /> : undefined}
               label={library.name}
               path={`${LIBRARY_INDEX_PATH}/${library.id}`}
               onNavigate={onNavigate}
@@ -211,12 +212,12 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
           </Fragment>
         ))
       ) : (
-        <LocationItem icon={<LibIcon size={14} />} label={t('docs.section.library')} />
+        <LocationItem icon={<LibIcon size={ICON_SIZE.xs} />} label={t('docs.section.library')} />
       );
   } else if (row.kind === 'file') {
     items = (
       <LocationItem
-        icon={<Icon icon={HardDriveIcon} size={14} />}
+        icon={<Icon icon={HardDriveIcon} />}
         label={t('docs.section.drive')}
         path={DRIVE_PATH}
         onNavigate={onNavigate}
@@ -226,7 +227,7 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
     const shared = row.userId && myId && row.userId !== myId;
     items = (
       <LocationItem
-        icon={<Icon icon={shared ? UsersIcon : FolderOpenIcon} size={14} />}
+        icon={<Icon icon={shared ? UsersIcon : FolderOpenIcon} />}
         label={shared ? t('docs.shared.title') : t('docs.myDocs.title')}
       />
     );
@@ -348,10 +349,13 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
                   row.emoji ? (
                     <Avatar avatar={row.emoji} size={20} />
                   ) : (
-                    <Icon icon={isArtifactPage(row) ? GlobeIcon : FileTextIcon} size={18} />
+                    <Icon
+                      icon={isArtifactPage(row) ? GlobeIcon : FileTextIcon}
+                      size={ICON_SIZE.lg}
+                    />
                   )
                 ) : (
-                  <FileIcon fileName={row.name} fileType={row.fileType} size={20} />
+                  <FileIcon fileName={row.name} fileType={row.fileType} size={ICON_SIZE.xl} />
                 )}
                 <span {...stylex.props(styles.cell, styles.name)}>
                   {row.name || t('pageList.untitled')}

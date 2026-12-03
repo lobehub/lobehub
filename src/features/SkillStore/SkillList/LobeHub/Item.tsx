@@ -6,6 +6,7 @@ import type React from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { canReplaceBorrowedAuthorization } from '@/features/Settings/skill/features/connectorRowState';
 import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import SkillListRow from '@/features/Settings/skill/features/SkillListRow';
@@ -120,7 +121,7 @@ const Item = memo<ItemProps>(
           typeof icon === 'string' ? (
             <Avatar alt={label} avatar={icon} size={20} />
           ) : (
-            <Icon fill={cssVar.colorText} icon={icon as any} size={20} />
+            <Icon fill={cssVar.colorText} icon={icon as any} size={ICON_SIZE.xl} />
           )
         }
         onClick={onOpenDetail}

@@ -78,8 +78,8 @@ const PublishReview = memo<PublishReviewProps>(
           {summary && <Text fontSize={13}>{summary}</Text>}
           {/* Says the dry run is behind it, so this does not read as approving it again. */}
           {run && (
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={12} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+              <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
               <ReviewStageNote>
                 {t('publish.dryRunPassed', {
                   time: dayjs(run.finishedAt ?? run.startedAt).fromNow(),

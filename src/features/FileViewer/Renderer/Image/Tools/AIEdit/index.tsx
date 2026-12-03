@@ -243,7 +243,7 @@ const AIEditMode = ({ deps, onExit, operation }: AIEditModeProps) => {
       const seconds = Math.max(0, Math.round((now - state.startedAt) / 1000));
       return (
         <span aria-live={'polite'} className={styles.status} role={'status'}>
-          <LoaderCircleIcon className={styles.spinner} size={14} />
+          <LoaderCircleIcon className={styles.spinner} size="1em" />
           {t(`imageViewer.ai.phase.${state.phase}`, { seconds })}
         </span>
       );
@@ -256,7 +256,7 @@ const AIEditMode = ({ deps, onExit, operation }: AIEditModeProps) => {
           role={'alert'}
           title={state.kind === 'failed' ? state.message : undefined}
         >
-          <CircleAlertIcon size={14} style={{ flexShrink: 0 }} />
+          <CircleAlertIcon size="1em" style={{ flexShrink: 0 }} />
           {t(
             state.taskRunning && state.kind !== 'timeout'
               ? 'imageViewer.ai.error.lostTrack'

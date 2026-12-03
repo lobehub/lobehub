@@ -52,7 +52,7 @@ const SleepNotice = memo<SleepNoticeProps>(
             <span>{t(`channel.sleep.title.${phase}`)}</span>
             {upgradable && (
               <Button
-                icon={<ExternalLink size={14} />}
+                icon={<ExternalLink size="1em" />}
                 size={'small'}
                 variant={'primary'}
                 onClick={onUpgrade}

@@ -228,7 +228,7 @@ export const CaseTrigger = memo<CaseTriggerProps>(({ children, placement = 'bott
           ) : (
             <Text className={styles.triggerPlaceholder}>Pick a case</Text>
           )}
-          <ChevronDown size={12} />
+          <ChevronDown size="1em" />
         </span>
       )}
     </Popover>

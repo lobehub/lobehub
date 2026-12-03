@@ -38,6 +38,7 @@ import {
 import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';
@@ -222,10 +223,10 @@ const FilterChip = memo<FilterChipProps>(({ icon, iconNode, label, value, items,
     <span className={styles.chip}>
       <DropdownMenu items={items}>
         <span className={styles.chipMain}>
-          {iconNode ?? (icon && <Icon icon={icon} size={12} />)}
+          {iconNode ?? (icon && <Icon icon={icon} size={ICON_SIZE.xs} />)}
           <Text style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>{label}:</Text>
           <span className={styles.chipValue}>{value}</span>
-          <Icon icon={ChevronDown} size={10} />
+          <Icon icon={ChevronDown} />
         </span>
       </DropdownMenu>
       <button
@@ -237,7 +238,7 @@ const FilterChip = memo<FilterChipProps>(({ icon, iconNode, label, value, items,
           onClear();
         }}
       >
-        <Icon icon={X} size={12} />
+        <Icon icon={X} size={ICON_SIZE.xs} />
       </button>
     </span>
   );
@@ -276,7 +277,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
       TRIGGER_OPTIONS.filter((tr) => (tr !== 'channel' && tr !== 'share') || channelsEnabled).map(
         (tr) => ({
           extra: <CheckMark visible={triggers.includes(tr)} />,
-          icon: <Icon icon={TRIGGER_ICON[tr]} size={14} />,
+          icon: <Icon icon={TRIGGER_ICON[tr]} />,
           key: tr,
           label: t(`management.filters.trigger.${tr}` as any) as string,
           onClick: () => toggleTrigger(tr),
@@ -312,7 +313,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
       const PlatformIcon = getPlatformIcon(option.key);
       return {
         extra: <CheckMark visible={botChannels.includes(option.key)} />,
-        icon: PlatformIcon ? <PlatformIcon size={14} /> : <Icon icon={Bot} size={14} />,
+        icon: PlatformIcon ? <PlatformIcon size="1em" /> : <Icon icon={Bot} />,
         key: option.key,
         label: option.label,
         onClick: () => toggleBotChannel(option.key),
@@ -364,7 +365,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
     if (!triggerApplied) {
       items.push({
         children: triggerItems,
-        icon: <Icon icon={ListFilter} size={14} />,
+        icon: <Icon icon={ListFilter} />,
         key: 'trigger',
         label: t('management.filters.trigger.label'),
         type: 'submenu',
@@ -373,7 +374,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
     if (!projectApplied) {
       items.push({
         children: projectItems,
-        icon: <Icon icon={FolderClosed} size={14} />,
+        icon: <Icon icon={FolderClosed} />,
         key: 'project',
         label: t('management.filters.project.label'),
         type: 'submenu',
@@ -382,7 +383,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
     if (!botChannelApplied) {
       items.push({
         children: botChannelItems,
-        icon: <Icon icon={Bot} size={14} />,
+        icon: <Icon icon={Bot} />,
         key: 'botChannel',
         label: t('management.filters.botChannel.label'),
         type: 'submenu',
@@ -391,7 +392,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
     if (!timeApplied) {
       items.push({
         children: timeItems,
-        icon: <Icon icon={CalendarRange} size={14} />,
+        icon: <Icon icon={CalendarRange} />,
         key: 'time',
         label: t('management.filters.time.label'),
         type: 'submenu',
@@ -430,9 +431,13 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
   }, [botChannels, botChannelOptions]);
 
   const botChannelChipIcon = useMemo(() => {
-    if (botChannels.length !== 1) return <Icon icon={Bot} size={12} />;
+    if (botChannels.length !== 1) return <Icon icon={Bot} size={ICON_SIZE.xs} />;
     const PlatformIcon = getPlatformIcon(botChannels[0]);
-    return PlatformIcon ? <PlatformIcon size={12} /> : <Icon icon={Bot} size={12} />;
+    return PlatformIcon ? (
+      <PlatformIcon size={ICON_SIZE.xs} />
+    ) : (
+      <Icon icon={Bot} size={ICON_SIZE.xs} />
+    );
   }, [botChannels]);
 
   const handleArchiveStale = useCallback(() => {
@@ -475,7 +480,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
       items.push(
         { key: 'd1', type: 'divider' as const },
         {
-          icon: <Icon icon={X} size={14} />,
+          icon: <Icon icon={X} />,
           key: 'clear',
           label: t('management.filters.clearAll', { defaultValue: 'Clear all filters' }),
           onClick: () => {
@@ -490,7 +495,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
     items.push(
       { key: 'd2', type: 'divider' as const },
       {
-        icon: <Icon icon={Archive} size={14} />,
+        icon: <Icon icon={Archive} />,
         key: 'archive-stale',
         label: t('management.actionsMenu.archiveStale.label'),
         onClick: handleArchiveStale,
@@ -581,7 +586,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
       {addFilterItems.length > 0 && (
         <DropdownMenu items={addFilterItems}>
           <span className={styles.addPill}>
-            <Icon icon={Plus} size={12} />
+            <Icon icon={Plus} />
             {t('management.filters.add', {
               defaultValue: anyFilterApplied ? 'Add filter' : 'Filter',
             })}
@@ -624,7 +629,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
             {t('management.sort.label')}:
           </Text>
           <span style={{ fontWeight: 500 }}>{t(`management.sort.${sortBy}` as any)}</span>
-          <Icon icon={ChevronDown} size={10} />
+          <Icon icon={ChevronDown} />
         </span>
       </DropdownMenu>
 

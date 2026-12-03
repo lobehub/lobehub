@@ -6,6 +6,8 @@ import * as stylex from '@stylexjs/stylex';
 import { SplitIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useWorktreeMode } from './useWorktreeMode';
 
 const styles = stylex.create({
@@ -88,7 +90,7 @@ export const WorktreeToggle = ({ baseBranch, keyDeviceId, path }: WorktreeToggle
           void setEnabled(!enabled);
         }}
       >
-        <Icon icon={SplitIcon} size={14} {...stylex.props(styles.icon)} />
+        <Icon icon={SplitIcon} size={ICON_SIZE.sm} {...stylex.props(styles.icon)} />
       </div>
     </Tooltip>
   );

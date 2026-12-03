@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinInterventionProps } from '@lobechat/types';
 import { Flexbox, InputNumber, TextArea, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -100,7 +101,7 @@ const ExecuteTaskIntervention = memo<BuiltinInterventionProps<ExecuteTaskParams>
           </Flexbox>
           <Flexbox horizontal align="center" gap={8} style={{ flexShrink: 0 }}>
             <Tooltip title={t('agentGroupManagement.executeTask.intervention.timeout')}>
-              <Clock size={14} />
+              <Clock size={ICON_SIZE.sm} />
             </Tooltip>
             <InputNumber
               className={stylex.props(styles.timeoutInput).className}

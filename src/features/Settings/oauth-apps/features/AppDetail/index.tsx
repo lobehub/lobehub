@@ -269,7 +269,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
           </Flexbox>
           <Button
             disabled={!canEdit}
-            icon={isDisabled ? <PowerIcon size={16} /> : <PowerOffIcon size={16} />}
+            icon={isDisabled ? <PowerIcon size="1em" /> : <PowerOffIcon size="1em" />}
             loading={enabledPending}
             style={{ flex: 'none' }}
             onClick={isDisabled ? handleEnable : handleDisable}
@@ -289,7 +289,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
           <Button
             danger
             disabled={!canEdit}
-            icon={<Trash2Icon size={16} />}
+            icon={<Trash2Icon size="1em" />}
             style={{ flex: 'none' }}
             onClick={handleDelete}
           >

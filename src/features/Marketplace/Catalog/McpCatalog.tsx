@@ -10,6 +10,7 @@ import urlJoin from 'url-join';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { CatalogRowsSkeleton } from '@/components/Skeleton/MarketplaceCatalog';
+import { ICON_SIZE } from '@/const/iconSize';
 import { matchesConnectorKeyword } from '@/features/Settings/skill/features/connectorSections';
 import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import SkillListRow from '@/features/Settings/skill/features/SkillListRow';
@@ -109,7 +110,7 @@ const McpCatalogRow = memo<{ item: DiscoverMcpItem }>(({ item }) => {
         icon ? (
           <Avatar avatar={icon} shape={'square'} size={24} />
         ) : (
-          <Icon icon={McpIcon} size={20} />
+          <Icon icon={McpIcon} size={ICON_SIZE.xl} />
         )
       }
       onClick={openDetail}
@@ -282,7 +283,7 @@ const McpCatalog = () => {
           item.avatar && item.avatar !== 'MCP_AVATAR' ? (
             <Avatar avatar={item.avatar} shape={'square'} size={24} />
           ) : (
-            <Icon icon={McpIcon} size={20} />
+            <Icon icon={McpIcon} size={ICON_SIZE.xl} />
           )
         }
         onClick={open}

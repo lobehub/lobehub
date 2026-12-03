@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 import {
@@ -171,7 +172,7 @@ const SocialShare = memo<SocialShareProps>(
                 onClick={() => handleClick(platform)}
               >
                 <span className={styles.socialIcon}>
-                  <PlatformIcon size={18} />
+                  <PlatformIcon size={ICON_SIZE.lg} />
                 </span>
                 <span className={styles.socialLabel}>{label}</span>
               </button>

@@ -4,6 +4,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   safeScmUrl,
   type ScmEventAttributes,
@@ -35,7 +36,7 @@ const styles = stylex.create({
 /** GitHub mark standing in for the avatar of a wake-up message. */
 export const ScmEventAvatar = memo(() => (
   <span {...stylex.props(styles.mark)}>
-    <Github size={20} />
+    <Github size={ICON_SIZE.xl} />
   </span>
 ));
 

@@ -321,7 +321,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
         <ManageTooltip title={canSync ? undefined : credentialsTooltip}>
           <Button
             disabled={!canSync}
-            icon={<RefreshCwIcon size={14} />}
+            icon={<RefreshCwIcon size="1em" />}
             loading={syncing}
             size="small"
             onClick={handleSync}
@@ -334,7 +334,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
           <ManageTooltip title={credentialsTooltip}>
             <Button
               disabled={!canManageCredentials}
-              icon={<PencilIcon size={14} />}
+              icon={<PencilIcon size="1em" />}
               size="small"
               onClick={() => setCustomModalOpen(true)}
             >
@@ -379,7 +379,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
                   <Button
                     danger
                     disabled={!canManage}
-                    icon={<Trash2 size={14} />}
+                    icon={<Trash2 size="1em" />}
                     size="small"
                     onClick={() => {
                       confirmModal({
@@ -409,7 +409,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
                 <Button
                   danger
                   disabled={!canManageCredentials}
-                  icon={<Trash2 size={14} />}
+                  icon={<Trash2 size="1em" />}
                   size="small"
                   onClick={handleUninstall}
                 >

@@ -135,7 +135,7 @@ const StoryList = memo<StoryListProps>(({ data, onOpenLegacy, onSelect, selected
             const open = !foldable || showClosed || selectedClosed;
             const label = (
               <>
-                {foldable && <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} size={12} />}
+                {foldable && <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />}
                 <span {...stylex.props(styles.groupName)}>{t(`story.group.${status}`)}</span>
                 <span>{stories.length}</span>
               </>
@@ -177,7 +177,7 @@ const StoryList = memo<StoryListProps>(({ data, onOpenLegacy, onSelect, selected
       </div>
       {data.legacyCount > 0 && (
         <div {...stylex.props(styles.legacy)}>
-          <Icon icon={ArchiveIcon} size={14} />
+          <Icon icon={ArchiveIcon} />
           <span {...stylex.props(styles.legacyText)}>
             {t(
               data.legacyCount >= data.legacyCap

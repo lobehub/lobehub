@@ -46,7 +46,7 @@ const DetailBreadcrumb = memo<DetailBreadcrumbProps>(
     return (
       <div {...stylex.props(styles.root)}>
         <Breadcrumb
-          separator={<Icon icon={ChevronRight} size={14} />}
+          separator={<Icon icon={ChevronRight} />}
           items={[
             {
               title: (

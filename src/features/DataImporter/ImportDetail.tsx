@@ -154,7 +154,7 @@ const ImportPreviewModal = ({
           <Flexbox gap={4}>
             <Flexbox horizontal align="center" justify="space-between" width="100%">
               <Flexbox horizontal align="center" gap={8}>
-                <Info className={styles.infoIcon} size={16} />
+                <Info className={styles.infoIcon} size="1em" />
                 <Text strong>{t('importPreview.totalRecords', { count: totalRecords })}</Text>
               </Flexbox>
               <Flexbox horizontal>

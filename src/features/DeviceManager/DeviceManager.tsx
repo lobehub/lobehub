@@ -34,6 +34,7 @@ import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCr
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import SettingsPageActions from '@/features/Settings/features/SettingsPageActions';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
@@ -212,7 +213,7 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
     }}
   >
     <span className={styles.optionIcon}>
-      <Icon icon={icon} size={20} />
+      <Icon icon={icon} size={ICON_SIZE.xl} />
     </span>
     <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
       <Flexbox horizontal align={'center'} gap={8}>
@@ -223,7 +224,11 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
         {desc}
       </Text>
     </Flexbox>
-    <Icon icon={ChevronRightIcon} size={16} style={{ color: cssVar.colorTextQuaternary }} />
+    <Icon
+      icon={ChevronRightIcon}
+      size={ICON_SIZE.md}
+      style={{ color: cssVar.colorTextQuaternary }}
+    />
   </Flexbox>
 ));
 
@@ -255,7 +260,7 @@ const Capabilities = memo(() => {
         {items.map((cap) => (
           <Flexbox className={styles.capabilityCard} gap={12} key={cap.title}>
             <span className={styles.capabilityIcon}>
-              <Icon icon={cap.icon} size={18} />
+              <Icon icon={cap.icon} size={ICON_SIZE.lg} />
             </span>
             <Flexbox gap={4}>
               <Text weight={500}>{cap.title}</Text>
@@ -362,7 +367,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           >
             <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 220 }}>
               <span className={styles.optionIcon}>
-                <Icon icon={TerminalIcon} size={20} />
+                <Icon icon={TerminalIcon} size={ICON_SIZE.xl} />
               </span>
               <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                 <Text weight={500}>{t('devices.empty.methodCli.title')}</Text>
@@ -407,7 +412,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       <Flexbox className={styles.emptyCard}>
         <Flexbox align={'center'} className={styles.emptyHero} gap={12}>
           <span className={styles.heroIcon}>
-            <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={28} />
+            <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={ICON_DISPLAY_SIZE.xs} />
           </span>
           <Text fontSize={18} weight={600}>
             {t(isWorkspace ? 'workspaceSetting.devices.heroTitle' : 'devices.empty.title')}
@@ -593,8 +598,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         <Flexbox gap={28}>
           {managedDevices.length > 0 && (
             <Flexbox gap={12}>
-              <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-                <Icon icon={CloudIcon} size={15} style={{ color: cssVar.colorInfoText }} />
+              <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14 }} wrap={'wrap'}>
+                <Icon icon={CloudIcon} style={{ color: cssVar.colorInfoText }} />
                 <Text fontSize={14} weight={600}>
                   {t('devices.sections.cloud')}
                 </Text>
@@ -614,10 +619,9 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           {ownDevices.length > 0 && (
             <Flexbox gap={12}>
               {managedCount > 0 && (
-                <Flexbox horizontal align={'center'} gap={8}>
+                <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14 }}>
                   <Icon
                     icon={isWorkspace ? ServerIcon : LaptopIcon}
-                    size={15}
                     style={{ color: cssVar.colorTextSecondary }}
                   />
                   <Text fontSize={14} weight={600}>

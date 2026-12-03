@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { ActionIcon, Block, createStaticStyles, cssVar, cx, Icon, Text } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { PanelRight, PanelRightClose } from 'lucide-react';
@@ -178,7 +179,11 @@ export const TaskResultCard = memo<TaskResultCardProps>(
       >
         <div className={cx(styles.header, !!children && styles.headerDivider)}>
           {icon && (
-            <Icon icon={icon} size={15} style={{ color: iconColor ?? cssVar.colorTextSecondary }} />
+            <Icon
+              icon={icon}
+              size={ICON_SIZE.xs}
+              style={{ color: iconColor ?? cssVar.colorTextSecondary }}
+            />
           )}
           <Text className={styles.title}>{title}</Text>
           {identifier && <span className={styles.identifier}>{identifier}</span>}

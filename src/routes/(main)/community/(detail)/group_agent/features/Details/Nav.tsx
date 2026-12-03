@@ -38,17 +38,17 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = GroupAgentNavKey
       variant="square"
       items={[
         {
-          icon: <Icon icon={BookOpenIcon} size={16} />,
+          icon: <Icon icon={BookOpenIcon} />,
           key: GroupAgentNavKey.Overview,
           label: t('groupAgents.details.overview.title', { defaultValue: 'Overview' }),
         },
         {
-          icon: <Icon icon={SquareUserIcon} size={16} />,
+          icon: <Icon icon={SquareUserIcon} />,
           key: GroupAgentNavKey.SystemRole,
           label: t('groupAgents.details.systemRole.title', { defaultValue: 'System Role' }),
         },
         {
-          icon: <Icon icon={HistoryIcon} size={16} />,
+          icon: <Icon icon={HistoryIcon} />,
           key: GroupAgentNavKey.Versions,
           label: t('groupAgents.details.versions.title', { defaultValue: 'Versions' }),
         },

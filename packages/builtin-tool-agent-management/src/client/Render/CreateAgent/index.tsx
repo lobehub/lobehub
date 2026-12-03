@@ -1,6 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_URL } from '@lobechat/const';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Avatar, Block, Flexbox, Markdown, Tag } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -74,7 +75,7 @@ export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, Crea
             <span {...stylex.props(styles.agentTitle)}>{title}</span>
             {description && <span {...stylex.props(styles.agentDescription)}>{description}</span>}
           </Flexbox>
-          <ArrowRight className={stylex.props(styles.arrowIcon).className} size={16} />
+          <ArrowRight className={stylex.props(styles.arrowIcon).className} size={ICON_SIZE.md} />
         </Flexbox>
       );
     }

@@ -23,6 +23,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -109,7 +110,7 @@ export const MonitorInspector = memo<BuiltinInspectorProps<MonitorArgs>>(
         <span className={cx(isShiny && shinyTextStyles.shinyText)}>{label}:</span>
         {chipText && (
           <span {...stylex.props(styles.chip)}>
-            <MonitorIcon className={stylex.props(styles.monitorIcon).className} size={12} />
+            <MonitorIcon className={stylex.props(styles.monitorIcon).className} size="1em" />
             <span {...stylex.props(showAsCommand ? styles.command : styles.description)}>
               {chipText}
             </span>
@@ -120,13 +121,13 @@ export const MonitorInspector = memo<BuiltinInspectorProps<MonitorArgs>>(
           <Check
             className={stylex.props(styles.statusIcon).className}
             color={cssVar.colorSuccess}
-            size={14}
+            size="1em"
           />
         ) : isError ? (
           <X
             className={stylex.props(styles.statusIcon).className}
             color={cssVar.colorError}
-            size={14}
+            size="1em"
           />
         ) : null}
       </div>

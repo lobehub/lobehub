@@ -12,6 +12,8 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import DecisionStrip from '../Review/DecisionStrip';
 import { decisionSegments } from './checkDecision';
 import { isException, isGroupFullyAccepted, userReviewState } from './checkState';
@@ -143,7 +145,7 @@ const CheckGroupHeader = memo<CheckGroupHeaderProps>(
           <Icon
             color={cssVar.colorTextQuaternary}
             icon={collapsed ? ChevronRight : ChevronDown}
-            size={14}
+            size={ICON_SIZE.sm}
           />
           <span {...stylex.props(styles.label)}>{label}</span>
         </button>
@@ -154,7 +156,7 @@ const CheckGroupHeader = memo<CheckGroupHeaderProps>(
         />
         {allVerified ? (
           <span {...stylex.props(styles.stat, styles.statDone)}>
-            <Icon icon={BadgeCheck} size={14} />
+            <Icon icon={BadgeCheck} />
             {t('acceptance.group.allVerified', { passed, total: checks.length })}
           </span>
         ) : (

@@ -5,6 +5,7 @@ import { CircleAlertIcon, FolderOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 interface StatusPageProps {
@@ -33,7 +34,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         }}
       >
         <Result
-          icon={<FluentEmoji emoji={'⌛'} size={96} type={'anim'} />}
+          icon={<FluentEmoji emoji={'⌛'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
           extra={
             <Button size={'large'} variant="primary" onClick={handleBackToMarket}>
               {t('assistants.status.backToMarket')}

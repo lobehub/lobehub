@@ -72,8 +72,8 @@ const ChannelCard = memo<{ channel: ChannelListItem }>(({ channel }) => {
         if (event.key === 'Enter') open();
       }}
     >
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Icon className={stylex.props(channelCardStyles.icon).className} icon={Hash} size={14} />
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 14 }}>
+        <Icon className={stylex.props(channelCardStyles.icon).className} icon={Hash} />
         <Text
           ellipsis
           className={stylex.props(channelCardStyles.title).className}

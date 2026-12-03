@@ -102,10 +102,10 @@ const SelectorTrigger = memo<TriggerProps>(
       <>
         {disabledReason && (
           <span {...stylex.props(styles.lock)}>
-            <Icon icon={LockIcon} size={12} />
+            <Icon icon={LockIcon} />
           </span>
         )}
-        {fast && <Icon icon={ZapIcon} size={12} />}
+        {fast && <Icon icon={ZapIcon} />}
         <span {...stylex.props(styles.label)}>{text}</span>
         {secondaryText && <span {...stylex.props(styles.secondary)}>{secondaryText}</span>}
       </>
@@ -125,7 +125,7 @@ const SelectorTrigger = memo<TriggerProps>(
         ) : (
           label
         )}
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} />
       </div>
     );
   },

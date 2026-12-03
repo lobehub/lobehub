@@ -141,7 +141,7 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
               await handleSave();
             }}
           >
-            <Icon icon={X} size={16} />
+            <Icon icon={X} />
             {t('modifier.rejectAll')}
           </Button>
           <Button
@@ -152,7 +152,7 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
               await handleSave();
             }}
           >
-            <Icon color={'green'} icon={Check} size={16} />
+            <Icon color={'green'} icon={Check} />
             {t('modifier.acceptAll')}
           </Button>
         </Flexbox>

@@ -31,7 +31,7 @@ const ManageLink = memo(() => {
   return (
     <WorkspaceLink to={'/settings/automations'} {...stylex.props(styles.link)}>
       {t('builtins.lobe-mcp-events.render.manage')}
-      <Icon icon={ArrowUpRightIcon} size={12} />
+      <Icon icon={ArrowUpRightIcon} />
     </WorkspaceLink>
   );
 });

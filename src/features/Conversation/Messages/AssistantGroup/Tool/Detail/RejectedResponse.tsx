@@ -11,7 +11,8 @@ import { resolveRejectedCopyKey } from './resolveRejectedCopyKey';
 
 const styles = stylex.create({
   container: { paddingBlock: '8px', paddingInline: '6px' },
-  title: { fontSize: densityTokens['--lobe-density-font-size'], color: cssVar.colorTextSecondary },
+  header: { fontSize: densityTokens['--lobe-density-font-size'] },
+  title: { color: cssVar.colorTextSecondary },
 });
 
 interface RejectedResponseProps {
@@ -37,11 +38,16 @@ const RejectedResponse = memo<RejectedResponseProps>(({ apiName, reason, skipped
 
   return (
     <Flexbox className={stylex.props(styles.container).className} gap={8}>
-      <Flexbox horizontal align={'center'} gap={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.header).className}
+        gap={8}
+      >
         {skipped || timedOut ? (
-          <Icon color={cssVar.colorTextTertiary} icon={CornerUpRight} size={16} />
+          <Icon color={cssVar.colorTextTertiary} icon={CornerUpRight} />
         ) : (
-          <Icon color={cssVar.colorWarning} icon={AlertTriangle} size={16} />
+          <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
         )}
         <div {...stylex.props(styles.title)}>{t(copyKey, { reason })}</div>
       </Flexbox>

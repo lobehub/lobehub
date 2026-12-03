@@ -282,7 +282,7 @@ const SkillSection = memo<SkillSectionProps>(
               >
                 {label}
                 <span data-section-chevron>
-                  <Icon icon={ChevronDownIcon} size={12} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </button>
             ) : (

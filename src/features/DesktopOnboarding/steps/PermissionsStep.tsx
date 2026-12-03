@@ -15,6 +15,8 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import LobeMessage from '../components/LobeMessage';
 import OnboardingFooterActions from '../components/OnboardingFooterActions';
 import type { PermissionId, PermissionStatus } from './usePermissionStatuses';
@@ -112,7 +114,7 @@ const PermissionsStep = memo<PermissionsStepProps>(({ onBack, onNext }) => {
                   background: status === 'pending' ? cssVar.colorBgContainer : undefined,
                 }}
               >
-                <Icon color={cssVar.colorTextDescription} icon={meta.icon} size={20} />
+                <Icon color={cssVar.colorTextDescription} icon={meta.icon} size={ICON_SIZE.xl} />
               </Block>
               <Flexbox gap={2} style={{ flex: 1, minWidth: 0 }}>
                 <Text weight={500}>{t(meta.titleKey as any)}</Text>
@@ -120,7 +122,9 @@ const PermissionsStep = memo<PermissionsStepProps>(({ onBack, onNext }) => {
                   {t(resolveDescriptionKey(id, status) as any)}
                 </Text>
               </Flexbox>
-              {status === 'granted' && <Icon color={cssVar.colorSuccess} icon={Check} size={20} />}
+              {status === 'granted' && (
+                <Icon color={cssVar.colorSuccess} icon={Check} size={ICON_SIZE.xl} />
+              )}
               {status === 'pending' && (
                 <Flexbox
                   horizontal
@@ -128,7 +132,7 @@ const PermissionsStep = memo<PermissionsStepProps>(({ onBack, onNext }) => {
                   gap={6}
                   style={{ color: cssVar.colorPrimaryText, flexShrink: 0, fontSize: 13 }}
                 >
-                  <Icon spin icon={Loader2Icon} size={14} />
+                  <Icon spin icon={Loader2Icon} />
                   {t('screen3.actions.waiting')}
                 </Flexbox>
               )}

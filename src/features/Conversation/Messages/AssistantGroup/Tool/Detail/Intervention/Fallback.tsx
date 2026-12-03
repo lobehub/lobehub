@@ -228,7 +228,7 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
               gap={4}
               onClick={() => setShowArgs(!showArgs)}
             >
-              <Icon icon={showArgs ? ChevronDown : ChevronRight} size={14} />
+              <Icon icon={showArgs ? ChevronDown : ChevronRight} />
               <span>
                 {t('tool.intervention.viewParameters', {
                   count: argCount,

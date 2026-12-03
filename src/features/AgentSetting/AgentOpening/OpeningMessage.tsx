@@ -8,6 +8,8 @@ import { PencilLine } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useStore } from '../store';
 import { selectors } from '../store/selectors';
 
@@ -53,7 +55,7 @@ const OpeningMessage = memo(() => {
 
   const editIconButton = !editing && openingMessage && !disabled && (
     <Button disabled={disabled} size={'small'} onClick={handleEdit}>
-      <PencilLine size={16} />
+      <PencilLine size={ICON_SIZE.md} />
     </Button>
   );
 

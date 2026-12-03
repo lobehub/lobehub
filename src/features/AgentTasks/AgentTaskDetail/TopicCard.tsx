@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import CollapsibleContent from '@/components/CollapsibleContent';
+import { ICON_SIZE } from '@/const/iconSize';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { usePermission } from '@/hooks/usePermission';
@@ -274,7 +275,7 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
     <Avatar avatar={activity.author.avatar} size={24} />
   ) : (
     <div className={styles.activityAvatar}>
-      <CircleDot size={12} />
+      <CircleDot size={ICON_SIZE.xs} />
     </div>
   );
 
@@ -305,7 +306,7 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
             avatarNode
           )}
           <TopicStatusIcon
-            size={16}
+            size={ICON_SIZE.sm}
             // The topic of a verify-bound run is `completed` while its task
             // stays running until the acceptance round settles.
             status={acceptanceWait ? 'awaiting_acceptance' : activity.status}

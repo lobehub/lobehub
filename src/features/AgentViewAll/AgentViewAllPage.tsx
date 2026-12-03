@@ -32,6 +32,7 @@ import {
   AgentViewAllRowsSkeleton,
   AgentViewAllSidebarSectionSkeleton,
 } from '@/components/Skeleton/AgentViewAll';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useKeepSidebarGroupsListed } from '@/features/HomeSidebar/Body/Agent/List/useAgentList';
 import { useWorkspaceSidebarItemIds } from '@/features/HomeSidebar/Body/Agent/List/useWorkspaceAgentSections';
 import { AgentModalProvider } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
@@ -87,6 +88,8 @@ const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
 
+    font-size: 13px;
+
     transition: background 0.15s;
   `,
   // Alternating tints (mirrors Linear's group striping).
@@ -125,7 +128,6 @@ const GroupHeader = memo<GroupHeaderProps>(
         <Icon
           color={cssVar.colorTextSecondary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-          size={14}
         />
         {avatar ? (
           <Avatar avatar={avatar} size={20} />
@@ -667,13 +669,13 @@ const AgentViewAllPage = memo(() => {
             {canCreate ? (
               <DropdownMenu items={createMenuItems}>
                 <Button icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </DropdownMenu>
             ) : (
               <Tooltip title={createBlockedReason}>
                 <Button disabled icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </Tooltip>
             )}

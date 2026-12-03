@@ -47,6 +47,7 @@ const styles = stylex.create({
     borderRadius: cssVar.borderRadius,
     borderStyle: 'none',
     cursor: 'pointer',
+    fontSize: 12,
     outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimaryBorder}` },
     paddingBlock: 4,
     paddingInline: 8,
@@ -116,7 +117,7 @@ const DriveUsage = memo(() => {
                 used: formatSize(totalUsageBytes),
               })}
         </Text>
-        <Icon className={stylex.props(styles.chevron).className} icon={ChevronDownIcon} size={12} />
+        <Icon className={stylex.props(styles.chevron).className} icon={ChevronDownIcon} />
       </Flexbox>
     </Popover>
   );

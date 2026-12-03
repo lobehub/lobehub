@@ -88,7 +88,7 @@ const renderActive = (label: string, active: boolean) =>
   active ? (
     <div {...stylex.props(styles.activeLabel)}>
       <span {...stylex.props(styles.activeLabelText)}>{label}</span>
-      <Icon icon={CheckIcon} size={14} />
+      <Icon icon={CheckIcon} />
     </div>
   ) : (
     label
@@ -135,8 +135,7 @@ const useMessageMenuItems = (close: () => void) => {
     const uploadItems: ActionDropdownMenuItems = [
       {
         closeOnClick: false,
-        // Match the 20px file/library icons below so the label lines up with those rows.
-        icon: <Icon icon={FileUp} size={20} />,
+        icon: <Icon icon={FileUp} />,
         key: 'upload-file-or-image',
         label: (
           <Upload

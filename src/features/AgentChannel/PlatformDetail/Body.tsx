@@ -511,7 +511,7 @@ const Body = memo<BodyProps>(
                     <Flexbox horizontal justify={'flex-end'} style={{ paddingBlock: 8 }}>
                       <Button
                         disabled={disabled}
-                        icon={<RotateCcw size={14} />}
+                        icon={<RotateCcw size="1em" />}
                         size="small"
                         variant="ghost"
                         onClick={() =>

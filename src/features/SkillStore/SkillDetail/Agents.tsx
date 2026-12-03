@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { VirtuosoGrid } from 'react-virtuoso';
 
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 import AgentItem from './AgentItem';
 import AgentsFooter, { type AgentsFooterContext } from './AgentsFooter';
@@ -36,7 +37,7 @@ const Agents = memo(() => {
   if (error) {
     return (
       <Center gap={12} padding={40}>
-        <Icon color={cssVar.colorTextDescription} icon={ServerCrash} size={80} />
+        <Icon color={cssVar.colorTextDescription} icon={ServerCrash} size={ICON_DISPLAY_SIZE.xxl} />
         <Text type={'secondary'}>{t('skillDetail.networkError')}</Text>
       </Center>
     );
@@ -46,7 +47,7 @@ const Agents = memo(() => {
   if (isEmpty) {
     return (
       <Center gap={12} padding={40}>
-        <Icon color={cssVar.colorTextDescription} icon={InboxIcon} size={80} />
+        <Icon color={cssVar.colorTextDescription} icon={InboxIcon} size={ICON_DISPLAY_SIZE.xxl} />
         <Text type={'secondary'}>{t('skillDetail.noAgents')}</Text>
       </Center>
     );

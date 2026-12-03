@@ -8,6 +8,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import WorkCardActions from '@/business/client/features/WorkCardActions';
+import { ICON_SIZE } from '@/const/iconSize';
 import { openArtboard } from '@/features/Artboard/openArtboard';
 import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { useChatStore } from '@/store/chat';
@@ -255,7 +256,10 @@ const WorkMetaLine = ({
           title={identifier}
         >
           {IdentifierIcon && (
-            <IdentifierIcon className={styles.identifierIcon} size={inline ? 11 : 12} />
+            <IdentifierIcon
+              className={styles.identifierIcon}
+              size={inline ? ICON_SIZE.xxs : ICON_SIZE.xs}
+            />
           )}
           <Text ellipsis className={styles.metaText}>
             {identifier}
@@ -271,7 +275,7 @@ const WorkMetaLine = ({
           gap={3}
           title={branch.base ? `${branch.head} → ${branch.base}` : branch.head}
         >
-          <LobeIcon icon={GitBranchIcon} size={inline ? 11 : 12} />
+          <LobeIcon icon={GitBranchIcon} />
           <Text ellipsis className={styles.metaText}>
             {branch.head}
           </Text>
@@ -481,7 +485,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           onClick={clickable ? handleOpen : undefined}
         >
           <Center className={styles.inlineIcon} title={stateLabel}>
-            {renderIcon(17)}
+            {renderIcon(ICON_SIZE.md)}
           </Center>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
@@ -522,7 +526,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             {coverUrl ? (
               <img alt="" className={styles.coverFill} src={coverUrl} />
             ) : (
-              <Icon size={18} />
+              <Icon size={ICON_SIZE.lg} />
             )}
           </Flexbox>
         )}

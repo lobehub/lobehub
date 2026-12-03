@@ -78,7 +78,7 @@ const StagedProjectHint = memo(() => {
         >
           <ExecutionTargetIcon devicePlatform={directory.platform} target={'device'} />
           <span style={{ flex: 'none' }}>{projectDirectoryDeviceName(directory, devices)}</span>
-          <Icon icon={FolderIcon} size={12} style={{ flex: 'none', marginInlineStart: 4 }} />
+          <Icon icon={FolderIcon} style={{ flex: 'none', marginInlineStart: 4 }} />
           <span className={styles.path} title={directory.path}>
             {directory.path}
           </span>

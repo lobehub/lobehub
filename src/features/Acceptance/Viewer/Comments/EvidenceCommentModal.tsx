@@ -20,6 +20,7 @@ import type { ReactNode } from 'react';
 import { useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -349,7 +350,7 @@ const EvidenceCommentContent = (options: EvidenceCommentModalProps) => {
           >
             {item.type === 'video' ? (
               <span {...stylex.props(styles.videoThumb)}>
-                <Icon icon={Film} size={18} />
+                <Icon icon={Film} size={ICON_SIZE.lg} />
               </span>
             ) : (
               <img alt={''} src={item.fileUrl!} {...stylex.props(styles.thumbImage)} />

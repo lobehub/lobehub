@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { RenameLocalFileParams } from '@lobechat/electron-client-ipc';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 import { cx, MaterialFileTypeIcon } from '@lobehub/ui';
@@ -35,7 +36,7 @@ export const RenameLocalFileInspector = memo<
           <MaterialFileTypeIcon
             className={stylex.props(styles.icon).className}
             filename={newName}
-            size={16}
+            size={ICON_SIZE.sm}
             type={'file'}
             variant={'raw'}
           />

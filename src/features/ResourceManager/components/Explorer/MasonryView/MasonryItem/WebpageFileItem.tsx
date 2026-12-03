@@ -2,6 +2,7 @@ import { createStaticStyles, Flexbox, Icon, stopPropagation } from '@lobehub/ui'
 import { ExternalLinkIcon, GlobeIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -131,7 +132,7 @@ const WebpageFileItem = memo<WebpageFileItemProps>(({ contentPreview, name, url 
         <span className={styles.title}>{title}</span>
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
           <div className={styles.domain}>
-            <Icon icon={GlobeIcon} size={13} />
+            <Icon icon={GlobeIcon} />
             {hostname && <span>{hostname}</span>}
           </div>
           {url && (
@@ -145,7 +146,7 @@ const WebpageFileItem = memo<WebpageFileItemProps>(({ contentPreview, name, url 
                 window.open(url, '_blank', 'noopener,noreferrer');
               }}
             >
-              <Icon icon={ExternalLinkIcon} size={13} />
+              <Icon icon={ExternalLinkIcon} size={ICON_SIZE.xs} />
             </button>
           )}
         </Flexbox>

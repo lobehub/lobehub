@@ -17,6 +17,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Virtuoso } from 'react-virtuoso';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import type { ExistingEditorAttachment } from '@/features/EditorCanvas/editorAttachments';
 import { useGlobalStore } from '@/store/global';
 import { KnowledgeType } from '@/types/knowledgeBase';
@@ -124,7 +125,7 @@ const FilePicker = memo<FilePickerProps>(({ onSelect }) => {
         <Loading />
       ) : error ? (
         <Center flex={1} gap={12} padding={40}>
-          <Icon icon={ServerCrash} size={80} />
+          <Icon icon={ServerCrash} size={ICON_DISPLAY_SIZE.xxl} />
           {t('networkError', { ns: 'file' })}
           <Button onClick={() => void retry()}>{t('retry', { ns: 'common' })}</Button>
         </Center>

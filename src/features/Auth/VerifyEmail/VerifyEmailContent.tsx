@@ -21,7 +21,7 @@ export const VerifyEmailContent = ({ email, callbackUrl }: VerifyEmailContentPro
         <Text align={'center'}>{t('betterAuth.verifyEmail.checkSpam')}</Text>
       </Block>
       <Button
-        icon={<RefreshCw size={16} />}
+        icon={<RefreshCw size="1em" />}
         loading={resending}
         size="large"
         onClick={handleResendEmail}

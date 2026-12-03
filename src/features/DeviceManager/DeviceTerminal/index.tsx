@@ -15,6 +15,7 @@ import {
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import TerminalView from '@/features/ChatTerminal/TerminalView';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 
@@ -50,7 +51,7 @@ const TerminalState = memo<StateProps>(({ action, description, icon, spin, title
       action={action}
       description={description}
       icon={spin ? undefined : icon}
-      image={spin ? <Icon spin icon={icon} size={32} /> : undefined}
+      image={spin ? <Icon spin icon={icon} size={ICON_DISPLAY_SIZE.sm} /> : undefined}
       title={title}
     />
   </Flexbox>

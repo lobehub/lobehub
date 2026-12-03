@@ -54,11 +54,9 @@ const AnchorPreview = memo<{ comment: TopicCommentItem }>(({ comment }) => {
         locateMessage();
       }}
     >
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Icon icon={MessageSquareText} size={14} />
-        <Text fontSize={12} weight={500}>
-          {t('topicComment.anchor')}
-        </Text>
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+        <Icon icon={MessageSquareText} />
+        <Text weight={500}>{t('topicComment.anchor')}</Text>
         {isDeleted && <Tag size={'small'}>{t('topicComment.anchorDeletedTag')}</Tag>}
       </Flexbox>
       <Text ellipsis={{ rows: 2 }} fontSize={12} type={'secondary'}>

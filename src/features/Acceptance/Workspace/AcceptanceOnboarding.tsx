@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CommandLine from '@/components/CommandLine';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { CLI_INSTALL_COMMAND } from '@/features/Apps/const';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { densityTokens } from '@/styles/density.stylex';
@@ -169,7 +170,7 @@ const AcceptanceOnboarding = () => {
         <Flexbox className={stylex.props(styles.content).className} gap={32}>
           <Flexbox align={'center'} gap={16}>
             <span {...stylex.props(styles.icon)}>
-              <Icon icon={ClipboardCheck} size={28} />
+              <Icon icon={ClipboardCheck} size={ICON_DISPLAY_SIZE.xs} />
             </span>
             <Flexbox align={'center'} gap={12}>
               <span {...stylex.props(styles.title)}>
@@ -193,11 +194,11 @@ const AcceptanceOnboarding = () => {
               <TabsList className={stylex.props(styles.tabList).className}>
                 <TabsIndicator />
                 <TabsTab className={stylex.props(styles.tab).className} value={'agent'}>
-                  <Icon icon={Bot} size={16} />
+                  <Icon icon={Bot} />
                   {t('acceptance.workspace.onboarding.agent.title')}
                 </TabsTab>
                 <TabsTab className={stylex.props(styles.tab).className} value={'manual'}>
-                  <Icon icon={Terminal} size={16} />
+                  <Icon icon={Terminal} />
                   {t('acceptance.workspace.onboarding.manual.title')}
                 </TabsTab>
               </TabsList>

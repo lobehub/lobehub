@@ -112,7 +112,7 @@ const Header = memo<HeaderProps>(({ entity }) => {
     <header {...stylex.props(styles.root)}>
       {backTo && (
         <button type={'button'} {...stylex.props(styles.back)} onClick={back}>
-          <Icon icon={ArrowLeftIcon} size={14} />
+          <Icon icon={ArrowLeftIcon} />
           {t('entity.header.back', { title: format.title(backTo) })}
         </button>
       )}

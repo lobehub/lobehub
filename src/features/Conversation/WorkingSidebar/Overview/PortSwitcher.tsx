@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { DeviceTunnelLink } from '@/store/device';
 
 import { OverviewRow, PickerGlyph } from './OverviewRow';
@@ -114,7 +115,7 @@ const styles = stylex.create({
     fontWeight: 500,
     color: cssVar.colorTextTertiary,
   },
-  item: { display: 'flex', gap: '8px', alignItems: 'center' },
+  item: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' },
   othersList: {
     overflowY: 'auto',
     display: 'flex',
@@ -242,7 +243,6 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     >
       <Icon
         icon={busySlug === link.slug ? LoaderCircleIcon : GlobeIcon}
-        size={14}
         spin={busySlug === link.slug}
       />
       {/* The link itself, so the row says where the port is reachable; copy sits
@@ -267,7 +267,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
             type={'button'}
             {...ownPress(() => void copyLink(link))}
           >
-            <Icon icon={CopyIcon} size={13} />
+            <Icon icon={CopyIcon} size={ICON_SIZE.xs} />
           </button>
         </Tooltip>
         <Tooltip title={t('workingPanel.overview.ports.revoke')}>
@@ -277,7 +277,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
             type={'button'}
             {...ownPress(() => void revokeLink(link))}
           >
-            <Icon icon={XIcon} size={13} />
+            <Icon icon={XIcon} size={ICON_SIZE.xs} />
           </button>
         </Tooltip>
       </span>
@@ -298,7 +298,6 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     >
       <Icon
         icon={creatingPort === item.port ? LoaderCircleIcon : ServerIcon}
-        size={14}
         spin={creatingPort === item.port}
       />
       {renderLabel(item.port, item)}
@@ -310,7 +309,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
 
   const checkingState = (
     <div {...stylex.props(styles.state)}>
-      <Icon spin icon={LoaderCircleIcon} size={13} />
+      <Icon spin icon={LoaderCircleIcon} />
       {t('workingPanel.overview.ports.detected.checking')}
     </div>
   );
@@ -328,7 +327,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
   if (isLoading) {
     body = (
       <div {...stylex.props(styles.state)}>
-        <Icon spin icon={LoaderCircleIcon} size={13} />
+        <Icon spin icon={LoaderCircleIcon} />
         {t('workingPanel.overview.ports.loading')}
       </div>
     );
@@ -397,7 +396,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
                     type={'button'}
                     {...ownPress(() => void refreshDetected())}
                   >
-                    <Icon icon={RefreshCwIcon} size={12} spin={detectionLoading} />
+                    <Icon icon={RefreshCwIcon} size={ICON_SIZE.xs} spin={detectionLoading} />
                   </button>
                 </Tooltip>
               </div>

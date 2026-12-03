@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { docsPagePath } from '@/features/ResourceHome/paths';
@@ -108,7 +109,10 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
       return <Avatar avatar={emoji} size={28} />;
     }
     return (
-      <Icon icon={isHtmlPage ? GlobeIcon : FileTextIcon} size={{ size: 18, strokeWidth: 1.5 }} />
+      <Icon
+        icon={isHtmlPage ? GlobeIcon : FileTextIcon}
+        size={{ size: ICON_SIZE.lg, strokeWidth: 1.5 }}
+      />
     );
   }, [emoji, isHtmlPage]);
 
@@ -135,7 +139,6 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
                   className={styles.lock}
                   color={cssVar.colorTextDescription}
                   icon={LockIcon}
-                  size={14}
                 />
               </Tooltip>
             </span>

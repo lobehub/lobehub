@@ -103,7 +103,6 @@ const CriterionRow = ({ active, index, onOpen, outcome }: CriterionRowProps) => 
         <Icon
           color={color}
           icon={STATE_ICON[state]}
-          size={18}
           style={{ flex: 'none', marginBlockStart: 1 }}
         />
         <Flexbox flex={1} gap={3} style={{ minWidth: 0 }}>
@@ -131,14 +130,14 @@ const CriterionRow = ({ active, index, onOpen, outcome }: CriterionRowProps) => 
             horizontal
             align={'center'}
             gap={4}
-            style={{ flex: 'none', marginBlockStart: 2 }}
+            style={{ flex: 'none', fontSize: 12, marginBlockStart: 2 }}
           >
             {evidence.length > 0 && (
               <Text fontSize={12} type={'secondary'}>
                 {t('goalProcess.result.criteria.evidenceCount', { count: evidence.length })}
               </Text>
             )}
-            <Icon className={styles.arrow} icon={ChevronRight} size={14} />
+            <Icon className={styles.arrow} icon={ChevronRight} />
           </Flexbox>
         )}
       </Flexbox>

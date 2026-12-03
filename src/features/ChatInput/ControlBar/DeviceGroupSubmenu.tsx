@@ -6,6 +6,7 @@ import { Icon } from '@lobehub/ui';
 import { Building2Icon, CloudIcon, LockKeyholeIcon, MonitorSmartphoneIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDeviceOffline } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
 
@@ -51,7 +52,7 @@ const DeviceGroupSubmenu = memo<DeviceGroupSubmenuProps>(
       <GroupSubmenu
         active={!!activeDevice}
         hint={activeDevice ? activeDevice.friendlyName || activeDevice.hostname : undefined}
-        icon={<Icon icon={GROUP_ICONS[kind]} size={14} />}
+        icon={<Icon icon={GROUP_ICONS[kind]} size={ICON_SIZE.xs} />}
         label={label}
         testId={`device-group-${kind}`}
       >

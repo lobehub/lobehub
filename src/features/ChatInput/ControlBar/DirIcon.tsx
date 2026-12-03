@@ -3,6 +3,8 @@ import { cssVar, Icon } from '@lobehub/ui';
 import { FolderGit2Icon, FolderIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface DirIconProps {
   /** Detected repo type — drives the glyph: GitHub mark, a git-tracked folder, or
    * a plain folder when the type is unknown. */
@@ -17,7 +19,7 @@ interface DirIconProps {
  * directory, and in the ControlBar it sits immediately left of the worktree switcher,
  * which owns the branch glyph. Two identical branch icons side by side read as one
  * control repeated rather than "repo" followed by "branch". */
-const DirIcon = memo<DirIconProps>(({ repoType, size = 16 }) => {
+const DirIcon = memo<DirIconProps>(({ repoType, size = ICON_SIZE.md }) => {
   const iconStyle = { color: cssVar.colorTextTertiary, flex: 'none' as const };
   if (repoType === 'github') return <Github size={size} style={iconStyle} />;
   return (

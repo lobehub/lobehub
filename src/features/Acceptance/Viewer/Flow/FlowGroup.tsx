@@ -16,6 +16,8 @@ import {
 import { use } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { FlowAnchorContext } from './flowAnchor';
 import type { FlowGraphData } from './flowGraph';
 import { flowStateBackground, flowStateColor } from './FlowNode';
@@ -117,7 +119,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                 color: flowStateColor(data.state),
               }}
             >
-              <Icon icon={statusIcon} size={24} />
+              <Icon icon={statusIcon} size={ICON_SIZE.xxl} />
             </div>
             <Flexbox flex={1} gap={3} style={{ minWidth: 0 }}>
               <span {...stylex.props(styles.title)}>{data.title}</span>
@@ -136,7 +138,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                   variant="ghost"
                   onClick={toggle}
                 >
-                  <Icon icon={ChevronRight} size={16} />
+                  <Icon icon={ChevronRight} size={ICON_SIZE.md} />
                 </Button>
               )}
               {data.onEnter && (
@@ -150,7 +152,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                     data.onEnter?.();
                   }}
                 >
-                  <Icon icon={Maximize2} size={14} />
+                  <Icon icon={Maximize2} size={ICON_SIZE.sm} />
                 </Button>
               )}
             </Flexbox>
@@ -170,10 +172,14 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                 variant="ghost"
                 onClick={toggle}
               >
-                <Icon icon={ChevronDown} size={16} />
+                <Icon icon={ChevronDown} size={ICON_SIZE.md} />
               </Button>
             )}
-            <Icon icon={statusIcon} size={18} style={{ color: flowStateColor(data.state) }} />
+            <Icon
+              icon={statusIcon}
+              size={ICON_SIZE.sm}
+              style={{ color: flowStateColor(data.state) }}
+            />
             <Text ellipsis fontSize={14} style={{ flex: 1 }}>
               {data.title}
             </Text>
@@ -196,7 +202,7 @@ export function FlowGroup({ data }: { data: FlowGraphData }) {
                   data.onEnter?.();
                 }}
               >
-                <Icon icon={Maximize2} size={14} />
+                <Icon icon={Maximize2} size={ICON_SIZE.sm} />
               </Button>
             )}
           </Flexbox>

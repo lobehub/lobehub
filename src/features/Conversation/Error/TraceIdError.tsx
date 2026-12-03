@@ -7,6 +7,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ChatErrorSupportAction } from '@/business/client/features/ChatErrorSupportAction';
+import { ICON_SIZE } from '@/const/iconSize';
 import BaseErrorForm from '@/features/Conversation/Error/BaseErrorForm';
 import { useConversationStore } from '@/features/Conversation/store';
 
@@ -50,7 +51,7 @@ const TraceIdError = memo<TraceIdErrorProps>(
 
     return (
       <BaseErrorForm
-        avatar={<Icon icon={AlertTriangle} size={24} />}
+        avatar={<Icon icon={AlertTriangle} size={ICON_SIZE.xxl} />}
         title={t(showRetry ? 'unknownError.title' : 'unknownError.sharedTitle')}
         action={
           showRetry ? (
@@ -93,7 +94,7 @@ const TraceIdError = memo<TraceIdErrorProps>(
                 verticalAlign: 'middle',
               }}
             >
-              <Icon icon={DiscordIcon} size={14} />
+              <Icon icon={DiscordIcon} />
               Discord
             </a>
             {traceId && (
@@ -112,7 +113,7 @@ const TraceIdError = memo<TraceIdErrorProps>(
                   onClick={handleCopyTraceId}
                 >
                   {traceId}
-                  <Icon icon={Copy} size={11} style={{ marginLeft: 3, verticalAlign: 'middle' }} />
+                  <Icon icon={Copy} style={{ marginLeft: 3, verticalAlign: 'middle' }} />
                 </code>
               </>
             )}

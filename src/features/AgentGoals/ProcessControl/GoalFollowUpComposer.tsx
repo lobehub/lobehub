@@ -136,7 +136,7 @@ const GoalFollowUpComposer = memo<GoalFollowUpComposerProps>(({ hidden, onSend }
     >
       {!expanded && (
         <button className={styles.pill} ref={triggerRef} type={'button'} onClick={open}>
-          <Icon icon={PlusIcon} size={16} />
+          <Icon icon={PlusIcon} />
           {t('goalProcess.result.followUp.trigger')}
         </button>
       )}

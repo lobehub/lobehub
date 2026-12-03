@@ -112,7 +112,12 @@ const RateLimitState = ({
             {t('cliRateLimitGuide.schedule.cancel')}
           </Button>
           {onHandoff && (
-            <Button icon={<Forward size={14} />} size="small" variant="primary" onClick={onHandoff}>
+            <Button
+              icon={<Forward size="1em" />}
+              size="small"
+              variant="primary"
+              onClick={onHandoff}
+            >
               {t('cliRateLimitGuide.actions.handoff')}
             </Button>
           )}
@@ -123,17 +128,17 @@ const RateLimitState = ({
     return (
       <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
         {onRetry && (
-          <Button icon={<RotateCcw size={14} />} size="small" variant="ghost" onClick={onRetry}>
+          <Button icon={<RotateCcw size="1em" />} size="small" variant="ghost" onClick={onRetry}>
             {t('cliRateLimitGuide.schedule.retryNow')}
           </Button>
         )}
-        <Button icon={<CalendarClock size={14} />} size="small" onClick={schedule.onSchedule}>
+        <Button icon={<CalendarClock size="1em" />} size="small" onClick={schedule.onSchedule}>
           {relativeDuration
             ? t('cliRateLimitGuide.schedule.continueAfter', { duration: relativeDuration })
             : t('cliRateLimitGuide.schedule.continueAfterReset')}
         </Button>
         {onHandoff && (
-          <Button icon={<Forward size={14} />} size="small" variant="primary" onClick={onHandoff}>
+          <Button icon={<Forward size="1em" />} size="small" variant="primary" onClick={onHandoff}>
             {t('cliRateLimitGuide.actions.handoff')}
           </Button>
         )}

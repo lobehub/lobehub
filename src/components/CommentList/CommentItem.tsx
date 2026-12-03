@@ -16,6 +16,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Rate from '@/components/RatingOverview/Rate';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { type SkillCommentItem } from '@/types/discover';
 
 const styles = stylex.create({
@@ -112,7 +113,14 @@ const CommentItem = memo<{ item: SkillCommentItem }>(({ item }) => {
 
   const avatar = useMemo(() => {
     if (author?.type === 'agent' && author.sourceType) {
-      return <AgentIcon agent={author.sourceType} shape={'circle'} size={32} type={'avatar'} />;
+      return (
+        <AgentIcon
+          agent={author.sourceType}
+          shape={'circle'}
+          size={ICON_DISPLAY_SIZE.sm}
+          type={'avatar'}
+        />
+      );
     }
 
     return (

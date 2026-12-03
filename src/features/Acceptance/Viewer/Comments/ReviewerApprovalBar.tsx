@@ -101,11 +101,7 @@ const ReviewerApprovalBar = memo(() => {
   return (
     <Flexbox className={stylex.props(styles.card).className} gap={10}>
       <Flexbox horizontal align={'center'} gap={8}>
-        <Icon
-          color={approvedCurrentRound ? cssVar.colorSuccess : undefined}
-          icon={BadgeCheck}
-          size={18}
-        />
+        <Icon color={approvedCurrentRound ? cssVar.colorSuccess : undefined} icon={BadgeCheck} />
         <Text weight={600}>
           {mine
             ? mine.contextRoundIndex === null

@@ -13,6 +13,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import type { ResourceListVisibilityFilter } from '@/features/ResourceManager/store/initialState';
 import { useHeaderActionSize } from '@/styles/density';
@@ -71,9 +72,9 @@ const ResourceModeToggle = memo(() => {
         return {
           extra:
             option.key === listVisibility ? (
-              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.sm} />
             ) : undefined,
-          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} size={16} />,
+          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} />,
           key: option.key,
           label: t(option.labelKey as never),
           onClick: ({ domEvent }: MenuInfo) => {

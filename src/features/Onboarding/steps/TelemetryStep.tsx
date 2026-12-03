@@ -21,6 +21,7 @@ import { memo, useCallback, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { PRIVACY_URL, TERMS_URL } from '@/const/url';
 import { useUserStore } from '@/store/user';
 
@@ -69,14 +70,14 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
         variant="outlined"
         width={32}
       >
-        <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />
+        <Icon color={cssVar.colorTextDescription} icon={icon} size={ICON_SIZE.md} />
       </Block>
     );
   }, []);
 
   return (
     <Flexbox gap={16}>
-      <ProductLogo size={64} />
+      <ProductLogo size={ICON_DISPLAY_SIZE.xl} />
       <Flexbox style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
           <TypewriterEffect
@@ -167,13 +168,15 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
         {t('telemetry.next')}
       </Button>
       {check && (
-        <Block horizontal align="flex-start" gap={8} variant={'borderless'}>
-          <Icon
-            icon={ShieldCheck}
-            size={16}
-            style={{ color: cssVar.colorSuccess, flexShrink: 0 }}
-          />
-          <Text fontSize={12} type="secondary">
+        <Block
+          horizontal
+          align="flex-start"
+          gap={8}
+          style={{ fontSize: 12 }}
+          variant={'borderless'}
+        >
+          <Icon icon={ShieldCheck} style={{ color: cssVar.colorSuccess, flexShrink: 0 }} />
+          <Text type="secondary">
             {/* New window: Desktop hands it to the system browser, Web keeps onboarding progress */}
             <Trans
               i18nKey={'telemetry.agreement'}

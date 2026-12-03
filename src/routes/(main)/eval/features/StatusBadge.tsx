@@ -52,7 +52,7 @@ const StatusBadge = memo<StatusBadgeProps>(({ status }) => {
 
   return (
     <span className={`${styles.wrapper} ${(styles as any)[config.cls] || styles.default}`}>
-      <Icon icon={config.icon} size={12} />
+      <Icon icon={config.icon} />
       {t(`run.status.${status}` as any)}
     </span>
   );

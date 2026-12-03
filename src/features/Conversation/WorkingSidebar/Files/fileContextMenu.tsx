@@ -133,7 +133,7 @@ export const buildFileContextMenu = (
   const item = (key: string, action: FileMenuAction, label: string, extra?: Partial<Item>) => {
     const { icon: IconComponent, sfSymbol } = ACTION_ICONS[action];
     return {
-      icon: <IconComponent size={14} />,
+      icon: <IconComponent size={'1em'} />,
       key,
       label,
       onClick: () => run(action),

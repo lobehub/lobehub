@@ -30,8 +30,8 @@ const DiagnosticsField = memo(() => {
             {t('diagnostics.export.action')}
           </Button>
           {result && (
-            <Flexbox horizontal align={'center'} gap={4} style={{ minWidth: 0 }}>
-              <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={14} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12, minWidth: 0 }}>
+              <Icon color={cssVar.colorSuccess} icon={CircleCheck} />
               <Text ellipsis fontSize={12} type={'secondary'}>
                 {t('feedback.fields.diagnostics.exported', { fileName: result.fileName })}
               </Text>

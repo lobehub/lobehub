@@ -128,11 +128,11 @@ const CollapsedStatusBadges = memo<{ counts: ProjectTopicStatusCounts }>(({ coun
             {loading ? (
               <RingLoadingIcon
                 ringColor={`color-mix(in srgb, ${cssVar.colorWarning} 28%, transparent)`}
-                size={11}
+                size="1em"
                 style={{ color: cssVar.colorWarning }}
               />
             ) : (
-              icon && <Icon icon={icon} size={{ size: 11, strokeWidth: 2 }} />
+              icon && <Icon icon={icon} />
             )}
             {count}
           </span>

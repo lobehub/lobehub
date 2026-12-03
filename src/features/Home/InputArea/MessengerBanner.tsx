@@ -6,6 +6,7 @@ import type { FC } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { MARKETPLACE_APPS_PATH } from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -16,7 +17,6 @@ import { InputBanner } from './InputBanner';
 // variant does not hide the new one.
 export const MESSENGER_BANNER_ID = 'messenger-v1';
 
-const ICON_SIZE = 16;
 const AVATAR_SIZE = 24;
 
 // Platforms supported by the Messenger feature (see src/features/Messenger/constants.tsx).
@@ -83,8 +83,8 @@ const MessengerBanner = memo(() => {
       onClick={handleNavigateToMessenger}
     >
       <Flexbox horizontal align={'center'} flex={1} gap={8} justify={'space-between'}>
-        <Flexbox horizontal align={'center'} gap={8}>
-          <Icon className={styles.icon} icon={MessageCircleIcon} size={18} />
+        <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+          <Icon className={styles.icon} icon={MessageCircleIcon} />
           <span className={styles.text}>{t('messengerBanner.title')}</span>
         </Flexbox>
         {platformIcons.length > 0 && (
@@ -95,7 +95,7 @@ const MessengerBanner = memo(() => {
                 key={key}
                 style={{ marginLeft: index === 0 ? 0 : -6, zIndex: index }}
               >
-                <PlatformIcon size={ICON_SIZE} />
+                <PlatformIcon size={ICON_SIZE.md} />
               </div>
             ))}
           </div>

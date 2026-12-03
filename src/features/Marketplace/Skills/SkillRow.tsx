@@ -5,6 +5,7 @@ import { MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
 
@@ -80,7 +81,7 @@ const SkillRow = memo<{ onOpen: () => void; showAgents?: boolean; skill: SkillSu
 
     return (
       <div {...stylex.props(styles.row)} onClick={onOpen}>
-        <SkillIcon category={category} size={40} />
+        <SkillIcon category={category} size={ICON_DISPLAY_SIZE.md} />
         <span {...stylex.props(styles.text)}>
           <Text ellipsis weight={500}>
             {skill.name}

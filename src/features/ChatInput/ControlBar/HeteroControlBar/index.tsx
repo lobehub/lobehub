@@ -308,7 +308,7 @@ const HeteroControlBar = memo(() => {
 
   const fullAccessBadge = (
     <div {...stylex.props(styles.fullAccess)}>
-      <Icon icon={CircleAlertIcon} size={14} />
+      <Icon icon={CircleAlertIcon} />
       <span {...stylex.props(styles.fullAccessLabel)}>{tChat('heteroAgent.fullAccess.label')}</span>
     </div>
   );
@@ -343,7 +343,7 @@ const HeteroControlBar = memo(() => {
       })}
     >
       <div {...stylex.props(styles.sdkRuntime, sdkRuntimeClassName)}>
-        <Icon icon={sdkRuntimeIcon} size={14} />
+        <Icon icon={sdkRuntimeIcon} />
         <span {...stylex.props(styles.fullAccessLabel)}>
           {tChat(`heteroAgent.claudeSdkRuntime.state.${runtimeStatus.state}`)}
         </span>

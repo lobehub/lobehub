@@ -159,7 +159,6 @@ const MailboxCard = memo<MailboxCardProps>(({ agentId, disabled, mailbox, onSwit
             <Icon
               className={identityStyles.icon}
               icon={channel?.icon ?? KIND_ICONS[current.kind]}
-              size={18}
             />
             <Text code ellipsis style={{ flex: 1, minWidth: 0 }} weight={500}>
               {current.identifier}
@@ -167,7 +166,7 @@ const MailboxCard = memo<MailboxCardProps>(({ agentId, disabled, mailbox, onSwit
             {current.status !== 'active' && (
               <Tag style={{ flexShrink: 0 }}>{t(STATUS_KEYS[current.status])}</Tag>
             )}
-            <Icon className={identityStyles.icon} icon={ChevronsUpDown} size={14} />
+            <Icon className={identityStyles.icon} icon={ChevronsUpDown} />
           </div>
         </DropdownMenu>
         <DropdownMenu items={moreItems}>

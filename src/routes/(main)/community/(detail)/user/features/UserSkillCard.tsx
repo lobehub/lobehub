@@ -129,7 +129,7 @@ const UserSkillCard = memo<UserSkillCardProps>(
               >
                 {Boolean(ratingAvg) && (
                   <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 13 }}>
-                    <Icon fill={cssVar.colorTextDescription} icon={StarIcon} size={12} />
+                    <Icon fill={cssVar.colorTextDescription} icon={StarIcon} />
                     {ratingAvg?.toFixed(1)}
                   </Flexbox>
                 )}
@@ -195,11 +195,7 @@ const UserSkillCard = memo<UserSkillCardProps>(
           padding={16}
         >
           <Flexbox horizontal align={'center'} gap={4}>
-            <Icon
-              className={stylex.props(styles.secondaryDesc).className}
-              icon={ClockIcon}
-              size={14}
-            />
+            <Icon className={stylex.props(styles.secondaryDesc).className} icon={ClockIcon} />
             <PublishedTime date={updatedAt} xstyle={styles.secondaryDesc} />
           </Flexbox>
         </Flexbox>

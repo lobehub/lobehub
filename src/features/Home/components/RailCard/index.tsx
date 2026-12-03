@@ -67,7 +67,7 @@ const RailCard = memo<RailCardProps>(
     const { contentGap } = useDensityTokens();
 
     const heading = (
-      <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12, minWidth: 0 }}>
         <Text ellipsis className={homeType.sectionLabel}>
           {title}
         </Text>
@@ -78,7 +78,6 @@ const RailCard = memo<RailCardProps>(
             className={'home-rail-card-chevron'}
             color={cssVar.colorTextQuaternary}
             icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-            size={14}
           />
         )}
       </Flexbox>

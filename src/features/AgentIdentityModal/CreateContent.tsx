@@ -198,16 +198,12 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
               {...stylex.props(styles.runtimeEntry)}
               onClick={() => setRuntimeMode(true)}
             >
-              <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+              <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13, minWidth: 0 }}>
                 <Avatar.Group aria-hidden items={runtimeMarks} shape={'circle'} size={16} />
                 <Text ellipsis fontSize={13} type={'secondary'}>
                   {t('settingAgent.identity.externalRuntime')}
                 </Text>
-                <Icon
-                  icon={ChevronRightIcon}
-                  size={14}
-                  {...stylex.props(styles.runtimeEntryChevron)}
-                />
+                <Icon icon={ChevronRightIcon} {...stylex.props(styles.runtimeEntryChevron)} />
               </Flexbox>
             </Button>
           </Tooltip>

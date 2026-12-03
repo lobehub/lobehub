@@ -41,13 +41,15 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     margin-inline-end: 6px;
 
     font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
     color: ${cssVar.colorTextDescription};
   `,
   icon: css`
     flex-shrink: 0;
     margin-inline-end: 6px;
     color: ${cssVar.colorTextDescription};
+  `,
+  root: css`
+    font-size: 12px;
   `,
   statusIcon: css`
     margin-inline-start: 4px;
@@ -67,8 +69,8 @@ const GithubRunCommandInspector = memo<
   const hasResult = !pulse && pluginState && pluginState.success !== undefined;
 
   return (
-    <div className={inspectorTextStyles.root}>
-      <Github className={styles.icon} size={14} />
+    <div className={cx(inspectorTextStyles.root, styles.root)}>
+      <Github className={styles.icon} size="1em" />
       <span className={cx(styles.ghPrefix, pulse && shinyTextStyles.shinyText)}>gh</span>
       {label && (
         <span className={styles.chip}>
@@ -77,9 +79,9 @@ const GithubRunCommandInspector = memo<
       )}
       {hasResult ? (
         isSuccess ? (
-          <Check className={styles.statusIcon} color={cssVar.colorSuccess} size={14} />
+          <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
         ) : (
-          <X className={styles.statusIcon} color={cssVar.colorError} size={14} />
+          <X className={styles.statusIcon} color={cssVar.colorError} size="1em" />
         )
       ) : null}
     </div>

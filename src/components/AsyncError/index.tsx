@@ -7,6 +7,7 @@ import { RotateCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
 /**
@@ -81,8 +82,8 @@ const styles = stylex.create({
   icon: { color: cssVar.colorTextTertiary },
   inline: { paddingBlock: '8px' },
   inlineIcon: { flex: 'none', marginBlockStart: 3, color: cssVar.colorTextTertiary },
-  message: { flexBasis: 'auto', flexGrow: 0, flexShrink: 1, minWidth: 0 },
-  metric: { color: cssVar.colorTextQuaternary },
+  message: { flexBasis: 'auto', flexGrow: 0, flexShrink: 1, minWidth: 0, fontSize: 13 },
+  metric: { fontSize: 13, color: cssVar.colorTextQuaternary },
   page: { flex: '1', width: '100%', minHeight: '320px', padding: '48px' },
 });
 
@@ -119,7 +120,7 @@ const AsyncError = memo<AsyncErrorProps>(
           className={stylex.props(styles.metric).className}
           gap={6}
         >
-          <Icon icon={TriangleAlertIcon} size={14} />
+          <Icon icon={TriangleAlertIcon} />
           <Text color={cssVar.colorTextQuaternary} fontSize={13}>
             {t('asyncState.metricLabel')}
           </Text>
@@ -159,7 +160,6 @@ const AsyncError = memo<AsyncErrorProps>(
               <Icon
                 className={stylex.props(styles.inlineIcon).className}
                 icon={TriangleAlertIcon}
-                size={14}
               />
               <Text color={cssVar.colorTextSecondary} fontSize={13}>
                 {heading}
@@ -210,7 +210,7 @@ const AsyncError = memo<AsyncErrorProps>(
         <Icon
           className={stylex.props(styles.icon).className}
           icon={TriangleAlertIcon}
-          size={variant === 'page' ? 32 : 24}
+          size={variant === 'page' ? ICON_DISPLAY_SIZE.sm : ICON_SIZE.xxl}
         />
         <Flexbox align={'center'} gap={4}>
           <Text fontSize={variant === 'page' ? 16 : 15} weight={600}>

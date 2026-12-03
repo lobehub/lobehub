@@ -62,7 +62,7 @@ interface LocalFileIconProps {
 }
 
 const LocalFileIcon = memo<LocalFileIconProps>(({ name, isDirectory }) => (
-  <Icon icon={resolveIcon(name, isDirectory)} size={16} />
+  <Icon icon={resolveIcon(name, isDirectory)} />
 ));
 
 LocalFileIcon.displayName = 'LocalFileIcon';

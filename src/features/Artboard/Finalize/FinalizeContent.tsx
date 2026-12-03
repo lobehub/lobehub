@@ -163,7 +163,7 @@ const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
       </ScrollArea>
       <Flexbox gap={12} {...stylex.props(styles.footer)}>
         <Flexbox horizontal align="flex-start" gap={8} {...stylex.props(styles.lock)}>
-          <Icon icon={LockIcon} size={14} style={{ marginTop: 3 }} />
+          <Icon icon={LockIcon} style={{ marginTop: 3 }} />
           <span>{t('artboard.finalize.lockNote')}</span>
         </Flexbox>
         <Flexbox horizontal gap={8} justify="flex-end">

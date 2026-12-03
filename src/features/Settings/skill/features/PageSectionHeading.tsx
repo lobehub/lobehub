@@ -79,7 +79,6 @@ const PageSectionHeading = memo<PageSectionHeadingProps>(
           {label}
           <Icon
             icon={ChevronRightIcon}
-            size={16}
             {...stylex.props(styles.chevron, expanded && styles.chevronExpanded)}
           />
         </button>

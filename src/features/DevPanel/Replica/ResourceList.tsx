@@ -59,7 +59,7 @@ const ResourceList = ({
                 type={'button'}
                 onClick={() => onSelect(namespace)}
               >
-                <Boxes className={styles.listIcon} size={14} />
+                <Boxes className={styles.listIcon} size="1em" />
                 <span className={styles.listName}>{name}</span>
                 <span className={replicaStyles.resourceMeta}>
                   {pendingCount > 0 && (

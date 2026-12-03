@@ -4,6 +4,7 @@ import { Block, createStaticStyles, Flexbox, Tag, Text, useTheme } from '@lobehu
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 import { BOT_RUNTIME_STATUSES, type BotRuntimeStatus } from '@/types/botRuntimeStatus';
 
@@ -183,7 +184,7 @@ const PlatformCard = memo<PlatformCardProps>(({ onSelect, platform, status }) =>
       onClick={() => onSelect(platform.id)}
     >
       <Flexbox horizontal align={'center'} className={styles.titleRow} gap={8}>
-        {ColorIcon && <ColorIcon size={24} />}
+        {ColorIcon && <ColorIcon size={ICON_SIZE.xxl} />}
         <Text ellipsis style={{ flex: 1, minWidth: 0 }} weight={600}>
           {platform.name}
         </Text>

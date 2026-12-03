@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import SkeletonBar from '@/components/Skeleton/Bar';
+import { ICON_SIZE } from '@/const/iconSize';
 import QuotaCalendar from '@/features/AgentQuotaCalendar/QuotaCalendarModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -120,7 +121,7 @@ const ActiveRuns = ({ accountId }: { accountId: string }) => {
                 role={'img'}
                 {...stylex.props(styles.runningBadge)}
               >
-                <RunningGlyph size={10} />
+                <RunningGlyph size={ICON_SIZE.xxs} />
               </span>
             )}
           </span>

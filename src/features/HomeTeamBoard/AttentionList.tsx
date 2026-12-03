@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import AuthorChip from '@/features/HomeInbox/AuthorChip';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -243,14 +244,14 @@ const AttentionList = ({ items, now }: { items: AgentRunBoardAttentionItem[]; no
           {...stylex.props(styles.rail)}
           onClick={() => setCollapsed(false)}
         >
-          <Icon icon={PanelRightOpenIcon} size={16} />
+          <Icon icon={PanelRightOpenIcon} size={ICON_SIZE.md} />
           {counts.map(({ count, status }) => (
             <span
               data-testid={`team-board-attention-rail-${status}`}
               key={status}
               {...sx(styles.railCount, { color: RUN_STATUS_VISUALS[status].color })}
             >
-              <Icon icon={RUN_STATUS_VISUALS[status].icon} size={14} />
+              <Icon icon={RUN_STATUS_VISUALS[status].icon} size={ICON_SIZE.sm} />
               {count}
             </span>
           ))}

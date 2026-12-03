@@ -66,7 +66,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         nameSuffix={
           <>
             {model.abilities?.imageOutput && <ImageOutputMark />}
-            {disabled && <Icon aria-hidden icon={LockIcon} size={12} style={{ flex: 'none' }} />}
+            {disabled && <Icon aria-hidden icon={LockIcon} style={{ flex: 'none' }} />}
             {badge && (
               <Tag color="green" size="small" style={{ flex: 'none' }}>
                 {badge}

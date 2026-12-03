@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 
 export const useCategory = () => {
   const { t } = useTranslation('discover');
@@ -13,7 +14,7 @@ export const useCategory = () => {
     () =>
       uniqBy(DEFAULT_MODEL_PROVIDER_LIST, (item) => item.id).map((item) => {
         return {
-          icon: <ProviderIcon provider={item.id} size={18} type={'mono'} />,
+          icon: <ProviderIcon provider={item.id} size={ICON_SIZE.sm} type={'mono'} />,
           key: item.id,
           label: item.name,
         };

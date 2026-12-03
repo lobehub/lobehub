@@ -74,7 +74,7 @@ const ContextCommands = memo(() => {
               >
                 <span style={{ opacity: 0.5 }}>{contextName}</span>
                 <ChevronRight
-                  size={14}
+                  size="1em"
                   style={{
                     display: 'inline',
                     marginInline: '6px',
@@ -121,7 +121,7 @@ const ContextCommands = memo(() => {
               >
                 <span style={{ opacity: 0.5 }}>{settingsContextName}</span>
                 <ChevronRight
-                  size={14}
+                  size="1em"
                   style={{
                     display: 'inline',
                     marginInline: '6px',

@@ -21,6 +21,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import TailMarquee from '@/components/TailMarquee';
+import { ICON_SIZE } from '@/const/iconSize';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { startProjectTopicDraft } from '@/features/Projects/WorkingDirectories/startProjectTopicDraft';
@@ -115,9 +116,9 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
           <Flexbox horizontal align="center" gap={8} height={24} style={{ overflow: 'hidden' }}>
             <Center color={cssVar.colorTextTertiary} flex={'none'} height={18} width={18}>
               {device ? (
-                getDeviceIcon(device.platform, 15)
+                getDeviceIcon(device.platform, ICON_SIZE.sm)
               ) : (
-                <Icon icon={MonitorIcon} size={{ size: 15, strokeWidth: 1.5 }} />
+                <Icon icon={MonitorIcon} size={{ size: ICON_SIZE.sm, strokeWidth: 1.5 }} />
               )}
             </Center>
             <Text ellipsis fontSize={14} style={{ flex: categoryKey ? '0 1 auto' : 1 }}>

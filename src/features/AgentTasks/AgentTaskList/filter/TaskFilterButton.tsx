@@ -131,7 +131,7 @@ const TaskFilterButton = memo<TaskFilterButtonProps>(({ fields, filter, setFilte
 
     const fieldItem = (field: TaskFilterFieldDef): DropdownItem => ({
       children: field.kind === 'date' ? dateWindowItems(field) : setOptionItems(field),
-      icon: <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} size={16} />,
+      icon: <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} />,
       key: field.key,
       label: field.label,
       type: 'submenu' as const,
@@ -148,7 +148,7 @@ const TaskFilterButton = memo<TaskFilterButtonProps>(({ fields, filter, setFilte
         { key: 'divider-dates', type: 'divider' as const },
         {
           children: dateFields.map(fieldItem),
-          icon: <Icon color={cssVarJs.colorTextSecondary} icon={CalendarIcon} size={16} />,
+          icon: <Icon color={cssVarJs.colorTextSecondary} icon={CalendarIcon} />,
           key: 'dates',
           label: t('taskList.filter.field.dates'),
           type: 'submenu' as const,
@@ -157,7 +157,7 @@ const TaskFilterButton = memo<TaskFilterButtonProps>(({ fields, filter, setFilte
     }
 
     const contentItem: DropdownItem = {
-      icon: <Icon color={cssVarJs.colorTextSecondary} icon={TextSearchIcon} size={16} />,
+      icon: <Icon color={cssVarJs.colorTextSecondary} icon={TextSearchIcon} />,
       key: 'content',
       label: t('taskList.filter.contentContains', { text: search.trim() }),
       onClick: () => {

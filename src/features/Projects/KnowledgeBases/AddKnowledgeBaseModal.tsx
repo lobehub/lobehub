@@ -8,6 +8,7 @@ import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import KnowledgeIcon from '@/components/KnowledgeIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useProjectStore } from '@/store/project';
 import { KnowledgeType } from '@/types/knowledgeBase';
@@ -81,7 +82,11 @@ function AddKnowledgeBaseContent({ existingIds, projectId, visibility }: AddKnow
             const isAdded = added.includes(item.id);
             return (
               <Flexbox horizontal align="center" gap={12} key={item.id} paddingBlock={8}>
-                <KnowledgeIcon name={item.name} size={28} type={KnowledgeType.KnowledgeBase} />
+                <KnowledgeIcon
+                  name={item.name}
+                  size={ICON_DISPLAY_SIZE.xs}
+                  type={KnowledgeType.KnowledgeBase}
+                />
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Text ellipsis weight={500}>
                     {item.name}

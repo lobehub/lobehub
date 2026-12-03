@@ -29,7 +29,7 @@ export const ImageRefLabel = memo<{ number: number }>(({ number }) => {
 
   return (
     <span {...stylex.props(styles.label)}>
-      <Icon icon={ImageIcon} size={12} />
+      <Icon icon={ImageIcon} />
       {t('upload.image.label', { number })}
     </span>
   );

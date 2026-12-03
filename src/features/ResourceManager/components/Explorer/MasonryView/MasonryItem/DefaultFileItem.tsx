@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 import { type AsyncTaskStatus, type IAsyncTaskError } from '@/types/asyncTask';
@@ -88,9 +89,9 @@ const DefaultFileItem = memo<DefaultFileItemProps>(
           style={{ minHeight: 180 }}
         >
           {isFolder ? (
-            <Folder size={64} strokeWidth={1.5} />
+            <Folder size={ICON_DISPLAY_SIZE.xl} strokeWidth={1.5} />
           ) : (
-            <FileIcon fileName={name} fileType={fileType} size={64} />
+            <FileIcon fileName={name} fileType={fileType} size={ICON_DISPLAY_SIZE.xl} />
           )}
           <div className={styles.name} style={{ textAlign: 'center' }}>
             {name}

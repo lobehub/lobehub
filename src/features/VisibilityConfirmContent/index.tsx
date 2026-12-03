@@ -209,7 +209,7 @@ const VisibilityConfirmContent = memo<VisibilityConfirmContentProps>(
           return (
             <li className={styles.row} key={item.key}>
               <span className={`${styles.rowIcon} ${rowIconClass(item.tone)}`}>
-                <Icon icon={ItemIcon} size={14} />
+                <Icon icon={ItemIcon} />
               </span>
               <span className={item.emphasis ? styles.emphasis : undefined}>
                 {t(item.key as any)}

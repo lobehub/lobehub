@@ -22,6 +22,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
   canRemoveClaudeCodeToken,
@@ -68,6 +69,8 @@ const styles = createStaticStyles(({ css }) => ({
     padding-block: 6px;
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadiusSM};
+
+    font-size: 13px;
 
     transition: background 0.15s;
 
@@ -151,8 +154,8 @@ const TokenSection = memo<TokenSectionProps>(
     if (tokenStatus.status === 'unknown') {
       return (
         <Flexbox gap={8}>
-          <Flexbox horizontal align="center" gap={6}>
-            <KeyRound size={12} />
+          <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+            <KeyRound size="1em" />
             <span className={styles.sectionLabel}>{t('heterogeneousStatus.cloud.tokenLabel')}</span>
           </Flexbox>
           <Flexbox horizontal align="center" gap={8}>
@@ -228,8 +231,8 @@ const TokenSection = memo<TokenSectionProps>(
     return (
       <Flexbox gap={8}>
         <Flexbox horizontal align="center" justify="space-between">
-          <Flexbox horizontal align="center" gap={6}>
-            <KeyRound size={12} />
+          <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+            <KeyRound size="1em" />
             <span className={styles.sectionLabel}>{t('heterogeneousStatus.cloud.tokenLabel')}</span>
           </Flexbox>
           <Flexbox horizontal align="center" gap={12}>
@@ -257,7 +260,7 @@ const TokenSection = memo<TokenSectionProps>(
           <Flexbox horizontal align="center" gap={8}>
             <Tag
               color="success"
-              icon={<CheckCircle2 size={11} />}
+              icon={<CheckCircle2 size="1em" />}
               style={{ display: 'flex', alignItems: 'center', gap: 4 }}
             >
               {tokenStatus.display}
@@ -340,8 +343,8 @@ const RepoListSection = memo<RepoListSectionProps>(({ repos, onReposChange }) =>
         <div className={styles.repoList}>
           {repos.map((repo) => (
             <div className={styles.repoItem} key={repo}>
-              <Github size={14} style={{ flexShrink: 0 }} />
-              <Text ellipsis fontSize={13} style={{ flex: 1 }}>
+              <Github size="1em" style={{ flexShrink: 0 }} />
+              <Text ellipsis style={{ flex: 1 }}>
                 {repo}
               </Text>
               <button
@@ -349,7 +352,7 @@ const RepoListSection = memo<RepoListSectionProps>(({ repos, onReposChange }) =>
                 disabled={!canEdit}
                 onClick={(e) => removeRepo(repo, e)}
               >
-                <X size={12} />
+                <X size={ICON_SIZE.xs} />
               </button>
             </div>
           ))}
@@ -417,7 +420,11 @@ const CloudHeterogeneousConfig = memo<CloudHeterogeneousConfigProps>(
     const githubCredOptions = githubCreds.map((cred) => ({
       label: (
         <span className={styles.credOption}>
-          {cred.oauthAvatar ? <Avatar avatar={cred.oauthAvatar} size={16} /> : <Github size={14} />}
+          {cred.oauthAvatar ? (
+            <Avatar avatar={cred.oauthAvatar} size={16} />
+          ) : (
+            <Github size="1em" />
+          )}
           <span>{cred.name}</span>
           {cred.oauthUsername && (
             <Text as={'span'} fontSize={12} type={'secondary'}>
@@ -465,8 +472,8 @@ const CloudHeterogeneousConfig = memo<CloudHeterogeneousConfigProps>(
           {/* ── GitHub OAuth Credential ── */}
           <Flexbox gap={8}>
             <Flexbox horizontal align="center" justify="space-between">
-              <Flexbox horizontal align="center" gap={6}>
-                <Github size={12} />
+              <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                <Github size="1em" />
                 <span className={styles.sectionLabel}>
                   {t('heterogeneousStatus.cloud.githubLabel')}
                 </span>

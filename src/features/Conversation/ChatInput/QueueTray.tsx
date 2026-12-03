@@ -8,6 +8,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useSingleton } from '@/hooks/useSingleton';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
@@ -107,6 +108,7 @@ const styles = stylex.create({
     paddingBlock: '6px',
     paddingInlineStart: densityTokens['--lobe-density-content-gap'],
     paddingInlineEnd: '8px',
+    fontSize: '13px',
   },
   itemDivider: {
     borderBlockStartWidth: '1px',
@@ -162,7 +164,7 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
       gap={4}
       title={file.name}
     >
-      <FileIcon fileName={file.name} fileType={file.mimeType} size={14} />
+      <FileIcon fileName={file.name} fileType={file.mimeType} size={ICON_SIZE.xs} />
       <span {...stylex.props(styles.fileChipName)}>{file.name}</span>
     </Flexbox>
   );
@@ -347,7 +349,7 @@ const QueueTray = memo(() => {
             gap={8}
             key={msg.id}
           >
-            <Icon {...stylex.props(styles.icon)} icon={ListEnd} size={14} />
+            <Icon {...stylex.props(styles.icon)} icon={ListEnd} />
             <Flexbox
               horizontal
               align={'center'}
@@ -378,7 +380,7 @@ const QueueTray = memo(() => {
                   focusable control carrying the wording as its name. */}
               <Tooltip title={rowHint}>
                 <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={13} />
+                  <Icon icon={Info} size={ICON_SIZE.xs} />
                 </button>
               </Tooltip>
               <span {...stylex.props(styles.hintText)}>{rowHint}</span>

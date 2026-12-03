@@ -42,7 +42,7 @@ const ActivateDevice = memo<BuiltinRenderProps<ActivateDeviceParams, ActivateDev
     if (typeof content === 'string' && content.length > 0) {
       return (
         <div {...stylex.props(styles.failure)}>
-          <Icon icon={AlertTriangleIcon} size={14} />
+          <Icon icon={AlertTriangleIcon} />
           <span>
             {t('builtins.lobe-remote-device.render.activationFailed')}: {content}
           </span>

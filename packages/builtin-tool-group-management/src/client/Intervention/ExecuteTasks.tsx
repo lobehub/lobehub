@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinInterventionProps } from '@lobechat/types';
 import {
   AccordionHeader,
@@ -128,7 +129,7 @@ const TaskEditor = memo<TaskEditorProps>(({ task, index, onChange, onDelete }) =
               />
               <Flexbox horizontal align={'center'} gap={8} onClick={stopPropagation}>
                 <Tooltip title={t('agentGroupManagement.executeTask.intervention.timeout')}>
-                  <Clock size={14} />
+                  <Clock size={ICON_SIZE.sm} />
                 </Tooltip>
                 <InputNumber
                   className={stylex.props(styles.timeoutInput).className}
@@ -143,7 +144,7 @@ const TaskEditor = memo<TaskEditorProps>(({ task, index, onChange, onDelete }) =
                 <Icon
                   className={stylex.props(styles.deleteButton).className}
                   icon={Trash2}
-                  size={{ size: 16 }}
+                  size={{ size: ICON_SIZE.md }}
                   onClick={handleDelete}
                 />
               </Flexbox>

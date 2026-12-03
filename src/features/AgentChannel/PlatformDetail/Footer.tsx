@@ -333,7 +333,7 @@ export const FooterActions = memo<FooterActionsProps>(
               <Button
                 danger
                 disabled={disabled || saving || connecting}
-                icon={<Trash2 size={16} />}
+                icon={<Trash2 size="1em" />}
                 onClick={onDelete}
               >
                 {t('channel.removeChannel')}
@@ -345,7 +345,7 @@ export const FooterActions = memo<FooterActionsProps>(
               {showConnectionActions && (
                 <Button
                   disabled={writeDisabled || saving || connecting}
-                  icon={<RefreshCw size={16} />}
+                  icon={<RefreshCw size="1em" />}
                   loading={testing}
                   onClick={onTestConnection}
                 >

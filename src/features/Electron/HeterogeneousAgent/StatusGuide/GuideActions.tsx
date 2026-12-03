@@ -35,7 +35,7 @@ const GuideActions = ({
     <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
       {showRetryButton && (
         <Button
-          icon={<RotateCcw size={14} />}
+          icon={<RotateCcw size="1em" />}
           size="small"
           variant={retryPrimary ? 'primary' : 'outline'}
           onClick={onRetry}
@@ -44,13 +44,13 @@ const GuideActions = ({
         </Button>
       )}
       {showSystemToolsButton && (
-        <Button icon={<Settings2 size={14} />} size="small" onClick={onOpenSystemTools}>
+        <Button icon={<Settings2 size="1em" />} size="small" onClick={onOpenSystemTools}>
           {openSystemToolsLabel}
         </Button>
       )}
       {showDocsButton && docsUrl && openDocsLabel && (
         <Button
-          icon={<ExternalLink size={14} />}
+          icon={<ExternalLink size="1em" />}
           size="small"
           variant={retryPrimary ? 'outline' : 'primary'}
           onClick={() => {

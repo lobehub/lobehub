@@ -36,6 +36,7 @@ import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { avatarRemountKey, openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import { CHIEF_AGENT_ARTWORKS, DEFAULT_CHIEF_AGENT_ARTWORK } from '@/features/ChiefAgent/artwork';
 import { HOME_PORTRAIT_VISIBLE_RATIO } from '@/features/Home/portraitFraming';
@@ -532,7 +533,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={CircleUserRound} size={16} />
+              <Icon icon={CircleUserRound} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.avatar')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -580,7 +581,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={PersonStanding} size={16} />
+              <Icon icon={PersonStanding} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.fullBody')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -592,7 +593,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                     src={fullBody}
                   />
                 ) : (
-                  <Icon icon={PersonStanding} size={64} />
+                  <Icon icon={PersonStanding} size={ICON_DISPLAY_SIZE.xl} />
                 )}
                 {showFramePreview && fullBody ? (
                   <div className={styles.framePreview}>
@@ -739,7 +740,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                             </>
                           ) : (
                             <Center className={styles.referenceEmpty}>
-                              <Icon icon={ImagePlus} size={18} />
+                              <Icon icon={ImagePlus} size={ICON_SIZE.lg} />
                             </Center>
                           )}
                         </div>

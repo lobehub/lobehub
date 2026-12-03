@@ -180,6 +180,7 @@ const styles = stylex.create({
     alignSelf: 'center',
     display: 'inline-flex',
     flexShrink: 0,
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
     marginInlineEnd: -4,
   },
   tab: {
@@ -253,12 +254,7 @@ export const FolderCard = memo<FolderCardProps>(({ overviewStatus, project }) =>
             <div {...stylex.props(styles.nameRow)}>
               {isFavorite && (
                 <span {...stylex.props(styles.star)}>
-                  <Icon
-                    color={cssVar.colorWarning}
-                    fill={cssVar.colorWarning}
-                    icon={StarIcon}
-                    size={13}
-                  />
+                  <Icon color={cssVar.colorWarning} fill={cssVar.colorWarning} icon={StarIcon} />
                 </span>
               )}
               <span {...stylex.props(styles.name)}>{project.name}</span>

@@ -99,7 +99,7 @@ const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspe
 
     return (
       <div className={cx(inspectorTextStyles.root, styles.root)}>
-        <Icon className={styles.icon} size={14} />
+        <Icon className={styles.icon} size="1em" />
         <span
           className={cx(
             styles.label,

@@ -16,6 +16,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   getManagedDeviceWakeRefusal,
   wakeManagedDeviceAndWait,
@@ -64,6 +65,7 @@ const styles = stylex.create({
     borderBlockStartWidth: 1,
     paddingBlock: 12,
     paddingInline: densityTokens['--lobe-density-card-padding'],
+    fontSize: 12,
   },
   header: {
     paddingBlock: densityTokens['--lobe-density-card-padding'],
@@ -317,7 +319,7 @@ const CloudMachineSummaryCard = ({
       >
         <Flexbox horizontal align={'center'} flex={1} gap={12} style={{ minWidth: 200 }}>
           <span {...stylex.props(styles.iconTile)}>
-            <Icon icon={CloudIcon} size={20} />
+            <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
           </span>
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
@@ -362,7 +364,7 @@ const CloudMachineSummaryCard = ({
         <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
           {wakeable && (
             <Button
-              icon={<Icon icon={PlayIcon} size={14} />}
+              icon={<Icon icon={PlayIcon} />}
               loading={waking}
               size={'small'}
               variant={'primary'}
@@ -372,14 +374,14 @@ const CloudMachineSummaryCard = ({
             </Button>
           )}
           <Button
-            icon={<Icon icon={SquareTerminalIcon} size={14} />}
+            icon={<Icon icon={SquareTerminalIcon} />}
             size={'small'}
             onClick={() => navigate(`/settings/devices/${device.deviceId}?tab=terminal`)}
           >
             {t('settingAgent.envPage.cloud.openTerminal')}
           </Button>
           <Button
-            icon={<Icon icon={SettingsIcon} size={14} />}
+            icon={<Icon icon={SettingsIcon} />}
             size={'small'}
             onClick={() => navigate(`/settings/devices/${device.deviceId}`)}
           >
@@ -393,12 +395,8 @@ const CloudMachineSummaryCard = ({
         <Flexbox gap={12} {...stylex.props(styles.metaSection)}>
           {device.defaultCwd && (
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={6} style={{ flex: 'none' }}>
-                <Icon
-                  icon={FolderIcon}
-                  size={13}
-                  style={{ color: 'var(--lobe-color-text-tertiary)' }}
-                />
+              <Flexbox horizontal align={'center'} gap={6} style={{ flex: 'none', fontSize: 12 }}>
+                <Icon icon={FolderIcon} style={{ color: 'var(--lobe-color-text-tertiary)' }} />
                 <Text fontSize={12} type={'secondary'}>
                   {t('devices.card.workingDir')}
                 </Text>
@@ -434,7 +432,7 @@ const CloudMachineSummaryCard = ({
 
       {wakeable && (
         <Flexbox horizontal align={'flex-start'} gap={8} {...stylex.props(styles.footer)}>
-          <Icon icon={ZapIcon} size={14} {...stylex.props(styles.noteIcon)} />
+          <Icon icon={ZapIcon} {...stylex.props(styles.noteIcon)} />
           <Text fontSize={12} type={'secondary'}>
             {t('settingAgent.envPage.cloud.sleepingNote')}
           </Text>

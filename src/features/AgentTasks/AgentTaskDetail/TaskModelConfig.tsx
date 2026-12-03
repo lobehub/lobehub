@@ -1,6 +1,9 @@
+import { Flexbox, type SelectProps, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback } from 'react';
 
+import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
@@ -12,6 +15,22 @@ import AssigneeConfigPlaceholder from './AssigneeConfigPlaceholder';
 import { HeterogeneousTaskConfig } from './HeterogeneousTaskConfig';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 import { useAssigneeConfigResolving } from './useActiveTaskDetail';
+
+const SELECT_STYLE = { maxWidth: '100%', minWidth: 0, paddingInline: 8 };
+
+const renderPropertyLabel: SelectProps['labelRender'] = (option) => {
+  const { id, title } = option as { id?: string; title?: string };
+  if (!id) return option.label;
+
+  return (
+    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
+      <ModelIcon model={id} size={ICON_SIZE.md} />
+      <Text ellipsis weight={500}>
+        {title || id}
+      </Text>
+    </Flexbox>
+  );
+};
 
 const TaskModelConfig = memo(() => {
   const { allowed: canEditTask } = usePermission('create_content');
@@ -78,8 +97,9 @@ const TaskModelConfig = memo(() => {
       <ModelSelect
         initialWidth
         disabled={!canEditTask}
+        labelRender={renderPropertyLabel}
         popupWidth={400}
-        style={{ maxWidth: '100%', minWidth: 0 }}
+        style={SELECT_STYLE}
         value={{ model, provider }}
         variant={'borderless'}
         onChange={handleChange}

@@ -6,6 +6,7 @@ import { ArrowRight, Beaker } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
 import RunRow from './RunRow';
@@ -86,7 +87,7 @@ const SummaryCard = memo<SummaryCardProps>(({ experiment }) => {
       <Flexbox horizontal align="flex-start" gap={12} justify="space-between">
         <Flexbox horizontal align="center" gap={12} style={{ minWidth: 0 }}>
           <div className={styles.iconBox}>
-            <Icon icon={Beaker} size={22} />
+            <Icon icon={Beaker} size={ICON_SIZE.xl} />
           </div>
           <Flexbox gap={2} style={{ minWidth: 0 }}>
             <WorkspaceLink className={styles.name} to={`/eval/experiments/${experiment.id}`}>
@@ -100,7 +101,7 @@ const SummaryCard = memo<SummaryCardProps>(({ experiment }) => {
           </Flexbox>
         </Flexbox>
         <WorkspaceLink className={styles.detailLink} to={`/eval/experiments/${experiment.id}`}>
-          <Icon icon={ArrowRight} size={16} />
+          <Icon icon={ArrowRight} size={ICON_SIZE.md} />
         </WorkspaceLink>
       </Flexbox>
 

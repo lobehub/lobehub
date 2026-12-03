@@ -342,7 +342,7 @@ export const useAgentDropdownMenu = ({
                             width: 14,
                           }}
                         >
-                          {assignedLabelIds.has(label.id) ? <Icon icon={Check} size={14} /> : null}
+                          {assignedLabelIds.has(label.id) ? <Icon icon={Check} /> : null}
                         </span>
                         <span
                           style={{

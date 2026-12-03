@@ -8,6 +8,7 @@ import { useActiveWorkspace } from '@/business/client/hooks/useActiveWorkspace';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import { ProductLogo } from '@/components/Branding';
 import WorkspaceAvatar from '@/components/WorkspaceAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import UserAvatar from '@/features/User/UserAvatar';
 import { densityVars } from '@/styles/densityVars';
 
@@ -94,6 +95,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding-block: 3px;
     padding-inline: 6px;
     border-radius: ${cssVar.borderRadius};
+    font-size: 13px;
   `,
 }));
 
@@ -113,11 +115,11 @@ const ShellTopBar = ({ actions, onBack, scope, title, titleExtra }: ShellTopBarP
         onClick={onBack}
       >
         <div className={`shell-brand-mark ${styles.mark}`}>
-          <ProductLogo size={22} />
+          <ProductLogo size={ICON_SIZE.xl} />
         </div>
         {onBack && (
           <div className={`shell-brand-back ${styles.back}`}>
-            <Icon icon={ArrowLeft} size={17} />
+            <Icon icon={ArrowLeft} size={ICON_SIZE.md} />
           </div>
         )}
       </div>
@@ -136,7 +138,7 @@ const ShellTopBar = ({ actions, onBack, scope, title, titleExtra }: ShellTopBarP
             <Text fontSize={13} weight={600}>
               {scopeName}
             </Text>
-            {switchable && <ChevronsUpDownIcon color={cssVar.colorTextQuaternary} size={12} />}
+            {switchable && <ChevronsUpDownIcon color={cssVar.colorTextQuaternary} size="1em" />}
           </Flexbox>
         ))}
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { RunCommandState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 import { cx } from '@lobehub/ui';
@@ -24,6 +25,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -79,10 +81,10 @@ export const RunCommandInspector = memo<RunCommandInspectorProps>(
 
     // Brand icon leads the row (before the label); otherwise the terminal glyph sits in the chip.
     const leading = BrandIcon ? (
-      <BrandIcon className={stylex.props(styles.leadingIcon).className} size={14} />
+      <BrandIcon className={stylex.props(styles.leadingIcon).className} size={ICON_SIZE.sm} />
     ) : null;
     const chipIcon = BrandIcon ? null : (
-      <SquareChevronRight className={stylex.props(styles.terminalIcon).className} size={14} />
+      <SquareChevronRight className={stylex.props(styles.terminalIcon).className} size="1em" />
     );
 
     if (isArgumentsStreaming) {
@@ -125,13 +127,13 @@ export const RunCommandInspector = memo<RunCommandInspectorProps>(
             <Check
               className={stylex.props(styles.statusIcon).className}
               color={cssVar.colorSuccess}
-              size={14}
+              size="1em"
             />
           ) : (
             <X
               className={stylex.props(styles.statusIcon).className}
               color={cssVar.colorError}
-              size={14}
+              size="1em"
             />
           )
         ) : null}

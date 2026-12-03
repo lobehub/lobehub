@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
 import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isCustomBranding } from '@/const/version';
 import { useDensityTokens, useInterfaceDensity } from '@/styles/density';
 import { type AiProviderSourceType } from '@/types/aiProvider';
@@ -193,7 +194,11 @@ const Context = memo(
 
     const tag = (
       <Tag className={stylex.props(styles.token).className} size={'small'}>
-        {contextWindowTokens === 0 ? <InfinityIcon size={17} strokeWidth={1.6} /> : tokensText}
+        {contextWindowTokens === 0 ? (
+          <InfinityIcon size={ICON_SIZE.md} strokeWidth={1.6} />
+        ) : (
+          tokensText
+        )}
       </Tag>
     );
 
@@ -309,7 +314,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
           gap={8}
           style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden' }}
         >
-          <ModelIcon model={id} size={compact ? iconSize : 20} />
+          <ModelIcon model={id} size={compact ? iconSize : ICON_SIZE.xl} />
           <Text
             style={mobile ? { maxWidth: '60vw' } : { minWidth: 0, overflow: 'hidden' }}
             ellipsis={{
@@ -404,7 +409,7 @@ interface LabelRendererProps {
 
 export const LabelRenderer = memo<LabelRendererProps>(({ Icon, label }) => (
   <Flexbox horizontal align={'center'} gap={8}>
-    <Icon size={20} />
+    <Icon size={ICON_SIZE.xl} />
     <span>{label}</span>
   </Flexbox>
 ));

@@ -6,6 +6,7 @@ import { ChevronRightIcon, FolderGit2Icon, FolderIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sidebarRow } from '@/styles/density.stylex';
 
 const styles = stylex.create({
@@ -108,9 +109,9 @@ const OverviewHeader = memo<OverviewHeaderProps>(
       >
         <span {...stylex.props(styles.tile)}>
           {repoType === 'github' ? (
-            <Github size={16} />
+            <Github size={ICON_SIZE.md} />
           ) : (
-            <Icon icon={repoType ? FolderGit2Icon : FolderIcon} size={16} />
+            <Icon icon={repoType ? FolderGit2Icon : FolderIcon} size={ICON_SIZE.md} />
           )}
         </span>
         <span {...stylex.props(styles.identity)}>
@@ -132,7 +133,7 @@ const OverviewHeader = memo<OverviewHeaderProps>(
           </span>
         </span>
         <span {...stylex.props(styles.chevron)}>
-          <Icon icon={ChevronRightIcon} size={14} />
+          <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} />
         </span>
       </Flexbox>
     );

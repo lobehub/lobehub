@@ -114,8 +114,8 @@ const KimiCodeQuotaMenu = memo<KimiCodeQuotaMenuProps>(({ deviceId, env }) => {
       return (
         <Flexbox className={stylex.props(styles.extraUsage).className} gap={4}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={WalletIcon} size={14} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+              <Icon icon={WalletIcon} />
               <Text strong style={{ fontSize: 12 }}>
                 {t('heteroAgent.kimiCodeQuota.extraUsage')}
               </Text>

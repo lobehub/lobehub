@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceMemberProfiles } from '@/business/client/hooks/useWorkspaceMemberProfiles';
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import AuthorChip from '@/features/HomeInbox/AuthorChip';
 import { useInterfaceDensity } from '@/styles/density';
@@ -54,7 +55,7 @@ const styles = stylex.create({
     textAlign: 'start',
   },
   // 4px + 20px avatar + 4px = the 28px compact section header.
-  agentCompact: { paddingBlock: 4 },
+  agentCompact: { fontSize: 13, paddingBlock: 4 },
   moreButton: {
     backgroundColor: 'transparent',
     borderStyle: 'none',
@@ -283,7 +284,7 @@ const Bar = ({
                 <Icon
                   color={cssVar.colorBgContainer}
                   icon={RUN_STATUS_VISUALS.needs_human.icon}
-                  size={14}
+                  size={ICON_SIZE.sm}
                 />
               </span>
             </span>
@@ -384,7 +385,6 @@ const Lane = ({
         <Icon
           color={cssVar.colorTextQuaternary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-          size={14}
         />
         <AgentAvatar
           agentId={lane.agentId}

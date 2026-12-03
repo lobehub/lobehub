@@ -15,6 +15,7 @@ import { Edit, EllipsisVertical, type LucideIcon, Server, Trash2, User } from 'l
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEvalStore } from '@/store/eval';
 
@@ -103,7 +104,7 @@ const BenchmarkTitleBar = memo<BenchmarkTitleBarProps>(
       {
         danger: !builtIn,
         disabled: builtIn,
-        icon: <Trash2 size={16} />,
+        icon: <Trash2 size="1em" />,
         key: 'delete',
         label: builtIn ? t('benchmark.actions.delete.builtIn') : t('common.delete'),
         onClick: handleDelete,
@@ -116,7 +117,7 @@ const BenchmarkTitleBar = memo<BenchmarkTitleBarProps>(
       <Flexbox horizontal align="start" justify="space-between">
         <Flexbox horizontal align="start" gap={12}>
           <div {...stylex.props(styles.iconBox, byUser ? styles.iconUser : styles.iconSystem)}>
-            <Icon icon={byUser ? User : systemIcon} size={20} />
+            <Icon icon={byUser ? User : systemIcon} size={ICON_SIZE.xl} />
           </div>
           <Flexbox gap={4}>
             <h1 {...stylex.props(styles.title)}>{benchmark.name}</h1>

@@ -16,6 +16,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
+import { ICON_SIZE } from '@/const/iconSize';
 import { AttachmentMenu } from '@/features/AttachmentInput';
 import RichTextMessage from '@/features/Conversation/Messages/User/components/RichTextMessage';
 import { TypoBar } from '@/features/EditorCanvas';
@@ -253,7 +254,7 @@ const CommentCard = memo<CommentCardProps>(
           {compact ? (
             // Name over time, the way a card in a narrow column reads best.
             <Flexbox gap={2} style={{ minWidth: 0 }}>
-              <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+              <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13, minWidth: 0 }}>
                 <MemberProfilePopup userId={comment.authorUserId}>
                   <Text ellipsis fontSize={13} weight={600}>
                     {authorName}
@@ -261,7 +262,7 @@ const CommentCard = memo<CommentCardProps>(
                 </MemberProfilePopup>
                 {replyToName && (
                   <>
-                    <ChevronRight aria-hidden className={styles.replyTargetIcon} size={12} />
+                    <ChevronRight aria-hidden className={styles.replyTargetIcon} size="1em" />
                     <Text ellipsis fontSize={13} weight={600}>
                       {replyToName}
                     </Text>
@@ -287,7 +288,7 @@ const CommentCard = memo<CommentCardProps>(
           )}
           {!compact && replyToName && (
             <>
-              <ChevronRight aria-hidden className={styles.replyTargetIcon} size={14} />
+              <ChevronRight aria-hidden className={styles.replyTargetIcon} size={ICON_SIZE.sm} />
               <Text fontSize={14} weight={600}>
                 {replyToName}
               </Text>

@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sidebarRow } from '@/styles/density.stylex';
 
 /**
@@ -238,12 +239,12 @@ const OptionRow = memo<OptionRowProps>(
           {extra}
         </div>
       ) : null}
-      {arrow ? <Icon icon={ChevronRightIcon} size={14} /> : null}
+      {arrow ? <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} /> : null}
       {active && !arrow ? (
         <Icon
           className={stylex.props(styles.check, disabled && styles.dimmed).className}
           icon={CheckIcon}
-          size={14}
+          size={ICON_SIZE.xs}
         />
       ) : null}
     </div>

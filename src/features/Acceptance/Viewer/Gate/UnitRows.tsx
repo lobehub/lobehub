@@ -8,6 +8,8 @@ import { Check, CircleDashed, Info, type LucideIcon, TriangleAlert } from 'lucid
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { splitUnitTitle, type UnitRemark, unitRemark } from './gateSummary';
 import { gateStyles } from './styles';
 import { useUnitMeta } from './useUnitMeta';
@@ -103,7 +105,7 @@ const UnitRow = ({ active, glyph, meta, onSelect, remark, title }: UnitRowProps)
       onClick={onSelect}
     >
       <span {...stylex.props(styles.glyph)}>
-        <Icon color={glyph.color} icon={glyph.icon} size={16} />
+        <Icon color={glyph.color} icon={glyph.icon} size={ICON_SIZE.sm} />
       </span>
       {code && <span {...stylex.props(gateStyles.code)}>{code}</span>}
       <span {...stylex.props(styles.name, !code && styles.nameWithoutCode)}>{name}</span>

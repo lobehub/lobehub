@@ -5,6 +5,7 @@ import * as stylex from '@stylexjs/stylex';
 import { BotIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -62,7 +63,7 @@ const Message = ({ comment }: { comment: ArtboardCommentView }) => {
     <div>
       <div {...stylex.props(styles.who)}>
         <span {...stylex.props(styles.avatar, agent && styles.agent)}>
-          {agent ? <Icon icon={BotIcon} size={12} /> : [...name][0]}
+          {agent ? <Icon icon={BotIcon} size={ICON_SIZE.xs} /> : [...name][0]}
         </span>
         {name}
         <span {...stylex.props(styles.time)}>{timeOf(comment.createdAt)}</span>

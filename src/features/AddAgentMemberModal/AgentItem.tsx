@@ -9,6 +9,7 @@ import { X } from 'lucide-react';
 import { memo, useRef } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { sidebarRow } from '@/styles/density.stylex';
 
 import { useAgentSelectionStore } from './store';
@@ -112,7 +113,7 @@ const AgentItem = memo<AgentItemProps>(({ agent, defaultTitle, showCheckbox, sho
         </Text>
         {showRemove && (
           <div {...stylex.props(styles.removeButton)} onClick={handleRemove}>
-            <X size={14} />
+            <X size={ICON_SIZE.sm} />
           </div>
         )}
       </Flexbox>

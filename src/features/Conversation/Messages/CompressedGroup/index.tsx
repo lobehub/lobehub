@@ -153,12 +153,12 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
   const tabItems: TabsItem[] = useMemo(
     () => [
       {
-        icon: <Icon icon={Sparkles} size={14} />,
+        icon: <Icon icon={Sparkles} />,
         key: 'summary',
         label: t('compression.summary'),
       },
       {
-        icon: <Icon icon={History} size={14} />,
+        icon: <Icon icon={History} />,
         key: 'history',
         label: t('compression.history'),
       },
@@ -173,7 +173,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
     return (
       <Flexbox className={stylex.props(styles.container).className}>
         <div {...stylex.props(styles.statusRow)}>
-          <Icon icon={CompactIcon} size={16} />
+          <Icon icon={CompactIcon} />
           <span className={cx(shinyTextStyles.shinyText)}>
             {t('compression.compacting')}
             {isSlow && ` · ${t('compression.compactingSlow')}`}
@@ -222,7 +222,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
             openCompressionSummary({ content, onCancelCompression: handleCancelCompression })
           }
         >
-          <Icon icon={CompactIcon} size={16} />
+          <Icon icon={CompactIcon} />
           <span>{t('compression.compacted')}</span>
         </button>
       </Flexbox>
@@ -262,9 +262,9 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
             type={'button'}
             onClick={toggleExpanded}
           >
-            <Icon icon={CompactIcon} size={14} />
+            <Icon icon={CompactIcon} />
             <span>{collapsedLabel}</span>
-            <Icon icon={ChevronDown} size={14} />
+            <Icon icon={ChevronDown} />
           </button>
         </Divider>
       )}

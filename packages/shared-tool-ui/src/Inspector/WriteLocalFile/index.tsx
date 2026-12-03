@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { cssVar, cx, Icon, Text } from '@lobehub/ui';
 import { Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -64,7 +62,7 @@ export const createWriteLocalFileInspector = (translationKey: string) => {
             <>
               {' '}
               <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-                <Icon icon={Plus} size={12} />
+                <Icon icon={Plus} />
                 {lineCount}
               </Text>
             </>

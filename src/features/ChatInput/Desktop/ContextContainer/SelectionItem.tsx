@@ -129,7 +129,7 @@ const SelectionItem = memo<ChatContextContent>(
     return (
       <Tag
         closable
-        icon={isCodeSelection ? <Code2Icon size={16} /> : <TextIcon size={16} />}
+        icon={isCodeSelection ? <Code2Icon size="1em" /> : <TextIcon size="1em" />}
         size={'large'}
         onClose={() => {
           if (contextSelectionKey) removeSelection({ contextKey: contextSelectionKey, id });

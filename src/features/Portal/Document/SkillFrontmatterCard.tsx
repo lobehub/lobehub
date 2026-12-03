@@ -87,7 +87,6 @@ const SkillFrontmatterCard = memo<SkillFrontmatterCardProps>(
             {collapsible && (
               <Icon
                 icon={ChevronRight}
-                size={14}
                 style={{
                   transform: collapsed ? undefined : 'rotate(90deg)',
                   transition: 'transform 0.15s',

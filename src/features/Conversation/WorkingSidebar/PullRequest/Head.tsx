@@ -81,7 +81,7 @@ export const PrStatePill = memo<{
         sectionStyles.pillTone(visual.color, statusTint(visual.color)),
       )}
     >
-      <Icon icon={visual.icon} size={12} />
+      <Icon icon={visual.icon} />
       {t(`workingPanel.pr.state.${visual.state}`)}
     </span>
   );

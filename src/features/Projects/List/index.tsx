@@ -224,7 +224,7 @@ const ProjectRow = memo<{ project: ProjectListItem }>(({ project }) => {
     <Flexbox horizontal align={'center'} className={styles.row} gap={8}>
       <WorkspaceLink className={styles.link} to={`/project/${project.slug ?? project.id}`}>
         <Tooltip title={t(`acceptance.status.${status}`)}>
-          <Icon color={statusVisual.color} icon={statusVisual.icon} size={16} />
+          <Icon color={statusVisual.color} icon={statusVisual.icon} />
         </Tooltip>
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
           <Text ellipsis weight={500}>
@@ -327,7 +327,7 @@ const ProjectListPage = memo(() => {
       {
         // A filled brand mark: as a component, the menu's Icon wrapper would paint it with
         // `fill: transparent` (stroke-icon styling) and leave the slot empty.
-        icon: <Github aria-hidden size={16} />,
+        icon: <Github aria-hidden size="1em" />,
         key: 'github',
         label: t('create.fromGithub'),
         onClick: () => openCreateProjectFromGithubModal(),

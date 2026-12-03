@@ -58,7 +58,7 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  row: { display: 'flex', gap: '8px', alignItems: 'center', minWidth: '0' },
+  row: { display: 'flex', gap: '8px', alignItems: 'center', minWidth: '0', fontSize: '12px' },
   taskBody: { display: 'flex', flex: '1', flexDirection: 'column', gap: '4px', minWidth: '0' },
   taskItem: {
     display: 'flex',
@@ -110,10 +110,8 @@ export const RunTasksRender = memo<BuiltinRenderProps<RunTasksParams, RunTasksSt
               <div {...stylex.props(styles.taskBody)}>
                 <div {...stylex.props(styles.row)}>
                   <span {...stylex.props(styles.identifier)}>{row.identifier}</span>
-                  {success && (
-                    <Icon icon={Check} size={14} style={{ color: cssVar.colorSuccess }} />
-                  )}
-                  {failedRow && <Icon icon={X} size={14} style={{ color: cssVar.colorError }} />}
+                  {success && <Icon icon={Check} style={{ color: cssVar.colorSuccess }} />}
+                  {failedRow && <Icon icon={X} style={{ color: cssVar.colorError }} />}
                 </div>
                 {result?.topicId && (
                   <span {...stylex.props(styles.meta)}>topic {result.topicId}</span>

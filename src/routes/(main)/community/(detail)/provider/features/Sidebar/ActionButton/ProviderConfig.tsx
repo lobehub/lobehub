@@ -26,7 +26,7 @@ const ProviderConfig = memo(() => {
     navigate(`/settings/provider/${identifier}`);
   };
 
-  const icon = <Icon icon={SquareArrowOutUpRight} size={16} />;
+  const icon = <Icon icon={SquareArrowOutUpRight} />;
 
   const items = [
     url && {

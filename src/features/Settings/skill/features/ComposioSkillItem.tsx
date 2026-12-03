@@ -17,6 +17,7 @@ import { MoreHorizontalIcon, RotateCcw, SquareArrowOutUpRight, Trash2, Unplug } 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';
@@ -242,7 +243,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
       if (typeof icon === 'string') {
         return <Avatar alt={label} avatar={icon} size={16} />;
       }
-      return <Icon fill={cssVar.colorText} icon={icon} size={16} />;
+      return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
     };
 
     const renderStatus = () => {
@@ -482,7 +483,9 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
         const { icon, label } = serverType;
         if (typeof icon === 'string')
           return <Avatar alt={label} avatar={icon} size={isPage ? 20 : 18} />;
-        return <Icon fill={cssVar.colorText} icon={icon} size={isPage ? 20 : 18} />;
+        return (
+          <Icon fill={cssVar.colorText} icon={icon} size={isPage ? ICON_SIZE.xl : ICON_SIZE.lg} />
+        );
       };
       return (
         <SkillListRow

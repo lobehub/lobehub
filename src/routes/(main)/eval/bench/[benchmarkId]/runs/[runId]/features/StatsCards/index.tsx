@@ -7,6 +7,7 @@ import { CheckCircle2, Clock, DollarSign, Hash } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import { formatDuration } from '../../../../../../utils';
@@ -175,7 +176,11 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
           <Flexbox gap={6}>
             <Flexbox horizontal align={'center'} gap={8}>
               <div className={styles.iconBox} style={{ background: cssVar.colorSuccessBg }}>
-                <Icon icon={CheckCircle2} size={16} style={{ color: cssVar.colorSuccess }} />
+                <Icon
+                  icon={CheckCircle2}
+                  size={ICON_SIZE.md}
+                  style={{ color: cssVar.colorSuccess }}
+                />
               </div>
               <span className={styles.label}>
                 {rates ? t('run.metrics.passRate.anyK', { k }) : t('run.metrics.passRate')}
@@ -221,7 +226,7 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
         {cards.map((card) => (
           <Flexbox horizontal align={'center'} className={styles.card} gap={12} key={card.label}>
             <div className={styles.iconBox} style={{ background: card.bgColor }}>
-              <Icon icon={card.icon} size={16} style={{ color: card.color }} />
+              <Icon icon={card.icon} size={ICON_SIZE.md} style={{ color: card.color }} />
             </div>
             <Flexbox gap={2}>
               <span className={styles.label}>{card.label}</span>

@@ -8,6 +8,7 @@ import { memo, use } from 'react';
 
 import { useActiveIdentity } from '@/business/client/hooks/useActiveIdentity';
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { USER_DROPDOWN_ICON_ID } from '@/features/NavPanel/constants';
 import { NavPanelDensityContext, useNavItemMetrics } from '@/features/NavPanel/density';
 import UserAvatar from '@/features/User/UserAvatar';
@@ -70,7 +71,11 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
         {!lite && (
           <Flexbox horizontal align={'center'} gap={4} style={{ overflow: 'hidden' }}>
             {!isSignedIn && !activeIdentity ? (
-              <ProductLogo color={cssVar.colorText} size={compact ? 22 : 28} type={'text'} />
+              <ProductLogo
+                color={cssVar.colorText}
+                size={compact ? ICON_SIZE.xl : ICON_DISPLAY_SIZE.xs}
+                type={'text'}
+              />
             ) : (
               <Text
                 ellipsis

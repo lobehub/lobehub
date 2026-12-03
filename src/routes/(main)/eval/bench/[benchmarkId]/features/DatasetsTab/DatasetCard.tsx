@@ -15,6 +15,7 @@ import { ArrowRight, ChevronRight, Database, Ellipsis, Pencil, Play, Trash2 } fr
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -216,7 +217,7 @@ const DatasetCard = memo<DatasetCardProps>(
           }}
         >
           <div className={styles.datasetIcon}>
-            <Database size={16} style={{ color: cssVar.colorPrimary }} />
+            <Database size={ICON_SIZE.md} style={{ color: cssVar.colorPrimary }} />
           </div>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
@@ -247,7 +248,7 @@ const DatasetCard = memo<DatasetCardProps>(
             trigger={['click']}
             items={[
               {
-                icon: <Pencil size={14} />,
+                icon: <Pencil size="1em" />,
                 key: 'edit',
                 label: t('common.edit'),
                 onClick: () => onEdit(dataset),
@@ -255,7 +256,7 @@ const DatasetCard = memo<DatasetCardProps>(
               { type: 'divider' as const },
               {
                 danger: true,
-                icon: <Trash2 size={14} />,
+                icon: <Trash2 size="1em" />,
                 key: 'delete',
                 label: t('common.delete'),
                 onClick: handleDelete,
@@ -266,7 +267,7 @@ const DatasetCard = memo<DatasetCardProps>(
           </DropdownMenu>
           <ChevronRight
             className={styles.chevron}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }}
           />
         </div>

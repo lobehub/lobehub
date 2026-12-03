@@ -35,17 +35,17 @@ const Nav = memo<NavProps>(({ activeTab = 'overview', setActiveTab }) => {
   const items = useMemo(
     () => [
       {
-        icon: <Icon icon={BookOpenIcon} size={16} />,
+        icon: <Icon icon={BookOpenIcon} />,
         key: 'overview',
         label: t('skillDetail.tabs.overview'),
       },
       {
-        icon: <Icon icon={CodeIcon} size={16} />,
+        icon: <Icon icon={CodeIcon} />,
         key: 'schema',
         label: t('skillDetail.tabs.tools'),
       },
       {
-        icon: <Icon icon={BotIcon} size={16} />,
+        icon: <Icon icon={BotIcon} />,
         key: 'agents',
         label: t('skillDetail.tabs.agents'),
       },

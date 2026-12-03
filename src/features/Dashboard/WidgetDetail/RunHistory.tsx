@@ -26,6 +26,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding-block: 8px;
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadius};
+    font-size: 12px;
 
     &:hover {
       background: ${cssVar.colorFillTertiary};
@@ -52,7 +53,7 @@ const RunRow = memo<{ run: DashboardWidgetRunItem; versionNumber?: number }>(
           gap={8}
           onClick={() => setOpen((value) => !value)}
         >
-          <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} size={14} />
+          <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />
           <Tag color={RUN_STATUS_COLOR[run.status]} size={'small'}>
             {t(`run.status.${run.status}`)}
           </Tag>
