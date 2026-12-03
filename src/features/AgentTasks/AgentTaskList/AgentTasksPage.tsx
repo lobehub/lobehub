@@ -3,6 +3,7 @@ import {
   Button,
   Flexbox,
   Pagination,
+  Spin,
   TabsIndicator,
   TabsList,
   TabsRoot,
@@ -356,7 +357,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     : agentId
       ? { agentId }
       : { allAgents: true };
-  const { error, isLoading, mutate, queryKey } = useFetchTaskList({
+  const { error, isLoading, isRevalidating, mutate, queryKey } = useFetchTaskList({
     ...listScope,
     automated: false,
     complete: isListView,
@@ -580,6 +581,18 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     [searchParams, setSearchParams],
   );
 
+  // A persisted copy paints at once and can be stale: show the refresh in the
+  // header, like the sidebar's topic list, instead of letting it pass as current.
+  const [isBoardRevalidating, setBoardRevalidating] = useState(false);
+  const isRefreshing =
+    isBoardView && isOrdinaryCollection
+      ? isBoardRevalidating
+      : isOrdinaryCollection
+        ? isRevalidating
+        : isMineBoard
+          ? isBoardRevalidating
+          : collectionSWR.isRevalidating;
+
   const headerVisibility = getTaskPageHeaderVisibility({
     agentId,
     isEmptyHero: resolveHeaderEmptyHero({
@@ -636,8 +649,13 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     <TaskListOriginContext value={taskListOrigin}>
       <Flexbox flex={1} height={'100%'}>
         <NavHeader
-          left={headerLeft}
           styles={showGoalsAndTasksTabs ? undefined : { left: { gap: 8, paddingLeft: 4 } }}
+          left={
+            <Flexbox horizontal align={'center'} gap={8}>
+              {headerLeft}
+              {isRefreshing && <Spin size="small" variant="network" />}
+            </Flexbox>
+          }
           right={
             <Flexbox horizontal align={'center'} gap={4}>
               {showFind && <TaskListFind content={filter?.content} onChange={handleFindChange} />}
@@ -737,6 +755,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                     : 'taskList.mine.emptyAssigned',
                 )
               }
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : !isOrdinaryCollection ? (
@@ -822,6 +841,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               options={viewOptions}
               projectId={projectId}
               routeScope={routeScope}
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : (
