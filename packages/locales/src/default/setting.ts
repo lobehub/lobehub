@@ -5859,7 +5859,6 @@ When I am ___, I need ___
     'Plan cancellation undone. Your plan will renew normally.',
   'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',
   'workspace.billingPage.billing.manage.keepPlanItem': 'Keep {{plan}}',
-  'workspace.billingPage.billing.manage.removeSeatsItem': 'Remove all extra seats',
   'workspace.billingPage.billing.pending.planEndDesc_one':
     '{{plan}} ends on {{date}}. The workspace then moves to Free and keeps its {{count}} extra seat.',
   'workspace.billingPage.billing.pending.planEndDesc_other':

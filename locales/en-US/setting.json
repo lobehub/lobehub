@@ -3533,7 +3533,6 @@
   "workspace.billingPage.billing.manage.downgradeItem": "Downgrade",
   "workspace.billingPage.billing.manage.keepPlanItem": "Keep {{plan}}",
   "workspace.billingPage.billing.manage.payOnceUpgradeItem": "Upgrade plan",
-  "workspace.billingPage.billing.manage.removeSeatsItem": "Remove all extra seats",
   "workspace.billingPage.billing.manage.resumeItem": "Resume subscription",
   "workspace.billingPage.billing.manage.switchToYearlyItem": "Switch to yearly",
   "workspace.billingPage.billing.monthlyFeeLabel": "/ month",

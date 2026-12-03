@@ -3533,7 +3533,6 @@
   "workspace.billingPage.billing.manage.downgradeItem": "降级",
   "workspace.billingPage.billing.manage.keepPlanItem": "保留 {{plan}}",
   "workspace.billingPage.billing.manage.payOnceUpgradeItem": "升级套餐",
-  "workspace.billingPage.billing.manage.removeSeatsItem": "移除全部额外席位",
   "workspace.billingPage.billing.manage.resumeItem": "恢复订阅",
   "workspace.billingPage.billing.manage.switchToYearlyItem": "切换到年度",
   "workspace.billingPage.billing.monthlyFeeLabel": "/ 月",
