@@ -322,8 +322,75 @@ describe('liftViewSegments', () => {
 
     const { folded, lifted } = liftViewSegments([steps, prose, view], isMcpAppTool);
 
-    expect(folded).toEqual([steps, prose]);
-    expect(lifted).toEqual([view]);
+    expect(folded).toEqual([steps, { ...prose, block: { ...prose.block, content: '' } }]);
+    expect(lifted).toEqual([
+      {
+        blocks: [{ content: 'Checking.', id: 's1-prose', renderKey: 's1-prose.lead' }],
+        kind: 'workflow',
+        standalone: true,
+      },
+      view,
+    ]);
+  });
+
+  it('lifts the sentence that introduces a view with it and leaves its step folded', () => {
+    const step = {
+      content: 'Here is your weather card.',
+      id: 's1',
+      reasoning: { content: 'Thinking.' },
+      tools: [plain('a')],
+    } as any;
+    const view = {
+      blocks: [{ id: 's2', tools: [mcpView('b')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    const { folded, lifted } = liftViewSegments(
+      [{ blocks: [step], kind: 'workflow' }, view],
+      isMcpAppTool,
+    );
+
+    expect(folded).toEqual([{ blocks: [{ ...step, content: '' }], kind: 'workflow' }]);
+    expect(lifted[0]).toMatchObject({
+      blocks: [{ content: 'Here is your weather card.', reasoning: undefined, tools: undefined }],
+      standalone: true,
+    });
+    expect(lifted[1]).toBe(view);
+  });
+
+  it('takes no introduction when the view step says its own', () => {
+    const prose = { block: { content: 'Checking.', id: 'p' } as any, kind: 'answer' as const };
+    const view = {
+      blocks: [{ content: 'Here it is.', id: 's1', tools: [mcpView('a')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    expect(liftViewSegments([prose, view], isMcpAppTool)).toEqual({
+      folded: [prose],
+      lifted: [view],
+    });
+  });
+
+  it('does not reach past an earlier view for the next one', () => {
+    const earlier = { block: { content: 'Earlier.', id: 'p0' } as any, kind: 'answer' as const };
+    const prose = { block: { content: 'First.', id: 'p' } as any, kind: 'answer' as const };
+    const first = {
+      blocks: [{ id: 's1', tools: [mcpView('a')] } as any],
+      kind: 'workflow' as const,
+    };
+    const steps = { blocks: [{ id: 's2', tools: [plain('b')] } as any], kind: 'workflow' as const };
+    const second = {
+      blocks: [{ id: 's3', tools: [mcpView('c')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    const { lifted } = liftViewSegments([earlier, prose, first, steps, second], isMcpAppTool);
+
+    expect(lifted.map((s) => (s.kind === 'workflow' ? s.blocks[0]!.id : s.block.id))).toEqual([
+      'p',
+      's1',
+      's3',
+    ]);
   });
 
   it("lifts a lone view out of the segment it shares with the answer's reasoning", () => {

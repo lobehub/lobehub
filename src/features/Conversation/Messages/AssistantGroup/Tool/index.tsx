@@ -24,6 +24,7 @@ import Inspectors from './Inspector';
 import { hasToolResultBody } from './toolResultBody';
 import { useArmOnInteraction } from './useArmOnInteraction';
 import { useToolExpandState } from './useToolExpandState';
+import ViewToolBody from './ViewToolBody';
 
 const Debug = dynamic(() => import('./Debug'), {
   loading: () => <Skeleton height={300} width={'100%'} />,
@@ -134,6 +135,60 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
   const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
 
+  const detail = (
+    <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
+      <Detail
+        apiName={apiName}
+        arguments={requestArgs}
+        disableEditing={disableEditing}
+        identifier={identifier}
+        intervention={intervention}
+        isArgumentsStreaming={isArgumentsStreaming}
+        isToolCalling={isToolCalling}
+        messageId={assistantMessageId}
+        result={result}
+        showCustomToolRender={showCustomToolRender}
+        toolCallId={id}
+        toolMessageId={toolMessageId}
+        type={type}
+      />
+    </SafeBoundary>
+  );
+
+  if (isView && hasFinishedResult && !hasError && !isPending) {
+    return (
+      <ViewToolBody
+        actions={
+          !disableEditing && (
+            <Actions
+              assistantMessageId={assistantMessageId}
+              canToggleCustomToolRender={canToggleCustomToolRender}
+              identifier={identifier}
+              setShowCustomToolRender={setShowCustomToolRender}
+              setShowDebug={setShowDebug}
+              showCustomToolRender={showCustomToolRender}
+              showDebug={showDebug}
+            />
+          )
+        }
+      >
+        {showDebug && (
+          <Debug
+            apiName={apiName}
+            identifier={identifier}
+            intervention={intervention}
+            requestArgs={requestArgs}
+            result={result}
+            toolCallId={id}
+            toolMessageId={toolMessageId}
+            type={type}
+          />
+        )}
+        {detail}
+      </ViewToolBody>
+    );
+  }
+
   return (
     <div {...armProps}>
       <Accordion
@@ -168,23 +223,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
                     type={type}
                   />
                 )}
-                <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
-                  <Detail
-                    apiName={apiName}
-                    arguments={requestArgs}
-                    disableEditing={disableEditing}
-                    identifier={identifier}
-                    intervention={intervention}
-                    isArgumentsStreaming={isArgumentsStreaming}
-                    isToolCalling={isToolCalling}
-                    messageId={assistantMessageId}
-                    result={result}
-                    showCustomToolRender={showCustomToolRender}
-                    toolCallId={id}
-                    toolMessageId={toolMessageId}
-                    type={type}
-                  />
-                </SafeBoundary>
+                {detail}
                 <Divider dashed style={{ marginBottom: 0, marginTop: 8 }} />
               </Flexbox>
             ),

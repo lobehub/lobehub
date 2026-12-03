@@ -88,6 +88,11 @@ type ToolPredicate = (
   tool: NonNullable<RenderableAssistantContentBlock['tools']>[number],
 ) => boolean;
 
+const hasProse = (block: RenderableAssistantContentBlock): boolean => {
+  const content = block.content?.trim();
+  return !!content && content !== LOADING_FLAT;
+};
+
 const isViewBlock = (block: RenderableAssistantContentBlock, isView: ToolPredicate): boolean =>
   !!block.tools?.length && block.tools.every(isView);
 
@@ -106,13 +111,51 @@ export const liftViewSegments = (
 ): { folded: GroupRenderSegment[]; lifted: GroupRenderSegment[] } => {
   const folded: GroupRenderSegment[] = [];
   const lifted: GroupRenderSegment[] = [];
+  let boundary = 0;
+
+  const takeLeadIn = (): GroupRenderSegment | undefined => {
+    for (let s = folded.length - 1; s >= boundary; s--) {
+      const segment = folded[s]!;
+      const blocks = segment.kind === 'workflow' ? segment.blocks : [segment.block];
+      for (let b = blocks.length - 1; b >= 0; b--) {
+        const block = blocks[b]!;
+        if (!hasProse(block)) continue;
+        const kept = { ...block, content: '' };
+        folded[s] =
+          segment.kind === 'workflow'
+            ? { ...segment, blocks: blocks.map((item, i) => (i === b ? kept : item)) }
+            : { ...segment, block: kept };
+        return {
+          blocks: [
+            {
+              ...block,
+              reasoning: undefined,
+              renderKey: `${block.renderKey ?? block.id}.lead`,
+              tools: undefined,
+            },
+          ],
+          kind: 'workflow',
+          standalone: true,
+        };
+      }
+    }
+  };
+
+  const lift = (segment: GroupRenderSegment) => {
+    const blocks = segment.kind === 'workflow' ? segment.blocks : [segment.block];
+    const leadIn = blocks.some(hasProse) ? undefined : takeLeadIn();
+    if (leadIn) lifted.push(leadIn);
+    lifted.push(segment);
+    boundary = folded.length;
+  };
+
   for (const segment of processSegments) {
     if (segment.kind !== 'workflow' || !segment.blocks.some((b) => isViewBlock(b, isView))) {
       folded.push(segment);
       continue;
     }
     if (segment.blocks.every((b) => isViewBlock(b, isView))) {
-      lifted.push(segment);
+      lift(segment);
       continue;
     }
 
@@ -120,7 +163,9 @@ export const liftViewSegments = (
     let run: RenderableAssistantContentBlock[] = [];
     let runIsView = false;
     const flush = () => {
-      if (run.length > 0) (runIsView ? lifted : folded).push({ ...segment, blocks: run });
+      if (run.length === 0) return;
+      if (runIsView) lift({ ...segment, blocks: run });
+      else folded.push({ ...segment, blocks: run });
       run = [];
     };
     for (const block of segment.blocks) {
