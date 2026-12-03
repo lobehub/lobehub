@@ -49,6 +49,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
               runStartedAt={topic.runStartedAt}
               status={topic.status}
               title={topic.title}
+              trigger={topic.trigger}
               userId={topic.userId}
             />
           ))}
