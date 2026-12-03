@@ -255,6 +255,10 @@ const HeterogeneousChatInput = memo(() => {
   const wake = useManagedDeviceWake(wakeEnabled ? (agencyConfig?.boundDeviceId ?? '') : '');
   const deviceWaking = wakeEnabled && wake.status === 'waking';
   const deviceWakeStalled = wakeEnabled && (wake.status === 'starting' || wake.status === 'failed');
+  // A persisted device row reads offline until the server confirms it, so a sleeping machine is
+  // not yet known to be asleep: Send waits for that answer, silently, rather than dispatching
+  // before the wake can start.
+  const deviceWakeChecking = wakeEnabled && wake.status === 'checking';
 
   const goToAgentProfile = () => {
     if (agentId) navigate(`/agent/${agentId}/profile`);
@@ -437,7 +441,8 @@ const HeterogeneousChatInput = memo(() => {
     (!isConfigured && !isDeviceExecution && !poolRouted) ||
     deviceBlocked ||
     deviceWaking ||
-    deviceWakeStalled;
+    deviceWakeStalled ||
+    deviceWakeChecking;
   const hasGuard =
     apiModeTargetUnsupported ||
     !!apiModeBindingError ||

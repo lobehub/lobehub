@@ -33,6 +33,16 @@ export interface ManagedDeviceWake {
 }
 
 /**
+ * Wakes in flight in this tab, by scope and device. Several surfaces (side-by-side composers,
+ * the folder picker) can need the same machine at once; they share one wake request and one
+ * polling loop instead of each starting their own.
+ */
+const inflightWakes = new Map<string, ReturnType<typeof wakeManagedDeviceAndWait>>();
+
+/** Forget wakes in flight; for tests that leave a wake pending. */
+export const resetInflightWakes = () => inflightWakes.clear();
+
+/**
  * Wake a sleeping managed cloud device as soon as a surface needs it, without
  * the user pressing "Wake now" in the device picker first. A listing for such
  * a device answers "unavailable" until it is online, so the folder picker waits
@@ -58,14 +68,22 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
     if (!wakeable || !scope) return;
     let stopped = false;
 
-    wakeManagedDeviceAndWait(
-      { deviceId, scope },
-      {
-        refreshDevices: mutate,
-        shouldStop: () => stopped,
-        wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
-      },
-    )
+    const key = `${scope}:${deviceId}`;
+    let wakePromise = inflightWakes.get(key);
+    if (!wakePromise) {
+      // The loop belongs to the shared wake, not to the surface that started it: one surface
+      // unmounting must not stop the others waiting on the same machine.
+      wakePromise = wakeManagedDeviceAndWait(
+        { deviceId, scope },
+        {
+          refreshDevices: mutate,
+          wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
+        },
+      ).finally(() => inflightWakes.delete(key));
+      inflightWakes.set(key, wakePromise);
+    }
+
+    wakePromise
       .then((result) => {
         // `connected` needs no state: the refreshed list shows the device online.
         if (!stopped && result === 'starting')

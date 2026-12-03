@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { deviceService } from '@/services/device';
 
 import { useDeviceDirectorySource } from './useDeviceDirectorySource';
+import { resetInflightWakes } from './useManagedDeviceWake';
 
 interface Row {
   deviceId: string;
@@ -64,6 +65,7 @@ const renderListing = (deviceId: string) =>
 
 describe('useDeviceDirectorySource', () => {
   beforeEach(() => {
+    resetInflightWakes();
     vi.mocked(deviceService.browseDirectory)
       .mockReset()
       .mockResolvedValue({
