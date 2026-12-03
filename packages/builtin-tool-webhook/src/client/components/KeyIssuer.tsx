@@ -24,26 +24,34 @@ const KeyIssuer = ({ first, webhookId }: KeyIssuerProps) => {
   const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState<{ endpoint: string; secret: string }>();
 
-  const issue = () =>
+  const runRotate = async () => {
+    setIssuing(true);
+    try {
+      const rotated = await inboundWebhookService.rotateToken(webhookId);
+      if (rotated.item.endpoint)
+        setIssued({ endpoint: rotated.item.endpoint, secret: rotated.secret });
+    } catch {
+      toast.error(t('builtins.lobe-webhook.key.failed'));
+    } finally {
+      setIssuing(false);
+    }
+  };
+
+  const issue = () => {
+    // First-time key issuance right after creating a webhook doesn't invalidate anything in use.
+    if (first) {
+      void runRotate();
+      return;
+    }
     confirmModal({
       cancelText: t('builtins.lobe-webhook.key.cancel'),
       content: t('builtins.lobe-webhook.key.confirmContent'),
       okButtonProps: { danger: true },
       okText: t('builtins.lobe-webhook.key.confirmOk'),
-      onOk: async () => {
-        setIssuing(true);
-        try {
-          const rotated = await inboundWebhookService.rotateToken(webhookId);
-          if (rotated.item.endpoint)
-            setIssued({ endpoint: rotated.item.endpoint, secret: rotated.secret });
-        } catch {
-          toast.error(t('builtins.lobe-webhook.key.failed'));
-        } finally {
-          setIssuing(false);
-        }
-      },
+      onOk: runRotate,
       title: t('builtins.lobe-webhook.key.confirmTitle'),
     });
+  };
 
   if (issued)
     return (

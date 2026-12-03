@@ -146,6 +146,11 @@ const AutomationsDynamicMeta = lazy(() =>
     default: module.AutomationsDynamicMeta,
   })),
 );
+const TriggersDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.TriggersDynamicMeta,
+  })),
+);
 const WebhookDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.WebhookDynamicMeta,
@@ -243,6 +248,13 @@ export const agentAutomationsRouteMeta = routeMeta({
   icon: ZapIcon,
   Skeleton: createSurfaceSkeleton('list'),
   titleKey: 'navigation.automations',
+});
+
+export const agentTriggersRouteMeta = routeMeta({
+  DynamicMeta: TriggersDynamicMeta,
+  icon: ZapIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.triggers',
 });
 
 export const agentWebhookRouteMeta = routeMeta({

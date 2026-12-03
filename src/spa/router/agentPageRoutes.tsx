@@ -4,7 +4,6 @@ import { agentDocumentRouteMeta } from '@/features/AgentDocumentPage/routeMeta';
 import { goalDetailRouteMeta } from '@/features/AgentGoals/routeMeta';
 import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import {
-  agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
   agentDeliveriesRouteMeta,
@@ -26,7 +25,7 @@ import {
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
   agentToolsRouteMeta,
-  agentWebhookRouteMeta,
+  agentTriggersRouteMeta,
   topicsRouteMeta,
 } from '@/routes/(main)/agent/features/routeMeta';
 import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
@@ -164,18 +163,19 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
-      () => import('@/routes/(main)/agent/automations'),
-      'Desktop > Chat > Automations',
+      () => import('@/routes/(main)/agent/triggers'),
+      'Desktop > Chat > Triggers',
     ),
-    handle: { meta: agentAutomationsRouteMeta },
+    handle: { meta: agentTriggersRouteMeta },
+    path: 'triggers',
+  },
+  // Legacy `automations` and `webhook` tabs merged into unified `triggers`.
+  {
+    element: redirectElement('../triggers?kind=event'),
     path: 'automations',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/webhook'),
-      'Desktop > Chat > Webhook',
-    ),
-    handle: { meta: agentWebhookRouteMeta },
+    element: redirectElement('../triggers?kind=webhook'),
     path: 'webhook',
   },
   {

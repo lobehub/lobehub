@@ -2640,6 +2640,7 @@
   "tab.skills": "Skills",
   "tab.tasks": "Tasks",
   "tab.tools": "Tools & Connectors",
+  "tab.triggers": "Triggers",
   "tab.webhook": "Webhook",
   "task.activity.calling": "Calling tool...",
   "task.activity.clientExecuting": "Executing locally...",

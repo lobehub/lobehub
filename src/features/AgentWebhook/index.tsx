@@ -81,7 +81,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
           left: { minWidth: 0, paddingInlineStart: 8 },
         }}
       >
-        <AgentProfileTabs active={'webhook'} agentId={agentId} />
+        <AgentProfileTabs active={'triggers'} agentId={agentId} />
       </NavHeader>
       <Flexbox flex={1} style={{ overflowY: 'auto' }} width={'100%'}>
         <WideScreenContainer>

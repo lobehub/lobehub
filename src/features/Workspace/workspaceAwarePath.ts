@@ -91,6 +91,8 @@ export const WORKSPACE_SETTINGS_TABS: ReadonlySet<string> = new Set([
   'teams',
   // Trashed rows are recorded per workspace; the bin follows the active one.
   'trash',
+  // Unified external event triggers (app events + webhooks) are listed per workspace.
+  'triggers',
   'usage',
   // Agents' webhooks are listed per workspace, like automations.
   'webhooks',

@@ -372,7 +372,7 @@ describe('workspace settings useCategory automations', () => {
   });
 
   // Every role sees it: the list is how members learn what fires shared agents.
-  it('lists Automations before Webhooks for every role', () => {
+  it('lists unified Triggers for every role', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
     mocks.canViewBilling = false;
@@ -381,8 +381,6 @@ describe('workspace settings useCategory automations', () => {
     // Connectors moved to the Marketplace (`/:slug/marketplace/connector`).
     expect(keys).not.toContain(WorkspaceSettingsTabs.Connector);
     expect(keys).not.toContain('integrations');
-    expect(keys.indexOf(WorkspaceSettingsTabs.Webhooks)).toBe(
-      keys.indexOf(WorkspaceSettingsTabs.Automations) + 1,
-    );
+    expect(keys).toEqual([WorkspaceSettingsTabs.Triggers]);
   });
 });

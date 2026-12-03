@@ -5594,6 +5594,114 @@ When I am ___, I need ___
   'taskLabels.usage': '{{count}} tasks',
   'taskLabels.actions.more': 'More actions',
   'tab.automations': 'Automations',
+  'tab.triggers': 'Triggers',
+  'settingsSearch.tabKeywords.triggers':
+    'triggers, webhooks, automations, events, event subscriptions, webhook url, callback, http trigger',
+  'triggers.actions.copyUrl': 'Copy URL',
+  'triggers.actions.create': 'New trigger',
+  'triggers.actions.inspect': 'Details',
+  'triggers.actions.openChat': 'Open agent chat',
+  'triggers.actions.viewTopic': 'Open topic',
+  'triggers.columns.lastTriggered': 'Last triggered',
+  'triggers.columns.status': 'Status',
+  'triggers.columns.target': 'Agent & output',
+  'triggers.columns.targetAgent': 'Output',
+  'triggers.columns.trigger': 'Trigger',
+  'triggers.create.agentLabel': 'Agent',
+  'triggers.create.agentPlaceholder': 'Select an agent to wake',
+  'triggers.create.agentRequired': 'Select an agent first',
+  'triggers.create.appEvent.action': 'Set up in chat',
+  'triggers.create.appEvent.defaultPrompt':
+    'Help me set up an app event trigger. Check which connected apps support event subscriptions, and guide me to subscribe to an event that wakes you automatically.',
+  'triggers.create.appEvent.desc':
+    'Wake an agent automatically when connected apps like GitHub, Linear, or Gmail fire events.',
+  'triggers.create.appEvent.examplesTitle': 'Pick an example or write your own:',
+  'triggers.create.appEvent.promptLabel': 'Prompt to prefill in chat',
+  'triggers.create.appEvent.example1':
+    'Notify me here whenever CI fails on my open PRs and summarize the root cause.',
+  'triggers.create.appEvent.example2':
+    'Watch for new Linear issues assigned to me and draft an implementation plan.',
+  'triggers.create.appEvent.example3':
+    'Summarize new bug reports tagged high-priority and post the triage note.',
+  'triggers.create.appEvent.title': 'App event (Connector)',
+  'triggers.create.back': 'Back',
+  'triggers.create.chooseSource': 'How should this agent be woken?',
+  'triggers.create.connectStep.desc':
+    'Paste this URL into your external tool, then send a test to confirm the agent runs.',
+  'triggers.create.connectStep.testNow': 'Send test now',
+  'triggers.create.connectStep.testSent': 'Test sent — opening activity log',
+  'triggers.create.connectStep.title': 'Trigger created',
+  'triggers.create.presets.alert.desc':
+    'Summarize errors or downtime alerts and suggest next steps',
+  'triggers.create.presets.alert.instructions':
+    'Summarize the alert, identify the likely cause and severity, and list concrete next steps to investigate.',
+  'triggers.create.presets.alert.name': 'Monitoring alerts',
+  'triggers.create.presets.alert.title': 'Alerts & monitoring',
+  'triggers.create.presets.blank.desc': 'Start from scratch with any JSON, form, or text payload',
+  'triggers.create.presets.blank.title': 'Custom payload',
+  'triggers.create.presets.form.desc': 'Triage leads, feedback, or form submissions automatically',
+  'triggers.create.presets.form.instructions':
+    'Extract the key fields from this form submission, summarize what the sender needs, and draft a concise reply.',
+  'triggers.create.presets.form.name': 'Form submissions',
+  'triggers.create.presets.form.title': 'Form submissions',
+  'triggers.create.presets.nocode.desc': 'Connect Zapier, Make, n8n, Feishu, or Notion automations',
+  'triggers.create.presets.nocode.instructions':
+    'Process the incoming automation payload, highlight the key changes, and summarize what action should be taken.',
+  'triggers.create.presets.nocode.name': 'Workflow webhook',
+  'triggers.create.presets.nocode.title': 'Zapier / Make / n8n',
+  'triggers.create.presetsTitle': 'Start with a template',
+  'triggers.create.title': 'New trigger',
+  'triggers.create.webhook.desc':
+    'Generate a URL any outside tool, form, or script can POST to—no special format required.',
+  'triggers.create.webhook.title': 'Custom webhook',
+  'triggers.desc':
+    'External events and webhooks that wake your agents automatically. Each run uses credits.',
+  'triggers.descAgent':
+    'External app events and custom webhooks that wake this agent automatically. Each run uses credits.',
+  'triggers.descWorkspace':
+    'External app events and custom webhooks waking agents in this workspace. Each run uses credits.',
+  'triggers.drawer.advanced': 'Advanced',
+  'triggers.drawer.connector': 'Connector',
+  'triggers.drawer.connectionDesc':
+    'Choose how the external tool sends requests. For no-code tools that only accept a URL, use the single URL with the key embedded.',
+  'triggers.drawer.connectionTitle': 'How to connect',
+  'triggers.drawer.event': 'Event',
+  'triggers.drawer.filterArgs': 'Filter',
+  'triggers.drawer.instructions': 'Task instructions',
+  'triggers.drawer.noInstructions': 'No custom instructions — the agent reports what arrived.',
+  'triggers.drawer.output': 'Output destination',
+  'triggers.drawer.overview': 'Overview & setup',
+  'triggers.drawer.activity': 'Activity',
+  'triggers.drawer.readOnlyAppEvent':
+    'App event subscriptions are configured in conversation. Ask the agent to subscribe again if you need to change its filter or instructions.',
+  'triggers.drawer.technicalId': 'Internal identifier',
+  'triggers.drawer.technicalIdHint':
+    'Fixed ID used in agent prompts (<webhookEvent identifier="…">). Renaming never changes it.',
+  'triggers.drawer.urlOnlyHint':
+    'Paste this single URL directly into tools that do not support custom headers (e.g. Zapier, forms, Feishu, Zoho). Treat it like a password.',
+  'triggers.drawer.urlOnlyMissingKey':
+    'The key is only shown when created or rotated. Generate a new key to copy a ready-to-paste URL with the key included.',
+  'triggers.empty.desc':
+    'Let connected apps or custom webhooks wake your agents whenever something happens outside LobeHub.',
+  'triggers.empty.filteredDesc': 'No triggers match the current filter.',
+  'triggers.empty.filteredTitle': 'No matching triggers',
+  'triggers.empty.resetFilter': 'Clear filter',
+  'triggers.empty.title': 'No triggers yet',
+  'triggers.filter.all': 'All',
+  'triggers.filter.appEvent': 'App events',
+  'triggers.filter.issues': '{{count}} need attention',
+  'triggers.filter.webhook': 'Webhooks',
+  'triggers.keyPanel.headerTab': 'URL + Header (Developer)',
+  'triggers.keyPanel.singleUrlLabel': 'Complete Webhook URL (key included)',
+  'triggers.keyPanel.singleUrlTab': 'Single URL (No-code / SaaS)',
+  'triggers.keyPanel.singleUrlWarn':
+    'Copy this URL now — the key inside it is only shown once. Treat this URL like a password; if it leaks, generate a new key.',
+  'triggers.kind.appEvent': 'App event',
+  'triggers.kind.webhook': 'Webhook',
+  'triggers.kind.webhookSubtitle': 'External HTTP POST',
+  'triggers.output.newTopic': 'New topic each run',
+  'triggers.output.sharedTopic': 'One shared topic',
+  'triggers.polling': 'Live updating…',
   'webhooks.empty.desc':
     'Open an agent and go to Agent Profile → Webhook to create one. Every agent’s webhooks are listed here.',
   'webhooks.empty.title': 'No webhooks yet',

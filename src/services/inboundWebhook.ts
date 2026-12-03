@@ -20,11 +20,14 @@ export interface GenericWebhookSettings {
  */
 class InboundWebhookService {
   /**
-   * One kind in the active scope — custom webhooks (`generic`) or automations (`mcp_events`),
-   * which are shown apart — optionally narrowed to one agent.
+   * Inbound triggers in the active scope — optionally filtered by kind (`generic` or `mcp_events`)
+   * and/or narrowed to one agent. Omitting `kind` returns both in a unified list.
    */
-  list = async (kind: InboundWebhookKind, agentId?: string) =>
-    lambdaClient.inboundWebhook.list.query({ kind, ...(agentId && { agentId }) });
+  list = async (kind?: InboundWebhookKind, agentId?: string) =>
+    lambdaClient.inboundWebhook.list.query({
+      ...(kind && { kind }),
+      ...(agentId && { agentId }),
+    });
 
   /**
    * Asks the source server whether the subscription still delivers, resuming

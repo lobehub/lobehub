@@ -292,15 +292,15 @@ describe('settings useCategory automations', () => {
   });
 
   // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
-  it('hides Automations while MCP Events is off', () => {
-    expect(connectionKeys(false) ?? []).not.toContain(SettingsTabs.Automations);
+  it('hides Triggers while webhooks are off', () => {
+    expect(connectionKeys(false) ?? []).not.toContain(SettingsTabs.Triggers);
   });
 
-  it('keeps Automations and Webhooks now that connectors live in the Marketplace', () => {
+  it('lists unified Triggers now that Automations and Webhooks are merged', () => {
     const keys = connectionKeys(true) ?? [];
 
     expect(keys).not.toContain(SettingsTabs.Connector);
     expect(keys).not.toContain('integrations');
-    expect(keys.indexOf(SettingsTabs.Webhooks)).toBe(keys.indexOf(SettingsTabs.Automations) + 1);
+    expect(keys).toEqual([SettingsTabs.Triggers]);
   });
 });

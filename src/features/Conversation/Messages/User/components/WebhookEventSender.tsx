@@ -51,10 +51,17 @@ export const WebhookEventSenderTitle = memo<{ source: WebhookEventAttributes }>(
   return (
     <Flexbox align={'flex-end'} gap={2} style={{ minWidth: 0 }}>
       <Text style={{ whiteSpace: 'nowrap' }} weight={500}>
-        {source.name?.trim() || t('webhookEvent.defaultName')}
+        {source.name?.trim() || source.identifier?.trim() || t('webhookEvent.defaultName')}
       </Text>
       {agentId ? (
-        <WorkspaceLink to={`/agent/${agentId}/webhook`} {...stylex.props(styles.caption)}>
+        <WorkspaceLink
+          to={
+            source.webhookId
+              ? `/agent/${agentId}/triggers?id=${encodeURIComponent(source.webhookId)}`
+              : `/agent/${agentId}/triggers`
+          }
+          {...stylex.props(styles.caption)}
+        >
           {caption}
         </WorkspaceLink>
       ) : (

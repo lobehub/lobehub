@@ -33,7 +33,6 @@ import {
   Trash2,
   Users,
   UsersRound,
-  WebhookIcon,
   ZapIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -322,18 +321,11 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
         },
         enableWebhook && {
           items: [
-            // Every member sees the workspace's event subscriptions, so it is
-            // clear what fires the shared agents; managing one is per row.
+            // Unified external event triggers (connector events + custom webhooks) for workspace agents.
             {
               icon: ZapIcon,
-              key: WorkspaceSettingsTabs.Automations,
-              label: t('tab.automations'),
-            },
-            // The workspace's agents' webhooks; made on each agent's page, managed here too.
-            {
-              icon: WebhookIcon,
-              key: WorkspaceSettingsTabs.Webhooks,
-              label: t('tab.webhooks'),
+              key: WorkspaceSettingsTabs.Triggers,
+              label: t('tab.triggers'),
             },
           ] as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Connection,

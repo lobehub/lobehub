@@ -40,6 +40,7 @@ export const SETTINGS_TAB_SKELETONS: Partial<Record<SettingsTabs, SettingsTabSke
   [SettingsTabs.Advanced]: AdvancedSkeleton,
   [SettingsTabs.APIKey]: APIKeySkeleton,
   [SettingsTabs.Appearance]: AppearanceSkeleton,
+  [SettingsTabs.Triggers]: AutomationsSkeleton,
   [SettingsTabs.Automations]: AutomationsSkeleton,
   // The same list surface.
   [SettingsTabs.Webhooks]: AutomationsSkeleton,

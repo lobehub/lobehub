@@ -28,7 +28,6 @@ import {
   TagIcon,
   TerminalSquare,
   Trash2,
-  WebhookIcon,
   Wrench,
   ZapIcon,
 } from 'lucide-react';
@@ -242,20 +241,12 @@ export const useCategory = () => {
       title: t('group.resource'),
     });
 
-    // Connection group — the outside services the space's agents can reach.
+    // Connection group — external events and webhooks that wake agents.
     const connectionItems: CategoryItem[] = [
-      // What connectors fire on their own: the event subscriptions agents made
-      // through them. Connectors themselves are managed in the Marketplace.
       enableWebhook && {
         icon: ZapIcon,
-        key: SettingsTabs.Automations,
-        label: t('tab.automations'),
-      },
-      // URLs outside systems call to wake an agent; made on each agent's page, managed here too.
-      enableWebhook && {
-        icon: WebhookIcon,
-        key: SettingsTabs.Webhooks,
-        label: t('tab.webhooks'),
+        key: SettingsTabs.Triggers,
+        label: t('tab.triggers'),
       },
     ].filter(Boolean) as CategoryItem[];
 

@@ -109,6 +109,7 @@ export const GoalsDynamicMeta = createAgentSectionDynamicMeta('navigation.goals'
 export const TasksDynamicMeta = createAgentSectionDynamicMeta('navigation.tasks');
 export const MailDynamicMeta = createAgentSectionDynamicMeta('navigation.mail');
 export const AutomationsDynamicMeta = createAgentSectionDynamicMeta('navigation.automations');
+export const TriggersDynamicMeta = createAgentSectionDynamicMeta('navigation.triggers');
 export const WebhookDynamicMeta = createAgentSectionDynamicMeta('navigation.webhook');
 
 export default AgentDynamicMeta;

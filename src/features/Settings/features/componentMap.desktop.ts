@@ -10,7 +10,6 @@ import About from '../about';
 import Advanced from '../advanced';
 import APIKey from '../apikey';
 import Appearance from '../appearance';
-import Automations from '../automations';
 import Conversation from '../conversation';
 import Creds from '../creds';
 import Devices from '../devices';
@@ -32,7 +31,7 @@ import SubscriptionAccounts from '../subscription-accounts';
 import SystemTools from '../system-tools';
 import Tools from '../tools';
 import Trash from '../trash';
-import Webhooks from '../webhooks';
+import Triggers from '../triggers';
 
 export const componentMap = {
   [SettingsTabs.Advanced]: Advanced,
@@ -61,8 +60,9 @@ export const componentMap = {
   [SettingsTabs.OAuthApps]: OAuthApps,
   [SettingsTabs.Creds]: Creds,
   [SettingsTabs.Security]: Security,
-  [SettingsTabs.Automations]: Automations,
-  [SettingsTabs.Webhooks]: Webhooks,
+  [SettingsTabs.Triggers]: Triggers,
+  [SettingsTabs.Automations]: Triggers,
+  [SettingsTabs.Webhooks]: Triggers,
   [SettingsTabs.Tools]: Tools,
 
   [SettingsTabs.Plans]: Plans,
