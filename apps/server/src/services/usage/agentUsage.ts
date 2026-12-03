@@ -70,26 +70,51 @@ const emptyBucket = (start: Dayjs): AgentUsageBucket => ({
   totalCost: 0,
 });
 
-const heterogeneousProviders = new Set<string>([
+const cliProviders = new Set<string>([
   ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
   ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
   ...EXTERNAL_AGENT_TYPES,
-  SERVER_DEFAULT_HETEROGENEOUS_PROVIDER,
 ]);
 
+type ClassifiedRow = Pick<UsageRow, 'metadata' | 'model' | 'provider'>;
+type ClassifiedOperation = { metadata: Record<string, unknown> | null } | undefined;
+
+const isRelayOperation = (operation: ClassifiedOperation) => {
+  const flag = operation?.metadata?.serverDefaultHeterogeneous;
+  return flag === true || flag === 'true';
+};
+
 /**
- * Whether a message came from a heterogeneous run. Decided per row, not from the
- * agent's current driver, so switching drivers does not move past usage between
- * platform charges and subscription estimates.
+ * Rows that may come from a heterogeneous run. `lobehub` rows are only candidates:
+ * native calls to LobeHub's own provider store it too, so their operation decides.
  */
-export const isHeterogeneousUsageRow = (
-  row: Pick<UsageRow, 'model' | 'provider'>,
-  heterogeneousAgent: boolean,
-) =>
+export const mayBeHeterogeneousUsageRow = (row: ClassifiedRow, heterogeneousAgent: boolean) =>
   row.provider
-    ? heterogeneousProviders.has(row.provider) ||
+    ? cliProviders.has(row.provider) ||
+      row.provider === SERVER_DEFAULT_HETEROGENEOUS_PROVIDER ||
       isServerDefaultHeterogeneousReportedModel(row.model ?? undefined)
     : heterogeneousAgent;
+
+/**
+ * Whether a message came from a heterogeneous run. Decided per row and its
+ * operation, not from the agent's current driver, so switching drivers does not
+ * move past usage between platform charges and subscription estimates.
+ */
+export const isHeterogeneousUsageRow = (
+  row: ClassifiedRow,
+  heterogeneousAgent: boolean,
+  operation?: ClassifiedOperation,
+) => {
+  if (isRelayOperation(operation)) return true;
+  if (!row.provider) return heterogeneousAgent;
+  if (cliProviders.has(row.provider)) return true;
+  if (isServerDefaultHeterogeneousReportedModel(row.model ?? undefined)) return true;
+  // A `lobehub` row is a relay run only with relay provenance: a CLI session id.
+  return (
+    row.provider === SERVER_DEFAULT_HETEROGENEOUS_PROVIDER &&
+    !!(row.metadata as MessageMetadata | null)?.heteroSessionId
+  );
+};
 
 const legacyBucketKeys = [
   'cachedInputCost',
@@ -125,12 +150,10 @@ export const aggregateAgentUsage = ({
     const metadata = row.metadata as MessageMetadata | null;
     const operationId = metadata?.operationId;
     const operation = operationId ? operationsById.get(operationId) : undefined;
-    const serverDefault = operation?.metadata?.serverDefaultHeterogeneous;
-    const heteroRow = isHeterogeneousUsageRow(row, heterogeneous);
+    const heteroRow = isHeterogeneousUsageRow(row, heterogeneous, operation);
     const billing: AgentUsageBilling =
       !heteroRow ||
-      serverDefault === true ||
-      serverDefault === 'true' ||
+      isRelayOperation(operation) ||
       (!operation &&
         (row.provider === SERVER_DEFAULT_HETEROGENEOUS_PROVIDER ||
           isServerDefaultHeterogeneousReportedModel(row.model ?? undefined)))

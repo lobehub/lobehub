@@ -135,6 +135,49 @@ describe('aggregateAgentUsage', () => {
     });
   });
 
+  describe('calls to the LobeHub provider', () => {
+    const lobehubCall = {
+      createdAt: new Date('2026-12-02T12:00:00'),
+      metadata: { operationId: 'native-run' },
+      model: 'fixture-model',
+      provider: 'lobehub',
+      usage: { cost: 0.05, totalInputTokens: 1000, totalOutputTokens: 100, totalTokens: 1100 },
+    };
+
+    it.each([
+      ['with its operation', [{ id: 'native-run', metadata: {} }]],
+      ['without its operation', []],
+    ])('keeps a native call %s as its recorded platform charge', (_name, operations) => {
+      const stats = aggregateAgentUsage({
+        ...range,
+        heterogeneous: true,
+        operations,
+        rows: [lobehubCall],
+        runRows: [],
+      });
+
+      expect(stats.sources.subscription).toBeUndefined();
+      expect(stats.sources.system?.totalCost).toBeCloseTo(0.05);
+    });
+
+    it('treats a lobehub row with a CLI session as a relay run', () => {
+      const relayed = {
+        ...lobehubCall,
+        metadata: { heteroSessionId: 'session-1', operationId: 'relayed-run' },
+      };
+      const stats = aggregateAgentUsage({
+        ...range,
+        heterogeneous: true,
+        operations: [],
+        rows: [relayed],
+        runRows: [relayed],
+      });
+
+      expect(stats.sources.subscription).toBeUndefined();
+      expect(stats.sources.system).toMatchObject({ totalCost: 0, unpricedRequests: 1 });
+    });
+  });
+
   it('counts a recorded relay charge whose run left no attributed messages', () => {
     const stats = aggregateAgentUsage({
       ...range,
@@ -218,7 +261,7 @@ describe('aggregateAgentUsage', () => {
     const rows = [
       { ...relay, usage: { ...relay.usage, cost: 0.1 } },
       { ...relay, model: 'lobehub/fixture-model', metadata: { operationId: 'missing-operation' } },
-      { ...relay, metadata: null, provider: 'lobehub' },
+      { ...relay, metadata: { heteroSessionId: 'session-1' }, provider: 'lobehub' },
     ];
     const stats = aggregateAgentUsage({
       ...range,

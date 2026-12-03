@@ -17,7 +17,11 @@ import {
 } from '@/types/usage/usageRecord';
 import { formatDate } from '@/utils/format';
 
-import { aggregateAgentUsage, isHeterogeneousUsageRow } from './agentUsage';
+import {
+  aggregateAgentUsage,
+  isHeterogeneousUsageRow,
+  mayBeHeterogeneousUsageRow,
+} from './agentUsage';
 
 const log = debug('lobe-usage:service');
 
@@ -278,35 +282,24 @@ export class UsageRecordService {
     ]);
     const heterogeneous = !!agent?.agencyConfig?.heterogeneousProvider?.type;
 
-    // Only heterogeneous runs need their full run and operation; decided per message
-    // so a driver switch does not change how past usage is billed.
-    const operationIds = [
+    // Only heterogeneous runs need their full run; decided per message and its
+    // operation, so a driver switch does not change how past usage is billed.
+    const operationIdOf = (row: { metadata: unknown }) =>
+      (row.metadata as MessageMetadata | null)?.operationId;
+    const candidateIds = [
       ...new Set(
         rows.flatMap((row) => {
-          const operationId = (row.metadata as MessageMetadata | null)?.operationId;
-          return operationId && isHeterogeneousUsageRow(row, heterogeneous) ? [operationId] : [];
+          const operationId = operationIdOf(row);
+          return operationId && mayBeHeterogeneousUsageRow(row, heterogeneous) ? [operationId] : [];
         }),
       ),
     ];
-    // The full-run query is restricted to the same operation IDs.
-    const [runRows, operations, relayOperations] = await Promise.all([
-      operationIds.length > 0
-        ? this.db
-            .select(selection)
-            .from(messages)
-            .where(
-              genWhere([
-                ...scope,
-                inArray(sql<string>`${messages.metadata}->>'operationId'`, operationIds),
-              ]),
-            )
-            .orderBy(asc(messages.createdAt), asc(messages.id))
-        : [],
-      operationIds.length > 0
+    const [operations, relayOperations] = await Promise.all([
+      candidateIds.length > 0
         ? this.db
             .select({ id: agentOperations.id, metadata: agentOperations.metadata })
             .from(agentOperations)
-            .where(and(this.operationScope(), inArray(agentOperations.id, operationIds)))
+            .where(and(this.operationScope(), inArray(agentOperations.id, candidateIds)))
         : [],
       // Relay runs stay counted after the agent is switched back to a native driver.
       this.db
@@ -330,6 +323,33 @@ export class UsageRecordService {
           ]),
         ),
     ]);
+
+    const operationsById = new Map(operations.map((operation) => [operation.id, operation]));
+    const operationIds = [
+      ...new Set(
+        rows.flatMap((row) => {
+          const operationId = operationIdOf(row);
+          return operationId &&
+            isHeterogeneousUsageRow(row, heterogeneous, operationsById.get(operationId))
+            ? [operationId]
+            : [];
+        }),
+      ),
+    ];
+    // Full runs, so filtering by date cannot charge a run twice.
+    const runRows =
+      operationIds.length > 0
+        ? await this.db
+            .select(selection)
+            .from(messages)
+            .where(
+              genWhere([
+                ...scope,
+                inArray(sql<string>`${messages.metadata}->>'operationId'`, operationIds),
+              ]),
+            )
+            .orderBy(asc(messages.createdAt), asc(messages.id))
+        : [];
 
     // A relay charge counts through its messages wherever they fall in time; only
     // runs that never got an attributed message are counted on their own.
