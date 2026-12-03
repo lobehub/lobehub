@@ -15,9 +15,9 @@ import AutoSaveHint from '@/components/Editor/AutoSaveHint';
 import { ServiceModelFormSkeleton } from '@/components/Skeleton/Settings/tabs/ServiceModel';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { usePermission } from '@/hooks/usePermission';
 import { useSaveState } from '@/hooks/useSaveState';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import {
   PERSONAL_SYSTEM_AGENT_KEYS,
@@ -105,7 +105,7 @@ interface ServiceModelFormProps {
 
 const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const { t } = useTranslation('setting');
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
+  const enableChannels = useChannelsEnabled();
   const { allowed: canManage, reason } = usePermission('manage_settings');
   const [storedSystemAgent, storedDefaultAgent, defaults, defaultAgentDefaults] = useUserStore(
     (s) => [
