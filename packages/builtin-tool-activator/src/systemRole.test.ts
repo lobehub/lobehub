@@ -38,4 +38,9 @@ describe('builtin-tool-activator systemRole', () => {
     expect(systemPrompt).toContain('```a2ui');
     expect(systemPrompt).toContain('activate it only for a card the person acts on');
   });
+
+  it('falls back to lobe-a2ui cards for scannable answers when inline visuals are absent', () => {
+    expect(systemPrompt).toContain('Without <inline_visuals>');
+    expect(systemPrompt).toContain('answer with a card');
+  });
 });

@@ -920,6 +920,30 @@ describe('serverMessagesEngine', () => {
     });
   });
 
+  describe('inline visuals', () => {
+    const toolDiscoveryConfig = {
+      availableTools: [{ description: 'Draw a card', identifier: 'lobe-a2ui', name: 'Cards' }],
+    };
+    const systemOf = async (inlineVisuals?: boolean) => {
+      const { messages } = await serverMessagesEngine({
+        inlineVisuals,
+        messages: createBasicMessages(),
+        model: 'gpt-4',
+        provider: 'openai',
+        toolDiscoveryConfig,
+      });
+      return messages.find((message) => message.role === 'system')?.content as string;
+    };
+
+    it('teaches the a2ui fence by default', async () => {
+      expect(await systemOf()).toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out when the run turns inline visuals off', async () => {
+      expect(await systemOf(false)).not.toContain('<inline_visuals>');
+    });
+  });
+
   describe('extended context params forwarding', () => {
     it('should forward discordContext when provided', async () => {
       const messages = createBasicMessages();

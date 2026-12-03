@@ -70,6 +70,14 @@ describe('MessagesEngine inline visuals', () => {
     expect(system).not.toContain('<inline_visuals>');
   });
 
+  it('leaves the guide out when the reply is shown somewhere that does not draw fences', async () => {
+    const system = await systemOf(
+      createParams({ inlineVisuals: false, toolDiscoveryConfig: { availableTools: [a2uiTool] } }),
+    );
+
+    expect(system).not.toContain('<inline_visuals>');
+  });
+
   it('leaves the guide out on bot platforms, which would show the raw fence', async () => {
     const system = await systemOf(
       createParams({

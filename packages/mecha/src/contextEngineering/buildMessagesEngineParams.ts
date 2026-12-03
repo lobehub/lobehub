@@ -152,6 +152,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
       connectorOwnershipNote: world?.connectorOwnershipNote,
       discordContext: world?.discordContext,
       evalContext: world?.evalContext,
+      inlineVisuals: world?.inlineVisuals,
       projectInstructions: world?.projectInstructions,
       userMemory: withRuntimePrompt ? world?.userMemory : undefined,
     }),
