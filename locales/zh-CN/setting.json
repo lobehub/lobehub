@@ -3449,7 +3449,7 @@
   "workspace.billingPage.billing.cancelPlanModal.limitDesc": "免费工作区最多支持 {{maxSeats}} 个席位，并且不包含每月的工作区额度。你可以继续使用工作区，并在未来再次升级。",
   "workspace.billingPage.billing.cancelPlanModal.limitDescWithSeats": "免费套餐不包含每月的工作区额度。加上保留的额外席位，工作区最多有 {{maxSeats}} 个席位。",
   "workspace.billingPage.billing.cancelPlanModal.overLimitDesc": "当前工作区有 {{currentSeats}} 名有效成员，免费套餐最多支持 {{maxSeats}} 个席位。请先移除成员，或将成员改为 {{viewerRole}} 后再取消套餐。",
-  "workspace.billingPage.billing.cancelPlanModal.overLimitSeatsDesc": "当前工作区有 {{currentSeats}} 名有效成员，移除额外席位后仅有 {{maxSeats}} 个席位。请先移除成员，或将成员改为 {{viewerRole}} 后再移除全部额外席位。",
+  "workspace.billingPage.billing.cancelPlanModal.overLimitSeatsDesc": "当前工作区有 {{currentSeats}} 名计费成员，移除额外席位后仅有 {{maxSeats}} 个席位。请先移除成员，或将成员改为 {{viewerRole}} 后再移除全部额外席位。",
   "workspace.billingPage.billing.cancelPlanModal.pendingInvitationsNotice_one": "此工作区有 {{pending}} 个待处理邀请，免费版最多支持 {{maxSeats}} 个席位，因此其中的 {{count}} 个将无法容纳。席位将分配给最先接受邀请的人，其他人在尝试加入时会被拒绝。若要选择谁保留席位，请在继续之前撤销其他邀请。",
   "workspace.billingPage.billing.cancelPlanModal.pendingInvitationsNotice_other": "此工作区有 {{pending}} 个待处理邀请，免费版最多支持 {{maxSeats}} 个席位，因此其中的 {{count}} 个将无法容纳。席位将分配给最先接受邀请的人，其余人在尝试加入时会被拒绝。若要选择谁保留席位，请在继续之前撤销其他邀请。",
   "workspace.billingPage.billing.cancelPlanModal.periodEnd": "本计费周期结束",
