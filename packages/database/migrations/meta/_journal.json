@@ -1645,6 +1645,13 @@
       "when": 1796039260419,
       "tag": "0234_agent_account_pools",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1796271671594,
+      "tag": "0235_topics_last_message_at",
+      "breakpoints": true
     }
   ],
   "version": "6"
