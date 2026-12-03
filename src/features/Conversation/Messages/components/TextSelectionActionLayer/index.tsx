@@ -1,6 +1,6 @@
 'use client';
 
-import type { ChatContextContent } from '@lobechat/types';
+import type { ChatContextContent, UIChatMessage } from '@lobechat/types';
 import type { DropdownItem } from '@lobehub/ui';
 import { Button, copyToClipboard, DropdownMenu, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -43,11 +43,10 @@ interface ActiveSelection {
 }
 
 interface TextSelectionActionLayerProps {
-  agentId?: string;
   children: ReactNode;
   disabled?: boolean;
+  message: UIChatMessage;
   messageId: string;
-  role?: string;
 }
 
 const styles = stylex.create({
@@ -93,7 +92,7 @@ const PRESET_ICONS = {
 } satisfies Record<SelectionPreset, unknown>;
 
 const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
-  ({ agentId, children, disabled, messageId, role }) => {
+  ({ children, disabled, message, messageId }) => {
     const { i18n, t } = useTranslation('chat');
     const rootRef = useRef<HTMLDivElement | null>(null);
     const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -220,12 +219,12 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
         content: text,
         id: nanoid(),
         messageId,
-        senderName: getReplySenderName(role, agentId || conversationAgentId),
+        senderName: getReplySenderName(message, conversationAgentId, t('sender.unknownMember')),
         source: 'message',
         surrounding: activeSelection?.surrounding,
         type: 'text',
       };
-    }, [activeSelection, agentId, conversationAgentId, messageId, role]);
+    }, [activeSelection, conversationAgentId, message, messageId, t]);
 
     const handleReply = useCallback(() => {
       const reply = buildReplyContext();

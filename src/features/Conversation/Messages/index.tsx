@@ -28,7 +28,11 @@ import PendingRetryTurn from './components/PendingRetryTurn';
 import TextSelectionActionLayer from './components/TextSelectionActionLayer';
 import CompressedGroupMessage from './CompressedGroup';
 import GroupTasksMessage from './GroupTasks';
-import { getMessageContextMenuAction, getMessageInteractionState } from './messageInteraction';
+import {
+  canUseTextSelectionActions,
+  getMessageContextMenuAction,
+  getMessageInteractionState,
+} from './messageInteraction';
 import TaskMessage from './Task';
 import TaskCallbackMessage from './TaskCallback';
 import TasksMessage from './Tasks';
@@ -107,8 +111,6 @@ const MessageItem = memo<MessageItemProps>(
     // render the same anchored footer (e.g. AgentSignalReceiptList) a second time.
     const shouldInjectFooter =
       role === 'assistant' || role === 'assistantGroup' || role === 'supervisor';
-    const supportsTextSelectionActions =
-      role === 'user' || role === 'assistant' || role === 'assistantGroup';
     const shouldDimCreatingMessage = isMessageCreating && role !== 'user';
 
     const onContextMenu = useCallback(
@@ -279,13 +281,15 @@ const MessageItem = memo<MessageItemProps>(
       </SafeBoundary>
     );
 
-    const selectableContent = supportsTextSelectionActions ? (
-      <TextSelectionActionLayer agentId={message?.agentId ?? undefined} messageId={id} role={role}>
-        {content}
-      </TextSelectionActionLayer>
-    ) : (
-      content
-    );
+    const selectableContent =
+      message &&
+      canUseTextSelectionActions({ disableEditing: effectiveDisableEditing, editing, role }) ? (
+        <TextSelectionActionLayer message={message} messageId={id}>
+          {content}
+        </TextSelectionActionLayer>
+      ) : (
+        content
+      );
 
     return (
       <>

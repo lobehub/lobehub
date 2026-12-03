@@ -1,11 +1,11 @@
-import type { ContextSelection, MessageContextSelection } from '@lobechat/types';
-import { memo, useCallback, useMemo } from 'react';
+import type { MessageContextSelection } from '@lobechat/types';
+import { memo, useCallback } from 'react';
 
 import ReplyQuoteLine from '@/features/Conversation/components/ReplyQuoteLine';
 import { highlightReplySource } from '@/features/Conversation/components/ReplyQuoteLine/highlight';
 
 import { dataSelectors, useConversationStore } from '../../../store';
-import { resolveReplyLine } from './replyLine';
+import type { ReplyLine } from './replyLine';
 
 const SentReply = memo<{ reply: MessageContextSelection }>(({ reply }) => {
   const sourceExists = useConversationStore(
@@ -29,18 +29,7 @@ const SentReply = memo<{ reply: MessageContextSelection }>(({ reply }) => {
 
 SentReply.displayName = 'UserMessageSentReply';
 
-interface ReplyHeaderLineProps {
-  content?: string;
-  contextSelections?: ContextSelection[];
-}
-
-const ReplyHeaderLine = memo<ReplyHeaderLineProps>(({ content, contextSelections }) => {
-  const line = useMemo(
-    () => resolveReplyLine(content, contextSelections),
-    [content, contextSelections],
-  );
-
-  if (!line) return null;
+const ReplyHeaderLine = memo<{ line: ReplyLine }>(({ line }) => {
   if (line.kind === 'reply') return <SentReply reply={line.reply} />;
 
   return (
