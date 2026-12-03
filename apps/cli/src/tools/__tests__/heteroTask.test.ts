@@ -205,27 +205,35 @@ describe('runHeteroTask (openclaw)', () => {
     vi.restoreAllMocks();
   });
 
-  it('always injects buildNotifyProtocol into the prompt regardless of session history', async () => {
-    const child = makeMockChild();
-    spawnMock.mockReturnValue(child);
+  it.each([undefined, "'/home/agent/app tools/lh'"])(
+    'injects the OpenClaw notify protocol with callback %s',
+    async (notifyCommand) => {
+      const command = notifyCommand ? 'wsl.exe' : 'openclaw';
+      resolveRemotePlatformRuntimeMock.mockResolvedValueOnce({
+        available: true,
+        notifyCommand,
+        prepareSpawn: async (args: string[]) => ({ args, command, env: {} }),
+      });
+      spawnMock.mockReturnValue(makeMockChild());
 
-    await runHeteroTask({
-      agentType: 'openclaw',
-      operationId: 'op-1',
-      prompt: 'what time is it',
-      taskId: 'task-1',
-      topicId: 'topic-1',
-    });
+      await runHeteroTask({
+        agentType: 'openclaw',
+        operationId: 'op-1',
+        prompt: 'what time is it',
+        taskId: 'task-1',
+        topicId: 'topic-1',
+      });
 
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    const [, spawnArgs] = spawnMock.mock.calls[0] as [string, string[]];
-    const msgIdx = spawnArgs.indexOf('--message');
-    const messageArg = spawnArgs[msgIdx + 1];
-
-    expect(messageArg).toContain('what time is it');
-    expect(messageArg).toContain('lh notify');
-    expect(messageArg).toContain('MSG_ID');
-  });
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      const [spawnedCommand, args] = spawnMock.mock.calls[0] as [string, string[]];
+      const message = args[args.indexOf('--message') + 1];
+      expect(spawnedCommand).toBe(command);
+      expect(message).toContain('what time is it');
+      expect(message).toContain(
+        `MSG_ID=$(${notifyCommand ?? '/usr/local/bin/lh'} notify --topic topic-1`,
+      );
+    },
+  );
 
   it.each([
     {

@@ -31,6 +31,12 @@ import {
   locateUserCommand,
   resolveUserSpawnPath,
 } from '../spawn/resolveCliCommand';
+import {
+  findWslCommandCandidates,
+  isWslCommand,
+  parseWslCommand,
+  WSL_NOTIFY_COMMAND,
+} from '../spawn/wsl';
 import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './types';
 
 // Hosts that run external agents (the desktop main process) import from this Node-only subpath
@@ -72,56 +78,6 @@ const buildExternalAgentEnvironment = (
 const isUnresolvedWindowsShim = (command: string): boolean =>
   platform() === 'win32' && /\.(?:bat|cmd)$/i.test(command);
 
-/**
- * Resolve and validate a built-in external agent's executable using the same
- * login-shell PATH and Windows npm-shim handling as the CLI agent resolver.
- * This is the detection/capability boundary; execution sites must use
- * `resolveExternalAgentRuntime` so the validated path and environment cannot
- * be separated.
- */
-export const resolveExternalAgentCommand = async (type: string): Promise<CliCommandStatus> => {
-  const config = getExternalAgentPreset(type);
-  if (!config) return { available: false, error: `Unknown external agent: ${type}` };
-
-  const {
-    helpKeywords,
-    keywords,
-    pattern: validationPattern,
-  }: ExternalAgentDescriptor['cli']['validation'] = config.cli.validation;
-  const validation = {
-    ...(helpKeywords && { validateHelpKeywords: [...helpKeywords] }),
-    ...(keywords && { validateKeywords: [...keywords] }),
-    ...(validationPattern && { validatePattern: new RegExp(validationPattern) }),
-  };
-
-  const status = await detectValidatedCommandCandidates(
-    getExternalAgentCommandCandidates(config),
-    validation,
-  );
-  if (status.available && status.path) {
-    try {
-      const spawnPlan = await resolveCliSpawnPlan(
-        status.path,
-        [],
-        buildExternalAgentEnvironment(status, process.env),
-      );
-      if (!isUnresolvedWindowsShim(spawnPlan.command)) return status;
-    } catch {
-      // A command that validates but cannot produce a shell-free spawn plan is
-      // not executable by a task. Report it unavailable so scan and execution
-      // cannot disagree.
-    }
-  }
-
-  return {
-    available: false,
-    error: `${type} was not found or failed validation`,
-  };
-};
-
-/** @deprecated Use `resolveExternalAgentCommand`. */
-export const resolveRemotePlatformCommand = resolveExternalAgentCommand;
-
 export interface ExternalAgentCommandOutput {
   stderr: string;
   stdout: string;
@@ -144,6 +100,7 @@ export type ExternalAgentCommandRuntime =
         args: string[],
         options?: { timeout?: number },
       ) => Promise<ExternalAgentCommandOutput>;
+      notifyCommand?: string;
       prepareSpawn: (args: string[]) => Promise<ExternalAgentSpawnPlan>;
       version?: string;
     };
@@ -180,6 +137,147 @@ const executeSpawnPlan = (
     );
   });
 
+const prepareExternalAgentPresetSpawn = async (
+  status: CliCommandStatus & { path: string },
+  args: string[],
+  baseEnv: NodeJS.ProcessEnv,
+  notifyPath?: string,
+): Promise<ExternalAgentSpawnPlan> => {
+  const env = buildExternalAgentEnvironment(status, baseEnv);
+  const plan = isWslCommand(status.path)
+    ? await resolveCliSpawnPlan(status.path, args, env, {
+        additionalBinaryPath: notifyPath,
+        translatePaths: false,
+      })
+    : await resolveCliSpawnPlan(status.path, args, env);
+  if (isUnresolvedWindowsShim(plan.command)) {
+    throw new Error('The Windows command shim cannot be launched directly');
+  }
+  return { ...plan, env: plan.env ?? env };
+};
+
+const canPrepareExternalAgentPreset = async (
+  status: CliCommandStatus,
+  baseEnv: NodeJS.ProcessEnv,
+  notifyPath?: string,
+): Promise<boolean> => {
+  if (!status.available || !status.path) return false;
+  try {
+    await prepareExternalAgentPresetSpawn(
+      { ...status, path: status.path },
+      [],
+      baseEnv,
+      notifyPath,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+interface ExternalAgentPresetResolution {
+  notifyPath?: string;
+  status: CliCommandStatus;
+}
+
+const findWslNotifyPath = async (
+  candidates: string[],
+  distro: string,
+): Promise<string | undefined> => {
+  for (const candidate of candidates) {
+    const command = parseWslCommand(candidate);
+    if (!command || command.distro !== distro) continue;
+
+    try {
+      const plan = await prepareExternalAgentPresetSpawn(
+        { available: true, path: candidate },
+        ['notify', '--help'],
+        process.env,
+      );
+      const { stderr, stdout } = await executeSpawnPlan(plan);
+      const help = `${stdout}\n${stderr}`;
+      if (
+        [`Usage: ${WSL_NOTIFY_COMMAND} notify`, '--topic', '--message-id', '--json'].every(
+          (marker) => help.includes(marker),
+        )
+      ) {
+        return command.linuxPath;
+      }
+    } catch {
+      // An older or broken CLI may shadow a working callback in the same distro.
+    }
+  }
+};
+
+const resolveExternalAgentPreset = async (
+  type: string,
+  baseEnv: NodeJS.ProcessEnv,
+): Promise<ExternalAgentPresetResolution> => {
+  const config = getExternalAgentPreset(type);
+  if (!config) return { status: { available: false, error: `Unknown external agent: ${type}` } };
+
+  const {
+    helpKeywords,
+    keywords,
+    pattern: validationPattern,
+  }: ExternalAgentDescriptor['cli']['validation'] = config.cli.validation;
+  const validation = {
+    ...(helpKeywords && { validateHelpKeywords: [...helpKeywords] }),
+    ...(keywords && { validateKeywords: [...keywords] }),
+    ...(validationPattern && { validatePattern: new RegExp(validationPattern) }),
+  };
+
+  const native = await detectValidatedCommandCandidates(
+    getExternalAgentCommandCandidates(config),
+    validation,
+  );
+  if (await canPrepareExternalAgentPreset(native, baseEnv)) return { status: native };
+
+  const candidates = await findWslCommandCandidates(config.cli.command);
+  let notifyCandidates: string[] | undefined;
+  const notifyPaths = new Map<string, string | undefined>();
+  let missingNotifyDistro: string | undefined;
+
+  for (const candidate of candidates) {
+    const wsl = parseWslCommand(candidate);
+    if (!wsl) continue;
+    const status = await detectValidatedCommandCandidates([candidate], validation);
+    if (!status.available) continue;
+
+    let notifyPath: string | undefined;
+    if (config.invocation.reply === 'notify') {
+      notifyCandidates ??= await findWslCommandCandidates(WSL_NOTIFY_COMMAND);
+      if (!notifyPaths.has(wsl.distro)) {
+        notifyPaths.set(wsl.distro, await findWslNotifyPath(notifyCandidates, wsl.distro));
+      }
+      notifyPath = notifyPaths.get(wsl.distro);
+      if (!notifyPath) {
+        missingNotifyDistro ??= wsl.distro;
+        continue;
+      }
+    }
+
+    if (await canPrepareExternalAgentPreset(status, baseEnv, notifyPath))
+      return { notifyPath, status };
+  }
+
+  return {
+    status: {
+      available: false,
+      error: missingNotifyDistro
+        ? `${config.title} needs ${WSL_NOTIFY_COMMAND} notify in its WSL distro. Install ${WSL_NOTIFY_COMMAND} in ${missingNotifyDistro} and rescan.`
+        : `${type} was not found or failed validation`,
+    },
+  };
+};
+
+/** Detection and capability checks use the same launch validation as task execution. */
+export const resolveExternalAgentCommand = async (type: string): Promise<CliCommandStatus> =>
+  (await resolveExternalAgentPreset(type, process.env)).status;
+
+/** @deprecated Use `resolveExternalAgentCommand`. */
+export const resolveRemotePlatformCommand = resolveExternalAgentCommand;
+
 const runtimeFor = (
   executablePath: string,
   env: NodeJS.ProcessEnv,
@@ -208,7 +306,8 @@ export const resolveExternalAgentPresetRuntime = async (
   type: string,
   baseEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<ExternalAgentCommandRuntime> => {
-  const status = await resolveExternalAgentCommand(type);
+  const env = { ...baseEnv };
+  const { notifyPath, status } = await resolveExternalAgentPreset(type, env);
   if (!status.available || !status.path) {
     return {
       available: false,
@@ -216,7 +315,17 @@ export const resolveExternalAgentPresetRuntime = async (
     };
   }
 
-  return runtimeFor(status.path, buildExternalAgentEnvironment(status, baseEnv), status.version);
+  const validated = { ...status, path: status.path };
+  const prepareSpawn = (args: string[]) =>
+    prepareExternalAgentPresetSpawn(validated, args, env, notifyPath);
+
+  return {
+    available: true,
+    execute: async (args, options) => executeSpawnPlan(await prepareSpawn(args), options?.timeout),
+    ...(notifyPath && { notifyCommand: `'${notifyPath.replaceAll("'", `'"'"'`)}'` }),
+    prepareSpawn,
+    version: status.version,
+  };
 };
 
 /** @deprecated Use `resolveExternalAgentPresetRuntime`. */

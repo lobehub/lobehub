@@ -401,8 +401,9 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
   },
   {
     auth: {
-      docsUrl: 'https://docs.qoder.com/cli/auth.md',
-      errorMessage: 'Qoder could not authenticate. Run `qodercli login`, then retry.',
+      docsUrl: 'https://docs.qoder.com/cli/authentication',
+      errorMessage:
+        'Qoder could not authenticate. Run `qoder login` or `qodercli login`, then retry.',
       patterns: [...COMMON_AUTH_REQUIRED_PATTERNS, 'not logged in', 'please run \\/login'],
       signInCommand: 'qodercli login',
     },
@@ -414,7 +415,7 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
         'curl -fsSL https://qoder.com/install | bash',
         'npm install -g @qoder-ai/qodercli',
       ],
-      docsUrl: 'https://docs.qoder.com/cli/install.md',
+      docsUrl: 'https://docs.qoder.com/cli/installation',
     },
     kind: 'local-cli',
     menuKey: 'newQoderAgent',

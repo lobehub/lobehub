@@ -741,7 +741,12 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
     }
     case 'codebuddy': {
       if (platform() === 'win32') {
-        return [path.join(homedir(), 'AppData', 'Roaming', 'npm', 'codebuddy.cmd')];
+        const localAppData =
+          process.env.LOCALAPPDATA ?? path.win32.join(homedir(), 'AppData', 'Local');
+        return [
+          path.win32.join(localAppData, 'codebuddy', 'bin', 'codebuddy.exe'),
+          path.win32.join(homedir(), 'AppData', 'Roaming', 'npm', 'codebuddy.cmd'),
+        ];
       }
       if (platform() !== 'darwin' && platform() !== 'linux') return [];
 
@@ -940,6 +945,7 @@ export const detectHeterogeneousCliCommand = async (
 // standing when another tool's `agent` comes first on PATH.
 const DEFAULT_COMMAND_ALIASES: Partial<Record<HeterogeneousCliAgentType, string[]>> = {
   cursor: ['cursor-agent'],
+  qoder: ['qoder'],
 };
 
 /** Same-environment copy of `env` with `file`'s folder put first on PATH. */
