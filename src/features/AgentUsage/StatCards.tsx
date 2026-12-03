@@ -10,14 +10,14 @@ import StatisticCard from '@/components/StatisticCard';
 import type { AgentUsageStats } from '@/types/usage/usageRecord';
 import { formatNumber, formatUsageValue } from '@/utils/format';
 
-import { getStatCardUsage } from './statCardUsage';
+import { getStatCardUsage, type UsageTokenSummary } from './statCardUsage';
 
 interface StatCardsProps {
   isHeterogeneous?: boolean;
   isLoading?: boolean;
   rangeLabel: string;
   sources?: AgentUsageStats['sources'];
-  summary: AgentUsageStats['summary'];
+  summary: UsageTokenSummary;
 }
 
 const StatCards = memo<StatCardsProps>(

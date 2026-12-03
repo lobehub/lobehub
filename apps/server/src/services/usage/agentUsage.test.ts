@@ -46,7 +46,7 @@ describe('aggregateAgentUsage', () => {
       runRows: rows,
     });
 
-    expect(stats.summary).toEqual({
+    expect(stats.summary).toMatchObject({
       cacheHitRate: 0.5,
       cacheReadTokens: 1500,
       inputTokens: 3000,
@@ -75,6 +75,24 @@ describe('aggregateAgentUsage', () => {
       { billing: 'system', id: 'system/claude-code/claude-opus-5-5', requests: 2 },
       { billing: 'subscription', id: 'subscription/claude-code/claude-opus-5-5', requests: 1 },
     ]);
+  });
+
+  it('keeps the combined totals older desktop renderers read', () => {
+    const rows = [opus, relay, { ...relay, id: 'relay-2' }];
+    const stats = aggregateAgentUsage({
+      ...range,
+      heterogeneous: true,
+      operations: [relayOperation],
+      rows,
+      runRows: rows,
+    });
+    const { subscription, system } = stats.sources;
+
+    expect(stats.summary.totalCost).toBeCloseTo(subscription!.totalCost + system!.totalCost, 8);
+    expect(stats.summary.cacheSavings).toBeCloseTo(subscription!.cacheSavings, 8);
+    expect(stats.buckets.map((bucket) => bucket.label)).toEqual(['12/1', '12/2', '12/3']);
+    expect(stats.buckets[1].totalCost).toBeCloseTo(stats.summary.totalCost, 8);
+    expect(stats.buckets[1].outputTokens).toBe(300);
   });
 
   describe('after switching drivers', () => {

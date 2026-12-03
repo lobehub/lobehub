@@ -91,6 +91,18 @@ export const isHeterogeneousUsageRow = (
       isServerDefaultHeterogeneousReportedModel(row.model ?? undefined)
     : heterogeneousAgent;
 
+const legacyBucketKeys = [
+  'cachedInputCost',
+  'cachedInputTokens',
+  'cacheWriteCost',
+  'cacheWriteTokens',
+  'inputCost',
+  'inputTokens',
+  'outputCost',
+  'outputTokens',
+  'totalCost',
+] as const;
+
 const relayCost = (usage: unknown): ServerDefaultRelayUsage['costUsd'] | undefined => {
   if (!isRecord(usage) || typeof usage.costUsd !== 'number' || !Number.isFinite(usage.costUsd))
     return undefined;
@@ -305,20 +317,30 @@ export const aggregateAgentUsage = ({
   summary.cacheHitRate = cacheBase > 0 ? summary.cacheReadTokens / cacheBase : 0;
 
   const end = dayjs(endAt);
-  for (const [billing, sourceBuckets] of buckets) {
-    const source = sources[billing]!;
-    for (
-      let cursor = dayjs(startAt).startOf(granularity);
-      cursor.isBefore(end) || cursor.isSame(end, granularity);
-      cursor = cursor.add(1, granularity)
-    ) {
-      source.buckets.push(sourceBuckets.get(cursor.valueOf()) ?? emptyBucket(cursor));
+  const combinedBuckets: AgentUsageBucket[] = [];
+  for (
+    let cursor = dayjs(startAt).startOf(granularity);
+    cursor.isBefore(end) || cursor.isSame(end, granularity);
+    cursor = cursor.add(1, granularity)
+  ) {
+    const combined = emptyBucket(cursor);
+    for (const [billing, sourceBuckets] of buckets) {
+      const bucket = sourceBuckets.get(cursor.valueOf()) ?? emptyBucket(cursor);
+      sources[billing]!.buckets.push(bucket);
+      for (const key of legacyBucketKeys) combined[key] += bucket[key];
     }
+    combinedBuckets.push(combined);
   }
 
+  const allSources = Object.values(sources);
   return {
+    buckets: combinedBuckets,
     byModel: [...models.values()].sort((a, b) => b.totalTokens - a.totalTokens),
     sources,
-    summary,
+    summary: {
+      ...summary,
+      cacheSavings: allSources.reduce((sum, source) => sum + source.cacheSavings, 0),
+      totalCost: allSources.reduce((sum, source) => sum + source.totalCost, 0),
+    },
   };
 };

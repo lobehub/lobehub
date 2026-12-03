@@ -121,6 +121,11 @@ export interface AgentUsageSourceStats {
 }
 
 export interface AgentUsageStats {
+  /**
+   * @deprecated Every source combined. Kept only for desktop builds whose bundled
+   * renderer predates `sources`; remove once those builds are no longer supported.
+   */
+  buckets: AgentUsageBucket[];
   byModel: AgentUsageModelRow[];
   /** Only sources with at least one request in range are present. */
   sources: Partial<Record<AgentUsageBilling, AgentUsageSourceStats>>;
@@ -128,8 +133,12 @@ export interface AgentUsageStats {
   summary: {
     cacheHitRate: number;
     cacheReadTokens: number;
+    /** @deprecated Every source combined; see `buckets`. */
+    cacheSavings: number;
     inputTokens: number;
     outputTokens: number;
+    /** @deprecated Every source combined; see `buckets`. */
+    totalCost: number;
     totalRequests: number;
     totalTokens: number;
   };
