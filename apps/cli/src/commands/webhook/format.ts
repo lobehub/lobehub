@@ -2,6 +2,7 @@ import type {
   GenericWebhookSource,
   InboundWebhookDeliveryItem,
   InboundWebhookItem,
+  InboundWebhookRouteItem,
 } from '@lobechat/types';
 import pc from 'picocolors';
 
@@ -83,6 +84,16 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
     line('Posts to', targetOf(item));
     if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
   }
+  if (item.routes?.length) {
+    line('Routes', `${item.routes.length} Layer 2 Channel route(s)`);
+    for (const route of item.routes) {
+      const target = route.threadId
+        ? `${route.channelTitle || route.channelId} · ${route.threadTitle || route.threadId}`
+        : route.channelTitle || route.channelId;
+      const state = route.enabled ? pc.green('active') : pc.yellow('paused');
+      line('', `${route.id} [${state}] → ${target}: ${truncate(route.instructions, 60)}`);
+    }
+  }
   if (item.instructions) line('Instructions', item.instructions);
   line('Last call', item.lastDeliveryAt ? formatTimestamp(item.lastDeliveryAt) : 'never');
   if (item.lastError) line('Last error', pc.red(describeError(item.lastError)));
@@ -105,6 +116,19 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
     pc.dim(
       `- The key is shown only when the webhook is created or given a new key. Lost it? Run: lh webhook rotate-key ${item.id}`,
     ),
+  );
+}
+
+export function printRouteTable(routes: InboundWebhookRouteItem[]) {
+  printTable(
+    routes.map((route) => [
+      route.id,
+      route.enabled ? pc.green('active') : pc.yellow('paused'),
+      truncate(route.channelTitle || route.channelId, 28),
+      truncate(route.threadId ? route.threadTitle || route.threadId : '(main)', 24),
+      truncate(route.instructions, 56),
+    ]),
+    ['ROUTE ID', 'STATE', 'CHANNEL', 'THREAD', 'INSTRUCTIONS'],
   );
 }
 

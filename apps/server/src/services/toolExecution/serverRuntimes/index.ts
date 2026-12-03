@@ -61,6 +61,7 @@ import { verifyResultRuntime } from './verifyResult';
 import { videoGenerationRuntime } from './videoGeneration';
 import { webBrowsingRuntime } from './webBrowsing';
 import { webhookRuntime } from './webhook';
+import { webhookDeliveryRuntime } from './webhookDelivery';
 import { workRuntime } from './work';
 
 /**
@@ -81,6 +82,7 @@ const registerRuntimes = (runtimes: ServerRuntimeRegistration[]) => {
 registerRuntimes([
   mcpEventsRuntime,
   webhookRuntime,
+  webhookDeliveryRuntime,
   workRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,

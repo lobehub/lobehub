@@ -150,8 +150,13 @@ export const statusText = (status: InboundWebhookItem['status']) => {
 export const agentOf = (item: InboundWebhookItem) =>
   item.agent ? item.agent.title || item.agent.id : '-';
 
-/** Where results go: "Channel X · Thread Y" when posted to a Channel, else the Topic. */
+/** Where results go: Layer 2 route count, "Channel X · Thread Y", or the Topic. */
 export const targetOf = (item: InboundWebhookItem) => {
+  const routes = item.routes ?? (item.source.kind === 'generic' ? item.source.routes : undefined);
+  if (routes?.length) {
+    const active = routes.filter((r) => ('enabled' in r ? r.enabled !== false : true)).length;
+    return `${active}/${routes.length} Channel route${routes.length === 1 ? '' : 's'}`;
+  }
   const delivery = item.source.delivery;
   if (delivery) {
     const channel = item.channel?.title || delivery.channelId;

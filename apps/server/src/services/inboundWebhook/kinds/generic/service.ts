@@ -1,12 +1,18 @@
+import { randomBytes } from 'node:crypto';
+
 import type {
   GenericWebhookTopicMode,
   InboundWebhookChannelDelivery,
+  InboundWebhookChannelRoute,
+  InboundWebhookChannelRouteInput,
   InboundWebhookStatus,
 } from '@lobechat/types';
 import {
+  activeWebhookRoutes,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
   isInboundWebhookOfKind,
+  MAX_INBOUND_WEBHOOK_ROUTES,
   uniqueGenericWebhookIdentifier,
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
@@ -35,7 +41,13 @@ export interface GenericWebhookSettings {
 
 export class GenericWebhookError extends Error {
   constructor(
-    readonly code: 'auto_approve_required' | 'invalid_topic' | 'not_generic' | 'not_found',
+    readonly code:
+      | 'auto_approve_required'
+      | 'invalid_route'
+      | 'invalid_topic'
+      | 'not_generic'
+      | 'not_found'
+      | 'route_limit',
     message: string,
   ) {
     super(message);
@@ -199,6 +211,12 @@ export async function updateGenericWebhook(
       input.topicId === undefined ? row.config.topicId : input.topicId,
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
+    const routes = row.config.routes;
+    if (!autoApprove && activeWebhookRoutes(row.config).length > 0)
+      throw new GenericWebhookError(
+        'auto_approve_required',
+        'Active Channel routes need auto-approval: disable or remove routes before turning auto-approval off.',
+      );
     // An unchanged delivery is checked again too: turning auto-approval off must not leave a
     // Channel delivery whose runs would approve tools anyway.
     const delivery = await checkedDelivery(
@@ -212,6 +230,7 @@ export async function updateGenericWebhook(
       autoApprove,
       ...(delivery && { delivery }),
       ...(row.config.identifier && { identifier: row.config.identifier }),
+      ...(routes?.length ? { routes } : {}),
       topicMode,
       ...(topicId && { topicId }),
     };
@@ -221,6 +240,106 @@ export async function updateGenericWebhook(
     ...(input.instructions !== undefined && { instructions: clean(input.instructions) }),
     ...(input.name !== undefined && { name: clean(input.name) }),
     ...(status && { status }),
+  });
+  return asGeneric(updated);
+}
+
+const sameRouteTarget = (
+  route: Pick<InboundWebhookChannelRoute, 'channelId' | 'threadId'>,
+  channelId: string,
+  threadId: string | undefined,
+) => route.channelId === channelId && (route.threadId ?? undefined) === (threadId ?? undefined);
+
+/**
+ * Add or update a Layer 2 Channel route on a generic webhook. Matches by `input.id` when given,
+ * otherwise upserts by `(channelId, threadId)` so re-stating a rule in the same Channel updates
+ * it in place instead of creating duplicates.
+ */
+export async function upsertGenericWebhookRoute(
+  db: LobeChatDatabase,
+  row: InboundWebhookViewOf<'generic'>,
+  input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
+): Promise<{ route: InboundWebhookChannelRoute; row: InboundWebhookViewOf<'generic'> }> {
+  const instructions = input.instructions.trim();
+  if (!instructions)
+    throw new GenericWebhookError('invalid_route', 'Route instructions cannot be empty.');
+
+  const enabled = input.enabled ?? true;
+  const autoApprove = input.autoApprove ?? row.config.autoApprove;
+  if (enabled && !autoApprove)
+    throw new GenericWebhookError(
+      'auto_approve_required',
+      'Posting to a Channel needs auto-approval: nobody can approve a tool call there.',
+    );
+
+  const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
+  const checked = await assertChannelDelivery(db, scope, row.agentId, {
+    channelId: input.channelId,
+    ...(input.threadId ? { threadId: input.threadId } : {}),
+  });
+
+  const existing = [...(row.config.routes ?? [])];
+  let index = -1;
+  if (input.id) {
+    index = existing.findIndex((route) => route.id === input.id);
+    if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
+  } else {
+    index = existing.findIndex((route) =>
+      sameRouteTarget(route, checked.channelId, checked.threadId),
+    );
+  }
+
+  const nextRoute: InboundWebhookChannelRoute = {
+    channelId: checked.channelId,
+    ...(enabled ? {} : { enabled: false }),
+    id: index >= 0 ? existing[index].id : `rt_${randomBytes(6).toString('hex')}`,
+    instructions,
+    ...(checked.threadId ? { threadId: checked.threadId } : {}),
+  };
+
+  if (index >= 0) {
+    existing[index] = nextRoute;
+  } else {
+    if (existing.length >= MAX_INBOUND_WEBHOOK_ROUTES)
+      throw new GenericWebhookError(
+        'route_limit',
+        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_ROUTES} Channel routes.`,
+      );
+    existing.push(nextRoute);
+  }
+
+  const model = await ownerModel(db, row);
+  const updated = await model.update(row.id, {
+    config: {
+      ...row.config,
+      autoApprove,
+      routes: existing,
+    },
+  });
+  return { route: nextRoute, row: asGeneric(updated) };
+}
+
+/** Remove a Layer 2 Channel route from a generic webhook, by `routeId` or `(channelId, threadId)`. */
+export async function removeGenericWebhookRoute(
+  db: LobeChatDatabase,
+  row: InboundWebhookViewOf<'generic'>,
+  selector: { channelId?: string; routeId?: string; threadId?: string },
+): Promise<InboundWebhookViewOf<'generic'>> {
+  const existing = row.config.routes ?? [];
+  const index = selector.routeId
+    ? existing.findIndex((route) => route.id === selector.routeId)
+    : selector.channelId
+      ? existing.findIndex((route) =>
+          sameRouteTarget(route, selector.channelId!, selector.threadId),
+        )
+      : -1;
+  if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
+
+  const remaining = existing.filter((_, i) => i !== index);
+  const { routes: _prev, ...restConfig } = row.config;
+  const model = await ownerModel(db, row);
+  const updated = await model.update(row.id, {
+    config: remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig,
   });
   return asGeneric(updated);
 }
