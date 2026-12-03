@@ -1887,6 +1887,7 @@ export default {
   'operation.sendMessage': 'Sending message',
   'owner': 'Group owner',
   'pageCopilot.title': 'Page Agent',
+  'messageReply.label': 'Reply to {{sender}}:',
   'pageSelection.lines': 'Lines {{start}}-{{end}}',
   'pageSelection.reference': 'Selected Text',
   'textSelection.copied': 'Copied',

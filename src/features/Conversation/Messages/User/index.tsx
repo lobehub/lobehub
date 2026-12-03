@@ -32,6 +32,7 @@ import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
 import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
+import ReplyHeaderLine from './components/ReplyHeaderLine';
 import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
 import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
@@ -186,6 +187,9 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
         ) : webhookSource ? (
           <WebhookEventSenderTitle source={webhookSource} />
         ) : undefined
+      }
+      headerLine={
+        <ReplyHeaderLine content={content} contextSelections={metadata?.contextSelections} />
       }
       messageLeading={
         // A steered instruction joined a run already in progress; the arrow marks

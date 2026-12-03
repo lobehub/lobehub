@@ -2074,6 +2074,7 @@
   "messageLink.openInSideBrowser": "Open in side browser",
   "messageLongCollapse.collapse": "Show less",
   "messageLongCollapse.expand": "Show more",
+  "messageReply.label": "Reply to {{sender}}:",
   "messages.channelPrompt.agent": "Agent",
   "messages.channelPrompt.context_one": "Channel context · {{count}} message",
   "messages.channelPrompt.context_other": "Channel context · {{count}} messages",

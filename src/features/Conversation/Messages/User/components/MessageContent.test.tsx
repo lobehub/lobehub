@@ -62,7 +62,7 @@ describe('User MessageContent', () => {
     expect(document.body.textContent).not.toContain('surfaceId');
   });
 
-  it('renders a bot-channel referenced message as a quote instead of raw markup', () => {
+  it('keeps the referenced-message markup out of a bot-channel message body', () => {
     render(
       <MessageContent
         createdAt={Date.now()}
@@ -75,10 +75,8 @@ describe('User MessageContent', () => {
       />,
     );
 
-    const quote = screen.getByTestId('referenced-message');
-    expect(quote).toHaveTextContent('Bob');
-    expect(quote).toHaveTextContent('@Lobo 帮 @Shadow Arvin 查一下明天的天气');
     expect(screen.getByTestId('markdown-message')).toHaveTextContent('你怎么看');
+    expect(screen.queryByTestId('referenced-message')).toBeNull();
     expect(document.body.textContent).not.toContain('<referenced_message');
     expect(document.body.textContent).not.toContain('<speaker');
   });
