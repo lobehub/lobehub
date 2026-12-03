@@ -185,6 +185,21 @@ describe('HeteroToolBridge', () => {
     );
   });
 
+  it('bills a builtin call to the agent at the root of the run tree', async () => {
+    // Image, video and memory embedding runtimes stamp it on their spend, which an agent's
+    // budget and per-agent usage read.
+    await new HeteroToolBridge({} as any, { ...run, billingAgentId: 'agt_root' }).exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'lobe-knowledge-base',
+    });
+
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentId: 'agt_1', billingAgentId: 'agt_root' }),
+    );
+  });
+
   it('runs a Composio app through the builtin executor, not the MCP connector path', async () => {
     // A Composio connector has no MCP endpoint; the MCP path fails with "no MCP server URL".
     mocks.resolveToolSets.mockResolvedValue([
@@ -286,6 +301,15 @@ describe('HeteroToolBridge', () => {
 describe('HeteroToolBridge.resolveRun', () => {
   const dbWith = (rows: unknown[]) =>
     ({ select: () => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }) }) as any;
+  /** Answers each lookup in turn: the operation first, then its parents up the run tree. */
+  const dbWithRows = (...rows: unknown[][]) => {
+    let next = 0;
+    return {
+      select: () => ({
+        from: () => ({ where: () => ({ limit: async () => rows[next++] ?? [] }) }),
+      }),
+    } as any;
+  };
   const operation = {
     agentId: 'agt_1',
     status: 'running',
@@ -313,6 +337,69 @@ describe('HeteroToolBridge.resolveRun', () => {
     await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).rejects.toThrow(
       'outside the caller scope',
     );
+  });
+
+  it('bills a root run to its own agent, and never trusts the agent a desktop run names', async () => {
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, parentOperationId: null }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      }),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_1' });
+
+    mocks.resolveTopicWorkspace.mockResolvedValue(undefined);
+    const desktop = await HeteroToolBridge.resolveRun(dbWith([]), unrecorded);
+    expect(desktop.agentId).toBe('agt_1');
+    expect(desktop.billingAgentId).toBeUndefined();
+  });
+
+  it('bills a child run to the agent the user started, up the run tree', async () => {
+    const params = { operationId: 'op_child', userId: 'u_1' };
+    const child = { ...operation, agentId: 'agt_member', parentOperationId: 'op_mid' };
+    const mid = {
+      agentId: 'agt_sub',
+      parentOperationId: 'op_root',
+      topicId: 'tpc_1',
+      userId: 'u_1',
+    };
+    const root = { agentId: 'agt_root', parentOperationId: null, topicId: 'tpc_1', userId: 'u_1' };
+
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], [mid], [root]), params),
+    ).resolves.toMatchObject({ agentId: 'agt_member', billingAgentId: 'agt_root' });
+
+    // A parent on another topic or of another user is not this run's spawner, and a parent
+    // that is gone leaves the root unknown: nothing is guessed.
+    for (const parents of [
+      [[{ ...root, topicId: 'tpc_other' }]],
+      [[{ ...root, userId: 'u_other' }]],
+      [[mid], []],
+    ]) {
+      const result = await HeteroToolBridge.resolveRun(dbWithRows([child], ...parents), params);
+      expect(result.agentId).toBe('agt_member');
+      expect(result.billingAgentId).toBeUndefined();
+    }
+  });
+
+  it('follows a deep sub-agent chain to its root, and stops only past the bound', async () => {
+    const params = { operationId: 'op_child', userId: 'u_1' };
+    const child = { ...operation, agentId: 'agt_leaf', parentOperationId: 'op_0' };
+    const chain = (depth: number) => [
+      ...Array.from({ length: depth - 1 }, (_, i) => [
+        { agentId: `agt_${i}`, parentOperationId: `op_${i + 1}`, topicId: 'tpc_1', userId: 'u_1' },
+      ]),
+      [{ agentId: 'agt_root', parentOperationId: null, topicId: 'tpc_1', userId: 'u_1' }],
+    ];
+
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(12)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(32)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+
+    const tooDeep = await HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(33)), params);
+    expect(tooDeep.billingAgentId).toBeUndefined();
   });
 
   it('refuses an eval run, which must not reach the user’s real memory', async () => {

@@ -334,12 +334,17 @@ describe('scanHeterogeneousAgentsOnHost', () => {
 
 describe('external agents', () => {
   let registryDir: string;
+  let binDir: string;
+  let dotPath: string;
 
   beforeEach(() => {
     vi.clearAllMocks();
     platformMock.mockReturnValue('darwin');
     resolveCliSpawnPlanMock.mockImplementation(async (command, args) => ({ args, command }));
     registryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'external-agents-'));
+    binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'external-agents-bin-'));
+    dotPath = path.join(binDir, 'dot');
+    fs.writeFileSync(dotPath, '#!/bin/sh\n', { mode: 0o755 });
   });
 
   it('runs a registered agent from the device registry, with its own invocation', async () => {
@@ -348,7 +353,7 @@ describe('external agents', () => {
       { args: ['run', '--query', '{prompt}'], command: 'dot', reply: 'stdout', title: 'Dot' },
       registryDir,
     );
-    locateUserCommandMock.mockResolvedValue({ path: '/usr/local/bin/dot' });
+    locateUserCommandMock.mockResolvedValue({ path: dotPath });
 
     const resolved = await resolveExternalAgent(
       { externalAgentId: 'dot', registryDir, type: 'external' },
@@ -363,7 +368,7 @@ describe('external agents', () => {
     expect(resolved.agentId).toBeUndefined();
     await expect(resolved.runtime.prepareSpawn(['run'])).resolves.toMatchObject({
       args: ['run'],
-      command: '/usr/local/bin/dot',
+      command: dotPath,
     });
   });
 
@@ -396,6 +401,50 @@ describe('external agents', () => {
     });
   });
 
+  it('reports a registered path that no longer holds an executable as unavailable', async () => {
+    // A path-like command comes back from the lookup as-is, without touching the filesystem.
+    const missing = path.join(binDir, 'moved-away');
+    writeExternalAgentRegistration(
+      'gone',
+      { args: [], command: missing, reply: 'stdout', title: 'Gone' },
+      registryDir,
+    );
+    locateUserCommandMock.mockResolvedValue({ path: missing });
+
+    await expect(
+      resolveExternalAgent({ externalAgentId: 'gone', registryDir, type: 'external' }),
+    ).resolves.toEqual({
+      available: false,
+      error: `\`${missing}\` is not an executable file`,
+    });
+
+    // Present but without its exec bit, or a directory, is no better.
+    fs.chmodSync(dotPath, 0o644);
+    locateUserCommandMock.mockResolvedValue({ path: dotPath });
+    await expect(
+      resolveExternalAgent({ externalAgentId: 'gone', registryDir, type: 'external' }),
+    ).resolves.toMatchObject({ available: false });
+
+    locateUserCommandMock.mockResolvedValue({ path: binDir });
+    await expect(
+      resolveExternalAgent({ externalAgentId: 'gone', registryDir, type: 'external' }),
+    ).resolves.toMatchObject({ available: false });
+  });
+
+  it('leaves a relative registered command to the task working directory', async () => {
+    // `./bin/agent` exists where the task runs, not necessarily in the host's current directory.
+    writeExternalAgentRegistration(
+      'local',
+      { args: [], command: './bin/agent', reply: 'stdout', title: 'Local' },
+      registryDir,
+    );
+    locateUserCommandMock.mockResolvedValue({ path: './bin/agent' });
+
+    await expect(
+      resolveExternalAgent({ externalAgentId: 'local', registryDir, type: 'external' }),
+    ).resolves.toMatchObject({ available: true });
+  });
+
   it('runs a preset from the catalog and passes the picked agent through', async () => {
     detectValidatedCommandCandidatesMock.mockResolvedValue({
       available: true,
@@ -424,7 +473,7 @@ describe('external agents', () => {
       registryDir,
     );
     fs.writeFileSync(path.join(registryDir, 'broken.json'), '{ not json');
-    locateUserCommandMock.mockResolvedValue({ path: '/usr/local/bin/dot' });
+    locateUserCommandMock.mockResolvedValue({ path: dotPath });
 
     const listings = await scanRegisteredExternalAgents(registryDir);
 

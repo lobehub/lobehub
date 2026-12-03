@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { constants as fsConstants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import path from 'node:path';
 
@@ -332,8 +334,27 @@ export const resolveExternalAgentPresetRuntime = async (
 export const resolveRemotePlatformRuntime = resolveExternalAgentPresetRuntime;
 
 /**
+ * Whether a located command is a file this process may execute. `locateUserCommand` hands a
+ * path-like command (`/opt/agent/bin/run`) back without touching the filesystem, so a registered
+ * path that was moved or lost its exec bit would otherwise report as available and only fail at
+ * spawn. Windows has no exec bit; there the file existing is the check.
+ */
+const isExecutableFile = async (filePath: string): Promise<boolean> => {
+  try {
+    if (!(await stat(filePath)).isFile()) return false;
+    await access(filePath, platform() === 'win32' ? fsConstants.F_OK : fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * A registered agent's command is the person's own, so there is no version banner to validate:
- * finding it on the login-shell PATH is the check.
+ * finding an executable file for it, on the login-shell PATH or at the absolute path it names, is
+ * the check. A relative command (`./bin/agent`) resolves against the task's working directory,
+ * which neither a scan nor this resolver knows, so it is left to the spawn — whose failure
+ * `waitForExternalAgentPid` turns into a failed task.
  */
 const resolveRegisteredCommandRuntime = async (
   command: string,
@@ -343,6 +364,9 @@ const resolveRegisteredCommandRuntime = async (
   const env = { ...baseEnv, ...(userPath && { PATH: userPath }) };
   const located = await locateUserCommand(command, env);
   if (!located) return { available: false, error: `\`${command}\` was not found on PATH` };
+  if (path.isAbsolute(located.path) && !(await isExecutableFile(located.path))) {
+    return { available: false, error: `\`${located.path}\` is not an executable file` };
+  }
   return runtimeFor(located.path, env);
 };
 

@@ -29,6 +29,7 @@ import {
   resolveExternalAgentCommand,
   resolveExternalAgentPresetRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
+import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
@@ -843,8 +844,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       ],
     });
 
-    const pid = child.pid;
-    if (pid === undefined) throw new Error(`Failed to get PID for ${agentType} process`);
+    const pid = await waitForExternalAgentPid(child, agentType, (e) => logger.warn(e.message));
     child.unref();
 
     if (commandLine.stdin !== undefined && child.stdin) {
