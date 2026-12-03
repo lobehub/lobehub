@@ -37,6 +37,15 @@ const MAX_INFLIGHT = 20; // bounded concurrency
 const MAX_WAITERS = 500; // bounded wait queue for stored-event pushes
 
 /**
+ * Extra tries for the run's terminal push. Every other event has a later one or
+ * a refetch to cover for it; `agent_runtime_end` is the last thing the run says,
+ * and a client whose socket stays open never learns the run ended without it
+ * (lobehub#24202). Only a failed POST is retried (network error, timeout, 5xx).
+ */
+const TERMINAL_PUSH_RETRIES = 2;
+const TERMINAL_PUSH_RETRY_DELAY_MS = 500;
+
+/**
  * Op-routing fields the Gateway persists from `init` (protocol v2 §3.2) so the
  * per-user hub can describe an operation in `op_lifecycle` without the client
  * knowing the op up front. Order is the wire order; nothing else is sent.
@@ -464,7 +473,9 @@ export class GatewayStreamNotifier implements IStreamEventManager {
         timestamp: Date.now(),
         type: 'agent_runtime_end',
       },
-      { barrier: true },
+      // Stored like every other event, so it waits for a slot instead of being
+      // dropped at MAX_INFLIGHT, and a failed POST is tried again.
+      { barrier: true, lossless: true, retries: TERMINAL_PUSH_RETRIES },
     );
 
     // Terminal event has been forwarded (including any mirror); drop the mapping
@@ -674,6 +685,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     operationId: string,
     event: Record<string, unknown>,
     lossless = false,
+    retries = 0,
   ): Promise<void> {
     // Resolve share-visitor status BEFORE building the sanitized payload — the
     // synchronous fast path (the common case: `publishAgentRuntimeInit` /
@@ -706,7 +718,12 @@ export class GatewayStreamNotifier implements IStreamEventManager {
             ),
           };
     const pushes: Promise<void>[] = [
-      this.httpPost('/api/operations/push-event', { event: sanitizedEvent, operationId }, lossless),
+      this.httpPost(
+        '/api/operations/push-event',
+        { event: sanitizedEvent, operationId },
+        lossless,
+        retries,
+      ),
     ];
 
     // Single-connection multiplexing: also deliver to the mirror op's channel so
@@ -741,7 +758,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
   private issuePush(
     operationId: string,
     event: Record<string, unknown>,
-    options?: { barrier?: boolean; lossless?: boolean },
+    options?: { barrier?: boolean; lossless?: boolean; retries?: number },
   ): Promise<void> {
     const barrier = this.pushBarriers.get(operationId);
     const pending = this.pendingPushes.get(operationId) ?? new Set<Promise<void>>();
@@ -750,7 +767,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       : (barrier ?? Promise.resolve());
 
     const settled = waitFor.then(() =>
-      this.pushEvent(operationId, event, options?.lossless).catch((error) => {
+      this.pushEvent(operationId, event, options?.lossless, options?.retries).catch((error) => {
         log('Gateway push failed for %s (%s): %O', operationId, event.type, error);
       }),
     );
@@ -957,6 +974,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     path: string,
     body: Record<string, unknown>,
     lossless = false,
+    retries = 0,
   ): Promise<void> {
     const acquired = lossless ? await this.gate.acquire(POST_TIMEOUT) : this.gate.tryAcquire();
     if (!acquired) {
@@ -964,6 +982,20 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       return;
     }
 
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const delivered = await this.postOnce(path, body);
+        if (delivered || attempt >= retries) return;
+        log('Gateway %s retrying (%d/%d)', path, attempt + 1, retries);
+        await new Promise((resolve) => setTimeout(resolve, TERMINAL_PUSH_RETRY_DELAY_MS));
+      }
+    } finally {
+      this.gate.release();
+    }
+  }
+
+  /** One POST. False only when a retry could help: network error, timeout or 5xx. */
+  private async postOnce(path: string, body: Record<string, unknown>): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), POST_TIMEOUT);
 
@@ -980,12 +1012,14 @@ export class GatewayStreamNotifier implements IStreamEventManager {
 
       if (!res.ok) {
         log('Gateway %s returned %d: %s', path, res.status, await res.text());
+        return res.status < 500;
       }
+      return true;
     } catch (error) {
       log('Gateway %s failed: %O', path, error);
+      return false;
     } finally {
       clearTimeout(timer);
-      this.gate.release();
     }
   }
 }
