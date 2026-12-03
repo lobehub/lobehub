@@ -1008,4 +1008,27 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：未设置，使用内置示例模型列表，示例默认不启用；不保证这些模型已在本地安装，也不会改变已有的模型选择。
 - 示例：`-all,+your-local-model-id=Local Model`
 
+## Atlara
+
+### `ATLARA_API_KEY`
+
+- 类型：部署时可选；用户也可以在服务商设置中填写自己的密钥
+- 描述：在 [Atlara 控制台](https://cloud.atlara.ai) 侧边栏 **API Keys** 中创建的 API 密钥。设置非空值后，会在服务端配置中启用该服务商
+- 默认值：-
+- 示例：`your-atlara-api-key`
+
+### `ATLARA_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖 OpenAI 兼容 API 的基础地址
+- 默认值：`https://api.atlara.ai/v1`
+- 示例：`https://your-proxy.example.com/v1`
+
+### `ATLARA_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用共享的[模型列表语法][model-list]配置模型列表：`+` 增加模型，`-` 隐藏模型，`模型ID=显示名称` 重命名模型，多个条目用英文逗号分隔。
+- 默认值：`-`
+- 示例：`-all,+GLM-5.3,+DeepSeek-V4.1-Flash=DeepSeek V4.1 Flash`
+
 [model-list]: /zh/docs/self-hosting/advanced/model-list

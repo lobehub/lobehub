@@ -1,0 +1,47 @@
+---
+title: 在 LobeHub 中使用 Atlara
+description: 了解如何在 LobeHub 中配置和使用 Atlara 提供的开源权重模型
+tags:
+  - Atlara
+  - 开源权重模型
+  - 服务商配置
+---
+
+# 在 LobeHub 中使用 Atlara
+
+[Atlara](https://atlara.ai) 通过统一的 OpenAI 兼容 API 提供 GLM、DeepSeek、Qwen、Nemotron、Gemma 和 Llama 等开源权重模型，支持流式输出和工具调用。本文介绍如何在 LobeHub 中使用这些模型。
+
+## 获取 API 密钥
+
+1. 登录 [Atlara 控制台](https://cloud.atlara.ai)。
+2. 在侧边栏打开 **API Keys** 并创建密钥。
+3. 复制密钥并妥善保存。
+
+## 在 LobeHub 中配置 Atlara
+
+1. 打开 **应用设置 → AI 服务商**，选择 **Atlara**。
+2. 粘贴 API 密钥并打开该服务商的开关。
+3. 点击 **检查** 验证连接，LobeHub 会向 `DeepSeek-V4.1-Flash` 发送一个简短请求。
+
+自部署时，也可以在服务端设置密钥：
+
+```bash
+ATLARA_API_KEY=your-atlara-api-key
+```
+
+`ATLARA_PROXY_URL` 和 `ATLARA_MODEL_LIST` 的说明见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#atlara)。
+
+## 模型
+
+LobeHub 内置了一组支持工具调用的开源权重模型：GLM 5.3、DeepSeek V4.1 Flash、DeepSeek V4 Pro、Nemotron 3 Ultra、Kimi K3.1 Pro、Qwen3.5 122B、Gemma 4 26B 和 Llama 4 Maverick。
+
+点击 **获取模型列表** 可以加载你的 Atlara 工作区中启用的全部对话模型。Atlara 的模型列表还包含图像、音频和向量模型；LobeHub 会根据 Atlara 公开的 [模型目录](https://api.atlara.ai/v1/model-catalogue) 只保留对话模型。该目录无需密钥，列出了每个模型的上下文窗口、能力和价格。
+
+## 价格
+
+Atlara 按 token 以美元计费。当前价格见 [模型目录](https://api.atlara.ai/v1/model-catalogue) 和控制台。
+
+## 了解更多
+
+- [Atlara API 文档](https://cloud.atlara.ai/docs)
+- [模型目录](https://api.atlara.ai/v1/model-catalogue)
