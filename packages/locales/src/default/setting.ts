@@ -1457,7 +1457,9 @@ export default {
   'settingAgent.identity.done': 'Done',
   'settingAgent.identity.edit': 'Edit identity',
   'settingAgent.identity.externalRuntime': 'Use a third-party agent',
-  'settingAgent.identity.externalRuntimeDesc': 'Runs on your personal device.',
+  'settingAgent.identity.externalRuntimeDesc':
+    'Runs with an agent already installed on your own device.',
+  'settingAgent.identity.externalRuntimeEntry': 'Use Claude Code, Codex, and more',
   'settingAgent.identity.saved': 'Saved',
   'settingAgent.identity.saveFailed': 'Could not save the identity, please try again',
   'settingAgent.identity.untitled': 'Unnamed agent',
