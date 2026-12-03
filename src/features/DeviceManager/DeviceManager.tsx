@@ -2,6 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem, DeviceScope, DeviceVisibility } from '@lobechat/types';
+import { duplicateNameIdFragments } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   Button,
@@ -27,7 +28,7 @@ import {
   TerminalIcon,
   ZapIcon,
 } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
@@ -321,6 +322,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     visibilityFilter,
     visibleDevices,
   } = useDeviceListFilter(devices, { visibility: showVisibilityFilter });
+  // Computed over the whole list, so a filter never changes what a card shows.
+  const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
   const isSearching = keyword.trim().length > 0;
   // A device connected from here starts private; its card menu publishes it.
   const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
@@ -549,6 +552,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const renderDevice = (device: DeviceListItem) => (
     <DeviceCard
       device={device}
+      idFragment={idFragments.get(device.deviceId)}
       isCurrent={isCurrent(device.deviceId)}
       key={device.deviceId}
       onOpen={() => onOpenDevice(device.deviceId)}
