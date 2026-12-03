@@ -128,6 +128,20 @@ export class AgentSkillsActionImpl {
     await this.#list.fetch(LIST_PARAMS, { fresh: true });
   };
 
+  /**
+   * An import that replaced an installed skill keeps its id, so a detail entry
+   * loaded earlier still holds the previous content and resources — the copy
+   * chat reads for a selected skill. Reload it along with the list.
+   */
+  #settleImport = async (scope: string, result?: SkillImportResult): Promise<void> => {
+    const id = result?.status === 'updated' ? result.skill.id : undefined;
+    const stale = !!id && this.#isCurrentScope(scope) && !!this.#get().agentSkillDetailMap[id];
+    await Promise.all([
+      this.#refreshList(),
+      ...(stale ? [this.#detail.fetch(id, { fresh: true })] : []),
+    ]);
+  };
+
   createAgentSkill = async (
     params: CreateSkillInput,
   ): Promise<AgentSkillDetailItem | undefined> => {
@@ -155,24 +169,27 @@ export class AgentSkillsActionImpl {
   importAgentSkillFromGitHub = async (
     params: ImportGitHubInput,
   ): Promise<SkillImportResult | undefined> => {
+    const scope = this.#captureScope();
     const result = await agentSkillService.importFromGitHub(params);
-    await this.#refreshList();
+    await this.#settleImport(scope, result);
     return result;
   };
 
   importAgentSkillFromUrl = async (
     params: ImportUrlInput,
   ): Promise<SkillImportResult | undefined> => {
+    const scope = this.#captureScope();
     const result = await agentSkillService.importFromUrl(params);
-    await this.#refreshList();
+    await this.#settleImport(scope, result);
     return result;
   };
 
   importAgentSkillFromZip = async (
     params: ImportZipInput,
   ): Promise<SkillImportResult | undefined> => {
+    const scope = this.#captureScope();
     const result = await agentSkillService.importFromZip(params);
-    await this.#refreshList();
+    await this.#settleImport(scope, result);
     return result;
   };
 
