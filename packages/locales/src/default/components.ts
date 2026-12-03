@@ -289,6 +289,7 @@ export default {
   'ModelSwitchPanel.detail.rating.modal.title': 'Model Benchmarks',
   'ModelSwitchPanel.detail.releasedAt': 'Released {{date}}',
   'ModelSwitchPanel.emptyProvider': 'No enabled providers. Please go to settings to enable one.',
+  'ModelSwitchPanel.footer.settings': 'Model settings',
   'ModelSwitchPanel.free': 'Free',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':
