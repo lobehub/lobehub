@@ -12,22 +12,27 @@ const defaults = { model: 'gpt-5.5', provider: 'openai' };
 
 describe('planDriverSwitchPromptNote', () => {
   const claudeCode = { command: 'claude', kind: 'hetero', type: 'claude-code' } as const;
-  const codex = { command: 'codex', kind: 'hetero', type: 'codex' } as const;
+  const cursor = { command: 'cursor-agent', kind: 'hetero', type: 'cursor' } as const;
   const harness = { kind: 'harness' } as const;
 
   it('says Claude Code keeps the core instruction, from any driver', () => {
     expect(planDriverSwitchPromptNote({ target: claudeCode })).toBe('adds');
-    expect(planDriverSwitchPromptNote({ currentType: 'codex', target: claudeCode })).toBe('adds');
+    expect(planDriverSwitchPromptNote({ currentType: 'cursor', target: claudeCode })).toBe('adds');
   });
 
   it('warns when the core instruction stops applying, from Claude Code too', () => {
-    expect(planDriverSwitchPromptNote({ target: codex })).toBe('loses');
-    expect(planDriverSwitchPromptNote({ currentType: 'claude-code', target: codex })).toBe('loses');
+    expect(planDriverSwitchPromptNote({ target: cursor })).toBe('loses');
+    expect(planDriverSwitchPromptNote({ currentType: 'claude-code', target: cursor })).toBe(
+      'loses',
+    );
   });
 
   it('says nothing between drivers the core instruction never reaches', () => {
     expect(
-      planDriverSwitchPromptNote({ currentType: 'codex', target: { ...codex, type: 'opencode' } }),
+      planDriverSwitchPromptNote({
+        currentType: 'cursor',
+        target: { ...cursor, type: 'opencode' },
+      }),
     ).toBeUndefined();
   });
 
@@ -35,7 +40,7 @@ describe('planDriverSwitchPromptNote', () => {
     expect(planDriverSwitchPromptNote({ currentType: 'claude-code', target: harness })).toBe(
       'backHarnessTools',
     );
-    expect(planDriverSwitchPromptNote({ currentType: 'codex', target: harness })).toBe(
+    expect(planDriverSwitchPromptNote({ currentType: 'cursor', target: harness })).toBe(
       'backHarness',
     );
   });

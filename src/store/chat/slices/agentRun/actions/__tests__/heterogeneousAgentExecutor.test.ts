@@ -1839,6 +1839,8 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
         prompt: 'test prompt',
         sessionId: 'ipc-sess-1',
         systemContext: undefined,
+        // Codex appends the LobeHub identity line as developer instructions.
+        systemPrompt: expect.stringContaining('LobeHub'),
         // Keys the run's in-app browser session (`topic:<topicId>`) in the main process.
         topicId: 'topic-1',
         workspaceId: undefined,
