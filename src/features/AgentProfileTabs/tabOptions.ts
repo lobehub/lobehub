@@ -3,6 +3,7 @@ import urlJoin from 'url-join';
 export type AgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'deliveries'
   | 'engine'
   | 'environment'
   | 'graph'
@@ -36,7 +37,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -67,6 +68,7 @@ export const buildAgentProfileTabOptions = ({
   active,
   automationsSupported = false,
   canConfigure,
+  deliveriesSupported = false,
   graphSupported = false,
   instructionSupported,
   labels,
@@ -82,6 +84,8 @@ export const buildAgentProfileTabOptions = ({
   /** Inbound webhooks are switched on for this member (`webhook`). */
   automationsSupported?: boolean;
   canConfigure: boolean;
+  /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
+  deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
   graphSupported?: boolean;
   /**
@@ -132,6 +136,8 @@ export const buildAgentProfileTabOptions = ({
   // capability gate (personal, non-builtin agents on deployments that allow it).
   const showShare = (canConfigure && shareSupported) || active === 'share';
   const showSelfLearning = selfLearningSupported || active === 'self-evolving';
+  // Like Statistics, a read-only record: every member who can see the agent may look.
+  const showDeliveries = deliveriesSupported || active === 'deliveries';
   // The page applies the same edit gate and bounces anyone else back with a toast.
   const showPermission = (canConfigure && permissionSupported) || active === 'permission';
 
@@ -150,6 +156,7 @@ export const buildAgentProfileTabOptions = ({
     showWebhook ? { label: labels.webhook, value: 'webhook' as const } : null,
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
+    showDeliveries ? { label: labels.deliveries, value: 'deliveries' as const } : null,
     { label: labels.statistics, value: 'statistics' as const },
     showPermission ? { label: labels.permission, value: 'permission' as const } : null,
     showShare ? { label: labels.share, value: 'share' as const } : null,
@@ -162,7 +169,7 @@ const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfi
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
   { key: 'identity', tabs: ['mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
-  { key: 'growth', tabs: ['self-evolving', 'statistics'] },
+  { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },
   { key: 'general', tabs: ['permission', 'share'] },
 ];
 
