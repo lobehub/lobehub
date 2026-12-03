@@ -18,15 +18,13 @@ vi.mock('node:readline', async (importOriginal) => {
     actual.createInterface({ ...options, input: mocks.stdin });
   return { ...actual, createInterface, default: { ...actual, createInterface } };
 });
-vi.mock('@lobechat/heterogeneous-agents/builtinMcp', () => ({
-  LobeBuiltinMcpServer: class {
-    registerOperation = () => ({});
-    start = async () => {};
-    stop = async () => {};
-    urlForOperation = () => 'http://127.0.0.1/mcp';
-  },
+vi.mock('./builtinMcp', () => ({
+  startLobeCcMcpServer: async () => ({
+    bridge: {},
+    configPath: '/tmp/lobe-cc-mcp-test.json',
+    server: { stop: async () => {} },
+  }),
 }));
-vi.mock('@lobechat/heterogeneous-agents/askUser', () => ({ AskUserBridge: class {} }));
 vi.mock('@lobechat/heterogeneous-agents/spawn', () => ({
   createPrewarmRunContext: async () => ({ bind: async () => {}, cleanup: async () => {}, env: {} }),
   spawnAgent: mocks.spawnAgent,
