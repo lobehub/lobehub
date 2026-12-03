@@ -7,6 +7,7 @@ import {
   devices,
   topics,
   users,
+  userSettings,
   workspaceMembers,
   workspaces,
 } from '@lobechat/database/schemas';
@@ -326,6 +327,35 @@ describe('managed credential command exchange', () => {
       expect((await authorize(config)).success).toBe(true);
       expect(await grants()).toEqual([approved]);
     }
+
+    // A top-level Channel run (`approvalMode: 'headless'`) follows the requester's saved setting.
+    await reset();
+    await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, input.topicId));
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    const headless = { approvalMode: 'headless' } as const;
+    expect((await authorize(headless)).success).toBe(false);
+
+    await db
+      .insert(userSettings)
+      .values({ id: userId, tool: { humanIntervention: { approvalMode: 'auto-run' } } });
+    expect((await authorize(headless)).success).toBe(true);
+    expect(await grants()).toEqual([approved]);
+
+    // Webhook wake or child operation inside the Channel topic stays closed.
+    await reset();
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'webhook' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
+    await db
+      .update(agentOperations)
+      .set({ parentOperationId: 'op-parent', trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
   });
 
   it('redeems only once across concurrent requests with the bound device and pool', async () => {

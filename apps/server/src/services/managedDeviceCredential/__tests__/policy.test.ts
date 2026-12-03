@@ -2,7 +2,15 @@
 import { randomUUID } from 'node:crypto';
 
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents, tasks, topics, users, userSettings } from '@lobechat/database/schemas';
+import {
+  agents,
+  tasks,
+  topics,
+  users,
+  userSettings,
+  workspaceMembers,
+  workspaces,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { TaskRunTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
@@ -140,5 +148,97 @@ describe('coveredByApprovalPolicy', () => {
     expect(await covered(scheduled)).toBe(false);
     await updateTask({ context: {}, createdByAgentId: agentId });
     expect(await covered(scheduled)).toBe(false);
+  });
+
+  it('covers the requester own top-level Channel run only when their saved setting would', async () => {
+    const workspaceId = randomUUID();
+    const channelTopicId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Channel WS', primaryOwnerId: userId, slug: workspaceId });
+    await db.insert(workspaceMembers).values([
+      { userId, workspaceId },
+      { userId: otherUserId, workspaceId },
+    ]);
+    await db.insert(topics).values({ id: channelTopicId, trigger: 'channel', userId, workspaceId });
+
+    const channelCovered = (
+      ctxOverride: Partial<Parameters<typeof coveredByApprovalPolicy>[0]> = {},
+      runOverride: Partial<Parameters<typeof coveredByApprovalPolicy>[1]> = {},
+    ) =>
+      coveredByApprovalPolicy(
+        { topicId: channelTopicId, userInterventionConfig: headless, ...ctxOverride },
+        {
+          db,
+          key: 'staging-db',
+          metadata: {},
+          topicId: channelTopicId,
+          trigger: 'channel',
+          userId,
+          workspaceId,
+          ...runOverride,
+        },
+      );
+
+    expect(await channelCovered()).toBe(true);
+
+    await saveSetting({ approvalMode: 'manual' });
+    expect(await channelCovered()).toBe(false);
+    await saveSetting({ allowList: ['other/tool'], approvalMode: 'allow-list' });
+    expect(await channelCovered()).toBe(false);
+    await saveSetting({ allowList: [TOOL_KEY], approvalMode: 'allow-list' });
+    expect(await channelCovered()).toBe(true);
+    await db.delete(userSettings).where(eq(userSettings.id, userId));
+    expect(await channelCovered()).toBe(false);
+
+    await saveSetting({ approvalMode: 'auto-run' });
+    // Inbound webhook / share / untagged / child runs inside a Channel topic stay closed.
+    expect(await channelCovered({}, { trigger: 'webhook' })).toBe(false);
+    expect(await channelCovered({}, { trigger: 'agent-share' })).toBe(false);
+    expect(await channelCovered({}, { trigger: null })).toBe(false);
+    expect(await channelCovered({}, { parentOperationId: 'op-parent' })).toBe(false);
+    expect(await channelCovered({ isSubAgent: true })).toBe(false);
+    expect(await channelCovered({ botContext: { platform: 'discord' } as any })).toBe(false);
+    expect(
+      await channelCovered({
+        agentShareVisitor: { shareId: 'shr_1', visitorUserId: otherUserId } as any,
+      }),
+    ).toBe(false);
+    expect(await channelCovered({ topicId: chatTopicId })).toBe(false);
+    expect(await channelCovered({ topicId: undefined })).toBe(false);
+    expect(await channelCovered({}, { topicId: null })).toBe(false);
+    // Ordinary chat topic with a forged channel operation trigger stays closed.
+    expect(await channelCovered({ topicId: chatTopicId }, { topicId: chatTopicId })).toBe(false);
+
+    // Another workspace member's Channel topic, a share-visitor topic, or bot metadata stays closed.
+    const teammateTopicId = randomUUID();
+    const visitorTopicId = randomUUID();
+    await db.insert(topics).values([
+      { id: teammateTopicId, trigger: 'channel', userId: otherUserId, workspaceId },
+      {
+        id: visitorTopicId,
+        senderId: otherUserId,
+        trigger: 'channel',
+        userId,
+        workspaceId,
+      },
+    ]);
+    expect(await channelCovered({ topicId: teammateTopicId }, { topicId: teammateTopicId })).toBe(
+      false,
+    );
+    expect(await channelCovered({ topicId: visitorTopicId }, { topicId: visitorTopicId })).toBe(
+      false,
+    );
+
+    await db
+      .update(topics)
+      .set({ metadata: { bot: { platform: 'discord' } } as any })
+      .where(eq(topics.id, channelTopicId));
+    expect(await channelCovered()).toBe(false);
+    await db
+      .update(topics)
+      .set({ metadata: { botCreator: { userId } } as any })
+      .where(eq(topics.id, channelTopicId));
+    expect(await channelCovered()).toBe(false);
   });
 });
