@@ -91,4 +91,14 @@ describe('JSON device-gateway dispatch errors', () => {
     expect(humanizeHeteroDispatchError(raw)).toBe(raw);
     expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.ServerAgentRuntimeError);
   });
+
+  it('shows the reason a device gave for refusing a run, under its own error type', () => {
+    const raw = 'DEVICE_REJECTED: This device is signed in to a@x.com, not b@x.com.';
+
+    expect(humanizeHeteroDispatchError(raw)).toBe(
+      'This device is signed in to a@x.com, not b@x.com.',
+    );
+    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceRejected);
+    expect(resolveHeteroDispatchErrorType('DEVICE_REJECTED')).toBe(ChatErrorType.DeviceRejected);
+  });
 });

@@ -2,6 +2,7 @@
 
 import type { DeviceListItem } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
+import { deviceClientKinds } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   confirmModal,
@@ -135,12 +136,14 @@ const styles = createStaticStyles(({ css }) => ({
 
 interface DeviceCardProps {
   device: DeviceListItem;
+  /** Id fragment shown beside the name when another device shares it. */
+  idFragment?: string;
   isCurrent?: boolean;
   /** Open this device's detail page. */
   onOpen: () => void;
 }
 
-const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
+const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
   // Cards are not virtualized; only cards on screen keep their usage meters polling.
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
@@ -287,6 +290,16 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
               {platformLabel && (
                 <Text fontSize={13} type={'secondary'}>
                   {platformLabel}
+                </Text>
+              )}
+              {deviceClientKinds(device).map((kind) => (
+                <Tag key={kind} size={'small'}>
+                  {kind}
+                </Tag>
+              ))}
+              {idFragment && (
+                <Text fontSize={12} type={'secondary'}>
+                  #{idFragment}
                 </Text>
               )}
               {isManaged && <ManagedDeviceBadge />}

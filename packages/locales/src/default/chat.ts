@@ -834,6 +834,9 @@ export default {
     'Bind the agent to a pool of its own type in its environment settings.',
   'heteroAgent.accountPool.error.viewPool': 'View pool',
   'heteroAgent.accountPool.error.retry': 'Retry',
+  'heteroAgent.deviceRejected.fallback':
+    'The device did not give a reason. Check its connection, then retry.',
+  'heteroAgent.deviceRejected.title': 'The device declined this run',
   'heteroAgent.claudeQuota.manage.modeAutoHint':
     'Route each run to the account with the most weekly headroom.',
   'heteroAgent.claudeQuota.manage.modeManual': 'Pin one',

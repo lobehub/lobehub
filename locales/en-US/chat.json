@@ -1651,6 +1651,8 @@
   "heteroAgent.codexQuota.tooltip": "View Codex quota",
   "heteroAgent.codexQuota.totalEarned_one": "{{count}} earned in total",
   "heteroAgent.codexQuota.totalEarned_other": "{{count}} earned in total",
+  "heteroAgent.deviceRejected.fallback": "The device did not give a reason. Check its connection, then retry.",
+  "heteroAgent.deviceRejected.title": "The device declined this run",
   "heteroAgent.executionTarget.auto": "Auto",
   "heteroAgent.executionTarget.autoAgentPicks": "Auto · Agent picks",
   "heteroAgent.executionTarget.autoDesc": "Use an online device automatically, picking one when several are available",
