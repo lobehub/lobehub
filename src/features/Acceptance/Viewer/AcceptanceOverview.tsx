@@ -24,7 +24,6 @@ import AcceptanceResources from './Evidence/AcceptanceResources';
 import { collectResources } from './Evidence/resources';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
 import AcceptanceEnterFocus from './Focus/AcceptanceEnterFocus';
-import GateReview from './Gate/GateReview';
 import AcceptanceGoal from './Header/AcceptanceGoal';
 import AcceptanceGoalEdit from './Header/AcceptanceGoalEdit';
 import AcceptanceIdentity from './Header/AcceptanceIdentity';
@@ -41,6 +40,10 @@ import { useAcceptanceBundle } from './useAcceptanceBundle';
 import { useAcceptanceTurn } from './useAcceptanceTurn';
 
 // The flow canvas is only for the Flow tab.
+// Goal-gated acceptances only: the gate review drags in goal decisions, the
+// work summary and the skill directory.
+const GateReview = lazy(() => import('./Gate/GateReview'));
+
 const AcceptanceFlow = lazy(() =>
   import('./Flow/AcceptanceFlow').then((m) => ({ default: m.AcceptanceFlow })),
 );
@@ -161,7 +164,9 @@ export const AcceptanceOverview = ({
             <AcceptanceFlow />
           </Suspense>
         ) : tab === 'checks' && gateDossier ? (
-          <GateReview dossier={gateDossier} />
+          <Suspense fallback={<DeferredFallback />}>
+            <GateReview dossier={gateDossier} />
+          </Suspense>
         ) : tab === 'checks' ? (
           <>
             <AcceptanceCheckInventory toolbar={<AcceptanceCheckOwnerToolbar />} />
