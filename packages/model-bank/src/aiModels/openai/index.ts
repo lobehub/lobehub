@@ -158,7 +158,6 @@ export const openaiChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -297,7 +296,6 @@ export const openaiChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -464,7 +462,6 @@ export const openaiChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -535,7 +532,6 @@ export const openaiChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

@@ -82,7 +82,7 @@ export interface ModelAbilities {
    */
   imageOutput?: boolean;
   /**
-   * whether model reliably draws inline ```a2ui visuals; off until the model is evaluated
+   * overrides the evaluated inline ```a2ui visuals model list for this card
    */
   inlineVisuals?: boolean;
   /**

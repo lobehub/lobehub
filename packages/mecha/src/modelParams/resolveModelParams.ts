@@ -16,6 +16,7 @@ import {
   resolveReasoningEffortLevel,
   resolveReasoningEffortSettings,
 } from 'model-bank';
+import { isInlineVisualsModel } from 'model-bank/inlineVisuals';
 import { ModelProvider } from 'model-bank/modelProvider';
 
 import type {
@@ -394,13 +395,10 @@ export const resolveModelParams = async (
       // Unknown metadata means "assume function calling": a missing card is a
       // timing or custom-model gap, not a capability statement.
       isCanUseFC: (m, p) => findCard(m, p)?.abilities?.functionCall ?? true,
-      // Off unless a card marks the model: its own provider's card decides, then the same model's
-      // card elsewhere, since aggregators serve evaluated models without copying the mark.
+      // The evaluated id list decides, so hosted model lists kept outside this repo need no copy
+      // of the mark; a card's explicit value still wins, letting one provider opt out.
       isCanUseInlineVisuals: (m, p) =>
-        findCard(m, p)?.abilities?.inlineVisuals ??
-        cards.find((card) => card.providerId !== p && matchesModel(card, m))?.abilities
-          ?.inlineVisuals ??
-        false,
+        findCard(m, p)?.abilities?.inlineVisuals ?? isInlineVisualsModel(m),
       isCanUseVideo: (m, p) => findMediaCapabilities(m, p)?.video ?? false,
       isCanUseVision: (m, p) => findMediaCapabilities(m, p)?.vision ?? false,
     },

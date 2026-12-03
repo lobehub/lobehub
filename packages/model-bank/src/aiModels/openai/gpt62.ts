@@ -72,7 +72,6 @@ export const openaiGpt62ChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

@@ -5,7 +5,6 @@ const deepseekChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       structuredOutput: true,
       vision: true,

@@ -182,7 +182,6 @@ const vertexaiChatModels: AIChatModelCard[] = [
     abilities: {
       audio: true,
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

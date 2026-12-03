@@ -122,7 +122,6 @@ const anthropicChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -168,7 +167,6 @@ const anthropicChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -339,7 +337,6 @@ const anthropicChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -623,7 +620,6 @@ const anthropicChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

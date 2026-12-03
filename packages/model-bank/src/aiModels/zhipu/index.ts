@@ -75,7 +75,6 @@ const zhipuChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
-      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

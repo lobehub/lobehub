@@ -33,20 +33,29 @@ describe('chat helper', () => {
     expect(isCanUseAudio('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
   });
 
-  it('opens inline visuals only for a model marked for them', () => {
+  it('opens inline visuals for an evaluated model, unless its card opts out', () => {
     useAiInfraStore.setState({
       enabledAiModels: [
+        { abilities: {}, id: 'gemini-3.8-flash', providerId: ModelProvider.LobeHub, type: 'chat' },
+        {
+          abilities: { inlineVisuals: false },
+          id: 'gemini-3.8-flash',
+          providerId: 'proxy',
+          type: 'chat',
+        },
         {
           abilities: { inlineVisuals: true },
-          id: 'cleared',
-          providerId: 'anthropic',
+          id: 'custom-model',
+          providerId: 'self-hosted',
           type: 'chat',
         },
         { abilities: { functionCall: true }, id: 'plain', providerId: 'anthropic', type: 'chat' },
       ] as any,
     });
 
-    expect(isCanUseInlineVisuals('cleared', 'anthropic')).toBe(true);
+    expect(isCanUseInlineVisuals('gemini-3.8-flash', ModelProvider.LobeHub)).toBe(true);
+    expect(isCanUseInlineVisuals('gemini-3.8-flash', 'proxy')).toBe(false);
+    expect(isCanUseInlineVisuals('custom-model', 'self-hosted')).toBe(true);
     expect(isCanUseInlineVisuals('plain', 'anthropic')).toBe(false);
     expect(isCanUseInlineVisuals('missing', 'anthropic')).toBe(false);
   });
