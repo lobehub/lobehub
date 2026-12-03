@@ -42,7 +42,8 @@ describe('UsageRecordService', () => {
       return { orderBy: mockOrderBy };
     });
     const mockFrom = vi.fn().mockImplementation((table: unknown) => ({
-      where: table === agents ? vi.fn().mockResolvedValue([]) : mockWhere,
+      where:
+        table === agents || table === agentOperations ? vi.fn().mockResolvedValue([]) : mockWhere,
     }));
     mockDb.select = vi.fn().mockReturnValue({ from: mockFrom });
     return { whereArgs };

@@ -1,5 +1,8 @@
 import {
+  EXTERNAL_AGENT_TYPES,
   isServerDefaultHeterogeneousReportedModel,
+  LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
   SERVER_DEFAULT_HETEROGENEOUS_PROVIDER,
   type ServerDefaultRelayUsage,
   unwrapServerDefaultHeterogeneousModel,
@@ -31,6 +34,7 @@ interface UsageRow {
 interface AggregateAgentUsageParams {
   endAt: string;
   granularity: AgentUsageGranularity;
+  /** The agent's current driver; only decides rows that carry no provider. */
   heterogeneous: boolean;
   operations: { id: string; metadata: Record<string, unknown> | null }[];
   /**
@@ -66,6 +70,27 @@ const emptyBucket = (start: Dayjs): AgentUsageBucket => ({
   totalCost: 0,
 });
 
+const heterogeneousProviders = new Set<string>([
+  ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+  ...EXTERNAL_AGENT_TYPES,
+  SERVER_DEFAULT_HETEROGENEOUS_PROVIDER,
+]);
+
+/**
+ * Whether a message came from a heterogeneous run. Decided per row, not from the
+ * agent's current driver, so switching drivers does not move past usage between
+ * platform charges and subscription estimates.
+ */
+export const isHeterogeneousUsageRow = (
+  row: Pick<UsageRow, 'model' | 'provider'>,
+  heterogeneousAgent: boolean,
+) =>
+  row.provider
+    ? heterogeneousProviders.has(row.provider) ||
+      isServerDefaultHeterogeneousReportedModel(row.model ?? undefined)
+    : heterogeneousAgent;
+
 const relayCost = (usage: unknown): ServerDefaultRelayUsage['costUsd'] | undefined => {
   if (!isRecord(usage) || typeof usage.costUsd !== 'number' || !Number.isFinite(usage.costUsd))
     return undefined;
@@ -89,8 +114,9 @@ export const aggregateAgentUsage = ({
     const operationId = metadata?.operationId;
     const operation = operationId ? operationsById.get(operationId) : undefined;
     const serverDefault = operation?.metadata?.serverDefaultHeterogeneous;
+    const heteroRow = isHeterogeneousUsageRow(row, heterogeneous);
     const billing: AgentUsageBilling =
-      !heterogeneous ||
+      !heteroRow ||
       serverDefault === true ||
       serverDefault === 'true' ||
       (!operation &&
@@ -99,7 +125,7 @@ export const aggregateAgentUsage = ({
         ? 'system'
         : 'subscription';
     const usage = row.usage ?? metadata?.usage;
-    const storedCost = heterogeneous && billing === 'system' ? 0 : (usage?.cost ?? metadata?.cost);
+    const storedCost = heteroRow && billing === 'system' ? 0 : (usage?.cost ?? metadata?.cost);
     const split = computeMessageCostSplit(usage, row.provider, row.model, storedCost);
 
     const legacyCost = isRecord(row.metadata) ? row.metadata.heteroRunCostUsd : undefined;
@@ -107,26 +133,24 @@ export const aggregateAgentUsage = ({
       typeof legacyCost === 'number' && Number.isFinite(legacyCost) && legacyCost > 0
         ? legacyCost
         : undefined;
-    return { billing, operation, operationId, reported, split };
+    return { billing, heteroRow, operation, operationId, reported, split };
   };
 
   const systemRuns = new Map<string, { firstRow: UsageRow; totalTokens: number }>();
   const subscriptionRuns = new Map<string, { reported?: number; totalCost: number }>();
-  if (heterogeneous) {
-    // Use full-run denominators so filtering by date cannot charge a run twice.
-    for (const row of runRows) {
-      const { billing, operationId, reported, split } = getRecord(row);
-      if (!operationId) continue;
-      if (billing === 'system') {
-        const run = systemRuns.get(operationId) ?? { firstRow: row, totalTokens: 0 };
-        run.totalTokens += split.totalTokens;
-        systemRuns.set(operationId, run);
-      } else {
-        const run = subscriptionRuns.get(operationId) ?? { totalCost: 0 };
-        run.totalCost += split.totalCost;
-        if (reported !== undefined) run.reported = reported;
-        subscriptionRuns.set(operationId, run);
-      }
+  // Use full-run denominators so filtering by date cannot charge a run twice.
+  for (const row of runRows) {
+    const { billing, heteroRow, operationId, reported, split } = getRecord(row);
+    if (!heteroRow || !operationId) continue;
+    if (billing === 'system') {
+      const run = systemRuns.get(operationId) ?? { firstRow: row, totalTokens: 0 };
+      run.totalTokens += split.totalTokens;
+      systemRuns.set(operationId, run);
+    } else {
+      const run = subscriptionRuns.get(operationId) ?? { totalCost: 0 };
+      run.totalCost += split.totalCost;
+      if (reported !== undefined) run.reported = reported;
+      subscriptionRuns.set(operationId, run);
     }
   }
 
@@ -145,9 +169,9 @@ export const aggregateAgentUsage = ({
 
   for (const row of rows) {
     const record = getRecord(row);
-    const { billing, operation, operationId, reported } = record;
+    const { billing, heteroRow, operation, operationId, reported } = record;
     let { split } = record;
-    if (heterogeneous && billing === 'system') {
+    if (heteroRow && billing === 'system') {
       const cost = relayCost(operation?.metadata?.serverDefaultRelayUsage);
       const run = operationId ? systemRuns.get(operationId) : undefined;
       let allocatedCost = 0;
@@ -229,55 +253,52 @@ export const aggregateAgentUsage = ({
     cacheMissTokens += split.cacheMissTokens;
   }
 
-  if (heterogeneous) {
-    const attributed = new Set(
-      rows.flatMap((row) => {
-        const operationId = (row.metadata as MessageMetadata | null)?.operationId;
-        return operationId ? [operationId] : [];
-      }),
-    );
-    for (const operation of relayOperations) {
-      if (attributed.has(operation.id)) continue;
-      const relay = operation.metadata?.serverDefaultRelayUsage;
-      const cost = relayCost(relay);
-      if (cost === undefined) continue;
-      const calls = isRecord(relay) && typeof relay.calls === 'number' ? relay.calls : 0;
-      const source: AgentUsageSourceStats = (sources.system ??= {
-        buckets: [],
-        cacheSavings: 0,
-        totalCost: 0,
-        totalRequests: 0,
-        totalTokens: 0,
-        unpricedRequests: 0,
-      });
-      source.totalCost += cost;
-      source.totalRequests += calls;
+  const attributed = new Set(
+    rows.flatMap((row) => {
+      const operationId = (row.metadata as MessageMetadata | null)?.operationId;
+      return operationId ? [operationId] : [];
+    }),
+  );
+  for (const operation of relayOperations) {
+    if (attributed.has(operation.id)) continue;
+    const relay = operation.metadata?.serverDefaultRelayUsage;
+    const cost = relayCost(relay);
+    if (cost === undefined) continue;
+    const calls = isRecord(relay) && typeof relay.calls === 'number' ? relay.calls : 0;
+    const source: AgentUsageSourceStats = (sources.system ??= {
+      buckets: [],
+      cacheSavings: 0,
+      totalCost: 0,
+      totalRequests: 0,
+      totalTokens: 0,
+      unpricedRequests: 0,
+    });
+    source.totalCost += cost;
+    source.totalRequests += calls;
 
-      const start = dayjs(operation.createdAt).startOf(granularity);
-      const sourceBuckets = buckets.get('system') ?? new Map<number, AgentUsageBucket>();
-      const bucket = sourceBuckets.get(start.valueOf()) ?? emptyBucket(start);
-      bucket.inputCost += cost;
-      bucket.totalCost += cost;
-      sourceBuckets.set(start.valueOf(), bucket);
-      buckets.set('system', sourceBuckets);
+    const start = dayjs(operation.createdAt).startOf(granularity);
+    const sourceBuckets = buckets.get('system') ?? new Map<number, AgentUsageBucket>();
+    const bucket = sourceBuckets.get(start.valueOf()) ?? emptyBucket(start);
+    bucket.inputCost += cost;
+    bucket.totalCost += cost;
+    sourceBuckets.set(start.valueOf(), bucket);
+    buckets.set('system', sourceBuckets);
 
-      const model =
-        unwrapServerDefaultHeterogeneousModel(operation.model ?? undefined) ?? 'unknown';
-      const provider = operation.provider || 'unknown';
-      const modelKey = `system/${provider}/${model}`;
-      const modelRow = models.get(modelKey) ?? {
-        billing: 'system' as const,
-        cost: 0,
-        id: modelKey,
-        model,
-        provider,
-        requests: 0,
-        totalTokens: 0,
-      };
-      modelRow.cost += cost;
-      modelRow.requests += calls;
-      models.set(modelKey, modelRow);
-    }
+    const model = unwrapServerDefaultHeterogeneousModel(operation.model ?? undefined) ?? 'unknown';
+    const provider = operation.provider || 'unknown';
+    const modelKey = `system/${provider}/${model}`;
+    const modelRow = models.get(modelKey) ?? {
+      billing: 'system' as const,
+      cost: 0,
+      id: modelKey,
+      model,
+      provider,
+      requests: 0,
+      totalTokens: 0,
+    };
+    modelRow.cost += cost;
+    modelRow.requests += calls;
+    models.set(modelKey, modelRow);
   }
 
   const cacheBase = summary.cacheReadTokens + cacheMissTokens;

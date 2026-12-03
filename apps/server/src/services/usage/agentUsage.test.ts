@@ -77,6 +77,46 @@ describe('aggregateAgentUsage', () => {
     ]);
   });
 
+  describe('after switching drivers', () => {
+    const native = {
+      createdAt: new Date('2026-12-01T12:00:00'),
+      metadata: { operationId: 'native-run' },
+      model: 'claude-opus-5-5',
+      provider: 'anthropic',
+      usage: { cost: 0.05, totalInputTokens: 1000, totalOutputTokens: 100, totalTokens: 1100 },
+    };
+
+    it('keeps native usage as a platform charge on an agent now driven by a CLI', () => {
+      const stats = aggregateAgentUsage({
+        ...range,
+        heterogeneous: true,
+        operations: [],
+        rows: [native, opus],
+        runRows: [opus],
+      });
+
+      expect(stats.sources.system?.totalCost).toBeCloseTo(0.05);
+      expect(stats.sources.system?.totalRequests).toBe(1);
+      expect(stats.sources.subscription?.totalRequests).toBe(1);
+    });
+
+    it('keeps CLI usage and relay charges on an agent switched back to native', () => {
+      const rows = [native, opus, relay];
+      const stats = aggregateAgentUsage({
+        ...range,
+        heterogeneous: false,
+        operations: [relayOperation],
+        rows,
+        runRows: [opus, relay],
+      });
+
+      expect(stats.sources.subscription?.totalRequests).toBe(1);
+      expect(stats.sources.subscription?.totalCost).toBeCloseTo(0.0041);
+      expect(stats.sources.system?.totalCost).toBeCloseTo(0.05 + 0.028);
+      expect(stats.sources.system?.totalRequests).toBe(2);
+    });
+  });
+
   it('counts a recorded relay charge whose run left no attributed messages', () => {
     const stats = aggregateAgentUsage({
       ...range,

@@ -17,7 +17,7 @@ import {
 } from '@/types/usage/usageRecord';
 import { formatDate } from '@/utils/format';
 
-import { aggregateAgentUsage } from './agentUsage';
+import { aggregateAgentUsage, isHeterogeneousUsageRow } from './agentUsage';
 
 const log = debug('lobe-usage:service');
 
@@ -278,17 +278,19 @@ export class UsageRecordService {
     ]);
     const heterogeneous = !!agent?.agencyConfig?.heterogeneousProvider?.type;
 
+    // Only heterogeneous runs need their full run and operation; decided per message
+    // so a driver switch does not change how past usage is billed.
     const operationIds = [
       ...new Set(
-        rows.flatMap(({ metadata }) => {
-          const operationId = (metadata as MessageMetadata | null)?.operationId;
-          return operationId ? [operationId] : [];
+        rows.flatMap((row) => {
+          const operationId = (row.metadata as MessageMetadata | null)?.operationId;
+          return operationId && isHeterogeneousUsageRow(row, heterogeneous) ? [operationId] : [];
         }),
       ),
     ];
     // The full-run query is restricted to the same operation IDs.
     const [runRows, operations, relayOperations] = await Promise.all([
-      heterogeneous && operationIds.length > 0
+      operationIds.length > 0
         ? this.db
             .select(selection)
             .from(messages)
@@ -300,34 +302,33 @@ export class UsageRecordService {
             )
             .orderBy(asc(messages.createdAt), asc(messages.id))
         : [],
-      heterogeneous && operationIds.length > 0
+      operationIds.length > 0
         ? this.db
             .select({ id: agentOperations.id, metadata: agentOperations.metadata })
             .from(agentOperations)
             .where(and(this.operationScope(), inArray(agentOperations.id, operationIds)))
         : [],
-      heterogeneous
-        ? this.db
-            .select({
-              createdAt: agentOperations.createdAt,
-              id: agentOperations.id,
-              metadata: agentOperations.metadata,
-              model: agentOperations.model,
-              provider: agentOperations.provider,
-            })
-            .from(agentOperations)
-            .where(
-              genWhere([
-                this.operationScope(),
-                // Same recycle-bin boundary as the messages: a trashed run is not counted.
-                hasLiveParentTopic(agentOperations.topicId),
-                eq(agentOperations.agentId, agentId),
-                sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
-                sql`jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayUsage')`,
-                genRangeWhere([startAt, endAt], agentOperations.createdAt, (date) => date.toDate()),
-              ]),
-            )
-        : [],
+      // Relay runs stay counted after the agent is switched back to a native driver.
+      this.db
+        .select({
+          createdAt: agentOperations.createdAt,
+          id: agentOperations.id,
+          metadata: agentOperations.metadata,
+          model: agentOperations.model,
+          provider: agentOperations.provider,
+        })
+        .from(agentOperations)
+        .where(
+          genWhere([
+            this.operationScope(),
+            // Same recycle-bin boundary as the messages: a trashed run is not counted.
+            hasLiveParentTopic(agentOperations.topicId),
+            eq(agentOperations.agentId, agentId),
+            sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
+            sql`jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayUsage')`,
+            genRangeWhere([startAt, endAt], agentOperations.createdAt, (date) => date.toDate()),
+          ]),
+        ),
     ]);
 
     // A relay charge counts through its messages wherever they fall in time; only
