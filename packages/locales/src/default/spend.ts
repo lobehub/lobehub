@@ -113,7 +113,7 @@ export default {
   'usageStats.cards.cacheDesc': 'Hit rate {{rate}}% · Read {{read}}',
   'usageStats.cards.cacheSaved': 'Cache saved {{amount}}',
   'usageStats.cards.notCharged': 'Not charged by the platform',
-  'usageStats.cards.subscriptionCost': 'Subscription usage · list-price estimate',
+  'usageStats.cards.subscriptionCost': 'Subscription estimate',
   'usageStats.cards.systemCost': 'Platform usage',
   'usageStats.cards.token': 'Token',
   'usageStats.cards.tokenDesc': 'Input {{input}} · Output {{output}}',
