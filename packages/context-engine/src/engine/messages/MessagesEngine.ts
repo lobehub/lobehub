@@ -424,9 +424,14 @@ export class MessagesEngine {
       }),
       // Charts and headline numbers drawn inline as ```a2ui fences. Only where the card tool is
       // reachable (the client renders A2UI), never on bot platforms, which show the raw fence,
-      // and never when the run's host reads its reply somewhere that cannot draw fences.
+      // never when the run's host reads its reply somewhere that cannot draw fences, and only
+      // for models evaluated to write valid cards (an unmarked model gets nothing).
       new InlineVisualsProvider({
-        enabled: inlineVisuals !== false && isA2uiReachable && !botPlatformContext,
+        enabled:
+          inlineVisuals !== false &&
+          isA2uiReachable &&
+          !botPlatformContext &&
+          !!capabilities?.isCanUseInlineVisuals?.(model, provider),
       }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM

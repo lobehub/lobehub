@@ -17,6 +17,7 @@ const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngine
       updatedAt: 1_700_000_000_000,
     } as UIChatMessage,
   ],
+  capabilities: { isCanUseInlineVisuals: () => true },
   model: 'gemini-4-neon',
   provider: 'lobehub',
   systemRole: 'You are a helpful assistant.',
@@ -68,6 +69,19 @@ describe('MessagesEngine inline visuals', () => {
     const system = await systemOf(createParams());
 
     expect(system).not.toContain('<inline_visuals>');
+  });
+
+  it('leaves the guide out for a model not cleared for inline visuals', async () => {
+    const discoverable = { toolDiscoveryConfig: { availableTools: [a2uiTool] } };
+
+    expect(
+      await systemOf(
+        createParams({ ...discoverable, capabilities: { isCanUseInlineVisuals: () => false } }),
+      ),
+    ).not.toContain('<inline_visuals>');
+    expect(await systemOf(createParams({ ...discoverable, capabilities: {} }))).not.toContain(
+      '<inline_visuals>',
+    );
   });
 
   it('leaves the guide out when the reply is shown somewhere that does not draw fences', async () => {

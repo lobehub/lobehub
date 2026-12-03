@@ -74,6 +74,7 @@ const azureChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
+      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -144,6 +145,7 @@ const azureChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
+      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,
@@ -284,6 +286,7 @@ const azureChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
+      inlineVisuals: true,
       reasoning: true,
       search: true,
       structuredOutput: true,

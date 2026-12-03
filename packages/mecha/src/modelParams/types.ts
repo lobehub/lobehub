@@ -82,6 +82,7 @@ export interface ResolvedModelParams extends ResolvedModelExtendParamList {
   capabilities: {
     isCanUseAudio: (model: string, provider: string) => boolean;
     isCanUseFC: (model: string, provider: string) => boolean;
+    isCanUseInlineVisuals: (model: string, provider: string) => boolean;
     isCanUseVideo: (model: string, provider: string) => boolean;
     isCanUseVision: (model: string, provider: string) => boolean;
   };

@@ -82,6 +82,7 @@ export const toContextSnapshot = ({
     capabilities: {
       isCanUseAudio: capabilities?.isCanUseAudio,
       isCanUseFC: capabilities?.isCanUseFC,
+      isCanUseInlineVisuals: capabilities?.isCanUseInlineVisuals,
       isCanUseVideo: capabilities?.isCanUseVideo,
       isCanUseVision: capabilities?.isCanUseVision,
     },

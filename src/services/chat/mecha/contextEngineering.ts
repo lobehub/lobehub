@@ -51,6 +51,7 @@ import {
   getRuntimeModelDisplayName,
   getRuntimeModelKnowledgeCutoff,
   isCanUseAudio,
+  isCanUseInlineVisuals,
   isCanUseVideo,
   isCanUseVision,
 } from '../helper';
@@ -397,7 +398,13 @@ export const contextEngineeringDetailed = async ({
       previewFileIds: attachmentPreviewFileIds,
     },
     model: {
-      capabilities: { isCanUseAudio, isCanUseFC, isCanUseVideo, isCanUseVision },
+      capabilities: {
+        isCanUseAudio,
+        isCanUseFC,
+        isCanUseInlineVisuals,
+        isCanUseVideo,
+        isCanUseVision,
+      },
       displayName: getRuntimeModelDisplayName(model, provider),
       knowledgeCutoff: getRuntimeModelKnowledgeCutoff(model, provider),
       model,

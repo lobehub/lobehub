@@ -380,6 +380,27 @@ describe('resolveModelParams', () => {
       expect(card.capabilities.isCanUseAudio('gpt-4', 'openai')).toBe(false);
     });
 
+    it('opens inline visuals only for a model whose card says so, the provider card first', async () => {
+      const facts = await resolveModelParams(
+        request({ model: 'card-model', provider: 'lobehub' }),
+        providers({
+          listModelCards: () => [
+            { abilities: {}, id: 'card-model', providerId: 'lobehub' },
+            { abilities: { inlineVisuals: true }, id: 'card-model', providerId: 'anthropic' },
+            { abilities: { inlineVisuals: false }, id: 'opted-out', providerId: 'lobehub' },
+            { abilities: { inlineVisuals: true }, id: 'opted-out', providerId: 'anthropic' },
+            { abilities: { functionCall: true }, id: 'plain', providerId: 'openai' },
+          ],
+        }),
+      );
+
+      expect(facts.capabilities.isCanUseInlineVisuals('card-model', 'lobehub')).toBe(true);
+      expect(facts.capabilities.isCanUseInlineVisuals('card-model', 'anthropic')).toBe(true);
+      expect(facts.capabilities.isCanUseInlineVisuals('opted-out', 'lobehub')).toBe(false);
+      expect(facts.capabilities.isCanUseInlineVisuals('plain', 'openai')).toBe(false);
+      expect(facts.capabilities.isCanUseInlineVisuals('unknown', 'openai')).toBe(false);
+    });
+
     it('assumes function calling for an unknown model and honors an explicit false', async () => {
       const facts = await resolveModelParams(request(), providers());
       expect(facts.capabilities.isCanUseFC('unknown', 'openai')).toBe(true);

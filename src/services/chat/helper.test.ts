@@ -6,6 +6,7 @@ import { useAiInfraStore } from '@/store/aiInfra';
 import {
   getRuntimeModelKnowledgeCutoff,
   isCanUseAudio,
+  isCanUseInlineVisuals,
   isCanUseVideo,
   isCanUseVision,
 } from './helper';
@@ -30,6 +31,24 @@ describe('chat helper', () => {
     expect(isCanUseVision('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
     expect(isCanUseVideo('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
     expect(isCanUseAudio('gemini-3.1-flash-lite-preview', ModelProvider.LobeHub)).toBe(true);
+  });
+
+  it('opens inline visuals only for a model marked for them', () => {
+    useAiInfraStore.setState({
+      enabledAiModels: [
+        {
+          abilities: { inlineVisuals: true },
+          id: 'cleared',
+          providerId: 'anthropic',
+          type: 'chat',
+        },
+        { abilities: { functionCall: true }, id: 'plain', providerId: 'anthropic', type: 'chat' },
+      ] as any,
+    });
+
+    expect(isCanUseInlineVisuals('cleared', 'anthropic')).toBe(true);
+    expect(isCanUseInlineVisuals('plain', 'anthropic')).toBe(false);
+    expect(isCanUseInlineVisuals('missing', 'anthropic')).toBe(false);
   });
 
   it('should not fallback across non-LobeHub providers', () => {

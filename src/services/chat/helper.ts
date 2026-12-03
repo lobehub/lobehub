@@ -34,6 +34,10 @@ export const isCanUseAudio = (model: string, provider: string): boolean => {
   return getModelAbilities(model, provider)?.audio || false;
 };
 
+export const isCanUseInlineVisuals = (model: string, provider: string): boolean => {
+  return getModelAbilities(model, provider)?.inlineVisuals || false;
+};
+
 export const getRuntimeModelKnowledgeCutoff = (
   model: string,
   provider: string,

@@ -82,6 +82,10 @@ export interface ModelAbilities {
    */
   imageOutput?: boolean;
   /**
+   * whether model reliably draws inline ```a2ui visuals; off until the model is evaluated
+   */
+  inlineVisuals?: boolean;
+  /**
    * whether model supports reasoning
    */
   reasoning?: boolean;
@@ -108,6 +112,7 @@ const AiModelAbilitiesSchema = z.object({
   // files: z.boolean().optional(),
   functionCall: z.boolean().optional(),
   imageOutput: z.boolean().optional(),
+  inlineVisuals: z.boolean().optional(),
   reasoning: z.boolean().optional(),
   search: z.boolean().optional(),
   video: z.boolean().optional(),
