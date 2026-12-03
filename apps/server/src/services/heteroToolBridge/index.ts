@@ -556,21 +556,21 @@ export class HeteroToolBridge {
       agentId: this.run.agentId,
       topicId: this.run.topicId,
     });
-    const byIdentifier = new Map<string, Map<string, boolean>>();
-    await Promise.all(
-      rows.map(async (row) => {
-        const tools = await ctx.connectorToolModel.queryByConnector(row.id);
-        byIdentifier.set(
-          row.identifier,
-          new Map(
-            tools.map((tool) => [
+    // One query for every row's tools, not one per connector.
+    const tools = await ctx.connectorToolModel.queryAllByConnectorIds(rows.map((row) => row.id));
+    const byIdentifier = new Map<string, Map<string, boolean>>(
+      rows.map((row) => [
+        row.identifier,
+        new Map(
+          tools
+            .filter((tool) => tool.userConnectorId === row.id)
+            .map((tool) => [
               tool.toolName,
               tool.permission === ConnectorToolPermission.auto &&
                 !hasMandatoryApproval(tool.metadata),
             ]),
-          ),
-        );
-      }),
+        ),
+      ]),
     );
     return (identifier, apiName) => byIdentifier.get(identifier)?.get(apiName) ?? true;
   };

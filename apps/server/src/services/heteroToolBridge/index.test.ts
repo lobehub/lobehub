@@ -70,8 +70,7 @@ vi.mock('@/database/models/connector', () => ({
 }));
 vi.mock('@/database/models/connectorTool', () => ({
   ConnectorToolModel: class {
-    queryAllByConnectorIds = async () => [];
-    queryByConnector = mocks.queryByConnector;
+    queryAllByConnectorIds = mocks.queryByConnector;
   },
 }));
 vi.mock('@/database/models/connectorLink', () => ({ ConnectorLinkModel: class {} }));
@@ -116,8 +115,13 @@ describe('HeteroToolBridge', () => {
     ]);
     mocks.resolveByIdentifiers.mockResolvedValue([{ id: 'c_gh', identifier: 'github' }]);
     mocks.queryByConnector.mockResolvedValue([
-      { metadata: null, permission: 'auto', toolName: 'list_issues' },
-      { metadata: null, permission: 'needs_approval', toolName: 'merge_pull_request' },
+      { metadata: null, permission: 'auto', toolName: 'list_issues', userConnectorId: 'c_gh' },
+      {
+        metadata: null,
+        permission: 'needs_approval',
+        toolName: 'merge_pull_request',
+        userConnectorId: 'c_gh',
+      },
     ]);
 
     const result = await bridge().search({ category: 'github' });
