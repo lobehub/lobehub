@@ -1,7 +1,5 @@
 import { useToolRenderCapabilities } from '@lobechat/shared-tool-ui';
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, Flexbox } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { FolderOpen } from 'lucide-react';
 import nodePath from 'path-browserify-esm';
@@ -45,7 +43,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     overflow: hidden;
 
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorTextDescription};
     text-overflow: ellipsis;
     white-space: nowrap;
