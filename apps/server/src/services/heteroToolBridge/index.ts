@@ -62,8 +62,12 @@ const EXCLUDED_BUILTIN_IDS = new Set([
 const DEFAULT_SEARCH_LIMIT = 8;
 const MAX_SEARCH_LIMIT = 20;
 const MAX_CATEGORY_LISTING = 50;
-/** How far up a run tree the bridge looks for the agent the user started. */
-const MAX_RUN_TREE_DEPTH = 8;
+/**
+ * How far up a run tree the bridge looks for the agent the user started. Native runs carry the
+ * root down every level, so a shallow cap would leave deep sub-agent chains unbilled; 32 matches
+ * the operation-ancestry bound Verify uses (`MAX_OPERATION_ANCESTORS`), and cycles stop earlier.
+ */
+const MAX_RUN_TREE_DEPTH = 32;
 
 /** The conversation a bridged call acts in; always read from the server, never the client. */
 export interface HeteroToolRun {
@@ -724,7 +728,7 @@ export class HeteroToolBridge {
  * The agent of a child run's root operation, as `createOperation` resolves a child's
  * `rootAgentId`: only through parents run by the same user on the same topic, since a
  * sub-agent or group member always runs on its spawner's topic. A missing or foreign parent,
- * a cycle or a tree deeper than expected leaves the root unknown rather than guessed.
+ * a cycle or a tree deeper than `MAX_RUN_TREE_DEPTH` leaves the root unknown rather than guessed.
  */
 const resolveRootAgentId = async (
   db: LobeChatDatabase,

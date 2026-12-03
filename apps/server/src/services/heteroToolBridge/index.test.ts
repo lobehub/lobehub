@@ -381,6 +381,27 @@ describe('HeteroToolBridge.resolveRun', () => {
     }
   });
 
+  it('follows a deep sub-agent chain to its root, and stops only past the bound', async () => {
+    const params = { operationId: 'op_child', userId: 'u_1' };
+    const child = { ...operation, agentId: 'agt_leaf', parentOperationId: 'op_0' };
+    const chain = (depth: number) => [
+      ...Array.from({ length: depth - 1 }, (_, i) => [
+        { agentId: `agt_${i}`, parentOperationId: `op_${i + 1}`, topicId: 'tpc_1', userId: 'u_1' },
+      ]),
+      [{ agentId: 'agt_root', parentOperationId: null, topicId: 'tpc_1', userId: 'u_1' }],
+    ];
+
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(12)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(32)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+
+    const tooDeep = await HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(33)), params);
+    expect(tooDeep.billingAgentId).toBeUndefined();
+  });
+
   it('refuses an eval run, which must not reach the user’s real memory', async () => {
     await expect(
       HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'eval' }]), {
