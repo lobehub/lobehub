@@ -70,6 +70,13 @@ export default {
   'actions.removeUnstarred': 'Delete Unstarred Topics',
   'actions.removeUnstarredOwn': 'Delete My Unstarred Topics',
   'actions.removeUnpinnedWorkspace': 'Delete All Unpinned Topics',
+  'channelRunTopics.openChannel': 'Open in Channel',
+  'channelRunTopics.readOnly': 'Read-only',
+  'channelRunTopics.readOnlyHint':
+    'What the agent did for a Channel request. You can read it, but not reply or change it; follow up in the Channel.',
+  'channelRunTopics.unavailable': 'This topic is no longer available',
+  'channelRunTopics.unknownRequester': 'Former member',
+  'channelRunTopics.untitled': 'Untitled topic',
   'defaultTitle': 'Default Topic',
   'doctor.checkFailed': 'The check could not be completed.',
   'doctor.healthy': 'Every message in this topic is showing. Nothing to fix.',
@@ -242,8 +249,8 @@ export default {
   'management.bulk.selectedCount_other': '{{count}} selected',
   'management.bulk.unarchive': 'Unarchive',
   'management.card.noPreview': 'No preview available',
-  'management.channels.desc':
-    'Channels this agent is a member of. Open one to read the whole conversation.',
+  'management.channels.runTopicsDesc':
+    'What this agent did for requests in Channels: the ones you asked, and, as its owner, every member’s in the Channels you are in.',
   'management.channels.title': 'Channels',
   'management.columns.project': 'Project',
   'management.columns.status': 'Status',

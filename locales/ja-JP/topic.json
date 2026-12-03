@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}}件選択済み",
   "management.bulk.unarchive": "アーカイブ解除",
   "management.card.noPreview": "プレビューは利用できません",
-  "management.channels.desc": "このエージェントが参加しているチャンネルです。開くと会話全体を読むことができます。",
   "management.channels.title": "チャンネル",
   "management.columns.project": "プロジェクト",
   "management.columns.status": "ステータス",

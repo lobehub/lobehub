@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} đã chọn",
   "management.bulk.unarchive": "Bỏ lưu trữ",
   "management.card.noPreview": "Không có bản xem trước",
-  "management.channels.desc": "Các kênh mà tác nhân này là thành viên. Mở một kênh để đọc toàn bộ cuộc trò chuyện.",
   "management.channels.title": "Kênh",
   "management.columns.project": "Dự án",
   "management.columns.status": "Trạng thái",
