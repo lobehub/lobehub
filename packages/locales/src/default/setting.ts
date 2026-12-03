@@ -2663,8 +2663,6 @@ When I am ___, I need ___
   'workspace.billingPage.billing.breakdown.platform': 'Platform fee',
   'workspace.billingPage.billing.breakdown.product': 'Product',
   'workspace.billingPage.billing.breakdown.quantity': 'Quantity',
-  'workspace.billingPage.billing.breakdown.seatCount_one': '{{count}} seat',
-  'workspace.billingPage.billing.breakdown.seatCount_other': '{{count}} seats',
   'workspace.billingPage.billing.breakdown.totalCost': 'Total cost',
   'workspace.billingPage.billing.breakdown.unitPrice': 'Price',
   'workspace.billingPage.billing.cancelConfirm':
@@ -2754,6 +2752,8 @@ When I am ___, I need ___
   'workspace.billingPage.billing.change.title': 'Adjust plan',
   'workspace.billingPage.billing.changeFailed': 'Failed to update subscription.',
   'workspace.billingPage.billing.changeSuccess': 'Subscription update saved.',
+  'workspace.billingPage.billing.charges.monthly': 'Monthly charges',
+  'workspace.billingPage.billing.charges.yearly': 'Yearly charges',
   'workspace.billingPage.billing.upgradePlanModal.calculating': 'Calculating…',
   'workspace.billingPage.billing.upgradePlanModal.cancelCta': 'Cancel',
   'workspace.billingPage.billing.upgradePlanModal.checkoutCharge':
