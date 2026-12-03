@@ -89,7 +89,7 @@ describe('MessagesEngine inline visuals', () => {
     expect(system).not.toContain('<inline_visuals>');
   });
 
-  it('leaves the guide out for a model not evaluated for inline visuals', async () => {
+  it('leaves the guide out for a model that failed the inline visuals evaluation', async () => {
     const system = await systemOf(
       createParams({ model: 'gpt-5.4-nano', toolDiscoveryConfig: { availableTools: [a2uiTool] } }),
     );

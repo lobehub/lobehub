@@ -1,18 +1,10 @@
-// A model joins only after the inline visuals evaluation shows it writes valid cards and keeps
-// plain-text answers plain; a newer sibling of a listed model is not assumed to qualify.
-const evaluatedModelIds: ReadonlySet<string> = new Set([
-  'claude-opus-5-5',
-  'claude-sonnet-5-5',
-  'claude-sonnet-5',
-  'claude-haiku-4-5-20251001',
-  'gpt-6.2-sol',
-  'gpt-6-astra',
-  'gpt-6-luna',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-  'gemini-3.8-flash',
-  'glm-5.3-flash',
-  'deepseek-flash',
+// Models the inline visuals evaluation caught drawing visuals into plain-text answers or writing
+// too many invalid cards. Every other model, including future ones, gets the guide.
+const failedModelIds: ReadonlySet<string> = new Set([
+  'gemini-3.5-flash',
+  'gpt-5.4-nano',
+  'claude-haiku-5-5',
+  'claude-fable-5-2',
 ]);
 
-export const isInlineVisualsModel = (model: string) => evaluatedModelIds.has(model);
+export const isInlineVisualsModel = (model: string) => !failedModelIds.has(model);
