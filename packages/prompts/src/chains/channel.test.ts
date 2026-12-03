@@ -20,6 +20,16 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('has an asking Agent send again, not @mention, when an answer leaves something missing', () => {
+    // An @mention between two Agents wakes no one and is reposted to the person as plain text.
+    expect(CHANNEL_INSTRUCTIONS).toContain(
+      'by sending it a new message the way you first asked (sendMessage, or `lh channel send`)',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain(
+      'An @mention in that conversation wakes no one, so never address that Agent in your final answer.',
+    );
+  });
+
   const manifest: ChannelInputManifest = {
     cutoffSequence: 3,
     requestMessageId: 'current',
