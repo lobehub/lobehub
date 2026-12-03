@@ -288,6 +288,8 @@ describe('managed credential command exchange', () => {
       undefined,
       { approvalMode: 'manual' },
       { allowList: ['lobe-local-system/runCommand'], approvalMode: 'allow-list' },
+      // Nobody watching is not the owner agreeing: see policy.test.ts.
+      { approvalMode: 'headless' },
     ] as const) {
       expect((await authorize(config)).success).toBe(false);
     }
@@ -317,7 +319,6 @@ describe('managed credential command exchange', () => {
     ).toMatchObject({ success: true });
 
     for (const config of [
-      { approvalMode: 'headless' },
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'allow-list' },
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'manual' },
     ] as const) {

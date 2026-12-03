@@ -8,8 +8,8 @@ const policyOf = (name: string) =>
 
 describe('CredsManifest approval policy', () => {
   it('lets device credential authorization follow the approval mode', () => {
-    // `always` parks auto-approve runs on a card and blocks unattended runs
-    // (scheduled tasks) outright, since no mode can skip it.
+    // `always` parks auto-approve runs on a card and blocks the owner's
+    // scheduled tasks outright, since no mode can skip it.
     expect(policyOf(CredsApiName.authorizeDeviceCredential)).toBe('required');
   });
 

@@ -1,6 +1,5 @@
-import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { formatCommandResult } from '@lobechat/prompts/fileSystem';
-import type { UserInterventionConfig } from '@lobechat/types';
 import { z } from 'zod';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -11,6 +10,7 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { credentialReference, findApprovedCredential } from './approval';
 import { findManagedCredentialOperation, issueManagedCredentialCommand } from './command';
 import { lookupManagedCredential } from './market';
+import { coveredByApprovalPolicy } from './policy';
 
 const fail = (message: string) => ({
   content: message,
@@ -59,20 +59,6 @@ const target = async (ctx: ToolExecutionContext) => {
   return { address: { deviceId, userId, workspaceId }, db, operation, operationId, topicId };
 };
 
-const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
-
-/**
- * Whether the run's approval policy covers this call without a person: the rule
- * the runtime gate applies to a `required` tool (auto-run and headless skip the
- * card, and so does a tool the user put on the allow list). The gate decides
- * whether the card is shown; deriving it again here keeps a call that reached
- * the tool any other way from granting itself a credential.
- */
-const coveredByApprovalPolicy = (config?: UserInterventionConfig) =>
-  config?.approvalMode === 'auto-run' ||
-  config?.approvalMode === 'headless' ||
-  config?.allowList?.includes(AUTHORIZE_TOOL_KEY) === true;
-
 const unsupported =
   'Select a managed cloud computer in the same space with Credentials enabled. Self-connected devices cannot receive saved credentials.';
 
@@ -116,7 +102,8 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       )
         return fail(denied);
     } else {
-      if (!coveredByApprovalPolicy(ctx.userInterventionConfig)) return fail(denied);
+      const run = { ...address, db, metadata: operation.metadata };
+      if (!(await coveredByApprovalPolicy(ctx, run))) return fail(denied);
       // Nobody reviewed this reference on a card, so it is only the model's
       // arguments: grant it only if it is exactly what the lookup resolves for
       // the selected computer and space right now.
