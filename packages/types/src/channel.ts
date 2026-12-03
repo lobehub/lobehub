@@ -67,6 +67,8 @@ export const defaultChannelAgentDirectory = (
 export const CHANNEL_LIMITS = {
   /** Files attached to one message. */
   attachments: 20,
+  /** Characters in a channel's custom avatar: an emoji or an uploaded image's URL. */
+  avatarLength: 2048,
   /** Characters in one message. */
   contentLength: 100_000,
   /** Characters in a channel name. */
@@ -839,6 +841,11 @@ export interface ChannelListItem {
    * takes part in; set by the Channel list.
    */
   agentIds?: string[];
+  /**
+   * A group Channel's custom picture, an emoji or an image URL, set in its settings. It wins over
+   * the derived avatar (project logo, members, "#"); null or absent keeps the derived one.
+   */
+  avatar?: string | null;
   /** Server-computed for the current member. */
   canDelete: boolean;
   /**

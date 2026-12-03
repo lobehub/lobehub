@@ -109,6 +109,11 @@ export const channels = pgTable(
     }),
 
     title: text('title').notNull(),
+    /**
+     * A custom picture a channel admin sets: an emoji or an image URL. Wins over every derived
+     * avatar (project logo, member avatars, "#"); NULL keeps the derived one.
+     */
+    avatar: text('avatar'),
     /** Last allocated message sequence; incremented under the row lock when a message lands. */
     sequence: integer('sequence').notNull().default(0),
     /** Lifecycle (`ChannelStatus`); trashing is the separate `is_deleted` below. */
