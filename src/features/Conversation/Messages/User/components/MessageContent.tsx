@@ -10,9 +10,11 @@ import { splitReferencedMessage } from '@/store/chat/utils/parseReferencedMessag
 import { type UIChatMessage } from '@/types/index';
 
 import { useStartTopicConversation } from '../../../hooks/useStartTopicConversation';
+import { readCardAction } from '../cardAction';
 import { hasRenderableEditorData } from '../editorData';
 import { useMarkdown } from '../useMarkdown';
 import AudioFileListViewer from './AudioFileListViewer';
+import CardActionContent from './CardActionContent';
 import ChannelPromptContent from './ChannelPromptContent';
 import FileListViewer from './FileListViewer';
 import ImageFileListViewer from './ImageFileListViewer';
@@ -39,11 +41,14 @@ const UserMessageContent = memo<UIChatMessage>(
 
     // A Channel run's prompt shows as the request it answers, its context folded away.
     const channelPrompt = useMemo(() => parseChannelPrompt(content), [content]);
+    const cardAction = useMemo(() => readCardAction(content), [content]);
 
     const hasEditorData = hasRenderableEditorData(editorData);
 
     const textBody = channelPrompt ? (
       <ChannelPromptContent markdownProps={markdownProps} prompt={channelPrompt} />
+    ) : cardAction ? (
+      <CardActionContent action={cardAction} content={content} markdownProps={markdownProps} />
     ) : hasEditorData ? (
       // Rich-text folder chips render headlessly, so they receive the
       // conversation through context rather than props.

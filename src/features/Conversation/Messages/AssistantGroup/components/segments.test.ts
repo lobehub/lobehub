@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
 
-import { registerDeliverableTool } from '../toolRenderRules';
+import { isMcpAppTool, registerViewTool } from '../toolRenderRules';
 import {
   countAssistantLlmCalls,
   hasRenderableFinalAnswer,
-  liftMcpAppSegments,
+  liftViewSegments,
   resolveWorkflowExpandLevel,
   shouldFoldProcess,
+  splitProcessForFold,
 } from './segments';
 
 const a = (id: string, content = 'answer') => ({
@@ -101,32 +102,27 @@ describe('shouldFoldProcess', () => {
   );
   const proc = [w('t1')];
 
-  it('keeps a registered deliverable tool visible after the turn ends', () => {
-    registerDeliverableTool('deliverable-tool');
-    const card = { apiName: 'open', id: 'card', identifier: 'deliverable-tool' };
-    const finished = {
-      enabled: true,
-      isGenerating: false,
-      operationEnded: true,
+  it('folds a turn whose registered view is lifted out instead of holding the fold open', () => {
+    registerViewTool('view-tool', ['open']);
+    const view = {
+      apiName: 'open',
+      id: 'card',
+      identifier: 'view-tool',
+      result: { content: 'ok', id: 'card-r', state: {} },
     };
+    const segment = { blocks: [{ id: 'card', tools: [view] } as any], kind: 'workflow' as const };
 
     expect(
       shouldFoldProcess({
-        ...finished,
-        processSegments: [{ blocks: [{ id: 'card', tools: [card] } as any], kind: 'workflow' }],
-      }),
-    ).toBe(false);
-    expect(
-      shouldFoldProcess({
-        ...finished,
-        processSegments: [
-          {
-            blocks: [{ id: 'other', tools: [{ ...card, identifier: 'other' }] } as any],
-            kind: 'workflow',
-          },
-        ],
+        enabled: true,
+        isGenerating: false,
+        operationEnded: true,
+        processSegments: [segment],
       }),
     ).toBe(true);
+    expect(splitProcessForFold([segment], { enableMcpApps: false }).liftedSegments).toEqual([
+      segment,
+    ]);
   });
 
   it('folds a finished turn whose process only READ an image', () => {
@@ -291,7 +287,7 @@ describe('resolveWorkflowExpandLevel', () => {
   });
 });
 
-describe('liftMcpAppSegments', () => {
+describe('liftViewSegments', () => {
   const mcpView = (id: string) => ({
     apiName: 'get_weather',
     id,
@@ -324,7 +320,7 @@ describe('liftMcpAppSegments', () => {
       kind: 'answer' as const,
     };
 
-    const { folded, lifted } = liftMcpAppSegments([steps, prose, view]);
+    const { folded, lifted } = liftViewSegments([steps, prose, view], isMcpAppTool);
 
     expect(folded).toEqual([steps, prose]);
     expect(lifted).toEqual([view]);
@@ -335,7 +331,7 @@ describe('liftMcpAppSegments', () => {
     const reasoning = { content: '', id: 's2', reasoning: { content: 'Thinking.' } } as any;
     const shared = { blocks: [view, reasoning], kind: 'workflow' as const };
 
-    expect(liftMcpAppSegments([shared])).toEqual({
+    expect(liftViewSegments([shared], isMcpAppTool)).toEqual({
       folded: [{ blocks: [reasoning], kind: 'workflow' }],
       lifted: [{ blocks: [view], kind: 'workflow' }],
     });
@@ -347,7 +343,7 @@ describe('liftMcpAppSegments', () => {
       kind: 'workflow' as const,
     };
 
-    expect(liftMcpAppSegments([mixed])).toEqual({ folded: [mixed], lifted: [] });
+    expect(liftViewSegments([mixed], isMcpAppTool)).toEqual({ folded: [mixed], lifted: [] });
   });
 
   it('does not lift a tool from an MCP server without a view', () => {
@@ -356,6 +352,6 @@ describe('liftMcpAppSegments', () => {
       kind: 'workflow' as const,
     };
 
-    expect(liftMcpAppSegments([noView])).toEqual({ folded: [noView], lifted: [] });
+    expect(liftViewSegments([noView], isMcpAppTool)).toEqual({ folded: [noView], lifted: [] });
   });
 });

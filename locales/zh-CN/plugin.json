@@ -1,4 +1,6 @@
 {
+  "a2ui.message.source": "来自卡片「{{title}}」",
+  "a2ui.message.sourceUntitled": "来自卡片",
   "arguments.moreParams": "等 {{count}} 个参数",
   "arguments.title": "参数列表",
   "builtins.builtin-artboard.apiName.askArtboardQuestion": "在画板上提问",

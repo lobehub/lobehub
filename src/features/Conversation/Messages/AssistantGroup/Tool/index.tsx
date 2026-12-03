@@ -17,7 +17,7 @@ import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { dataSelectors, useConversationStore } from '../../../store';
-import { isImageReadTool } from '../toolRenderRules';
+import { isImageReadTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
 import Inspectors from './Inspector';
@@ -75,8 +75,9 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const isPending = intervention?.status === 'pending';
   const isReject = intervention?.status === 'rejected';
   const isAbort = intervention?.status === 'aborted';
+  const isView = !!tool && isViewTool(tool);
   const needExpand =
-    (renderDisplayControl !== 'collapsed' && !foldImageRead) || isPending || isMcpApp;
+    (renderDisplayControl !== 'collapsed' && !foldImageRead) || isPending || isMcpApp || isView;
   const isAlwaysExpand = renderDisplayControl === 'alwaysExpand' && !foldImageRead;
 
   const { handleExpand, setShowDebug, showDebug, showToolRender } = useToolExpandState({

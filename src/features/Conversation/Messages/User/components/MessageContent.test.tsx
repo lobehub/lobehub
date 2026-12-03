@@ -11,6 +11,10 @@ vi.mock('../../../hooks/useStartTopicConversation', () => ({
   useStartTopicConversation: () => undefined,
 }));
 
+vi.mock('../../../store', () => ({
+  useConversationStore: (selector: any) => selector({ dbMessages: [] }),
+}));
+
 vi.mock('../useMarkdown', () => ({
   useMarkdown: () => ({}),
 }));
@@ -39,6 +43,25 @@ vi.mock('./AudioFileListViewer', () => ({
 }));
 
 describe('User MessageContent', () => {
+  it("renders a card button's message as its readable line, without the action block", () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-card'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={
+          '「Innei」 · 写一段自我介绍\n<a2ui_action>{"action":{"context":{"tone":"formal"},"name":"followUp","surfaceId":"innei-profile","timestamp":"2026-12-03T07:46:31.269Z","userMessage":"写一段自我介绍"},"version":"1.0"}</a2ui_action>'
+        }
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent('写一段自我介绍');
+    expect(document.body.textContent).toContain('formal');
+    expect(document.body.textContent).not.toContain('a2ui_action');
+    expect(document.body.textContent).not.toContain('surfaceId');
+  });
+
   it('renders a bot-channel referenced message as a quote instead of raw markup', () => {
     render(
       <MessageContent

@@ -1174,6 +1174,8 @@ export default {
   'mcpApp.message.confirm.ok': 'Send',
   'mcpApp.message.confirm.title': 'Send this message from the view?',
   'mcpApp.message.source': 'Follow-up from the {{app}} view',
+  'a2ui.message.source': 'Sent from the {{title}} card',
+  'a2ui.message.sourceUntitled': 'Sent from a card',
   'mcpApp.openLink.confirm.cancel': 'Cancel',
   'mcpApp.openLink.confirm.content': 'The {{app}} view wants to open this link.',
   'mcpApp.openLink.confirm.ok': 'Open',
