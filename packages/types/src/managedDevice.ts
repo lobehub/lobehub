@@ -42,6 +42,13 @@ export type ManagedDevicePhase = (typeof MANAGED_DEVICE_PHASES)[number];
 export const isManagedCloudDevice = (device: { identitySource?: string | null }): boolean =>
   device.identitySource === MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE;
 
+/**
+ * Whether a device came with a coding plan. The cloud service marks such a
+ * device in `metadata.source`; a client's own reports are merged around it.
+ */
+export const isCodingPlanDevice = (device: { metadata?: Record<string, string> | null }): boolean =>
+  device.metadata?.source === 'coding-plan';
+
 /** Phases from which the provider cannot bring a managed device online. */
 const UNWAKEABLE_MANAGED_DEVICE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
 

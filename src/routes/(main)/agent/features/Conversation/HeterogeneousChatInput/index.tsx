@@ -5,6 +5,7 @@ import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { isHeteroSelectorAvailable } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,6 +18,7 @@ import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBa
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
+import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
   isExecutionTargetUnselected,
@@ -29,6 +31,7 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
 import { useChatStore } from '@/store/chat';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
+import { shinyTextStyles } from '@/styles';
 
 import ApiModeModelBar from './ApiModeModelBar';
 import HeteroPlus from './HeteroPlus';
@@ -77,6 +80,28 @@ const GuardBanner = memo<{ action?: ReactNode; hint?: string; title: string }>(
 );
 
 GuardBanner.displayName = 'GuardBanner';
+
+/**
+ * A single muted line above the composer for a transient device state (a cloud
+ * machine waking up), in the same register as the run-status row: no box, no icon.
+ */
+const DeviceWakeHint = memo<{ action?: ReactNode; shiny?: boolean; text: string }>(
+  ({ action, shiny, text }) => (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      paddingBlock={'0 8px'}
+      paddingInline={14}
+      style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+    >
+      <span className={shiny ? shinyTextStyles.shinyText : undefined}>{text}</span>
+      {action}
+    </Flexbox>
+  ),
+);
+
+DeviceWakeHint.displayName = 'DeviceWakeHint';
 
 /**
  * HeterogeneousChatInput
@@ -221,6 +246,14 @@ const HeterogeneousChatInput = memo(() => {
     topicId: scopeTopicId,
   });
 
+  // A sleeping managed cloud machine is woken as soon as this input needs it. Until it
+  // is online the draft stays in the editor but cannot be sent, so the run is not
+  // dispatched into a machine that is still booting.
+  const wake = useManagedDeviceWake(isDeviceExecution ? (agencyConfig?.boundDeviceId ?? '') : '');
+  const deviceWaking = isDeviceExecution && wake.status === 'waking';
+  const deviceWakeStalled =
+    isDeviceExecution && (wake.status === 'starting' || wake.status === 'failed');
+
   const goToAgentProfile = () => {
     if (agentId) navigate(`/agent/${agentId}/profile`);
   };
@@ -263,6 +296,25 @@ const HeterogeneousChatInput = memo(() => {
             </Button>
           </Flexbox>
         }
+      />
+    );
+  };
+
+  const renderDeviceWakeGuard = () => {
+    if (deviceWaking)
+      return <DeviceWakeHint shiny text={t('platformAgent.deviceGuard.waking.title')} />;
+    if (!deviceWakeStalled) return null;
+
+    return (
+      <DeviceWakeHint
+        action={
+          <a style={{ cursor: 'pointer', color: cssVar.colorText }} onClick={wake.retry}>
+            {t('platformAgent.deviceGuard.wakeRetry')}
+          </a>
+        }
+        text={t(
+          `platformAgent.deviceGuard.${wake.status === 'failed' ? 'wakeFailed' : 'wakeStarting'}.title`,
+        )}
       />
     );
   };
@@ -362,12 +414,16 @@ const HeterogeneousChatInput = memo(() => {
     isPreferenceLoading ||
     deviceSelectionRequired ||
     (!isConfigured && !isDeviceExecution && !poolRouted) ||
-    deviceBlocked;
+    deviceBlocked ||
+    deviceWaking ||
+    deviceWakeStalled;
   const hasGuard =
     apiModeTargetUnsupported ||
     !!apiModeBindingError ||
     deviceSelectionRequired ||
     deviceBlocked ||
+    deviceWaking ||
+    deviceWakeStalled ||
     (!isConfigured && !isDeviceExecution && !poolRouted);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
@@ -380,6 +436,7 @@ const HeterogeneousChatInput = memo(() => {
       {renderDeviceSelectionGuard()}
       {renderCloudConfigGuard()}
       {renderDeviceGuard()}
+      {renderDeviceWakeGuard()}
     </>
   ) : undefined;
 

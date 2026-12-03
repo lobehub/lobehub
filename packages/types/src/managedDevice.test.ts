@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isCodingPlanDevice,
   isManagedCloudDevice,
   isWakeableManagedDevice,
   MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
@@ -36,5 +37,14 @@ describe('isWakeableManagedDevice', () => {
   it('refuses an online managed device and every ordinary device', () => {
     expect(isWakeableManagedDevice({ ...managed, online: true })).toBe(false);
     expect(isWakeableManagedDevice({ identitySource: 'machine-id', online: false })).toBe(false);
+  });
+});
+
+describe('isCodingPlanDevice', () => {
+  it('is true only for a device the cloud service marked as bought with a coding plan', () => {
+    expect(isCodingPlanDevice({ metadata: { source: 'coding-plan' } })).toBe(true);
+    expect(isCodingPlanDevice({ metadata: { cliVersion: '1.0.0' } })).toBe(false);
+    expect(isCodingPlanDevice({ metadata: null })).toBe(false);
+    expect(isCodingPlanDevice({})).toBe(false);
   });
 });
