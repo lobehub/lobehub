@@ -2861,8 +2861,7 @@ When I am ___, I need ___
     'Plan cancellation scheduled. Your extra seats are kept.',
   'workspace.billingPage.billing.free.subtitle':
     'Free workspace · shared monthly pool · no paid seats',
-  'workspace.billingPage.billing.free.subtitleUnified':
-    'Free workspace · shared monthly pool · {{included}} free seats',
+  'workspace.billingPage.billing.free.subtitleUnified': 'Free workspace · {{included}} free seats',
   'workspace.billingPage.billing.free.title': 'Free workspace',
   'workspace.billingPage.billing.free.upgradeCta': 'Upgrade to Pro',
   'workspace.billingPage.billing.invoice.empty':

@@ -3515,7 +3515,7 @@
   "workspace.billingPage.billing.downgradePlanModal.seatLimit": "{{maxSeats}} 个席位",
   "workspace.billingPage.billing.downgradePlanModal.title": "确定要降级套餐吗？",
   "workspace.billingPage.billing.free.subtitle": "免费版工作区 · 共享月度池 · 无付费席位",
-  "workspace.billingPage.billing.free.subtitleUnified": "免费版工作区 · 共享月度池 · {{included}} 个免费席位",
+  "workspace.billingPage.billing.free.subtitleUnified": "免费版工作区 · {{included}} 个免费席位",
   "workspace.billingPage.billing.free.title": "免费工作区",
   "workspace.billingPage.billing.free.upgradeCta": "升级到专业版",
   "workspace.billingPage.billing.intervalFeeLabel": "/ {{interval}}",
