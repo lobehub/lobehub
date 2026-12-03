@@ -196,7 +196,7 @@ export const createOctokitTransport = (accessToken: string): GitHubConnectorTran
     const { id, login } = response.data;
     // Newer GitHub API typings declare int64 ids as `number | bigint`; the wire value is a plain
     // JSON number, so this only keeps the type honest for either version.
-    return { id: typeof id === 'bigint' ? id.toString() : id, login };
+    return { id: typeof id === 'bigint' ? String(id) : id, login };
   });
 
   return {
