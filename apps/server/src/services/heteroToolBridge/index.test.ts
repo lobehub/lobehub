@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   composioManifests: vi.fn(),
   executeTool: vi.fn(),
   getAgentVisibility: vi.fn(),
+  queryByConnector: vi.fn(),
+  resolveByIdentifiers: vi.fn(),
   resolveToolSets: vi.fn(),
   skillManifests: vi.fn(),
 }));
@@ -62,12 +64,14 @@ vi.mock('@/database/models/agent', () => ({
 }));
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: class {
+    resolveByIdentifiers = mocks.resolveByIdentifiers;
     resolveToolSets = mocks.resolveToolSets;
   },
 }));
 vi.mock('@/database/models/connectorTool', () => ({
   ConnectorToolModel: class {
     queryAllByConnectorIds = async () => [];
+    queryByConnector = mocks.queryByConnector;
   },
 }));
 vi.mock('@/database/models/connectorLink', () => ({ ConnectorLinkModel: class {} }));
@@ -95,6 +99,37 @@ describe('HeteroToolBridge', () => {
     mocks.composioManifests.mockResolvedValue([]);
     mocks.skillManifests.mockResolvedValue([]);
     mocks.getAgentVisibility.mockResolvedValue('private');
+    mocks.resolveByIdentifiers.mockResolvedValue([]);
+    mocks.queryByConnector.mockResolvedValue([]);
+  });
+
+  it('keeps a Composio or LobeHub Skill tool the user set to need approval out of reach', async () => {
+    // The raw manifests carry no stored permissions; without them `needs_approval` ran unasked.
+    mocks.skillManifests.mockResolvedValue([
+      {
+        ...manifest('github', 'list_issues'),
+        api: [
+          { description: 'List issues', name: 'list_issues', parameters: {} },
+          { description: 'Merge a pull request', name: 'merge_pull_request', parameters: {} },
+        ],
+      },
+    ]);
+    mocks.resolveByIdentifiers.mockResolvedValue([{ id: 'c_gh', identifier: 'github' }]);
+    mocks.queryByConnector.mockResolvedValue([
+      { metadata: null, permission: 'auto', toolName: 'list_issues' },
+      { metadata: null, permission: 'needs_approval', toolName: 'merge_pull_request' },
+    ]);
+
+    const result = await bridge().search({ category: 'github' });
+    expect(result).toEqual({
+      kind: 'tools',
+      tools: [expect.objectContaining({ api: 'list_issues' })],
+      total: 1,
+    });
+    await expect(
+      bridge().exec({ api: 'merge_pull_request', arguments: {}, identifier: 'github' }),
+    ).rejects.toThrow();
+    expect(mocks.executeTool).not.toHaveBeenCalled();
   });
 
   it('runs a builtin with the agent visibility native dispatch passes', async () => {

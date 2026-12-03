@@ -506,34 +506,73 @@ export class HeteroToolBridge {
         this.readComposioManifests(),
         this.readLobehubSkillManifests(),
       ]);
-      const manifestEntries = [
+      const manifests = [
         ...composio.map((manifest) => ({ execution: 'composio' as const, manifest })),
         ...skills.map((manifest) => ({ execution: 'lobehubSkill' as const, manifest })),
-      ]
-        .filter(({ manifest }) => !mcpEntries.some((e) => e.identifier === manifest.identifier))
-        .map(({ execution, manifest }) => ({
-          connectorIdentifier: manifest.identifier,
-          description: manifest.meta?.description ?? '',
-          execution,
-          identifier: manifest.identifier,
-          manifest,
-          title: manifest.meta?.title ?? manifest.identifier,
-          tools: manifest.api
-            .filter(
-              (api) =>
-                !builtinNeedsApproval(manifest, api.name) &&
-                allowed({ apiName: api.name, identifier: manifest.identifier, manifest }),
-            )
-            .map((api) => ({
-              description: api.description,
-              name: api.name,
-              parameters: api.parameters,
-            })),
-        }));
+      ].filter(({ manifest }) => !mcpEntries.some((e) => e.identifier === manifest.identifier));
+      const permitted = await this.readStoredToolPermissions(
+        ctx,
+        manifests.map(({ manifest }) => manifest.identifier),
+      );
+      const manifestEntries = manifests.map(({ execution, manifest }) => ({
+        connectorIdentifier: manifest.identifier,
+        description: manifest.meta?.description ?? '',
+        execution,
+        identifier: manifest.identifier,
+        manifest,
+        title: manifest.meta?.title ?? manifest.identifier,
+        tools: manifest.api
+          .filter(
+            (api) =>
+              !builtinNeedsApproval(manifest, api.name) &&
+              permitted(manifest.identifier, api.name) &&
+              allowed({ apiName: api.name, identifier: manifest.identifier, manifest }),
+          )
+          .map((api) => ({
+            description: api.description,
+            name: api.name,
+            parameters: api.parameters,
+          })),
+      }));
 
       return [...mcpEntries, ...manifestEntries].filter((entry) => entry.tools.length > 0);
     })();
     return this.connectorCatalog;
+  };
+
+  /**
+   * The user's stored per-tool permissions for apps listed from a manifest (Composio, LobeHub
+   * Skills). Those manifests do not carry them; native discovery patches them in
+   * (`patchConnectorPermissions`), turning `needs_approval` into an approval. The bridge cannot
+   * ask for approval yet, so only `auto` tools without a mandatory approval pass. A tool with no
+   * stored row keeps its manifest's own policy, as native discovery leaves it.
+   */
+  private readStoredToolPermissions = async (
+    ctx: Awaited<ReturnType<typeof buildConnectorContext>>,
+    identifiers: string[],
+  ): Promise<(identifier: string, apiName: string) => boolean> => {
+    if (identifiers.length === 0) return () => true;
+    const rows = await ctx.connectorModel.resolveByIdentifiers(identifiers, {
+      agentId: this.run.agentId,
+      topicId: this.run.topicId,
+    });
+    const byIdentifier = new Map<string, Map<string, boolean>>();
+    await Promise.all(
+      rows.map(async (row) => {
+        const tools = await ctx.connectorToolModel.queryByConnector(row.id);
+        byIdentifier.set(
+          row.identifier,
+          new Map(
+            tools.map((tool) => [
+              tool.toolName,
+              tool.permission === ConnectorToolPermission.auto &&
+                !hasMandatoryApproval(tool.metadata),
+            ]),
+          ),
+        );
+      }),
+    );
+    return (identifier, apiName) => byIdentifier.get(identifier)?.get(apiName) ?? true;
   };
 
   /** The Composio apps the run's agent may use, as native discovery reads them. */
