@@ -11,7 +11,6 @@ import {
   isExternalAgentType,
   isLocalHeterogeneousType,
   readExternalAgentReply,
-  waitForExternalAgentPid,
 } from '@lobechat/heterogeneous-agents';
 import { findOperationProcessGroups } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type {
@@ -19,6 +18,7 @@ import type {
   HeterogeneousAgentCancellationSignal,
 } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveExternalAgent } from '@lobechat/heterogeneous-agents/scanHost';
+import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { sleep } from '@lobechat/utils/sleep';
 
 import { getTrpcClient } from '../api/client';

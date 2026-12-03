@@ -38,7 +38,6 @@ import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './
 // Hosts that run external agents (the desktop main process) import from this Node-only subpath
 // alone, so the pure turn helpers they need are re-exported here.
 export { CUSTOM_EXTERNAL_AGENT_TYPE, isExternalAgentType } from '../config';
-export { waitForExternalAgentPid } from '../external/startedPid';
 export {
   buildExternalAgentCommandLine,
   captureExternalAgentSessionId,

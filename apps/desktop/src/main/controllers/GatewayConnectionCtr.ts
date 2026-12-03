@@ -28,8 +28,8 @@ import {
   resolveExternalAgent,
   resolveExternalAgentCommand,
   resolveExternalAgentPresetRuntime,
-  waitForExternalAgentPid,
 } from '@lobechat/heterogeneous-agents/scanHost';
+import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 

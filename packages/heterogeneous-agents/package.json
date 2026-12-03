@@ -25,6 +25,7 @@
     "./rpc": "./src/adapters/pi/rpc/index.ts",
     "./runtimeProbeCache": "./src/runtimeProbeCache.ts",
     "./scanHost": "./src/scan/scanHost.ts",
+    "./startedPid": "./src/external/startedPid.ts",
     "./spawn": "./src/spawn/index.ts",
     "./textSnapshot": "./src/textSnapshot.ts",
     "./transcript": "./src/transcript/index.ts",
