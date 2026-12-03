@@ -267,7 +267,11 @@ const PoolCard = ({ canManage, pool }: PoolCardProps) => {
                 },
               ]}
             >
-              <ActionIcon icon={MoreHorizontalIcon} size={'small'} title={t('devicePools.more')} />
+              <ActionIcon
+                icon={MoreHorizontalIcon}
+                size={'small'}
+                title={t('more', { ns: 'common' })}
+              />
             </DropdownMenu>
           </Flexbox>
         )}
