@@ -62,10 +62,17 @@ const EXCLUDED_BUILTIN_IDS = new Set([
 const DEFAULT_SEARCH_LIMIT = 8;
 const MAX_SEARCH_LIMIT = 20;
 const MAX_CATEGORY_LISTING = 50;
+/** How far up a run tree the bridge looks for the agent the user started. */
+const MAX_RUN_TREE_DEPTH = 8;
 
 /** The conversation a bridged call acts in; always read from the server, never the client. */
 export interface HeteroToolRun {
   agentId: string;
+  /**
+   * The agent at the root of the run tree, which billed tool work counts toward, as native
+   * runs attribute it (`resolveRunRootAgentId`). Absent when the root cannot be established.
+   */
+  billingAgentId?: string;
   groupId?: string;
   /** The user message the run answers. */
   messageId?: string;
@@ -174,6 +181,7 @@ export class HeteroToolBridge {
         agentId: agentOperations.agentId,
         appContext: agentOperations.appContext,
         groupId: agentOperations.chatGroupId,
+        parentOperationId: agentOperations.parentOperationId,
         status: agentOperations.status,
         taskId: agentOperations.taskId,
         threadId: agentOperations.threadId,
@@ -190,6 +198,8 @@ export class HeteroToolBridge {
       const { topicId } = params.unrecordedRun;
       return {
         ...params.unrecordedRun,
+        // A desktop run is started by the user directly, so its agent is the root.
+        billingAgentId: params.unrecordedRun.agentId,
         operationId: params.operationId,
         userId: params.userId,
         workspaceId: topicId
@@ -217,6 +227,13 @@ export class HeteroToolBridge {
 
     return {
       agentId: operation.agentId,
+      billingAgentId: operation.parentOperationId
+        ? await resolveRootAgentId(db, {
+            parentOperationId: operation.parentOperationId,
+            topicId: operation.topicId,
+            userId: params.userId,
+          })
+        : operation.agentId,
       groupId: operation.groupId ?? undefined,
       messageId: operation.appContext?.sourceMessageId,
       operationId: params.operationId,
@@ -385,6 +402,7 @@ export class HeteroToolBridge {
         agentId: this.run.agentId,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
+        billingAgentId: this.run.billingAgentId,
         groupId: this.run.groupId,
         memoryToolPermission: chatConfig?.memory?.toolPermission,
         messageId: this.run.messageId,
@@ -701,6 +719,40 @@ export class HeteroToolBridge {
     return this.connectorCtx;
   };
 }
+
+/**
+ * The agent of a child run's root operation, as `createOperation` resolves a child's
+ * `rootAgentId`: only through parents run by the same user on the same topic, since a
+ * sub-agent or group member always runs on its spawner's topic. A missing or foreign parent,
+ * a cycle or a tree deeper than expected leaves the root unknown rather than guessed.
+ */
+const resolveRootAgentId = async (
+  db: LobeChatDatabase,
+  child: { parentOperationId: string; topicId: string | null; userId: string },
+): Promise<string | undefined> => {
+  const seen = new Set<string>();
+  let parentId: string | null = child.parentOperationId;
+  while (parentId && !seen.has(parentId) && seen.size < MAX_RUN_TREE_DEPTH) {
+    seen.add(parentId);
+    const [parent] = await db
+      .select({
+        agentId: agentOperations.agentId,
+        parentOperationId: agentOperations.parentOperationId,
+        topicId: agentOperations.topicId,
+        userId: agentOperations.userId,
+      })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, parentId))
+      .limit(1);
+    if (!parent || parent.userId !== child.userId || parent.topicId !== child.topicId) {
+      log('run tree parent %s is not this run’s spawner; no billing agent', parentId);
+      return undefined;
+    }
+    if (!parent.parentOperationId) return parent.agentId ?? undefined;
+    parentId = parent.parentOperationId;
+  }
+  return undefined;
+};
 
 /** What a connector call of the run resolves with, as the `connector` routes build it. */
 const buildConnectorContext = (
