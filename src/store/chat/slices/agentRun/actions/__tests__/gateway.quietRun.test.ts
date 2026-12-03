@@ -1,7 +1,9 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ConstVersion from '@/const/version';
+import { shareChatService } from '@/services/shareChat';
 
 import type { GatewayConnection } from '../transports/gateway/gateway';
 import { GatewayActionImpl } from '../transports/gateway/gateway';
@@ -217,5 +219,79 @@ describe('quiet socket without a terminal frame', () => {
     // The teardown's own `disconnected` reconcile is the existing path; the quiet
     // check never reads for a connection the store no longer tracks.
     expect(silentEnd).not.toHaveBeenCalled();
+  });
+});
+
+/** A share visitor's tab reconnected to its run; returns the run's silent-end check. */
+const reconnectShareRun = async () => {
+  let onSilentEnd: (() => boolean | Promise<boolean>) | undefined;
+  const state: Record<string, any> = { gatewayConnections: {}, messagesMap: {}, topicDataMap: {} };
+  const get = vi.fn(() => ({
+    ...state,
+    associateMessageWithOperation: vi.fn(),
+    completeOperation: vi.fn(),
+    connectToGateway: vi.fn((params: any) => {
+      onSilentEnd = params.onSilentEnd;
+    }),
+    internal_dispatchTopic: vi.fn(),
+    onOperationCancel: vi.fn(),
+    startOperation: vi.fn(() => ({ operationId: 'gw-op-share' })),
+    updateTopicStatus: vi.fn(),
+  })) as any;
+  (globalThis as any).window = {
+    global_serverConfigStore: {
+      getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
+    },
+  };
+  vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValue({ token: 't' } as any);
+
+  await new GatewayActionImpl(vi.fn() as any, get, undefined).reconnectToGatewayOperation({
+    agentId: 'agent-1',
+    agentShareId: 'share-1',
+    assistantMessageId: 'ast-1',
+    heteroType: null,
+    operationId: 'server-op-1',
+    topicId: 'topic-1',
+  });
+  delete (globalThis as any).window;
+  return () => onSilentEnd!();
+};
+
+const otherTopics = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `topic-other-${i}` }));
+
+// The quiet check makes this read reachable on a live socket, so a wrong "over"
+// would cut off a run that is still streaming.
+describe('share visitor silent-end read', () => {
+  it('does not take a topic missing from a full list page as the end', async () => {
+    const readSilentEnd = await reconnectShareRun();
+    vi.mocked(shareChatService.getTopics).mockResolvedValue(
+      otherTopics(AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT) as never,
+    );
+
+    await expect(readSilentEnd()).resolves.toBe(false);
+  });
+
+  it('takes a topic missing from a short list as the end', async () => {
+    const readSilentEnd = await reconnectShareRun();
+    vi.mocked(shareChatService.getTopics).mockResolvedValue(otherTopics(3) as never);
+
+    await expect(readSilentEnd()).resolves.toBe(true);
+  });
+
+  it('reads the topic marker when the topic is listed', async () => {
+    const readSilentEnd = await reconnectShareRun();
+    const listed = (runningOperation?: object) => [
+      ...otherTopics(AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT - 1),
+      { id: 'topic-1', runningOperation },
+    ];
+
+    vi.mocked(shareChatService.getTopics).mockResolvedValueOnce(
+      listed({ operationId: 'server-op-1' }) as never,
+    );
+    await expect(readSilentEnd()).resolves.toBe(false);
+
+    vi.mocked(shareChatService.getTopics).mockResolvedValueOnce(listed() as never);
+    await expect(readSilentEnd()).resolves.toBe(true);
   });
 });

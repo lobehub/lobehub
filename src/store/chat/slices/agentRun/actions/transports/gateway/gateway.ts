@@ -13,6 +13,7 @@ import {
   type OperationClientOptions,
   type ToolResultPayload,
 } from '@lobechat/agent-gateway-client';
+import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
 import type {
   ChatTopic,
   ChatTopicStatus,
@@ -1987,21 +1988,19 @@ export class GatewayActionImpl {
     // transport is torn down, so no later loss signal ever retries.
 
     // A share visitor cannot read the creator-owned topic through the owner-scoped
-    // `topicService` — `topic.getTopicDetail` resolves with `findOwnTopicById`, so
-    // a visitor's read fails and reconciliation would always return false, leaving
-    // a terminal-less share run stuck. Read the visitor's own topic through the
-    // share-authorized list instead: it is the same read the share surface already
-    // hands `useGatewayReconnect`, carrying the sanitized `runningOperation`
-    // projection. That projection has no `childOperations` (they describe
-    // creator-side dispatch a visitor must not see), so a marker naming a
-    // different operation is not proof THIS run ended — keep waiting rather than
-    // risk retiring a live run.
+    // `topicService` (`findOwnTopicById` fails), which left a terminal-less share
+    // run stuck. Read the visitor's own topic through the share-authorized list
+    // the share surface hands `useGatewayReconnect`. Its sanitized
+    // `runningOperation` has no `childOperations` (creator-side dispatch), so a
+    // marker naming another operation is not proof THIS run ended. The list is
+    // capped and newest-updated first, so a topic missing from a full page is no
+    // proof either: keep waiting rather than retire a live run.
     if (agentShareId) {
       try {
-        const topics = await shareChatService.getTopics(agentShareId);
-        // The row is gone, or the share-authorized projection names no run on the
-        // topic: both prove this run is over.
-        return !topics?.find((topic) => topic.id === topicId)?.runningOperation;
+        const topics = (await shareChatService.getTopics(agentShareId)) ?? [];
+        const topic = topics.find((item) => item.id === topicId);
+        if (!topic) return topics.length < AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT;
+        return !topic.runningOperation;
       } catch (error) {
         console.error('[Gateway] Silent-end share topic read failed:', error);
         return false;
