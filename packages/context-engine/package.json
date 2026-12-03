@@ -41,6 +41,7 @@
     "xastscript": "^4.0.0"
   },
   "devDependencies": {
-    "@types/debug": "^4.1.13"
+    "@types/debug": "^4.1.13",
+    "model-bank": "workspace:*"
   }
 }

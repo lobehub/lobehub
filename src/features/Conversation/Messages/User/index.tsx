@@ -27,6 +27,8 @@ import {
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
 import Actions from './Actions';
+import { readCardAction } from './cardAction';
+import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
 import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
@@ -64,6 +66,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const mcpSource = useMemo(() => getMcpEventSource(content), [content]);
   // And for a generic webhook call: the webhook is the sender.
   const webhookSource = useMemo(() => getWebhookEventSource(content), [content]);
+  const cardAction = useMemo(() => readCardAction(content), [content]);
   // A background sub-agent reporting back speaks in a user turn of its own.
   const subAgentCallback = metadata?.subAgentCallback;
   const subAgentSender = useSubAgentSenderIdentity(subAgentCallback);
@@ -162,6 +165,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
         <>
           {subAgentCallback && <SubAgentThreadLink callback={subAgentCallback} />}
           {metadata?.mcpAppSource && <McpAppSourceFooter source={metadata.mcpAppSource} />}
+          {cardAction && <CardActionSourceFooter title={cardAction.title} />}
           <ScheduledRunFooter id={id} />
         </>
       }

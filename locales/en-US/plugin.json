@@ -1,4 +1,6 @@
 {
+  "a2ui.message.source": "Sent from the {{title}} card",
+  "a2ui.message.sourceUntitled": "Sent from a card",
   "arguments.moreParams": "{{count}} params in total",
   "arguments.title": "Arguments",
   "builtins.builtin-artboard.apiName.askArtboardQuestion": "Ask on artboard",

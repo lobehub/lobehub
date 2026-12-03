@@ -32,4 +32,15 @@ describe('builtin-tool-activator systemRole', () => {
     expect(withSkills).not.toContain('lobe-skill-store');
     expect(withSkills).not.toContain('<skill_store_discovery>');
   });
+
+  it('sends charts and numbers inline and keeps lobe-a2ui for cards the person acts on', () => {
+    expect(systemPrompt).toContain('<visual_answers>');
+    expect(systemPrompt).toContain('```a2ui');
+    expect(systemPrompt).toContain('activate it only for a card the person acts on');
+  });
+
+  it('falls back to lobe-a2ui cards for scannable answers when inline visuals are absent', () => {
+    expect(systemPrompt).toContain('Without <inline_visuals>');
+    expect(systemPrompt).toContain('answer with a card');
+  });
 });

@@ -3,6 +3,7 @@ import debug from 'debug';
 import type { OpenAIChatMessage } from '@/types/index';
 
 import { ContextEngine } from '../../pipeline';
+import { isModelPromptFeatureEnabled } from '../../policies/modelPromptPolicy';
 import {
   ActivationResultTrimProcessor,
   AgentCouncilFlattenProcessor,
@@ -34,6 +35,7 @@ import {
   VerifyMessageProcessor,
 } from '../../processors';
 import {
+  A2UI_TOOL_ID,
   ActiveTopicDocumentContextInjector,
   AgentAccountContextInjector,
   AgentBuilderContextInjector,
@@ -57,6 +59,7 @@ import {
   GroupAgentBuilderContextInjector,
   GroupContextInjector,
   HistorySummaryProvider,
+  InlineVisualsProvider,
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
@@ -212,6 +215,7 @@ export class MessagesEngine {
       messages,
       agentBuilderContext,
       botPlatformContext,
+      inlineVisuals,
       workspaceContext,
       discordContext,
       connectorOwnershipNote,
@@ -329,6 +333,9 @@ export class MessagesEngine {
     const isSkillStoreReachable =
       (toolsConfig?.manifests ?? []).some((m) => m.identifier === SKILL_STORE_TOOL_ID) ||
       (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === SKILL_STORE_TOOL_ID);
+    const isA2uiReachable =
+      (toolsConfig?.manifests ?? []).some((m) => m.identifier === A2UI_TOOL_ID) ||
+      (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === A2UI_TOOL_ID);
 
     // Shared config for all agent document injectors
     const agentDocConfig = {
@@ -415,6 +422,17 @@ export class MessagesEngine {
       new WorkspaceContextInjector({
         context: workspaceContext,
         enabled: !!workspaceContext,
+      }),
+      // Charts and headline numbers drawn inline as ```a2ui fences. Only where the card tool is
+      // reachable (the client renders A2UI), never on bot platforms, which show the raw fence,
+      // never when the run's host reads its reply somewhere that cannot draw fences, and only for
+      // models evaluated to write valid cards.
+      new InlineVisualsProvider({
+        enabled:
+          inlineVisuals !== false &&
+          isA2uiReachable &&
+          !botPlatformContext &&
+          isModelPromptFeatureEnabled('inlineVisuals', model),
       }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM
