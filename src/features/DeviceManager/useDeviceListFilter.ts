@@ -1,4 +1,5 @@
 import type { DeviceListItem } from '@lobechat/types';
+import { isManagedCloudDevice } from '@lobechat/types';
 import { useState } from 'react';
 
 import {
@@ -34,5 +35,15 @@ export const useDeviceListFilter = (
   const emptyKind: 'search' | 'visibility' =
     normalizeDeviceSearch(keyword).length > 0 ? 'search' : 'visibility';
 
-  return { emptyKind, keyword, setKeyword, setVisibilityFilter, visibilityFilter, visibleDevices };
+  return {
+    emptyKind,
+    keyword,
+    managedCount: devices.filter(isManagedCloudDevice).length,
+    managedDevices: visibleDevices.filter(isManagedCloudDevice),
+    ownDevices: visibleDevices.filter((device) => !isManagedCloudDevice(device)),
+    setKeyword,
+    setVisibilityFilter,
+    visibilityFilter,
+    visibleDevices,
+  };
 };

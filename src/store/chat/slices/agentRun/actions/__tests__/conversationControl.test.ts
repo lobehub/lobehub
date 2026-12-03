@@ -1858,7 +1858,6 @@ describe('ConversationControl actions', () => {
     it('completes only the local action when custom cancel wins the durable claim', async () => {
       const { result } = renderHook(() => useChatStore());
       const pausedOperationId = seedDurableTerminalCard(result);
-      const legacyFallback = vi.fn().mockResolvedValue(undefined);
       const executeGatewayAgentSpy = vi
         .spyOn(result.current, 'executeGatewayAgent')
         .mockResolvedValue({} as any);
@@ -1874,12 +1873,9 @@ describe('ConversationControl actions', () => {
       );
 
       await act(async () => {
-        await result.current.cancelToolInteraction('tool-msg-terminal-source', undefined, {
-          onLegacyFallback: legacyFallback,
-        });
+        await result.current.cancelToolInteraction('tool-msg-terminal-source');
       });
 
-      expect(legacyFallback).not.toHaveBeenCalled();
       expect(executeGatewayAgentSpy).not.toHaveBeenCalled();
       expect(updateTopicStatusSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ status: 'active' }),
@@ -2463,62 +2459,6 @@ describe('ConversationControl actions', () => {
         executeGatewayAgentSpy.mockRestore();
       });
 
-      it('propagates a generic custom-submit failure without running side effects or settling the card', async () => {
-        const { result } = renderHook(() => useChatStore());
-        const agentId = 'server-agent';
-        const topicId = 'server-topic';
-        const chatKey = messageMapKey({ agentId, topicId });
-        const toolMessage = createMockMessage({
-          id: 'tool-msg-custom-failure',
-          plugin: {
-            apiName: 'showAgentMarketplace',
-            arguments: '{}',
-            identifier: 'lobe-web-onboarding',
-            type: 'default',
-          },
-          pluginIntervention: {
-            batchId: 'batch-custom-failure',
-            operationId: 'operation-custom-failure',
-            status: 'pending',
-          },
-          role: 'tool',
-          tool_call_id: 'call-custom-failure',
-        } as any);
-        act(() => {
-          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
-        });
-        vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
-        const legacySideEffect = vi.fn().mockResolvedValue({
-          response: { selectedTemplateIds: ['template-1'] },
-        });
-        const mutation = vi.mocked(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate);
-        mutation.mockRejectedValue(new Error('custom claim unavailable'));
-        const submit = () =>
-          result.current.submitToolInteraction('tool-msg-custom-failure', {}, undefined, {
-            agentInterventionAction: {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: ['template-1'],
-              },
-              type: 'submit_custom',
-            },
-            prepareLegacyFallback: legacySideEffect,
-          });
-
-        expect(await captureActError(submit)).toMatchObject({
-          message: 'custom claim unavailable',
-        });
-        expect(await captureActError(submit)).toMatchObject({
-          message: 'custom claim unavailable',
-        });
-
-        expect(legacySideEffect).not.toHaveBeenCalled();
-        expect(result.current.dbMessagesMap[chatKey][0].pluginIntervention?.status).toBe('pending');
-        expect(mutation.mock.calls[0]?.[0].resolutionRequestId).toBe(
-          mutation.mock.calls[1]?.[0].resolutionRequestId,
-        );
-      });
-
       it('takes the client path (executeClientAgent) when gateway mode is disabled', async () => {
         const { result } = renderHook(() => useChatStore());
 
@@ -2783,9 +2723,9 @@ describe('ConversationControl actions', () => {
         id: 'tool-msg-1',
         parentId: onboardingAssistantMessage.id,
         plugin: {
-          apiName: 'showAgentMarketplace',
+          apiName: 'askUserQuestion',
           arguments: '{}',
-          identifier: 'lobe-web-onboarding',
+          identifier: 'lobe-user-interaction',
           type: 'default',
         },
         role: 'tool',

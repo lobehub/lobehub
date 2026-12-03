@@ -11,6 +11,7 @@ import {
   MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
@@ -92,6 +93,11 @@ const ProfileDynamicMeta = lazy(() =>
 const ChannelDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.ChannelDynamicMeta,
+  })),
+);
+const DeliveriesDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.DeliveriesDynamicMeta,
   })),
 );
 const StatisticsDynamicMeta = lazy(() =>
@@ -257,6 +263,13 @@ export const agentChannelRouteMeta = routeMeta({
 export const agentChannelDetailRouteMeta = routeMeta({
   ...agentChannelRouteMeta,
   Skeleton: AgentChannelDetailSkeleton,
+});
+
+export const agentDeliveriesRouteMeta = routeMeta({
+  DynamicMeta: DeliveriesDynamicMeta,
+  icon: PackageCheckIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.deliveries',
 });
 
 export const agentStatisticsRouteMeta = routeMeta({

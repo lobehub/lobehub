@@ -12,6 +12,7 @@ import debug from 'debug';
 
 import { TopicTrigger } from '@/const/topic';
 import { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
@@ -32,6 +33,7 @@ import {
   resolveTopicExecutionPatch,
 } from './resolveRunExecution';
 import { clearBlockingRun } from './runConflict';
+import { taskRunMetadata } from './runProvenance';
 
 const log = debug('task-runner');
 
@@ -419,7 +421,15 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
-        ...(onOperationCreated ? { onOperationCreated } : {}),
+        // What started this run, on the operation itself: a tool deciding whether
+        // an unattended run is the owner's own automation reads it from there.
+        onOperationCreated: async (operationId) => {
+          await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(
+            operationId,
+            taskRunMetadata(task.id, trigger),
+          );
+          await onOperationCreated?.(operationId);
+        },
         ...(isSlug ? { slug: agentRef } : { agentId: agentRef }),
         additionalPluginIds: pluginIds,
         ...(typeof taskConfig.model === 'string' && { model: taskConfig.model }),

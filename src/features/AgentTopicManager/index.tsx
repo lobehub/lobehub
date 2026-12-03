@@ -10,11 +10,11 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { useChannelList } from '@/business/client/channel/useChannelList';
 import AsyncError from '@/components/AsyncError';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
-import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { shinyTextStyles } from '@/styles/loading';
@@ -134,15 +134,15 @@ const AgentTopicManager = memo(() => {
   // Channel conversations are listed as Channels: the Agent's run topics there stay hidden.
   const channelsEnabled = useChannelsEnabled();
   const showChannels = channelsEnabled && triggers.includes('channel');
-  const channelSync = channelActions.useFetchList(showChannels);
-  const allChannels = useChannelStore(channelSelectors.list);
+  const channelList = useChannelList(showChannels);
+  const allChannels = channelList.channels;
   const { error: channelsError, loading: channelsLoading } = channelListState(
     showChannels,
     allChannels,
-    channelSync.error,
+    channelList.error,
   );
   const retryChannels = () => {
-    void channelActions.refreshList().catch(() => {});
+    void channelList.refresh().catch(() => {});
   };
   const shareVisitors = useShareVisitors(
     activeAgentId,

@@ -554,12 +554,8 @@ const AgentViewAllPage = memo(() => {
   );
 
   const { allowed: canCreate, reason: createBlockedReason } = usePermission('create_content');
-  const {
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-  } = useCreateMenuItems();
+  const { createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem } =
+    useCreateMenuItems();
 
   // Each tab starts creation in its own bucket, so the new row appears in the
   // list the user is currently looking at. The create dialogs still show the
@@ -572,26 +568,15 @@ const AgentViewAllPage = memo(() => {
     [activeWorkspaceId, segment],
   );
 
-  // Same menu as the sidebar's create button: agent / group chat / external
-  // CLI agents / platform agent, all inheriting the segment's visibility. The
-  // sidebar's "add from Agent list" entry is omitted — it navigates to this
-  // very page.
+  // Omit "add from Agent list": it navigates to this page.
   const createMenuItems = useMemo(() => {
-    const connectItem = createConnectAgentMenuItem(createOptions);
     return [
       createAgentMenuItem(createOptions),
       createGroupChatMenuItem(createOptions),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       { type: 'divider' as const },
       createMarketAgentMenuItem(),
     ];
-  }, [
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-    createOptions,
-  ]);
+  }, [createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem, createOptions]);
 
   return (
     <Flexbox flex={1} height={'100%'}>

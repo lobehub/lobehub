@@ -7,6 +7,38 @@ const hunyuanChatModels: AIChatModelCard[] = [
       functionCall: true,
       reasoning: true,
       structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Hunyuan Hy4 flash is a cost-efficient Hy4 model with a 1M context window, image understanding, function calling, structured output, and switchable reasoning for code assistance and agent workloads.',
+    displayName: 'Hy4 flash',
+    enabled: true,
+    family: 'hunyuan',
+    generation: 'hunyuan-4',
+    id: 'hy4-flash',
+    isOfficial: true,
+    maxOutput: 64_000,
+    /** @see https://www.tencentcloud.com/document/product/1300/78937 */
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.003, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.281, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-16',
+    settings: {
+      reasoningEffort: { default: 'high', levels: ['no_think', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
     },
     contextWindowTokens: 256_000,
     description:

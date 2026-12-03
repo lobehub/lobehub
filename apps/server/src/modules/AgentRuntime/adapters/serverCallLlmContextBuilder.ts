@@ -26,6 +26,7 @@ import {
   type ContextReplaySnapshot,
   RequestTrigger,
   type ResolveToolActivationContext,
+  type RuntimeAdditionalContextFragment,
   type UIChatMessage,
 } from '@lobechat/types';
 
@@ -34,6 +35,7 @@ import {
   createServerContextFactProviders,
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
+import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { loadContextReplays, revokedContextSources } from '@/server/services/contextReplay';
@@ -114,6 +116,11 @@ const resolveAdditionalContexts = async (
   return [...runContexts, ...stepContexts];
 };
 
+const withTail = (
+  contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
+  tail: RuntimeAdditionalContextFragment | undefined,
+) => (tail ? [...(contexts ?? []), tail] : contexts);
+
 export const buildServerCallLlmContext = async ({
   contextReplay,
   ctx,
@@ -182,6 +189,9 @@ export const buildServerCallLlmContext = async ({
   // Which facts this turn needs is decided by the shared rules; the server
   // only answers the lookups they ask for.
   const liveSkills = resolvedSkills?.enabledSkills ?? [];
+  // The cloud-sandbox prompt blocks render from a snapshot; a change since
+  // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
+  const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
   const [facts, skillIndexSnapshot] = await Promise.all([
     gatherContextFacts(
       {
@@ -209,11 +219,13 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      createServerContextFactProviders({
-        ctx,
-        documentIndexTurn: indexTurn,
-        state,
-      }),
+      sandboxContext.wrap(
+        createServerContextFactProviders({
+          ctx,
+          documentIndexTurn: indexTurn,
+          state,
+        }),
+      ),
     ),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
@@ -225,6 +237,8 @@ export const buildServerCallLlmContext = async ({
         }).catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
+
+  const sandboxOutcome = await sandboxContext.finish();
 
   const effectiveSkills = skillIndexSnapshot
     ? skillsFromSnapshot(liveSkills, skillIndexSnapshot)
@@ -294,7 +308,10 @@ export const buildServerCallLlmContext = async ({
       },
     }),
     enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
-    additionalContexts: await resolveAdditionalContexts(operationId, state, llmPayload),
+    additionalContexts: withTail(
+      await resolveAdditionalContexts(operationId, state, llmPayload),
+      sandboxOutcome.tail,
+    ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
     agentDocuments: facts.agentDocuments,
@@ -383,12 +400,12 @@ export const buildServerCallLlmContext = async ({
       skillsConfig: { enabledSkills: effectiveSkills },
     }),
     ...(skillChanges && { skillChanges }),
+    ...(sandboxOutcome.changesByMessage && { sandboxChanges: sandboxOutcome.changesByMessage }),
     enableAgentMode,
     ...(facts.step.topicReferences && { topicReferences: facts.step.topicReferences }),
     ...(facts.step.documentReferences && {
       documentReferences: facts.step.documentReferences,
     }),
-    ...(facts.step.onboardingContext && { onboardingContext: facts.step.onboardingContext }),
   };
 
   const { messages: processedMessages, metadata: ceMetadata } =

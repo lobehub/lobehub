@@ -1,4 +1,3 @@
-import type { InstallMarketplaceAgentSummary } from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
 import type { DiscoverAssistantDetail } from '@lobechat/types';
 import { customAlphabet } from 'nanoid/non-secure';
 
@@ -11,7 +10,15 @@ import { marketApiService } from '@/services/marketApi';
 import { useAgentStore } from '@/store/agent';
 import { useHomeStore } from '@/store/home';
 
-export type { InstallMarketplaceAgentSummary };
+export interface InstallMarketplaceAgentSummary {
+  avatar?: string;
+  category?: string;
+  description?: string;
+  installedAgentId?: string;
+  skipped: boolean;
+  templateId: string;
+  title?: string;
+}
 
 export const generateMarketIdentifier = () => {
   const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';

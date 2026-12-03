@@ -889,6 +889,7 @@ describe('CodexThreadSession', () => {
       'thread/start',
       'turn/start',
       'turn/start',
+      'thread/unsubscribe',
     ]);
     expect(harness.client.onRawMessage).toHaveBeenCalledWith('thread-1', expect.any(Function));
     expect(onSessionId).toHaveBeenCalledOnce();

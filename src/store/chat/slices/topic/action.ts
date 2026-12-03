@@ -558,10 +558,7 @@ export class ChatTopicActionImpl {
     );
   };
 
-  updateTopicMetadata = async (
-    id: string,
-    metadata: UpdateTopicMetadataInput & Pick<ChatTopicMetadata, 'onboardingSession'>,
-  ): Promise<void> => {
+  updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
     const topic = topicSelectors.getTopicById(id)(this.#get());
     if (!topic) {
       await topicService.updateTopicMetadata(id, metadata);

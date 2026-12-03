@@ -146,6 +146,7 @@ export const execAgentTurn = async (
     evalContext,
     evalRuntime,
     runtimePrompt,
+    toolChoice,
     maxSteps,
     timeLimitMs,
     disableLocalSystem,
@@ -417,8 +418,9 @@ export const execAgentTurn = async (
   );
 
   const onOperationCreated = async (id: string) => {
-    // Only the human-approved source rows can grant a credential. Model arguments,
-    // auto-run, and headless dispatch never enter this approval continuation.
+    // A person approved these exact source rows on the card. A call the approval
+    // policy lets through never parks, so it never reaches this continuation;
+    // `authorizeDeviceCredential` records that grant itself after re-resolving it.
     const refs = shareGate
       ? []
       : await approvedCredentialReferences(
@@ -946,6 +948,7 @@ export const execAgentTurn = async (
         evalContext,
         evalRuntime,
         runtimePrompt,
+        toolChoice,
         hooks,
         init,
         initialLlmCalls,

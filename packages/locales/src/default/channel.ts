@@ -389,4 +389,21 @@ export default {
     'It is not in the project “{{project}}” yet: it joins the project first, then this channel.',
   'mentionInvite.confirmOk': 'Invite and mention',
   'openDirect.unavailable': "This Agent's conversation can't be opened right now.",
+  // A person's card page, opened from their personal QR code.
+  'userCard.action.accept': 'Accept',
+  'userCard.action.add': 'Add contact',
+  'userCard.action.decline': 'Decline',
+  'userCard.action.message': 'Message',
+  'userCard.action.requestSent': 'Request sent',
+  'userCard.backHome': 'Back to home',
+  'userCard.lobotNotOpened':
+    "Lobot didn't open. In WeChat, open this page in your browser first; otherwise install Lobot.",
+  'userCard.notFound.description': 'The link may be wrong, or this account no longer exists.',
+  'userCard.notFound.title': 'User not found',
+  'userCard.openInLobot': 'Open in Lobot app',
+  'userCard.requestReceived': 'Wants to add you as a contact',
+  'userCard.self': 'This is you',
+  'userCard.unavailable.description': 'Contacts are not available for your account yet.',
+  'userCard.unavailable.title': 'Contacts unavailable',
+  'userCard.unnamed': 'LobeHub user',
 };

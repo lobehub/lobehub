@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCreateMenuItems } from './useCreateMenuItems';
@@ -15,7 +15,6 @@ const loadGroupsMock = vi.hoisted(() => vi.fn());
 const createNewPageMock = vi.hoisted(() => vi.fn());
 const messageErrorMock = vi.hoisted(() => vi.fn());
 const navigateMock = vi.hoisted(() => vi.fn());
-const openConnectAgentModalMock = vi.hoisted(() => vi.fn());
 const openCreateGroupModalMock = vi.hoisted(() => vi.fn());
 const agentModalMock = vi.hoisted(() => ({
   current: undefined as
@@ -57,10 +56,6 @@ vi.mock('@/components/ChatGroupWizard/templates', () => ({
 
 vi.mock('@/features/AgentIdentityModal/useOpenCreateAgentModal', () => ({
   useOpenCreateAgentModal: () => openIdentityModalMock,
-}));
-
-vi.mock('@/features/ConnectAgent', () => ({
-  openConnectAgentModal: openConnectAgentModalMock,
 }));
 
 vi.mock('@/features/HomeSidebar/Body/Agent/ModalProvider', () => ({
@@ -150,8 +145,6 @@ describe('useCreateMenuItems', () => {
     expect(itemKeys).toEqual([
       'newAgent',
       'newGroupChat',
-      'divider',
-      'newPlatformAgent',
       'divider',
       'addAgentFromList',
       'addAgentFromMarket',
@@ -258,39 +251,5 @@ describe('useCreateMenuItems', () => {
     }
 
     expect(configItem.label).toBe('sessionGroup.manageCategory');
-  });
-
-  it('opens the connect wizard and renders its explanatory label', async () => {
-    const { result } = renderHook(() => useCreateMenuItems());
-    const connectItem = result.current.createConnectAgentMenuItem();
-
-    if (!isActionItem(connectItem)) throw new Error('Expected Connect Agent menu item');
-
-    render(<>{connectItem.label}</>);
-    expect(screen.getByText('newPlatformAgent')).toBeTruthy();
-    expect(screen.getByText('newPlatformAgentDesc')).toBeTruthy();
-
-    await act(async () => {
-      await connectItem.onClick?.({ domEvent: { stopPropagation: vi.fn() } });
-    });
-    expect(openConnectAgentModalMock).toHaveBeenCalledWith(undefined);
-  });
-
-  it('threads groupId and visibility into the connect wizard', async () => {
-    const { result } = renderHook(() => useCreateMenuItems());
-    const connectItem = result.current.createConnectAgentMenuItem({
-      groupId: 'group-1',
-      visibility: 'private',
-    });
-
-    if (!isActionItem(connectItem)) throw new Error('Expected Connect Agent menu item');
-
-    await act(async () => {
-      await connectItem.onClick?.({ domEvent: { stopPropagation: vi.fn() } });
-    });
-    expect(openConnectAgentModalMock).toHaveBeenCalledWith({
-      groupId: 'group-1',
-      visibility: 'private',
-    });
   });
 });

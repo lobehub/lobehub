@@ -66,6 +66,23 @@ describe('buildConnectAgentConfig', () => {
     });
   });
 
+  it.each(['codex', 'openclaw'])('keeps the chosen identity when %s drives the agent', (type) => {
+    const config = buildConnectAgentConfig({
+      overrides: { avatar: '🦊', name: ' Ada ', title: ' Reviewer ' },
+      profile: { avatar: 'device.png', title: 'Device profile' },
+      provider: getConnectableAgentDescriptor(type)!,
+      target: device,
+    });
+
+    expect(config).toMatchObject({
+      agencyConfig: { boundDeviceId: 'dev-1', heterogeneousProvider: { type } },
+      avatar: '🦊',
+      name: 'Ada',
+      provider: type,
+      title: 'Reviewer',
+    });
+  });
+
   it('pins local cli and runtime agents to the desktop device while keeping executionTarget=local', () => {
     for (const type of ['claude-code', 'codex', 'codebuddy', 'deepseek-harness'] as const) {
       const provider = getConnectableAgentDescriptor(type)!;

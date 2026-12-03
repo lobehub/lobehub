@@ -280,28 +280,33 @@ describe('workspace settings useCategory', () => {
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
   });
 
-  it('lists Coding Plans under Runtime only where the business slot supplies it, for every role', () => {
+  it('lists Coding Plans right after Plans only where the business slot supplies it, for every role', () => {
     expect(getItemKeys()).not.toContain(WorkspaceSettingsTabs.CodingPlans);
 
     mocks.codingPlans = true;
-    const resourceKeys = () =>
+    const groupKeys = (key: WorkspaceSettingsGroupKey) =>
       renderHook(() => useWorkspaceSettingCategory(), { wrapper })
-        .result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Resource)
+        .result.current.find((group) => group.key === key)
         ?.items.map((item) => item.key);
-    expect(resourceKeys()).toEqual([
-      WorkspaceSettingsTabs.Devices,
-      WorkspaceSettingsTabs.SubscriptionAccounts,
+    expect(groupKeys(WorkspaceSettingsGroupKey.Subscription)).toEqual([
+      WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
-      WorkspaceSettingsTabs.Environments,
+      WorkspaceSettingsTabs.Usage,
+      WorkspaceSettingsTabs.Credits,
+      WorkspaceSettingsTabs.Budget,
+      WorkspaceSettingsTabs.Billing,
     ]);
+    expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
+      WorkspaceSettingsTabs.CodingPlans,
+    );
 
-    // A member without admin rights still sees it; Subscription Accounts is admin-only.
+    // A member without billing rights still sees it next to Plans.
     mocks.canViewBilling = false;
     mocks.canManageWorkspace = false;
-    expect(resourceKeys()).toEqual([
-      WorkspaceSettingsTabs.Devices,
+    expect(groupKeys(WorkspaceSettingsGroupKey.Subscription)).toEqual([
+      WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
-      WorkspaceSettingsTabs.Environments,
+      WorkspaceSettingsTabs.Usage,
     ]);
   });
 });

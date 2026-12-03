@@ -251,6 +251,83 @@ describe('managed credential command exchange', () => {
     expect(mock.lookup).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the run approval policy grant only the reference the lookup resolves for the selected computer', async () => {
+    const ctx: ToolExecutionContext = {
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    };
+    const grants = async () => {
+      const [row] = await db
+        .select({ metadata: agentOperations.metadata })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, input.operationId));
+      return (row.metadata as { managedCredentialApprovals?: unknown[] })
+        .managedCredentialApprovals;
+    };
+    const reset = () =>
+      db
+        .update(agentOperations)
+        .set({ metadata: { managedCredentialApprovals: [] } })
+        .where(eq(agentOperations.id, input.operationId));
+    const authorize = (
+      userInterventionConfig: ToolExecutionContext['userInterventionConfig'],
+      ref: object = approved,
+    ) => authorizeDeviceCredential({ ...ctx, userInterventionConfig }, ref);
+    await reset();
+    mock.lookup.mockResolvedValue({ id: 12, key: 'fixture', type: 'kv-env' });
+
+    // A mode that asks stays closed until a person approves the card.
+    for (const config of [
+      undefined,
+      { approvalMode: 'manual' },
+      { allowList: ['lobe-local-system/runCommand'], approvalMode: 'allow-list' },
+      // Nobody watching is not the owner agreeing: see policy.test.ts.
+      { approvalMode: 'headless' },
+    ] as const) {
+      expect((await authorize(config)).success).toBe(false);
+    }
+    expect(mock.lookup).not.toHaveBeenCalled();
+
+    // The policy covers the call, but the arguments are still only the model's.
+    const autoRun = { approvalMode: 'auto-run' } as const;
+    expect((await authorize(autoRun, { ...approved, deviceId: 'other' })).success).toBe(false);
+    expect((await authorize(autoRun, { ...approved, workspaceId: null })).success).toBe(false);
+    expect((await authorize(autoRun, { ...approved, credentialId: 13 })).success).toBe(false);
+    mock.lookup.mockResolvedValueOnce(null);
+    expect((await authorize(autoRun)).success).toBe(false);
+    expect(await grants()).toEqual([]);
+
+    expect((await authorize(autoRun)).success).toBe(true);
+    expect(await grants()).toEqual([approved]);
+    // Already granted: confirmed without a second lookup or a duplicate entry.
+    mock.lookup.mockClear();
+    expect((await authorize(autoRun)).success).toBe(true);
+    expect(mock.lookup).not.toHaveBeenCalled();
+    expect(await grants()).toEqual([approved]);
+
+    const shell = await localSystemRuntime.factory(ctx);
+    mock.run.mockResolvedValue({ exitCode: 0, stdout: 'fixture status: ok', success: true });
+    expect(
+      await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' }),
+    ).toMatchObject({ success: true });
+
+    for (const config of [
+      { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'allow-list' },
+      { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'manual' },
+    ] as const) {
+      await reset();
+      expect((await authorize(config)).success).toBe(true);
+      expect(await grants()).toEqual([approved]);
+    }
+  });
+
   it('redeems only once across concurrent requests with the bound device and pool', async () => {
     const ticket = await issueManagedCredentialCommand(input);
     expect(ticket).toMatch(/^[\w-]{43}$/);

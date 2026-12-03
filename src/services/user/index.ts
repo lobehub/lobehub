@@ -1,5 +1,3 @@
-import type { OnboardingUserInfo } from '@lobechat/context-engine';
-import { type MarkdownPatchHunk } from '@lobechat/markdown-patch';
 import type {
   ConfirmOnboardingUnderstandingInput,
   HeteroPermissionMode,
@@ -14,7 +12,6 @@ import { type PartialDeep } from 'type-fest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import {
-  type SaveUserQuestionInput,
   type SSOProvider,
   type UserGuide,
   type UserInitializationState,
@@ -57,35 +54,8 @@ export class UserService {
     return lambdaClient.user.getUserSSOProviders.query();
   };
 
-  getOnboardingAgentContext = async (): Promise<{
-    personaContent: string | null;
-    phaseGuidance: string;
-    soulContent: string | null;
-    userInfo?: OnboardingUserInfo;
-  }> => {
-    return lambdaClient.user.getOnboardingAgentContext.query();
-  };
-
-  saveUserQuestion = async (params: SaveUserQuestionInput) => {
-    return lambdaClient.user.saveUserQuestion.mutate(
-      params as Parameters<typeof lambdaClient.user.saveUserQuestion.mutate>[0],
-    );
-  };
-
   finishOnboarding = async () => {
     return lambdaClient.user.finishOnboarding.mutate({});
-  };
-
-  readOnboardingDocument = async (type: 'soul' | 'persona') => {
-    return lambdaClient.user.readOnboardingDocument.query({ type });
-  };
-
-  updateOnboardingDocument = async (type: 'soul' | 'persona', content: string) => {
-    return lambdaClient.user.updateOnboardingDocument.mutate({ content, type });
-  };
-
-  patchOnboardingDocument = async (type: 'soul' | 'persona', hunks: MarkdownPatchHunk[]) => {
-    return lambdaClient.user.patchOnboardingDocument.mutate({ hunks, type });
   };
 
   retryOnboardingUnderstandingSource = async (

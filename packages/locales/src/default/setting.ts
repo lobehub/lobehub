@@ -19,7 +19,7 @@ export default {
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
   'devices.managed.create.fundsExhausted':
-    'No cloud device time left. Upgrade your plan or add balance to create a cloud device.',
+    'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
@@ -957,10 +957,11 @@ export default {
   'devices.capabilities.commands.desc': 'Safely execute terminal commands in your environment.',
   'devices.capabilities.commands.title': 'Run commands',
   'devices.capabilities.files.desc':
-    'Let agents directly access and organize the files on your computer.',
-  'devices.capabilities.files.title': 'Read & write local files',
-  'devices.capabilities.title': 'What you can do once connected',
-  'devices.capabilities.tools.desc': 'Connect local tools to extend what agents can do.',
+    'Let agents read, write, and organize files directly on your device.',
+  'devices.capabilities.files.title': 'Read & write files',
+  'devices.capabilities.title': 'What agents can do on your device',
+  'devices.capabilities.tools.desc':
+    'Use installed tools and runtimes to extend what agents can do.',
   'devices.capabilities.tools.title': 'Call system tools',
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
@@ -999,6 +1000,7 @@ export default {
   'devices.empty.methodDesktop.desc':
     'Download the desktop app, sign in, and your device connects automatically.',
   'devices.empty.methodDesktop.title': 'Connect via Desktop',
+  'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
@@ -1031,29 +1033,30 @@ export default {
   'devices.lastSeen': 'Last connected {{time}}',
   'devices.managed.badge': 'Cloud',
   'devices.managed.badgeTooltip':
-    'A cloud device that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.button': 'Create in cloud',
+    'A cloud machine that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.button': 'Create cloud machine',
   'devices.managed.create.class.label': 'Size',
   'devices.managed.create.class.notIncluded': 'Not in your plan',
   'devices.managed.create.class.placeholder': 'Choose a size',
   'devices.managed.create.desc':
-    'LobeHub runs this device in the cloud for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.failed': 'Could not create the cloud device. Try again.',
+    'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
-    'Only workspace members who can add devices can create a cloud device.',
-  'devices.managed.create.loadFailed': 'Could not load the cloud device options. Try again.',
+    'Only workspace members who can add devices can create a cloud machine.',
+  'devices.managed.create.loadFailed': 'Could not load cloud machine options. Try again.',
   'devices.managed.create.name.label': 'Name',
-  'devices.managed.create.name.placeholder': 'My cloud device',
-  'devices.managed.create.noClass': 'Your plan includes no cloud device size.',
-  'devices.managed.create.notIncluded': 'Your plan does not include cloud devices.',
-  'devices.managed.create.quota': '{{count}} of {{limit}} cloud devices used',
+  'devices.managed.create.name.placeholder': 'My cloud machine',
+  'devices.managed.create.noClass': 'Your plan includes no cloud machine size.',
+  'devices.managed.create.notIncluded': 'Your plan does not include cloud machines.',
+  'devices.managed.create.quota': '{{count}} of {{limit}} cloud machines used',
   'devices.managed.create.quotaExceeded':
-    'You already have {{count}} of {{limit}} cloud devices. Remove one to create another.',
-  'devices.managed.create.quotaRefused': 'Your plan does not allow another cloud device right now.',
+    'You already have {{count}} of {{limit}} cloud machines. Upgrade your plan or remove one to create another.',
+  'devices.managed.create.quotaRefused':
+    'Your plan does not allow another cloud machine right now.',
   'devices.managed.create.submit': 'Create',
-  'devices.managed.create.success': 'Cloud device created. It starts in about a minute.',
-  'devices.managed.create.title': 'Create a cloud device',
-  'devices.managed.remove.confirmDesc': 'This deletes the cloud device. You cannot undo this.',
+  'devices.managed.create.success': 'Cloud machine created. It starts in about a minute.',
+  'devices.managed.create.title': 'Create a cloud machine',
+  'devices.managed.remove.confirmDesc': 'This deletes the cloud machine. You cannot undo this.',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
   'devices.managed.status.sleeping': 'Sleeping',
@@ -1068,6 +1071,9 @@ export default {
   'devices.search.clear': 'Clear search',
   'devices.search.empty': 'No devices match "{{keyword}}"',
   'devices.search.placeholder': 'Search name or hostname',
+  'devices.sections.cloud': 'Cloud machines',
+  'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.own': 'Your devices',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1441,6 +1447,8 @@ export default {
   'settingAgent.identity.createFailed': 'Could not create the agent, please try again',
   'settingAgent.identity.done': 'Done',
   'settingAgent.identity.edit': 'Edit identity',
+  'settingAgent.identity.externalRuntime': 'Use a third-party agent',
+  'settingAgent.identity.externalRuntimeDesc': 'Runs on your personal device.',
   'settingAgent.identity.saved': 'Saved',
   'settingAgent.identity.saveFailed': 'Could not save the identity, please try again',
   'settingAgent.identity.untitled': 'Unnamed agent',
@@ -1551,6 +1559,45 @@ export default {
   'settingAgent.engine.title': 'Engine',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
+  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
+  'settingAgent.envPage.modes.cloud.title': 'Cloud Machine',
+  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
+  'settingAgent.envPage.modes.cloud.desc':
+    'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
+  'settingAgent.envPage.modes.sandbox.title': 'Cloud Sandbox',
+  'settingAgent.envPage.modes.sandbox.badge': 'Free for now',
+  'settingAgent.envPage.modes.sandbox.desc':
+    'Temporary cloud workspace. Files clear when the session ends.',
+  'settingAgent.envPage.modes.device.title': 'My Devices',
+  'settingAgent.envPage.modes.device.desc':
+    'Runs on your own computer. Pauses when offline or asleep.',
+  'settingAgent.envPage.modes.none.title': 'Chat Only',
+  'settingAgent.envPage.modes.none.desc': 'Text conversation only. No file access or commands.',
+  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
+  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
+  'settingAgent.envPage.cloud.createAction': 'Create Cloud Machine',
+  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated Cloud Machine',
+  'settingAgent.envPage.cloud.emptyDesc':
+    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
+  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
+  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
+  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
+  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
+  'settingAgent.envPage.cloud.manageDetail': 'Manage',
+  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
+  'settingAgent.envPage.cloud.sleepingNote':
+    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
+  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.fixedNotice':
+    'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
+  'settingAgent.readiness.localDesc':
+    'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a Cloud Machine for 24/7 availability.',
+  'settingAgent.readiness.sandboxTitle': 'Running in temporary Cloud Sandbox',
+  'settingAgent.readiness.sandboxDesc':
+    'Files are discarded after each session. Switch to a Cloud Machine to keep files and workspace state across triggers.',
+  'settingAgent.readiness.switchToCloud': 'Switch to Cloud Machine',
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
@@ -1593,8 +1640,6 @@ export default {
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',
-  'settingAgent.device.hint':
-    'Where this agent reads files and runs commands. You can change it later on its profile.',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
     'Keeps its files, keeps running while you are away, sleeps when idle.',
@@ -4365,6 +4410,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.enrollTitle': 'Add a device',
   'workspaceSetting.devices.heroDesc': 'Connect to a device which you can dispatch from anywhere.',
   'workspaceSetting.devices.heroTitle': 'No device connected',
+  'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
+  'workspaceSetting.devices.sections.own': 'Self-hosted devices',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
@@ -4601,9 +4648,6 @@ When I am ___, I need ___
   'tools.builtins.lobe-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-video-generation.title': 'Video Generation',
-  'tools.builtins.lobe-web-onboarding.description':
-    'Drive the web onboarding flow with a controlled agent runtime',
-  'tools.builtins.lobe-web-onboarding.title': 'Web Onboarding',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',

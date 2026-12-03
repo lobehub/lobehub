@@ -170,7 +170,7 @@ export default {
   'limitation.insufficientBudget.window.rule.auto5h': 'Auto Model 5-hour limit',
   'limitation.insufficientBudget.window.rule.auto7d': 'Auto Model weekly limit',
   'limitation.insufficientBudget.window.rule.autoMonth': 'Auto Model monthly limit',
-  'limitation.insufficientBudget.window.rule.deviceMonth': 'cloud device time',
+  'limitation.insufficientBudget.window.rule.deviceMonth': 'cloud machine runtime',
   'limitation.insufficientBudget.window.rule.overflowMonth': 'monthly balance limit',
   'limitation.insufficientBudget.window.rule.plan5h': '5-hour limit',
   'limitation.insufficientBudget.window.rule.plan7d': 'weekly limit',
@@ -729,10 +729,10 @@ export default {
   'plans.limits.artifactSites': '{{value}} active Artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
-  'plans.limits.deviceMonthlySpend': 'Monthly cloud device time',
-  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud device time of {{plan}}',
+  'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
+  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
   'plans.limits.deviceMonthlySpend.tooltip':
-    'Cloud devices use it by the minute while they run. An idle device pauses after 5 minutes and uses nothing while paused. It resets each billing month; after it runs out, your balance can pay for more.',
+    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.earlyAccess.unavailable': 'Early access to new features',
@@ -929,9 +929,16 @@ export default {
   'plansModal.modelAccess.desc':
     'This model is available on paid plans. Upgrade to use the full model lineup.',
   'plansModal.modelAccess.title': 'Unlock all models',
+  'plansModal.ownApiKey.desc':
+    'Basic pays for agent runs on your own API keys. Plus and above also include LobeHub-hosted model usage.',
+  'plansModal.ownApiKey.title': 'Plans for your own API keys',
   'plansModal.ultraModelAccess.desc':
     'Pro models are the most capable and most expensive ones, available on the Pro plan and above. Upgrade to use them.',
   'plansModal.ultraModelAccess.title': 'Pro models need the Pro plan or above',
+  'providerBasicEntry.action': 'View Basic',
+  'providerBasicEntry.desc':
+    'Basic ({{price}}/month) pays for agent runs on your own keys. LobeHub-hosted model usage not included.',
+  'providerBasicEntry.title': 'Using your own API keys?',
   'qa.desc':
     'If your question is not answered, check <1>Product Documentation</1> for more FAQs, or contact us.',
   'qa.detail': 'View details',
@@ -1094,7 +1101,7 @@ export default {
   'tab.billing': 'Billing',
   'tab.budget': 'Budget',
   'tab.credits': 'Balance',
-  'tab.plans': 'Plans',
+  'tab.plans': 'Subscription Plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
   'tab.usage': 'Usage',
@@ -1130,13 +1137,32 @@ export default {
   'usage.overview.title': 'Overview',
   'usage.overview.credits.subscription': 'Subscription credits',
   'usage.overview.credits.topUp': 'Top-up credits',
+  'usage.limits.device.desc':
+    'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses none while asleep.',
+  'usage.limits.device.monthly': 'Monthly runtime',
+  'usage.limits.notice.hiddenPool.low': '{{pool}} · {{window}}: {{percent}}% used.',
+  'usage.limits.notice.hiddenPool.spent': '{{pool}} · {{window}}: used up.',
+  'usage.limits.notice.steerToAuto.low':
+    '{{window}} is running low. Auto Model still has room: switch to Auto Model in a chat to keep going.',
+  'usage.limits.notice.steerToAuto.spent':
+    '{{window}} is used up. Auto Model still has room: switch to Auto Model in a chat to keep going.',
+  'usage.limits.notice.steerToOther':
+    '{{window}} is used up. Other models still have room: pick a model yourself to keep going.',
+  'usage.limits.notice.viewAuto': 'View Auto Model limits',
+  'usage.limits.notice.viewOther': 'View other model limits',
+  'usage.limits.notice.withReset': '{{message}} {{reset}}.',
+  'usage.limits.pool.auto.desc':
+    'Auto Model picks a suitable model for each conversation. Its usage has its own limits and does not count toward other models.',
+  'usage.limits.pool.other.desc':
+    'These limits apply when you pick a model yourself. Everyday tasks can go to Auto Model, which has its own limits.',
+  'usage.limits.pool.switch': 'Model pool',
   'usage.overview.section.credits': 'Credits',
   'usage.overview.section.limits': 'Limits',
   'usage.overview.section.storage': 'Storage',
   'usage.storage.embeddings.used': 'Vector storage',
   'usage.storage.file.used': 'File usage',
   'usage.storage.sandboxStorage.used': 'Sandbox storage',
-  'usage.window.rule.deviceMonth': 'Cloud device time',
+  'usage.window.rule.deviceMonth': 'Cloud machine runtime',
   'usage.window.rule.planUltraWeek': 'Pro model weekly limit',
   'usage.storage.sandboxStorage.pool': 'Sandbox drives (workspace pool)',
   'usage.window.credits': 'Balance',
@@ -1159,7 +1185,7 @@ export default {
   'usage.window.rule.auto7d': 'Auto Model weekly limit',
   'usage.window.rule.autoMonth': 'Auto Model monthly limit',
   'usage.window.pool.auto': 'Auto Model',
-  'usage.window.pool.device': 'Cloud devices',
+  'usage.window.pool.device': 'Cloud machine',
   'usage.window.pool.other': 'Other models',
   'usage.window.rule.plan5h': '5-hour limit',
   'usage.window.rule.plan7d': 'Weekly limit',

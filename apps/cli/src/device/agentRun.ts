@@ -12,6 +12,7 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
@@ -33,7 +34,12 @@ import type {
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
 import { resolveCompileCacheDir } from '../utils/compileCache';
 import { agentCredentialRootDir } from './agentCredentials';
-import { registerAgentRun } from './agentRunRegistry';
+import {
+  canSettleUnsettledAgentRunExit,
+  isAgentRunStopRequested,
+  notifyUnsettledAgentRunExit,
+  registerAgentRun,
+} from './agentRunRegistry';
 
 export interface SpawnHeteroAgentRunParams {
   agentId?: string;
@@ -309,10 +315,23 @@ function startHeteroAgentRun(
     });
 
     child.on('exit', (code, signal) => {
+      // A wrapper killed outright (OOM, `kill -9`) never reports an end, and one
+      // that caught SIGINT/SIGTERM itself (130/143) reports only `cancelled`,
+      // which the server leaves running for whoever stopped it. Unless the
+      // server asked for this stop, nobody did: keep the entry so the daemon
+      // stops the run on the server like one a previous daemon left behind.
+      // A daemon that cannot reach that path drops the entry as before, and so
+      // does a remote-platform run, whose stop the server never confirms.
+      const unsettled =
+        canSettleUnsettledAgentRunExit() &&
+        isLocalHeterogeneousType(agentType) &&
+        !isAgentRunStopRequested(operationId) &&
+        (signal !== null || code === 130 || code === 143);
       // Only remove the registry entry if the exiting PID still owns this
       // task — a newer run that reused the same operationId must not be
       // cleared by a stale exit event.
-      if (pid !== undefined && getTask(operationId)?.pid === pid) {
+      const ownsEntry = pid !== undefined && getTask(operationId)?.pid === pid;
+      if (pid !== undefined && ownsEntry && !unsettled) {
         // The wrapper can exit before a background tool. Keep its process-group
         // identity until cancellation can confirm all descendants have exited.
         let groupExited = process.platform === 'win32';
@@ -326,6 +345,7 @@ function startHeteroAgentRun(
         if (groupExited) removeTask(operationId);
       }
       logger?.info?.(`hetero exec exited (op=${operationId}) code=${code} signal=${signal}`);
+      if (ownsEntry && unsettled) notifyUnsettledAgentRunExit();
     });
   });
 }

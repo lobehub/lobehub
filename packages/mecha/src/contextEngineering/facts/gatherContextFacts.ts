@@ -20,7 +20,6 @@ import {
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
-import { WebOnboardingIdentifier } from '@lobechat/builtin-tool-web-onboarding';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import {
   type AgentBuilderContext,
@@ -223,29 +222,6 @@ const documentsAgentId = (request: ContextFactRequest) => {
     return request.editingAgentId;
   }
   return request.agentId;
-};
-
-const gatherOnboardingContext = async (
-  request: ContextFactRequest,
-  providers: ContextFactProviders,
-) => {
-  const isOnboardingAgent =
-    request.agent.slug === 'web-onboarding' ||
-    request.enabledToolIds.includes(WebOnboardingIdentifier);
-  // Persona / SOUL / initial user info are personal profile data with no
-  // share permission that could ever grant them.
-  if (!isOnboardingAgent || request.shareVisitor || !providers.getOnboardingContext)
-    return undefined;
-  if (
-    contains(request.messages, [
-      '<onboarding_context>',
-      '<current_soul_document>',
-      '<current_user_persona>',
-    ])
-  ) {
-    return undefined;
-  }
-  return attempt('onboardingContext', providers.getOnboardingContext);
 };
 
 const gatherWorkspaceContext = async (
@@ -596,7 +572,6 @@ export const gatherContextFacts = async (
     () => gatherCredentials(request, providers),
     () => gatherDocumentReferences(request, providers),
     () => gatherGroupAgentBuilderContext(request, providers),
-    () => gatherOnboardingContext(request, providers),
     () => gatherPlanTodo(request, providers),
     () => gatherRevokedDocumentReads(request, providers, docsAgentId),
     () =>
@@ -628,7 +603,6 @@ export const gatherContextFacts = async (
     credentials,
     documentReferences,
     groupAgentBuilderContext,
-    onboardingContext,
     planTodo,
     revokedDocumentReads,
     sandboxFiles,
@@ -649,7 +623,6 @@ export const gatherContextFacts = async (
       agentManagementContext,
       documentReferences,
       groupAgentBuilderContext,
-      onboardingContext,
       planTodo,
       topicReferences,
       workspaceContext,

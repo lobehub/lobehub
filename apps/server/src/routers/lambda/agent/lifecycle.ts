@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { createAgentDirectChannel } from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { AGENT_COPY_IN_PROGRESS } from '@/database/models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS } from '@/database/models/agentTransferJob';
@@ -11,7 +12,6 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS, users } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
-import { createAgentDirectChannel } from '@/server/services/channel/defaultChannel';
 import {
   assertCanPerformResourceAction,
   canPerformResourceAction,

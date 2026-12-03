@@ -13,6 +13,7 @@ import {
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -426,6 +427,13 @@ export interface ToolExecutionContext {
   /** Topic ID for sandbox session management */
   topicId?: string;
   userId?: string;
+  /**
+   * The run's approval policy, as the runtime gate read it for this call. A
+   * tool whose effect is itself a grant (`authorizeDeviceCredential`) reads it
+   * to tell a call the policy let through from one a person approved. Absent
+   * outside an agent run, which such a tool must treat as "ask a person".
+   */
+  userInterventionConfig?: UserInterventionConfig;
   /**
    * Device-bound working directory resolved when the operation was created
    * (`resolveDeviceWorkingDirectory`: topic override > workingDirByDevice >
