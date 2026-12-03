@@ -2861,6 +2861,8 @@ When I am ___, I need ___
     'Plan cancellation scheduled. Your extra seats are kept.',
   'workspace.billingPage.billing.free.subtitle':
     'Free workspace · shared monthly pool · no paid seats',
+  'workspace.billingPage.billing.free.subtitleUnified':
+    'Free workspace · shared monthly pool · {{included}} free seats',
   'workspace.billingPage.billing.free.title': 'Free workspace',
   'workspace.billingPage.billing.free.upgradeCta': 'Upgrade to Pro',
   'workspace.billingPage.billing.invoice.empty':
@@ -3169,11 +3171,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.addHint_other':
     'Adds {{count}} seats now, with a prorated charge for this billing period.',
   'workspace.billingPage.unifiedPlans.seats.apply': 'Update seats',
-  'workspace.billingPage.unifiedPlans.seats.buyOnly': 'Buy seats only',
-  'workspace.billingPage.unifiedPlans.seats.checkoutHint_one':
-    'Checking out a plan includes this {{count}} extra seat. Free workspaces can also buy seats alone.',
-  'workspace.billingPage.unifiedPlans.seats.checkoutHint_other':
-    'Checking out a plan includes these {{count}} extra seats. Free workspaces can also buy seats alone.',
+  'workspace.billingPage.unifiedPlans.seats.buyOnly': 'Buy seats',
   'workspace.billingPage.unifiedPlans.seats.costMonthly_one':
     '{{count}} extra seat: {{price}}/month',
   'workspace.billingPage.unifiedPlans.seats.costMonthly_other':
@@ -3199,19 +3197,21 @@ When I am ___, I need ___
     'Keeps {{count}} extra seats from the next billing period.',
   'workspace.billingPage.unifiedPlans.seats.scheduled':
     'The seat change takes effect next billing period.',
-  'workspace.billingPage.unifiedPlans.seats.subscriptionOnly':
-    'Seats bought without a plan are billed monthly or yearly, not as a one-time payment.',
   'workspace.billingPage.unifiedPlans.seats.summary':
     'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
   'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
   'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
+  'workspace.billingPage.unifiedPlans.seatsNote.checkout_one':
+    'Checkout adds {{count}} extra seat for your current members and pending invitations.',
+  'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
+    'Checkout adds {{count}} extra seats for your current members and pending invitations.',
+  'workspace.billingPage.unifiedPlans.seatsNote.included':
+    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
   'workspace.billingPage.unifiedPlans.wizard.loadFailed':
     "Couldn't load the plans. Check your connection and try again.",
-  'workspace.billingPage.unifiedPlans.wizard.seatsHint':
-    'The first {{included}} members are free. Add seats now or later.',
   'workspace.billingPage.unifiedPlans.wizard.select': 'Select',
   'workspace.billingPage.unifiedPlans.wizard.selected': 'Selected',
   'workspace.billingPage.summary.cancelling': 'Cancelling',
