@@ -9,7 +9,6 @@ export const DEFAULT_PREFERENCE: UserPreference = {
   },
   lab: {
     enableAgentGraphConfig: false,
-    enableMessageTextSelectionActions: false,
     enableOAuthApps: false,
   },
   projectTopicGroupMode: 'byAgent',
