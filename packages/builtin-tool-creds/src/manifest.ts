@@ -21,8 +21,10 @@ export const CredsManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Ask the user to allow commands in this run to use one credential on the selected managed cloud computer. Pass the exact reference from checkDeviceCredential. Approval does not run a command.',
-      humanIntervention: 'always',
+        'Allow commands in this run to use one credential on the selected managed cloud computer. Pass the exact reference from checkDeviceCredential. The user is asked to approve unless their approval settings already allow it. Approval does not run a command.',
+      // `required`, not `always`: the grant follows the user's approval mode, so
+      // an auto-approve or unattended run is not parked on a card nobody sees.
+      humanIntervention: 'required',
       name: CredsApiName.authorizeDeviceCredential,
       parameters: {
         additionalProperties: false,

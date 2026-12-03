@@ -1,7 +1,9 @@
-import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { formatCommandResult } from '@lobechat/prompts/fileSystem';
+import type { UserInterventionConfig } from '@lobechat/types';
 import { z } from 'zod';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
@@ -54,8 +56,22 @@ const target = async (ctx: ToolExecutionContext) => {
     workspaceId,
   });
   if (!operation) return;
-  return { address: { deviceId, userId, workspaceId }, operation, operationId, topicId };
+  return { address: { deviceId, userId, workspaceId }, db, operation, operationId, topicId };
 };
+
+const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
+
+/**
+ * Whether the run's approval policy covers this call without a person: the rule
+ * the runtime gate applies to a `required` tool (auto-run and headless skip the
+ * card, and so does a tool the user put on the allow list). The gate decides
+ * whether the card is shown; deriving it again here keeps a call that reached
+ * the tool any other way from granting itself a credential.
+ */
+const coveredByApprovalPolicy = (config?: UserInterventionConfig) =>
+  config?.approvalMode === 'auto-run' ||
+  config?.approvalMode === 'headless' ||
+  config?.allowList?.includes(AUTHORIZE_TOOL_KEY) === true;
 
 const unsupported =
   'Select a managed cloud computer in the same space with Credentials enabled. Self-connected devices cannot receive saved credentials.';
@@ -89,17 +105,32 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
     const ref = credentialReference.parse(args);
     const selected = await target(ctx);
     if (!selected) return fail(unsupported);
-    const grant = findApprovedCredential(selected.operation.metadata, {
-      ...selected.address,
-      key: ref.key,
-    });
-    if (
-      !grant ||
-      grant.deviceId !== ref.deviceId ||
-      grant.workspaceId !== ref.workspaceId ||
-      grant.credentialId !== ref.credentialId
-    )
-      return fail('This run has no matching human approval.');
+    const { address, db, operation, operationId } = selected;
+    const grant = findApprovedCredential(operation.metadata, { ...address, key: ref.key });
+    const denied = 'This run has no matching approval.';
+    if (grant) {
+      if (
+        grant.deviceId !== ref.deviceId ||
+        grant.workspaceId !== ref.workspaceId ||
+        grant.credentialId !== ref.credentialId
+      )
+        return fail(denied);
+    } else {
+      if (!coveredByApprovalPolicy(ctx.userInterventionConfig)) return fail(denied);
+      // Nobody reviewed this reference on a card, so it is only the model's
+      // arguments: grant it only if it is exactly what the lookup resolves for
+      // the selected computer and space right now.
+      if (ref.deviceId !== address.deviceId || ref.workspaceId !== (address.workspaceId ?? null))
+        return fail(denied);
+      const cred = await lookupManagedCredential(address.userId, address.workspaceId, ref.key);
+      if (cred?.id !== ref.credentialId) return fail(denied);
+      const recorded = await new AgentOperationModel(
+        db,
+        address.userId,
+        address.workspaceId,
+      ).appendMetadataItem(operationId, 'managedCredentialApprovals', ref);
+      if (!recorded) return fail(denied);
+    }
     return {
       content: `Approved for this run on ${ref.deviceId}. Use runCommand with credentialKey=${JSON.stringify(ref.key)} only for commands that need it.`,
       success: true,
