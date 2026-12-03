@@ -42,6 +42,7 @@ const principal = ({
 
 const testRouter = trpc.router({
   acceptance: trpc.router({ accept: authed.mutation(() => 'accepted') }),
+  agentNotify: trpc.router({ notify: authed.mutation(principal) }),
   apiKey: trpc.router({ createApiKey: authed.mutation(() => 'minted') }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
@@ -161,9 +162,36 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     });
   });
 
+  /**
+   * A local CLI run's `lh notify` keeps posting as its user; an external agent run's token
+   * (`agent:notify` without `caller:act`) is bound to its own operation, which notify enforces.
+   */
+  it('posts a notify as the caller, or bound to its own run for an external agent', async () => {
+    await expect(caller().agentNotify.notify()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const externalRun = createCaller({
+      oidcAuth: { ...callerToken, capabilities: ['agent:notify'] },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(externalRun.agentNotify.notify()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+
+    const neither = createCaller({
+      oidcAuth: { ...callerToken, capabilities: ['hetero:ingest'] },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(neither.agentNotify.notify()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
   /** Adding a route widens what a run may do as its user: update this list deliberately. */
   it('lets only the listed routes fall back to the caller', () => {
     expect([...HETERO_CALLER_FALLBACK_ROUTES].sort()).toEqual([
+      'agentNotify.notify',
       'user.getUserState',
       'verify.uploadEvidence',
     ]);

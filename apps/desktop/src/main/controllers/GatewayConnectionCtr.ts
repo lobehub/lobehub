@@ -498,19 +498,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         // runHeteroTask returns a pre-stringified JSON payload — pass it through
         // as `content` and surface the parsed shape as `state`.
         const json = await this.runHeteroTask(
-          args as {
-            agentId?: string;
-            agentType: string;
-            cwd?: string;
-            operationId: string;
-            parentOperationId?: string;
-            externalAgentId?: string;
-            platformAgentId?: string;
-            prompt: string;
-            taskId: string;
-            topicId: string;
-            workspaceId?: string;
-          },
+          args as Parameters<GatewayConnectionCtr['runHeteroTask']>[0],
         );
         return { content: json, state: safeJsonParse(json), success: true };
       }
@@ -744,6 +732,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
     /** @deprecated Sent by older servers; read as `externalAgentId`. */
     platformAgentId?: string;
     prompt: string;
+    /** The run's own credential for the agent; older servers send none and the login stands in. */
+    runToken?: string;
     taskId: string;
     topicId: string;
     workspaceId?: string;
@@ -756,6 +746,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       parentOperationId,
       platformAgentId,
       prompt,
+      runToken,
       taskId,
       topicId,
       workspaceId,
@@ -776,7 +767,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     const childEnv: NodeJS.ProcessEnv = {
       ...withEmbeddedCliEnv(inheritedEnv),
       ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
-      ...(accessToken && { LOBEHUB_JWT: accessToken }),
+      ...((runToken || accessToken) && { LOBEHUB_JWT: runToken || accessToken }),
       LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
       LOBEHUB_TOPIC_ID: topicId,

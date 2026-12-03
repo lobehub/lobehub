@@ -127,6 +127,41 @@ export const createAgentNotifyRouter = (
         messageId,
       } = input;
 
+      // An external agent run's own token (`agent:notify`) speaks for that run only: its topic,
+      // its agent, as the assistant, and never starts another turn. Everything below then
+      // treats the call as that operation's callback.
+      const operationScope = ctx.heteroOperationScope;
+      if (operationScope) {
+        if (role !== 'assistant' || shouldContinue) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: "An agent run's token only posts that run's own reply",
+          });
+        }
+        if (input.operationId && input.operationId !== operationScope) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This token belongs to another operation',
+          });
+        }
+        const scopedOperation = await new AgentOperationModel(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).findById(operationScope);
+        if (
+          !scopedOperation ||
+          scopedOperation.topicId !== topicId ||
+          (inputAgentId && inputAgentId !== scopedOperation.agentId)
+        ) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: "This token only posts into its own run's topic, as its agent",
+          });
+        }
+        input.operationId = operationScope;
+      }
+
       // An error is itself a terminal signal — finalize the run even if the
       // remote agent didn't also set `done`.
       const isTerminal = done || !!terminalError || cancelled;

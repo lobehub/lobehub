@@ -2,6 +2,7 @@ import type { ExecAgentResult } from '@lobechat/types';
 import { resolveExternalAgentId } from '@lobechat/types';
 import debug from 'debug';
 
+import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
@@ -31,6 +32,8 @@ export const dispatchToPlatformDevice = async (
   params: {
     agentConfig: ExecRunContext['agentConfig'];
     canUseDevice: boolean;
+    /** The run answers a Channel message, so its token may read and write that Channel. */
+    channel?: boolean;
     deviceAccessReason: ExecRunContext['deviceAccessReason'];
     heteroType: HeteroDispatchInput['heteroType'];
     persistOperationMetadata: () => Promise<void>;
@@ -44,6 +47,7 @@ export const dispatchToPlatformDevice = async (
   const {
     agentConfig,
     canUseDevice,
+    channel,
     deviceAccessReason,
     heteroType,
     persistOperationMetadata,
@@ -115,6 +119,25 @@ export const dispatchToPlatformDevice = async (
     remoteDeviceId,
     remoteDeviceWorkspaceId,
   );
+  // The run's own identity: the agent process on the device acts with this token, not with the
+  // device owner's login. It posts only this run's reply (`agent:notify`, bound to the
+  // operation by `agentNotify.notify`), reads and writes its Channel when it answers one, and
+  // stops working when the run ends. Best effort: an older device client ignores it.
+  const runToken = authorizationError
+    ? undefined
+    : await signHeteroOperationJWT({
+        capabilities: channel
+          ? ['agent:notify', 'channel:read', 'channel:message']
+          : ['agent:notify'],
+        deviceId: remoteDeviceId,
+        operationId,
+        // The operation's own user: every use re-checks the token against its operation row.
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      }).catch((error) => {
+        log('execAgent: failed to sign the external agent run token: %O', error);
+        return undefined;
+      });
   const externalAgentId = resolveExternalAgentId(
     agentConfig.agencyConfig?.heterogeneousProvider ?? undefined,
   );
@@ -143,6 +166,7 @@ export const dispatchToPlatformDevice = async (
             // Older device clients read the OpenClaw agent name from here.
             platformAgentId: externalAgentId,
             prompt,
+            ...(runToken && { runToken }),
             taskId: operationId,
             topicId,
             // Scope notify callbacks to the same workspace as the dispatched

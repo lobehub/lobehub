@@ -475,10 +475,19 @@ describe('dispatchHeteroAgent — external agents', () => {
       operationId: result.operationId,
       platformAgentId: 'platform-agent',
       prompt: 'hello',
+      // The run's own identity on the device, scoped to posting its reply.
+      runToken: 'op-jwt',
       taskId: result.operationId,
       topicId: 'topic-1',
       workspaceId: 'ws-1',
     });
+    expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: ['agent:notify'],
+        deviceId: 'dev-1',
+        operationId: result.operationId,
+      }),
+    );
     expect(topicModel.updateMetadata).toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({
