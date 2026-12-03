@@ -248,11 +248,13 @@ const HeterogeneousChatInput = memo(() => {
 
   // A sleeping managed cloud machine is woken as soon as this input needs it. Until it
   // is online the draft stays in the editor but cannot be sent, so the run is not
-  // dispatched into a machine that is still booting.
-  const wake = useManagedDeviceWake(isDeviceExecution ? (agencyConfig?.boundDeviceId ?? '') : '');
-  const deviceWaking = isDeviceExecution && wake.status === 'waking';
-  const deviceWakeStalled =
-    isDeviceExecution && (wake.status === 'starting' || wake.status === 'failed');
+  // dispatched into a machine that is still booting. Waking has a cost and cannot be undone, so
+  // it waits for the member's own device preference: until then `boundDeviceId` may be the
+  // shared row's machine, not the one this member picked.
+  const wakeEnabled = isDeviceExecution && !isPreferenceLoading;
+  const wake = useManagedDeviceWake(wakeEnabled ? (agencyConfig?.boundDeviceId ?? '') : '');
+  const deviceWaking = wakeEnabled && wake.status === 'waking';
+  const deviceWakeStalled = wakeEnabled && (wake.status === 'starting' || wake.status === 'failed');
 
   const goToAgentProfile = () => {
     if (agentId) navigate(`/agent/${agentId}/profile`);
