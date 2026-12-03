@@ -223,9 +223,8 @@ vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findHeteroExecProcesses: findHeteroExecProcessesMock,
 }));
 
-// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
-// is the catalog invocation plus the preset runtime these tests drive. The pure turn helpers are
-// the real ones.
+// `resolveExternalAgent` gives the presets their catalog invocation plus the runtime these tests
+// drive. The turn helpers and the spawn guard are the real ones.
 vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
   const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
   const invocation = await vi.importActual<typeof HeterogeneousAgentsModule>(
@@ -237,6 +236,7 @@ vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
     CUSTOM_EXTERNAL_AGENT_TYPE: 'external',
     isExternalAgentType: invocation.isExternalAgentType,
     readExternalAgentReply: invocation.readExternalAgentReply,
+    waitForExternalAgentPid: invocation.waitForExternalAgentPid,
     resolveExternalAgent: async (
       { externalAgentId, type }: { externalAgentId?: string; type: string },
       env: NodeJS.ProcessEnv,

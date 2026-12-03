@@ -97,6 +97,7 @@ export {
   HETERO_ERROR_SPECS,
   isUserSideHeteroError,
 } from './errors';
+export { waitForExternalAgentPid } from './external/startedPid';
 export {
   buildExternalAgentCommandLine,
   captureExternalAgentSessionId,

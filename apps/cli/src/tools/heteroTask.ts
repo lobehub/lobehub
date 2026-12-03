@@ -11,6 +11,7 @@ import {
   isExternalAgentType,
   isLocalHeterogeneousType,
   readExternalAgentReply,
+  waitForExternalAgentPid,
 } from '@lobechat/heterogeneous-agents';
 import { findOperationProcessGroups } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type {
@@ -360,8 +361,10 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     ],
   });
 
-  const pid = child.pid;
-  if (pid === undefined) throw new Error(`Failed to get PID for ${agentType} process`);
+  // A failed spawn (ENOENT, EACCES) must fail this task, not crash the daemon.
+  const pid = await waitForExternalAgentPid(child, agentType, (error) =>
+    log.warn(`External agent ${agentType} process error: ${error.message}`),
+  );
   child.unref();
 
   if (commandLine.stdin !== undefined && child.stdin) {
