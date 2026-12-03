@@ -732,7 +732,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // back to the right member column. Only the delivery channel changes.
     const mirrorTo = this.mirrorTargets.get(operationId);
     if (mirrorTo) {
-      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent, lossless));
+      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent, lossless, retries));
       await Promise.all(pushes);
       return;
     }
@@ -742,7 +742,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     if (!this.mirrorResolved.has(operationId)) {
       pushes.push(
         this.resolveMirror(operationId).then(async (target) => {
-          if (target) await this.mirrorPush(target, sanitizedEvent, lossless);
+          if (target) await this.mirrorPush(target, sanitizedEvent, lossless, retries);
         }),
       );
     }
@@ -806,6 +806,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     mirrorTo: string,
     event: Record<string, unknown>,
     lossless = false,
+    retries = 0,
   ): Promise<void> {
     const mirrored =
       event.type === 'agent_runtime_end' && (await this.acceptsMemberRuntimeEnd(mirrorTo))
@@ -815,6 +816,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       '/api/operations/push-event',
       { event: mirrored, operationId: mirrorTo },
       lossless,
+      retries,
     );
   }
 

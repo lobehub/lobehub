@@ -95,3 +95,68 @@ describe('GatewayStreamNotifier terminal push', () => {
     expect(pushedTypes()).toEqual(['step_start']);
   });
 });
+
+// A group member streamed over the supervisor's multiplexed socket: the browser
+// only subscribes to the supervisor channel, so the mirrored copy is the terminal
+// it sees. Retrying only the member channel would still lose it.
+describe('GatewayStreamNotifier mirrored terminal push', () => {
+  const supervisorEnds = () =>
+    mockFetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/api/operations/push-event'))
+      .map(([, init]) => JSON.parse(init.body))
+      .filter((body) => body.operationId === 'op-supervisor')
+      .filter((body) => body.event.type === 'agent_runtime_end');
+
+  const failSupervisorOnce = () => {
+    let failed = false;
+    mockFetch.mockImplementation((url: string, init?: { body: string }) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      if (
+        String(url).endsWith('/api/operations/push-event') &&
+        body.operationId === 'op-supervisor' &&
+        body.event?.type === 'agent_runtime_end' &&
+        !failed
+      ) {
+        failed = true;
+        return response(503);
+      }
+      return response(200);
+    });
+  };
+
+  const endMember = (notifier: GatewayStreamNotifier) =>
+    notifier.publishAgentRuntimeEnd({
+      finalState: { status: 'done' },
+      operationId: 'op-member',
+      reason: 'done',
+      stepIndex: 1,
+    });
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('retries the mirror registered at init', async () => {
+    failSupervisorOnce();
+    const notifier = new GatewayStreamNotifier(createMockInner(), 'https://gateway.test.com', 't');
+    await notifier.publishAgentRuntimeInit('op-member', { mirrorToOperationId: 'op-supervisor' });
+
+    await endMember(notifier);
+
+    expect(supervisorEnds()).toHaveLength(2);
+  });
+
+  it('retries the mirror a queue worker resolves from metadata', async () => {
+    failSupervisorOnce();
+    const notifier = new GatewayStreamNotifier(
+      createMockInner(),
+      'https://gateway.test.com',
+      't',
+      async (operationId) => (operationId === 'op-member' ? 'op-supervisor' : undefined),
+    );
+
+    await endMember(notifier);
+
+    expect(supervisorEnds()).toHaveLength(2);
+  });
+});
