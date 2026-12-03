@@ -51,7 +51,7 @@ const testRouter = trpc.router({
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
     submitCheckEvidence: authed.mutation(principal),
-    uploadEvidence: authed.mutation(() => 'uploaded'),
+    uploadEvidence: authed.mutation(principal),
   }),
   workspace: trpc.router({
     delete: authed.mutation(() => 'deleted'),
@@ -129,6 +129,29 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       workspaceId: 'ws-team',
     } as any);
     await expect(taskRun.verify.submitCheckEvidence()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+  });
+
+  /**
+   * Regression: a chat or Channel run published its own acceptance round as the caller, then
+   * had every screenshot refused, leaving the round without evidence.
+   */
+  it('attaches evidence as the caller, and to its own round only for a Task run', async () => {
+    await expect(caller().verify.uploadEvidence()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const taskRun = createCaller({
+      oidcAuth: {
+        ...callerToken,
+        capabilities: [...callerToken.capabilities, 'acceptance:evidence'],
+      },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(taskRun.verify.uploadEvidence()).resolves.toEqual({
       scope: 'op-1',
       userId: 'user-initiator',
     });

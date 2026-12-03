@@ -48,9 +48,13 @@ const authorizeHeteroCaller = async (
  * Should this request stay on the run's own operation route instead of
  * acting as the caller?
  *
- * `verify.*` always does: a token without the round's `acceptance:evidence` is
- * refused there, never let through as the user, which would drop the
- * own-round and evidence-only checks and reach the user's other rounds.
+ * The `verify.*` routes in HETERO_OPERATION_ROUTE_CAPABILITIES do: a token
+ * without the round's `acceptance:evidence` is refused there, never let through
+ * as the user, which would drop the own-round and evidence-only checks.
+ * `verify.uploadEvidence` is the exception. A chat or Channel run publishes its
+ * round as the caller (`lh acceptance run ingest`), so it attaches the round's
+ * evidence as the caller too; the route takes no verdict. A Task run's token
+ * stays bound to its own round.
  * `file.createFile` into a library destination (a knowledge base or a folder)
  * is ordinary user work and acts as the caller under `file:write`; any other
  * upload stays a private acceptance or tool-result attachment.
@@ -68,7 +72,8 @@ const staysOnOperationRoute = (
     const { knowledgeBaseId, parentId } = (input ?? {}) as Record<string, unknown>;
     return ![knowledgeBaseId, parentId].some((id) => typeof id === 'string' && id.length > 0);
   }
-  if (path === 'user.getUserState') return accepted.some((item) => capabilities.includes(item));
+  if (path === 'user.getUserState' || path === 'verify.uploadEvidence')
+    return accepted.some((item) => capabilities.includes(item));
   return true;
 };
 
