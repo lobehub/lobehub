@@ -1111,6 +1111,7 @@ export default {
     'The cloud machine is still starting. A run on it waits until it is ready.',
   'heteroAgent.executionTarget.wakeUpgradeAction': 'View plans & balance',
   'heteroAgent.executionTarget.wakesWhenUsed': 'Wakes when used',
+  'heteroAgent.executionTarget.codingPlanTag': 'Coding plan',
   'hideForYou':
     "Direct message content is hidden. Please enable 'Show Direct Message Content' in settings to view.",
   'history.title': 'The Agent will keep only the latest {{count}} messages.',
@@ -1850,6 +1851,13 @@ export default {
     'This agent has no bound device. Edit the agent profile to configure one.',
   'platformAgent.deviceGuard.refresh': 'Refresh',
   'platformAgent.deviceGuard.configure': 'Configure',
+  'platformAgent.deviceGuard.wakeFailed.desc': 'Check your plan and try again.',
+  'platformAgent.deviceGuard.wakeFailed.title': "Couldn't start the cloud machine",
+  'platformAgent.deviceGuard.wakeRetry': 'Try again',
+  'platformAgent.deviceGuard.wakeStarting.desc':
+    "It hasn't come online yet. Try again in a moment.",
+  'platformAgent.deviceGuard.wakeStarting.title': 'The cloud machine is still starting',
+  'platformAgent.deviceGuard.waking.title': 'Waking up the cloud machine…',
   'newPage': 'Create Page',
   'noReply.reason.already_handled': 'Someone else is on it',
   'noReply.reason.duplicate': 'Already answered',

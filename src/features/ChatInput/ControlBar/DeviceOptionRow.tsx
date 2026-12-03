@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isCodingPlanDevice, isManagedCloudDevice } from '@lobechat/types';
 import { Button, Icon } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { RefreshCwIcon } from 'lucide-react';
@@ -70,7 +70,6 @@ const DeviceOptionRow = ({
           active={active}
           disabled={!selectable}
           label={label ?? (device.friendlyName || device.hostname || device.deviceId)}
-          tags={tags}
           desc={
             blockedReason || (
               <>
@@ -107,6 +106,11 @@ const DeviceOptionRow = ({
               isCloud={isManagedCloudDevice(device)}
               target={'device'}
             />
+          }
+          tags={
+            isCodingPlanDevice(device)
+              ? [t('heteroAgent.executionTarget.codingPlanTag'), ...tags]
+              : tags
           }
           onClick={onSelect}
         />
