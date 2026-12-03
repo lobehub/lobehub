@@ -1,5 +1,6 @@
 import type { TTSModelParamsSchema, TTSVoice } from '../standard-parameters';
 import { TTS_AUDIO_FORMATS } from '../standard-parameters';
+import type { Pricing } from '../types/aiModel';
 
 /**
  * Built-in OpenAI voices.
@@ -403,6 +404,34 @@ export const FISH_AUDIO_SAMPLE_RATES: Record<'mp3' | 'opus' | 'pcm' | 'wav', num
 const FISH_AUDIO_TTS_FORMATS = TTS_AUDIO_FORMATS.filter(
   (format) => format !== 'aac' && format !== 'flac',
 );
+
+/**
+ * Values of the Fish Audio `model` header LobeHub sends: the catalog ids and the free tiers,
+ * which take their paid model's card. Fish Audio does not reject an unknown value; it
+ * silently synthesizes (and bills) with S2.1 Pro. The Fish Audio runtime refuses any other
+ * id, and the OpenAI-compatible path recognizes these behind the `fish-audio/` gateway prefix.
+ * @see https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech
+ */
+export const FISH_AUDIO_MODEL_IDS = [
+  's1',
+  's2-pro',
+  's2.1-pro',
+  's2.1-pro-free',
+  's3-pro',
+  's3-pro-free',
+  'drama-3',
+] as const;
+
+/**
+ * Pricing of free tiers that have no card of their own. Fish Audio publishes `s3-pro-free`
+ * at $0 per million UTF-8 bytes, so its usage reports a zero cost instead of none.
+ * @see https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits
+ */
+export const FISH_AUDIO_FREE_TIER_PRICING: Readonly<Record<string, Pricing>> = {
+  's3-pro-free': {
+    units: [{ name: 'textInput', rate: 0, strategy: 'fixed', unit: 'millionCharacters' }],
+  },
+};
 
 /**
  * Characters per Fish Audio request. The audio comes back in one inline response, so a

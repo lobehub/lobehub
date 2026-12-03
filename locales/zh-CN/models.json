@@ -1334,7 +1334,7 @@
   "s1.description": "已弃用的语音模型，支持 13 种语言与（圆括号）情绪标签。Fish Audio 将于 2026-12-31 下线，之后改由 S3 Pro 处理请求。",
   "s2-pro.description": "上一代开源权重语音模型，支持 80 多种语言与 [方括号] 演绎指令。",
   "s2.1-pro.description": "Fish Audio 上一代语音模型：支持 80 多种语言，可用自然语言 [指令] 控制演绎，支持多说话人与声音克隆。",
-  "s3-pro.description": "Fish Audio 推荐的语音模型：支持 68 种语言，可用自然语言 [指令] 控制演绎，支持多说话人与声音克隆，延迟低于 S2.1 Pro。",
+  "s3-pro.description": "Fish Audio 推荐的语音模型：支持 68 种语言，可用自然语言 [指令] 控制演绎，支持声音克隆，延迟低于 S2.1 Pro。",
   "seed-tts-2.0.description": "豆包语音合成模型 2.0（Seed-TTS 2.0）：使用官方 2.0 音色，合成自然、富有表现力的中英文语音。",
   "seedance-1-5-pro-251215.description": "字节跳动推出的 Seedance 1.5 Pro 支持文本生成视频、图像生成视频（首帧、首+尾帧）以及与视觉同步的音频生成。",
   "seedream-5-0-260128.description": "字节跳动 BytePlus 推出的 Seedream 5.0-lite，支持基于网络检索增强的实时信息生成，改进复杂提示的解析能力，并提升参考一致性，适用于专业视觉创作。",

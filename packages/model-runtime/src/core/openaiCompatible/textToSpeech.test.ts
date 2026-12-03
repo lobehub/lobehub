@@ -159,6 +159,42 @@ describe('createOpenAICompatibleSpeech', () => {
     expect(result.usage).toEqual({ cost: 0.00015, inputCharacters: 10 });
   });
 
+  it.each(['s3-pro', 's3-pro-free'])(
+    'treats gateway %s like the other Fish Audio models',
+    async (model) => {
+      create.mockResolvedValue(audioResponse([0]));
+      vi.mocked(getModelPricing).mockImplementation(async (id, provider) =>
+        id === 's3-pro' && provider === 'fishaudio' ? characterPricing : undefined,
+      );
+
+      const result = await createOpenAICompatibleSpeech(
+        client,
+        { input: '你好', model: `fish-audio/${model}`, voice: 'default' },
+        undefined,
+        { ...context, provider: 'openrouter', requestModel: `fish-audio/${model}` },
+      );
+
+      // The Fish default voice is left out, and usage counts UTF-8 bytes (2 Han × 3).
+      expect(create.mock.calls[0][0]).not.toHaveProperty('voice');
+      expect(result.usage).toEqual({
+        cost: model === 's3-pro' ? 0.00009 : 0,
+        inputCharacters: 6,
+      });
+    },
+  );
+
+  it('caps a gateway S3 Pro input at the Fish Audio limit', async () => {
+    await expect(
+      createOpenAICompatibleSpeech(
+        client,
+        { input: 'a'.repeat(4097), model: 'fish-audio/s3-pro', voice: 'default' },
+        undefined,
+        { ...context, provider: 'openrouter', requestModel: 'fish-audio/s3-pro' },
+      ),
+    ).rejects.toMatchObject({ errorType: 'ProviderBizError' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('sends a Fish Audio reference voice and recognizes Fish by its gateway id alone', async () => {
     create.mockResolvedValue(audioResponse([0]));
     const voice = '0123456789abcdef0123456789abcdef';

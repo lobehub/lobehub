@@ -1334,7 +1334,7 @@
   "s1.description": "Deprecated speech model with 13 languages and (parenthesis) emotion tags. Fish Audio retires it on 2026-12-31 and then serves requests with S3 Pro.",
   "s2-pro.description": "Previous-generation open-weights speech model with 80+ languages and [bracketed] delivery directions.",
   "s2.1-pro.description": "Previous Fish Audio speech model: 80+ languages, natural-language [directions] for delivery, multi-speaker and voice cloning.",
-  "s3-pro.description": "Fish Audio’s recommended speech model: 68 languages, natural-language [directions] for delivery, multi-speaker and voice cloning, with lower latency than S2.1 Pro.",
+  "s3-pro.description": "Fish Audio’s recommended speech model: 68 languages, natural-language [directions] for delivery and voice cloning, with lower latency than S2.1 Pro.",
   "seed-tts-2.0.description": "Doubao Speech Synthesis 2.0 (Seed-TTS 2.0): natural, expressive Mandarin and English speech with official 2.0 voices.",
   "seedance-1-5-pro-251215.description": "Seedance 1.5 Pro by ByteDance supports text-to-video, image-to-video (first frame, first+last frame), and audio generation synchronized with visuals.",
   "seedream-5-0-260128.description": "ByteDance-Seedream-5.0-lite by BytePlus features web-retrieval-augmented generation for real-time information, enhanced complex prompt interpretation, and improved reference consistency for professional visual creation.",

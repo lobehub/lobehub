@@ -26,7 +26,7 @@ export const getFishAudioDrama3Rate = (now = Date.now()) =>
 const fishAudioTTSModels: AITTSModelCard[] = [
   {
     description:
-      'Fish Audio’s recommended speech model: 68 languages, natural-language [directions] for delivery, multi-speaker and voice cloning, with lower latency than S2.1 Pro.',
+      'Fish Audio’s recommended speech model: 68 languages, natural-language [directions] for delivery and voice cloning, with lower latency than S2.1 Pro.',
     displayName: 'Fish Audio S3 Pro',
     enabled: true,
     id: 's3-pro',

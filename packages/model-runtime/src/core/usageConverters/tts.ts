@@ -1,6 +1,7 @@
 import type { ModelTokensUsage, ModelUsage } from '@lobechat/types';
 import debug from 'debug';
 import type { Pricing } from 'model-bank';
+import { FISH_AUDIO_MODEL_IDS } from 'model-bank';
 
 import { withUsageCost } from './utils/withUsageCost';
 
@@ -40,18 +41,18 @@ export const isMiniMaxSpeechModel = (model?: string) =>
  */
 export const countFishAudioBilledBytes = (text: string) => new TextEncoder().encode(text).length;
 
+const FISH_AUDIO_GATEWAY_PREFIX = /^fish-audio\//i;
+
 /**
- * Fish Audio speech models: the catalog ids of the `fishaudio` provider (`s2.1-pro`,
- * `drama-3`, ...) and their gateway ids (`fish-audio/s2.1-pro`).
+ * Fish Audio speech models: the `model` header values of the `fishaudio` provider
+ * (`s2.1-pro`, `drama-3`, ...), shared with its runtime, and their gateway ids
+ * (`fish-audio/s2.1-pro`).
  */
-const FISH_AUDIO_SPEECH_MODEL_PATTERN =
-  /^(?:fish-audio\/)?(?:s1|s2-pro|s2\.1-pro(?:-free)?|drama-3)$/i;
+const FISH_AUDIO_SPEECH_MODELS: ReadonlySet<string> = new Set(FISH_AUDIO_MODEL_IDS);
 
 /** Whether a model id names a Fish Audio speech model, by catalog or gateway id. */
 export const isFishAudioSpeechModel = (model?: string) =>
-  !!model && FISH_AUDIO_SPEECH_MODEL_PATTERN.test(model);
-
-const FISH_AUDIO_GATEWAY_PREFIX = /^fish-audio\//i;
+  !!model && FISH_AUDIO_SPEECH_MODELS.has(toFishAudioCatalogModel(model).toLowerCase());
 
 /**
  * Whether a request on a generic (OpenAI-compatible) runtime goes to Fish Audio. Only a
