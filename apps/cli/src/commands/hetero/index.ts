@@ -14,7 +14,10 @@ import {
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
+import {
+  buildLobeHubMcpTools,
+  LobeBuiltinMcpServer,
+} from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -548,7 +551,19 @@ const exec = async (options: ExecOptions): Promise<void> => {
         provider: nativeAskUserProvider,
       });
     } else if (mcpAskUserProvider) {
-      askServer = new LobeBuiltinMcpServer();
+      askServer = new LobeBuiltinMcpServer({
+        // `lobehub_search` / `lobehub_exec`: the run's agent's LobeHub tools (builtins and
+        // connectors), called on the server with this run's operation token.
+        extraTools: buildLobeHubMcpTools({
+          exec: async (opId, input) =>
+            (await getTrpcClient()).aiAgent.heteroToolExec.mutate({ ...input, operationId: opId }),
+          search: async (opId, input) =>
+            (await getTrpcClient()).aiAgent.heteroToolSearch.mutate({
+              ...input,
+              operationId: opId,
+            }),
+        }),
+      });
       await askServer.start();
       askBridge = askServer.registerOperation(
         operationId,

@@ -40,6 +40,7 @@ import {
   resolveActiveHeteroOperationPrincipal,
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
 import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
+import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
 
 import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
 import {
@@ -322,7 +323,122 @@ const assertControlsHeteroRun = async (
   });
 };
 
+/**
+ * The bridge for a call of `lobehub_search` / `lobehub_exec`: the run's own operation token
+ * needs `tools:exec`; a desktop's user session may only name its own running operation. The
+ * agent and topic always come from the operation row.
+ */
+const resolveToolBridge = async (
+  ctx: {
+    heteroAuthKind: string;
+    heteroOperation?: NonNullable<
+      Parameters<typeof resolveActiveHeteroOperationPrincipal>[0]['claims']
+    > | null;
+    serverDB: LobeChatDatabase;
+    userId: string;
+    workspaceId?: string | null;
+  },
+  input: { agentId?: string; operationId: string; topicId?: string },
+) => {
+  const { operationId } = input;
+  let userId = ctx.userId;
+  if (ctx.heteroAuthKind === 'operation') {
+    if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    try {
+      ({ userId } = await resolveActiveHeteroOperationPrincipal({
+        capability: 'tools:exec',
+        claims: ctx.heteroOperation,
+        db: ctx.serverDB,
+        operationId,
+      }));
+    } catch (error) {
+      if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+      throw new TRPCError({
+        cause: error,
+        code:
+          error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
+        message: error.message,
+      });
+    }
+  } else if (ctx.heteroAuthKind !== 'user') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This token cannot run LobeHub tools' });
+  }
+
+  try {
+    const run = await HeteroToolBridge.resolveRun(ctx.serverDB, {
+      operationId,
+      // Only a user session may name the conversation of a run the server never recorded.
+      unrecordedRun:
+        ctx.heteroAuthKind === 'user' && input.agentId
+          ? {
+              agentId: input.agentId,
+              topicId: input.topicId,
+              workspaceId: ctx.workspaceId ?? undefined,
+            }
+          : undefined,
+      userId,
+    });
+    return new HeteroToolBridge(ctx.serverDB, run);
+  } catch (error) {
+    throw toBridgeTRPCError(error);
+  }
+};
+
+const toBridgeTRPCError = (error: unknown) =>
+  error instanceof HeteroToolBridgeError
+    ? new TRPCError({ cause: error, code: error.code, message: error.message })
+    : error;
+
 export const heteroRouter = router({
+  /**
+   * `lobehub_search` of a heterogeneous run's builtin MCP: without a query, the categories of
+   * LobeHub tools the run's agent may use; with one, the best-matching tools and their
+   * parameter schemas.
+   */
+  heteroToolSearch: heteroAgentProcedure
+    .input(
+      z.object({
+        /** A desktop run without a server operation row names its conversation; see `resolveRun`. */
+        agentId: z.string().min(1).optional(),
+        category: z.string().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(20).optional(),
+        operationId: z.string().min(1),
+        query: z.string().max(500).optional(),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.search(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
+  /**
+   * `lobehub_exec`: run one LobeHub tool for the run's agent, under the tool policy a native
+   * run of that agent dispatches with.
+   */
+  heteroToolExec: heteroAgentProcedure
+    .input(
+      z.object({
+        /** See `heteroToolSearch`. */
+        agentId: z.string().min(1).optional(),
+        api: z.string().min(1).max(255),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+        identifier: z.string().min(1).max(255),
+        operationId: z.string().min(1),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.exec(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
   /**
    * Ingest a batch of `AgentStreamEvent`s from a `lh hetero exec` producer
    * (CLI standalone, sandboxed CC, etc.) and republish them through the

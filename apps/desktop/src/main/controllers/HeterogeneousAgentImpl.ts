@@ -119,6 +119,7 @@ import {
   fetchCodexQuota,
 } from '@/modules/heterogeneousAgent/codexQuota';
 import {
+  callLambdaMutation,
   createLambdaFileStorePort,
   type RemoteServerAuth,
 } from '@/modules/heterogeneousAgent/fileStorePort';
@@ -1154,16 +1155,27 @@ export default class HeterogeneousAgentCtr {
     if (this.builtinMcpServer) return this.builtinMcpServer;
     if (!this.builtinMcpStartPromise) {
       this.builtinMcpStartPromise = (async () => {
-        const [{ LobeBuiltinMcpServer }, { buildBrowserMcpTools }] = await Promise.all([
-          import('@lobechat/heterogeneous-agents/builtinMcp'),
-          import('@/modules/heterogeneousAgent/browserMcpTools'),
-        ]);
+        const [{ buildLobeHubMcpTools, LobeBuiltinMcpServer }, { buildBrowserMcpTools }] =
+          await Promise.all([
+            import('@lobechat/heterogeneous-agents/builtinMcp'),
+            import('@/modules/heterogeneousAgent/browserMcpTools'),
+          ]);
         const server = new LobeBuiltinMcpServer({
-          // In-app browser control tools ride the same per-op MCP server so
-          // CC can drive the browser sidebar ( M3, hetero path).
-          extraTools: buildBrowserMcpTools((operationId, apiName, args) =>
-            this.runBrowserMcpTool(operationId, apiName, args),
-          ),
+          extraTools: [
+            // In-app browser control tools ride the same per-op MCP server so
+            // CC can drive the browser sidebar ( M3, hetero path).
+            ...buildBrowserMcpTools((operationId, apiName, args) =>
+              this.runBrowserMcpTool(operationId, apiName, args),
+            ),
+            // `lobehub_search` / `lobehub_exec`: the run's agent's LobeHub tools,
+            // run on the server under the signed-in session.
+            ...buildLobeHubMcpTools({
+              exec: (operationId, input) =>
+                this.callLobeHubTool('aiAgent.heteroToolExec', operationId, input),
+              search: (operationId, input) =>
+                this.callLobeHubTool('aiAgent.heteroToolSearch', operationId, input),
+            }),
+          ],
         });
         await server.start();
         this.builtinMcpServer = server;
@@ -1239,6 +1251,35 @@ export default class HeterogeneousAgentCtr {
    * gateway calls use — so the renderer-side `browserExecutor` (webview
    * mount, snapshot refs, cursor overlay) stays the single source of truth.
    */
+  /**
+   * Call the server's LobeHub tool bridge for a run. A desktop run has no server
+   * operation row, so it names its conversation (agent + topic) from the run binding;
+   * the server re-checks that this session may use it.
+   */
+  private async callLobeHubTool<T>(
+    procedure: 'aiAgent.heteroToolExec' | 'aiAgent.heteroToolSearch',
+    operationId: string,
+    input: object,
+  ): Promise<T> {
+    const binding = this.opIdToBrowserBinding.get(operationId);
+    if (!binding?.agentId) {
+      throw new Error('LobeHub tools are not available for this run (no agent binding).');
+    }
+    const [serverUrl, accessToken] = await Promise.all([
+      this.remoteServerAuth.getServerUrl(),
+      this.remoteServerAuth.getAccessToken(),
+    ]);
+    if (!serverUrl || !accessToken) {
+      throw new Error('LobeHub tools need a signed-in LobeHub account on this desktop.');
+    }
+    return callLambdaMutation<T>({ accessToken, serverUrl }, procedure, {
+      ...input,
+      agentId: binding.agentId,
+      operationId,
+      topicId: binding.topicId,
+    });
+  }
+
   private async runBrowserMcpTool(
     operationId: string,
     apiName: string,

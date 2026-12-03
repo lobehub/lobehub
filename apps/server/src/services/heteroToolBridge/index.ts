@@ -1,0 +1,491 @@
+import { builtinTools } from '@lobechat/builtin-tools';
+import { hasMandatoryApproval, humanInterventionMayResolveTo } from '@lobechat/const';
+import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
+import type { LobeToolManifest } from '@lobechat/context-engine';
+import debug from 'debug';
+import { eq } from 'drizzle-orm';
+
+import { AgentModel } from '@/database/models/agent';
+import { ConnectorModel } from '@/database/models/connector';
+import { ConnectorLinkModel } from '@/database/models/connectorLink';
+import { ConnectorToolModel } from '@/database/models/connectorTool';
+import { PluginModel } from '@/database/models/plugin';
+import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
+import { callConnectorToolById } from '@/server/services/connector/exec';
+import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDispatch';
+import { mcpService } from '@/server/services/mcp';
+import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { ToolExecutionService } from '@/server/services/toolExecution';
+import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { hasServerRuntime } from '@/server/services/toolExecution/serverRuntimes';
+
+import { scoreTool, tokenizeQuery } from './search';
+
+const log = debug('lobe-server:hetero-tool-bridge');
+
+/**
+ * Builtins a heterogeneous agent already has natively (shell, files, browser, its own
+ * sandbox), or that only make sense inside LobeHub's own runtime (tool activation, asking
+ * the user, the page editor). They stay out of the bridge.
+ */
+const EXCLUDED_BUILTIN_IDS = new Set([
+  'claude-code',
+  'lobe-activator',
+  'lobe-browser',
+  'lobe-canvas',
+  'lobe-cloud-sandbox',
+  'lobe-local-system',
+  'lobe-page-agent',
+  'lobe-remote-device',
+  'lobe-skills',
+  'lobe-user-interaction',
+]);
+
+const DEFAULT_SEARCH_LIMIT = 8;
+const MAX_SEARCH_LIMIT = 20;
+const MAX_CATEGORY_LISTING = 50;
+
+/** The conversation a bridged call acts in; always read from the server, never the client. */
+export interface HeteroToolRun {
+  agentId: string;
+  operationId: string;
+  topicId?: string;
+  userId: string;
+  workspaceId?: string;
+}
+
+export interface HeteroBridgeTool {
+  api: string;
+  description: string;
+  identifier: string;
+  parameters?: unknown;
+  source: 'builtin' | 'connector';
+  title: string;
+}
+
+export interface HeteroBridgeCategory {
+  apiCount: number;
+  description: string;
+  identifier: string;
+  source: 'builtin' | 'connector';
+  title: string;
+}
+
+export type HeteroToolSearchResult =
+  | { categories: HeteroBridgeCategory[]; kind: 'categories' }
+  | { kind: 'tools'; tools: HeteroBridgeTool[]; total: number };
+
+export interface HeteroToolExecResult {
+  content: string;
+  error?: { message: string; type?: string };
+  success: boolean;
+}
+
+export class HeteroToolBridgeError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'BAD_REQUEST' | 'FORBIDDEN' | 'NOT_FOUND',
+  ) {
+    super(message);
+    this.name = 'HeteroToolBridgeError';
+  }
+}
+
+/** An approval prompt has no surface in a bridged call yet, so such a tool is not offered. */
+const builtinNeedsApproval = (manifest: LobeToolManifest, apiName: string) => {
+  const api = manifest.api.find((item) => item.name === apiName) as
+    { humanIntervention?: unknown } | undefined;
+  return humanInterventionMayResolveTo(
+    api?.humanIntervention ?? (manifest as { humanIntervention?: unknown }).humanIntervention,
+    ['required', 'always'],
+  );
+};
+
+interface ConnectorCatalogEntry {
+  connectorIdentifier: string;
+  description: string;
+  identifier: string;
+  title: string;
+  tools: { description: string; name: string; parameters?: unknown }[];
+}
+
+/**
+ * Lets a heterogeneous agent (Claude Code, …) use the LobeHub tools a native run of the same
+ * agent gets, through two MCP tools instead of hundreds: `search` finds tools with their
+ * schemas, `exec` runs one. Both work only on the conversation of a running operation, and
+ * both apply the per-agent tool policy native dispatch applies (`createToolDispatchFilter`).
+ */
+export class HeteroToolBridge {
+  constructor(
+    private readonly db: LobeChatDatabase,
+    private readonly run: HeteroToolRun,
+    private readonly options: { marketAccessToken?: string } = {},
+  ) {}
+
+  /**
+   * Resolve the agent and topic of a running operation the user owns. A desktop runs its
+   * agent without a server operation row; only a full user session may then name the
+   * conversation itself (`unrecordedRun`), which the tool policy re-checks it may use.
+   */
+  static resolveRun = async (
+    db: LobeChatDatabase,
+    params: {
+      operationId: string;
+      unrecordedRun?: { agentId: string; topicId?: string; workspaceId?: string };
+      userId: string;
+    },
+  ): Promise<HeteroToolRun> => {
+    const [operation] = await db
+      .select({
+        agentId: agentOperations.agentId,
+        status: agentOperations.status,
+        topicId: agentOperations.topicId,
+        userId: agentOperations.userId,
+        workspaceId: agentOperations.workspaceId,
+      })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, params.operationId))
+      .limit(1);
+
+    if (!operation && params.unrecordedRun) {
+      return {
+        ...params.unrecordedRun,
+        operationId: params.operationId,
+        userId: params.userId,
+      };
+    }
+    if (!operation || operation.userId !== params.userId)
+      throw new HeteroToolBridgeError('Operation not found', 'NOT_FOUND');
+    if (operation.status !== 'running')
+      throw new HeteroToolBridgeError('Operation has already ended', 'FORBIDDEN');
+    if (!operation.agentId)
+      throw new HeteroToolBridgeError('Operation has no agent to run tools for', 'FORBIDDEN');
+
+    return {
+      agentId: operation.agentId,
+      operationId: params.operationId,
+      topicId: operation.topicId ?? undefined,
+      userId: params.userId,
+      workspaceId: operation.workspaceId ?? undefined,
+    };
+  };
+
+  search = async (input: {
+    category?: string;
+    limit?: number;
+    query?: string;
+  }): Promise<HeteroToolSearchResult> => {
+    const catalog = await this.loadCatalog();
+    const query = input.query?.trim() ?? '';
+
+    if (!query && !input.category) {
+      return {
+        categories: catalog.map(({ apiCount, description, identifier, source, title }) => ({
+          apiCount,
+          description,
+          identifier,
+          source,
+          title,
+        })),
+        kind: 'categories',
+      };
+    }
+
+    const scoped = input.category
+      ? catalog.filter((entry) => entry.identifier === input.category)
+      : catalog;
+    if (input.category && scoped.length === 0) {
+      throw new HeteroToolBridgeError(
+        `Unknown category "${input.category}". Search without a query to list categories.`,
+        'NOT_FOUND',
+      );
+    }
+    const all = scoped.flatMap((entry) => entry.tools);
+
+    if (!query) {
+      return { kind: 'tools', tools: all.slice(0, MAX_CATEGORY_LISTING), total: all.length };
+    }
+
+    const tokens = tokenizeQuery(query);
+    const ranked = all
+      .map((tool) => ({ score: scoreTool(tool, query, tokens), tool }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score);
+    const limit = Math.min(Math.max(input.limit ?? DEFAULT_SEARCH_LIMIT, 1), MAX_SEARCH_LIMIT);
+    return {
+      kind: 'tools',
+      tools: ranked.slice(0, limit).map(({ tool }) => tool),
+      total: ranked.length,
+    };
+  };
+
+  exec = async (input: {
+    api: string;
+    arguments?: Record<string, unknown>;
+    identifier: string;
+  }): Promise<HeteroToolExecResult> => {
+    const args = input.arguments ?? {};
+    const builtin = builtinTools.find((tool) => tool.identifier === input.identifier);
+    if (builtin) return this.execBuiltin(builtin.manifest as LobeToolManifest, input.api, args);
+
+    const connectors = await this.loadConnectorCatalog();
+    const connector = connectors.find((entry) => entry.identifier === input.identifier);
+    if (!connector) {
+      throw new HeteroToolBridgeError(
+        `Tool "${input.identifier}" is not available in this conversation. Use lobehub_search to find tools.`,
+        'NOT_FOUND',
+      );
+    }
+    if (!connector.tools.some((tool) => tool.name === input.api)) {
+      throw new HeteroToolBridgeError(
+        `"${input.identifier}" has no callable API "${input.api}". Use lobehub_search with category "${input.identifier}" to list its APIs.`,
+        'NOT_FOUND',
+      );
+    }
+
+    const ctx = await this.connectorContext();
+    try {
+      const result = (await callConnectorToolById(
+        {
+          agentId: this.run.agentId,
+          args: JSON.stringify(args),
+          identifier: input.identifier,
+          toolName: input.api,
+          topicId: this.run.topicId,
+        },
+        ctx,
+      )) as { content?: unknown; error?: { message?: string; type?: string }; success?: boolean };
+      return toExecResult(result);
+    } catch (error) {
+      const message = (error as Error)?.message ?? String(error);
+      return { content: message, error: { message }, success: false };
+    }
+  };
+
+  // ── builtin ────────────────────────────────────────────────────────────
+
+  private execBuiltin = async (
+    manifest: LobeToolManifest,
+    apiName: string,
+    args: Record<string, unknown>,
+  ): Promise<HeteroToolExecResult> => {
+    const allowed = await this.loadBuiltinCatalog();
+    const entry = allowed.find((item) => item.identifier === manifest.identifier);
+    if (!entry) {
+      throw new HeteroToolBridgeError(
+        `Tool "${manifest.identifier}" is not available in this conversation.`,
+        'FORBIDDEN',
+      );
+    }
+    if (!entry.tools.some((tool) => tool.name === apiName)) {
+      throw new HeteroToolBridgeError(
+        builtinNeedsApproval(manifest, apiName)
+          ? `"${manifest.identifier}.${apiName}" needs the user's approval, which LobeHub tools called from this agent cannot ask for yet.`
+          : `"${manifest.identifier}" has no callable API "${apiName}". Use lobehub_search with category "${manifest.identifier}" to list its APIs.`,
+        builtinNeedsApproval(manifest, apiName) ? 'FORBIDDEN' : 'NOT_FOUND',
+      );
+    }
+
+    const service = new ToolExecutionService({
+      builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
+      mcpService,
+    });
+    const result = await service.executeTool(
+      {
+        apiName,
+        arguments: JSON.stringify(args),
+        id: `hetero-bridge-${crypto.randomUUID()}`,
+        identifier: manifest.identifier,
+        type: 'builtin',
+      } as any,
+      {
+        agentId: this.run.agentId,
+        operationId: this.run.operationId,
+        serverDB: this.db,
+        toolManifestMap: { [manifest.identifier]: manifest },
+        topicId: this.run.topicId,
+        userId: this.run.userId,
+        workspaceId: this.run.workspaceId,
+      },
+    );
+    return toExecResult(result);
+  };
+
+  // ── catalog ────────────────────────────────────────────────────────────
+
+  private catalog?: Promise<(HeteroBridgeCategory & { tools: HeteroBridgeTool[] })[]>;
+
+  private loadCatalog = () => {
+    this.catalog ??= (async () => {
+      const [builtins, connectors] = await Promise.all([
+        this.loadBuiltinCatalog(),
+        this.loadConnectorCatalog().catch((error) => {
+          log('connector catalog failed: %O', error);
+          return [];
+        }),
+      ]);
+      return [...builtins, ...connectors].map((entry) => ({
+        apiCount: entry.tools.length,
+        description: entry.description,
+        identifier: entry.identifier,
+        source: (builtins.includes(entry) ? 'builtin' : 'connector') as 'builtin' | 'connector',
+        title: entry.title,
+        tools: entry.tools.map((tool) => ({
+          api: tool.name,
+          description: tool.description,
+          identifier: entry.identifier,
+          parameters: tool.parameters,
+          source: (builtins.includes(entry) ? 'builtin' : 'connector') as 'builtin' | 'connector',
+          title: entry.title,
+        })),
+      }));
+    })();
+    return this.catalog;
+  };
+
+  private dispatchFilter?: ReturnType<typeof createToolDispatchFilter>;
+
+  private getDispatchFilter = () => {
+    this.dispatchFilter ??= createToolDispatchFilter({
+      agentId: this.run.agentId,
+      db: this.db,
+      topicId: this.run.topicId,
+      userId: this.run.userId,
+      workspaceId: this.run.workspaceId,
+    });
+    return this.dispatchFilter;
+  };
+
+  private builtinCatalog?: Promise<ConnectorCatalogEntry[]>;
+
+  private loadBuiltinCatalog = () => {
+    this.builtinCatalog ??= (async () => {
+      const allowed = await this.getDispatchFilter();
+      return builtinTools
+        .filter(
+          (tool) => !EXCLUDED_BUILTIN_IDS.has(tool.identifier) && hasServerRuntime(tool.identifier),
+        )
+        .map((tool) => {
+          const manifest = tool.manifest as LobeToolManifest;
+          return {
+            connectorIdentifier: tool.identifier,
+            description: tool.description ?? manifest.meta?.description ?? '',
+            identifier: tool.identifier,
+            title: tool.title ?? manifest.meta?.title ?? tool.identifier,
+            tools: manifest.api
+              .filter(
+                (api) =>
+                  !builtinNeedsApproval(manifest, api.name) &&
+                  allowed({ apiName: api.name, identifier: tool.identifier, manifest }),
+              )
+              .map((api) => ({
+                description: api.description,
+                name: api.name,
+                parameters: api.parameters,
+              })),
+          };
+        })
+        .filter((entry) => entry.tools.length > 0);
+    })();
+    return this.builtinCatalog;
+  };
+
+  private connectorCatalog?: Promise<ConnectorCatalogEntry[]>;
+
+  private loadConnectorCatalog = () => {
+    this.connectorCatalog ??= (async () => {
+      const ctx = await this.connectorContext();
+      if (!(await ctx.agentModel.existsById(this.run.agentId))) return [];
+      const [rows, allowed, mcpApps] = await Promise.all([
+        ctx.connectorModel.resolveToolSets({
+          agentId: this.run.agentId,
+          topicId: this.run.topicId,
+        }),
+        this.getDispatchFilter(),
+        isMcpAppsEnabled(this.run.userId),
+      ]);
+      const connectors = rows.filter(
+        (row) => row.isEnabled && row.status !== 'error' && row.status !== 'pending_oauth',
+      );
+      const tools = await ctx.connectorToolModel.queryAllByConnectorIds(
+        connectors.map((row) => row.id),
+      );
+
+      return connectors
+        .filter((row) => allowed({ apiName: '', identifier: row.identifier }))
+        .map((row) => ({
+          connectorIdentifier: row.identifier,
+          description: (row.metadata as { description?: string } | null)?.description ?? '',
+          identifier: row.toolIdentifier,
+          title: row.name ?? row.identifier,
+          tools: tools
+            .filter(
+              (tool) =>
+                tool.userConnectorId === row.id &&
+                tool.permission === ConnectorToolPermission.auto &&
+                !hasMandatoryApproval(tool.metadata) &&
+                isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
+            )
+            .map((tool) => ({
+              description: tool.description ?? tool.displayName ?? tool.toolName,
+              name: tool.toolName,
+              parameters: tool.inputSchema ?? undefined,
+            })),
+        }))
+        .filter((entry) => entry.tools.length > 0);
+    })();
+    return this.connectorCatalog;
+  };
+
+  private connectorCtx?: Promise<ReturnType<typeof buildConnectorContext>>;
+
+  private connectorContext = () => {
+    this.connectorCtx ??= (async () => {
+      const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
+      return buildConnectorContext(this.db, this.run, gateKeeper, this.options.marketAccessToken);
+    })();
+    return this.connectorCtx;
+  };
+}
+
+/** What a connector call of the run resolves with, as the `connector` routes build it. */
+const buildConnectorContext = (
+  db: LobeChatDatabase,
+  { userId, workspaceId }: HeteroToolRun,
+  gateKeeper: Awaited<ReturnType<typeof KeyVaultsGateKeeper.initWithEnvKey>>,
+  marketAccessToken?: string,
+) =>
+  withRequestConnectorCallers({
+    agentModel: new AgentModel(db, userId, workspaceId),
+    connectorLinkModel: new ConnectorLinkModel(db, userId, workspaceId, gateKeeper),
+    connectorModel: new ConnectorModel(db, userId, workspaceId, gateKeeper),
+    // A private agent's run may resolve its owner's personal connector, whose tool rows live
+    // in the personal scope.
+    connectorToolModel: new ConnectorToolModel(db, userId, workspaceId, { agentRun: true }),
+    marketAccessToken,
+    pluginModel: new PluginModel(db, userId, workspaceId),
+    serverDB: db,
+    userId,
+    workspaceId,
+  });
+
+const toExecResult = (result: {
+  content?: unknown;
+  error?: { message?: string; type?: string } | unknown;
+  success?: boolean;
+}): HeteroToolExecResult => {
+  const content =
+    typeof result.content === 'string' ? result.content : JSON.stringify(result.content ?? '');
+  if (result.success === false) {
+    const error = result.error as { message?: string; type?: string } | undefined;
+    return {
+      content,
+      error: { message: error?.message ?? content, type: error?.type },
+      success: false,
+    };
+  }
+  return { content, success: true };
+};
