@@ -83,6 +83,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       flex-direction: column;
+      flex-wrap: nowrap;
       gap: 20px;
       align-items: stretch;
     }
