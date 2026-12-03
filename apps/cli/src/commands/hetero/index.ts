@@ -26,6 +26,7 @@ import type {
   UploadHeterogeneousImage,
 } from '@lobechat/heterogeneous-agents/spawn';
 import {
+  buildCodexDeveloperInstructionsArgs,
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
   createFileStoreImageUploader,
@@ -141,7 +142,10 @@ const spawnAgentOrRuntime = (
     return createCodexAgentHandle({
       askUserBridge: spawnOpts.askUserBridge,
       clientVersion: cliVersion,
-      args: spawnOpts.extraArgs ?? [],
+      args: [
+        ...(spawnOpts.extraArgs ?? []),
+        ...buildCodexDeveloperInstructionsArgs(spawnOpts.systemPrompt, spawnOpts.extraArgs),
+      ],
       collaborationMode: spawnOpts.collaborationMode,
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),

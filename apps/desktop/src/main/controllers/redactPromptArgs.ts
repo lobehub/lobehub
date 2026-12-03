@@ -16,6 +16,11 @@ export const redactPromptArgs = (args: string[], agentType: HeterogeneousAgentTy
       return arg;
     }
 
+    // Codex's appended system prompt (the agent's core instruction) rides on argv.
+    if (arg.startsWith('developer_instructions=')) return 'developer_instructions=[REDACTED]';
+    if (arg.startsWith('--config=developer_instructions=')) {
+      return '--config=developer_instructions=[REDACTED]';
+    }
     if (arg.startsWith('--prompt=')) return '--prompt=[REDACTED]';
     if (supportsShortPromptFlag && arg.startsWith('-p=')) return '-p=[REDACTED]';
 

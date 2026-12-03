@@ -7,6 +7,7 @@ import {
   buildCodexAppServerArgs,
   buildCodexAppServerInput,
   buildCodexAppServerThreadParams,
+  buildCodexDeveloperInstructionsArgs,
   CodexAppServerClient,
   CodexThreadSession,
   getCodexAppServerUnsupportedArgs,
@@ -248,7 +249,14 @@ export async function sendPromptWithCodexAppServer(
         host.getInflightRuns()?.patch(session.sessionId, { agentSessionId });
       },
       sessionId: session.sessionId,
-      threadParams: buildCodexAppServerThreadParams(session.args, cwd, session.model),
+      threadParams: buildCodexAppServerThreadParams(
+        [
+          ...session.args,
+          ...buildCodexDeveloperInstructionsArgs(params.systemPrompt, session.args),
+        ],
+        cwd,
+        session.model,
+      ),
     });
   session.appServerSession = appServerSession;
   // No pid: the app-server process is shared, so reaping this run stops its session instead.

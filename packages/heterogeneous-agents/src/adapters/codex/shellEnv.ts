@@ -70,7 +70,7 @@ export const buildCodexDeveloperInstructionsArgs = (
   args: readonly string[] = [],
 ): string[] => {
   if (!systemPrompt?.trim()) return [];
-  if (args.some((arg) => /(^|\s)developer_instructions\s*=/.test(arg))) return [];
+  if (args.some((arg) => /(^|[\s=])developer_instructions\s*=/.test(arg))) return [];
   return ['-c', `developer_instructions=${toTomlBasicString(systemPrompt)}`];
 };
 

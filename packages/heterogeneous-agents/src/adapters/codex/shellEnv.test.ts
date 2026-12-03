@@ -130,5 +130,8 @@ describe('buildCodexDeveloperInstructionsArgs', () => {
     expect(
       buildCodexDeveloperInstructionsArgs('x', ['-c', 'developer_instructions="mine"']),
     ).toEqual([]);
+    expect(
+      buildCodexDeveloperInstructionsArgs('x', ['--config=developer_instructions="mine"']),
+    ).toEqual([]);
   });
 });
