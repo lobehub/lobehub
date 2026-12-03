@@ -61,6 +61,7 @@ const systemProviders = new Set([
   'AgentIdentityInjector',
   'EvalContextSystemInjector',
   'BotPlatformContextInjector',
+  'InlineVisualsProvider',
   'ModelInfoProvider',
   'HistorySummaryProvider',
   'AgentDocumentSystemAppendInjector',

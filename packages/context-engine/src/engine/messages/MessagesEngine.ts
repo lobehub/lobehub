@@ -34,6 +34,7 @@ import {
   VerifyMessageProcessor,
 } from '../../processors';
 import {
+  A2UI_TOOL_ID,
   ActiveTopicDocumentContextInjector,
   AgentAccountContextInjector,
   AgentBuilderContextInjector,
@@ -57,6 +58,7 @@ import {
   GroupAgentBuilderContextInjector,
   GroupContextInjector,
   HistorySummaryProvider,
+  InlineVisualsProvider,
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
@@ -329,6 +331,9 @@ export class MessagesEngine {
     const isSkillStoreReachable =
       (toolsConfig?.manifests ?? []).some((m) => m.identifier === SKILL_STORE_TOOL_ID) ||
       (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === SKILL_STORE_TOOL_ID);
+    const isA2uiReachable =
+      (toolsConfig?.manifests ?? []).some((m) => m.identifier === A2UI_TOOL_ID) ||
+      (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === A2UI_TOOL_ID);
 
     // Shared config for all agent document injectors
     const agentDocConfig = {
@@ -416,6 +421,9 @@ export class MessagesEngine {
         context: workspaceContext,
         enabled: !!workspaceContext,
       }),
+      // Charts and headline numbers drawn inline as ```a2ui fences. Only where the card tool is
+      // reachable (the client renders A2UI) and never on bot platforms, which show the raw fence.
+      new InlineVisualsProvider({ enabled: isA2uiReachable && !botPlatformContext }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM
       // sees neither the manifests nor the discovery prompt.
