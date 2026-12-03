@@ -140,6 +140,7 @@ const ExternalAgentPickerContent = memo<ExternalAgentPickerProps>(
 
     const device: DeviceListItem | undefined = onlineDevices.find((d) => d.deviceId === deviceId);
     const { rescan, state } = useAgentScan(device ? { device, kind: 'device' } : null);
+    const [showScanError, setShowScanError] = useState(false);
 
     const options = useMemo<ExternalAgentOption[]>(() => {
       if (state.status !== 'success') return [];
@@ -249,9 +250,26 @@ const ExternalAgentPickerContent = memo<ExternalAgentPickerProps>(
           <Text type={'secondary'}>{t('settingAgent.driver.externalPicker.scanning')}</Text>
         )}
         {device && state.status === 'error' && (
-          <Text type={'danger'}>
-            {t('settingAgent.driver.externalPicker.scanFailed', { error: state.error })}
-          </Text>
+          <Flexbox gap={4}>
+            <Flexbox horizontal align={'center'} gap={8}>
+              <Text type={'danger'}>{t('settingAgent.driver.externalPicker.scanFailed')}</Text>
+              {state.error && (
+                <Text
+                  fontSize={12}
+                  style={{ cursor: 'pointer' }}
+                  type={'secondary'}
+                  onClick={() => setShowScanError((shown) => !shown)}
+                >
+                  {t('settingAgent.driver.externalPicker.scanFailedDetails')}
+                </Text>
+              )}
+            </Flexbox>
+            {showScanError && state.error && (
+              <Text code fontSize={12} type={'secondary'}>
+                {state.error}
+              </Text>
+            )}
+          </Flexbox>
         )}
 
         {options.length > 0 && (

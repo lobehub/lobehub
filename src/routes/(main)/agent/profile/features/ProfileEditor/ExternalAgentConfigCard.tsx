@@ -24,11 +24,15 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import { checkExternalAgentAvailability } from '@/features/AgentDriver/externalAgentAvailability';
+import {
+  checkExternalAgentAvailability,
+  type ExternalAgentAvailability,
+} from '@/features/AgentDriver/externalAgentAvailability';
 import {
   getBoundDevicePresence,
   getDeviceSelectState,
 } from '@/features/HeterogeneousAgent/ExecutionEnvironment/boundDevicePresence';
+import { useClientDataSWR } from '@/libs/swr';
 import { useAgentStore } from '@/store/agent';
 import { isDevicePresenceUnknown, useDeviceList } from '@/store/device';
 import { densityTokens } from '@/styles/density.stylex';
@@ -300,11 +304,6 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
     );
     const isWorkspaceAgent = Boolean(agentWorkspaceId);
 
-    const [capabilityResult, setCapabilityResult] = useState<
-      { available: boolean; reason?: string; version?: string } | undefined
-    >(undefined);
-    const [checkingCapability, setCheckingCapability] = useState(false);
-
     const platformName = HETEROGENEOUS_TYPE_LABELS[provider.type] ?? provider.type;
     const externalAgentId = resolveExternalAgentId(provider);
 
@@ -315,32 +314,28 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
     const boundPresence = getBoundDevicePresence(boundDeviceId, boundDevice, isConfirmed);
     const boundPresenceUnknown = boundPresence === 'checking';
 
-    const checkCapability = useCallback(
-      async (deviceId: string) => {
-        setCheckingCapability(true);
-        setCapabilityResult(undefined);
+    // A live probe of the bound device, re-run by the re-detect button.
+    const {
+      data: capabilityResult,
+      isValidating: checkingCapability,
+      mutate: recheckCapability,
+    } = useClientDataSWR(
+      boundDeviceId && boundDevice?.online
+        ? ['external-agent-availability', provider.type, externalAgentId, boundDeviceId]
+        : null,
+      async (): Promise<ExternalAgentAvailability> => {
         try {
-          setCapabilityResult(
-            await checkExternalAgentAvailability({
-              deviceId,
-              externalAgentId,
-              type: provider.type as ExternalAgentType,
-            }),
-          );
+          return await checkExternalAgentAvailability({
+            deviceId: boundDeviceId!,
+            externalAgentId,
+            type: provider.type as ExternalAgentType,
+          });
         } catch {
-          setCapabilityResult({ available: false, reason: 'Check failed' });
-        } finally {
-          setCheckingCapability(false);
+          return { available: false, reason: 'Check failed' };
         }
       },
-      [externalAgentId, provider.type],
+      { revalidateOnFocus: false },
     );
-
-    useEffect(() => {
-      if (boundDeviceId && boundDevice?.online) {
-        void checkCapability(boundDeviceId);
-      }
-    }, [boundDeviceId, boundDevice?.online, checkCapability]);
 
     const handleOpenChangeDevice = useCallback(() => {
       openChangeDeviceModal({
@@ -414,7 +409,7 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
               icon={RefreshCw}
               loading={checkingCapability}
               size="small"
-              onClick={() => boundDeviceId && void checkCapability(boundDeviceId)}
+              onClick={() => void recheckCapability()}
             />
           </Tooltip>
         </div>

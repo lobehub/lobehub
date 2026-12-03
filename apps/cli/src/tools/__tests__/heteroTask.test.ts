@@ -23,7 +23,7 @@ vi.mock('node:child_process', () => ({
 // The runner resolves every external agent through `resolveExternalAgent`; for the presets that
 // is the catalog invocation plus the preset runtime these tests drive.
 vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
-  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<TypesModule>('@lobechat/types');
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
   return {
     resolveExternalAgent: async (
       { externalAgentId, type }: { externalAgentId?: string; type: string },

@@ -227,8 +227,8 @@ vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
 // is the catalog invocation plus the preset runtime these tests drive. The pure turn helpers are
 // the real ones.
 vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
-  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<TypesModule>('@lobechat/types');
-  const invocation = await vi.importActual<HeterogeneousAgentsModule>(
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  const invocation = await vi.importActual<typeof HeterogeneousAgentsModule>(
     '@lobechat/heterogeneous-agents',
   );
   return {

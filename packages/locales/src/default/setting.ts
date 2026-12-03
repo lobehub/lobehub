@@ -1549,7 +1549,9 @@ export default {
     'To connect any other agent, register it on that device, then rescan:',
   'settingAgent.driver.externalPicker.registered': 'Registered on this device · {{id}}',
   'settingAgent.driver.externalPicker.rescan': 'Rescan',
-  'settingAgent.driver.externalPicker.scanFailed': 'Could not scan this device: {{error}}',
+  'settingAgent.driver.externalPicker.scanFailed':
+    "Couldn't scan this device for external agents. Rescan to try again.",
+  'settingAgent.driver.externalPicker.scanFailedDetails': 'Details',
   'settingAgent.driver.externalPicker.scanning': 'Looking for external agents on this device…',
   'settingAgent.driver.externalPicker.title': 'Choose an external agent',
   'settingAgent.driver.harness': 'LobeHub',
