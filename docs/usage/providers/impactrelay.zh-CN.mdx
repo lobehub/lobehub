@@ -1,0 +1,45 @@
+---
+title: 在 LobeHub 中使用 Impact Relay
+description: >-
+  创建 Impact Relay API 密钥并在 LobeHub 中配置，即可通过一个 OpenAI 兼容接口与 GPT、Claude、Gemini
+  等模型对话。
+tags:
+  - LobeHub
+  - Impact Relay
+  - API 密钥
+  - OpenAI 兼容
+---
+
+# 在 LobeHub 中使用 Impact Relay
+
+[Impact Relay](https://impact-relay.com) 通过一个 OpenAI 兼容 API 提供 GPT、Claude、Gemini、Grok 等模型，使用同一个 API 密钥和同一份余额。按 token 计费，价格见 [Models](https://impact-relay.com/models) 页面。
+
+本文将指导你在 LobeHub 中使用 Impact Relay：
+
+<Steps>
+  ### 步骤一：注册账户并充值
+
+  - 在 [impact-relay.com](https://impact-relay.com) 使用邮箱注册
+  - 在 Billing 页面通过银行卡、SBP 或加密货币为余额充值
+
+  ### 步骤二：创建 API 密钥
+
+  - 打开 [API keys](https://impact-relay.com/api-keys) 页面，点击 **Create key**，复制新生成的 `sk-imp-…` 密钥
+
+  ### 步骤三：在 LobeHub 中配置 Impact Relay
+
+  - 打开 **设置 → AI 服务商**
+  - 在服务商列表中选择 **Impact Relay**
+  - 开启服务商并填入 API 密钥
+  - 点击 **获取模型列表**，从 `https://api.impact-relay.com/v1/models` 加载你的密钥可用的全部模型，包括每个模型的上下文窗口与价格
+
+  ### 步骤四：开始对话
+
+  - 为助手选择一个 Impact Relay 模型即可开始对话
+
+  <Callout type={'warning'}>
+    请求费用从你的 Impact Relay 余额中扣除，当前价格请参阅 [Models](https://impact-relay.com/models)。
+  </Callout>
+</Steps>
+
+如有账户或计费问题，请联系 [support@impact-relay.com](mailto:support@impact-relay.com)。

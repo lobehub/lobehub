@@ -270,6 +270,9 @@ export const getLLMConfig = () => {
       ENABLED_LONGCAT: z.boolean(),
       LONGCAT_API_KEY: z.string().optional(),
 
+      ENABLED_IMPACTRELAY: z.boolean(),
+      IMPACTRELAY_API_KEY: z.string().optional(),
+
       ENABLED_STREAMLAKE: z.boolean(),
       STREAMLAKE_API_KEY: z.string().optional(),
 
@@ -546,6 +549,9 @@ export const getLLMConfig = () => {
 
       ENABLED_LONGCAT: !!process.env.LONGCAT_API_KEY,
       LONGCAT_API_KEY: process.env.LONGCAT_API_KEY,
+
+      ENABLED_IMPACTRELAY: !!process.env.IMPACTRELAY_API_KEY,
+      IMPACTRELAY_API_KEY: process.env.IMPACTRELAY_API_KEY,
 
       ENABLED_STREAMLAKE: !!process.env.STREAMLAKE_API_KEY,
       STREAMLAKE_API_KEY: process.env.STREAMLAKE_API_KEY,
