@@ -293,9 +293,11 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
       event.stopPropagation();
     }, []);
 
-    // Keeps the message selection while a toolbar button is pressed. Cancelling the
-    // pointerdown instead would also cancel the mousedown the preset menu opens on.
+    // Keeps the message selection while Reply or Copy is pressed. The menu trigger is
+    // left alone: it opens on this mousedown, and without the focus it brings the menu
+    // takes focus as if opened by keyboard and draws a focus ring.
     const handleToolbarMouseDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
+      if (event.target instanceof Element && event.target.closest('[aria-haspopup]')) return;
       event.preventDefault();
     }, []);
 
