@@ -33,6 +33,17 @@ describe.each([
     expect(checkModel?.enabled).toBe(true);
   });
 
+  it('offers M4 with native media, tool calls and five reasoning levels', () => {
+    expect(chatModels.find((model) => model.id === 'MiniMax-M4')).toMatchObject({
+      abilities: { functionCall: true, reasoning: true, video: true, vision: true },
+      contextWindowTokens: 1_000_000,
+      maxOutput: 262_144,
+      settings: {
+        reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      },
+    });
+  });
+
   it('does not use a model MiniMax has retired', () => {
     expect(RETIRED_MINIMAX_CHAT_MODELS).not.toContain(card.checkModel);
   });

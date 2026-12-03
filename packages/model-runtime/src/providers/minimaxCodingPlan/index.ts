@@ -2,11 +2,14 @@ import { ModelProvider } from 'model-bank';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { processMultiProviderModelList } from '../../utils/modelParse';
+import { buildMiniMaxOpenAIPayload, isMiniMaxM4 } from '../minimax';
 
 export const LobeMinimaxCodingPlanAI = createOpenAICompatibleRuntime({
   baseURL: 'https://api.minimaxi.com/v1',
   chatCompletion: {
     handlePayload: (payload) => {
+      if (isMiniMaxM4(payload.model)) return buildMiniMaxOpenAIPayload(payload);
+
       const { model, thinking, ...rest } = payload;
 
       return {

@@ -1,4 +1,5 @@
 import { type AIChatModelCard } from '../types/aiModel';
+import { minimaxM4 } from './minimax';
 
 // ref: https://platform.minimax.io/docs/coding-plan/intro
 
@@ -27,6 +28,7 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     },
     type: 'chat',
   },
+  minimaxM4,
   // MiniMax retired the M2 line upstream (404 / 2069); kept for existing
   // conversations but no longer enabled by default.
   {

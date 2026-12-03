@@ -9,6 +9,7 @@ import {
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
+import { transformResponseToStream } from '../../core/protocols/openaiChatCompletions/nonStreamToStream';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { ChatStreamPayload, OpenAIChatMessage } from '../../types';
@@ -30,8 +31,14 @@ const MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN = /\/v1\/messages\/?$/;
 const MINIMAX_SPEECH_MODEL_PATTERN = /^speech-/i;
 
 const isMiniMaxM3Model = (model: string) => model.toLowerCase() === 'minimax-m3';
-// M3.1 Flash always thinks: it rejects disabled thinking and takes `reasoning_effort` instead.
-const isMiniMaxM3FlashModel = (model: string) => model.toLowerCase() === 'minimax-m3.1-flash';
+export const isMiniMaxM4 = (model: string) => model.toLowerCase() === 'minimax-m4';
+const isAlwaysThinkingModel = (model: string) =>
+  isMiniMaxM4(model) || model.toLowerCase() === 'minimax-m3.1-flash';
+
+const resolveM4MaxTokens = (payload: ChatStreamPayload) => {
+  const limit = resolveSafeMaxTokens({ ...payload, max_tokens: undefined }, minimaxChatModels);
+  return limit === undefined ? payload.max_tokens : Math.min(payload.max_tokens ?? limit, limit);
+};
 
 type MiniMaxSDKType = 'anthropic' | 'openai';
 
@@ -136,7 +143,7 @@ export const buildMiniMaxAnthropicPayload = async (
   payload: ChatStreamPayload,
 ): Promise<Anthropic.MessageCreateParams> => {
   const resolvedMaxTokens =
-    payload.max_tokens ??
+    (isMiniMaxM4(payload.model) ? resolveM4MaxTokens(payload) : payload.max_tokens) ??
     (await getModelPropertyWithFallback<number | undefined>(
       payload.model,
       'maxOutput',
@@ -144,12 +151,13 @@ export const buildMiniMaxAnthropicPayload = async (
     )) ??
     64_000;
 
-  const isFlash = isMiniMaxM3FlashModel(payload.model);
+  const alwaysThinks = isAlwaysThinkingModel(payload.model);
   const basePayload = await buildDefaultAnthropicPayload({
     ...payload,
-    ...(isFlash && payload.reasoning_effort
+    ...(alwaysThinks && payload.reasoning_effort
       ? { effort: payload.reasoning_effort as ChatStreamPayload['effort'] }
       : {}),
+    ...(isMiniMaxM4(payload.model) && { thinking: { type: 'adaptive' as const } }),
     enabledSearch: false,
     max_tokens: resolvedMaxTokens,
     messages: normalizeMessagesForAnthropic(payload.messages),
@@ -165,9 +173,9 @@ export const buildMiniMaxAnthropicPayload = async (
       topPRange: { max: 1, min: 0.01 },
     },
   );
-  // Open-weight M3 models do not support temperature
+  // The multimodal models use a fixed temperature.
   const finalTemperature =
-    isFlash ||
+    alwaysThinks ||
     isMiniMaxM3Model(payload.model) ||
     (resolvedParams.temperature !== undefined && resolvedParams.temperature <= 0)
       ? undefined
@@ -191,8 +199,8 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
     ...params
   } = payload;
 
-  const isFlash = isMiniMaxM3FlashModel(payload.model);
-  const isM3 = isMiniMaxM3Model(payload.model) || isFlash;
+  const alwaysThinks = isAlwaysThinkingModel(payload.model);
+  const usesCompletionLimit = isMiniMaxM3Model(payload.model) || alwaysThinks;
 
   // Interleaved thinking
   const processedMessages = messages.map((message: any) => {
@@ -204,15 +212,19 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
         const { reasoning, ...messageWithoutReasoning } = message;
         processed = {
           ...messageWithoutReasoning,
-          reasoning_details: [
-            {
-              format: 'MiniMax-response-v1',
-              id: 'reasoning-text-0',
-              index: 0,
-              text: reasoning.content,
-              type: 'reasoning.text',
-            },
-          ],
+          ...(isMiniMaxM4(payload.model)
+            ? { reasoning_content: reasoning.content }
+            : {
+                reasoning_details: [
+                  {
+                    format: 'MiniMax-response-v1',
+                    id: 'reasoning-text-0',
+                    index: 0,
+                    text: reasoning.content,
+                    type: 'reasoning.text',
+                  },
+                ],
+              }),
         };
       } else {
         // If there is a signature or no content, remove the reasoning field
@@ -232,10 +244,10 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
   // so we must derive max_tokens dynamically from the actual input size
   // when the caller did not specify one. Estimate against the sanitized
   // messages (with stripped reasoning) — that's what we actually send.
-  const safeMaxTokens = resolveSafeMaxTokens(
-    { ...payload, messages: processedMessages },
-    minimaxChatModels,
-  );
+  const processedPayload = { ...payload, messages: processedMessages };
+  const safeMaxTokens = isMiniMaxM4(payload.model)
+    ? resolveM4MaxTokens(processedPayload)
+    : resolveSafeMaxTokens(processedPayload, minimaxChatModels);
 
   // Resolve parameters with constraints
   const resolvedParams = resolveParameters(
@@ -245,21 +257,25 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
       top_p,
     },
     {
-      normalizeTemperature: !isM3,
-      temperatureRange: isM3 ? { max: 2, min: 0 } : undefined,
-      topPRange: isM3 ? { max: 1, min: 0 } : { max: 1, min: 0.01 },
+      normalizeTemperature: !usesCompletionLimit,
+      temperatureRange: usesCompletionLimit ? { max: 2, min: 0 } : undefined,
+      topPRange:
+        usesCompletionLimit && !isMiniMaxM4(payload.model)
+          ? { max: 1, min: 0 }
+          : { max: 1, min: 0.01 },
     },
   );
 
-  // Minimax doesn't support temperature <= 0; open-weight M3 models do not support temperature
+  // Older models reject zero temperature; the multimodal models use a fixed temperature.
   const finalTemperature =
-    isM3 || (resolvedParams.temperature !== undefined && resolvedParams.temperature <= 0)
+    usesCompletionLimit ||
+    (resolvedParams.temperature !== undefined && resolvedParams.temperature <= 0)
       ? undefined
       : resolvedParams.temperature;
 
-  const finalThinking = isFlash
+  const finalThinking = alwaysThinks
     ? {}
-    : isM3
+    : usesCompletionLimit
       ? thinking?.type === 'disabled'
         ? { thinking: { type: 'disabled' } }
         : thinking?.type === 'enabled' || thinking?.type === 'adaptive'
@@ -269,7 +285,7 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
         ? { thinking }
         : {};
 
-  const outputLimitParam = isM3
+  const outputLimitParam = usesCompletionLimit
     ? { max_completion_tokens: resolvedParams.max_tokens }
     : { max_tokens: resolvedParams.max_tokens };
 
@@ -278,6 +294,7 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
     ...outputLimitParam,
     messages: processedMessages,
     reasoning_split: true,
+    ...(isMiniMaxM4(payload.model) && { stream: payload.stream ?? true }),
     temperature: finalTemperature,
     ...finalThinking,
     top_p: resolvedParams.top_p,
@@ -292,6 +309,9 @@ export const openAIParams = {
       const choices = data.choices || [];
       const first = choices[0];
       const message = first?.message as any;
+      if (typeof message?.reasoning_content === 'string' && message.reasoning_content)
+        return transformResponseToStream(data);
+
       const reasoningText = Array.isArray(message?.reasoning_details)
         ? message.reasoning_details
             .filter((detail: any) => detail.text)

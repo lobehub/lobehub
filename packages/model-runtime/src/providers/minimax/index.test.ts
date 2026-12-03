@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { testProvider } from '../../providerTestUtils';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
+import { LobeMinimaxCodingPlanAI } from '../minimaxCodingPlan';
 import {
   anthropicParams,
   LobeMinimaxAI,
@@ -284,6 +285,95 @@ describe('LobeMinimaxOpenAI', () => {
     expect(requestPayload).toHaveProperty('max_completion_tokens');
     expect(requestPayload).not.toHaveProperty('max_tokens');
     expect(requestPayload.thinking).toEqual({ type: 'disabled' });
+  });
+});
+
+describe('MiniMax M4', () => {
+  const model = 'MiniMax-M4';
+  const levels = [undefined, 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+  it.each(levels)('delivers effort %s through all MiniMax routes', async (effort) => {
+    const payload = {
+      max_tokens: 300_000,
+      messages: [{ content: 'Hello', role: 'user' as const }],
+      model,
+      reasoning_effort: effort,
+      thinking: { budget_tokens: 2048, type: 'enabled' as const },
+    };
+    for (const Runtime of [LobeMinimaxOpenAI, LobeMinimaxCodingPlanAI]) {
+      const runtime = new Runtime({ apiKey: 'test' });
+      const create = vi
+        .spyOn(runtime['client'].chat.completions, 'create')
+        .mockResolvedValue(new ReadableStream() as any);
+      await runtime.chat(payload);
+      const request = create.mock.calls[0][0] as any;
+      expect(request.model).toBe(model);
+      expect(request.max_completion_tokens).toBe(262_144);
+      expect(request.reasoning_effort).toBe(effort);
+      expect(request.thinking).toBeUndefined();
+      expect(request.enable_thinking).toBeUndefined();
+    }
+
+    const runtime = new LobeMinimaxAnthropicAI({ apiKey: 'test' });
+    const create = vi
+      .spyOn((runtime as any).client.messages, 'create')
+      .mockResolvedValue({ content: [] });
+    await runtime.chat({ ...payload, responseMode: 'json', stream: false });
+    const request = create.mock.calls[0][0] as any;
+    expect(request.max_tokens).toBe(262_144);
+    expect(request.thinking).toEqual({ type: 'adaptive' });
+    expect(request.output_config?.effort).toBe(effort);
+  });
+
+  it('retains reasoning in non-streaming M4 completions', async () => {
+    const convert = openAIParams.chatCompletion!.handleTransformResponseToStream!;
+    const stream = convert({
+      choices: [{ message: { content: '43', reasoning_content: '17 plus 26', role: 'assistant' } }],
+      model: 'MiniMax-M4',
+    } as any);
+    const { value } = await stream.getReader().read();
+    expect(value).toMatchObject({ choices: [{ delta: { reasoning_content: '17 plus 26' } }] });
+  });
+
+  it('replays reasoning with tool calls and retains native image and video content', async () => {
+    const content = [
+      { image_url: { url: 'data:image/png;base64,AQ==' }, type: 'image_url' },
+      { type: 'video_url', video_url: { url: 'mm_file://clip' } },
+    ];
+    const tool_calls = [
+      { function: { arguments: '{}', name: 'inspect' }, id: 'call_1', type: 'function' },
+    ];
+    const payload = {
+      max_tokens: 4096,
+      model,
+      messages: [
+        { content, role: 'user' },
+        {
+          content: '',
+          reasoning: { content: 'Inspect this clip.' },
+          role: 'assistant',
+          tool_calls,
+        },
+        { content: 'done', role: 'tool', tool_call_id: 'call_1' },
+      ],
+    } as any;
+    const chat = handlePayload(payload);
+    expect(chat.max_completion_tokens).toBe(4096);
+    expect(chat.messages[0].content).toEqual(content);
+    expect(chat.messages[1]).toMatchObject({ reasoning_content: 'Inspect this clip.', tool_calls });
+    const messages = await handleAnthropicPayload(payload, {} as any);
+    expect(messages.messages[0].content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'image' }),
+        expect.objectContaining({ type: 'video' }),
+      ]),
+    );
+    expect(messages.messages[1].content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ thinking: 'Inspect this clip.', type: 'thinking' }),
+        expect.objectContaining({ id: 'call_1', type: 'tool_use' }),
+      ]),
+    );
   });
 });
 

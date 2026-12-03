@@ -11,6 +11,24 @@ import {
   type AIVideoModelCard,
 } from '../types/aiModel';
 
+export const minimaxM4: AIChatModelCard = {
+  abilities: { functionCall: true, reasoning: true, video: true, vision: true },
+  contextWindowTokens: 1_000_000,
+  description: 'Multimodal reasoning with adjustable effort and native image and video inputs.',
+  displayName: 'MiniMax M4',
+  family: 'minimax',
+  generation: 'minimax-m4',
+  id: 'MiniMax-M4',
+  maxOutput: 262_144,
+  organization: 'MiniMax',
+  releasedAt: '2026-12-03',
+  settings: {
+    disabledParams: ['temperature'],
+    reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  },
+  type: 'chat',
+};
+
 // USD price: https://platform.minimax.io/docs/guides/pricing-paygo
 // CNY price (cards the international platform does not sell): https://platform.minimaxi.com/docs/guides/pricing
 const minimaxChatModels: AIChatModelCard[] = [
@@ -45,6 +63,18 @@ const minimaxChatModels: AIChatModelCard[] = [
       reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
     },
     type: 'chat',
+  },
+  {
+    ...minimaxM4,
+    isOfficial: true,
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 3.1, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
   },
   {
     abilities: {
