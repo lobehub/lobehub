@@ -169,7 +169,7 @@ export default {
   'builtins.lobe-webhook.key.regenerate': 'New key',
   'builtins.lobe-webhook.key.confirmTitle': 'Generate a key for this webhook?',
   'builtins.lobe-webhook.key.confirmContent':
-    "The key is shown once, here, and isn't saved in the chat. Any key issued before stops working at once; the URL stays the same.",
+    "The key is shown once, here, and isn't saved in the chat. Any key issued before stops working at once. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.",
   'builtins.lobe-webhook.key.confirmOk': 'Generate key',
   'builtins.lobe-webhook.key.cancel': 'Cancel',
   'builtins.lobe-webhook.key.hide': 'Done, hide key',

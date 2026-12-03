@@ -1558,7 +1558,7 @@ export default {
   'webhook.paused': 'Webhook paused. Calls are refused until you resume it',
   'webhook.resumed': 'Webhook resumed',
   'webhook.rotate.content':
-    'The current key stops working right away. The URL stays the same: give every system that calls it the new key.',
+    'The current key stops working right away. Give every system that calls the webhook the new key. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.',
   'webhook.rotate.ok': 'Generate new key',
   'webhook.rotate.title': 'Generate a new key?',
   'webhook.test.failed': "Couldn't send the test. Try again",
@@ -1569,14 +1569,15 @@ export default {
   'webhook.updateFailed': "Couldn't update the webhook. Try again",
   'webhook.usage.json': 'Send JSON',
   'webhook.usage.notes':
-    'Send the key as "Authorization: Bearer <key>"; it is shown once, when the webhook is created or given a new key. Any body works: JSON, a form or plain text, up to 256 KB. Retries with the same Idempotency-Key run once. Calls are limited per workspace, or per personal space: 120 a minute for each member, across all its webhooks and event subscriptions.',
+    'Send the key as "Authorization: Bearer <key>". A sender that can only take a URL can add ?key=<key> to it instead; use the header when you can, since URLs end up in logs. When both are sent, only the header counts. The key is shown once, when the webhook is created or given a new key. Any body works: JSON, a form or plain text, up to 256 KB. Retries with the same Idempotency-Key run once. Calls are limited per workspace, or per personal space: 120 a minute for each member, across all its webhooks and event subscriptions.',
   'webhook.usage.simple': 'The simplest call',
   'webhook.usage.thread': 'Keep a thread in one topic, safe to retry',
+  'webhook.usage.urlOnly': 'Sender only takes a URL (such as Zoho Mail): put the key in it',
   'webhook.endpoint.hint': 'Calls go to this URL. It never changes.',
   'webhook.key.label': 'Key',
   'webhook.key.newTitle': 'New key',
   'webhook.key.onceHint':
-    'Copy this key now: it won\'t be shown again. Callers send it as "Authorization: Bearer <key>". Anyone with it can wake the agent; if it leaks, generate a new one.',
+    'Copy this key now: it won\'t be shown again. Callers send it as "Authorization: Bearer <key>", or add ?key=<key> to the URL if they can only take a URL. Anyone with it can wake the agent; if it leaks, generate a new one.',
   'webhook.topic.continues': 'Continues "{{title}}"',
   'webhook.topic.pickedGone': "The picked topic was deleted · calls use the webhook's own topic",
   'webhook.topic.empty': 'No matching topics',

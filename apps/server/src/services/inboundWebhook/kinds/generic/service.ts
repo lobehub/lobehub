@@ -225,7 +225,10 @@ export async function updateGenericWebhook(
   return asGeneric(updated);
 }
 
-/** Replace the key; the previous one stops working at once, and the URL stays as it was. */
+/**
+ * Replace the key; the previous one stops working at once. The URL stays, but a caller that sends
+ * the key as `?key=` needs the new key in its URL.
+ */
 export async function rotateGenericWebhookToken(
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,

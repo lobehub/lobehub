@@ -64,6 +64,7 @@ const USAGE_NOTES = [
   'Any body works (JSON, a form or plain text, up to 256 KB).',
   'Append ?thread=<key> to the URL (or send an X-Thread-Key header) to keep related calls in one topic.',
   'Send an Idempotency-Key header so a retried call runs once.',
+  'A sender that can only take a URL (such as Zoho Mail) can add ?key=<key> to it instead of the header. When both are sent, only the header counts.',
 ];
 
 /** `source` is the item's own, already narrowed to a custom webhook by `requireGeneric`. */

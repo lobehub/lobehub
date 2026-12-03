@@ -28,7 +28,7 @@ export interface InboundDeliveryRequest {
   /** Exact request bytes; signatures are verified over these. */
   body: string;
   headers: Headers;
-  /** The secret segment of `/inbound/:id/:token`, when the caller used that form. */
+  /** The request URL's query; a generic webhook reads `?thread=` and `?key=` from it. */
   query: URLSearchParams;
   /** Sent by the management page's "Send test", not by a caller. */
   test?: boolean;

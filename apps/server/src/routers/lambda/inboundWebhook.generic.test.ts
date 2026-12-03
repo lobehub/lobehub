@@ -137,7 +137,7 @@ describe('generic webhook management', () => {
       status: 'active',
       topic: null,
     });
-    // The URL holds no key: it never changes, and the key travels in a header.
+    // The URL handed out holds no key and never changes; the caller adds it (header or `?key=`).
     expect(item.endpoint).toBe(`https://app.test/api/webhooks/inbound/${item.id}`);
     expect(secret).toMatch(/^[\w-]{43}$/);
     expect((await callWith(item.id, secret)).status).toBe(202);
