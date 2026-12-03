@@ -32,11 +32,11 @@ describe('settledEphemeralSandboxStatus', () => {
     expect(settledEphemeralSandboxStatus({ activeAt: NOW - 60_000 }, NOW)).toBeUndefined();
   });
 
-  it('answers recycled past the idle window, counting reads that kept it alive', () => {
-    const activeAt = NOW - EPHEMERAL_SANDBOX_IDLE_MS - 1;
+  it('expires at five idle minutes, counting reads that kept the sandbox alive', () => {
+    const activeAt = NOW - 5 * 60_000;
 
     expect(settledEphemeralSandboxStatus({ activeAt }, NOW)).toBe('expired');
-    expect(settledEphemeralSandboxStatus({ activeAt, aliveAt: NOW - 1000 }, NOW)).toBeUndefined();
+    expect(settledEphemeralSandboxStatus({ activeAt, aliveAt: activeAt + 1 }, NOW)).toBeUndefined();
   });
 
   it('keeps asking the sandbox while a long-running agent holds it open', () => {
