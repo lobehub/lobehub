@@ -44,12 +44,22 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Messages per page (1–20, default 10)', numberOption)
     .option(
       '--thread <threadId>',
-      'Read another Thread of this Channel (from `channel threads`) live, instead of your own conversation',
+      'Read another Thread of this Channel (from `channel threads`), or of --exchange, live',
+    )
+    .option(
+      '--exchange <channelId>',
+      'Read, within this run, your conversation with another Agent (the `exchange` of your report)',
     )
     .option('--channel <channelId>', 'Read this Channel as yourself, with your own login')
     .option('--json', 'Print structured JSON')
     .action(
-      async (options: { before?: number; channel?: string; limit?: number; thread?: string }) => {
+      async (options: {
+        before?: number;
+        channel?: string;
+        exchange?: string;
+        limit?: number;
+        thread?: string;
+      }) => {
         if (options.channel) {
           outputJson(
             await readOwnHistory(await getChannelUserApi(), {
@@ -67,6 +77,7 @@ export const registerChannelCommand = (program: Command) => {
           projectChannelHistory(
             await channel.readMessages.query({
               beforeSequence: options.before,
+              channelId: options.exchange,
               limit: options.limit,
               threadId: options.thread,
             }),
@@ -79,19 +90,26 @@ export const registerChannelCommand = (program: Command) => {
     .description('Read a full public message and its attachment links')
     .option('--offset <characters>', 'Continue at nextOffset', numberOption)
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
+    .option('--exchange <channelId>', 'The conversation `history --exchange` returned it from')
     .option('--json', 'Print structured JSON')
-    .action(async (messageId: string, options: { offset?: number; thread?: string }) => {
-      const channel = await getChannelApi();
-      outputJson(
-        projectChannelHistory(
-          await channel.readMessage.query({
-            messageId,
-            offset: options.offset,
-            threadId: options.thread,
-          }),
-        ),
-      );
-    });
+    .action(
+      async (
+        messageId: string,
+        options: { exchange?: string; offset?: number; thread?: string },
+      ) => {
+        const channel = await getChannelApi();
+        outputJson(
+          projectChannelHistory(
+            await channel.readMessage.query({
+              channelId: options.exchange,
+              messageId,
+              offset: options.offset,
+              threadId: options.thread,
+            }),
+          ),
+        );
+      },
+    );
   channel
     .command('react <messageId> <emoji>')
     .description(
