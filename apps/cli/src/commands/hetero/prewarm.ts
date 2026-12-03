@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { unlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
-import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
+import type { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
+import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import {
   HETERO_PREWARM_CLAIM_READY_LINE,
   HETERO_PREWARM_MAX_LIFETIME_MS,
@@ -24,6 +23,7 @@ import { isHeteroPermissionMode } from '@lobechat/types';
 
 import { log } from '../../utils/logger';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
+import { startLobeCcMcpServer } from './builtinMcp';
 import { createLambdaImageUploader } from './lambdaImageUploader';
 import { buildHeteroSpawnOptions, type ResolvedSpawnCommand } from './spawnOptions';
 
@@ -158,28 +158,16 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
     process.exit(0);
   }
 
-  const askServer = new LobeBuiltinMcpServer();
-  await askServer.start();
-  const askBridge = askServer.registerOperation(
+  // Set by the claim: the agent can call no tool before its first message.
+  const run: { operationId?: string } = {};
+  const {
+    bridge: askBridge,
+    configPath: askMcpConfigPath,
+    server: askServer,
+  } = await startLobeCcMcpServer(
     placeholderOperationId,
-    new AskUserBridge(placeholderOperationId, {
-      identifier: 'claude-code',
-      provider: 'claude-code',
-    }),
-  );
-  const askMcpConfigPath = path.join(os.tmpdir(), `lobe-cc-mcp-${placeholderOperationId}.json`);
-  await writeFile(
-    askMcpConfigPath,
-    JSON.stringify({
-      mcpServers: {
-        lobe_cc: {
-          alwaysLoad: true,
-          type: 'http',
-          url: askServer.urlForOperation(placeholderOperationId),
-        },
-      },
-    }),
-    'utf8',
+    'claude-code',
+    () => run.operationId ?? placeholderOperationId,
   );
   const runContext = await createPrewarmRunContext();
 
@@ -276,6 +264,7 @@ export const waitForPrewarmClaim = async (options: PrewarmExecOptions): Promise<
   );
 
   const { identity } = claim;
+  run.operationId = identity.operationId;
   // As a cold spawn's env: every reader in this process (ingest, heartbeat,
   // token renewal) and the files the agent's `lh` commands read.
   process.env.LOBEHUB_JWT = identity.jwt;

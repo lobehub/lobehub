@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { unlink } from 'node:fs/promises';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
 import {
