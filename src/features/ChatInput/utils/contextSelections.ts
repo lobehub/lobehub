@@ -20,6 +20,17 @@ const toPageSelection = (context: ChatContextContent): PageSelection | undefined
 };
 
 const toContextSelection = (context: ChatContextContent): ContextSelection => {
+  if (context.source === 'message' && context.messageId) {
+    return {
+      content: context.content,
+      id: context.id,
+      messageId: context.messageId,
+      senderName: context.senderName ?? '',
+      source: 'message',
+      surrounding: context.surrounding,
+    };
+  }
+
   if (context.source === 'code' || context.filePath) {
     return {
       content: context.content,
