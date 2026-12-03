@@ -1,7 +1,11 @@
 import { isWakeableManagedDevice } from '@lobechat/types';
 import { useCallback, useEffect, useState } from 'react';
 
-import { wakeManagedDeviceAndWait } from '@/features/ChatInput/ControlBar/reconnectDevice';
+import {
+  getManagedDeviceWakeRefusal,
+  type ManagedDeviceWakeRefusal,
+  wakeManagedDeviceAndWait,
+} from '@/features/ChatInput/ControlBar/reconnectDevice';
 import { deviceService } from '@/services/device';
 import { useDeviceList } from '@/store/device/useDeviceList';
 
@@ -18,6 +22,11 @@ import { useDeviceList } from '@/store/device/useDeviceList';
 export type DeviceWakeStatus = 'checking' | 'failed' | 'ready' | 'starting' | 'waking';
 
 export interface ManagedDeviceWake {
+  /**
+   * Why a `failed` wake was refused when retrying cannot help: the owner's device time ran out
+   * (`funds`) or the running-machine limit is reached (`quota`).
+   */
+  refusal?: ManagedDeviceWakeRefusal;
   /** Ask the device to start again after `starting` or `failed`. */
   retry: () => void;
   status: DeviceWakeStatus;
@@ -41,6 +50,7 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
   const [outcome, setOutcome] = useState<{
     attempt: number;
     deviceId: string;
+    refusal?: ManagedDeviceWakeRefusal;
     status: 'failed' | 'starting';
   }>();
 
@@ -63,7 +73,14 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
       })
       .catch((cause) => {
         console.error('Failed to wake the managed device for folder browsing', cause);
-        if (!stopped) setOutcome({ attempt, deviceId, status: 'failed' });
+        if (!stopped) {
+          setOutcome({
+            attempt,
+            deviceId,
+            refusal: getManagedDeviceWakeRefusal(cause),
+            status: 'failed',
+          });
+        }
       });
 
     return () => {
@@ -75,7 +92,11 @@ export const useManagedDeviceWake = (deviceId: string): ManagedDeviceWake => {
 
   if (wakeable) {
     const settled = outcome?.attempt === attempt && outcome.deviceId === deviceId;
-    return { retry, status: settled ? outcome.status : 'waking' };
+    return {
+      refusal: settled ? outcome.refusal : undefined,
+      retry,
+      status: settled ? outcome.status : 'waking',
+    };
   }
   // A persisted row that may still be a sleeping device: wait for the server.
   if (!isConfirmed && !error && !device?.online) return { retry, status: 'checking' };

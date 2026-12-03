@@ -305,12 +305,31 @@ const HeterogeneousChatInput = memo(() => {
       return <DeviceWakeHint shiny text={t('platformAgent.deviceGuard.waking.title')} />;
     if (!deviceWakeStalled) return null;
 
+    // A refusal (no device time left, machine limit reached) is not cured by asking again: point
+    // to usage instead of offering a retry.
+    if (wake.refusal) {
+      return (
+        <DeviceWakeHint
+          action={
+            <Button size={'small'} type={'link'} onClick={() => navigate('/settings/usage')}>
+              {t('heteroAgent.executionTarget.wakeUpgradeAction')}
+            </Button>
+          }
+          text={t(
+            wake.refusal === 'funds'
+              ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+              : 'heteroAgent.executionTarget.wakeRunningLimit',
+          )}
+        />
+      );
+    }
+
     return (
       <DeviceWakeHint
         action={
-          <a style={{ cursor: 'pointer', color: cssVar.colorText }} onClick={wake.retry}>
+          <Button size={'small'} type={'link'} onClick={wake.retry}>
             {t('platformAgent.deviceGuard.wakeRetry')}
-          </a>
+          </Button>
         }
         text={t(
           `platformAgent.deviceGuard.${wake.status === 'failed' ? 'wakeFailed' : 'wakeStarting'}.title`,
