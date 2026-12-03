@@ -18,11 +18,10 @@ import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { isDev } from '@/utils/env';
 import { formatNumber } from '@/utils/format';
 
 import { contextSelectors, useConversationStore } from '../../../../store';
@@ -51,7 +50,6 @@ interface UsageProps {
 
 const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   const { t } = useTranslation('chat');
-  const onboardingAgentId = useAgentStore(builtinAgentSelectors.webOnboardingAgentId);
   const conversationAgentId = useConversationStore(contextSelectors.agentId);
   const serverDefaultConfiguredModel = useAgentStore((s) => {
     if (!conversationAgentId) return undefined;
@@ -79,8 +77,6 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
     provider: displayProvider,
     serverDefault: isServerDefaultHeterogeneousReportedModel(model),
   });
-
-  if (!isDev && onboardingAgentId && conversationAgentId === onboardingAgentId) return null;
 
   // Only remote platform agents (openclaw, hermes) replace the model name with
   // the brand label — they don't expose a real model id. Local CLI agents

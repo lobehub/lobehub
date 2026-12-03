@@ -234,13 +234,13 @@ export default class GatewayConnectionCtr extends ControllerModule {
     srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
 
     // Back online: drain the worktree cleanups that waited for this device and
-    // report its Codex login.
+    // report its Codex and Claude logins.
     srv.setConnectedHandler(
       createGatewayConnectedHandler({
         gateway: srv,
         getServerAuth: () => this.getServerAuth(),
         logger,
-        sampleCodexQuota: () => this.heterogeneousAgentCtr.getCodexQuota(),
+        heterogeneousAgentCtr: this.heterogeneousAgentCtr,
       }),
     );
 

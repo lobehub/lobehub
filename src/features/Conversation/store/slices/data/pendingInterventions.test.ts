@@ -171,13 +171,6 @@ describe('canApproveInterventionBatch', () => {
         pending('lobe-user-interaction', 'askUserQuestion', 2),
       ],
     ],
-    [
-      'marketplace',
-      [
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 1),
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 2),
-      ],
-    ],
     ['heterogeneous', [pending('claude-code', 'permission', 1), pending('qoder', 'plan', 2)]],
     [
       'cursor mixed provider form',

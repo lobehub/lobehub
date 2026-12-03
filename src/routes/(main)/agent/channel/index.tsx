@@ -14,6 +14,7 @@ import PlatformDetail from '@/features/AgentChannel/PlatformDetail';
 import ComingSoonDetail from '@/features/AgentChannel/PlatformDetail/ComingSoon';
 import PlatformGrid from '@/features/AgentChannel/PlatformGrid';
 import { useAgentChannels } from '@/features/AgentChannel/useAgentChannels';
+import ExecutionReadinessBanner from '@/features/ExecutionTargetPicker/ExecutionReadinessBanner';
 import ResourceConfigAccessGate from '@/features/ResourcePermission/ResourceConfigAccessGate';
 import { usePermission } from '@/hooks/usePermission';
 
@@ -90,6 +91,13 @@ const ChannelContent = memo(() => {
         >
           {!platform ? (
             <div className={styles.container}>
+              <Flexbox
+                paddingBlock={'16px 0'}
+                paddingInline={24}
+                style={{ maxWidth: 1072, width: '100%' }}
+              >
+                <ExecutionReadinessBanner agentId={aid} />
+              </Flexbox>
               <PlatformGrid
                 agentId={aid}
                 platforms={allPlatforms}

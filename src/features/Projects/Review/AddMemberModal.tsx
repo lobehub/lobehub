@@ -24,7 +24,7 @@ import type { MemberCandidate } from './memberSearch';
 import { filterMemberCandidates } from './memberSearch';
 import { useMemberBatch } from './useMemberBatch';
 
-const styles = stylex.create({
+export const memberPickerStyles = stylex.create({
   footer: {
     paddingBlock: densityTokens['--lobe-density-content-gap'],
     paddingInline: 20,
@@ -63,7 +63,7 @@ interface AddMemberContentProps {
   onAdd: (userIds: string[], role: ProjectMemberRole) => Promise<void>;
 }
 
-const MemberOption = ({
+export const MemberOption = ({
   member,
   onToggle,
   selected,
@@ -79,7 +79,7 @@ const MemberOption = ({
     gap={12}
     role="option"
     tabIndex={0}
-    {...stylex.props(styles.row, selected && styles.selected)}
+    {...stylex.props(memberPickerStyles.row, selected && memberPickerStyles.selected)}
     onClick={onToggle}
     onKeyDown={(event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -99,7 +99,7 @@ const MemberOption = ({
       )}
     </Flexbox>
     {selected && (
-      <span {...stylex.props(styles.indicator)}>
+      <span {...stylex.props(memberPickerStyles.indicator)}>
         <Icon icon={CheckIcon} size="small" />
       </span>
     )}
@@ -119,7 +119,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
 
   return (
     <Flexbox>
-      <Flexbox {...stylex.props(styles.header)}>
+      <Flexbox {...stylex.props(memberPickerStyles.header)}>
         <SearchBar
           autoFocus
           placeholder={t('review.members.search')}
@@ -134,7 +134,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
         aria-label={t('review.members.add')}
         inert={adding}
         role="listbox"
-        {...stylex.props(styles.list)}
+        {...stylex.props(memberPickerStyles.list)}
       >
         {filtered.length ? (
           filtered.map((member) => (
@@ -155,7 +155,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
           />
         )}
       </Flexbox>
-      <Flexbox horizontal align="center" gap={8} {...stylex.props(styles.footer)}>
+      <Flexbox horizontal align="center" gap={8} {...stylex.props(memberPickerStyles.footer)}>
         <Flexbox horizontal align="center" flex={1} gap={8}>
           <Text fontSize={13} type="secondary">
             {t('review.members.addAs')}

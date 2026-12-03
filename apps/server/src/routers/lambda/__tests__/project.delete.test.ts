@@ -30,7 +30,8 @@ vi.mock('@/database/repositories/projectCoordinator', () => ({
   }),
 }));
 
-vi.mock('@/server/services/channel/projectMembership', () => ({
+vi.mock('@/business/server/channel/lifecycle', () => ({
+  createDefaultChannel: vi.fn(),
   deleteProjectKeepingChannels: mocks.deleteProjectKeepingChannels,
   leaveProjectChannels: vi.fn(),
 }));

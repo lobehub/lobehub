@@ -81,7 +81,7 @@ export class GenerationController extends BaseController {
     try {
       const body = await this.getBody<ObjectGenerationRequest>(c);
       const service = await this.textService(c);
-      const target = await service.resolveModel(body);
+      const target = await service.resolveObjectTarget(body);
       const respond = async () => {
         try {
           return this.success(c, await service.generateObject(body, target), 'Object generated');

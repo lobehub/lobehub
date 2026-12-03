@@ -80,6 +80,7 @@ export const buildPreInitState = (
     runtimePrompt,
     stream,
     timeLimitMs,
+    toolChoice,
     userId,
     userInterventionConfig,
     userTimezone,
@@ -183,6 +184,7 @@ export const buildPreInitState = (
     // The caller's own context for this run (Runs API), kept even when empty:
     // its presence is what makes each step look for a mid-run replacement.
     ...(additionalContexts && { additionalContexts }),
+    ...(toolChoice && { toolChoice }),
     // What the model is told about the run's world — frozen from here on;
     // the context engine reads it on every step.
     world: {

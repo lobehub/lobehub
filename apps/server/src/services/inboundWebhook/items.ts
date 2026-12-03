@@ -1,10 +1,9 @@
 import type { InboundWebhookItem } from '@lobechat/types';
 import { genericWebhookIdentifierOf } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
-import pMap from 'p-map';
 
+import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
-import { ChannelRepository } from '@/database/repositories/channel';
 import {
   agents,
   channelMessages,
@@ -61,9 +60,12 @@ async function deliveryChannels(
       channels: new Map<string, { projectId: string | null; title: string }>(),
       threads: [],
     };
-  const repository = new ChannelRepository(db, actor.userId, actor.workspaceId ?? undefined);
-  const [visible, threads] = await Promise.all([
-    pMap(channelIds, (id) => repository.findAccess(id), { concurrency: 5 }),
+  const [channels, threads] = await Promise.all([
+    visibleDeliveryChannels(
+      db,
+      { userId: actor.userId, workspaceId: actor.workspaceId ?? undefined },
+      channelIds,
+    ),
     threadIds.length
       ? db
           .select({
@@ -83,18 +85,7 @@ async function deliveryChannels(
       : [],
   ]);
   return {
-    channels: new Map(
-      visible.flatMap((access) =>
-        access && !access.channel.isDeleted
-          ? [
-              [
-                access.channel.id,
-                { projectId: access.channel.projectId, title: access.channel.title },
-              ] as const,
-            ]
-          : [],
-      ),
-    ),
+    channels,
     threads,
   };
 }

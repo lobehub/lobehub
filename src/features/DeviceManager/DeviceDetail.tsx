@@ -9,6 +9,7 @@ import {
   CopyButton,
   createStaticStyles,
   cssVar,
+  cx,
   Flexbox,
   Icon,
   Input,
@@ -21,6 +22,7 @@ import {
 import {
   ArrowLeftIcon,
   BotIcon,
+  CloudIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
@@ -78,6 +80,10 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTileCloud: css`
+    color: ${cssVar.colorInfoText};
+    background: ${cssVar.colorInfoBg};
   `,
   path: css`
     overflow: hidden;
@@ -301,8 +307,12 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
 
       {/* ─── Header: title (renamed in place), then the copyable device id ─── */}
       <Flexbox horizontal align={'center'} gap={16}>
-        <span className={styles.iconTile}>
-          {getDeviceIcon(device.platform, 26)}
+        <span className={cx(styles.iconTile, isManagedCloudDevice(device) && styles.iconTileCloud)}>
+          {isManagedCloudDevice(device) ? (
+            <Icon icon={CloudIcon} size={26} />
+          ) : (
+            getDeviceIcon(device.platform, 26)
+          )}
           <span
             className={styles.presence}
             style={{ background: presenceDotColor(managedStatus, online) }}
@@ -419,7 +429,9 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           </Flexbox>
         )}
 
-        {tab === 'overview' && <DeviceOverview canOperate={canOperate} device={device} />}
+        {tab === 'overview' && (
+          <DeviceOverview canOperate={canOperate} device={device} isCurrent={isCurrent} />
+        )}
 
         {tab === 'agents' && <AgentRuntimes device={device} />}
 

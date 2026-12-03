@@ -10,14 +10,7 @@ import type { CreateAgentCloudHostState } from '@/business/client/hooks/useBusin
 export type CreateAgentDevice = 'cloudHost' | 'local' | 'none' | 'sandbox';
 
 /**
- * Chat only. Most people submit the form without touching it, so the default
- * is the product's choice: not to put every new agent in a sandbox or on a
- * host they did not ask for.
- */
-export const DEFAULT_CREATE_AGENT_DEVICE: CreateAgentDevice = 'none';
-
-/**
- * The rows in reading order: chat-only first as the default, this computer
+ * The rows in reading order: chat-only first, this computer
  * where there is one (the desktop app), then the cloud sandbox. The cloud host
  * leads the list once the account can choose it; while it is only locked for
  * the account it stays last, listed so the form says the host exists; a
@@ -83,5 +76,5 @@ export const createAgentDeviceAgencyConfig = (
  * An agent with somewhere to run opens on its chat, ready for its first task;
  * a chat-only agent opens on its profile, where its prompt and model are set.
  */
-export const resolveCreatedAgentPath = (agentId: string, device: CreateAgentDevice) =>
+export const resolveCreatedAgentPath = (agentId: string, device: CreateAgentDevice | 'device') =>
   device === 'none' ? `/agent/${agentId}/profile` : `/agent/${agentId}`;

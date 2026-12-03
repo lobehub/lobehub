@@ -6,6 +6,10 @@ import type * as CallerToken from '@/server/services/heterogeneousAgent/callerTo
 import type * as OperationPrincipal from '@/server/services/heterogeneousAgent/operationPrincipal';
 
 import { apiKeyScopeGuard } from '../apiKeyScope';
+import {
+  HETERO_CALLER_FALLBACK_ROUTES,
+  HETERO_OPERATION_ROUTE_CAPABILITIES,
+} from '../heteroOperationEvidence';
 import { oidcAuth } from '../oidcAuth';
 
 const { authorizeCaller, resolveOperation } = vi.hoisted(() => ({
@@ -51,7 +55,7 @@ const testRouter = trpc.router({
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
     submitCheckEvidence: authed.mutation(principal),
-    uploadEvidence: authed.mutation(() => 'uploaded'),
+    uploadEvidence: authed.mutation(principal),
   }),
   workspace: trpc.router({
     delete: authed.mutation(() => 'deleted'),
@@ -132,6 +136,39 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       scope: 'op-1',
       userId: 'user-initiator',
     });
+  });
+
+  /**
+   * Regression: a chat or Channel run published its own acceptance round as the caller, then
+   * had every screenshot refused, leaving the round without evidence.
+   */
+  it('attaches evidence as the caller, and to its own round only for a Task run', async () => {
+    await expect(caller().verify.uploadEvidence()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const taskRun = createCaller({
+      oidcAuth: {
+        ...callerToken,
+        capabilities: [...callerToken.capabilities, 'acceptance:evidence'],
+      },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(taskRun.verify.uploadEvidence()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+  });
+
+  /** Adding a route widens what a run may do as its user: update this list deliberately. */
+  it('lets only the listed routes fall back to the caller', () => {
+    expect([...HETERO_CALLER_FALLBACK_ROUTES].sort()).toEqual([
+      'user.getUserState',
+      'verify.uploadEvidence',
+    ]);
+    for (const path of HETERO_CALLER_FALLBACK_ROUTES)
+      expect(HETERO_OPERATION_ROUTE_CAPABILITIES.has(path)).toBe(true);
   });
 
   /**

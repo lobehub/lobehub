@@ -21,6 +21,7 @@ import {
   type AgentOutputSecretDetection,
   onAgentOutputSecretsDetected,
 } from '@/business/server/agentOutputSecrets';
+import { mirrorInterventionsToChannel } from '@/business/server/channel/interventionMirror';
 import {
   AgentOperationModel,
   type HeteroIngestRejectionMarker,
@@ -37,7 +38,6 @@ import type { OperationCompletionShareVisitor } from '@/server/services/agentRun
 import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types';
 import { createDefaultSnapshotStore } from '@/server/services/agentRuntime/snapshotStore';
 import { releaseHeteroSteers } from '@/server/services/aiAgent/steerQueue/hetero';
-import { mirrorInterventionsToChannel } from '@/server/services/channel/interventionAsk';
 import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';

@@ -13,10 +13,10 @@ import type {
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
   LobeToolManifest,
-  OnboardingContext,
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SandboxChangesByMessage,
   SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
@@ -136,9 +136,6 @@ export interface ServerMessagesEngineParams {
   /** A project's root instruction files, injected into the system message. */
   projectInstructions?: ProjectInstructionFile[];
   runtimePrompt?: 'none';
-  // ========== Onboarding context ==========
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
 
   // ========== Agent configuration ==========
   /**
@@ -205,6 +202,8 @@ export interface ServerMessagesEngineParams {
   // ========== Skills ==========
   /** Skill-index change notes keyed by the user message each belongs to */
   skillChanges?: SkillChangesByMessage;
+  /** Cloud-sandbox change notes keyed by the user message each belongs to */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills configuration for <available_skills> injection */
   skillsConfig?: { enabledSkills?: SkillMeta[] };
   /** Tool discovery configuration for <available_tools> injection */

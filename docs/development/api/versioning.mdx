@@ -43,7 +43,7 @@ When a field, parameter, or endpoint is replaced:
 2. The replacement is documented in the [changelog](#api-changelog) with a migration note.
 3. The old form is removed only in a new major version.
 
-Current deprecations, effective when [#23231](https://github.com/lobehub/lobehub/pull/23231) ships:
+Current deprecations, in effect since [#23231](https://github.com/lobehub/lobehub/pull/23231) (2026-11-18):
 
 | Deprecated                                                                                       | Replacement                                                    |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -51,12 +51,12 @@ Current deprecations, effective when [#23231](https://github.com/lobehub/lobehub
 | `error` text in error bodies                                                                     | `code` and `message`                                           |
 | `format=array` on `GET /agent-groups`, `/api-keys`, `/mcp-servers` (the old bare-array response) | The paginated `{ items, total, hasMore, nextCursor }` response |
 
-**Exception to the compatibility rule.** When [#23231](https://github.com/lobehub/lobehub/pull/23231) ships, `GET /agent-groups`, `GET /api-keys`, and `GET /mcp-servers` change their default response from a bare array to the paginated object. This is a breaking change inside `v1`. A client that reads these lists as arrays must send `format=array` or move to the paginated response before that release.
+**Exception to the compatibility rule.** Since [#23231](https://github.com/lobehub/lobehub/pull/23231) (2026-11-18), `GET /agent-groups`, `GET /api-keys`, and `GET /mcp-servers` answer with the paginated object by default instead of a bare array. This was a breaking change inside `v1`. A client that still reads these lists as arrays must send `format=array` or move to the paginated response.
 
 ## SDK Versions
 
-- `@lobehub/sdk` is published to npm from `canary` automatically when the SDK changes, as `1.0.<UTC timestamp>` under the `latest` tag.
-- With [#23246](https://github.com/lobehub/lobehub/pull/23246), releases follow semantic versioning with a `CHANGELOG.md`: versions with a changelog entry are published as `latest`, and every other change as `x.y.z-canary.<timestamp>` under the `canary` tag. Pin `latest` versions in production. A pull request that changes the spec without regenerating the SDK then fails CI.
+- `@lobehub/sdk` follows semantic versioning with a [`CHANGELOG.md`](https://github.com/lobehub/lobehub/blob/canary/packages/sdk/CHANGELOG.md), starting at `1.1.0`. A version with a changelog entry is published as `latest`; every other SDK change on `canary` is published as `x.y.z-canary.<timestamp>` under the `canary` tag. Pin `latest` versions in production. Versions before `1.1.0` were published as `1.0.<UTC timestamp>`.
+- A pull request that changes the spec without regenerating the SDK fails CI.
 - The Python SDK `lobehub` ([#23337](https://github.com/lobehub/lobehub/pull/23337)) starts at `0.1.0`.
 
 ## API Changelog
@@ -65,37 +65,45 @@ Entries are grouped by status. **Released** entries are merged and on LobeHub Cl
 
 ### Released
 
-| Date       | Change                                                                                                                                                    | Pull request                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| 2026-11-18 | Every success response has a typed schema in the spec, so SDK return types are concrete. Every `DELETE` returns `{ deleted, id }` or `{ deleted, count }` | [#23217](https://github.com/lobehub/lobehub/pull/23217) |
-| 2026-11-16 | `GET /users/me` returns `messageCount` only when the caller asks for it                                                                                   | [#23119](https://github.com/lobehub/lobehub/pull/23119) |
-| 2026-10-30 | `GET /usage` exposes the caller's credit quota                                                                                                            | [#21933](https://github.com/lobehub/lobehub/pull/21933) |
-| 2026-10-22 | `POST /tasks/{id}/runs` runs a task now; `GET /tasks/{id}/runs` lists its runs                                                                            | [#21470](https://github.com/lobehub/lobehub/pull/21470) |
-| 2026-10-20 | `/chat-groups` for multi-agent groups, and `sdk.chatGroups`                                                                                               | [#21280](https://github.com/lobehub/lobehub/pull/21280) |
+| Date       | Change                                                                                                                                                     | Pull request                                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| 2026-12-01 | `POST /objects/generations` returns `usage`; generation usage adds `cachedInputTokens`                                                                     | [#24201](https://github.com/lobehub/lobehub/pull/24201) |
+| 2026-12-01 | Run tool results can carry images; `POST /runs` takes `model` and `provider` to override the Agent's model                                                 | [#24125](https://github.com/lobehub/lobehub/pull/24125) |
+| 2026-11-30 | `stream: true` on text and object generations keeps slow generations alive behind proxies                                                                  | [#24121](https://github.com/lobehub/lobehub/pull/24121) |
+| 2026-11-29 | Run contexts: `contexts` on `POST /runs`, replaceable while the run is live with `PUT /runs/{id}/context`                                                  | [#24103](https://github.com/lobehub/lobehub/pull/24103) |
+| 2026-11-29 | `/runs`: start, read, stream, cancel, and steer Agent runs; human approval; client tool results; `run:read` / `run:write`                                  | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
+| 2026-11-26 | Image parts in text and object generation `messages`                                                                                                       | [#23937](https://github.com/lobehub/lobehub/pull/23937) |
+| 2026-11-23 | OAuth discovery metadata for `/api/v1`, and a `WWW-Authenticate: Bearer` challenge on `401`                                                                | [#23679](https://github.com/lobehub/lobehub/pull/23679) |
+| 2026-11-22 | `/documents` reads and writes Lexical `editorData`                                                                                                         | [#23668](https://github.com/lobehub/lobehub/pull/23668) |
+| 2026-11-22 | Text, JSON object, image, video, speech, and transcription generation; `generation:read` / `generation:write`                                              | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
+| 2026-11-21 | SDK: readable method names, `workspaceId`, retries, timeouts, typed errors, `paginate`, `responses.stream`, `files.upload`, scopes in docs, CI drift check | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
+| 2026-11-19 | `/documents`: create, read, list, and replace documents                                                                                                    | [#23463](https://github.com/lobehub/lobehub/pull/23463) |
+| 2026-11-18 | Unified error body with `code`, `requestId`, and `details`; cursor pagination; per-key rate limits; `Idempotency-Key`                                      | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
+| 2026-11-18 | Every success response has a typed schema in the spec, so SDK return types are concrete. Every `DELETE` returns `{ deleted, id }` or `{ deleted, count }`  | [#23217](https://github.com/lobehub/lobehub/pull/23217) |
+| 2026-11-16 | `GET /users/me` returns `messageCount` only when the caller asks for it                                                                                    | [#23119](https://github.com/lobehub/lobehub/pull/23119) |
+| 2026-10-30 | `GET /usage` exposes the caller's credit quota                                                                                                             | [#21933](https://github.com/lobehub/lobehub/pull/21933) |
+| 2026-10-22 | `POST /tasks/{id}/runs` runs a task now; `GET /tasks/{id}/runs` lists its runs                                                                             | [#21470](https://github.com/lobehub/lobehub/pull/21470) |
+| 2026-10-20 | `/chat-groups` for multi-agent groups, and `sdk.chatGroups`                                                                                                | [#21280](https://github.com/lobehub/lobehub/pull/21280) |
 
 ### Coming Soon
 
-| Change                                                                                                                                                     | Pull request                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Unified error body with `code`, `requestId`, and `details`; cursor pagination; per-key rate limits; `Idempotency-Key`                                      | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
-| SDK: readable method names, `workspaceId`, retries, timeouts, typed errors, `paginate`, `responses.stream`, `files.upload`, scopes in docs, CI drift check | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
-| `/runs`: start, read, stream, cancel, and steer Agent runs; human approval; client tool results; `run:read` / `run:write`                                  | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
-| Messages and Topics: edits, fork / clone / branch, transcripts, export / import, search, batch, share, thread writes                                       | [#23254](https://github.com/lobehub/lobehub/pull/23254) |
-| `/documents` and `/notebooks`: Pages, versions, comments, sharing; `document:*`                                                                            | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
-| Library semantic search; Memory write, search, and extraction                                                                                              | [#23265](https://github.com/lobehub/lobehub/pull/23265) |
-| Image, video, speech, and transcription generation; `generation:*`                                                                                         | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
-| Developer webhooks with HMAC signatures and retried delivery; `webhook:*`                                                                                  | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
-| Skills, plugin install, connectors, and direct tool calls; `tool:invoke`                                                                                   | [#23274](https://github.com/lobehub/lobehub/pull/23274) |
-| Advanced Agent configuration, Agent labels, session groups, chat group operations; `agent:transfer`                                                        | [#23292](https://github.com/lobehub/lobehub/pull/23292) |
-| Workspaces, members, invitations, audit logs, collaborators, transfer requests, share links; `share:*`                                                     | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
-| Task sub-resources, task templates, and goal control                                                                                                       | [#23303](https://github.com/lobehub/lobehub/pull/23303) |
-| Projects, widgets, dashboards, artifact publishing; `project:*`, `widget:*`, `dashboard:*`, `artifact:publish`                                             | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
-| Settings, model and provider operations, OAuth apps, trash, export / import; `oauth_app:*`, `trash:*`                                                      | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
-| Devices and sandboxes; `device:read`, explicit `device:operate`                                                                                            | [#23316](https://github.com/lobehub/lobehub/pull/23316) |
-| MCP server at `/api/v1/mcp`                                                                                                                                | [#23318](https://github.com/lobehub/lobehub/pull/23318) |
-| OAuth open platform: dynamic client registration, `client_credentials`, API scopes for OAuth tokens                                                        | [#23322](https://github.com/lobehub/lobehub/pull/23322) |
-| Custom Webhook channel and `/bots`; `bot:*`                                                                                                                | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
-| Python SDK `lobehub`                                                                                                                                       | [#23337](https://github.com/lobehub/lobehub/pull/23337) |
+| Change                                                                                                               | Pull request                                            |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Messages and Topics: edits, fork / clone / branch, transcripts, export / import, search, batch, share, thread writes | [#23254](https://github.com/lobehub/lobehub/pull/23254) |
+| `/documents` and `/notebooks`: Pages, versions, comments, sharing; `document:*`                                      | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
+| Library semantic search; Memory write, search, and extraction                                                        | [#23265](https://github.com/lobehub/lobehub/pull/23265) |
+| Developer webhooks with HMAC signatures and retried delivery; `webhook:*`                                            | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
+| Skills, plugin install, connectors, and direct tool calls; `tool:invoke`                                             | [#23274](https://github.com/lobehub/lobehub/pull/23274) |
+| Advanced Agent configuration, Agent labels, session groups, chat group operations; `agent:transfer`                  | [#23292](https://github.com/lobehub/lobehub/pull/23292) |
+| Workspaces, members, invitations, audit logs, collaborators, transfer requests, share links; `share:*`               | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
+| Task sub-resources, task templates, and goal control                                                                 | [#23303](https://github.com/lobehub/lobehub/pull/23303) |
+| Projects, widgets, dashboards, artifact publishing; `project:*`, `widget:*`, `dashboard:*`, `artifact:publish`       | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
+| Settings, model and provider operations, OAuth apps, trash, export / import; `oauth_app:*`, `trash:*`                | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
+| Devices and sandboxes; `device:read`, explicit `device:operate`                                                      | [#23316](https://github.com/lobehub/lobehub/pull/23316) |
+| MCP server at `/api/v1/mcp`                                                                                          | [#23318](https://github.com/lobehub/lobehub/pull/23318) |
+| OAuth open platform: dynamic client registration, `client_credentials`, API scopes for OAuth tokens                  | [#23322](https://github.com/lobehub/lobehub/pull/23322) |
+| Custom Webhook channel and `/bots`; `bot:*`                                                                          | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
+| Python SDK `lobehub`                                                                                                 | [#23337](https://github.com/lobehub/lobehub/pull/23337) |
 
 Related developer surfaces, also coming soon: MCP-UI rendering of `ui://` resources in tool cards ([#23325](https://github.com/lobehub/lobehub/pull/23325)), the publishable widget spec package ([#23321](https://github.com/lobehub/lobehub/pull/23321)), embedding a shared Agent on any website ([#23333](https://github.com/lobehub/lobehub/pull/23333)), and the `lh` CLI calling the REST API through `@lobehub/sdk` ([#23350](https://github.com/lobehub/lobehub/pull/23350)).
 

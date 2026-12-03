@@ -40,15 +40,15 @@ const deps = {
   workspaceId: 'ws-1',
 };
 
-const webOnboardingRow = () =>
+const builtinRow = () =>
   ({
     agencyConfig: undefined,
     chatConfig: {},
-    id: 'agent-web-onboarding',
+    id: 'agent-task-recommender',
     model: 'gpt-4',
     plugins: [],
     provider: 'openai',
-    slug: 'web-onboarding',
+    slug: 'onboarding-task-recommender',
     systemRole: '',
     userId: 'author-1',
     visibility: 'public',
@@ -71,7 +71,7 @@ describe('resolveRunAgentConfig', () => {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
           ({
-            ...(webOnboardingRow() as object),
+            ...(builtinRow() as object),
             id: 'agent-regular',
             slug: null,
             chatConfig: { enableAgentMode: true },
@@ -92,16 +92,16 @@ describe('resolveRunAgentConfig', () => {
     // A workspace member pinned this agent to their local device …
     getPreference.mockResolvedValue({
       agentDeviceOverrides: {
-        'agent-web-onboarding': { boundDeviceId: 'dev-1', executionTarget: 'local' },
+        'agent-task-recommender': { boundDeviceId: 'dev-1', executionTarget: 'local' },
       },
     });
 
     const { agentConfig } = await resolveRunAgentConfig(
-      { ...deps, resolveAgentConfigOrThrow: async () => webOnboardingRow() },
-      { identifier: 'agent-web-onboarding', throwIfExecutionAborted: async () => {} },
+      { ...deps, resolveAgentConfigOrThrow: async () => builtinRow() },
+      { identifier: 'agent-task-recommender', throwIfExecutionAborted: async () => {} },
     );
 
-    // … but the onboarding runtime disables execution outright, and the
+    // … but the task recommender runtime disables execution outright, and the
     // runtime policy is merged on top of the member preference, not under it.
     expect(agentConfig.agencyConfig?.executionTarget).toBe('none');
   });
@@ -115,7 +115,7 @@ describe('resolveRunAgentConfig', () => {
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
       },
       {
         identifier: 'agent-regular',
@@ -133,7 +133,7 @@ describe('resolveRunAgentConfig', () => {
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
       },
       { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
     );
@@ -152,7 +152,7 @@ describe('resolveRunAgentConfig', () => {
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
       },
       { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
     );
@@ -165,7 +165,7 @@ describe('resolveRunAgentConfig', () => {
   // their ordinary conversation would; the frozen snapshot still decides the model.
   describe('a dispatcher snapshot', () => {
     const regular = () =>
-      ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never;
+      ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never;
     const run = (snapshotFollowsCallerDevice?: boolean) =>
       resolveRunAgentConfig(
         { ...deps, resolveAgentConfigOrThrow: async () => regular() },
@@ -216,7 +216,7 @@ describe('Codex Task model overrides', () => {
     'applies a Task model with provider %s before snapshots are built',
     async (providerOverride) => {
       const row: AgentConfigWithId = {
-        ...(webOnboardingRow() as AgentConfigWithId),
+        ...(builtinRow() as AgentConfigWithId),
         agencyConfig: {
           heterogeneousProvider: {
             args: ['--model', 'gpt-5.5'],
@@ -252,7 +252,7 @@ describe('Codex Task model overrides', () => {
   it("keeps an API binding when the Task sends the runtime's own snapshot", async () => {
     const apiConfig = { model: 'deepseek-v4-pro', providerId: 'deepseek' };
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: { heterogeneousProvider: { apiConfig, authMode: 'api', type: 'codex' } },
       id: 'agent-codex-api',
       slug: null,
@@ -275,7 +275,7 @@ describe('Codex Task model overrides', () => {
     'ignores a Task chat-model snapshot on an API binding (%o)',
     async (apiConfig) => {
       const row: AgentConfigWithId = {
-        ...(webOnboardingRow() as AgentConfigWithId),
+        ...(builtinRow() as AgentConfigWithId),
         agencyConfig: { heterogeneousProvider: { apiConfig, authMode: 'api', type: 'codex' } },
         id: 'agent-codex-api',
         slug: null,
@@ -300,7 +300,7 @@ describe('Codex Task model overrides', () => {
   /** @example Backfilled personal API Tasks retain the binding during execution resolution. */
   it('applies model-only backfill without replacing the personal API provider', async () => {
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: {
         heterogeneousProvider: {
           authMode: 'api',
@@ -335,7 +335,7 @@ describe('Codex Task model overrides', () => {
   /** @example Incomplete API configuration cannot be manufactured from the wrapper snapshot. */
   it('keeps missing API configuration missing after model-only backfill', async () => {
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: { heterogeneousProvider: { authMode: 'api', type: 'codex' } },
       id: 'agent-codex-api',
       slug: null,

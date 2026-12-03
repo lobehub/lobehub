@@ -5,6 +5,7 @@
  * stream managers and a stubbed LLM), then the run is followed and steered
  * only through `/runs/*`.
  */
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -500,6 +501,50 @@ describe('runs: cancel', () => {
     },
     TIMEOUT * 2,
   );
+
+  it(
+    'cancels a run parked on client tools, answers its calls and frees the topic',
+    async () => {
+      let turn = 0;
+      modelCall.mockImplementation(
+        () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+      );
+      const started = await request('/', {
+        body: {
+          agentId,
+          input: 'Look at the model.',
+          tools: [{ name: 'take_screenshot', type: 'function' }],
+        },
+        method: 'POST',
+      });
+      const { id, topicId } = await json(started);
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+
+      expect(await json(await request(`/${id}/cancel`, { method: 'POST' }))).toEqual({
+        cancelled: true,
+        id,
+        status: 'cancelled',
+      });
+      expect((await json(await request(`/${id}`))).status).toBe('cancelled');
+      expect((await readEvents(await request(`/${id}/events`))).at(-1)!.event).toBe(
+        'run.cancelled',
+      );
+
+      const next = await request('/', {
+        body: { agentId, input: 'Carry on.', topicId },
+        method: 'POST',
+      });
+      expect(next.status).toBe(202);
+      const { id: nextId } = await json(next);
+      expect((await waitForStop(nextId)).status).toBe('completed');
+
+      const resumedInput = JSON.stringify((modelCall.mock.calls[1][0] as any).input);
+      expect(resumedInput).toContain('function_call_output');
+      expect(resumedInput).toContain('call_shot_1');
+      expect(resumedInput).toContain('Tool execution was aborted by user.');
+    },
+    TIMEOUT * 2,
+  );
 });
 
 describe('runs: ownership', () => {
@@ -603,6 +648,135 @@ describe('runs: runtimePrompt none', () => {
         expect(JSON.stringify(body.input)).not.toContain('runtime_context');
       }
       expect(JSON.stringify((modelCall.mock.calls[1][0] as any).input)).toContain('bodies: 0');
+    },
+    TIMEOUT * 2,
+  );
+});
+
+describe('runs: reasoningEffort', () => {
+  it(
+    'runs every model call of the run at that effort, after a tool result too',
+    async () => {
+      let turn = 0;
+      modelCall.mockImplementation(
+        () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+      );
+
+      const started = await request('/', {
+        body: {
+          agentId,
+          input: 'Look at the model.',
+          model: 'gpt-5-mini',
+          provider: 'openai',
+          reasoningEffort: 'low',
+          tools: [{ name: 'take_screenshot', type: 'function' }],
+        },
+        method: 'POST',
+      });
+      expect(started.status).toBe(202);
+      const { id } = await json(started);
+
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+      const submitted = await request(`/${id}/tool-results`, {
+        body: { results: [{ callId: 'call_shot_1', output: 'captured' }] },
+        method: 'POST',
+      });
+      expect(submitted.status).toBe(200);
+
+      const finished = await waitUntil(id, (run) => run.status !== 'waiting_for_tool_results');
+      expect(finished.status).toBe('completed');
+      expect(modelCall).toHaveBeenCalledTimes(2);
+      for (const [body] of modelCall.mock.calls as any[]) {
+        expect(body.reasoning?.effort).toBe('low');
+      }
+    },
+    TIMEOUT * 2,
+  );
+
+  it('refuses a level the run model does not offer, before anything runs', async () => {
+    const res = await request('/', {
+      body: {
+        agentId,
+        input: 'Look at the model.',
+        model: 'gpt-5-mini',
+        provider: 'openai',
+        reasoningEffort: 'max',
+      },
+      method: 'POST',
+    });
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.code).toBe('validation_error');
+    expect(JSON.stringify(body)).toContain('minimal, low, medium, high');
+    expect(modelCall).not.toHaveBeenCalled();
+  });
+
+  it(
+    'checks the level against the agent model when the run names none',
+    async () => {
+      await db.update(agents).set({ model: 'gpt-5-mini' }).where(eq(agents.id, agentId));
+
+      const refused = await request('/', {
+        body: { agentId, input: 'Look.', reasoningEffort: 'max' },
+        method: 'POST',
+      });
+      expect(refused.status).toBe(400);
+
+      const accepted = await request('/', {
+        body: { agentId, input: 'Look.', reasoningEffort: 'minimal' },
+        method: 'POST',
+      });
+      expect(accepted.status).toBe(202);
+      await waitForStop((await json(accepted)).id);
+    },
+    TIMEOUT,
+  );
+});
+
+describe('runs: toolChoice', () => {
+  const runWith = async (toolChoice: unknown) => {
+    let turn = 0;
+    modelCall.mockImplementation(
+      () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+    );
+    const started = await request('/', {
+      body: {
+        agentId,
+        input: 'Look at the model.',
+        toolChoice,
+        tools: [{ name: 'take_screenshot', type: 'function' }],
+      },
+      method: 'POST',
+    });
+    expect(started.status).toBe(202);
+    const { id } = await json(started);
+    expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+    const submitted = await request(`/${id}/tool-results`, {
+      body: { results: [{ callId: 'call_shot_1', output: 'captured' }] },
+      method: 'POST',
+    });
+    expect(submitted.status).toBe(200);
+    await waitUntil(id, (run) => run.status !== 'waiting_for_tool_results');
+    expect(modelCall).toHaveBeenCalledTimes(2);
+    return (modelCall.mock.calls as any[]).map(([body]) => body.tool_choice);
+  };
+
+  it(
+    'sends a named function tool choice on every model call, under the name the model sees',
+    async () => {
+      expect(await runWith({ name: 'take_screenshot', type: 'function' })).toEqual([
+        { name: 'lobe-client-fn____take_screenshot', type: 'function' },
+        { name: 'lobe-client-fn____take_screenshot', type: 'function' },
+      ]);
+    },
+    TIMEOUT * 2,
+  );
+
+  it(
+    'sends required on every model call',
+    async () => {
+      expect(await runWith('required')).toEqual(['required', 'required']);
     },
     TIMEOUT * 2,
   );

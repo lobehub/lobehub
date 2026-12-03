@@ -315,71 +315,73 @@ export class FileModel {
         .for('update');
       if (!file) return;
 
-      const [messageReference] = await trx
-        .select({ id: messagesFiles.fileId })
-        .from(messagesFiles)
-        .where(eq(messagesFiles.fileId, id))
-        .limit(1);
-      if (messageReference) return;
-      const [channelReference] = await trx
-        .select({ id: channelMessageFiles.fileId })
-        .from(channelMessageFiles)
-        .where(eq(channelMessageFiles.fileId, id))
-        .limit(1);
-      if (channelReference) return;
-
-      const [sessionReference] = await trx
-        .select({ id: filesToSessions.fileId })
-        .from(filesToSessions)
-        .where(eq(filesToSessions.fileId, id))
-        .limit(1);
-      if (sessionReference) return;
-
-      // Content references keep hidden uploads alive, including soft-deleted documents.
-      // The file lock conflicts with FK inserts, so concurrent attachments cannot be lost.
-      // Upload sessions and derived chunks are bookkeeping, not surviving content owners.
-      const [contentReference] = await trx
-        .select({ id: documents.fileId })
-        .from(documents)
-        .where(eq(documents.fileId, id))
-        .unionAll(
-          trx
-            .select({ id: knowledgeBaseFiles.fileId })
-            .from(knowledgeBaseFiles)
-            .where(eq(knowledgeBaseFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: agentsFiles.fileId })
-            .from(agentsFiles)
-            .where(eq(agentsFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: generations.fileId })
-            .from(generations)
-            .where(eq(generations.fileId, id)),
-        )
-        .unionAll(
-          trx.select({ id: messageTTS.fileId }).from(messageTTS).where(eq(messageTTS.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: verifyEvidence.fileId })
-            .from(verifyEvidence)
-            .where(eq(verifyEvidence.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: meetings.audioFileId })
-            .from(meetings)
-            .where(eq(meetings.audioFileId, id)),
-        )
-        .limit(1);
-      if (contentReference) return;
+      if ((await this.findReferencedFileIds(trx, [id])).size > 0) return;
 
       return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
     });
+  };
+
+  /** Content references across all users keep a file alive, even when hidden from the caller. */
+  private findReferencedFileIds = async (trx: Transaction, ids: string[]) => {
+    const references = await trx
+      .select({ id: documents.fileId })
+      .from(documents)
+      .where(inArray(documents.fileId, ids))
+      .union(
+        trx
+          .select({ id: messagesFiles.fileId })
+          .from(messagesFiles)
+          .where(inArray(messagesFiles.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: channelMessageFiles.fileId })
+          .from(channelMessageFiles)
+          .where(inArray(channelMessageFiles.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: filesToSessions.fileId })
+          .from(filesToSessions)
+          .where(inArray(filesToSessions.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: knowledgeBaseFiles.fileId })
+          .from(knowledgeBaseFiles)
+          .where(inArray(knowledgeBaseFiles.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: agentsFiles.fileId })
+          .from(agentsFiles)
+          .where(inArray(agentsFiles.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: generations.fileId })
+          .from(generations)
+          .where(inArray(generations.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: messageTTS.fileId })
+          .from(messageTTS)
+          .where(inArray(messageTTS.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: verifyEvidence.fileId })
+          .from(verifyEvidence)
+          .where(inArray(verifyEvidence.fileId, ids)),
+      )
+      .union(
+        trx
+          .select({ id: meetings.audioFileId })
+          .from(meetings)
+          .where(inArray(meetings.audioFileId, ids)),
+      );
+    return new Set(references.map(({ id }) => id));
   };
 
   /**
@@ -435,21 +437,39 @@ export class FileModel {
   deleteMany = async (
     ids: string[],
     removeGlobalFile: boolean = true,
-    options?: { restrictToCreator?: boolean },
+    options?: {
+      /** Reclaim generated/transient files without deleting content that still owns them. */
+      onlyUnreferenced?: boolean;
+      restrictToCreator?: boolean;
+    },
   ) => {
     if (ids.length === 0) return [];
 
     return await this.db.transaction(async (trx) => {
       // 1. First get the file list to return the deleted files
-      const fileList = await trx.query.files.findMany({
-        where: and(
-          inArray(files.id, ids),
-          this.ownership(),
-          notAgentShareFile(files.metadata),
-          // Workspace bulk deletes from non-owner members only touch their own rows.
-          options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
-        ),
-      });
+      let fileList = await trx
+        .select()
+        .from(files)
+        .where(
+          and(
+            inArray(files.id, ids),
+            this.ownership(),
+            notAgentShareFile(files.metadata),
+            // Workspace bulk deletes from non-owner members only touch their own rows.
+            options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
+          ),
+        )
+        .orderBy(files.id)
+        .for('update');
+
+      // File locks conflict with FK inserts, so a concurrent attachment cannot be lost.
+      if (options?.onlyUnreferenced && fileList.length > 0) {
+        const referencedIds = await this.findReferencedFileIds(
+          trx,
+          fileList.map(({ id }) => id),
+        );
+        fileList = fileList.filter(({ id }) => !referencedIds.has(id));
+      }
 
       if (fileList.length === 0) return [];
 

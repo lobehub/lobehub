@@ -1,5 +1,4 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
-import { formatWebOnboardingStateMessage } from '@lobechat/builtin-tool-web-onboarding/utils';
 import {
   resolveUninstalledBuiltinTools,
   type UninstalledBuiltinToolsScope,
@@ -35,7 +34,6 @@ import { PluginModel } from '@/database/models/plugin';
 import { TopicModel } from '@/database/models/topic';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { UserModel } from '@/database/models/user';
-import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { WorkspaceModel } from '@/database/models/workspace';
 import { appEnv } from '@/envs/app';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
@@ -47,7 +45,6 @@ import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revok
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { MarketService } from '@/server/services/market';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
-import { OnboardingService } from '@/server/services/onboarding';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
@@ -214,42 +211,6 @@ export const createServerContextFactProviders = ({
           title: member.title,
         })),
         title: group.title,
-      };
-    },
-
-    getOnboardingContext: async () => {
-      const onboardingService = new OnboardingService(db, userId);
-      const docService = new AgentDocumentsService(db, userId, workspaceId);
-      const personaModel = new UserPersonaModel(db, userId);
-
-      const [onboardingState, soulDoc, persona, userInfo] = await Promise.all([
-        onboardingService.getState(),
-        onboardingService
-          .getInboxAgentId()
-          .then((inboxAgentId) =>
-            inboxAgentId ? docService.getDocumentByFilename(inboxAgentId, 'SOUL.md') : null,
-          )
-          .catch((error) => {
-            log('Failed to fetch SOUL.md for onboarding context: %O', error);
-            return null;
-          }),
-        personaModel.getLatestPersonaDocument().catch((error) => {
-          log('Failed to fetch user persona for onboarding context: %O', error);
-          return null;
-        }),
-        onboardingService.getInitialUserInfo().catch((error) => {
-          log('Failed to fetch initial user info for onboarding context: %O', error);
-          return undefined;
-        }),
-      ]);
-
-      return {
-        discoveryUserMessageCount: onboardingState.discoveryUserMessageCount,
-        personaContent: persona?.persona ?? null,
-        phaseGuidance: formatWebOnboardingStateMessage(onboardingState),
-        remainingDiscoveryExchanges: onboardingState.remainingDiscoveryExchanges,
-        soulContent: soulDoc?.content ?? null,
-        userInfo,
       };
     },
 

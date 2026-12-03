@@ -3,6 +3,7 @@
 import type { ProjectFileIndexEntry } from '@lobechat/electron-client-ipc';
 import {
   ActionIcon,
+  Button,
   Center,
   DropdownMenu,
   Empty,
@@ -16,6 +17,7 @@ import type { GitStatusEntry } from '@pierre/trees';
 import * as stylex from '@stylexjs/stylex';
 import {
   BoxIcon,
+  CloudIcon,
   EllipsisIcon,
   FileIcon,
   FilePlusIcon,
@@ -31,13 +33,17 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useInRouterContext } from 'react-router';
 
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
 import type { ExplorerTreeHandle } from '@/features/ExplorerTree/types';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useClientDataSWR } from '@/libs/swr';
 import { projectFileService } from '@/services/projectFile';
+import { useAgentStore } from '@/store/agent';
 import { useGlobalStore } from '@/store/global';
 import { isPersistedPartialIndex } from '@/store/projectFile';
 import { useDensityTokens } from '@/styles/density';
@@ -227,9 +233,32 @@ const FilesSearchBar = memo<FilesSearchBarProps>(({ onClose, onDebouncedChange }
 
 FilesSearchBar.displayName = 'FilesSearchBar';
 
+const SandboxExpiredCloudAction = () => {
+  const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
+  const activeAgentId = useAgentStore((s) => s.activeAgentId);
+
+  return (
+    <Button
+      icon={<Icon icon={CloudIcon} size={14} />}
+      variant={'primary'}
+      onClick={() =>
+        navigate(
+          activeAgentId
+            ? buildAgentProfileTabPath(activeAgentId, 'environment')
+            : '/settings/devices',
+        )
+      }
+    >
+      {t('workingPanel.files.sandbox.switchToCloud')}
+    </Button>
+  );
+};
+
 const Files = memo<FilesProps>(
   ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
+    const inRouter = useInRouterContext();
     // Nothing here runs on this machine's filesystem: a remote device and the
     // sandbox both answer over the network, and neither can be handed to Electron
     // to reveal in a file manager.
@@ -536,6 +565,7 @@ const Files = memo<FilesProps>(
       return (
         <Center flex={1} height={'100%'} paddingBlock={24} paddingInline={16}>
           <Empty
+            action={expired && inRouter ? <SandboxExpiredCloudAction /> : undefined}
             icon={expired ? TimerOffIcon : BoxIcon}
             description={t(
               expired

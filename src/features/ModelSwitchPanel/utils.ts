@@ -90,10 +90,16 @@ export const getInputPriceMultiplier = (pricing?: Pricing): number | undefined =
   return pricing?.currency === 'CNY' ? rate / USD_TO_CNY : rate;
 };
 
-/** 0.0125 → "0.013", 0.3 → "0.3", 1.25 → "1.25", 15 → "15" */
+/**
+ * 0.0812 → "0.08", 0.3 → "0.3", 1.25 → "1.25", 15 → "15".
+ *
+ * At most two decimals so the value fits the fixed-width price column; a third
+ * digit ("0.081x") wraps onto a second line. Prices that round to zero show
+ * "0.01" so a paid model never reads as free.
+ */
 export const formatPriceMultiplier = (multiplier: number): string => {
   if (multiplier >= 10) return String(Math.round(multiplier));
-  if (multiplier >= 0.1) return String(Number(multiplier.toFixed(2)));
+  if (multiplier > 0 && multiplier < 0.01) return '0.01';
 
-  return String(Number(multiplier.toPrecision(2)));
+  return String(Number(multiplier.toFixed(2)));
 };

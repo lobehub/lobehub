@@ -1,10 +1,10 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
-import { ChannelIdentifier } from '@lobechat/builtin-tool-channel';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
+import { ChannelIdentifier } from '@lobechat/const';
 import type {
   LobeToolManifest,
   OperationSkillSet,

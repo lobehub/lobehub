@@ -38,6 +38,7 @@ import type { ExecRunContext } from '../../types';
 import { heteroOperationCapabilities } from '../heteroOperationCapabilities';
 import { buildHeteroProjectContext } from '../projectContext';
 import { traceHeteroStage } from '../sendTracing';
+import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
@@ -288,15 +289,16 @@ export const prepareHeteroRun = async (
   // read it. Never throws — a failed lookup is the ephemeral sandbox.
   //
   // Primary context omits history (a failed native resume retries with the full
-  // fallback). `/goal`, the task viewed in a Tasks side chat and the content the
-  // user attached to this message ride along — the same selection context the
-  // desktop's in-process run hands its CLI. These reads are independent of
-  // each other and of the history, so they overlap too.
+  // fallback). `/goal`, the task viewed in a Tasks side chat, the goal viewed in
+  // a Goal page side chat and the content the user attached to this message
+  // ride along — the same selection context the desktop's in-process run hands
+  // its CLI. These reads are independent of each other and of the history, so
+  // they overlap too.
   const [
     githubToken,
     { conversationHistory, unansweredUserTurns },
     sandbox,
-    [viewedTaskContext, projectContext],
+    [viewedTaskContext, viewedGoalContext, projectContext],
     inlineImages,
   ] = await settleInOrder([
     githubTokenPromise,
@@ -315,6 +317,8 @@ export const prepareHeteroRun = async (
     traceHeteroStage('system_context', () =>
       Promise.all([
         buildViewedTaskContextPrompt(deps, appContext, operationTaskId),
+        // A share visitor must not read the owner's goal graph.
+        ctx.shareGate ? undefined : buildViewedGoalContextPrompt(deps, appContext),
         buildHeteroProjectContext(deps, appContext?.projectId, agentConfig.id),
       ]),
     ),
@@ -346,6 +350,7 @@ export const prepareHeteroRun = async (
     providerContext,
     projectContext,
     viewedTaskContext,
+    viewedGoalContext,
     selectionContext,
     isChannelOperation ? CHANNEL_INSTRUCTIONS : undefined,
   );

@@ -17,11 +17,7 @@ import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 
-import {
-  type CreateAgentDevice,
-  createAgentDeviceAgencyConfig,
-  DEFAULT_CREATE_AGENT_DEVICE,
-} from './createDevice';
+import { type CreateAgentDevice, createAgentDeviceAgencyConfig } from './createDevice';
 
 /** Uploaded avatars go through a server action, which caps the body at 1MB. */
 export const MAX_AVATAR_SIZE = 1024 * 1024;
@@ -32,7 +28,7 @@ export const MAX_AVATAR_SIZE = 1024 * 1024;
  * provisioning the user left reports `none`, as the agent is then chat-only.
  */
 export interface CreatedAgentIdentity {
-  device: CreateAgentDevice;
+  device: CreateAgentDevice | 'device';
 }
 
 export interface UseCreateAgentIdentityFormOptions {
@@ -112,11 +108,13 @@ export const useCreateAgentIdentityForm = ({
   // keeps the exact character shown in the modal.
   const [initialAvatar] = useState(drawInitialAvatar);
   const [avatar, setAvatarState] = useState<string>(initialAvatar);
-  const [name, setName] = useState(drawInitialName);
+  const [initialName] = useState(drawInitialName);
+  const [chosenName, setName] = useState<string>();
+  const name = chosenName ?? initialName;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [slug, setSlug] = useState('');
-  const [device, setDevice] = useState<CreateAgentDevice>(DEFAULT_CREATE_AGENT_DEVICE);
+  const [device, setDevice] = useState<CreateAgentDevice>(isDesktop ? 'local' : 'none');
   const [createdAgentId, setCreatedAgentId] = useState<string>();
   const [createdVisibility, setCreatedVisibility] = useState<'private' | 'public'>();
   const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice>();
@@ -270,6 +268,7 @@ export const useCreateAgentIdentityForm = ({
   };
 
   return {
+    alreadyCreated: !!createdAgentId,
     avatar,
     cloudHost,
     description,
@@ -277,6 +276,12 @@ export const useCreateAgentIdentityForm = ({
     error,
     initialAvatar,
     name,
+    // Only explicit choices override a runtime's brand and workspace-aware name.
+    runtimeIdentity: {
+      avatar: avatar === initialAvatar ? undefined : avatar,
+      name: chosenName,
+      title,
+    },
     saving,
     setAvatar,
     setDescription,
@@ -293,5 +298,28 @@ export const useCreateAgentIdentityForm = ({
     title,
     uploadAvatar,
     uploading,
+  };
+};
+
+/**
+ * Coordinates switching between the native create form and the embedded
+ * third-party runtime picker, locking mode switches while runtime creation is
+ * in flight so pending writes cannot be abandoned mid-request.
+ */
+export const useCreateRuntimeMode = (onModeChange?: (mode: 'create' | 'runtime') => void) => {
+  const [pickingRuntime, setPickingRuntime] = useState(false);
+  const [runtimeCreating, setRuntimeCreating] = useState(false);
+
+  const setRuntimeMode = (next: boolean) => {
+    if (runtimeCreating) return;
+    setPickingRuntime(next);
+    onModeChange?.(next ? 'runtime' : 'create');
+  };
+
+  return {
+    pickingRuntime,
+    runtimeCreating,
+    setRuntimeCreating,
+    setRuntimeMode,
   };
 };
