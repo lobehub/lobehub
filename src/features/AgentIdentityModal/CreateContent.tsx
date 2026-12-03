@@ -1,7 +1,7 @@
 'use client';
 
 import { ClaudeCode, Codex, HermesAgent } from '@lobehub/icons';
-import { Avatar, Button, Flexbox, Icon, Text, Tooltip, useModalContext } from '@lobehub/ui';
+import { Button, Divider, Flexbox, Icon, Text, useModalContext } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRightIcon } from 'lucide-react';
@@ -37,14 +37,43 @@ const styles = stylex.create({
     paddingBlock: 6,
     paddingInline: 10,
   },
+  orDivider: {
+    color: cssVar.colorTextDescription,
+    fontSize: 12,
+    marginBlock: 0,
+  },
+  // Filled and borderless with a trailing chevron: a way into another path,
+  // not one more row of the bordered device radio group above it.
   runtimeEntry: {
-    flexShrink: 1,
-    minWidth: 0,
-    paddingInline: 6,
+    alignItems: 'center',
+    backgroundColor: {
+      ':hover': cssVar.colorFillTertiary,
+      'default': cssVar.colorFillQuaternary,
+    },
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadiusLG,
+    borderStyle: 'none',
+    borderWidth: 0,
+    color: cssVar.colorText,
+    columnGap: 12,
+    cursor: 'pointer',
+    display: 'flex',
+    paddingBlock: 10,
+    paddingInline: 12,
+    textAlign: 'start',
+    width: '100%',
   },
   runtimeEntryChevron: {
     color: cssVar.colorTextTertiary,
     flexShrink: 0,
+  },
+  runtimeEntryDisabled: {
+    backgroundColor: {
+      ':hover': cssVar.colorFillQuaternary,
+      'default': cssVar.colorFillQuaternary,
+    },
+    cursor: 'not-allowed',
+    opacity: 0.5,
   },
 });
 
@@ -53,10 +82,8 @@ export interface CreateAgentIdentityContentProps extends UseCreateAgentIdentityF
   onModeChange?: (mode: 'create' | 'runtime') => void;
 }
 
-const runtimeMarks = [ClaudeCode, Codex, HermesAgent].map((brand) => ({
-  avatar: <brand.Avatar size={16} />,
-  key: brand.title,
-}));
+/** Shown side by side, large enough that each brand is recognizable. */
+const runtimeBrands = [ClaudeCode, Codex, HermesAgent];
 
 /** Create directly, or choose an installed runtime on the user's own machine. */
 const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
@@ -79,6 +106,8 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
       },
       visibility: visibilityState.value,
     });
+
+    const runtimeEntryDisabled = form.saving || form.uploading || form.alreadyCreated;
 
     if (pickingRuntime) {
       const customAvatar = form.runtimeIdentity.avatar;
@@ -178,54 +207,48 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
         </Flexbox>
         <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
         <CreateVisibilityField state={visibilityState} />
+        <Divider {...stylex.props(styles.orDivider)}>{t('or', { ns: 'common' })}</Divider>
+        <button
+          disabled={runtimeEntryDisabled}
+          type={'button'}
+          {...stylex.props(
+            styles.runtimeEntry,
+            runtimeEntryDisabled && styles.runtimeEntryDisabled,
+          )}
+          onClick={() => setRuntimeMode(true)}
+        >
+          <Flexbox aria-hidden horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+            {runtimeBrands.map((brand) => (
+              <brand.Avatar key={brand.title} size={22} />
+            ))}
+          </Flexbox>
+          <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+            <Text weight={500}>{t('settingAgent.identity.externalRuntimeEntry')}</Text>
+            <Text fontSize={12} type={'secondary'}>
+              {t('settingAgent.identity.externalRuntimeDesc')}
+            </Text>
+          </Flexbox>
+          <Icon icon={ChevronRightIcon} size={16} {...stylex.props(styles.runtimeEntryChevron)} />
+        </button>
         {form.error && (
           <Text fontSize={12} role={'alert'} type={'danger'}>
             {form.error}
           </Text>
         )}
-        <Flexbox
-          horizontal
-          align={'center'}
-          gap={12}
-          justify={'space-between'}
-          style={{ paddingBlockStart: 4 }}
-        >
-          <Tooltip title={t('settingAgent.identity.externalRuntimeDesc')}>
-            <Button
-              disabled={form.saving || form.uploading || form.alreadyCreated}
-              size={'small'}
-              variant={'text'}
-              {...stylex.props(styles.runtimeEntry)}
-              onClick={() => setRuntimeMode(true)}
-            >
-              <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-                <Avatar.Group aria-hidden items={runtimeMarks} shape={'circle'} size={16} />
-                <Text ellipsis fontSize={13} type={'secondary'}>
-                  {t('settingAgent.identity.externalRuntime')}
-                </Text>
-                <Icon
-                  icon={ChevronRightIcon}
-                  size={14}
-                  {...stylex.props(styles.runtimeEntryChevron)}
-                />
-              </Flexbox>
-            </Button>
-          </Tooltip>
-          <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-            <Button disabled={form.saving} onClick={() => close()}>
-              {t('cancel', { ns: 'common' })}
-            </Button>
-            <Button
-              disabled={form.saving || form.uploading}
-              loading={form.saving}
-              variant={'primary'}
-              onClick={() => {
-                void form.submit();
-              }}
-            >
-              {t('settingAgent.identity.create', { ns: 'setting' })}
-            </Button>
-          </Flexbox>
+        <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
+          <Button disabled={form.saving} onClick={() => close()}>
+            {t('cancel', { ns: 'common' })}
+          </Button>
+          <Button
+            disabled={form.saving || form.uploading}
+            loading={form.saving}
+            variant={'primary'}
+            onClick={() => {
+              void form.submit();
+            }}
+          >
+            {t('settingAgent.identity.create', { ns: 'setting' })}
+          </Button>
         </Flexbox>
       </Flexbox>
     );
