@@ -875,6 +875,19 @@ export class ChatPortalActionImpl {
     }
   };
 
+  removeDocumentViews = (documentIds: ReadonlySet<string>): void => {
+    const { portalStack, showPortal } = this.#get();
+    const remaining = portalStack.filter(
+      (view) => view.type !== PortalViewType.Document || !documentIds.has(view.documentId),
+    );
+    if (remaining.length === portalStack.length) return;
+    this.#set(
+      { portalStack: remaining, showPortal: showPortal && remaining.length > 0 },
+      false,
+      'removeDocumentViews',
+    );
+  };
+
   replacePortalView = (view: PortalViewData): void => {
     const { portalStack } = this.#get();
 
