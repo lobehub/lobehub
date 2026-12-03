@@ -78,7 +78,7 @@ const styles = stylex.create({
     borderRadius: '999px',
     backgroundColor: cssVar.colorBgElevated,
     backgroundImage: 'none',
-    boxShadow: '0 8px 24px rgb(0 0 0 / 12%), 0 2px 8px rgb(0 0 0 / 8%)',
+    boxShadow: cssVar.boxShadowSecondary,
   },
 });
 
