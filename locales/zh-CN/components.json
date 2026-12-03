@@ -256,6 +256,7 @@
   "ModelSwitchPanel.favoriteSaveFailed": "收藏保存失败，请重试",
   "ModelSwitchPanel.favorites": "收藏",
   "ModelSwitchPanel.favoritesEmpty": "还没有收藏的模型。点击模型旁的星标即可收藏到这里",
+  "ModelSwitchPanel.footer.settings": "模型设置",
   "ModelSwitchPanel.free": "免费",
   "ModelSwitchPanel.manageProvider": "管理提供商",
   "ModelSwitchPanel.meta.price": "相对价格 {{multiplier}}×（1× = 每百万输入 token $1）",

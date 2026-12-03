@@ -36,6 +36,7 @@ import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
 import { getListItemKey, menuKey, resolvePanelHiddenPredicate } from '../../utils';
+import { Footer } from '../Footer';
 import type { PricingMode } from '../ModelDetailPanel';
 import { ProviderRail } from '../ProviderRail';
 import { Toolbar } from '../Toolbar';
@@ -349,6 +350,8 @@ export const List: FC<ListProps> = ({
             </Center>
           )}
         </Flexbox>
+        {/* Favorites is a rail tab, not a provider: fall back to the all-providers settings page. */}
+        <Footer provider={inFavoritesTab ? undefined : activeProvider} onNavigate={handleClose} />
       </Flexbox>
     </Flexbox>
   );

@@ -297,6 +297,7 @@ export default {
   'ModelSwitchPanel.favoriteSaveFailed': 'Could not save your favorite. Please try again.',
   'ModelSwitchPanel.favoritesEmpty':
     'No favorites yet. Click the star next to a model to add it here.',
+  'ModelSwitchPanel.footer.settings': 'Model settings',
   'ModelSwitchPanel.free': 'Free',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':

@@ -256,6 +256,7 @@
   "ModelSwitchPanel.favoriteSaveFailed": "Could not save your favorite. Please try again.",
   "ModelSwitchPanel.favorites": "Favorites",
   "ModelSwitchPanel.favoritesEmpty": "No favorites yet. Click the star next to a model to add it here.",
+  "ModelSwitchPanel.footer.settings": "Model settings",
   "ModelSwitchPanel.free": "Free",
   "ModelSwitchPanel.manageProvider": "Manage provider",
   "ModelSwitchPanel.meta.price": "Relative price {{multiplier}}× (1× = $1 per 1M input tokens)",
