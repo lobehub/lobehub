@@ -199,7 +199,7 @@ export const createOctokitTransport = (accessToken: string): GitHubConnectorTran
      * `number | bigint`. Keep the transport contract JSON-serializable by
      * converting bigint to a string instead of leaking bigint downstream.
      */
-    return { id: typeof id === 'bigint' ? id.toString() : id, login };
+    return { id: typeof id === 'bigint' ? String(id) : id, login };
   });
 
   return {
