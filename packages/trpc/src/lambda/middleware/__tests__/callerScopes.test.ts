@@ -6,6 +6,10 @@ import type * as CallerToken from '@/server/services/heterogeneousAgent/callerTo
 import type * as OperationPrincipal from '@/server/services/heterogeneousAgent/operationPrincipal';
 
 import { apiKeyScopeGuard } from '../apiKeyScope';
+import {
+  HETERO_CALLER_FALLBACK_ROUTES,
+  HETERO_OPERATION_ROUTE_CAPABILITIES,
+} from '../heteroOperationEvidence';
 import { oidcAuth } from '../oidcAuth';
 
 const { authorizeCaller, resolveOperation } = vi.hoisted(() => ({
@@ -155,6 +159,16 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       scope: 'op-1',
       userId: 'user-initiator',
     });
+  });
+
+  /** Adding a route widens what a run may do as its user: update this list deliberately. */
+  it('lets only the listed routes fall back to the caller', () => {
+    expect([...HETERO_CALLER_FALLBACK_ROUTES].sort()).toEqual([
+      'user.getUserState',
+      'verify.uploadEvidence',
+    ]);
+    for (const path of HETERO_CALLER_FALLBACK_ROUTES)
+      expect(HETERO_OPERATION_ROUTE_CAPABILITIES.has(path)).toBe(true);
   });
 
   /**
