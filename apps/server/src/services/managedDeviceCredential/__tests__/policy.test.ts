@@ -13,6 +13,7 @@ import {
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { TaskRunTrigger } from '@lobechat/types';
+import { channelRunMetadata } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -171,7 +172,7 @@ describe('coveredByApprovalPolicy', () => {
         {
           db,
           key: 'staging-db',
-          metadata: {},
+          metadata: channelRunMetadata({ requesterAuthored: true }),
           topicId: channelTopicId,
           trigger: 'channel',
           userId,
@@ -192,6 +193,17 @@ describe('coveredByApprovalPolicy', () => {
     expect(await channelCovered()).toBe(false);
 
     await saveSetting({ approvalMode: 'auto-run' });
+    // The trigger and the topic do not say who wrote the request: another Agent's question, a
+    // relay or an answer brought back runs as the same requester. Only the dispatcher's record
+    // that the requester typed it counts.
+    expect(await channelCovered({}, { metadata: {} })).toBe(false);
+    expect(await channelCovered({}, { metadata: null })).toBe(false);
+    expect(
+      await channelCovered({}, { metadata: channelRunMetadata({ requesterAuthored: false }) }),
+    ).toBe(false);
+    expect(
+      await channelCovered({}, { metadata: { channelRun: { requesterAuthored: 'true' } } }),
+    ).toBe(false);
     // Inbound webhook / share / untagged / child runs inside a Channel topic stay closed.
     expect(await channelCovered({}, { trigger: 'webhook' })).toBe(false);
     expect(await channelCovered({}, { trigger: 'agent-share' })).toBe(false);

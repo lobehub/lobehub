@@ -12,7 +12,7 @@ import {
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { channelRunMetadata, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -328,8 +328,19 @@ describe('managed credential command exchange', () => {
       expect(await grants()).toEqual([approved]);
     }
 
-    // A top-level Channel run (`approvalMode: 'headless'`) follows the requester's saved setting.
-    await reset();
+    // A top-level Channel run (`approvalMode: 'headless'`) follows the requester's saved setting
+    // once its dispatcher recorded that the requester typed the request.
+    const stamp = (requesterAuthored: boolean) =>
+      db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            ...channelRunMetadata({ requesterAuthored }),
+            managedCredentialApprovals: [],
+          },
+        })
+        .where(eq(agentOperations.id, input.operationId));
+    await stamp(true);
     await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, input.topicId));
     await db
       .update(agentOperations)
@@ -341,11 +352,20 @@ describe('managed credential command exchange', () => {
     await db
       .insert(userSettings)
       .values({ id: userId, tool: { humanIntervention: { approvalMode: 'auto-run' } } });
+    // The trigger alone does not say who wrote the request: another Agent's question or a relay
+    // runs as the same requester in the same topic.
+    await reset();
+    expect((await authorize(headless)).success).toBe(false);
+    await stamp(false);
+    expect((await authorize(headless)).success).toBe(false);
+    expect(await grants()).toEqual([]);
+
+    await stamp(true);
     expect((await authorize(headless)).success).toBe(true);
     expect(await grants()).toEqual([approved]);
 
     // Webhook wake or child operation inside the Channel topic stays closed.
-    await reset();
+    await stamp(true);
     await db
       .update(agentOperations)
       .set({ trigger: 'webhook' })

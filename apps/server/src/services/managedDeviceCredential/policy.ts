@@ -1,6 +1,7 @@
 import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { TaskContext, TaskRunTrigger, UserInterventionConfig } from '@lobechat/types';
+import { readChannelRun } from '@lobechat/types';
 
 import { TaskModel } from '@/database/models/task';
 import { TopicModel } from '@/database/models/topic';
@@ -83,6 +84,11 @@ const isOwnerAutomation = async (
  * started with `trigger === 'channel'` inside their private Channel topic, not
  * a shared-agent visitor turn, an inbound webhook wake on that topic, a bot
  * session or a child operation.
+ *
+ * A Channel run also answers what the requester never typed: another Agent's
+ * question, a relay, an answer brought back. The trigger and the topic are the
+ * same there, so the run counts only when its dispatcher recorded that the
+ * requester typed every request it answers.
  */
 const isOwnerChannelRun = async (
   ctx: Pick<ToolExecutionContext, 'agentShareVisitor' | 'botContext' | 'isSubAgent' | 'topicId'>,
@@ -90,6 +96,7 @@ const isOwnerChannelRun = async (
 ) => {
   if (ctx.botContext || ctx.isSubAgent || ctx.agentShareVisitor) return false;
   if (run.parentOperationId || run.trigger !== CHANNEL_TOPIC_TRIGGER) return false;
+  if (!readChannelRun(run.metadata)?.requesterAuthored) return false;
   if (!run.topicId || ctx.topicId !== run.topicId) return false;
 
   const topic = await new TopicModel(run.db, run.userId, run.workspaceId).findById(run.topicId);

@@ -28,6 +28,7 @@ export * from './channelMessage';
 export * from './channelMessageCard';
 export * from './channelReaction';
 export * from './channelReport';
+export * from './channelRun';
 export * from './channelRunTopic';
 export * from './channelVoice';
 export * from './chunk';
