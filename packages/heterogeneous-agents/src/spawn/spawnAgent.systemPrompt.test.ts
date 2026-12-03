@@ -142,4 +142,19 @@ describe('spawnAgent — appended system prompt for Claude Code', () => {
     expect(args).not.toContain('--append-system-prompt-file');
     expect(args).toEqual(expect.arrayContaining(['--append-system-prompt', 'Mine.']));
   });
+
+  it('appends it to Codex as a developer_instructions override, resumed launches included', async () => {
+    for (const resumeSessionId of [undefined, 'thread-1']) {
+      spawnCalls.length = 0;
+      const { args } = await run({
+        agentType: 'codex',
+        commandVersion: undefined,
+        resumeSessionId,
+        systemPrompt: coreInstruction,
+      });
+
+      expect(args).toContain(`developer_instructions=${JSON.stringify(coreInstruction)}`);
+      expect(args).not.toContain('--append-system-prompt-file');
+    }
+  });
 });

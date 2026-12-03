@@ -26,6 +26,7 @@ import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
 import { prepareClaudeCodeSystemPrompt } from '../adapters/claudeCode/systemPrompt';
 import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
 import {
+  buildCodexDeveloperInstructionsArgs,
   buildCodexLobeHubContextArgs,
   type CodexJwtFile,
   createCodexJwtFile,
@@ -138,7 +139,7 @@ export interface SpawnAgentOptions {
    */
   signal?: AbortSignal;
   /**
-   * (Claude Code only) Text appended to the agent's own system prompt on every
+   * (Claude Code and Codex) Text appended to the agent's own system prompt on every
    * launch, resumed ones included: the LobeHub agent's core instruction and the
    * platform rules the dispatcher adds to it. Unlike the prompt's system
    * context it never shows as words the user said. Ignored by a Claude Code
@@ -453,7 +454,11 @@ const spawnCliAgent = async (
   const args = getHarnessArgsBuilder(options.agentType)({
     configArgs:
       options.agentType === 'codex'
-        ? [...buildCodexLobeHubContextArgs(childEnv), ...(codexJwtFile?.args ?? [])]
+        ? [
+            ...buildCodexLobeHubContextArgs(childEnv),
+            ...(codexJwtFile?.args ?? []),
+            ...buildCodexDeveloperInstructionsArgs(options.systemPrompt, options.extraArgs),
+          ]
         : undefined,
     extraArgs: options.extraArgs ?? [],
     includePartialMessages: options.includePartialMessages ?? false,

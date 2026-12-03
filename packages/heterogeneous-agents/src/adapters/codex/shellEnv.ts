@@ -57,6 +57,23 @@ export const toTomlBasicString = (value: string): string => {
   return `${encoded}"`;
 };
 
+/**
+ * `-c developer_instructions=...` override appending LobeHub's system prompt
+ * (identity line and the agent's core instruction) to Codex's own instructions.
+ * Applies to `codex exec` and, through `buildCodexAppServerThreadParams`, to the
+ * app-server thread on every start and resume, so it follows the account across
+ * devices. Empty text adds nothing, and a launch that already sets
+ * `developer_instructions` keeps its own.
+ */
+export const buildCodexDeveloperInstructionsArgs = (
+  systemPrompt: string | undefined,
+  args: readonly string[] = [],
+): string[] => {
+  if (!systemPrompt?.trim()) return [];
+  if (args.some((arg) => /(^|\s)developer_instructions\s*=/.test(arg))) return [];
+  return ['-c', `developer_instructions=${toTomlBasicString(systemPrompt)}`];
+};
+
 export const buildCodexShellEnvSetArgs = (key: string, value: string): string[] => [
   '-c',
   `${CODEX_SHELL_ENV_SET_PREFIX}${key}=${toTomlBasicString(value)}`,

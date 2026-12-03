@@ -71,6 +71,7 @@ import type {
 import {
   AgentStreamPipeline,
   buildAgentInput,
+  buildCodexDeveloperInstructionsArgs,
   createFileStoreImageUploader,
   detectDshCommand,
   DSH_COMMAND,
@@ -1584,7 +1585,14 @@ export default class HeterogeneousAgentCtr {
         systemContext: params.systemContext,
       });
       spawnPlan = await buildHeterogeneousSpawnPlan(session.agentType, {
-        args: [...session.args, ...(systemPrompt?.args ?? [])],
+        args: [
+          ...session.args,
+          ...(systemPrompt?.args ?? []),
+          ...buildCodexDeveloperInstructionsArgs(
+            session.agentType === 'codex' ? params.systemPrompt : undefined,
+            session.args,
+          ),
+        ],
         cliVersion: session.cliVersion,
         helpers: {
           buildAgentInput: async (agentType, input) => {

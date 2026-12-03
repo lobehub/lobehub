@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildCodexDeveloperInstructionsArgs,
   buildCodexLobeHubContextArgs,
   createCodexJwtFile,
   LOBEHUB_JWT_FILE_ENV,
@@ -112,5 +113,22 @@ describe('createCodexJwtFile', () => {
     } finally {
       await live.cleanup();
     }
+  });
+});
+
+describe('buildCodexDeveloperInstructionsArgs', () => {
+  it('passes the prompt as a developer_instructions override Codex decodes losslessly', () => {
+    const prompt = 'Prefer pnpm.\n\n"Quote" and \\ backslash';
+    const args = buildCodexDeveloperInstructionsArgs(prompt);
+    expect(args[0]).toBe('-c');
+    expect(decode(args[1])).toEqual({ key: 'developer_instructions', value: prompt });
+  });
+
+  it('adds nothing for empty text or when the launch already sets it', () => {
+    expect(buildCodexDeveloperInstructionsArgs(undefined)).toEqual([]);
+    expect(buildCodexDeveloperInstructionsArgs('  ')).toEqual([]);
+    expect(
+      buildCodexDeveloperInstructionsArgs('x', ['-c', 'developer_instructions="mine"']),
+    ).toEqual([]);
   });
 });

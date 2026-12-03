@@ -31,7 +31,7 @@ describe('buildHeterogeneousSystemPrompt', () => {
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
     expect(
-      buildHeterogeneousSystemPrompt('codex', { shareVisitor: true, systemRole: 'Answer.' }),
+      buildHeterogeneousSystemPrompt('cursor', { shareVisitor: true, systemRole: 'Answer.' }),
     ).toBeUndefined();
   });
 });

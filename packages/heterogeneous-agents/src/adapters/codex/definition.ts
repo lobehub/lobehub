@@ -1,6 +1,7 @@
 import type { HarnessDefinition } from '../types';
 
 export const codexDefinition = {
+  appendsSystemPrompt: true,
   cliDetection: {
     validateKeywords: ['codex'],
   },

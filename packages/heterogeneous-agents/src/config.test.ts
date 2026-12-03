@@ -111,7 +111,8 @@ describe('heterogeneous agent config', () => {
 
   it('applies the core instruction only where the agent appends it to its system prompt', () => {
     expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
-    expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
+    expect(usesHeterogeneousAgentSystemRole('codex')).toBe(true);
+    expect(usesHeterogeneousAgentSystemRole('cursor')).toBe(false);
     expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
   });
 });

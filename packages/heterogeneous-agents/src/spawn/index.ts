@@ -57,6 +57,7 @@ export {
   resolveCodexInitialModel,
 } from '../adapters/codex/modelResolution';
 export {
+  buildCodexDeveloperInstructionsArgs,
   buildCodexLobeHubContextArgs,
   buildCodexShellEnvSetArgs,
   CODEX_LOBEHUB_CONTEXT_ENV_KEYS,
