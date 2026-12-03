@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as channelLookup from '@/business/server/channel/deliveryChannels';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agents, signals, topics, users, workspaceAuditLogs, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -159,6 +160,24 @@ describe('generic webhook management', () => {
     expect(moved.identifier).toBe('ci-alerts');
   });
 
+  it('returns a retryable CONFLICT without applying any part of a stale settings edit', async () => {
+    const { item } = await caller().create({ agentId });
+    // The outer request has read its row; another editor saves before it finishes authorization.
+    boundary.canEdit.mockImplementationOnce(async () => {
+      await caller().update({ id: item.id, topicMode: 'reuse' });
+    });
+    await expect(
+      caller().update({ autoApprove: true, id: item.id, name: 'Stale' }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringMatching(/reload/i),
+    });
+    expect(await caller().get({ id: item.id })).toMatchObject({
+      name: null,
+      source: { autoApprove: false, topicMode: 'reuse' },
+    });
+  });
+
   it("never gives two of an agent's webhooks the same identifier", async () => {
     const first = await caller().create({ agentId, name: '告警' });
     const second = await caller().create({ agentId, name: '通知' });
@@ -241,6 +260,14 @@ describe('generic webhook management', () => {
       agentId: `${agentId}-private`,
       instructions: 'Read the payroll sheet',
     });
+    const route = { channelId: 'chn_payroll', id: 'rt_payroll', instructions: 'Only flag raises' };
+    await new InboundWebhookModel(db, creator, workspaceId).update(created.item.id, {
+      config: { autoApprove: true, routes: [route], topicMode: 'new' },
+    });
+    const visible = new Map([[route.channelId, { projectId: null, title: 'Payroll' }]]);
+    const channelAccess = vi
+      .spyOn(channelLookup, 'visibleDeliveryChannels')
+      .mockResolvedValueOnce(visible);
     const [seen] = await inWorkspace(colleague, 'admin').list();
     expect(seen).toMatchObject({
       agent: null,
@@ -248,11 +275,25 @@ describe('generic webhook management', () => {
       id: created.item.id,
       instructions: null,
     });
+    expect(JSON.stringify(seen)).not.toContain(route.instructions);
     const [own] = await inWorkspace(creator).list();
     expect(own).toMatchObject({
       endpoint: created.item.endpoint,
       instructions: 'Read the payroll sheet',
+      routes: [route],
     });
+    expect(own.source).not.toHaveProperty('routes');
+    // Making the agent public does not make the destination Channel public.
+    await db
+      .update(agents)
+      .set({ visibility: 'public' })
+      .where(eq(agents.id, `${agentId}-private`));
+    const shared = await inWorkspace(colleague).get({ id: created.item.id });
+    expect(shared.agent?.id).toBe(`${agentId}-private`);
+    expect(JSON.stringify(shared)).not.toContain(route.instructions);
+    channelAccess.mockResolvedValueOnce(visible);
+    const member = await inWorkspace(colleague).get({ id: created.item.id });
+    expect(member.routes).toMatchObject([{ ...route, channelTitle: 'Payroll' }]);
   });
 
   it("lets an admin pause a private agent's webhook, but not change, test or read it", async () => {

@@ -3,7 +3,11 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  resolveToolMode,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -25,6 +29,10 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
 
@@ -104,6 +112,7 @@ export const execAgentTurn = async (
   runFee: RunFeeClaim = {},
 ): Promise<ExecAgentResult> => {
   const {
+    [webhookRouteGrantKey]: webhookRouteGrant,
     additionalPluginIds,
     exclusivePluginIds,
     agentId,
@@ -304,6 +313,10 @@ export const execAgentTurn = async (
       },
     ),
   );
+
+  // Never widen the conversation's Chat tool whitelist to accommodate a route.
+  if (webhookRouteGrant && resolveToolMode(agentConfig.chatConfig) === 'chat')
+    throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
 
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
@@ -668,6 +681,12 @@ export const execAgentTurn = async (
   );
 
   if (isHeteroAgent) {
+    // External harnesses do not execute this server builtin. Use the actual
+    // dispatch decision (including a reused topic's model), not the agent default.
+    if (webhookRouteGrant) {
+      await updateAbortedAssistantMessage(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+      throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+    }
     const heteroResult = await traceSendStage('hetero_dispatch', () =>
       dispatchHeteroAgent(
         {
@@ -972,6 +991,7 @@ export const execAgentTurn = async (
         userAgent,
         userInterventionConfig,
         userTimezone,
+        webhookRouteGrant,
       },
     ),
   );

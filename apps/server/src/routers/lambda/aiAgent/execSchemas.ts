@@ -343,6 +343,9 @@ export const ExecAgentFieldsSchema = z.object({
     .refine((value) => value !== RequestTrigger.Bot, {
       message: 'The bot trigger is reserved for authenticated server-side bot ingress',
     })
+    .refine((value) => value !== RequestTrigger.Webhook, {
+      message: 'The webhook trigger is reserved for server-side webhook ingress',
+    })
     .optional(),
   /**
    * The operation the launching agent's run belongs to, when another agent

@@ -12,6 +12,8 @@ export const WebhookRenders: Record<string, BuiltinRender> = {
   [WebhookApiName.deleteWebhook]: DeleteWebhookRender as BuiltinRender,
   [WebhookApiName.listWebhookCalls]: ListWebhookCallsRender as BuiltinRender,
   [WebhookApiName.listWebhooks]: ListWebhooksRender as BuiltinRender,
+  [WebhookApiName.removeWebhookRoute]: WebhookResultRender as BuiltinRender,
   [WebhookApiName.sendTestWebhook]: SendTestWebhookRender as BuiltinRender,
+  [WebhookApiName.setWebhookRoute]: WebhookResultRender as BuiltinRender,
   [WebhookApiName.updateWebhook]: WebhookResultRender as BuiltinRender,
 };

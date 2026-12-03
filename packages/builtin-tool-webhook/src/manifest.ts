@@ -90,6 +90,59 @@ export const WebhookManifest: BuiltinToolManifest = {
       },
     },
     {
+      name: WebhookApiName.setWebhookRoute,
+      humanIntervention: 'required',
+      description:
+        'Attach or update a Layer 2 Channel delivery route on an existing custom webhook for this Channel (or Thread). Lets one webhook fan out to multiple Channels with different screening and formatting rules; turns autoApprove on.',
+      parameters: {
+        type: 'object',
+        required: ['webhookId', 'instructions'],
+        properties: {
+          enabled: {
+            description:
+              'Whether this route is active (default true). Pass false to pause deliveries to this Channel without deleting the rule.',
+            type: 'boolean',
+          },
+          instructions: {
+            description:
+              'Screening criteria and formatting instructions for this Channel: specify which events match, how to format the post, and what to ignore.',
+            type: 'string',
+          },
+          target: {
+            description:
+              "Where matching events post in this Channel: 'channel' (default) = the Channel's main timeline, 'thread' = only the Thread this conversation is in.",
+            enum: ['channel', 'thread'],
+            type: 'string',
+          },
+          webhookId,
+        },
+      },
+    },
+    {
+      name: WebhookApiName.removeWebhookRoute,
+      humanIntervention: 'required',
+      description:
+        'Remove a Layer 2 Channel delivery route from a custom webhook, stopping routed deliveries to that Channel without affecting other Channels or the webhook itself.',
+      parameters: {
+        type: 'object',
+        required: ['webhookId'],
+        properties: {
+          routeId: {
+            description:
+              'Specific route id (rt_…) from listWebhooks (webhooks[].routes[].id). Omit to remove the route for the current Channel or Thread.',
+            type: 'string',
+          },
+          target: {
+            description:
+              "When routeId is omitted: 'channel' (default) removes the route for this Channel's main timeline; 'thread' removes the route for this Thread.",
+            enum: ['channel', 'thread'],
+            type: 'string',
+          },
+          webhookId,
+        },
+      },
+    },
+    {
       name: WebhookApiName.sendTestWebhook,
       humanIntervention: 'required',
       description:
