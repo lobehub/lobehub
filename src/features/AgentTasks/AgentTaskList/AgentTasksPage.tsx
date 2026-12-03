@@ -140,6 +140,38 @@ export const resolveHeaderEmptyHero = ({
   isOrdinaryCollection: boolean;
 }) => isOrdinaryCollection && isEmptyHero && !hasOnlyArchivedTasks;
 
+/**
+ * Which request the header's refresh spinner follows: the surface actually
+ * rendered. The scheduled calendar loads (and polls) its own month, so it gets
+ * none; the empty hero replaces the board, so there the page's list request is
+ * what the user sees.
+ */
+export const resolveHeaderRefreshing = ({
+  boardRevalidating,
+  collectionRevalidating,
+  isBoardView,
+  isCalendarView,
+  isEmptyHero,
+  isMineBoard,
+  isOrdinaryCollection,
+  listRevalidating,
+}: {
+  boardRevalidating: boolean;
+  collectionRevalidating: boolean;
+  isBoardView: boolean;
+  isCalendarView: boolean;
+  isEmptyHero: boolean;
+  isMineBoard: boolean;
+  isOrdinaryCollection: boolean;
+  listRevalidating: boolean;
+}): boolean => {
+  if (isCalendarView) return false;
+  if (isOrdinaryCollection) {
+    return isBoardView && !isEmptyHero ? boardRevalidating : listRevalidating;
+  }
+  return isMineBoard ? boardRevalidating : collectionRevalidating;
+};
+
 interface AgentTasksPageProps {
   /**
    * When provided, the page is scoped to a single agent's tasks; otherwise it
@@ -584,17 +616,16 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // A persisted copy paints at once and can be stale: show the refresh in the
   // header, like the sidebar's topic list, instead of letting it pass as current.
   const [isBoardRevalidating, setBoardRevalidating] = useState(false);
-  // The scheduled calendar loads its own month and polls it every minute, so it
-  // gets no indicator: the list fetch behind it is not what the grid shows.
-  const isRefreshing = isCalendarView
-    ? false
-    : isBoardView && isOrdinaryCollection
-      ? isBoardRevalidating
-      : isOrdinaryCollection
-        ? isRevalidating
-        : isMineBoard
-          ? isBoardRevalidating
-          : collectionSWR.isRevalidating;
+  const isRefreshing = resolveHeaderRefreshing({
+    boardRevalidating: isBoardRevalidating,
+    collectionRevalidating: collectionSWR.isRevalidating,
+    isBoardView,
+    isCalendarView,
+    isEmptyHero,
+    isMineBoard,
+    isOrdinaryCollection,
+    listRevalidating: isRevalidating,
+  });
 
   const headerVisibility = getTaskPageHeaderVisibility({
     agentId,
