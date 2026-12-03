@@ -69,6 +69,7 @@
     "./imageParameters": "./src/const/imageParameters.ts",
     "./opencodeCodingPlan": "./src/aiModels/opencodeCodingPlan.ts",
     "./opencodeZen": "./src/aiModels/opencodeZen.ts",
+    "./openrelay": "./src/aiModels/openrelay.ts",
     "./openrouter": "./src/aiModels/openrouter/index.ts",
     "./perplexity": "./src/aiModels/perplexity.ts",
     "./ppio": "./src/aiModels/ppio.ts",

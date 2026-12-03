@@ -1,0 +1,54 @@
+---
+title: 在 LobeHub 中使用 OpenRelay
+description: 在 LobeHub 中填写 OpenRelay API 密钥，使用 Kimi K3.1 Pro、DeepSeek V4.1 Flash、GLM-5.3-Flash 和 Gemma 4 31B 进行对话。
+tags:
+  - LobeHub
+  - OpenRelay
+  - API密钥
+  - Web UI
+---
+
+# 在 LobeHub 中使用 OpenRelay
+
+[OpenRelay](https://openrelay.inc) 通过兼容 OpenAI 的 API（`https://inference.openrelay.inc/v1`）提供 Kimi K3.1 Pro、DeepSeek V4.1 Flash、GLM-5.3-Flash 和 Gemma 4 31B，以及 `bge-m3` 嵌入模型。
+
+本文档将指导你如何在 LobeHub 中使用 OpenRelay：
+
+<Steps>
+  ### 步骤一：创建 OpenRelay API 密钥
+
+  - 注册并登录 [OpenRelay 控制台](https://app.openrelay.inc)。
+  - OpenRelay 按 token 从预付余额中计费。新账户需要先充值，才能发出第一个请求。
+  - 创建一个 API 密钥，密钥以 `or_` 开头。
+
+  <Callout type={'warning'}>
+    请妥善保存 API 密钥，不要分享给他人。
+  </Callout>
+
+  ### 步骤二：在 LobeHub 中配置 OpenRelay
+
+  - 打开 **应用设置 → AI 服务商**，选择 `OpenRelay`。
+  - 打开该服务商并填入 API 密钥。
+  - 在 **连通性检查** 中点击 **检查**。检查会向 `openrelay/gemma-4-31b` 发送一个简短请求，因此账户余额充值后才能通过。
+
+  请求由 LobeHub 服务端发往 OpenRelay，而不是由浏览器直接发出。模型列表已内置，因此没有 **获取模型列表** 按钮。
+
+  ### 步骤三：选择模型
+
+  为你的助手选择以下模型之一：
+
+  | 模型 ID                           | 上下文窗口   | 最大输出    | 图片输入                  | 推理                            |
+  | ------------------------------- | ------- | ------- | --------------------- | ----------------------------- |
+  | `openrelay/kimi-k3.1-pro`       | 262,144 | 262,144 | 支持                    | 默认开启。强度：none（关闭）、low、high、max |
+  | `openrelay/deepseek-v4.1-flash` | 393,216 | 384,000 | 支持（JPEG、PNG、GIF、WebP） | 默认开启。强度：none（关闭）、low、high、max |
+  | `openrelay/glm-5.3-flash`       | 262,144 | 131,072 | 支持                    | 始终开启                          |
+  | `openrelay/gemma-4-31b`         | 256,000 | 32,768  | 不支持（仅文本）              | 默认关闭。强度：none（关闭）或 high（开启）    |
+
+  以上四个模型均支持工具调用和 JSON Schema 结构化输出。Kimi K3.1 Pro 不接受 `frequency_penalty` 和 `presence_penalty`，因此 LobeHub 为该模型隐藏了这两项设置。
+
+  <Callout type={'info'}>
+    提示词缓存自动生效，命中缓存的输入 token 按更低的缓存输入价格计费，无需额外配置。当前价格请参考 [OpenRelay 定价](https://docs.openrelay.inc/docs/inference/pricing)。
+  </Callout>
+</Steps>
+
+至此你已经可以在 LobeHub 中使用 OpenRelay 的模型进行对话了。自部署时可用的服务端环境变量见 [OpenRelay 环境变量](/zh/docs/self-hosting/environment-variables/model-provider#openrelay)。
