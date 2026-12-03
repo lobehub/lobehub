@@ -4,9 +4,11 @@ const mocks = vi.hoisted(() => ({
   callConnectorToolById: vi.fn(),
   composioManifests: vi.fn(),
   executeTool: vi.fn(),
+  getAgentToolPolicy: vi.fn(),
   getAgentVisibility: vi.fn(),
   queryByConnector: vi.fn(),
   resolveByIdentifiers: vi.fn(),
+  resolveRunSettings: vi.fn(),
   resolveTopicWorkspace: vi.fn(),
   resolveToolSets: vi.fn(),
   skillManifests: vi.fn(),
@@ -15,11 +17,21 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/server/routers/lambda/aiAgent/guards', () => ({
   resolveHeteroTopicWorkspace: mocks.resolveTopicWorkspace,
 }));
+vi.mock('@/server/services/aiAgent/pipeline/runSettings', () => ({
+  resolveRunSettings: mocks.resolveRunSettings,
+}));
+vi.mock('@/server/services/aiAgent/runFacts', () => ({ createRunFacts: () => ({}) }));
+vi.mock('@/server/featureFlags', () => ({
+  getServerFeatureFlagsStateFromRuntimeConfig: async () => ({}),
+}));
+vi.mock('@lobechat/builtin-tools/featureGates', () => ({ getFeatureDisabledToolIds: () => [] }));
 vi.mock('@lobechat/builtin-tools', () => ({
+  getUnavailableBuiltinToolIds: (_: unknown, __: unknown, uninstalled: string[]) => uninstalled,
   builtinTools: [
     ...[
       { discoverable: false, identifier: 'agent-signal-review' },
       { identifier: 'lobe-agent' },
+      { identifier: 'lobe-user-memory' },
     ].map((tool) => ({
       ...tool,
       manifest: {
@@ -74,6 +86,7 @@ vi.mock('@/database/models/user', () => ({
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
     existsById = async () => true;
+    getAgentToolPolicy = mocks.getAgentToolPolicy;
     getAgentVisibility = mocks.getAgentVisibility;
   },
 }));
@@ -114,6 +127,11 @@ describe('HeteroToolBridge', () => {
     mocks.skillManifests.mockResolvedValue([]);
     mocks.getAgentVisibility.mockResolvedValue('private');
     mocks.resolveByIdentifiers.mockResolvedValue([]);
+    mocks.getAgentToolPolicy.mockResolvedValue({ chatConfig: {}, plugins: [] });
+    mocks.resolveRunSettings.mockResolvedValue({
+      globalMemoryEnabled: true,
+      uninstalledBuiltinIds: [],
+    });
     mocks.queryByConnector.mockResolvedValue([]);
   });
 
@@ -227,6 +245,32 @@ describe('HeteroToolBridge', () => {
     });
   });
 
+  it('keeps the agent’s read-only memory permission', async () => {
+    mocks.getAgentToolPolicy.mockResolvedValue({
+      chatConfig: { memory: { toolPermission: 'read-only' } },
+      plugins: [],
+    });
+    await bridge().exec({ api: 'run', identifier: 'lobe-user-memory' });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ memoryToolPermission: 'read-only' }),
+    );
+  });
+
+  it.each([
+    ['memory is off', { globalMemoryEnabled: false, uninstalledBuiltinIds: [] }],
+    [
+      'the tool is uninstalled',
+      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['lobe-user-memory'] },
+    ],
+  ])('refuses the memory tool when %s', async (_, settings) => {
+    mocks.resolveRunSettings.mockResolvedValue(settings);
+    await expect(bridge().exec({ api: 'run', identifier: 'lobe-user-memory' })).rejects.toThrow(
+      'not available',
+    );
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
   it.each(['agent-signal-review', 'lobe-agent'])(
     'neither lists nor runs %s, which only a native run can host',
     async (identifier) => {
@@ -269,6 +313,15 @@ describe('HeteroToolBridge.resolveRun', () => {
     await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).rejects.toThrow(
       'outside the caller scope',
     );
+  });
+
+  it('refuses an eval run, which must not reach the user’s real memory', async () => {
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'eval' }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      }),
+    ).rejects.toThrow('eval runs');
   });
 
   it('refuses a bot run, whose sender may not be the owner', async () => {

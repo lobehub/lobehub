@@ -1,4 +1,5 @@
-import { builtinTools } from '@lobechat/builtin-tools';
+import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
+import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import {
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
@@ -6,7 +7,7 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import { RequestTrigger } from '@lobechat/types';
+import { getOptedInPluginIds, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
 
@@ -18,9 +19,12 @@ import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
+import { resolveRunSettings } from '@/server/services/aiAgent/pipeline/runSettings';
+import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import { ComposioService } from '@/server/services/composio';
 import { callConnectorToolById } from '@/server/services/connector/exec';
 import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDispatch';
@@ -62,7 +66,12 @@ const MAX_CATEGORY_LISTING = 50;
 /** The conversation a bridged call acts in; always read from the server, never the client. */
 export interface HeteroToolRun {
   agentId: string;
+  groupId?: string;
+  /** The user message the run answers. */
+  messageId?: string;
   operationId: string;
+  taskId?: string;
+  threadId?: string;
   topicId?: string;
   userId: string;
   workspaceId?: string;
@@ -163,7 +172,11 @@ export class HeteroToolBridge {
     const [operation] = await db
       .select({
         agentId: agentOperations.agentId,
+        appContext: agentOperations.appContext,
+        groupId: agentOperations.chatGroupId,
         status: agentOperations.status,
+        taskId: agentOperations.taskId,
+        threadId: agentOperations.threadId,
         topicId: agentOperations.topicId,
         trigger: agentOperations.trigger,
         userId: agentOperations.userId,
@@ -195,12 +208,20 @@ export class HeteroToolBridge {
         'LobeHub tools are not available in bot conversations yet',
         'FORBIDDEN',
       );
+    // An eval attempt may only touch its own isolated memory and frozen connectors, which a
+    // bridged call cannot reach; it must not fall back to the user's real ones.
+    if (operation.trigger === RequestTrigger.Eval)
+      throw new HeteroToolBridgeError('LobeHub tools are not available in eval runs', 'FORBIDDEN');
     if (!operation.agentId)
       throw new HeteroToolBridgeError('Operation has no agent to run tools for', 'FORBIDDEN');
 
     return {
       agentId: operation.agentId,
+      groupId: operation.groupId ?? undefined,
+      messageId: operation.appContext?.sourceMessageId,
       operationId: params.operationId,
+      taskId: operation.taskId ?? undefined,
+      threadId: operation.threadId ?? undefined,
       topicId: operation.topicId ?? undefined,
       userId: params.userId,
       workspaceId: operation.workspaceId ?? undefined,
@@ -347,7 +368,10 @@ export class HeteroToolBridge {
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
-    const agentVisibility = await this.getAgentVisibility();
+    const [agentVisibility, { chatConfig }] = await Promise.all([
+      this.getAgentVisibility(),
+      this.getToolSettings(),
+    ]);
     const result = await service.executeTool(
       {
         apiName,
@@ -361,8 +385,13 @@ export class HeteroToolBridge {
         agentId: this.run.agentId,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
+        groupId: this.run.groupId,
+        memoryToolPermission: chatConfig?.memory?.toolPermission,
+        messageId: this.run.messageId,
         operationId: this.run.operationId,
         serverDB: this.db,
+        taskId: this.run.taskId,
+        threadId: this.run.threadId,
         toolManifestMap: { [manifest.identifier]: manifest },
         topicId: this.run.topicId,
         userId: this.run.userId,
@@ -371,6 +400,39 @@ export class HeteroToolBridge {
     );
     return toExecResult(result);
   };
+
+  private toolSettings?: ReturnType<HeteroToolBridge['readToolSettings']>;
+
+  private getToolSettings = () => (this.toolSettings ??= this.readToolSettings());
+
+  /**
+   * What the agent's and the user's settings turn off, as native discovery applies them: memory,
+   * web search, uninstalled builtins and tools behind a feature flag.
+   */
+  private async readToolSettings() {
+    const { agentId, userId, workspaceId } = this.run;
+    const [policy, featureFlags] = await Promise.all([
+      new AgentModel(this.db, userId, workspaceId).getAgentToolPolicy(agentId),
+      // Unreadable flags keep their tools out.
+      getServerFeatureFlagsStateFromRuntimeConfig(userId).catch(() => undefined),
+    ]);
+    const chatConfig = policy?.chatConfig;
+    const { globalMemoryEnabled, uninstalledBuiltinIds } = await resolveRunSettings({
+      agentConfig: { chatConfig } as Parameters<typeof resolveRunSettings>[0]['agentConfig'],
+      runFacts: createRunFacts({ db: this.db, userId, workspaceId }),
+      workspaceId,
+    });
+    const optedInIds = getOptedInPluginIds(policy?.plugins ?? undefined);
+    return {
+      chatConfig,
+      disabledIds: new Set([
+        ...getFeatureDisabledToolIds(featureFlags),
+        ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
+        ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
+        ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),
+      ]),
+    };
+  }
 
   private agentVisibility?: Promise<'private' | 'public' | null>;
 
@@ -437,7 +499,10 @@ export class HeteroToolBridge {
 
   private loadBuiltinCatalog = () => {
     this.builtinCatalog ??= (async () => {
-      const allowed = await this.getDispatchFilter();
+      const [allowed, { disabledIds }] = await Promise.all([
+        this.getDispatchFilter(),
+        this.getToolSettings(),
+      ]);
       return builtinTools
         .filter(
           (tool) =>
@@ -445,6 +510,7 @@ export class HeteroToolBridge {
             // verifier, …), which inject them explicitly; no agent picks them up by itself.
             tool.discoverable !== false &&
             !EXCLUDED_BUILTIN_IDS.has(tool.identifier) &&
+            !disabledIds.has(tool.identifier) &&
             hasServerRuntime(tool.identifier),
         )
         .map((tool) => {
