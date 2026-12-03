@@ -5,6 +5,8 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { DEFAULT_SKILL_GRADIENT, getSkillCategoryStyle } from './skillCategoryStyle';
 import SkillIcon from './SkillIcon';
 import SkillPromptSend from './SkillPromptSend';
@@ -91,7 +93,7 @@ const SkillPromptMock = memo<SkillPromptMockProps>(({ agents, category, identifi
       />
       <div {...stylex.props(styles.input)}>
         <span {...stylex.props(styles.chip)}>
-          <SkillIcon category={category} size={18} />
+          <SkillIcon category={category} size={ICON_SIZE.lg} />
           <Text ellipsis fontSize={13} weight={500}>
             {name}
           </Text>

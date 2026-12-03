@@ -28,6 +28,14 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
     white-space: nowrap;
   `,
+  iconSlot: css`
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
+  `,
   chipLabel: css`
     overflow: hidden;
     max-width: 160px;

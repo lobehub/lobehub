@@ -134,7 +134,6 @@ const DecisionItem = ({
     <Icon
       color={cssVar.colorTextTertiary}
       icon={MessageCircleQuestion}
-      size={16}
       style={{ flex: 'none', marginBlockStart: 2 }}
     />
     <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -149,7 +148,6 @@ const DecisionItem = ({
           <Icon
             color={cssVar.colorPrimary}
             icon={ArrowRight}
-            size={14}
             style={{ flex: 'none', marginBlockStart: 3 }}
           />
           <Text style={{ wordBreak: 'break-word' }} weight={500}>
@@ -249,7 +247,7 @@ const OpenItem = ({
   tone: string;
 }) => (
   <Flexbox horizontal className={styles.item} gap={12}>
-    <Icon color={tone} icon={icon} size={16} style={{ flex: 'none', marginBlockStart: 2 }} />
+    <Icon color={tone} icon={icon} style={{ flex: 'none', marginBlockStart: 2 }} />
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
       <Text style={{ wordBreak: 'break-word' }} weight={500}>
         {title}

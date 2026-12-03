@@ -6,6 +6,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useProviderName } from '@/hooks/useProviderName';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
@@ -79,7 +80,7 @@ const MusicErrorItem = memo<MusicErrorItemProps>(
           justify={'center'}
           style={{ flex: 'none', height: 48, width: 48 }}
         >
-          <Icon color={cssVar.colorError} icon={TriangleAlertIcon} size={24} />
+          <Icon color={cssVar.colorError} icon={TriangleAlertIcon} size={ICON_SIZE.xxl} />
         </Flexbox>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Text strong>{title}</Text>

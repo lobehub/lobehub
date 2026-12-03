@@ -28,7 +28,7 @@ const TaskSectionHeader = memo<TaskSectionHeaderProps>(
     const hasCount = count !== undefined && count !== null && count !== false && count !== '';
     const content = (
       <>
-        <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />
+        <Icon color={cssVar.colorTextDescription} icon={icon} />
         <Text weight={500}>{title}</Text>
         {hasCount &&
           (typeof count === 'string' || typeof count === 'number' ? (

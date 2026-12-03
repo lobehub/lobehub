@@ -17,6 +17,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   getTransparentDragImage,
   useDragActive,
@@ -428,7 +429,7 @@ const MasonryFileItem = memo<MasonryFileItemProps>(
         {isPrivate && (
           <Tooltip title={t('resources.visibility.privateTooltip', { ns: 'chat' })}>
             <div className={styles.privateBadge}>
-              <Icon icon={LockIcon} size={14} />
+              <Icon icon={LockIcon} size={ICON_SIZE.sm} />
             </div>
           </Tooltip>
         )}

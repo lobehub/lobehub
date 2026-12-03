@@ -93,7 +93,7 @@ const GoalReportPage = memo<{ documentId: string }>(({ documentId }) => {
           }}
         />
         <div className={styles.expand}>
-          <Button icon={<Maximize2 size={14} />} shape={'round'} onClick={expand}>
+          <Button icon={<Maximize2 size={'1em'} />} shape={'round'} onClick={expand}>
             {t('goalProcess.result.report.expand')}
           </Button>
         </div>

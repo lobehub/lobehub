@@ -9,6 +9,7 @@ import { Brain, ClipboardCheck } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import PortalResourceCard from '@/features/Conversation/components/PortalResourceCard';
 import {
   getMemoryDetailPath,
@@ -68,9 +69,11 @@ const RECEIPT_ROLLBACK_ERROR_FALLBACK = {
 } as const;
 
 const renderReceiptIcon = (kind: AgentSignalReceiptView['kind']) => {
-  if (kind === 'skill') return <SkillsIcon size={28} />;
+  if (kind === 'skill') return <SkillsIcon size={ICON_DISPLAY_SIZE.xs} />;
   const LucideIconComponent = RECEIPT_LUCIDE_ICON_BY_KIND[kind];
-  return LucideIconComponent ? <Icon icon={LucideIconComponent} size={28} /> : null;
+  return LucideIconComponent ? (
+    <Icon icon={LucideIconComponent} size={ICON_DISPLAY_SIZE.xs} />
+  ) : null;
 };
 
 interface AgentSignalReceiptListProps {

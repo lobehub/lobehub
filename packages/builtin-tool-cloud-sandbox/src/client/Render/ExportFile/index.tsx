@@ -11,6 +11,7 @@ import type { ExportFileState } from '../../../types';
 
 const styles = stylex.create({
   container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
+  statusRow: { fontSize: '12px' },
 });
 
 interface ExportFileParams {
@@ -48,11 +49,16 @@ const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
 
     return (
       <Flexbox className={stylex.props(styles.container).className} gap={8}>
-        <Flexbox horizontal align={'center'} gap={8}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.statusRow).className}
+          gap={8}
+        >
           {pluginState === undefined ? null : isSuccess ? (
-            <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={12} />
+            <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
           ) : (
-            <Icon color={cssVar.colorError} icon={CircleXIcon} size={12} />
+            <Icon color={cssVar.colorError} icon={CircleXIcon} />
           )}
           <Text code as={'span'} fontSize={12}>
             {isSuccess

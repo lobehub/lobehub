@@ -61,7 +61,7 @@ const AcceptanceOriginTopic = () => {
       onClick={openTopic}
     >
       <Flexbox horizontal align={'center'} gap={4}>
-        <Icon icon={MessagesSquare} size={13} />
+        <Icon icon={MessagesSquare} />
         {title}
       </Flexbox>
     </button>

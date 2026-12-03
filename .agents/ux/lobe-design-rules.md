@@ -249,3 +249,9 @@ Within each theme, show the same brand colors for an app in its sidebar link, ca
 ## LOBE-UX-035 — Start Marketplace connections at the appropriate step
 
 A chat channel opens its setup page from the catalog. A tool-only app starts its connector authorization from the catalog’s plus button. Use the capabilities available on the current deployment to choose the action, including for apps such as Slack that support both.
+
+## LOBE-UX-036 — An icon beside a label is never larger than the label
+
+When an icon sits in the same row as text (chips, banners, status lines, list titles, links, hand-built buttons, a disclosure chevron), its size must not exceed the label's font-size. Omit `size` so lobe-ui `Icon` inherits the label's font-size (1em; a lucide component used directly takes `size="1em"`), and set the font-size on the container the icon shares with the label rather than only on the label. Standalone icons (icon-only buttons, avatars, empty states) take `ICON_SIZE` / `ICON_DISPLAY_SIZE` from `@lobechat/const/iconSize`.
+
+Enforcement: `icon-size/no-literal-size` (scripts/iconSizeToken) rejects numeric `size` literals on lobe-ui `Icon` and lucide components. Source: user correction on the home messenger banner, an 18px icon beside 13px text (2026-12-03).

@@ -22,6 +22,7 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   artifactIconOf,
   openTargetOf,
@@ -196,6 +197,7 @@ const styles = createStaticStyles(({ css }) => ({
     border-radius: ${cssVar.borderRadiusSM};
 
     font: inherit;
+    font-size: 13px;
     color: ${cssVar.colorText};
     text-align: start;
 
@@ -306,7 +308,7 @@ const Subject = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeView }>
   ({ onSelect, view }) => (
     // A real button, so the node is reachable by Tab and opens on Enter / Space.
     <button className={styles.subject} type={'button'} onClick={() => onSelect(view.node.id)}>
-      <Icon color={cssVar.colorTextTertiary} icon={KIND_ICON[view.node.kind]} size={13} />
+      <Icon color={cssVar.colorTextTertiary} icon={KIND_ICON[view.node.kind]} />
       <span className={styles.subjectTitle}>{view.node.title}</span>
     </button>
   ),
@@ -360,7 +362,7 @@ const ArtifactCard = memo<{ artifact: GoalArtifactView }>(({ artifact }) => {
       {...(openable ? { onClick: () => open(artifact), type: 'button' as const } : {})}
     >
       <span className={styles.artifactIcon}>
-        <Icon color={cssVar.colorTextSecondary} icon={icon} size={16} />
+        <Icon color={cssVar.colorTextSecondary} icon={icon} size={ICON_SIZE.md} />
       </span>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis fontSize={13} weight={500}>
@@ -372,7 +374,9 @@ const ArtifactCard = memo<{ artifact: GoalArtifactView }>(({ artifact }) => {
           </Text>
         )}
       </Flexbox>
-      {openable && <Icon color={cssVar.colorTextQuaternary} icon={ArrowUpRight} size={14} />}
+      {openable && (
+        <Icon color={cssVar.colorTextQuaternary} icon={ArrowUpRight} size={ICON_SIZE.sm} />
+      )}
     </Flexbox>
   );
 });
@@ -440,7 +444,7 @@ const EventItem = memo<{
   return (
     <Flexbox horizontal className={styles.item} gap={10}>
       <span className={styles.badge} style={{ background: tone.bg }}>
-        <Icon color={tone.fg} icon={icon} size={12} />
+        <Icon color={tone.fg} icon={icon} size={ICON_SIZE.xs} />
       </span>
       <Flexbox flex={1} gap={6} style={{ minWidth: 0 }}>
         <Flexbox horizontal align={'center'} gap={6} style={{ minHeight: BADGE, minWidth: 0 }}>

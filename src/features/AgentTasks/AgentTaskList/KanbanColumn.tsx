@@ -14,6 +14,7 @@ import { EyeOff, MoreHorizontal, Plus } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { TaskKanbanGroupBy, TaskListItem } from '@/store/task/slices/list/initialState';
 import { densityVars } from '@/styles/densityVars';
 
@@ -305,7 +306,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
             </>
           ) : (
             <>
-              {statusIcon && <TaskStatusIcon size={18} status={statusIcon} />}
+              {statusIcon && <TaskStatusIcon size={ICON_SIZE.sm} status={statusIcon} />}
               <Text weight={500}>{label}</Text>
               <Text fontSize={12} type={'secondary'}>
                 {total}
@@ -350,7 +351,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
               title={t('taskList.kanban.addTask')}
               onClick={openCreate}
             >
-              <Icon icon={Plus} size={16} />
+              <Icon icon={Plus} size={ICON_SIZE.md} />
             </div>
           ) : (
             <div className={styles.emptyText}>{t('taskList.kanban.emptyColumn')}</div>

@@ -17,6 +17,7 @@
     "./styles": "./src/styles.ts"
   },
   "dependencies": {
+    "@lobechat/const": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/utils": "workspace:*",
     "anser": "^2.3.5"

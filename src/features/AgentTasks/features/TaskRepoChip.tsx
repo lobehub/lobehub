@@ -6,6 +6,7 @@ import { ChevronDownIcon, SquircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -112,7 +113,7 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
                   <Checkbox checked={isChecked} />
                 </span>
                 <span className={styles.icon}>
-                  <Github size={16} />
+                  <Github size={ICON_SIZE.md} />
                 </span>
                 <Flexbox flex={1} style={{ minWidth: 0 }}>
                   <div className={styles.rowTitle}>{getRepoName(repo)}</div>
@@ -128,11 +129,15 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
     // The muted directory trigger, not a chip — see `directoryTrigger`.
     const trigger = (
       <div className={cx(className ?? styles.directoryTrigger, disabled && styles.triggerDisabled)}>
-        {selected.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />}
+        {selected.length > 0 ? (
+          <Github size={ICON_SIZE.xs} />
+        ) : (
+          <Icon icon={SquircleDashed} size={ICON_SIZE.xs} />
+        )}
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
       </div>
     );
 

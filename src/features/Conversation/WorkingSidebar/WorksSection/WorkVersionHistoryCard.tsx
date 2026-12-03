@@ -5,6 +5,7 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskPriorityTag from '@/features/AgentTasks/features/TaskPriorityTag';
 import TaskStatusTag from '@/features/AgentTasks/features/TaskStatusTag';
 import { openArtboard } from '@/features/Artboard/openArtboard';
@@ -138,12 +139,16 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
         onClick={() => setExpanded((value) => !value)}
       >
         <span {...stylex.props(styles.toggle)}>
-          <ToggleIcon size={12} />
+          <ToggleIcon size={'1em'} />
         </span>
         {work.type === 'task' ? (
           <>
-            <TaskPriorityTag disableDropdown priority={work.task.priority} size={14} />
-            <TaskStatusTag disableDropdown size={14} status={toTaskStatus(work.task.status)} />
+            <TaskPriorityTag disableDropdown priority={work.task.priority} size={ICON_SIZE.xs} />
+            <TaskStatusTag
+              disableDropdown
+              size={ICON_SIZE.xs}
+              status={toTaskStatus(work.task.status)}
+            />
           </>
         ) : (
           <span {...stylex.props(styles.icon)}>

@@ -2,6 +2,7 @@ import { Center, Flexbox, Icon, Input, stopPropagation, Tooltip } from '@lobehub
 import { FileText, FolderIcon, LockIcon } from 'lucide-react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 
 import LibraryTags from '../../LibraryTags';
 import { styles } from './styles';
@@ -57,21 +58,21 @@ const FileListItemName = ({
       {isPrivate ? (
         <Tooltip title={privateTooltip}>
           <Center height={24} width={24}>
-            <Icon icon={LockIcon} size={24} />
+            <Icon icon={LockIcon} size={ICON_SIZE.xxl} />
           </Center>
         </Tooltip>
       ) : isFolder ? (
-        <Icon icon={FolderIcon} size={24} />
+        <Icon icon={FolderIcon} size={ICON_SIZE.xxl} />
       ) : isPage ? (
         emoji ? (
           <span style={{ fontSize: 24 }}>{emoji}</span>
         ) : (
           <Center height={24} width={24}>
-            <Icon icon={FileText} size={24} />
+            <Icon icon={FileText} size={ICON_SIZE.xxl} />
           </Center>
         )
       ) : (
-        <FileIcon fileName={name} fileType={fileType} size={24} />
+        <FileIcon fileName={name} fileType={fileType} size={ICON_SIZE.xxl} />
       )}
     </Flexbox>
     {isRenaming && isFolder ? (

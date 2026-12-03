@@ -28,6 +28,7 @@ const styles = stylex.create({
     marginInlineStart: 'auto',
   },
   optionRow: {
+    fontSize: '13px',
     minWidth: 0,
     paddingBlock: '2px',
     width: '100%',
@@ -128,7 +129,7 @@ const ShareCredContent = memo<ShareCredContentProps>(({ credId }) => {
   ).map((item) => ({
     label: (
       <Flexbox horizontal align={'center'} {...stylex.props(styles.optionRow)} gap={8}>
-        <Icon icon={item.icon} size={14} />
+        <Icon icon={item.icon} />
         <Text style={{ fontSize: 13, fontWeight: 500 }}>
           {tSetting(`workspace.general.transferScope.${item.label}`)}
         </Text>

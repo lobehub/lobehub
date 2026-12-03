@@ -85,7 +85,7 @@ const DeviceOptionRow = ({
                 {showReconnect ? (
                   <Button
                     className={stylex.props(styles.reconnectButton).className}
-                    icon={<Icon icon={RefreshCwIcon} size={10} />}
+                    icon={<Icon icon={RefreshCwIcon} />}
                     loading={reconnecting}
                     size={'small'}
                     variant={'ghost'}

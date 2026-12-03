@@ -23,6 +23,7 @@ import {
 import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
 import { densityVars } from '@/styles/densityVars';
@@ -273,7 +274,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
     ...(canStart
       ? [
           {
-            icon: <Play size={14} />,
+            icon: <Play size="1em" />,
             key: 'start',
             label: t('run.actions.start'),
             onClick: ({ domEvent }: any) => handleStart(domEvent),
@@ -282,7 +283,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
         ]
       : []),
     {
-      icon: <Pencil size={14} />,
+      icon: <Pencil size="1em" />,
       key: 'edit',
       label: t('run.actions.edit'),
       onClick: ({ domEvent }: any) => handleEdit(domEvent),
@@ -291,7 +292,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
       ? [
           {
             danger: true,
-            icon: <Square size={14} />,
+            icon: <Square size="1em" />,
             key: 'abort',
             label: t('run.actions.abort'),
             onClick: ({ domEvent }: any) => handleAbort(domEvent),
@@ -301,7 +302,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
     { type: 'divider' as const },
     {
       danger: true,
-      icon: <Trash2 size={14} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: t('run.actions.delete'),
       onClick: ({ domEvent }: any) => handleDelete(domEvent),
@@ -357,10 +358,14 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
                   e.stopPropagation();
                 }}
               >
-                <Ellipsis size={16} />
+                <Ellipsis size={ICON_SIZE.md} />
               </span>
             </DropdownMenu>
-            <Icon className={`${styles.arrowIcon} run-card-arrow`} icon={ArrowRight} size={16} />
+            <Icon
+              className={`${styles.arrowIcon} run-card-arrow`}
+              icon={ArrowRight}
+              size={ICON_SIZE.md}
+            />
           </Flexbox>
         </Flexbox>
 
@@ -388,16 +393,16 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
               </Flexbox>
               <Flexbox horizontal align="center" gap={12}>
                 <span className={`${styles.stat} ${styles.statSuccess}`}>
-                  <Icon icon={CheckCircle2} size={14} />
+                  <Icon icon={CheckCircle2} />
                   {passedCases}
                 </span>
                 <span className={`${styles.stat} ${styles.statError}`}>
-                  <Icon icon={XCircle} size={14} />
+                  <Icon icon={XCircle} />
                   {failedCases}
                 </span>
                 {errorCases > 0 && (
                   <span className={`${styles.stat} ${styles.statWarning}`}>
-                    <Icon icon={AlertTriangle} size={14} />
+                    <Icon icon={AlertTriangle} />
                     {errorCases}
                   </span>
                 )}

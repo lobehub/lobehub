@@ -8,6 +8,7 @@ import { ChevronRightIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatGoalCost } from '@/features/AgentGoals/GoalProgress';
 import GoalStatusGlyph from '@/features/AgentGoals/GoalStatusGlyph';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -75,9 +76,9 @@ const GoalCard = memo<{ goal: OperationGoal }>(({ goal }) => {
       <Flexbox gap={2}>
         <Flexbox horizontal align={'center'} gap={8}>
           {isActive || !snapshot ? (
-            <RunningGlyph size={14} />
+            <RunningGlyph size={ICON_SIZE.sm} />
           ) : (
-            <GoalStatusGlyph size={14} status={snapshot.goal.status} />
+            <GoalStatusGlyph size={ICON_SIZE.sm} status={snapshot.goal.status} />
           )}
           <Text ellipsis className={stylex.props(styles.title).className} style={{ flex: 1 }}>
             {title ?? goal.name}
@@ -89,7 +90,10 @@ const GoalCard = memo<{ goal: OperationGoal }>(({ goal }) => {
             {t(`goalTask.status.${progress.phase}`)}
           </Text>
           {isActive && <GoalElapsedTime startedAt={startedAt} />}
-          <ChevronRightIcon className={stylex.props(styles.chevron).className} size={16} />
+          <ChevronRightIcon
+            className={stylex.props(styles.chevron).className}
+            size={ICON_SIZE.md}
+          />
         </Flexbox>
         {requirement && requirement !== (title ?? goal.name) && (
           <Text ellipsis fontSize={12} style={{ paddingInlineStart: 22 }} type={'secondary'}>

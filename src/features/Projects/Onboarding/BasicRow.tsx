@@ -4,6 +4,8 @@ import * as stylex from '@stylexjs/stylex';
 import { CheckIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   done: {
     color: cssVar.colorTextTertiary,
@@ -47,7 +49,7 @@ interface BasicRowProps {
 const BasicRow = ({ actions, done, title }: BasicRowProps) => (
   <Flexbox horizontal align="center" gap={10} {...stylex.props(styles.row)}>
     <span {...stylex.props(styles.status, done && styles.statusDone)}>
-      {done ? <Icon icon={CheckIcon} size={11} /> : null}
+      {done ? <Icon icon={CheckIcon} size={ICON_SIZE.xxs} /> : null}
     </span>
     <Text fontSize={13} {...stylex.props(done && styles.done)}>
       {title}

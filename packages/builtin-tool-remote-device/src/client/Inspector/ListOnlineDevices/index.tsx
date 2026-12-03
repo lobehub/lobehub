@@ -34,7 +34,7 @@ export const ListOnlineDevicesInspector = memo<
 
   return (
     <div className={cx(stylex.props(styles.root).className, inspectorTextStyles.root)}>
-      <Icon className={stylex.props(styles.icon).className} icon={MonitorIcon} size={14} />
+      <Icon className={stylex.props(styles.icon).className} icon={MonitorIcon} />
       <span className={cx(isPending && shinyTextStyles.shinyText)}>
         {t('builtins.lobe-remote-device.apiName.listOnlineDevices')}
       </span>

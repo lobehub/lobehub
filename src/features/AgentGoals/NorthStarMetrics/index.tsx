@@ -18,6 +18,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { goalSelectors, useGoalStore } from '@/store/goal';
@@ -159,7 +160,7 @@ const MetricCard = memo<{ canEdit: boolean; card: NorthStarCard; goalId: string 
             <Tooltip title={t('goalProcess.northStar.record.title')}>
               <Button
                 aria-label={t('goalProcess.northStar.record.title')}
-                icon={<Icon icon={Plus} size={13} />}
+                icon={<Icon icon={Plus} size={ICON_SIZE.xs} />}
                 size={'small'}
                 variant={'ghost'}
                 onClick={(event) => {
@@ -204,8 +205,8 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
 
   if (!criteria?.length)
     return (
-      <Flexbox horizontal align={'center'} gap={12} paddingBlock={4}>
-        <Icon color={cssVar.colorTextQuaternary} icon={Target} size={16} />
+      <Flexbox horizontal align={'center'} gap={12} paddingBlock={4} style={{ fontSize: 13 }}>
+        <Icon color={cssVar.colorTextQuaternary} icon={Target} />
         <Text fontSize={13} type={'secondary'}>
           {t('goalProcess.northStar.emptyHint')}
         </Text>
@@ -248,7 +249,7 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
         <Tooltip title={t('goalProcess.northStar.declare.title')}>
           <Button
             aria-label={t('goalProcess.northStar.declare.title')}
-            icon={<Icon icon={Plus} size={14} />}
+            icon={<Icon icon={Plus} size={ICON_SIZE.sm} />}
             style={{ alignSelf: 'center' }}
             variant={'ghost'}
             onClick={() => openDeclareMetricModal(goalId)}

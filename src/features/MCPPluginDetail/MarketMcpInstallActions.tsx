@@ -5,6 +5,7 @@ import { Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import MCPInstallProgress from '@/features/MCP/MCPInstallProgress';
 import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
@@ -66,7 +67,7 @@ export const MarketMcpInstallActions = ({
 
       <Button
         disabled={!canEdit}
-        icon={<Icon icon={Trash2Icon} size={20} />}
+        icon={<Icon icon={Trash2Icon} size={ICON_SIZE.xl} />}
         loading={buttonLoading}
         size={'large'}
         style={{ minWidth: 45 }}

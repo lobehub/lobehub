@@ -21,6 +21,7 @@ import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
@@ -312,7 +313,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
     <Flexbox gap={16} style={{ padding: 4, width: 440 }} onClick={(e) => e.stopPropagation()}>
       <Flexbox horizontal align="center" gap={12}>
         <Avatar
-          avatar={<Icon color={cssVar.colorSuccess} icon={Zap} size={20} />}
+          avatar={<Icon color={cssVar.colorSuccess} icon={Zap} size={ICON_SIZE.xl} />}
           background={cssVar.colorSuccessBg}
           shape="square"
           size={40}
@@ -333,7 +334,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
 
       {enabled && nextRunText && (
         <Flexbox horizontal align="center" className={styles.preview} gap={10}>
-          <Icon color={cssVar.colorTextDescription} icon={Clock} size={16} />
+          <Icon color={cssVar.colorTextDescription} icon={Clock} />
           <Text style={{ color: cssVar.colorTextSecondary }}>{t('taskSchedule.nextRun')}</Text>
           <Text style={{ flex: 1, textAlign: 'right' }} weight={500}>
             {nextRunText}
@@ -351,7 +352,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
                 key: 'schedule',
                 label: (
                   <Flexbox horizontal align="center" gap={6} justify="center">
-                    <Icon icon={CalendarDays} size={14} />
+                    <Icon icon={CalendarDays} />
                     <span>{t('taskSchedule.schedulerTab')}</span>
                   </Flexbox>
                 ),
@@ -361,7 +362,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
                 key: 'heartbeat',
                 label: (
                   <Flexbox horizontal align="center" gap={6} justify="center">
-                    <Icon icon={RefreshCw} size={14} />
+                    <Icon icon={RefreshCw} />
                     <span>{t('taskSchedule.intervalTab')}</span>
                   </Flexbox>
                 ),

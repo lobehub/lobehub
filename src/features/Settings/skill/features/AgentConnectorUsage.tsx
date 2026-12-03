@@ -52,7 +52,7 @@ const AgentConnectorUsage = memo<{
         </Flexbox>
       </Flexbox>
       <Button
-        icon={<Icon icon={ArrowUpRight} size={14} />}
+        icon={<Icon icon={ArrowUpRight} />}
         size="small"
         onClick={() => navigateToAgent(agentId)}
       >

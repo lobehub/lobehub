@@ -8,6 +8,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import TopicRow, { getTopicChatUrl } from '@/features/HomeInbox/TopicRow';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -108,7 +109,7 @@ export const RunningTopicList = memo<{ deviceId: string }>(({ deviceId }) => {
         <TopicRow
           action={<OpenTopicButton topic={topic} />}
           key={topic.id}
-          leading={<RunningGlyph size={14} />}
+          leading={<RunningGlyph size={ICON_SIZE.xs} />}
           topic={topic}
           trailing={topic.user ? <RunUserAvatar user={topic.user} /> : undefined}
         />

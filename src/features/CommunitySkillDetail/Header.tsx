@@ -174,7 +174,7 @@ const InstallButton = memo<{ identifier?: string; name?: string }>(({ identifier
       >
         <Button icon={CheckIcon} size={'middle'} style={{ borderRadius: 999 }}>
           {td('skills.details.header.installed')}
-          <Icon icon={ChevronDown} size={14} />
+          <Icon icon={ChevronDown} />
         </Button>
       </DropdownMenu>
     );
@@ -320,12 +320,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
               <span {...stylex.props(styles.author)}>{author?.name}</span>
             )}
             {isValidated && (
-              <Icon
-                color={cssVar.colorInfo}
-                fill={cssVar.colorInfo}
-                icon={CheckCircle2}
-                size={14}
-              />
+              <Icon color={cssVar.colorInfo} fill={cssVar.colorInfo} icon={CheckCircle2} />
             )}
             {categoryItem && (
               <>

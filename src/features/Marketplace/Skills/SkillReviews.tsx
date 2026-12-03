@@ -5,6 +5,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
 
@@ -128,7 +129,7 @@ const SkillReviews = memo<{ identifier: string; ratingAverage?: number; ratingCo
                       <AgentIcon
                         agent={review.author.sourceType}
                         shape={'circle'}
-                        size={24}
+                        size={ICON_SIZE.xxl}
                         type={'avatar'}
                       />
                     ) : (

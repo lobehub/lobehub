@@ -12,6 +12,8 @@ import { ChevronDownIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { APP_ICONS } from './apps';
 import { useOpenInApp } from './useOpenInApp';
 
@@ -21,7 +23,7 @@ interface AppIconProps {
   size?: number;
 }
 
-const AppIcon = ({ id, icon, size = 16 }: AppIconProps) => {
+const AppIcon = ({ id, icon, size = ICON_SIZE.md }: AppIconProps) => {
   if (icon) {
     return (
       <img
@@ -111,7 +113,7 @@ const OpenInAppButton = memo<OpenInAppButtonProps>(({ workingDirectory, classNam
   const dropdownItems = useMemo<DropdownMenuProps['items']>(
     () =>
       installedApps.map((app) => ({
-        icon: <AppIcon icon={app.icon} id={app.id} size={14} />,
+        icon: <AppIcon icon={app.icon} id={app.id} size={ICON_SIZE.sm} />,
         key: app.id,
         label: app.displayName,
         onClick: () => {
@@ -137,12 +139,12 @@ const OpenInAppButton = memo<OpenInAppButtonProps>(({ workingDirectory, classNam
             void launch(defaultApp);
           }}
         >
-          <AppIcon icon={defaultIconSrc} id={defaultApp} size={14} />
+          <AppIcon icon={defaultIconSrc} id={defaultApp} size={ICON_SIZE.sm} />
         </div>
       </Tooltip>
       <DropdownMenu items={dropdownItems} trigger={['click']}>
         <div aria-label={t('dropdownLabel')} className={styles.rightButton} role="button">
-          <Icon icon={ChevronDownIcon} size={12} />
+          <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
         </div>
       </DropdownMenu>
     </div>

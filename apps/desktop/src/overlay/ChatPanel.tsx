@@ -1,4 +1,5 @@
 import { Select } from '@base-ui/react/select';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type {
   OverlayCaptureUploadStatus,
   ScreenCaptureAgentOption,
@@ -114,7 +115,7 @@ const SendIcon = () => (
 );
 
 const UploadStatusIndicator = ({
-  iconSize = 16,
+  iconSize = ICON_SIZE.md,
   status,
 }: {
   iconSize?: number;
@@ -397,7 +398,10 @@ const ChatPanel = memo<ChatPanelProps>(
                 className={styles.thumb}
                 style={{ backgroundImage: `url(${activeSelection.dataUrl})` }}
               >
-                <UploadStatusIndicator iconSize={16} status={activeSelection.uploadStatus} />
+                <UploadStatusIndicator
+                  iconSize={ICON_SIZE.md}
+                  status={activeSelection.uploadStatus}
+                />
               </div>
               <div className={styles.summaryText}>
                 <div className={styles.summaryTitle}>
@@ -411,7 +415,7 @@ const ChatPanel = memo<ChatPanelProps>(
                 type="button"
                 onClick={() => onRemoveSelection(activeSelection.captureId)}
               >
-                <XIcon size={14} strokeWidth={2} />
+                <XIcon size={ICON_SIZE.sm} strokeWidth={2} />
               </button>
             </div>
           )}
@@ -445,14 +449,14 @@ const ChatPanel = memo<ChatPanelProps>(
                           className={styles.multiSelectionThumb}
                           style={{ backgroundImage: `url(${item.dataUrl})` }}
                         />
-                        <UploadStatusIndicator iconSize={18} status={item.uploadStatus} />
+                        <UploadStatusIndicator iconSize={ICON_SIZE.lg} status={item.uploadStatus} />
                         <button
                           aria-label={OVERLAY_COPY.removeSelectionLabel}
                           className={styles.multiSelectionRemoveBtn}
                           type="button"
                           onClick={() => onRemoveSelection(item.captureId)}
                         >
-                          <XIcon size={12} strokeWidth={2} />
+                          <XIcon size={ICON_SIZE.xs} strokeWidth={2} />
                         </button>
                       </div>
                       <div className={styles.multiSelectionItemLabel}>{item.label}</div>
@@ -504,7 +508,7 @@ const ChatPanel = memo<ChatPanelProps>(
                   <Select.Value className={styles.chipLabel}>
                     {currentAgent?.title ?? OVERLAY_COPY.agentSelectPlaceholder}
                   </Select.Value>
-                  <ChevronDownIcon className={styles.chevron} size={12} strokeWidth={2} />
+                  <ChevronDownIcon className={styles.chevron} size="1em" strokeWidth={2} />
                 </Select.Trigger>
                 <Select.Portal>
                   <Select.Positioner
@@ -516,7 +520,7 @@ const ChatPanel = memo<ChatPanelProps>(
                       {agents?.map((item) => (
                         <Select.Item className={styles.popupItem} key={item.id} value={item.id}>
                           <Select.ItemIndicator className={styles.popupItemIndicator}>
-                            <CheckIcon size={12} strokeWidth={2.4} />
+                            <CheckIcon size="1em" strokeWidth={2.4} />
                           </Select.ItemIndicator>
                           <Select.ItemText>
                             {item.avatar &&
@@ -544,7 +548,7 @@ const ChatPanel = memo<ChatPanelProps>(
                   >
                     {currentModel ? (
                       <span className={styles.modelIconBox}>
-                        <ModelIcon model={currentModel.id} size={16} />
+                        <ModelIcon model={currentModel.id} size={ICON_SIZE.md} />
                       </span>
                     ) : (
                       <span className={styles.modelIconBoxFallback} />
@@ -554,7 +558,7 @@ const ChatPanel = memo<ChatPanelProps>(
                         currentModel?.id ??
                         OVERLAY_COPY.modelSelectPlaceholder}
                     </Select.Value>
-                    <ChevronDownIcon className={styles.chevron} size={12} strokeWidth={2} />
+                    <ChevronDownIcon className={styles.chevron} size="1em" strokeWidth={2} />
                   </Select.Trigger>
                   <Select.Portal>
                     <Select.Positioner
@@ -566,7 +570,7 @@ const ChatPanel = memo<ChatPanelProps>(
                         {models?.map((item) => (
                           <Select.Item className={styles.popupItem} key={item.id} value={item.id}>
                             <Select.ItemIndicator className={styles.popupItemIndicator}>
-                              <CheckIcon size={12} strokeWidth={2.4} />
+                              <CheckIcon size="1em" strokeWidth={2.4} />
                             </Select.ItemIndicator>
                             <Select.ItemText>{item.displayName ?? item.id}</Select.ItemText>
                           </Select.Item>
@@ -582,16 +586,16 @@ const ChatPanel = memo<ChatPanelProps>(
               <button
                 aria-label={OVERLAY_COPY.captureLabel}
                 aria-pressed={capturing}
+                title={OVERLAY_COPY.captureLabel}
+                type="button"
                 className={cn(
                   styles.iconBtn,
                   styles.captureBtn,
                   capturing && styles.captureBtnActive,
                 )}
-                title={OVERLAY_COPY.captureLabel}
-                type="button"
                 onClick={onStartCapture}
               >
-                <CameraIcon size={16} strokeWidth={2} />
+                <CameraIcon size={ICON_SIZE.md} strokeWidth={2} />
               </button>
               <button
                 aria-label={OVERLAY_COPY.sendAriaLabel}

@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
 
 import { useOpenConversationFilePreview } from '../../../hooks/useOpenConversationFilePreview';
@@ -32,7 +33,7 @@ const ChunkItem = memo<ChunkItemProps>(({ id, fileId, similarity, text, filename
         openFilePreview({ chunkId: id, chunkText: text, fileId });
       }}
     >
-      <FileIcon fileName={filename} fileType={fileType} size={20} variant={'raw'} />
+      <FileIcon fileName={filename} fileType={fileType} size={ICON_SIZE.sm} variant={'raw'} />
       <Flexbox horizontal gap={12} justify={'space-between'} style={{ maxWidth: 200 }}>
         <Text ellipsis>{filename}</Text>
         {similarity && (

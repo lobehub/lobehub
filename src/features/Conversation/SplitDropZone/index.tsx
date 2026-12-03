@@ -7,6 +7,8 @@ import { PanelRight } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 import { useConversationPanelDrop } from './useConversationPanelDrop';
 
 const styles = stylex.create({
@@ -55,7 +57,7 @@ const SplitDropZone = memo<{ children: ReactNode }>(({ children }) => {
           justify={'center'}
         >
           <Flexbox align={'center'} gap={8} style={{ color: cssVar.colorInfo }}>
-            <Icon icon={PanelRight} size={28} />
+            <Icon icon={PanelRight} size={ICON_DISPLAY_SIZE.xs} />
             <Text style={{ color: 'inherit', fontSize: 14, fontWeight: 500 }}>
               {t('openOnRightHint')}
             </Text>

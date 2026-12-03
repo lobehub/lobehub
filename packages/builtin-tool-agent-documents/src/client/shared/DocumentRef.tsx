@@ -42,7 +42,7 @@ const DocumentRef = memo<DocumentRefProps>(({ fallbackTitle, lookup, refId, stro
 
   return (
     <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-      <Icon className={stylex.props(styles.icon).className} icon={icon} size={14} />
+      <Icon className={stylex.props(styles.icon).className} icon={icon} />
       <Text ellipsis strong={strong}>
         {title}
       </Text>

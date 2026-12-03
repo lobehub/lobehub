@@ -7,6 +7,7 @@ import type { StyleXStyles } from '@stylexjs/stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type CSSProperties, Fragment, type ReactNode, useId } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { sparklinePoints } from '../../../utils/series';
@@ -326,7 +327,7 @@ const LayoutNodeBody = ({
             flexShrink: 0,
           })}
         >
-          <Icon icon={icon} size={node.size ?? 20} />
+          <Icon icon={icon} size={node.size ?? ICON_SIZE.xl} />
         </span>
       );
     }

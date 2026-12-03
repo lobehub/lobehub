@@ -91,7 +91,7 @@ interface DetailRowProps {
 const DetailRow = memo<DetailRowProps>(({ icon, label, children }) => (
   <Flexbox horizontal align={'flex-start'} aria-label={label} className={cls(styles.row)} gap={8}>
     <Center className={cls(styles.rowIcon)}>
-      <Icon icon={icon} size={14} />
+      <Icon icon={icon} />
     </Center>
     <div {...stylex.props(styles.rowValue)}>{children}</div>
   </Flexbox>

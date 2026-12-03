@@ -10,6 +10,7 @@ import { CheckIcon, ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import {
   isCurrentMachineDevice,
@@ -192,7 +193,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
               />
             </div>
           </Flexbox>
-          {isActive && <Icon className={styles.check} icon={CheckIcon} size={14} />}
+          {isActive && <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />}
         </TaskPickerOption>
       );
     };
@@ -209,7 +210,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
               {followDirectory && (
                 <>
                   <span>·</span>
-                  <Icon icon={FolderIcon} size={12} />
+                  <Icon icon={FolderIcon} />
                   <span className={styles.hintValue}>{followDirectory}</span>
                 </>
               )}
@@ -241,7 +242,9 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
                 {canSelect ? t('taskExecution.agentDefault') : t('taskExecution.fixedTip')}
               </div>
             </Flexbox>
-            {!pinnedDeviceId && <Icon className={styles.check} icon={CheckIcon} size={14} />}
+            {!pinnedDeviceId && (
+              <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />
+            )}
           </TaskPickerOption>
         )}
 
@@ -292,28 +295,38 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
       </Flexbox>
     );
 
+    const isRow = !!className;
+    const iconSize = isRow ? ICON_SIZE.sm : ICON_SIZE.xs;
+    const targetIcon =
+      !following && pinnedDeviceId ? (
+        <ExecutionTargetIcon devicePlatform={pinned?.platform} size={iconSize} target={'device'} />
+      ) : (
+        <ExecutionTargetIcon size={iconSize} target={inheritedTarget} />
+      );
+
     const chip = (
       <Block
         clickable
         horizontal
         align="center"
         className={cx(className ?? styles.chip, isLocked && styles.triggerDisabled)}
-        gap={6}
+        gap={isRow ? 8 : 6}
         variant={'borderless'}
       >
-        {!following && pinnedDeviceId ? (
-          <ExecutionTargetIcon devicePlatform={pinned?.platform} target={'device'} />
-        ) : (
-          <ExecutionTargetIcon target={inheritedTarget} />
-        )}
-        <Text ellipsis className={styles.chipLabel} fontSize={12}>
+        {isRow ? <span className={styles.iconSlot}>{targetIcon}</span> : targetIcon}
+        <Text
+          ellipsis
+          className={styles.chipLabel}
+          fontSize={isRow ? undefined : 12}
+          weight={isRow ? 500 : undefined}
+        >
           {following
             ? t('taskExecution.followAgent')
             : pinnedDeviceId
               ? pinnedLabel
               : inheritedLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={iconSize} />
       </Block>
     );
 

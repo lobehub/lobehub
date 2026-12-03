@@ -100,7 +100,7 @@ const EmailRow = () => {
           >
             <Flexbox horizontal align={'center'} gap={4}>
               {t('profile.updateEmail')}
-              <Icon icon={ExternalLinkIcon} size={12} />
+              <Icon icon={ExternalLinkIcon} />
             </Flexbox>
           </Text>
         }

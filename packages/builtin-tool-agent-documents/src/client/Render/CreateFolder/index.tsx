@@ -23,7 +23,7 @@ const CreateFolderRender = memo<
   return (
     <Flexbox className={cardStyles.card} gap={6}>
       <Flexbox horizontal align={'center'} gap={8}>
-        <Icon className={cardStyles.arrow} icon={FolderIcon} size={16} />
+        <Icon className={cardStyles.arrow} icon={FolderIcon} />
         <Text strong>{title}</Text>
         {pluginState && (
           <Text className={cardStyles.status} type={'secondary'}>

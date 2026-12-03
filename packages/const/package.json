@@ -11,6 +11,7 @@
     "./desktopGlobalShortcuts": "./src/desktopGlobalShortcuts.ts",
     "./goal": "./src/goal.ts",
     "./hotkeys": "./src/hotkeys.ts",
+    "./iconSize": "./src/iconSize.ts",
     "./imageRef": "./src/imageRef.ts",
     "./mcpApp": "./src/mcpApp.ts",
     "./mediaRef": "./src/mediaRef.ts",

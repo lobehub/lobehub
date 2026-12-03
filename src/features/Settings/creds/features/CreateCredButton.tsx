@@ -27,7 +27,7 @@ const CreateCredButton: FC<CreateCredButtonProps> = ({ disabled, onCreate, size 
     // off the primary button, which would leave its white label unreadable.
     <Button data-no-highlight disabled={disabled} size={size} variant={'primary'}>
       {t('creds.create')}
-      <Icon icon={ChevronDown} size={14} />
+      <Icon icon={ChevronDown} />
     </Button>
   );
 

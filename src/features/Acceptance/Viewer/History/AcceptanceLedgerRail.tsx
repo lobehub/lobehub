@@ -7,6 +7,8 @@ import { PanelRightOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { AcceptanceDrawer } from '../../AcceptanceDrawer';
 import ReportViewer from '../../Report/ReportViewer';
 import { resolveRoundParam } from '../../utils';
@@ -128,7 +130,7 @@ const AcceptanceLedgerRail = () => {
           {...stylex.props(styles.toggle)}
           onClick={() => onExpandChange(true)}
         >
-          <Icon icon={PanelRightOpen} size={14} />
+          <Icon icon={PanelRightOpen} size={ICON_SIZE.sm} />
           <span {...stylex.props(styles.chipCount)}>{(data.rounds ?? []).length}</span>
         </button>
       )}

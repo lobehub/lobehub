@@ -26,6 +26,7 @@ const styles = stylex.create({
     cursor: 'pointer',
     paddingBlock: '4px',
     paddingInline: '0',
+    fontSize: '16px',
     transition: 'opacity 0.2s',
     opacity: { 'default': null, ':hover': 0.8 },
   },
@@ -55,7 +56,7 @@ const PlanCard = memo<PlanCardProps>(({ plan }) => {
         style={{ overflow: 'hidden' }}
         onClick={handleHeaderClick}
       >
-        <Icon icon={ListChecksIcon} size={18} />
+        <Icon icon={ListChecksIcon} />
         <Text ellipsis fontSize={16} weight={500}>
           {plan.goal}
         </Text>

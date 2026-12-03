@@ -5,6 +5,8 @@ import * as stylex from '@stylexjs/stylex';
 import { CheckIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   // The packaged `extra` slot is styled for keyboard hints, so it defaults to the
   // code font. This one carries a model name, which belongs in the UI font — and
@@ -12,7 +14,7 @@ const styles = stylex.create({
   value: { fontFamily: cssVar.fontFamily },
 });
 
-const checkIcon = <Icon icon={CheckIcon} size={16} />;
+const checkIcon = <Icon icon={CheckIcon} size={ICON_SIZE.sm} />;
 
 export interface SelectorOption<T extends string> {
   desc?: string;

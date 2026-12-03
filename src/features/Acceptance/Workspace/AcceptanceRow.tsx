@@ -25,6 +25,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { openRenameModal } from '@/components/RenameModal';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import TopicCreatorAvatar from '@/features/TopicCreatorAvatar';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -334,7 +335,7 @@ const AcceptanceRow = memo<{
       <Icon
         className={SPINNING_GLYPHS.has(glyph) ? stylex.props(styles.spin).className : undefined}
         icon={meta.icon}
-        size={16}
+        size={ICON_SIZE.md}
         style={{ color: meta.color }}
       />
     );

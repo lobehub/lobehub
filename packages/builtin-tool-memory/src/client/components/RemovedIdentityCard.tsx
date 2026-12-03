@@ -30,8 +30,14 @@ export const RemovedIdentityCard = memo<RemovedIdentityCardProps>(({ data }) => 
 
   return (
     <Flexbox className={styles.container}>
-      <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
-        <Trash2 size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={styles.header}
+        gap={8}
+        style={{ fontSize: 13 }}
+      >
+        <Trash2 size="1em" />
         <Flexbox flex={1}>
           <Text fontSize={13} weight={500}>
             Identity removed

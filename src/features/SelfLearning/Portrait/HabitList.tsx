@@ -345,7 +345,13 @@ const HabitList = memo<HabitListProps>(
             className={styles.groupHead}
             gap={8}
             justify={'space-between'}
-            style={{ background: undefined, color: 'inherit', cursor: 'pointer', width: '100%' }}
+            style={{
+              background: undefined,
+              color: 'inherit',
+              cursor: 'pointer',
+              fontSize: 12.5,
+              width: '100%',
+            }}
             onClick={() => setStableOpen((v) => !v)}
           >
             <Flexbox horizontal align={'center'} gap={8}>
@@ -356,7 +362,7 @@ const HabitList = memo<HabitListProps>(
                 {t('tier.stableSub')}
               </Text>
             </Flexbox>
-            <Icon icon={stableVisible ? ChevronUpIcon : ChevronDownIcon} size={14} />
+            <Icon icon={stableVisible ? ChevronUpIcon : ChevronDownIcon} />
           </Flexbox>
           {stableVisible &&
             grouped.stable.map((h) => (

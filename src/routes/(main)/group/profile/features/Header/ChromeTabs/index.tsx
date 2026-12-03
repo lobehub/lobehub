@@ -14,6 +14,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar: cv }) => ({
@@ -200,7 +201,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
                 className={cx(styles.addButton, addDisabled && styles.addButtonDisabled)}
                 title={addDisabled ? addDisabledReason : undefined}
               >
-                <Plus size={16} />
+                <Plus size={ICON_SIZE.md} />
               </div>
             </DropdownMenu>
           ) : (
@@ -212,7 +213,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
                   onAdd?.();
                 }}
               >
-                <Plus size={16} />
+                <Plus size={ICON_SIZE.md} />
               </div>
             </Tooltip>
           ))}

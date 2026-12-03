@@ -141,7 +141,6 @@ const ActivityRow = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeVie
           <Icon
             className={cx(styles.arrow, open && styles.arrowOpen)}
             icon={ChevronRight}
-            size={14}
             style={{ opacity: hasDetail ? 1 : 0 }}
           />
           <KindDot kind={view.node.kind} />

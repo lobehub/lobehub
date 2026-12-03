@@ -15,6 +15,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Virtuoso } from 'react-virtuoso';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentKnowledgeSelectors } from '@/store/agent/selectors';
 
@@ -96,7 +97,7 @@ export const List = memo<ListProps>(({ defaultKind }) => {
     if (error)
       return (
         <>
-          <Icon icon={ServerCrash} size={64} />
+          <Icon icon={ServerCrash} size={ICON_DISPLAY_SIZE.xl} />
           {t('networkError', { ns: 'file' })}
         </>
       );

@@ -29,8 +29,8 @@ export const AcceptedNote = memo<{ review: AcceptanceCheckReviewEntry }>(({ revi
   const { t } = useTranslation('verify');
   const hydrated = useIsHydrated();
   return (
-    <Flexbox horizontal align={'center'} gap={6}>
-      <Icon color={cssVar.colorTextQuaternary} icon={BadgeCheck} size={13} />
+    <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+      <Icon color={cssVar.colorTextQuaternary} icon={BadgeCheck} />
       <Text fontSize={12} type={'secondary'}>
         {t('acceptance.review.acceptedNote', {
           time: hydrated ? dayjs(review.createdAt).format('MM-DD HH:mm') : '',
@@ -44,8 +44,8 @@ export const IgnoredNote = memo<{ review: AcceptanceCheckReviewEntry }>(({ revie
   const { t } = useTranslation('verify');
   const hydrated = useIsHydrated();
   return (
-    <Flexbox horizontal align={'center'} gap={6}>
-      <Icon color={cssVar.colorTextQuaternary} icon={Ban} size={13} />
+    <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+      <Icon color={cssVar.colorTextQuaternary} icon={Ban} />
       <Text fontSize={12} type={'secondary'}>
         {t('acceptance.review.ignoredNote', {
           time: hydrated ? dayjs(review.createdAt).format('MM-DD HH:mm') : '',
@@ -80,8 +80,8 @@ export const FeedbackCard = memo<{
   return (
     <Flexbox gap={8}>
       {!hideHeader && (
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorError} icon={MessageSquareX} size={13} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorError} icon={MessageSquareX} />
           <Text style={{ color: cssVar.colorError, fontSize: 12 }}>
             {t('acceptance.review.feedbackLabel')}
           </Text>

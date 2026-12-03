@@ -109,7 +109,7 @@ export const VideoClaimList = ({ chapters, onSeek }: VideoClaimListProps) => {
           type={'button'}
           onClick={() => setOpen((value) => !value)}
         >
-          <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
+          <Icon icon={open ? ChevronDown : ChevronRight} />
           {t('acceptance.video.claimsSummary', { checks, flags })}
         </button>
       )}

@@ -64,7 +64,7 @@ const PlanModeSwitch = ({ agentId, topicId }: PlanModeSwitchProps) => {
             onClick={() => void setEnabled(!enabled)}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={ClipboardList} size={14} />
+              <Icon icon={ClipboardList} />
               <span {...stylex.props(styles.label)}>{t('heteroAgent.planMode.label')}</span>
             </Flexbox>
           </Button>

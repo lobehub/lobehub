@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { loginRequired } from '@/components/Error/loginRequiredNotification';
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useFetchAiMusicConfig } from '@/hooks/useFetchAiMusicConfig';
 import { useIsDark } from '@/hooks/useIsDark';
@@ -171,7 +172,7 @@ const PromptInput = memo<PromptInputProps>(({ showTitle = false }) => {
               }}
             >
               <ActionIcon
-                icon={<ModelIcon model={currentModel ?? ''} size={22} />}
+                icon={<ModelIcon model={currentModel ?? ''} size={ICON_SIZE.xl} />}
                 title={t('config.model.label')}
                 size={{
                   blockSize: 36,

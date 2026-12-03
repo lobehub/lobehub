@@ -61,9 +61,14 @@ const MasonryItem = memo<MasonryItemProps>(
               type={type}
             />
             <Flexbox flex={1} gap={6} style={{ overflow: 'hidden', position: 'relative' }}>
-              <Flexbox horizontal align={'center'} gap={6}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={6}
+                style={{ fontSize: densityVars.fontSize }}
+              >
                 {visibility === 'private' && (
-                  <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={12} />
+                  <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
                 )}
                 <Text className={styles.title} ellipsis={{ rows: 2 }}>
                   {name}

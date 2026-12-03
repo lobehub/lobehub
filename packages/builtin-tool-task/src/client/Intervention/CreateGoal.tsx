@@ -92,6 +92,7 @@ const styles = createStaticStyles(({ css }) => ({
   sectionHeader: css`
     cursor: pointer;
     user-select: none;
+    font-size: 12px;
   `,
   sectionLabel: css`
     font-size: 12px;
@@ -135,7 +136,6 @@ const Section = memo<SectionProps>(({ children, extra, label, onToggle, open }) 
       <Icon
         color={cssVar.colorTextQuaternary}
         icon={ChevronRight}
-        size={13}
         style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }}
       />
       <Text className={styles.sectionLabel}>{label}</Text>

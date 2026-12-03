@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { agentEvalService } from '@/services/agentEval';
 import { densityVars } from '@/styles/densityVars';
 
@@ -270,7 +271,7 @@ const DatasetCreateContent: FC<DatasetCreateContentProps> = ({
                   >
                     <Flexbox horizontal align="flex-start" gap={12}>
                       <Center className={styles.presetIcon} flex="none" height={36} width={36}>
-                        <Icon icon={preset.icon} size={18} />
+                        <Icon icon={preset.icon} size={ICON_SIZE.lg} />
                       </Center>
                       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                         <Text ellipsis weight={500}>
@@ -282,7 +283,7 @@ const DatasetCreateContent: FC<DatasetCreateContentProps> = ({
                       </Flexbox>
                       {isSelected && (
                         <span className={styles.selectedMark}>
-                          <Icon icon={CheckIcon} size={12} />
+                          <Icon icon={CheckIcon} size={ICON_SIZE.xs} />
                         </span>
                       )}
                     </Flexbox>

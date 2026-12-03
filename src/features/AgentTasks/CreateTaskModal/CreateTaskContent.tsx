@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
   getAttachmentFileIdsFromEditor,
@@ -421,7 +422,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                 paddingInline={8}
                 variant={'borderless'}
               >
-                <TaskPriorityTag disableDropdown priority={priority} size={14} />
+                <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
                 <Text fontSize={12}>
                   {priority === 0
                     ? t('taskDetail.priority.none')
@@ -447,7 +448,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={14} />
+                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={ICON_SIZE.xs} />
                     <Text fontSize={12}>{t('taskLabel.label')}</Text>
                   </>
                 )}
@@ -479,7 +480,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'human'} size={14} />
+                      <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.member')}
                       </Text>
@@ -525,7 +526,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'agent'} size={14} />
+                      <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.assignee')}
                       </Text>

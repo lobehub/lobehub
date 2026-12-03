@@ -22,6 +22,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: ${densityVars.contentGap};
     border-radius: 6px;
 
+    font-size: 14px;
+
     &:hover {
       background: ${cssVar.colorFillTertiary};
     }
@@ -39,8 +41,8 @@ const ConnectorItem = memo<ConnectorItemProps>(({ connector, active, onClick }) 
 
   return (
     <div className={itemClass} onClick={onClick}>
-      <LinkIcon size={14} />
-      <span style={{ flex: 1, fontSize: 14 }}>{connector.name}</span>
+      <LinkIcon size="1em" />
+      <span style={{ flex: 1 }}>{connector.name}</span>
     </div>
   );
 });

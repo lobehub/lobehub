@@ -3,6 +3,7 @@ import { ChevronDownIcon, InfinityIcon, ListTodoIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { densityVars } from '@/styles/densityVars';
 
@@ -153,7 +154,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
                 justify={'center'}
                 width={32}
               >
-                <Icon icon={icon} size={16} />
+                <Icon icon={icon} size={ICON_SIZE.md} />
               </Flexbox>
               <Flexbox className={styles.optionText} flex={1}>
                 <div className={styles.optionTitle}>{t(`dashboard.mode.${key}`)}</div>
@@ -190,9 +191,9 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
         className={styles.button}
         variant={'ghost'}
       >
-        <Icon icon={current.icon} size={14} />
+        <Icon icon={current.icon} />
         <span>{t(`dashboard.mode.${value}`)}</span>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} />
       </Button>
     </Popover>
   );

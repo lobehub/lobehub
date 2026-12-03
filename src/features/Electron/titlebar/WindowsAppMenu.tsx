@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_SIZE } from '@/const/iconSize';
 import { electronSystemService } from '@/services/electron/system';
 import { electronStylish } from '@/styles/electron';
 
@@ -136,8 +137,8 @@ const WindowsAppMenu = memo(() => {
           title={t('navigation.appMenu')}
         >
           <span className={styles.logo}>
-            <ProductLogo size={16} type={'mono'} />
-            <ChevronDown aria-hidden className={styles.chevron} size={12} />
+            <ProductLogo size={ICON_SIZE.md} type={'mono'} />
+            <ChevronDown aria-hidden className={styles.chevron} size={ICON_SIZE.xs} />
           </span>
         </Tooltip>
       </button>

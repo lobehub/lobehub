@@ -267,7 +267,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   ...(onOpen
                     ? [
                         {
-                          icon: <ExternalLink size={14} />,
+                          icon: <ExternalLink size="1em" />,
                           key: 'open',
                           label: t('testCaseDetail.open'),
                           onClick: () => onOpen(record),
@@ -276,7 +276,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                       ]
                     : []),
                   {
-                    icon: <Pencil size={14} />,
+                    icon: <Pencil size="1em" />,
                     key: 'edit',
                     label: t('common.edit'),
                     onClick: () => onEdit?.(record),
@@ -284,7 +284,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   { type: 'divider' as const },
                   {
                     danger: true,
-                    icon: <Trash2 size={14} />,
+                    icon: <Trash2 size="1em" />,
                     key: 'delete',
                     label: t('common.delete'),
                     onClick: () => onDelete?.(record),
@@ -341,7 +341,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
           <Flexbox horizontal align="center" gap={8}>
             <Input
               placeholder={t('testCase.search.placeholder')}
-              prefix={<Search size={14} />}
+              prefix={<Search size="1em" />}
               size="small"
               style={{ fontSize: 12, width: 192 }}
               value={search}

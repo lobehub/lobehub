@@ -76,7 +76,7 @@ const AcceptanceTabs = ({
       items={tabs
         .filter((tab) => tab.key !== 'flow' || flowCount > 0)
         .map((tab) => ({
-          icon: <Icon icon={tab.icon} size={16} />,
+          icon: <Icon icon={tab.icon} />,
           key: tab.key,
           label: (
             <Flexbox horizontal align={'center'} gap={6}>

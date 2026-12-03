@@ -33,7 +33,7 @@ export const VideoFeedbackNotes = ({ notes }: { notes: AcceptanceReviewAnnotatio
                 fontSize: 12,
               }}
             >
-              <Icon icon={note.time?.end === undefined ? Flag : Repeat} size={12} />
+              <Icon icon={note.time?.end === undefined ? Flag : Repeat} />
               {note.time
                 ? note.time.end === undefined
                   ? formatVideoTime(note.time.start)

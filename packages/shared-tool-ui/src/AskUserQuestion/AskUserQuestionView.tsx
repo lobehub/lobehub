@@ -166,7 +166,7 @@ export const AskUserQuestionView = memo<AskUserQuestionViewProps>((props) => {
                   <Text className={stylex.props(styles.tabLabel).className}>
                     {q.header || `Q${idx + 1}`}
                   </Text>
-                  {isQuestionAnswered(q, picks, custom) && <Icon icon={Check} size={12} />}
+                  {isQuestionAnswered(q, picks, custom) && <Icon icon={Check} />}
                 </Flexbox>
               ),
             }))}

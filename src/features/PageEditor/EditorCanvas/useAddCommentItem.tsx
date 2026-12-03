@@ -84,7 +84,7 @@ export const useAddCommentItem = (
               capturedAnchorRef.current = captureSelectionAnchor(editor.getRootElement?.());
             }}
           >
-            <Icon icon={MessageSquarePlus} size={16} />
+            <Icon icon={MessageSquarePlus} />
             <span>{label}</span>
           </Block>
         ),

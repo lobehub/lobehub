@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useTopicRemoteDeviceId } from '@/features/LocalFile/useTopicRemoteDeviceId';
 import { localFileService } from '@/services/electron/localFileService';
 import { useChatStore } from '@/store/chat';
@@ -350,7 +351,7 @@ export const LocalFileTag = memo<LocalFileTagProps>(({ className, editor, file, 
           <FileIcon
             fileName={file.name}
             isDirectory={!!file.isDirectory}
-            size={16}
+            size={ICON_SIZE.sm}
             variant={'raw'}
           />
         )}

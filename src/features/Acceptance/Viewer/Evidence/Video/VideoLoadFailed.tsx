@@ -7,6 +7,8 @@ import { Info, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   root: {
     position: 'absolute',
@@ -77,7 +79,7 @@ export const VideoLoadFailed = ({ onRetry, player, src }: VideoLoadFailedProps) 
 
   return (
     <div role={'alert'} {...stylex.props(styles.root)}>
-      <Icon icon={Info} size={24} {...stylex.props(styles.icon)} />
+      <Icon icon={Info} size={ICON_SIZE.xxl} {...stylex.props(styles.icon)} />
       <div {...stylex.props(styles.title)}>{t('acceptance.video.story.loadFailedTitle')}</div>
       <p {...stylex.props(styles.body)}>{t('acceptance.video.story.loadFailedBody')}</p>
       <div {...stylex.props(styles.actions)}>

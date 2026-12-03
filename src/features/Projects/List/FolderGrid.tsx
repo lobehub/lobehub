@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { PlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { ProjectListItem } from '@/store/project';
 
 import { FolderCard } from './FolderCard';
@@ -105,7 +106,7 @@ export const FolderGrid = ({
       <DropdownMenu items={createMenuItems} placement={'bottom'}>
         <button type={'button'} {...stylex.props(styles.create)}>
           <span {...stylex.props(styles.createIcon)}>
-            <Icon icon={PlusIcon} size={20} />
+            <Icon icon={PlusIcon} size={ICON_SIZE.xl} />
           </span>
           {t('create.action')}
         </button>

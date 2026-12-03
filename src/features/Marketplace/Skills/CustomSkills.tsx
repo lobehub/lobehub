@@ -4,6 +4,7 @@ import { MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { lazy, memo, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useToolStore } from '@/store/tool';
 import { agentSkillsSelectors } from '@/store/tool/selectors';
 import type { AgentSkillListItem } from '@/store/tool/slices/agentSkills/projection';
@@ -63,7 +64,7 @@ const CustomSkillRow = memo<{ skill: AgentSkillListItem }>(({ skill }) => {
 
   return (
     <Row
-      icon={<SkillIcon size={40} />}
+      icon={<SkillIcon size={ICON_DISPLAY_SIZE.md} />}
       title={skill.name}
       action={
         <DropdownMenu

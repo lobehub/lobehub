@@ -20,6 +20,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ModelSwitchSubmenuPopup } from '@/features/ModelSwitchPanel';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
@@ -152,7 +153,7 @@ const SelectorMenu = memo<SelectorMenuProps>(
 
     const modelMeta = (
       <DropdownMenuItemExtra className={stylex.props(styles.meta).className}>
-        <ModelIcon model={model} size={16} />
+        <ModelIcon model={model} size={ICON_SIZE.md} />
         <span {...stylex.props(styles.name)}>{displayName}</span>
       </DropdownMenuItemExtra>
     );

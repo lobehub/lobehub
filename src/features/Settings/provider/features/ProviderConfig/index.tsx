@@ -37,6 +37,7 @@ import urlJoin from 'url-join';
 import { FormInput, FormPassword } from '@/components/FormInput';
 import { ProviderCombine, ProviderIcon } from '@/components/LobeIcons';
 import { SkeletonInput, SkeletonSwitch } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -486,7 +487,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
                   <ProviderIcon
                     provider={id}
                     shape={'square'}
-                    size={24}
+                    size={ICON_SIZE.xxl}
                     style={{ borderRadius: 6 }}
                     type={'avatar'}
                   />
@@ -525,7 +526,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
                 <Icon
                   color={cssVar.colorTextTertiary}
                   icon={InfoIcon}
-                  size={16}
+                  size={ICON_SIZE.md}
                   onClick={stopPropagation}
                 />
               </Tooltip>

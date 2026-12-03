@@ -223,8 +223,8 @@ const WidgetPreviewCard = memo<WidgetPreviewCardProps>(({ widgetId, runId }) => 
 
   if (widgetRequest.error || runRequest.error) {
     return (
-      <Flexbox horizontal align={'center'} className={styles.root} gap={6}>
-        <Icon color={cssVar.colorTextTertiary} icon={RocketIcon} size={14} />
+      <Flexbox horizontal align={'center'} className={styles.root} gap={6} style={{ fontSize: 12 }}>
+        <Icon color={cssVar.colorTextTertiary} icon={RocketIcon} />
         <Text fontSize={12} type={'secondary'}>
           {t('chat.unavailable')}
         </Text>

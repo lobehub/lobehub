@@ -17,6 +17,7 @@ import { Search, TriangleAlert } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { SkeletonList } from '@/features/NavPanel/components/SkeletonList';
 import type { AcceptanceListItem } from '@/services/verify';
 
@@ -190,7 +191,11 @@ const MergeContent = memo<MergeContentProps>(({ onConfirm, source }) => {
       </Text>
 
       <label {...stylex.props(styles.search)}>
-        <Icon className={stylex.props(styles.searchIcon).className} icon={Search} size={13} />
+        <Icon
+          className={stylex.props(styles.searchIcon).className}
+          icon={Search}
+          size={ICON_SIZE.xs}
+        />
         <input
           {...stylex.props(styles.searchInput)}
           autoFocus

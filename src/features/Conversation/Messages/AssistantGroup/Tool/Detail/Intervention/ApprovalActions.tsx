@@ -9,6 +9,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { clientInterventionAudits } from '@/store/chat/slices/agentRun/actions/transports/client/interventionAudits';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
@@ -543,7 +544,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
           >
             {t('tool.intervention.submit')}
             <span {...stylex.props(styles.shortcutHint)}>
-              <CornerDownLeft size={12} />
+              <CornerDownLeft size={ICON_SIZE.xs} />
             </span>
           </Button>
         </div>

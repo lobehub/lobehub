@@ -4,6 +4,8 @@ import * as stylex from '@stylexjs/stylex';
 import { MessageSquareQuoteIcon, XIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { ArtboardReference } from './serialize';
 
 const styles = stylex.create({
@@ -67,7 +69,7 @@ interface ReferArtboardViewProps {
 export const ReferArtboardView = memo<ReferArtboardViewProps>(({ onRemove, reference }) => (
   <span {...stylex.props(styles.root)}>
     <span {...stylex.props(styles.icon)}>
-      <Icon icon={MessageSquareQuoteIcon} size={12} />
+      <Icon icon={MessageSquareQuoteIcon} />
     </span>
     <span {...stylex.props(styles.content)}>
       <span {...stylex.props(styles.target)}>{reference.itemTitle}</span>
@@ -81,7 +83,7 @@ export const ReferArtboardView = memo<ReferArtboardViewProps>(({ onRemove, refer
           onRemove();
         }}
       >
-        <Icon icon={XIcon} size={12} />
+        <Icon icon={XIcon} size={ICON_SIZE.xs} />
       </span>
     )}
   </span>

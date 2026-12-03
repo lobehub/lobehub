@@ -13,6 +13,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DeviceRunningSummaryValue } from '@/features/DeviceManager/DeviceActivity/RunningUsers';
 import { useDeviceMetricSeries } from '@/features/DeviceManager/DeviceHealth/shared';
 import UsageMeter, {
@@ -148,7 +149,11 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
       <Flexbox className={stylex.props(styles.body).className} gap={12}>
         <Flexbox horizontal align={'center'} gap={gap}>
           <span {...stylex.props(styles.tile)}>
-            {isManaged ? <Icon icon={CloudIcon} size={16} /> : getDeviceIcon(device.platform, 16)}
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={ICON_SIZE.md} />
+            ) : (
+              getDeviceIcon(device.platform, ICON_SIZE.md)
+            )}
           </span>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>

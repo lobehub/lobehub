@@ -87,7 +87,7 @@ const AnchorCard = memo<{ domain: ExpertiseDomainItem }>(({ domain }) => {
   const outOfScope = domain.outOfScope?.trim();
   const title = (
     <Flexbox horizontal align={'center'} gap={8}>
-      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} size={15} />
+      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} />
       <Text weight={600}>{t('anchor.title')}</Text>
       <Text fontSize={12} type={'secondary'}>
         {t('anchor.subtitle')}
@@ -114,7 +114,7 @@ const AnchorCard = memo<{ domain: ExpertiseDomainItem }>(({ domain }) => {
                     {domainFilter && (
                       <>
                         <Text className={styles.definitionLabel} fontSize={12.5} type={'secondary'}>
-                          <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={13} />
+                          <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
                           {t('anchor.filter')}
                         </Text>
                         <Text fontSize={13} lineHeight={1.7}>
@@ -125,7 +125,7 @@ const AnchorCard = memo<{ domain: ExpertiseDomainItem }>(({ domain }) => {
                     {outOfScope && (
                       <>
                         <Text className={styles.definitionLabel} fontSize={12.5} type={'secondary'}>
-                          <Icon color={cssVar.colorTextTertiary} icon={CircleXIcon} size={13} />
+                          <Icon color={cssVar.colorTextTertiary} icon={CircleXIcon} />
                           {t('anchor.outOfScope')}
                         </Text>
                         <Text fontSize={13} lineHeight={1.7} type={'secondary'}>

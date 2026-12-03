@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import TailMarquee from '@/components/TailMarquee';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useCommitWorkingDirectory } from '@/features/ChatInput/ControlBar/useCommitWorkingDirectory';
 import { useNavItemMetrics } from '@/features/NavPanel/density';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
@@ -375,7 +376,7 @@ const GroupItemBody = memo<GroupItemBodyProps>((props) => {
                 <Icon
                   color={cssVar.colorTextTertiary}
                   icon={ProjectFolderIcon}
-                  size={{ size: 15, strokeWidth: 1.5 }}
+                  size={{ size: ICON_SIZE.sm, strokeWidth: 1.5 }}
                 />
               )}
             </Center>
@@ -446,7 +447,7 @@ const GroupItemBody = memo<GroupItemBodyProps>((props) => {
                 }}
               >
                 <Flexbox horizontal align={'center'} gap={3} style={{ minWidth: 0 }}>
-                  <Icon icon={LaptopIcon} size={{ size: 10 }} style={{ flex: 'none' }} />
+                  <Icon icon={LaptopIcon} style={{ flex: 'none' }} />
                   <TailMarquee>{deviceLabel}</TailMarquee>
                 </Flexbox>
               </Tag>

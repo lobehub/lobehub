@@ -55,7 +55,7 @@ export const GoalCommandInspector = memo<GoalCommandInspectorProps>(
 
     return (
       <div className={inspectorTextStyles.root}>
-        <Target className={stylex.props(styles.icon).className} size={14} />
+        <Target className={stylex.props(styles.icon).className} size="1em" />
         <span className={cx(inFlight && shinyTextStyles.shinyText)}>
           {t(`builtins.goalCommand.${goalCommand.kind}.${status}` as any)}
         </span>
@@ -64,7 +64,7 @@ export const GoalCommandInspector = memo<GoalCommandInspectorProps>(
           <X
             className={stylex.props(styles.statusIcon).className}
             color={cssVar.colorError}
-            size={14}
+            size="1em"
           />
         )}
       </div>

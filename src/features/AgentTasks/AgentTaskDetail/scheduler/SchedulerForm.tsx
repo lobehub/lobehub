@@ -198,8 +198,8 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
             children: (
               <Flexbox gap={14} paddingBlock={'8px 4px'}>
                 <Flexbox gap={6}>
-                  <Flexbox horizontal align="center" gap={6}>
-                    <Icon color={cssVar.colorTextDescription} icon={Globe} size={14} />
+                  <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                    <Icon color={cssVar.colorTextDescription} icon={Globe} />
                     <Text className={styles.fieldLabel}>{t('taskSchedule.timezone')}</Text>
                   </Flexbox>
                   <Select
@@ -224,8 +224,8 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
                 </Flexbox>
 
                 <Flexbox gap={6}>
-                  <Flexbox horizontal align="center" gap={6}>
-                    <Icon color={cssVar.colorTextDescription} icon={Hash} size={14} />
+                  <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                    <Icon color={cssVar.colorTextDescription} icon={Hash} />
                     <Text className={styles.fieldLabel}>{t('taskSchedule.maxExecutions')}</Text>
                   </Flexbox>
                   <Flexbox horizontal align="center" gap={12}>
@@ -248,7 +248,7 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
             key: 'advanced',
             title: (
               <Flexbox horizontal align="center" gap={8}>
-                <Icon color={cssVar.colorTextDescription} icon={SlidersHorizontal} size={14} />
+                <Icon color={cssVar.colorTextDescription} icon={SlidersHorizontal} />
                 <Text style={{ color: cssVar.colorTextSecondary }}>
                   {t('taskSchedule.advancedSettings')}
                 </Text>

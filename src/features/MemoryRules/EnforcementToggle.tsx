@@ -29,7 +29,7 @@ const EnforcementToggle = ({ disabled, onChange, value }: EnforcementToggleProps
           if (!disabled) onChange(isBlock ? 'remind' : 'block');
         }}
       >
-        <Icon icon={isBlock ? ShieldCheckIcon : BellIcon} size={13} />
+        <Icon icon={isBlock ? ShieldCheckIcon : BellIcon} />
         {t(isBlock ? 'rules.enforcement.block' : 'rules.enforcement.remind')}
       </span>
     </Tooltip>

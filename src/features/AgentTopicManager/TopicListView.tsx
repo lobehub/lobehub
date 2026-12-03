@@ -206,14 +206,14 @@ const Row = memo<RowProps>(({ topic, agentId }) => {
         />
       </div>
       <div className={styles.cell}>
-        <Flexbox horizontal align={'center'} gap={6}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
           {topic.favorite && (
-            <Icon icon={Pin} size={12} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
+            <Icon icon={Pin} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
           )}
           {BotPlatformIcon && (
             <BotPlatformIcon
               color={cssVar.colorTextDescription}
-              size={13}
+              size="1em"
               style={{ flexShrink: 0 }}
             />
           )}
@@ -229,7 +229,7 @@ const Row = memo<RowProps>(({ topic, agentId }) => {
       </div>
       <div className={styles.cell}>
         {projectLabel ? (
-          <Tag icon={<Icon icon={FolderIcon} size={11} />} size={'small'}>
+          <Tag icon={<Icon icon={FolderIcon} />} size={'small'}>
             {projectLabel}
           </Tag>
         ) : (

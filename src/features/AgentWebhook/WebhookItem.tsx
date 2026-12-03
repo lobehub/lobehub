@@ -32,6 +32,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   AutomationStatusReason,
   AutomationStatusTag,
@@ -271,7 +272,7 @@ const WebhookItem = memo<WebhookItemProps>(
       <Flexbox gap={12} {...stylex.props(styles.root)}>
         <Flexbox horizontal align={'center'} gap={12}>
           <Center {...stylex.props(styles.iconTile)}>
-            <Icon icon={WebhookIcon} size={18} />
+            <Icon icon={WebhookIcon} size={ICON_SIZE.lg} />
           </Center>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>

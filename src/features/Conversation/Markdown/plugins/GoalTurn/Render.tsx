@@ -8,6 +8,7 @@ import { TargetIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { type MarkdownElementProps } from '../type';
@@ -251,7 +252,7 @@ const Render = ({ children, node }: MarkdownElementProps<GoalTurnAttributes>) =>
     <div {...stylex.props(styles.root)}>
       <Flexbox horizontal align="center" className={stylex.props(styles.header).className} gap={10}>
         <span {...stylex.props(styles.mark)}>
-          <Icon icon={TargetIcon} size={16} />
+          <Icon icon={TargetIcon} size={ICON_SIZE.md} />
         </span>
         <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
           <Text ellipsis weight={500}>

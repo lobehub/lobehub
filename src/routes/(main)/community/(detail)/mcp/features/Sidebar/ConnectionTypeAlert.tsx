@@ -23,7 +23,7 @@ const ConnectionTypeAlert = memo(() => {
       showIcon={false}
       title={
         <Flexbox horizontal align={'center'} gap={6}>
-          <Icon icon={icons[connectionType]} size={20} />
+          <Icon icon={icons[connectionType]} />
           {t(`mcp.details.connectionType.${connectionType}.title`)}
         </Flexbox>
       }

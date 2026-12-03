@@ -5,6 +5,7 @@ import { ClipboardList } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { type MarkdownElementProps } from '../type';
@@ -126,7 +127,7 @@ const Render = memo<TaskRenderProps>(({ children }) => {
     <Flexbox gap={12}>
       <Flexbox horizontal align={'center'} gap={12}>
         <span {...stylex.props(styles.headerIcon)}>
-          <ClipboardList size={16} />
+          <ClipboardList size={ICON_SIZE.md} />
         </span>
         <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>

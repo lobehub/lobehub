@@ -7,6 +7,7 @@ import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getCollectionCoverUrl, getWorkTypeDescriptor } from '@/features/Work/descriptors';
 import LinearIcon from '@/features/Work/icons/LinearIcon';
 
@@ -204,7 +205,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
       <div className={styles.cover}>
         <img alt={title} className={styles.collectionImage} src={collectionCover} />
         <div className={styles.coverBadge}>
-          <DescriptorIcon size={17} />
+          <DescriptorIcon size={ICON_SIZE.lg} />
         </div>
       </div>
     );
@@ -224,7 +225,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
         ) : item.resourceType === 'task' ? (
           <Flexbox className={styles.taskBody} gap={10}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <CheckCircle2Icon color={cssVar.colorSuccess} size={22} />
+              <CheckCircle2Icon color={cssVar.colorSuccess} size="1em" />
               <Text strong>{title}</Text>
             </Flexbox>
             <div className={styles.previewDescription}>{description}</div>
@@ -235,10 +236,10 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
               {item.resourceType === 'github_pull_request' &&
                 (stateLabelKey ? (
                   <Center title={tTopic(stateLabelKey)}>
-                    <DescriptorIcon size={11} />
+                    <DescriptorIcon size={ICON_SIZE.xxs} />
                   </Center>
                 ) : (
-                  <GitPullRequestIcon color={cssVar.colorTextTertiary} size={11} />
+                  <GitPullRequestIcon color={cssVar.colorTextTertiary} size={ICON_SIZE.xxs} />
                 ))}
               <span className={styles.previewIdentifier}>
                 {previewIdentifier || item.resourceType}
@@ -251,11 +252,11 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
       </div>
       <div className={styles.coverBadge}>
         {isGithub ? (
-          <Github size={18} />
+          <Github size={ICON_SIZE.lg} />
         ) : isLinear ? (
-          <LinearIcon size={18} />
+          <LinearIcon size={ICON_SIZE.lg} />
         ) : (
-          <DescriptorIcon size={17} />
+          <DescriptorIcon size={ICON_SIZE.lg} />
         )}
       </div>
       {!isLinear && !isGithub && status && (

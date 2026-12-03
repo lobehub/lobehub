@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -271,7 +272,11 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
           <div className={cx(styles.iconTile, isManaged && styles.iconTileCloud)}>
-            {isManaged ? <Icon icon={CloudIcon} size={22} /> : getDeviceIcon(device.platform, 22)}
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
+            ) : (
+              getDeviceIcon(device.platform, ICON_SIZE.xl)
+            )}
           </div>
 
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>

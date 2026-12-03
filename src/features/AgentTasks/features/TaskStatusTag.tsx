@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 
 import { renderMenuExtra } from './menuExtra';
@@ -53,7 +54,7 @@ interface TaskStatusTagProps {
 }
 
 const TaskStatusTag = memo<TaskStatusTagProps>(
-  ({ children, disableDropdown, onChange, size = 16, status, taskIdentifier }) => {
+  ({ children, disableDropdown, onChange, size = ICON_SIZE.md, status, taskIdentifier }) => {
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const { t } = useTranslation('chat');
@@ -109,7 +110,7 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
           const isCurrent = key === displayStatus;
           return {
             extra: renderMenuExtra(String(index + 1), isCurrent),
-            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} size={16} />,
+            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} />,
             key,
             label: t(`taskDetail.${statusMeta.labelKey}`, { defaultValue: statusMeta.label }),
             onClick: ({ domEvent }: MenuInfo) => {

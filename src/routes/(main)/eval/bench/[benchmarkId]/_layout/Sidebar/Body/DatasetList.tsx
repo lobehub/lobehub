@@ -12,6 +12,7 @@ import { Database } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import NavItem from '@/features/NavPanel/components/NavItem';
@@ -66,7 +67,7 @@ const DatasetList = memo<DatasetListProps>(({ activeKey, benchmarkId, itemKey })
                 <NavItem
                   active={activeKey === `dataset-${ds.id}`}
                   icon={Database}
-                  iconSize={16}
+                  iconSize={ICON_SIZE.sm}
                   title={ds.name}
                 />
               </WorkspaceLink>

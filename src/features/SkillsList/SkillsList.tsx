@@ -5,6 +5,7 @@ import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
@@ -231,7 +232,7 @@ const TreeRow = memo<TreeRowProps>(
               <Icon
                 className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
                 icon={ChevronRightIcon}
-                size={12}
+                size={ICON_SIZE.xs}
               />
             </span>
             {renderIcon(FolderIcon)}
@@ -368,7 +369,6 @@ const SkillRow = memo<SkillRowProps>(
             <Icon
               className={`${styles.chevron} ${expanded ? styles.chevronExpanded : ''}`}
               icon={ChevronRightIcon}
-              size={compact ? 12 : 14}
             />
           </Flexbox>
         ) : !onSelectSkill && reserveChevronSlot ? (
@@ -379,7 +379,7 @@ const SkillRow = memo<SkillRowProps>(
             <Icon icon={SkillsIcon} size={density.iconSize} />
           </span>
         ) : (
-          <Icon className={styles.itemIcon} icon={SkillsIcon} size={14} />
+          <Icon className={styles.itemIcon} icon={SkillsIcon} />
         )}
         {item.description ? (
           <Tooltip

@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
 
 const styles = stylex.create({
@@ -44,7 +45,7 @@ const LibraryHero = memo<LibraryHeroProps>(({ library }) => {
       <Flexbox horizontal align={'center'} gap={8}>
         <LibraryStatusIcon
           memberRestricted={(library as { memberRestricted?: boolean }).memberRestricted}
-          size={20}
+          size={ICON_SIZE.xl}
           visibility={library.visibility}
         />
         <h1 {...stylex.props(styles.title)}>{library.name}</h1>

@@ -48,7 +48,7 @@ export const AddContextMemoryInspector = memo<
         <Check
           className={stylex.props(styles.statusIcon).className}
           color={cssVar.colorSuccess}
-          size={14}
+          size="1em"
         />
       )}
     </div>

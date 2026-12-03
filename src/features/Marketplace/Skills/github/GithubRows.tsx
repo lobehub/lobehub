@@ -7,6 +7,7 @@ import { ExternalLinkIcon, MoreHorizontalIcon, StarIcon, Trash2Icon } from 'luci
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import type { AgentSkillListItem } from '@/store/tool/slices/agentSkills/projection';
 
 import IconTile from '../IconTile';
@@ -113,7 +114,7 @@ export const GithubRepoRow = memo<{ hit: GithubRepoHit; onOpen: () => void }>(({
     title={hit.fullName}
     action={
       <Text fontSize={12} type={'secondary'}>
-        <Icon icon={StarIcon} size={12} /> {hit.stars.toLocaleString()}
+        <Icon icon={StarIcon} /> {hit.stars.toLocaleString()}
       </Text>
     }
     subtitle={
@@ -147,7 +148,7 @@ export const GithubSkillRow = memo<{
 
   return (
     <Row
-      icon={<SkillIcon size={40} />}
+      icon={<SkillIcon size={ICON_DISPLAY_SIZE.md} />}
       title={skill.name}
       action={
         <>

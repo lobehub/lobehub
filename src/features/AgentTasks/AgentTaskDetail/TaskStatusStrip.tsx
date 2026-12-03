@@ -8,6 +8,7 @@ import { ExternalLink, Stamp } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { densityTokens } from '@/styles/density.stylex';
@@ -87,14 +88,23 @@ const TaskStatusStrip = memo(() => {
   if (lead.kind === 'acceptance') {
     const meta = ACCEPTANCE_STATE_META[lead.state];
     badge = (
-      <Icon color={meta.color} icon={meta.icon} size={18} spin={'spin' in meta && meta.spin} />
+      <Icon
+        color={meta.color}
+        icon={meta.icon}
+        size={ICON_SIZE.lg}
+        spin={'spin' in meta && meta.spin}
+      />
     );
     title = t(`taskDetail.acceptanceState.${meta.labelKey}`);
   } else if (lead.kind === 'awaitingAcceptance') {
-    badge = <Icon color={ACCEPTANCE_STATE_META.awaitingReview.color} icon={Stamp} size={18} />;
+    badge = (
+      <Icon color={ACCEPTANCE_STATE_META.awaitingReview.color} icon={Stamp} size={ICON_SIZE.lg} />
+    );
     title = t('taskDetail.status.awaitingAcceptance');
   } else {
-    badge = <TaskStatusTag disableDropdown size={18} status={status} taskIdentifier={taskId} />;
+    badge = (
+      <TaskStatusTag disableDropdown size={ICON_SIZE.lg} status={status} taskIdentifier={taskId} />
+    );
     title = t(`taskDetail.status.${status ?? 'backlog'}` as never);
   }
 

@@ -6,6 +6,7 @@ import { MessagesSquare } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 interface EmptyStateProps {
@@ -20,7 +21,11 @@ const EmptyState = memo<EmptyStateProps>(({ agentId, hasFilters, onClearFilters 
 
   return (
     <Flexbox align={'center'} flex={1} gap={16} justify={'center'} paddingBlock={64}>
-      <Icon icon={MessagesSquare} size={48} style={{ color: cssVar.colorTextQuaternary }} />
+      <Icon
+        icon={MessagesSquare}
+        size={ICON_DISPLAY_SIZE.lg}
+        style={{ color: cssVar.colorTextQuaternary }}
+      />
       <Flexbox align={'center'} gap={4}>
         <Text fontSize={16} weight={600}>
           {hasFilters ? t('management.empty.filtered.title') : t('management.empty.noTopics.title')}

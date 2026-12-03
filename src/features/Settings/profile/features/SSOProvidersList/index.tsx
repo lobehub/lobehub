@@ -77,7 +77,7 @@ export const SSOProvidersList = memo(() => {
 
   // Dropdown menu items for linking new providers
   const linkMenuItems: DropdownItem[] = availableProviders.map((provider) => ({
-    icon: AuthIcons(provider, 16),
+    icon: AuthIcons(provider, '1em'),
     key: provider,
     label: <span style={providerNameStyle}>{provider}</span>,
     onClick: () => handleLinkSSO(provider),
@@ -94,7 +94,7 @@ export const SSOProvidersList = memo(() => {
           key={[item.provider, item.providerAccountId].join('-')}
         >
           <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
-            {AuthIcons(item.provider, 16)}
+            {AuthIcons(item.provider, '1em')}
             <span style={providerNameStyle}>{item.provider}</span>
             {item.email && (
               <Text fontSize={11} type="secondary">
@@ -127,9 +127,9 @@ export const SSOProvidersList = memo(() => {
       {enableAuthActions && availableProviders.length > 0 && (
         <DropdownMenu items={linkMenuItems} popupProps={{ style: { maxWidth: '200px' } }}>
           <Flexbox horizontal align={'center'} gap={6} style={{ cursor: 'pointer', fontSize: 12 }}>
-            <Plus size={14} />
+            <Plus size="1em" />
             <span>{t('profile.sso.link.button')}</span>
-            <ArrowRight size={14} />
+            <ArrowRight size="1em" />
           </Flexbox>
         </DropdownMenu>
       )}

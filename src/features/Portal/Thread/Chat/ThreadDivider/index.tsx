@@ -26,7 +26,7 @@ const ThreadDivider = memo<ThreadDividerProps>(({ threadType }) => {
           gap={6}
           style={{ color: cssVar.colorTextDescription, fontSize: 12 }}
         >
-          <Icon icon={GitBranch} size={12} />
+          <Icon icon={GitBranch} />
           {threadType === ThreadType.Standalone
             ? t('thread.dividerStandalone')
             : t('thread.dividerContinuation')}

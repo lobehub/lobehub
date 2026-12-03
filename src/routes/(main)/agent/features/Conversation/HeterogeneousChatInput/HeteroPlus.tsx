@@ -99,7 +99,7 @@ const HeteroPlus = memo<HeteroPlusProps>(({ providerType }) => {
         children: OFFSETS_IN_HOURS.map((hours) => ({
           extra:
             armedHours === hours ? (
-              <Icon icon={CheckIcon} size={16} style={{ color: cssVar.colorSuccess }} />
+              <Icon icon={CheckIcon} style={{ color: cssVar.colorSuccess }} />
             ) : (
               <span style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}>
                 {resolveScheduleTime(hours).format('MM-DD HH:mm')}

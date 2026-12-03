@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import GoalClarification from '@/features/AgentGoals/GoalClarification';
 import MarkdownMessage from '@/features/Conversation/Markdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
 
 import { styles } from './styles';
 import type { GoalClarificationGroup } from './usePendingGoalClarifications';
@@ -36,8 +37,8 @@ const GoalClarificationCard = memo<GoalClarificationCardProps>(
 
     return (
       <div data-pending-hotkey-scope className={styles.card}>
-        <div className={styles.header}>
-          <Icon icon={Target} size={18} />
+        <div className={styles.header} style={{ fontSize: densityVars.fontSize }}>
+          <Icon icon={Target} />
           {/* The goal's own title leads, the same way a run approval leads with its
             agent — several goals can be waiting, and this is how to tell them apart. */}
           <div className={styles.headerMeta} title={group.title}>

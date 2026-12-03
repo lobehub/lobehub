@@ -92,7 +92,7 @@ const UserInterventionFallback = memo<UserInterventionFallbackProps>(
     return (
       <Flexbox gap={8}>
         <div {...stylex.props(styles.notice)}>
-          <Icon className={stylex.props(styles.icon).className} icon={AlertTriangle} size={14} />
+          <Icon className={stylex.props(styles.icon).className} icon={AlertTriangle} />
           <span {...stylex.props(styles.title)}>{t('tool.intervention.renderFallback.title')}</span>
           <span {...stylex.props(styles.description)}>
             {t('tool.intervention.renderFallback.description')}

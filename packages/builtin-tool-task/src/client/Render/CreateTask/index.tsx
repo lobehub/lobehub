@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { ActionIcon, Block, Markdown, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -94,8 +95,10 @@ export const CreateTaskRender = memo<BuiltinRenderProps<CreateTaskParams, Create
           <div {...stylex.props(styles.row)}>
             {identifier && <span {...stylex.props(styles.identifier)}>{identifier}</span>}
             {name && <Text className={stylex.props(styles.title).className}>{name}</Text>}
-            {status && <TaskStatusTag disableDropdown size={14} status={status} />}
-            {!!priority && <TaskPriorityTag disableDropdown priority={priority} size={14} />}
+            {status && <TaskStatusTag disableDropdown size={ICON_SIZE.xs} status={status} />}
+            {!!priority && (
+              <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
+            )}
             {identifier && (
               <ActionIcon
                 active={isExpanded}

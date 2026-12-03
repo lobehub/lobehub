@@ -7,6 +7,7 @@ import { Download, Search } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useTextFileLoader } from '@/features/FileViewer/hooks/useTextFileLoader';
 
 import {
@@ -115,7 +116,7 @@ const TerminalTextPanel = memo<{
         aria-label={t('report.terminal.search.placeholder')}
         disabled={loaded.status !== 'ready' || text.length === 0}
         placeholder={t('report.terminal.search.placeholder')}
-        prefix={<Search size={14} />}
+        prefix={<Search size={ICON_SIZE.sm} />}
         size={'small'}
         style={{ maxWidth: 280 }}
         value={query}

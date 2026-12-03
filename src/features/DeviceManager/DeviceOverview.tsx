@@ -154,8 +154,8 @@ const DetailCard = ({ children, extra, icon, padded = true, title }: DetailCardP
       distribution={'space-between'}
       gap={8}
     >
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Icon icon={icon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+      <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+        <Icon icon={icon} style={{ color: cssVar.colorTextTertiary }} />
         <Text fontSize={13} weight={500}>
           {title}
         </Text>
@@ -182,8 +182,8 @@ const InfoRow = ({
     distribution={'space-between'}
     gap={16}
   >
-    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-      <Icon icon={icon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none', fontSize: 13 }}>
+      <Icon icon={icon} style={{ color: cssVar.colorTextTertiary }} />
       <Text fontSize={13} type={'secondary'}>
         {label}
       </Text>
@@ -371,7 +371,7 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
             {platformLabel ? (
               <>
                 <span style={{ color: cssVar.colorTextSecondary, display: 'flex' }}>
-                  {getDeviceIcon(device.platform, 14)}
+                  {getDeviceIcon(device.platform, '1em')}
                 </span>
                 <Text>{platformLabel}</Text>
               </>

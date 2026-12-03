@@ -182,12 +182,9 @@ const DecisionBar = memo<DecisionBarProps>(
                   align={'center'}
                   data-testid={'acceptance-decision-reason'}
                   gap={4}
+                  style={{ fontSize: 12 }}
                 >
-                  <Icon
-                    icon={readOnlyReason ? Lock : UsersRound}
-                    size={12}
-                    style={{ flex: 'none' }}
-                  />
+                  <Icon icon={readOnlyReason ? Lock : UsersRound} style={{ flex: 'none' }} />
                   <Text fontSize={12} type={'secondary'}>
                     {readOnlyReason ?? rejectOnlyReason}
                   </Text>

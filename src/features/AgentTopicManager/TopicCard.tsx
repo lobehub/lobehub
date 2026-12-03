@@ -93,6 +93,7 @@ const styles = createStaticStyles(({ css }) => ({
      so long titles don't run underneath it. */
   titleRow: css`
     padding-inline-end: 28px;
+    font-size: 14px;
   `,
 }));
 
@@ -168,12 +169,12 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
 
       <Flexbox horizontal align={'center'} className={styles.titleRow} gap={6}>
         {topic.favorite && (
-          <Icon icon={Pin} size={13} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
+          <Icon icon={Pin} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
         )}
         {BotPlatformIcon && (
           <BotPlatformIcon
             color={cssVar.colorTextDescription}
-            size={14}
+            size="1em"
             style={{ flexShrink: 0 }}
           />
         )}
@@ -192,7 +193,7 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
         <Flexbox gap={4}>
           <Tag
             className={styles.projectTag}
-            icon={<Icon icon={FolderIcon} size={11} />}
+            icon={<Icon icon={FolderIcon} />}
             size={'small'}
             title={project.path}
           >
@@ -201,7 +202,7 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
           {project.branch && (
             <Tag
               className={styles.projectTag}
-              icon={<Icon icon={GitBranchIcon} size={11} />}
+              icon={<Icon icon={GitBranchIcon} />}
               size={'small'}
               title={project.branch}
             >
@@ -220,19 +221,19 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
         >
           {messageCount > 0 && (
             <Flexbox horizontal align={'center'} gap={3}>
-              <Icon icon={MessageSquare} size={11} />
+              <Icon icon={MessageSquare} />
               {messageCount}
             </Flexbox>
           )}
           {tokenUsage > 0 && (
             <Flexbox horizontal align={'center'} gap={3} title={`${tokenUsage} tokens`}>
-              <Icon icon={Zap} size={11} />
+              <Icon icon={Zap} />
               {formatTokenNumber(tokenUsage)}
             </Flexbox>
           )}
           {cost > 0 && (
             <Flexbox horizontal align={'center'} gap={3} title={`$${cost.toFixed(4)}`}>
-              <Icon icon={CircleDollarSign} size={11} />
+              <Icon icon={CircleDollarSign} />
               {formatPrice(cost, 2)}
             </Flexbox>
           )}

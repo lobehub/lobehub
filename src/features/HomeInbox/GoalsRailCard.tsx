@@ -4,6 +4,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { homeType } from '@/features/Home/components/homeType';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -119,7 +120,7 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
           {entry.bucket === 'running' ? (
             <RunningGlyph />
           ) : (
-            <Icon color={cssVar.colorInfo} icon={FlagIcon} size={16} />
+            <Icon color={cssVar.colorInfo} icon={FlagIcon} size={ICON_SIZE.md} />
           )}
         </span>
         <Text ellipsis className={homeType.itemTitle} style={{ flex: 1, minWidth: 0 }}>
@@ -137,7 +138,7 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
                 total: entry.taskTotal,
               })}
         </span>
-        <Icon color={cssVar.colorTextQuaternary} icon={ChevronRightIcon} size={14} />
+        <Icon color={cssVar.colorTextQuaternary} icon={ChevronRightIcon} size={ICON_SIZE.xs} />
       </Flexbox>
     </Button>
   );

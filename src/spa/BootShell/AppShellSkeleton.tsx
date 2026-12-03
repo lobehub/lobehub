@@ -13,6 +13,7 @@ import { memo, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { retainSkeleton } from '@/components/Skeleton/skeletonHandover';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import {
   getInnerCssVariables,
@@ -136,7 +137,7 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
   const brand = (
     <div {...stylex.props(styles.contentBrand)}>
       <div {...stylex.props(styles.brand)}>
-        <LobeHub size={40} type={'text'} />
+        <LobeHub size={ICON_DISPLAY_SIZE.md} type={'text'} />
         {hint && <LoadingHint enter={hint === 'enter'} />}
       </div>
     </div>

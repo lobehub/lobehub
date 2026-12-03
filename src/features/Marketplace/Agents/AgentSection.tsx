@@ -77,7 +77,7 @@ export const AgentSection = ({
   const more = (
     <>
       {t('catalog.viewAll')}
-      <Icon icon={ChevronRight} size={14} />
+      <Icon icon={ChevronRight} />
     </>
   );
   return (

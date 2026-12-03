@@ -31,6 +31,7 @@ import {
 import AvatarUpload from '@/components/AvatarUpload';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useFileStore } from '@/store/file';
 import type { DiscoverUserInfo } from '@/types/discover';
 
@@ -275,7 +276,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
             <Flexbox horizontal align="center" gap={4}>
               {t('user.workspaceProfile.fields.bannerUrl')}
               <Tooltip title={t('user.workspaceProfile.fields.bannerUrl.tooltip')}>
-                <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
               </Tooltip>
             </Flexbox>
           }
@@ -318,7 +319,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
                 >
                   <Flexbox align="center" gap={8}>
                     <ImagePlus
-                      size={24}
+                      size={ICON_SIZE.xxl}
                       style={{ color: bannerUrl ? '#fff' : cssVar.colorTextSecondary }}
                     />
                     <Text
@@ -352,7 +353,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
                   }}
                 >
                   <Flexbox horizontal align="center" gap={4}>
-                    <Trash2 size={12} />
+                    <Trash2 size="1em" />
                     {t('user.workspaceProfile.fields.bannerUrl.remove')}
                   </Flexbox>
                 </Text>

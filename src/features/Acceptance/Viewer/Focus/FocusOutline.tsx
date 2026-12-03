@@ -7,6 +7,7 @@ import { BadgeCheck, Ban, ChevronRight, CircleDashed, PencilLine, RotateCcw } fr
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 
 import { checkFilterState } from '../Checks/checkState';
@@ -62,7 +63,6 @@ export const FocusOutline = memo<FocusOutlineProps>(
             <NavItem
               active={check.id === focusedCheckId}
               className={stylex.props(styles.row).className}
-              extra={<Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={14} />}
               key={check.id}
               paddingBlock={acceptanceFocusedLayout.outlineItemPaddingBlock}
               paddingInline={acceptanceFocusedLayout.outlineItemPaddingInline}
@@ -81,6 +81,9 @@ export const FocusOutline = memo<FocusOutlineProps>(
                     {t('acceptance.focus.evidenceCount', { count: check.evidence.length })}
                   </Text>
                 </Flexbox>
+              }
+              extra={
+                <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={ICON_SIZE.xs} />
               }
               slots={{
                 titlePrefix: (

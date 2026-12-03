@@ -8,6 +8,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { toStackAvatar } from '@/components/AgentAvatar/stackAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 
@@ -50,7 +51,7 @@ const GroupTasksAvatar = memo<{ avatars: { avatar?: string; background?: string 
             top: -4,
           }}
         >
-          <Icon color={cssVar.colorTextDescription} icon={ListTodo} size={10} />
+          <Icon color={cssVar.colorTextDescription} icon={ListTodo} size={ICON_SIZE.xxs} />
         </Block>
       </Flexbox>
     );

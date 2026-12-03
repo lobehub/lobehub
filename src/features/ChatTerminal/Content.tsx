@@ -177,7 +177,7 @@ const Content = memo(() => {
             {tabs.map((tab) => (
               <ContextMenuTrigger items={() => tabMenuItems(tab.id)} key={tab.id}>
                 <TabsTab className={styles.tab} value={tab.id}>
-                  <SquareTerminalIcon size={12} />
+                  <SquareTerminalIcon size="1em" />
                   {tab.title}
                   <ActionIcon
                     icon={XIcon}

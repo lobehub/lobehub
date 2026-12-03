@@ -154,7 +154,7 @@ export const ImageOutputMark = memo(() => {
 
   return (
     <Tooltip title={t('ModelSelect.featureTag.imageOutput')}>
-      <Icon color={cssVar.colorSuccess} icon={LucideImage} size={14} style={{ flex: 'none' }} />
+      <Icon color={cssVar.colorSuccess} icon={LucideImage} style={{ flex: 'none' }} />
     </Tooltip>
   );
 });

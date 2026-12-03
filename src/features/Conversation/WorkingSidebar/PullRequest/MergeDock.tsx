@@ -6,6 +6,7 @@ import { ArrowUpIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
@@ -138,7 +139,7 @@ const MergeDock = memo<MergeDockProps>(
           >
             <span>{t('workingPanel.pr.reason.localAhead', { count: local?.ahead ?? 0 })}</span>
             <Button
-              icon={<Icon icon={ArrowUpIcon} size={12} />}
+              icon={<Icon icon={ArrowUpIcon} />}
               loading={busy === 'push'}
               size={'small'}
               onClick={() => void onPush()}
@@ -154,7 +155,7 @@ const MergeDock = memo<MergeDockProps>(
             <Icon
               color={TONE_COLOR[status.tone]}
               icon={DOCK_ICON[status.icon]}
-              size={14}
+              size={ICON_SIZE.sm}
               spin={status.icon === 'spinner'}
               {...sx(styles.icon, { marginBlockStart: 3 })}
             />
@@ -194,7 +195,7 @@ const MergeDock = memo<MergeDockProps>(
             (hasFailedChecks ? (
               <details {...stylex.props(styles.checks, failedChecksMarker)}>
                 <summary {...stylex.props(styles.checksSummary)}>
-                  <Icon {...stylex.props(styles.checksChevron)} icon={ChevronRightIcon} size={12} />
+                  <Icon {...stylex.props(styles.checksChevron)} icon={ChevronRightIcon} />
                   {reasons}
                 </summary>
                 <ScrollArea

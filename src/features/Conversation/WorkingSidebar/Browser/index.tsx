@@ -18,6 +18,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BrowserIcon } from '@/components/BrowserIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { electronBrowserSidebarService } from '@/services/electron/browserSidebar';
 import { browserWebviewRegistry } from '@/services/electron/browserWebviewRegistry';
@@ -456,7 +457,7 @@ const BrowserPane = memo<BrowserPaneProps>((props) => {
       </Flexbox>
       {!isImportBannerDismissed && (
         <Flexbox horizontal align={'center'} {...stylex.props(styles.importBanner)} gap={12}>
-          <BrowserIcon browser={'Chrome'} size={32} />
+          <BrowserIcon browser={'Chrome'} size={ICON_DISPLAY_SIZE.sm} />
           <Flexbox {...stylex.props(styles.importCopy)} gap={0}>
             <Text strong>{t('workingPanel.browser.import.title')}</Text>
             <Text ellipsis type={'secondary'}>

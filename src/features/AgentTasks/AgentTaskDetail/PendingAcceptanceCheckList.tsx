@@ -50,7 +50,6 @@ export const PendingAcceptanceCheckList = memo<PendingAcceptanceCheckListProps>(
               <Icon
                 color={cssVar.colorTextQuaternary}
                 icon={CircleDashed}
-                size={16}
                 style={{ flex: 'none' }}
               />
             }

@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import type { PartialDeep } from 'type-fest';
 
 import InfoTooltip from '@/components/InfoTooltip';
+import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
 import { usePermission } from '@/hooks/usePermission';
@@ -363,7 +364,7 @@ const SectionHeader = memo<SectionHeaderProps>(({ onToggle, open, title }) => (
   >
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
       <span {...stylex.props(styles.label, styles.sectionHeaderLabel)}>{title}</span>
-      <Icon icon={open ? ChevronUp : ChevronDown} size={18} />
+      <Icon icon={open ? ChevronUp : ChevronDown} size={ICON_SIZE.xs} />
     </Flexbox>
   </button>
 ));

@@ -314,7 +314,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       target="_blank"
       onClick={handleClick}
     >
-      {icon && <Icon className={styles.icon} icon={icon} size={14} />}
+      {icon && <Icon className={styles.icon} icon={icon} />}
       {displayLabel}
     </a>
   );

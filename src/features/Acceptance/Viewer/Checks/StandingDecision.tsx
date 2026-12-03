@@ -85,7 +85,7 @@ const StandingDecision = memo<StandingDecisionProps>(
               decision === 'needsFix' && styles.needsFix,
             )}
           >
-            {DecisionIcon && <Icon icon={DecisionIcon} size={14} />}
+            {DecisionIcon && <Icon icon={DecisionIcon} />}
             {t(DECISION_LABEL_KEY[decision])}
           </span>
           <span {...stylex.props(styles.time)}>

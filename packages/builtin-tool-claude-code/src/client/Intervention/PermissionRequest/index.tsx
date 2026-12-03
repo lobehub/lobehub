@@ -20,6 +20,7 @@ import { useSubmissionReconcile } from '../useSubmissionReconcile';
 
 const styles = stylex.create({
   detail: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
+  header: { fontSize: '14px' },
   plan: {
     overflowY: 'auto',
     maxHeight: '360px',
@@ -116,7 +117,7 @@ const PermissionRequestIntervention = memo<
     <Flexbox gap={8}>
       {showFailure && (
         <Text fontSize={12} role="alert" type="danger">
-          <Icon icon={CircleAlert} size={14} /> {t('askUserQuestion.submitFailed')}
+          <Icon icon={CircleAlert} /> {t('askUserQuestion.submitFailed')}
         </Text>
       )}
       {takesNote && (
@@ -154,8 +155,13 @@ const PermissionRequestIntervention = memo<
 
   return (
     <Flexbox gap={12}>
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Icon icon={detail.kind === 'tool' ? ShieldQuestion : ClipboardList} size={16} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.header).className}
+        gap={8}
+      >
+        <Icon icon={detail.kind === 'tool' ? ShieldQuestion : ClipboardList} />
         <span {...stylex.props(styles.title)}>{title}</span>
       </Flexbox>
 

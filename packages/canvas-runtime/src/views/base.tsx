@@ -107,8 +107,8 @@ const StatView = memo<{ props: Record<string, any> }>(({ props }) => {
         value={props.value}
       />
       {(TrendIcon || props['trend-text']) && (
-        <Flexbox horizontal align={'center'} gap={4}>
-          {TrendIcon && <TrendIcon size={14} />}
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+          {TrendIcon && <TrendIcon size="1em" />}
           <Text fontSize={12} type={'secondary'}>
             {props['trend-text']}
           </Text>

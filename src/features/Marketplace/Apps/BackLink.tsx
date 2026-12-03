@@ -33,7 +33,7 @@ const BackLink = memo<{ onClick: () => void }>(({ onClick }) => {
   const { t } = useTranslation('discover');
   return (
     <button type={'button'} {...stylex.props(styles.link)} onClick={onClick}>
-      <Icon icon={ChevronLeft} size={16} />
+      <Icon icon={ChevronLeft} />
       {t('apps.back')}
     </button>
   );

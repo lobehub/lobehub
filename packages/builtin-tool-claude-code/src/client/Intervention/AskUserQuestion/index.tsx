@@ -112,7 +112,7 @@ const AskUserQuestionIntervention = memo<BuiltinInterventionProps<AskUserQuestio
         submissionPhase === 'failed' ||
         submissionPhase === 'uncertain') && (
         <Text fontSize={12} role="alert" type="danger">
-          <Icon icon={CircleAlert} size={14} /> {t('askUserQuestion.submitFailed')}
+          <Icon icon={CircleAlert} /> {t('askUserQuestion.submitFailed')}
         </Text>
       )}
       <AskUserQuestionView

@@ -6,6 +6,7 @@ import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FileUploadErrorActions } from '@/business/client/features/FileUploadErrorActions';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatInputUploadKey } from '@/features/ChatInput/hooks/useChatInputUpload';
 import { useEventCallback } from '@/hooks/useEventCallback';
 import { useFileStore } from '@/store/file';
@@ -120,14 +121,14 @@ const ImageCard = memo<UploadFileItem>((item) => {
       {(busy || failed) && (
         <div {...stylex.props(styles.overlay)}>
           {indicator === 'busy' ? (
-            <UploadIndicator label={t('upload.preview.status.uploading')} size={24} />
+            <UploadIndicator label={t('upload.preview.status.uploading')} size={ICON_SIZE.xxl} />
           ) : (
             <>
               <Icon
                 aria-label={item.error || t('upload.preview.status.error')}
                 icon={CircleAlertIcon}
                 role={'img'}
-                size={20}
+                size={ICON_SIZE.xl}
                 style={{ color: cssVar.colorError }}
               />
               <div {...stylex.props(styles.overlayActions)}>
@@ -154,7 +155,7 @@ const ImageCard = memo<UploadFileItem>((item) => {
         onClick={handleRemove}
         {...stylex.props(styles.close)}
       >
-        <Icon icon={XIcon} size={12} />
+        <Icon icon={XIcon} size={ICON_SIZE.xs} />
       </button>
     </div>
   );

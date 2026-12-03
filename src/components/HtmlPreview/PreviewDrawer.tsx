@@ -46,7 +46,7 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
             key: 'preview',
             label: (
               <Flexbox horizontal align={'center'} gap={6}>
-                <Eye size={16} />
+                <Eye size="1em" />
                 {t('HtmlPreview.mode.preview')}
               </Flexbox>
             ),
@@ -55,7 +55,7 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
             key: 'code',
             label: (
               <Flexbox horizontal align={'center'} gap={6}>
-                <Code2 size={16} />
+                <Code2 size="1em" />
                 {t('HtmlPreview.mode.code')}
               </Flexbox>
             ),
@@ -63,7 +63,7 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
         ]}
         onChange={(key) => setMode(key as 'preview' | 'code')}
       />
-      <Button icon={<Download size={16} />} variant={'secondary'} onClick={onDownload}>
+      <Button icon={<Download size="1em" />} variant={'secondary'} onClick={onDownload}>
         {t('HtmlPreview.actions.download')}
       </Button>
     </Flexbox>

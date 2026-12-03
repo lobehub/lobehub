@@ -215,7 +215,7 @@ const SidebarAgentsSection = memo<SidebarAgentsSectionProps>(({ items, onToggleS
             {items.length}
           </Text>
         </Flexbox>
-        <Flexbox horizontal align={'center'} gap={4}>
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
           <Text fontSize={12} type={'secondary'}>
             {collapsed
               ? t('agentViewAll.sidebarSection.expand')
@@ -224,7 +224,6 @@ const SidebarAgentsSection = memo<SidebarAgentsSectionProps>(({ items, onToggleS
           <Icon
             color={cssVar.colorTextSecondary}
             icon={collapsed ? ChevronDownIcon : ChevronUpIcon}
-            size={14}
           />
         </Flexbox>
       </Flexbox>

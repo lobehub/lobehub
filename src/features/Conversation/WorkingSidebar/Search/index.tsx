@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
@@ -270,7 +271,7 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
       <div {...stylex.props(styles.header)}>
         <Input
           placeholder={t('workingPanel.search.placeholder')}
-          prefix={<Icon icon={SearchIcon} size={13} />}
+          prefix={<Icon icon={SearchIcon} size={ICON_SIZE.xs} />}
           ref={inputRef}
           size={'small'}
           style={{ flex: 1, minWidth: 0 }}

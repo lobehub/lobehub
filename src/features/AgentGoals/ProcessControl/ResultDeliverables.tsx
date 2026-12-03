@@ -19,6 +19,7 @@ import { ArrowRight, PackageOpen, SearchIcon, SearchX, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { densityVars } from '@/styles/densityVars';
 
@@ -122,7 +123,7 @@ const DeliverableRow = ({ item, onOpen }: { item: DeliverableItem; onOpen: () =>
       gap={12}
       {...(openable ? { onClick: onOpen, type: 'button' as const } : {})}
     >
-      <Icon color={cssVar.colorTextSecondary} icon={deliverableIconOf(item.artifact)} size={18} />
+      <Icon color={cssVar.colorTextSecondary} icon={deliverableIconOf(item.artifact)} />
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Flexbox horizontal align={'center'} gap={8}>
           <Text ellipsis weight={500}>
@@ -159,7 +160,7 @@ const EmptyState = () => {
   const { t } = useTranslation('chat');
   return (
     <Center className={styles.card} data-testid={'goal-deliverables-empty'} gap={8} padding={32}>
-      <Icon color={cssVar.colorTextQuaternary} icon={PackageOpen} size={28} />
+      <Icon color={cssVar.colorTextQuaternary} icon={PackageOpen} size={ICON_DISPLAY_SIZE.xs} />
       <Text weight={600}>{t('goalProcess.result.deliverables.empty.title')}</Text>
       <Text align={'center'} fontSize={13} style={{ maxWidth: 420 }} type={'secondary'}>
         {t('goalProcess.result.deliverables.empty.description')}
@@ -267,7 +268,7 @@ const ResultDeliverables = ({
             aria-label={t('goalProcess.result.deliverables.search')}
             data-testid={'goal-deliverables-search'}
             placeholder={t('goalProcess.result.deliverables.search')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
             size={'small'}
             style={{ width: 240 }}
             value={query}
@@ -294,7 +295,7 @@ const ResultDeliverables = ({
           gap={8}
           padding={24}
         >
-          <Icon color={cssVar.colorTextQuaternary} icon={SearchX} size={24} />
+          <Icon color={cssVar.colorTextQuaternary} icon={SearchX} size={ICON_SIZE.xxl} />
           <Text weight={500}>
             {query.trim()
               ? t('goalProcess.result.deliverables.noMatch', { query: query.trim() })

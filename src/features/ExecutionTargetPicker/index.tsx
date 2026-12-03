@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { densityVars } from '@/styles/densityVars';
 
@@ -274,7 +275,7 @@ interface ExecutionTargetIconProps {
 }
 
 export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
-  ({ devicePlatform, isCloud, size = 14, target }) => {
+  ({ devicePlatform, isCloud, size = ICON_SIZE.sm, target }) => {
     switch (target) {
       case 'auto': {
         // A device family, not sparkles: `auto` picks among the user's

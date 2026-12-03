@@ -21,6 +21,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import {
@@ -181,7 +182,7 @@ const TaskFilterBar = memo<TaskFilterBarProps>(
         title={t('taskList.filter.remove')}
         onClick={() => setFilter((prev) => removeTaskFilterField(prev, field))}
       >
-        <Icon icon={XIcon} size={12} />
+        <Icon icon={XIcon} size={ICON_SIZE.xs} />
       </Segment>
     );
 
@@ -219,7 +220,7 @@ const TaskFilterBar = memo<TaskFilterBarProps>(
           key={field.key}
         >
           <Segment>
-            <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} size={14} />
+            <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} />
             {field.label}
           </Segment>
           <Segment
@@ -271,7 +272,7 @@ const TaskFilterBar = memo<TaskFilterBarProps>(
           key={field.key}
         >
           <Segment>
-            <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} size={14} />
+            <Icon color={cssVarJs.colorTextSecondary} icon={field.icon} />
             {field.label}
           </Segment>
           <Segment
@@ -306,7 +307,7 @@ const TaskFilterBar = memo<TaskFilterBarProps>(
         {filter.content && (
           <span {...stylex.props(styles.chip)} data-testid={'task-filter-chip-content'}>
             <Segment>
-              <Icon color={cssVarJs.colorTextSecondary} icon={TextSearchIcon} size={14} />
+              <Icon color={cssVarJs.colorTextSecondary} icon={TextSearchIcon} />
               {t('taskList.filter.field.content')}
             </Segment>
             <Segment secondary>{t('taskList.filter.operator.contains')}</Segment>

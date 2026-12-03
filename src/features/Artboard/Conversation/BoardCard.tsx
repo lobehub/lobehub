@@ -10,6 +10,8 @@ import * as stylex from '@stylexjs/stylex';
 import { PresentationIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useArtboardFeature } from '../useArtboardFeature';
 import { openBoardPanel } from './openBoardPanel';
 
@@ -75,7 +77,7 @@ const BoardCard = ({ apiName, args, pluginError, pluginState }: BoardCardProps) 
       onClick={open}
     >
       <Center {...stylex.props(styles.tile)}>
-        <Icon icon={PresentationIcon} size={{ size: 18, strokeWidth: 1.75 }} />
+        <Icon icon={PresentationIcon} size={{ size: ICON_SIZE.lg, strokeWidth: 1.75 }} />
       </Center>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <span {...stylex.props(styles.eyebrow)}>
