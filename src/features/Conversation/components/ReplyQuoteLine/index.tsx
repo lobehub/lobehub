@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { REPLY_SOURCE_HIGHLIGHT } from './highlight';
 
 // `::highlight()` is a document-level pseudo-element, so it cannot be a scoped StyleX rule.
-const HIGHLIGHT_SHEET = `::highlight(${REPLY_SOURCE_HIGHLIGHT}) { background-color: ${lobeCssVar.colorPrimaryBgHover}; color: ${lobeCssVar.colorText}; }`;
+const HIGHLIGHT_SHEET = `::highlight(${REPLY_SOURCE_HIGHLIGHT}) { background-color: ${lobeCssVar.colorWarningBgHover}; color: ${lobeCssVar.colorText}; }`;
 
 const styles = stylex.create({
   button: {

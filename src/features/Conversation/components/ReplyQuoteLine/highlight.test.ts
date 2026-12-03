@@ -1,9 +1,13 @@
 /**
  * @vitest-environment happy-dom
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { findTextRange } from './highlight';
+import { findTextRange, highlightReplySource } from './highlight';
+
+vi.mock('@/features/Portal/TopicComments/messageLocator', () => ({
+  highlightMessageWhenScrollSettles: vi.fn(),
+}));
 
 const mount = (html: string) => {
   const root = document.createElement('div');
@@ -14,7 +18,19 @@ const mount = (html: string) => {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
 });
+
+const runFrames = () => {
+  const queue: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    queue.push(callback);
+    return queue.length;
+  });
+  return () => {
+    for (let time = 0; queue.length > 0; time += 16) queue.shift()!(time);
+  };
+};
 
 describe('findTextRange', () => {
   it('finds text split across inline formatting', () => {
@@ -43,5 +59,22 @@ describe('findTextRange', () => {
 
     expect(findTextRange(root, 'original words')).toBeUndefined();
     expect(findTextRange(root, '   ')).toBeUndefined();
+  });
+});
+
+describe('highlightReplySource', () => {
+  it('brings the quoted sentence into view, not only the top of its message', () => {
+    const root = mount(
+      '<div data-message-id="msg_1"><div class="message-body"><p>开头一段。</p><p>代价是：搬家的那一刻是全程最危险的窗口。</p></div></div>',
+    );
+    const quotedBlock = root.querySelectorAll('p')[1];
+    const scrollIntoView = vi.fn();
+    quotedBlock.scrollIntoView = scrollIntoView;
+    const flush = runFrames();
+
+    highlightReplySource('msg_1', '搬家的那一刻是全程最危险的窗口');
+    flush();
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
   });
 });

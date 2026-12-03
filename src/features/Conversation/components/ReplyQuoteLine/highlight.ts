@@ -43,44 +43,70 @@ const findMessageElement = (messageId: string) =>
     (element) => element.dataset.messageId === messageId,
   );
 
-const applyHighlight = (messageId: string, element: HTMLElement, text: string) => {
-  const range = findTextRange(element.querySelector('.message-body') ?? element, text);
-  if (!range || typeof CSS === 'undefined' || !('highlights' in CSS)) {
-    highlightMessageWhenScrollSettles(messageId);
-    return;
-  }
+const waitUntilStill = (
+  current: number,
+  getElement: () => Element | null | undefined,
+  onStill: (element: Element) => void,
+) => {
+  let remainingFrames = MAX_WAIT_FRAMES;
+  let lastTop: number | undefined;
+  let stillSince: number | undefined;
 
-  const current = sequence;
+  const check = (timestamp: number) => {
+    if (current !== sequence) return;
+
+    const element = getElement();
+    const top = element?.getBoundingClientRect().top;
+    if (top !== undefined && lastTop !== undefined && Math.abs(top - lastTop) <= POSITION_EPSILON) {
+      stillSince ??= timestamp;
+    } else {
+      stillSince = undefined;
+    }
+    lastTop = top;
+
+    if (element && stillSince !== undefined && timestamp - stillSince >= SETTLE_MS) {
+      onStill(element);
+      return;
+    }
+    if (remainingFrames-- > 0) requestAnimationFrame(check);
+  };
+
+  requestAnimationFrame(check);
+};
+
+const paintHighlight = (current: number, range: Range) => {
   CSS.highlights.set(REPLY_SOURCE_HIGHLIGHT, new Highlight(range));
   window.setTimeout(() => {
     if (current === sequence) CSS.highlights.delete(REPLY_SOURCE_HIGHLIGHT);
   }, HIGHLIGHT_DURATION_MS);
 };
 
+// Centering the message is not enough for a long reply: the quoted sentence can
+// still sit a screen away from the message's middle.
+const revealAndHighlight = (current: number, messageId: string, message: Element, text: string) => {
+  const range = findTextRange(message.querySelector('.message-body') ?? message, text);
+  const block = range?.startContainer.parentElement;
+  if (!range || !block) {
+    highlightMessageWhenScrollSettles(messageId);
+    return;
+  }
+
+  block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+
+  waitUntilStill(
+    current,
+    () => block,
+    () => paintHighlight(current, range),
+  );
+};
+
 export const highlightReplySource = (messageId: string, text: string) => {
   const current = ++sequence;
-  let remainingFrames = MAX_WAIT_FRAMES;
-  let lastTop: number | undefined;
-  let stableSince: number | undefined;
 
-  const waitForScrollEnd = (timestamp: number) => {
-    if (current !== sequence) return;
-
-    const element = findMessageElement(messageId);
-    const top = element?.getBoundingClientRect().top;
-    if (top !== undefined && lastTop !== undefined && Math.abs(top - lastTop) <= POSITION_EPSILON) {
-      stableSince ??= timestamp;
-    } else {
-      stableSince = undefined;
-    }
-    lastTop = top;
-
-    if (element && stableSince !== undefined && timestamp - stableSince >= SETTLE_MS) {
-      applyHighlight(messageId, element, text);
-      return;
-    }
-    if (remainingFrames-- > 0) requestAnimationFrame(waitForScrollEnd);
-  };
-
-  requestAnimationFrame(waitForScrollEnd);
+  waitUntilStill(
+    current,
+    () => findMessageElement(messageId),
+    (message) => revealAndHighlight(current, messageId, message, text),
+  );
 };

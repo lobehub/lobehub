@@ -15,7 +15,7 @@ import {
   SparklesIcon,
 } from 'lucide-react';
 import { nanoid } from 'nanoid';
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -290,8 +290,13 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
     }, [copied]);
 
     const handleToolbarPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
       event.stopPropagation();
+    }, []);
+
+    // Keeps the message selection while a toolbar button is pressed. Cancelling the
+    // pointerdown instead would also cancel the mousedown the preset menu opens on.
+    const handleToolbarMouseDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
     }, []);
 
     const toolbarStyle = activeSelection
@@ -318,6 +323,7 @@ const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
               gap={2}
               ref={toolbarRef}
               style={toolbarStyle}
+              onMouseDown={handleToolbarMouseDown}
               onPointerDown={handleToolbarPointerDown}
             >
               <Button

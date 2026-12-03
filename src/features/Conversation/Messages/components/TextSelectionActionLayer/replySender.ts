@@ -1,5 +1,5 @@
 import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
-import type { MessageSender } from '@lobechat/types';
+import { agentDisplayName, type AgentNameFields, type MessageSender } from '@lobechat/types';
 
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -15,7 +15,7 @@ interface ReplySenderMessage extends SenderIdentitySource {
 }
 
 interface ResolveReplySenderNameOptions {
-  agentTitle?: string;
+  agent?: AgentNameFields;
   currentUserId?: string | null;
   message: ReplySenderMessage;
   selfTitle?: string;
@@ -23,13 +23,13 @@ interface ResolveReplySenderNameOptions {
 }
 
 export const resolveReplySenderName = ({
-  agentTitle,
+  agent,
   currentUserId,
   message,
   selfTitle,
   unknownLabel,
 }: ResolveReplySenderNameOptions): string => {
-  if (message.role !== 'user') return agentTitle || DEFAULT_INBOX_TITLE;
+  if (message.role !== 'user') return agentDisplayName(agent, DEFAULT_INBOX_TITLE);
 
   return resolveSenderIdentity({
     currentUserId,
@@ -50,9 +50,7 @@ export const getReplySenderName = (
   const agentId = message.agentId || contextAgentId;
 
   return resolveReplySenderName({
-    agentTitle: agentId
-      ? agentSelectors.getAgentMetaById(agentId)(useAgentStore.getState()).title
-      : undefined,
+    agent: agentId ? agentSelectors.getAgentMetaById(agentId)(useAgentStore.getState()) : undefined,
     currentUserId: userProfileSelectors.userId(userState),
     message,
     selfTitle: userProfileSelectors.nickName(userState) ?? undefined,

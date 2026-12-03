@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveReplySenderName } from './replySender';
 
 const base = {
-  agentTitle: 'Sienna',
+  agent: { name: 'Sienna', title: 'Coco' },
   currentUserId: 'user_me',
   selfTitle: 'Innei',
   unknownLabel: 'Member',
@@ -12,6 +12,12 @@ const base = {
 describe('resolveReplySenderName', () => {
   it('names the agent for an assistant message', () => {
     expect(resolveReplySenderName({ ...base, message: { role: 'assistant' } })).toBe('Sienna');
+  });
+
+  it('falls back to the agent role when it has no personal name', () => {
+    expect(
+      resolveReplySenderName({ ...base, agent: { title: 'Coco' }, message: { role: 'assistant' } }),
+    ).toBe('Coco');
   });
 
   it('names the viewer for their own message', () => {
