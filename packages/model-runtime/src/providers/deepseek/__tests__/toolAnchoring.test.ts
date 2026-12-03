@@ -239,4 +239,23 @@ describe.each(['openai', 'anthropic'] as const)('DeepSeek %s tool anchoring', (r
     expectStablePrefix(requests);
     expect(toolNames(requests.at(-1)!)).toEqual([activator.function.name]);
   });
+
+  it('lets one channel opt its relay in without the env', async () => {
+    const requests = await captures[route]({ baseURL: relays[route], toolResultAnchoring: 'on' });
+
+    expectStablePrefix(requests);
+    expect(toolNames(requests.at(-1)!)).toEqual([activator.function.name]);
+  });
+
+  it('lets one channel opt out while the env opts every relay in', async () => {
+    vi.stubEnv('DEEPSEEK_TOOL_ANCHORING', '1');
+
+    const requests = await captures[route]({ baseURL: relays[route], toolResultAnchoring: 'off' });
+
+    expect(toolNames(requests.at(-1)!)).toEqual([
+      activator.function.name,
+      search.function.name,
+      notion.function.name,
+    ]);
+  });
 });

@@ -51,6 +51,10 @@ export const anchorToolsInToolResults = async (
   };
 };
 
+export interface ToolResultAnchoringOptions {
+  toolResultAnchoring?: string;
+}
+
 export const resolveToolResultAnchoring = ({
   baseURL,
   officialHosts,

@@ -8,7 +8,10 @@ import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
-import { resolveToolResultAnchoring } from '../../core/toolResultAnchoring';
+import {
+  resolveToolResultAnchoring,
+  type ToolResultAnchoringOptions,
+} from '../../core/toolResultAnchoring';
 import { buildDeepSeekAnthropicPayload, buildDeepSeekOpenAIPayload } from './chatPayload';
 import {
   buildDeepSeekGenerateObjectPayload,
@@ -23,11 +26,21 @@ const DEEPSEEK_ANTHROPIC_BASE_URL_PATTERN = /\/anthropic\/?$/;
 const DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN = /\/anthropic(?:\/v1\/messages)?\/?$/;
 const DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN = /\/v1\/messages\/?$/;
 
-const anchorDeepSeekToolsInToolResults = ({ baseURL }: { baseURL?: string }) =>
+// A router channel sets `toolResultAnchoring` once its upstream is verified, so one relay can opt in
+// without the process-wide env opting in every relay a user configured.
+const anchorDeepSeekToolsInToolResults = ({
+  baseURL,
+  options,
+}: {
+  baseURL?: string;
+  options: unknown;
+}) =>
   resolveToolResultAnchoring({
     baseURL,
     officialHosts: ['api.deepseek.com'],
-    override: process.env.DEEPSEEK_TOOL_ANCHORING,
+    override:
+      (options as ToolResultAnchoringOptions).toolResultAnchoring ??
+      process.env.DEEPSEEK_TOOL_ANCHORING,
   });
 
 type DeepSeekSDKType = 'anthropic' | 'openai';
