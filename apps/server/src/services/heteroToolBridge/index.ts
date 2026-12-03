@@ -1,5 +1,9 @@
 import { builtinTools } from '@lobechat/builtin-tools';
-import { hasMandatoryApproval, humanInterventionMayResolveTo } from '@lobechat/const';
+import {
+  hasCallableMcpEndpoint,
+  hasMandatoryApproval,
+  humanInterventionMayResolveTo,
+} from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import debug from 'debug';
@@ -10,12 +14,15 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
+import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
+import { ComposioService } from '@/server/services/composio';
 import { callConnectorToolById } from '@/server/services/connector/exec';
 import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDispatch';
+import { MarketService } from '@/server/services/market';
 import { mcpService } from '@/server/services/mcp';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
@@ -104,10 +111,20 @@ const builtinNeedsApproval = (manifest: LobeToolManifest, apiName: string) => {
   );
 };
 
+/**
+ * How a catalog entry executes, as native runs dispatch it: a builtin's server runtime, a
+ * connector's MCP endpoint, or — for apps connected without an endpoint — Composio or a LobeHub
+ * Skill through the builtin executor's `source` routing.
+ */
+type CatalogExecution = 'builtin' | 'composio' | 'lobehubSkill' | 'mcp';
+
 interface ConnectorCatalogEntry {
   connectorIdentifier: string;
   description: string;
+  execution: CatalogExecution;
   identifier: string;
+  /** The manifest a builtin-executor call (builtin, Composio, LobeHub Skill) runs with. */
+  manifest?: LobeToolManifest;
   title: string;
   tools: { description: string; name: string; parameters?: unknown }[];
 }
@@ -246,6 +263,11 @@ export class HeteroToolBridge {
       );
     }
 
+    // Apps connected without an MCP endpoint run where native runs send them.
+    if (connector.execution !== 'mcp') {
+      return this.runThroughExecutor(connector.manifest!, input.api, args, connector.execution);
+    }
+
     const ctx = await this.connectorContext();
     try {
       const result = (await callConnectorToolById(
@@ -289,20 +311,39 @@ export class HeteroToolBridge {
       );
     }
 
+    return this.runThroughExecutor(manifest, apiName, args, 'builtin');
+  };
+
+  /**
+   * Run a call through `ToolExecutionService`, as native dispatch does: the builtin executor
+   * routes by `source` (server runtime, Composio, LobeHub Skill), and the call carries the
+   * agent's visibility, which keeps a public agent's run out of the caller's private
+   * knowledge and documents.
+   */
+  private runThroughExecutor = async (
+    manifest: LobeToolManifest,
+    apiName: string,
+    args: Record<string, unknown>,
+    source: Exclude<CatalogExecution, 'mcp'>,
+  ): Promise<HeteroToolExecResult> => {
     const service = new ToolExecutionService({
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
+    const agentVisibility = await this.getAgentVisibility();
     const result = await service.executeTool(
       {
         apiName,
         arguments: JSON.stringify(args),
         id: `hetero-bridge-${crypto.randomUUID()}`,
         identifier: manifest.identifier,
+        source,
         type: 'builtin',
       } as any,
       {
         agentId: this.run.agentId,
+        // Unresolvable reads as `null`, as native dispatch passes it.
+        agentVisibility,
         operationId: this.run.operationId,
         serverDB: this.db,
         toolManifestMap: { [manifest.identifier]: manifest },
@@ -312,6 +353,20 @@ export class HeteroToolBridge {
       },
     );
     return toExecResult(result);
+  };
+
+  private agentVisibility?: Promise<'private' | 'public' | null>;
+
+  /** The agent's visibility, resolved like `ServerToolTransport.resolveAgentVisibility`. */
+  private getAgentVisibility = () => {
+    this.agentVisibility ??= new AgentModel(this.db, this.run.userId, this.run.workspaceId)
+      .getAgentVisibility(this.run.agentId)
+      .then((visibility) => (visibility ?? null) as 'private' | 'public' | null)
+      .catch((error) => {
+        log('failed to resolve agent visibility: %O', error);
+        return null;
+      });
+    return this.agentVisibility;
   };
 
   // ── catalog ────────────────────────────────────────────────────────────
@@ -331,14 +386,16 @@ export class HeteroToolBridge {
         apiCount: entry.tools.length,
         description: entry.description,
         identifier: entry.identifier,
-        source: (builtins.includes(entry) ? 'builtin' : 'connector') as 'builtin' | 'connector',
+        source: (entry.execution === 'builtin' ? 'builtin' : 'connector') as
+          'builtin' | 'connector',
         title: entry.title,
         tools: entry.tools.map((tool) => ({
           api: tool.name,
           description: tool.description,
           identifier: entry.identifier,
           parameters: tool.parameters,
-          source: (builtins.includes(entry) ? 'builtin' : 'connector') as 'builtin' | 'connector',
+          source: (entry.execution === 'builtin' ? 'builtin' : 'connector') as
+            'builtin' | 'connector',
           title: entry.title,
         })),
       }));
@@ -373,7 +430,9 @@ export class HeteroToolBridge {
           return {
             connectorIdentifier: tool.identifier,
             description: tool.description ?? manifest.meta?.description ?? '',
+            execution: 'builtin' as const,
             identifier: tool.identifier,
+            manifest,
             title: tool.title ?? manifest.meta?.title ?? tool.identifier,
             tools: manifest.api
               .filter(
@@ -407,18 +466,25 @@ export class HeteroToolBridge {
         this.getDispatchFilter(),
         isMcpAppsEnabled(this.run.userId),
       ]);
+      // Only a connector with a real MCP endpoint runs over MCP; an app connected without one
+      // (Composio, LobeHub Skills) is listed from its own source below, as native discovery does.
       const connectors = rows.filter(
-        (row) => row.isEnabled && row.status !== 'error' && row.status !== 'pending_oauth',
+        (row) =>
+          row.isEnabled &&
+          row.status !== 'error' &&
+          row.status !== 'pending_oauth' &&
+          hasCallableMcpEndpoint(row),
       );
       const tools = await ctx.connectorToolModel.queryAllByConnectorIds(
         connectors.map((row) => row.id),
       );
 
-      return connectors
+      const mcpEntries: ConnectorCatalogEntry[] = connectors
         .filter((row) => allowed({ apiName: '', identifier: row.identifier }))
         .map((row) => ({
           connectorIdentifier: row.identifier,
           description: (row.metadata as { description?: string } | null)?.description ?? '',
+          execution: 'mcp' as const,
           identifier: row.toolIdentifier,
           title: row.name ?? row.identifier,
           tools: tools
@@ -434,10 +500,68 @@ export class HeteroToolBridge {
               name: tool.toolName,
               parameters: tool.inputSchema ?? undefined,
             })),
-        }))
-        .filter((entry) => entry.tools.length > 0);
+        }));
+
+      const [composio, skills] = await Promise.all([
+        this.readComposioManifests(),
+        this.readLobehubSkillManifests(),
+      ]);
+      const manifestEntries = [
+        ...composio.map((manifest) => ({ execution: 'composio' as const, manifest })),
+        ...skills.map((manifest) => ({ execution: 'lobehubSkill' as const, manifest })),
+      ]
+        .filter(({ manifest }) => !mcpEntries.some((e) => e.identifier === manifest.identifier))
+        .map(({ execution, manifest }) => ({
+          connectorIdentifier: manifest.identifier,
+          description: manifest.meta?.description ?? '',
+          execution,
+          identifier: manifest.identifier,
+          manifest,
+          title: manifest.meta?.title ?? manifest.identifier,
+          tools: manifest.api
+            .filter(
+              (api) =>
+                !builtinNeedsApproval(manifest, api.name) &&
+                allowed({ apiName: api.name, identifier: manifest.identifier, manifest }),
+            )
+            .map((api) => ({
+              description: api.description,
+              name: api.name,
+              parameters: api.parameters,
+            })),
+        }));
+
+      return [...mcpEntries, ...manifestEntries].filter((entry) => entry.tools.length > 0);
     })();
     return this.connectorCatalog;
+  };
+
+  /** The Composio apps the run's agent may use, as native discovery reads them. */
+  private readComposioManifests = () =>
+    new ComposioService({
+      db: this.db,
+      userId: this.run.userId,
+      workspaceId: this.run.workspaceId,
+    })
+      .getComposioManifests({ agentId: this.run.agentId, topicId: this.run.topicId })
+      .catch((error) => {
+        log('composio manifests failed: %O', error);
+        return [] as LobeToolManifest[];
+      });
+
+  /** The user's connected LobeHub Skills (GitHub, …), as native discovery reads them. */
+  private readLobehubSkillManifests = async (): Promise<LobeToolManifest[]> => {
+    try {
+      const settings = await new UserModel(this.db, this.run.userId).getUserSettings();
+      const market = new MarketService({
+        accessToken: (settings?.market as { accessToken?: string } | undefined)?.accessToken,
+        userInfo: { userId: this.run.userId },
+      });
+      return await market.getLobehubSkillManifests();
+    } catch (error) {
+      log('lobehub skill manifests failed: %O', error);
+      return [];
+    }
   };
 
   private connectorCtx?: Promise<ReturnType<typeof buildConnectorContext>>;
