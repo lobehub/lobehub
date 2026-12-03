@@ -1,9 +1,9 @@
-import { isInlineVisualsModel } from '@lobechat/prompts';
 import debug from 'debug';
 
 import type { OpenAIChatMessage } from '@/types/index';
 
 import { ContextEngine } from '../../pipeline';
+import { isModelPromptFeatureEnabled } from '../../policies/modelPromptPolicy';
 import {
   ActivationResultTrimProcessor,
   AgentCouncilFlattenProcessor,
@@ -432,7 +432,7 @@ export class MessagesEngine {
           inlineVisuals !== false &&
           isA2uiReachable &&
           !botPlatformContext &&
-          isInlineVisualsModel(model),
+          isModelPromptFeatureEnabled('inlineVisuals', model),
       }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM
