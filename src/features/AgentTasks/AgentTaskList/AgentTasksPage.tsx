@@ -584,8 +584,11 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // A persisted copy paints at once and can be stale: show the refresh in the
   // header, like the sidebar's topic list, instead of letting it pass as current.
   const [isBoardRevalidating, setBoardRevalidating] = useState(false);
-  const isRefreshing =
-    isBoardView && isOrdinaryCollection
+  // The scheduled calendar loads its own month and polls it every minute, so it
+  // gets no indicator: the list fetch behind it is not what the grid shows.
+  const isRefreshing = isCalendarView
+    ? false
+    : isBoardView && isOrdinaryCollection
       ? isBoardRevalidating
       : isOrdinaryCollection
         ? isRevalidating
