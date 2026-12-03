@@ -978,21 +978,26 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     lossless = false,
     retries = 0,
   ): Promise<void> {
-    const acquired = lossless ? await this.gate.acquire(POST_TIMEOUT) : this.gate.tryAcquire();
-    if (!acquired) {
-      log('Gateway %s dropped: max inflight (%d) reached', path, MAX_INFLIGHT);
-      return;
-    }
-
-    try {
-      for (let attempt = 0; ; attempt += 1) {
-        const delivered = await this.postOnce(path, body);
-        if (delivered || attempt >= retries) return;
-        log('Gateway %s retrying (%d/%d)', path, attempt + 1, retries);
-        await new Promise((resolve) => setTimeout(resolve, TERMINAL_PUSH_RETRY_DELAY_MS));
+    // One slot per attempt, not per push: a retry gives its slot back for the
+    // backoff and queues again behind earlier waiters, so terminals retrying
+    // against a stalled gateway cannot hold every slot until other runs'
+    // terminals time out in `acquire` without a single POST.
+    for (let attempt = 0; ; attempt += 1) {
+      const acquired = lossless ? await this.gate.acquire(POST_TIMEOUT) : this.gate.tryAcquire();
+      if (!acquired) {
+        log('Gateway %s dropped: max inflight (%d) reached', path, MAX_INFLIGHT);
+        return;
       }
-    } finally {
-      this.gate.release();
+
+      let delivered: boolean;
+      try {
+        delivered = await this.postOnce(path, body);
+      } finally {
+        this.gate.release();
+      }
+      if (delivered || attempt >= retries) return;
+      log('Gateway %s retrying (%d/%d)', path, attempt + 1, retries);
+      await new Promise((resolve) => setTimeout(resolve, TERMINAL_PUSH_RETRY_DELAY_MS));
     }
   }
 

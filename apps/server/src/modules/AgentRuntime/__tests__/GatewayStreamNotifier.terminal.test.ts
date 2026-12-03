@@ -86,6 +86,43 @@ describe('GatewayStreamNotifier terminal push', () => {
     expect(pushedTypes()).toContain('agent_runtime_end');
   });
 
+  // Twenty terminals retrying against a stalled gateway used to keep their slots
+  // through every attempt and backoff (~13s here), so a terminal queued behind
+  // them timed out in `acquire` after 5s without a single POST.
+  it("lets a queued terminal in between other terminals' retries", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetch.mockImplementation((_url: string, init: { body: string }) =>
+        JSON.parse(init.body).operationId === 'op-late'
+          ? response(200)
+          : new Promise((resolve) => setTimeout(() => resolve(response(503)), 4000)),
+      );
+      const stalled = Array.from({ length: 20 }, (_, i) =>
+        notifier.publishAgentRuntimeEnd({
+          finalState: { status: 'done' },
+          operationId: `op-${i}`,
+          reason: 'done',
+          stepIndex: 1,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      const late = notifier.publishAgentRuntimeEnd({
+        finalState: { status: 'done' },
+        operationId: 'op-late',
+        reason: 'done',
+        stepIndex: 1,
+      });
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      await Promise.all([...stalled, late]);
+
+      const posted = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body).operationId);
+      expect(posted).toContain('op-late');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('leaves ordinary pushes at one try', async () => {
     mockFetch.mockImplementation(() => response(503));
 
