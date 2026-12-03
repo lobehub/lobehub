@@ -5,10 +5,15 @@ import { appEnv } from '@/envs/app';
 /** 256 random bits, URL-safe, so the key fits a header as is. */
 export const generateWebhookToken = () => randomBytes(32).toString('base64url');
 
-/** The key the caller presented as `Authorization: Bearer <key>`. */
-export const presentedToken = (request: { headers: Headers }) => {
-  const match = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get('authorization') ?? '');
-  return match?.[1];
+/**
+ * The key the caller presented: `Authorization: Bearer <key>`, or `?key=<key>` for a sender that
+ * can only be given a URL. A Bearer header, when sent, is the only key read, right or wrong: a
+ * correct `?key=` never makes up for a wrong header, so each failure points at one place.
+ */
+export const presentedToken = (request: { headers: Headers; query?: URLSearchParams }) => {
+  const header = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  if (header) return header;
+  return request.query?.get('key')?.trim() || undefined;
 };
 
 export const tokenMatches = (presented: string | undefined, secret: string | null) => {
@@ -19,8 +24,8 @@ export const tokenMatches = (presented: string | undefined, secret: string | nul
 };
 
 /**
- * The URL a caller posts to. It never changes and holds no secret: the key goes in the
- * `Authorization` header, and a new key leaves the URL as it was.
+ * The URL a caller posts to, without a key. It never changes, but a caller that sends the key as
+ * `?key=` holds a URL that does: a new key means a new URL for that caller.
  */
 export const genericWebhookEndpoint = (id: string) =>
   new URL(`/api/webhooks/inbound/${id}`, appEnv.APP_URL).toString();

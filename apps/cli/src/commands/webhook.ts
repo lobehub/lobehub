@@ -36,7 +36,7 @@ function printKey(item: InboundWebhookItem, secret: string) {
   console.log(`${pc.dim('Key'.padEnd(6))}${secret}`);
   console.log(
     pc.yellow(
-      'Store this key now: it won\'t be shown again. Callers send it as "Authorization: Bearer <key>".',
+      'Store this key now: it won\'t be shown again. Callers send it as "Authorization: Bearer <key>", or add ?key=<key> to the URL if they can only take a URL.',
     ),
   );
 }
@@ -219,7 +219,7 @@ export function registerWebhookCommand(program: Command) {
 
         if (!options.yes) {
           const confirmed = await confirm(
-            `Generate a new key for ${titleOf(current)}? The current key stops working right away; the URL stays the same, so every caller needs the new key.`,
+            `Generate a new key for ${titleOf(current)}? The current key stops working right away; the URL stays the same, so every caller needs the new key, in its header or in the URL's ?key=.`,
           );
           if (!confirmed) {
             console.log('Cancelled.');

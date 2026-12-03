@@ -191,6 +191,7 @@ describe('webhook command', () => {
       expect(text).toContain('-H "Authorization: Bearer <key>"');
       expect(text).toContain("-H 'content-type: application/json'");
       expect(text).toContain('?thread=<key>');
+      expect(text).toContain('?key=<key>');
       expect(text).toContain('Idempotency-Key');
       expect(text).toContain('(wake_cap)');
       expect(text).toContain(`lh webhook rotate-key ${ID}`);

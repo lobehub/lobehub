@@ -284,7 +284,10 @@ export class InboundWebhookManager {
     });
   }
 
-  /** Issue a new key, shown this once; the old key stops working at once and the URL stays. */
+  /**
+   * Issue a new key, shown this once; the old key stops working at once. The URL stays, but a
+   * caller that sends the key as `?key=` needs the new key in its URL.
+   */
   rotateKey(id: string): Promise<InboundWebhookItemWithSecret> {
     return guard(async () => {
       const row = await this.manageableGeneric(id);

@@ -1,6 +1,6 @@
 const content = `# lh webhook (alias: lh webhooks) - Custom Webhooks
 
-A custom webhook is a URL any system calls with \`Authorization: Bearer <key>\`. Each call wakes its agent with what was sent. Webhooks are created, changed, tested and deleted here.
+A custom webhook is a URL any system calls with \`Authorization: Bearer <key>\` (or \`?key=<key>\` in the URL, for a system that can only take a URL). Each call wakes its agent with what was sent. Webhooks are created, changed, tested and deleted here.
 
 MCP Events subscriptions are automations, not webhooks: manage them with \`lh automation\` (see \`references/automation\`). \`lh webhook\` refuses an automation's id and names the \`lh automation\` command to use.
 
@@ -16,7 +16,7 @@ MCP Events subscriptions are automations, not webhooks: manage them with \`lh au
 - \`lh webhook create --agent <agentId> [options]\` - Create a custom webhook; prints its identifier, URL and key
 - \`lh webhook edit <id> [options]\` - Change a custom webhook (only the flags given change); \`--name\` renames it, the identifier stays
 - \`lh webhook pause <id>\` / \`lh webhook resume <id>\` - Refuse calls (HTTP 409) until resumed
-- \`lh webhook rotate-key <id> [--yes]\` - Issue a new key; the old key stops working at once, the URL stays
+- \`lh webhook rotate-key <id> [--yes]\` - Issue a new key; the old key stops working at once, the URL stays (a caller with \`?key=\` in its URL needs the new key there)
 - \`lh webhook test <id>\` - Send a sample call; the agent runs as it would for a real caller
 - \`lh webhook calls <id> [-L <n>] [--all] [--json [fields]]\` - Calls received, newest first: result, skip reason, topic, request preview (20 by default)
 - \`lh webhook delete <id> [--yes]\` - Delete; the URL stops working at once
@@ -45,6 +45,8 @@ curl -X POST <url> -H "Authorization: Bearer <key>" -H 'content-type: applicatio
 \`\`\`
 
 Any body works (JSON, a form or plain text, up to 256 KB). Append \`?thread=<key>\` to the URL (or send \`X-Thread-Key\`) to keep related calls in one topic. Send an \`Idempotency-Key\` header so a retried call runs once.
+
+A sender that can only take a URL (such as Zoho Mail) can append \`?key=<key>\` instead of sending the header. Prefer the header when the sender allows it, since URLs end up in logs. When both are sent, only the header counts. The key is never passed to the agent.
 
 ## Examples
 

@@ -170,7 +170,10 @@ export interface GenericWebhookConfig {
 export type GenericWebhookState = Record<string, never>;
 
 export type McpEventsWebhookVerification = { scheme: 'standard_webhooks' };
-/** The key travels as `Authorization: Bearer <key>`; there is no signature, and no key in the URL. */
+/**
+ * The key travels as `Authorization: Bearer <key>`, or as `?key=<key>` for a sender that only takes
+ * a URL; there is no signature. The header, when sent, is the only key read.
+ */
 export type GenericWebhookVerification = { scheme: 'bearer_token' };
 export type InboundWebhookVerification = McpEventsWebhookVerification | GenericWebhookVerification;
 

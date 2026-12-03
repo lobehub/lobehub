@@ -45,7 +45,10 @@ class InboundWebhookService {
   update = async (id: string, changes: GenericWebhookSettings & { paused?: boolean }) =>
     lambdaClient.inboundWebhook.update.mutate({ id, ...changes });
 
-  /** A new key, returned this once; the old one stops working at once, the URL stays. */
+  /**
+   * A new key, returned this once; the old one stops working at once. The URL stays, but a caller
+   * that sends the key as `?key=` needs the new key in its URL.
+   */
   rotateToken = async (id: string) => lambdaClient.inboundWebhook.rotateToken.mutate({ id });
 
   /** A sample call through the real receiver: it wakes the agent like any caller would. */

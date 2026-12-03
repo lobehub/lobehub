@@ -816,7 +816,7 @@
   "builtins.lobe-webhook.intervention.state": "状态",
   "builtins.lobe-webhook.intervention.topicMode": "话题",
   "builtins.lobe-webhook.key.cancel": "取消",
-  "builtins.lobe-webhook.key.confirmContent": "密钥只在这里显示一次，不会保存到对话中。之前签发的密钥会立即失效，URL 保持不变。",
+  "builtins.lobe-webhook.key.confirmContent": "密钥只在这里显示一次，不会保存到对话中。之前签发的密钥会立即失效。URL 本身不变，但在 URL 里带 ?key= 的调用方需要换上新密钥。",
   "builtins.lobe-webhook.key.confirmOk": "生成密钥",
   "builtins.lobe-webhook.key.confirmTitle": "为这个 Webhook 生成密钥？",
   "builtins.lobe-webhook.key.failed": "密钥生成失败。请重试，或到助理的 Webhook 页面操作。",
