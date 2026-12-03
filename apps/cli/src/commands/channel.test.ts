@@ -152,6 +152,25 @@ describe('Channel CLI', () => {
       threadId: 'cht_example',
     });
   });
+  it('reads a conversation with another Agent by --exchange, within the run', async () => {
+    readMessages.mockResolvedValue({ cutoffSequence: 9, messages: [], nextBeforeSequence: null });
+    await run(['channel', 'history', '--exchange', 'chn_pair', '--json']);
+    expect(readMessages).toHaveBeenCalledWith({
+      beforeSequence: undefined,
+      channelId: 'chn_pair',
+      limit: undefined,
+      threadId: undefined,
+    });
+
+    readMessage.mockResolvedValue({ message: historyMessage, nextOffset: null, offset: 0 });
+    await run(['channel', 'message', 'message-id', '--exchange', 'chn_pair', '--json']);
+    expect(readMessage).toHaveBeenCalledWith({
+      channelId: 'chn_pair',
+      messageId: 'message-id',
+      offset: undefined,
+      threadId: undefined,
+    });
+  });
   it('surfaces denied reads without retrying under another credential', async () => {
     readMessages.mockRejectedValue(new Error('Operation has already ended'));
     await expect(run(['channel', 'history'])).rejects.toThrow('Operation has already ended');
