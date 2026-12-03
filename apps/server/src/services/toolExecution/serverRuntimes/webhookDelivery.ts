@@ -9,17 +9,19 @@ import { activeWebhookRoutes, isInboundWebhookOfKind, RequestTrigger } from '@lo
 import { deliverWebhookRouteToChannel } from '@/business/server/channel/runDelivery';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
-import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
+import {
+  webhookOperationGrantSchema,
+  webhookRouteDigest,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ServerRuntimeRegistration } from './types';
 
 interface WebhookDeliveryContext {
-  agentId?: string;
+  agentId: string;
   db: LobeChatDatabase;
   operationId: string;
   toolCallId?: string;
-  topicId?: string;
   userId: string;
   workspaceId?: string;
 }
@@ -34,10 +36,9 @@ const errorResult = (code: string, message: string): BuiltinServerRuntimeOutput 
  * Runtime-injected delivery tool for Layer 2 routed webhook runs (`lobe-webhook-delivery`).
  *
  * Security invariants enforced on every call:
- * 1. Only runs inside a real `RequestTrigger.Webhook` operation.
- * 2. Derives `webhookId` strictly from the server-recorded `operation.appContext.sourceMessageId`
- *    -> `message.metadata.externalOrigin`, never from model arguments.
- * 3. Only delivers to an active route whitelisted on that webhook's `config.routes`.
+ * 1. The waker granted this running operation its routes, not a message or trigger label.
+ * 2. Operation, caller, grant, and current webhook must agree on the actor, agent and workspace.
+ * 3. Only routes that are still active and unchanged since this wake may be used.
  * 4. Idempotent per `(operationId, toolCallId)` via `requestKey`.
  */
 export class WebhookDeliveryServerRuntime {
@@ -47,46 +48,43 @@ export class WebhookDeliveryServerRuntime {
     const routeId = params.routeId?.trim();
     if (!routeId) return errorResult('bad_request', 'routeId is required.');
 
-    const { db, operationId, toolCallId, topicId, userId, workspaceId } = this.ctx;
+    const { agentId, db, operationId, toolCallId, userId, workspaceId } = this.ctx;
     const operation = await new AgentOperationModel(db, userId, workspaceId).findById(operationId);
-    if (!operation || operation.trigger !== RequestTrigger.Webhook)
-      return errorResult(
-        'forbidden',
-        'deliverToRoute is only available inside a webhook-triggered run.',
-      );
-
-    const sourceMessageId =
-      typeof operation.appContext?.sourceMessageId === 'string'
-        ? operation.appContext.sourceMessageId
-        : undefined;
-    const sourceMessage = sourceMessageId
-      ? await new MessageModel(db, userId, workspaceId).findById(sourceMessageId)
-      : undefined;
-    const origin = sourceMessage?.metadata?.externalOrigin;
-    const webhookId =
-      origin?.provider === 'webhook' && typeof origin.resourceId === 'string'
-        ? origin.resourceId
-        : undefined;
-    if (!webhookId)
-      return errorResult('forbidden', 'Could not verify the webhook source of this run.');
-
-    const model = new InboundWebhookModel(db, userId, workspaceId);
-    const row = await model.findById(webhookId);
+    const { data: grant } = webhookOperationGrantSchema.safeParse(
+      operation?.metadata?.webhookRouteGrant,
+    );
     if (
-      !row ||
-      !isInboundWebhookOfKind(row, 'generic') ||
-      row.status === 'paused' ||
-      row.status === 'deleting'
+      !operation ||
+      operation.trigger !== RequestTrigger.Webhook ||
+      operation.status !== 'running' ||
+      !grant ||
+      grant.operationId !== operationId ||
+      operation.id !== operationId ||
+      grant.agentId !== agentId ||
+      operation.agentId !== agentId ||
+      grant.userId !== userId ||
+      operation.userId !== userId ||
+      grant.workspaceId !== (workspaceId ?? null) ||
+      operation.workspaceId !== grant.workspaceId
     )
+      return errorResult('forbidden', 'No webhook route grant for this operation.');
+
+    const row = await new InboundWebhookModel(db, userId, workspaceId).findById(grant.webhookId);
+    if (!row || !isInboundWebhookOfKind(row, 'generic') || row.status !== 'active')
       return errorResult('not_found', 'Webhook is no longer active.');
-    if (operation.agentId && row.agentId !== operation.agentId)
-      return errorResult('forbidden', 'Webhook does not belong to this agent.');
+    if (
+      row.id !== grant.webhookId ||
+      row.agentId !== agentId ||
+      row.userId !== userId ||
+      row.workspaceId !== grant.workspaceId
+    )
+      return errorResult('forbidden', 'Webhook does not belong to this operation.');
 
     const route = activeWebhookRoutes(row.config).find((r) => r.id === routeId);
-    if (!route)
+    if (!route || !grant.routeDigests.includes(webhookRouteDigest(route)))
       return errorResult(
         'route_not_allowed',
-        `Route "${routeId}" is not an active route on this webhook. Only routeIds listed in <webhookRoutes> are allowed.`,
+        `Route "${routeId}" was not granted to this run or has since changed.`,
       );
 
     const requestKey = `inbound-webhook-route:${operationId}:${toolCallId || route.id}`;
@@ -99,7 +97,7 @@ export class WebhookDeliveryServerRuntime {
       route,
       scope: { userId: row.userId, workspaceId: row.workspaceId ?? undefined },
       surfaceIds: params.surfaceIds,
-      topicId: operation.topicId ?? topicId,
+      topicId: operation.topicId ?? undefined,
       webhookId: row.id,
     });
 
@@ -111,14 +109,12 @@ export class WebhookDeliveryServerRuntime {
       threadId: route.threadId ?? null,
     };
 
-    if (outcome.result === 'posted') {
-      if (row.lastError === 'channel_unavailable') await model.update(row.id, { lastError: null });
+    if (outcome.result === 'posted')
       return {
         content: `Delivered to route ${route.id} (Channel ${route.channelId}${route.threadId ? `, Thread ${route.threadId}` : ''}).`,
         state,
         success: true,
       };
-    }
 
     if (outcome.result === 'silent')
       return {
@@ -144,23 +140,14 @@ export class WebhookDeliveryServerRuntime {
 
 export const webhookDeliveryRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
-    const {
-      agentId,
-      agentShareVisitor,
-      operationId,
-      serverDB: db,
-      toolCallId,
-      topicId,
-      userId,
-    } = context;
-    if (!db || !userId || !operationId || agentShareVisitor)
+    const { agentId, agentShareVisitor, operationId, serverDB: db, toolCallId, userId } = context;
+    if (!db || !userId || !agentId || !operationId || agentShareVisitor)
       throw new Error('Webhook delivery requires an authenticated server webhook operation');
     return new WebhookDeliveryServerRuntime({
       agentId,
       db,
       operationId,
       toolCallId,
-      topicId,
       userId,
       workspaceId: context.workspaceId,
     });

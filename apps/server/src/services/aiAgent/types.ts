@@ -22,6 +22,10 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { ClientRunSnapshot } from '@/server/services/agentRuntime/foregroundOperation';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import type { EvalRuntimeContext } from '@/server/services/agentRuntime/types';
+import type {
+  WebhookRouteGrant,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
@@ -418,6 +422,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval
    */
   userInterventionConfig?: UserInterventionConfig;
+  [webhookRouteGrantKey]?: WebhookRouteGrant;
   /**
    * Server-only: the generic webhook thread a run starts for. Written to a
    * Topic the run creates as `metadata.webhook`, which is how later deliveries

@@ -30,6 +30,11 @@ import { removeInboundWebhook } from './lifecycle';
 import { RUN_WINDOW_MS, RUNS_PER_WINDOW } from './limits';
 import { CHANNEL_DELIVERY_INTERVENTION } from './reportRun';
 import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteDigest,
+  webhookRouteGrantKey,
+} from './routeGrant';
+import {
   claimWebhookSignals,
   releaseWebhookSignalClaim,
   renewWebhookSignalClaim,
@@ -389,6 +394,15 @@ async function runClaim(
       }
       const result = await execute({
         agentId: row.agentId,
+        ...(hasRoutes && {
+          [webhookRouteGrantKey]: {
+            agentId: claim.row.agentId,
+            routeDigests: routes.map(webhookRouteDigest),
+            userId: claim.row.userId,
+            webhookId: claim.row.id,
+            workspaceId: claim.row.workspaceId,
+          },
+        }),
         ...(run.topicId ? { appContext: { topicId: run.topicId } } : {}),
         autoStart: true,
         markTopicRunning: true,
@@ -405,6 +419,8 @@ async function runClaim(
         ...(run.webhookThread ? { webhookThread: run.webhookThread } : {}),
       });
       if (result.error) throw result.error;
+      if (hasRoutes && (!result.success || !result.autoStarted))
+        throw new Error('Routed webhook run did not start');
       await settle('processed', 'event_delivery', {
         operationId: result.operationId,
         topicId: result.topicId ?? run.topicId,
@@ -413,6 +429,15 @@ async function runClaim(
       await model.recordRunStarted(id);
       return { outcome: 'processed' };
     } catch (error) {
+      if (
+        hasRoutes &&
+        (error instanceof Error ? error.message : error) === WEBHOOK_ROUTE_TOOL_UNAVAILABLE
+      ) {
+        await model.releaseWake(id, reserved);
+        await model.update(id, { lastError: 'channel_unavailable' });
+        await settle('failed', 'channel_unavailable');
+        return { outcome: 'failed' };
+      }
       const category = classifyWakeError(error);
       if (category === 'budget' || category === 'busy') await model.releaseWake(id, reserved);
       if (category === 'budget') {

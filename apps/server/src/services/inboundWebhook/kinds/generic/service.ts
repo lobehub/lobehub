@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type {
+  GenericWebhookConfig,
   GenericWebhookTopicMode,
   InboundWebhookChannelDelivery,
   InboundWebhookChannelRoute,
@@ -75,25 +76,25 @@ const pinnedTopic = async (
   return topic.id;
 };
 
-/**
- * A Channel delivery, checked as the creator. Nobody can approve a tool in a Channel delivery's
- * run, so it never waits for approval; setting one needs the creator to have turned on
- * auto-approval, so that is never a side effect.
- */
-const checkedDelivery = async (
-  db: LobeChatDatabase,
-  scope: { userId: string; workspaceId?: string },
-  agentId: string,
-  delivery: InboundWebhookChannelDelivery | null | undefined,
-  autoApprove: boolean,
-): Promise<InboundWebhookChannelDelivery | undefined> => {
-  if (!delivery) return undefined;
-  if (!autoApprove)
+const sameTarget = (a: InboundWebhookChannelDelivery, b: InboundWebhookChannelDelivery) =>
+  a.channelId === b.channelId && a.threadId === b.threadId;
+
+/** Validate the resulting config, not just the route or setting the caller changed. */
+const validateChannelConfig = (
+  config: Pick<GenericWebhookConfig, 'autoApprove' | 'delivery' | 'routes'>,
+) => {
+  const { delivery, routes } = config;
+  if (!config.autoApprove && (delivery || activeWebhookRoutes(config).length))
     throw new GenericWebhookError(
       'auto_approve_required',
-      'Posting to a Channel needs auto-approval: nobody can approve a tool call there.',
+      'Posting to a Channel needs auto-approval. To turn it off, clear the delivery target and disable or remove all active routes.',
     );
-  return assertChannelDelivery(db, scope, agentId, delivery);
+  const overlap = delivery && routes?.find((route) => sameTarget(route, delivery));
+  if (overlap)
+    throw new GenericWebhookError(
+      'invalid_route',
+      `The delivery and route ${overlap.id} target the same Channel or Thread. Clear the delivery to use a route, or remove the route to use the delivery.`,
+    );
 };
 
 /** Model scoped to the row's creator, with a gatekeeper: secrets are read and written as theirs. */
@@ -133,7 +134,9 @@ export async function createGenericWebhook(
   const topicMode = input.topicMode ?? 'new';
   const topicId = await pinnedTopic(db, scope, input.agentId, topicMode, input.topicId);
   const autoApprove = input.autoApprove ?? false;
-  const delivery = await checkedDelivery(db, scope, input.agentId, input.delivery, autoApprove);
+  validateChannelConfig({ autoApprove, delivery: input.delivery ?? undefined });
+  const delivery =
+    input.delivery && (await assertChannelDelivery(db, scope, input.agentId, input.delivery));
   const row = await model.createWithLimits(
     {
       agentId: input.agentId,
@@ -212,20 +215,8 @@ export async function updateGenericWebhook(
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
     const routes = row.config.routes;
-    if (!autoApprove && activeWebhookRoutes(row.config).length > 0)
-      throw new GenericWebhookError(
-        'auto_approve_required',
-        'Active Channel routes need auto-approval: disable or remove routes before turning auto-approval off.',
-      );
-    // An unchanged delivery is checked again too: turning auto-approval off must not leave a
-    // Channel delivery whose runs would approve tools anyway.
-    const delivery = await checkedDelivery(
-      db,
-      scope,
-      row.agentId,
-      input.delivery === undefined ? row.config.delivery : input.delivery,
-      autoApprove,
-    );
+    const target = input.delivery === undefined ? row.config.delivery : input.delivery;
+    const delivery = target && (await assertChannelDelivery(db, scope, row.agentId, target));
     config = {
       autoApprove,
       ...(delivery && { delivery }),
@@ -234,21 +225,20 @@ export async function updateGenericWebhook(
       topicMode,
       ...(topicId && { topicId }),
     };
+    validateChannelConfig(config);
   }
-  const updated = await model.update(row.id, {
-    ...(config && { config }),
-    ...(input.instructions !== undefined && { instructions: clean(input.instructions) }),
-    ...(input.name !== undefined && { name: clean(input.name) }),
-    ...(status && { status }),
-  });
+  const updated = await model.update(
+    row.id,
+    {
+      ...(config && { config }),
+      ...(input.instructions !== undefined && { instructions: clean(input.instructions) }),
+      ...(input.name !== undefined && { name: clean(input.name) }),
+      ...(status && { status }),
+    },
+    config ? row.config : undefined,
+  );
   return asGeneric(updated);
 }
-
-const sameRouteTarget = (
-  route: Pick<InboundWebhookChannelRoute, 'channelId' | 'threadId'>,
-  channelId: string,
-  threadId: string | undefined,
-) => route.channelId === channelId && (route.threadId ?? undefined) === (threadId ?? undefined);
 
 /**
  * Add or update a Layer 2 Channel route on a generic webhook. Matches by `input.id` when given,
@@ -266,11 +256,6 @@ export async function upsertGenericWebhookRoute(
 
   const enabled = input.enabled ?? true;
   const autoApprove = input.autoApprove ?? row.config.autoApprove;
-  if (enabled && !autoApprove)
-    throw new GenericWebhookError(
-      'auto_approve_required',
-      'Posting to a Channel needs auto-approval: nobody can approve a tool call there.',
-    );
 
   const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
   const checked = await assertChannelDelivery(db, scope, row.agentId, {
@@ -279,15 +264,14 @@ export async function upsertGenericWebhookRoute(
   });
 
   const existing = [...(row.config.routes ?? [])];
-  let index = -1;
-  if (input.id) {
-    index = existing.findIndex((route) => route.id === input.id);
-    if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
-  } else {
-    index = existing.findIndex((route) =>
-      sameRouteTarget(route, checked.channelId, checked.threadId),
+  const targetIndex = existing.findIndex((route) => sameTarget(route, checked));
+  const index = input.id ? existing.findIndex((route) => route.id === input.id) : targetIndex;
+  if (input.id && index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
+  if (targetIndex >= 0 && targetIndex !== index)
+    throw new GenericWebhookError(
+      'invalid_route',
+      `Route ${existing[targetIndex].id} already targets this Channel or Thread. Edit that route or choose a different target.`,
     );
-  }
 
   const nextRoute: InboundWebhookChannelRoute = {
     channelId: checked.channelId,
@@ -308,14 +292,10 @@ export async function upsertGenericWebhookRoute(
     existing.push(nextRoute);
   }
 
+  const config = { ...row.config, autoApprove, routes: existing };
+  validateChannelConfig(config);
   const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, {
-    config: {
-      ...row.config,
-      autoApprove,
-      routes: existing,
-    },
-  });
+  const updated = await model.update(row.id, { config }, row.config);
   return { route: nextRoute, row: asGeneric(updated) };
 }
 
@@ -330,17 +310,17 @@ export async function removeGenericWebhookRoute(
     ? existing.findIndex((route) => route.id === selector.routeId)
     : selector.channelId
       ? existing.findIndex((route) =>
-          sameRouteTarget(route, selector.channelId!, selector.threadId),
+          sameTarget(route, { channelId: selector.channelId!, threadId: selector.threadId }),
         )
       : -1;
   if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
 
   const remaining = existing.filter((_, i) => i !== index);
   const { routes: _prev, ...restConfig } = row.config;
+  const config = remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig;
+  validateChannelConfig(config);
   const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, {
-    config: remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig,
-  });
+  const updated = await model.update(row.id, { config }, row.config);
   return asGeneric(updated);
 }
 

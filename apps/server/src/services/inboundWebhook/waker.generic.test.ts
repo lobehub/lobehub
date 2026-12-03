@@ -10,6 +10,11 @@ import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import type { NewSignal } from '@/database/schemas';
 import { agents, signalDecisions, signals, topics, users, workspaces } from '@/database/schemas';
 
+import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteDigest,
+  webhookRouteGrantKey,
+} from './routeGrant';
 import type { WebhookWakeDeps } from './waker';
 import { buildWebhookRoutesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } from './waker';
 
@@ -429,6 +434,7 @@ describe('generic webhook wakes', () => {
     expect(params.hooks).toBeUndefined();
     expect(params.instructions).toBeUndefined();
     expect(params.additionalPluginIds).toBeUndefined();
+    expect(params[webhookRouteGrantKey]).toBeUndefined();
     expect(params.userInterventionConfig).toEqual({
       allowList: ['safe-read'],
       approvalMode: 'auto-run',
@@ -444,6 +450,22 @@ describe('generic webhook wakes', () => {
 
     expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'failed' });
     expect(execute).not.toHaveBeenCalled();
+    expect(await signalRows()).toMatchObject([{ error: 'channel_unavailable', status: 'failed' }]);
+    expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
+  });
+
+  it('does not settle a batch as processed when the chosen run cannot deliver', async () => {
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    await seedWebhook({ routes: [{ channelId: 'chn_1', id: 'rt_1', instructions: 'Refunds' }] });
+    await seedSignal();
+    execute.mockResolvedValueOnce({
+      ...started('topic-1'),
+      autoStarted: false,
+      error: WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+      success: false,
+    });
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'failed' });
     expect(await signalRows()).toMatchObject([{ error: 'channel_unavailable', status: 'failed' }]);
     expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
@@ -478,6 +500,25 @@ describe('generic webhook wakes', () => {
     expect(params.hooks).toBeUndefined();
     expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'lobe-webhook-delivery']);
     expect(params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
+    expect(params[webhookRouteGrantKey]).toEqual({
+      agentId,
+      userId,
+      webhookId: id,
+      workspaceId: null,
+      routeDigests: [
+        webhookRouteDigest({
+          channelId: 'chn_refund',
+          id: 'rt_refund',
+          instructions: 'Only refund emails',
+        }),
+        webhookRouteDigest({
+          channelId: 'chn_bug',
+          id: 'rt_bug',
+          instructions: 'Bug reports',
+          threadId: 'cht_bug',
+        }),
+      ],
+    });
     expect(params.instructions).toContain('<webhookRoutes>');
     expect(params.instructions).toContain('id="rt_refund"');
     expect(params.instructions).toContain('channel="用户申请退款"');

@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
+import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import { AiAgentService } from '../index';
 
@@ -278,6 +282,26 @@ describe('AiAgentService.execAgent - external agent run fee', () => {
 
   afterEach(() => {
     for (const spy of spies.splice(0)) spy.mockRestore();
+  });
+
+  it('never dispatches or transfers the fee for an external run that needs routed delivery', async () => {
+    await expect(
+      service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'Route the event',
+        trigger: RequestTrigger.Webhook,
+        [webhookRouteGrantKey]: {
+          agentId: 'agent-1',
+          userId: 'test-user-id',
+          workspaceId: null,
+          webhookId: 'hook-1',
+          routeDigests: ['snapshot'],
+        },
+      }),
+    ).rejects.toThrow(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+    expect(mockDispatchAgentRun).not.toHaveBeenCalled();
+    expect(CompletionLifecycle.prototype.recordStart).not.toHaveBeenCalled();
+    expect(fees.rebindAgentRunFee).not.toHaveBeenCalled();
   });
 
   it('holds the fee and leaves it on the dispatched operation for heteroFinish to settle', async () => {

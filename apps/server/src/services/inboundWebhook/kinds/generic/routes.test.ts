@@ -124,6 +124,144 @@ describe('Layer 2 generic webhook Channel routes', () => {
     expect(renamed.config.routes?.[0].channelId).toBe('chn_refund');
   });
 
+  it.each(['another active route', 'a legacy delivery'])(
+    'cannot disable auto-approval via a disabled route while %s remains',
+    async (other) => {
+      const initial = await seedWebhook();
+      const target = { channelId: 'chn_other' };
+      const row =
+        other === 'another active route'
+          ? (await upsertGenericWebhookRoute(db, initial, { ...target, instructions: 'Bugs' })).row
+          : await updateGenericWebhook(db, initial, { delivery: target });
+      await expect(
+        upsertGenericWebhookRoute(db, row, {
+          autoApprove: false,
+          channelId: 'chn_paused',
+          enabled: false,
+          instructions: 'Paused',
+        }),
+      ).rejects.toThrow('auto-approval');
+      expect((await model.findById(row.id))?.config).toEqual(row.config);
+    },
+  );
+
+  it('can turn off auto-approval when the same settings update clears the last delivery', async () => {
+    const legacy = await updateGenericWebhook(db, await seedWebhook(), {
+      delivery: { channelId: 'chn_support' },
+    });
+    await expect(updateGenericWebhook(db, legacy, { autoApprove: false })).rejects.toThrow(
+      'auto-approval',
+    );
+    const cleared = await updateGenericWebhook(db, legacy, { autoApprove: false, delivery: null });
+    expect(cleared.config.autoApprove).toBe(false);
+    expect(cleared.config.delivery).toBeUndefined();
+  });
+
+  it('can turn off auto-approval when disabling the last active route', async () => {
+    const { row, route } = await upsertGenericWebhookRoute(db, await seedWebhook(), {
+      channelId: 'chn_last',
+      instructions: 'Only on failure',
+    });
+    const paused = await upsertGenericWebhookRoute(db, row, {
+      ...route,
+      enabled: false,
+      autoApprove: false,
+    });
+    expect(paused.row.config).toMatchObject({ autoApprove: false, routes: [{ enabled: false }] });
+  });
+
+  it.each([undefined, 'thread-A'])(
+    'rejects overlapping delivery and route in either order (thread: %s)',
+    async (threadId) => {
+      const target = { channelId: 'chn_support', threadId };
+      const legacy = await updateGenericWebhook(db, await seedWebhook(), { delivery: target });
+      await expect(
+        upsertGenericWebhookRoute(db, legacy, { ...target, instructions: 'Refunds' }),
+      ).rejects.toThrow(/clear.*delivery/i);
+      expect((await model.findById(legacy.id))?.config).toEqual(legacy.config);
+
+      const { row } = await upsertGenericWebhookRoute(db, await seedWebhook(), {
+        ...target,
+        instructions: 'Refunds',
+      });
+      await expect(updateGenericWebhook(db, row, { delivery: target })).rejects.toThrow(
+        /remove.*route/i,
+      );
+      const mixed = await updateGenericWebhook(db, row, {
+        delivery: { ...target, threadId: 'thread-B' },
+      });
+      expect(mixed.config.routes).toEqual(row.config.routes);
+      expect(mixed.config.delivery).toEqual({ channelId: target.channelId, threadId: 'thread-B' });
+    },
+  );
+
+  it('refuses to retarget a route by id onto another route, including a paused route', async () => {
+    const target = { channelId: 'chn_support', instructions: 'Refunds' };
+    const first = await upsertGenericWebhookRoute(db, await seedWebhook(), target);
+    const second = await upsertGenericWebhookRoute(db, first.row, {
+      ...target,
+      threadId: 'thread-A',
+      enabled: false,
+    });
+    await expect(
+      upsertGenericWebhookRoute(db, second.row, { ...first.route, threadId: 'thread-A' }),
+    ).rejects.toThrow(/route/i);
+    expect((await model.findById(second.row.id))?.config).toEqual(second.row.config);
+  });
+
+  it('surfaces a conflict for competing route upserts instead of losing the winner', async () => {
+    const initial = await seedWebhook();
+    const results = await Promise.allSettled(
+      ['chn_a', 'chn_b'].map((channelId) =>
+        upsertGenericWebhookRoute(db, initial, { channelId, instructions: 'Alerts' }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { message: expect.stringMatching(/reload/i) },
+    });
+    const winner = results.find((r) => r.status === 'fulfilled');
+    expect((await model.findById(initial.id))?.config).toEqual(winner?.value.row.config);
+  });
+
+  it.each(['settings', 'route'])(
+    'does not resurrect a removed route or silently discard a concurrent %s edit',
+    async (edit) => {
+      const { row, route } = await upsertGenericWebhookRoute(db, await seedWebhook(), {
+        channelId: 'chn_old',
+        instructions: 'Alerts',
+      });
+      const results = await Promise.allSettled([
+        removeGenericWebhookRoute(db, row, { routeId: route.id }),
+        edit === 'settings'
+          ? updateGenericWebhook(db, row, { topicMode: 'reuse' })
+          : upsertGenericWebhookRoute(db, row, { ...route, instructions: 'Edited' }).then(
+              (result) => result.row,
+            ),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+        reason: { message: expect.stringMatching(/reload/i) },
+      });
+      const winner = results.find((r) => r.status === 'fulfilled');
+      expect((await model.findById(row.id))?.config).toEqual(winner?.value.config);
+    },
+  );
+
+  it('rejects a delayed removal after another edit commits; retrying preserves that edit', async () => {
+    const { row, route } = await upsertGenericWebhookRoute(db, await seedWebhook(), {
+      channelId: 'chn_old',
+      instructions: 'Alerts',
+    });
+    const latest = await updateGenericWebhook(db, row, { topicMode: 'reuse' });
+    await expect(removeGenericWebhookRoute(db, row, { routeId: route.id })).rejects.toThrow(
+      /reload/i,
+    );
+    const removed = await removeGenericWebhookRoute(db, latest, { routeId: route.id });
+    expect(removed.config.topicMode).toBe('reuse');
+    expect(removed.config.routes).toBeUndefined();
+  });
+
   it('validates target Channel membership via assertChannelDelivery', async () => {
     mocks.assertChannelDelivery.mockRejectedValue(
       new ChannelDeliveryError('This Agent is not a member of that Channel.'),

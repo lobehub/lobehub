@@ -198,28 +198,30 @@ export async function inboundWebhookItems(
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
       const routes: InboundWebhookRouteItem[] | undefined =
-        row.kind === 'generic' && row.config.routes?.length
-          ? row.config.routes.map((route) => {
-              const routeChannel = delivery.channels.get(route.channelId);
-              const routeThread =
-                route.threadId &&
-                delivery.threads.find(
-                  (t) => t.id === route.threadId && t.channelId === route.channelId,
-                );
-              return {
-                channelId: route.channelId,
-                channelTitle: routeChannel ? routeChannel.title : null,
-                enabled: route.enabled !== false,
-                id: route.id,
-                instructions: route.instructions,
-                projectId: routeChannel ? routeChannel.projectId : null,
-                threadId: route.threadId ?? null,
-                threadTitle:
-                  routeChannel && routeThread
-                    ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
-                    : null,
-              };
-            })
+        agentRow && row.kind === 'generic' && row.config.routes?.length
+          ? row.config.routes
+              .filter((route) => canConfigure || delivery.channels.has(route.channelId))
+              .map((route) => {
+                const routeChannel = delivery.channels.get(route.channelId);
+                const routeThread =
+                  route.threadId &&
+                  delivery.threads.find(
+                    (t) => t.id === route.threadId && t.channelId === route.channelId,
+                  );
+                return {
+                  channelId: route.channelId,
+                  channelTitle: routeChannel ? routeChannel.title : null,
+                  enabled: route.enabled !== false,
+                  id: route.id,
+                  instructions: route.instructions,
+                  projectId: routeChannel ? routeChannel.projectId : null,
+                  threadId: route.threadId ?? null,
+                  threadTitle:
+                    routeChannel && routeThread
+                      ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+                      : null,
+                };
+              })
           : undefined;
       return [
         {
@@ -260,7 +262,7 @@ export async function inboundWebhookItems(
           lastDeliveryAt: row.lastDeliveryAt?.toISOString() ?? null,
           lastError: row.lastError,
           name: row.name,
-          ...(routes && { routes }),
+          ...(routes?.length ? { routes } : {}),
           source: kind.source(row),
           status: row.status as InboundWebhookItem['status'],
           topic: topicRow ? { id: topicRow.id, title: topicRow.title } : null,

@@ -3,6 +3,8 @@ import { WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { webhookRouteDigest } from '@/server/services/inboundWebhook/routeGrant';
+
 import type { ToolExecutionContext } from '../types';
 import { getServerRuntime, hasServerRuntime } from './index';
 import { webhookDeliveryRuntime } from './webhookDelivery';
@@ -11,7 +13,6 @@ const WEBHOOK_ID = '11111111-1111-4111-8111-111111111111';
 
 const mocks = vi.hoisted(() => ({
   deliverWebhookRouteToChannel: vi.fn(),
-  findMessageById: vi.fn(),
   findOperationById: vi.fn(),
   findWebhookById: vi.fn(),
   updateWebhook: vi.fn(),
@@ -23,11 +24,6 @@ vi.mock('@/business/server/channel/runDelivery', () => ({
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
     findById = mocks.findOperationById;
-  },
-}));
-vi.mock('@/database/models/message', () => ({
-  MessageModel: class {
-    findById = mocks.findMessageById;
   },
 }));
 vi.mock('@/database/models/inboundWebhook', () => ({
@@ -72,26 +68,28 @@ const activeWebhook = () => ({
   workspaceId: 'ws_1',
 });
 
+const grant = {
+  agentId: 'agt_1',
+  operationId: 'op_1',
+  routeDigests: [webhookRouteDigest(activeWebhook().config.routes[0])],
+  userId: 'user_1',
+  webhookId: WEBHOOK_ID,
+  workspaceId: 'ws_1',
+};
+const operation = {
+  agentId: 'agt_1',
+  id: 'op_1',
+  metadata: { webhookRouteGrant: grant },
+  status: 'running',
+  topicId: 'tpc_1',
+  trigger: RequestTrigger.Webhook,
+  userId: 'user_1',
+  workspaceId: 'ws_1',
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.findOperationById.mockResolvedValue({
-    agentId: 'agt_1',
-    appContext: { sourceMessageId: 'msg_source' },
-    id: 'op_1',
-    topicId: 'tpc_1',
-    trigger: RequestTrigger.Webhook,
-  });
-  mocks.findMessageById.mockResolvedValue({
-    id: 'msg_source',
-    metadata: {
-      externalOrigin: {
-        kind: 'generic',
-        label: 'Support',
-        provider: 'webhook',
-        resourceId: WEBHOOK_ID,
-      },
-    },
-  });
+  mocks.findOperationById.mockResolvedValue(operation);
   mocks.findWebhookById.mockResolvedValue(activeWebhook());
   mocks.deliverWebhookRouteToChannel.mockResolvedValue({
     messageId: 'cmsg_1',
@@ -113,6 +111,7 @@ describe('webhook delivery server runtime (Layer 2)', () => {
       }),
     ).toThrow();
     expect(() => webhookDeliveryRuntime.factory({ ...context, operationId: undefined })).toThrow();
+    expect(() => webhookDeliveryRuntime.factory({ ...context, agentId: undefined })).toThrow();
   });
 
   it('delivers to a whitelisted active route with an idempotent requestKey', async () => {
@@ -145,7 +144,7 @@ describe('webhook delivery server runtime (Layer 2)', () => {
     );
   });
 
-  it('clears a stale channel_unavailable error once a routed delivery succeeds', async () => {
+  it('preserves a webhook-wide error when only one routed delivery succeeds', async () => {
     mocks.findWebhookById.mockResolvedValue({
       ...activeWebhook(),
       lastError: 'channel_unavailable',
@@ -153,17 +152,30 @@ describe('webhook delivery server runtime (Layer 2)', () => {
     const runtime = webhookDeliveryRuntime.factory(context);
     const result = await runtime.deliverToRoute({ content: 'Alert', routeId: 'rt_refund' });
     expect(result.success).toBe(true);
-    expect(mocks.updateWebhook).toHaveBeenCalledWith(WEBHOOK_ID, { lastError: null });
+    expect(mocks.updateWebhook).not.toHaveBeenCalled();
   });
 
-  it('rejects non-webhook operations even if a model tries to call it', async () => {
+  it('requires a durable grant even on a webhook-triggered operation', async () => {
     mocks.findOperationById.mockResolvedValue({
-      agentId: 'agt_1',
-      appContext: { sourceMessageId: 'msg_source' },
-      id: 'op_1',
-      topicId: 'tpc_1',
-      trigger: RequestTrigger.Chat,
+      ...operation,
+      appContext: { sourceMessageId: 'msg_source', webhookRouteGrant: grant },
+      metadata: {},
     });
+    const result = await webhookDeliveryRuntime
+      .factory(context)
+      .deliverToRoute({ routeId: 'rt_refund' });
+    expect(result.error?.type).toBe('forbidden');
+    expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { trigger: RequestTrigger.Chat },
+    { status: 'done' },
+    { agentId: null },
+    { userId: 'another-member' },
+    { workspaceId: null },
+  ])('rejects a mismatched or expired operation (%j)', async (patch) => {
+    mocks.findOperationById.mockResolvedValue({ ...operation, ...patch });
     const runtime = webhookDeliveryRuntime.factory(context);
     const result = await runtime.deliverToRoute({ content: 'Spoof', routeId: 'rt_refund' });
     expect(result.success).toBe(false);
@@ -190,8 +202,53 @@ describe('webhook delivery server runtime (Layer 2)', () => {
     expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
   });
 
-  it('rejects when the webhook belongs to a different agent', async () => {
-    mocks.findWebhookById.mockResolvedValue({ ...activeWebhook(), agentId: 'agt_other' });
+  it.each([
+    { operationId: 'op_prior' },
+    { agentId: 'other' },
+    { userId: 'other' },
+    { workspaceId: null },
+  ])('rejects a grant for another scope (%j)', async (patch) => {
+    mocks.findOperationById.mockResolvedValue({
+      ...operation,
+      metadata: { webhookRouteGrant: { ...grant, ...patch } },
+    });
+    const result = await webhookDeliveryRuntime
+      .factory(context)
+      .deliverToRoute({ routeId: 'rt_refund' });
+    expect(result.error?.type).toBe('forbidden');
+    expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 'rt_new' },
+    { channelId: 'chn_new' },
+    { threadId: 'cht_new' },
+    { instructions: 'New criteria' },
+    { enabled: false },
+  ])(
+    'rejects an active route added or changed since wake, or a paused route (%j)',
+    async (patch) => {
+      const row = activeWebhook();
+      const replacement = { ...row.config.routes[0], ...patch };
+      mocks.findWebhookById.mockResolvedValue({
+        ...row,
+        config: { ...row.config, routes: [replacement] },
+      });
+      const result = await webhookDeliveryRuntime
+        .factory(context)
+        .deliverToRoute({ routeId: replacement.id });
+      expect(result.error?.type).toBe('route_not_allowed');
+      expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { id: 'different-webhook' },
+    { userId: 'another-member' },
+    { workspaceId: null },
+    { agentId: 'agt_other' },
+  ])('rejects a mismatched current webhook (%j)', async (patch) => {
+    mocks.findWebhookById.mockResolvedValue({ ...activeWebhook(), ...patch });
     const runtime = webhookDeliveryRuntime.factory(context);
     const result = await runtime.deliverToRoute({ content: 'Hi', routeId: 'rt_refund' });
     expect(result.success).toBe(false);

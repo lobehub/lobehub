@@ -242,7 +242,7 @@ export interface McpEventsWebhookSource {
   eventName: string;
   kind: 'mcp_events';
 }
-export interface GenericWebhookSource extends GenericWebhookConfig {
+export interface GenericWebhookSource extends Omit<GenericWebhookConfig, 'routes'> {
   kind: 'generic';
 }
 export type InboundWebhookSource = McpEventsWebhookSource | GenericWebhookSource;
@@ -312,8 +312,8 @@ export interface InboundWebhookItem {
   lastError: InboundWebhookError | null;
   name: string | null;
   /**
-   * Resolved Layer 2 Channel delivery routes on this webhook (present when the webhook has routes).
-   * Channels the caller cannot see keep `channelTitle: null`.
+   * Routes are visible with the agent and destination Channel. The creator can also manage
+   * routes whose Channel is no longer visible, without receiving its title or thread content.
    */
   routes?: InboundWebhookRouteItem[];
   source: InboundWebhookSource;

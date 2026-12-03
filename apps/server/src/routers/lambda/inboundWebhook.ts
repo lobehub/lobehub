@@ -27,6 +27,7 @@ import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sw
 
 const TRPC_CODES = {
   bad_request: 'BAD_REQUEST',
+  conflict: 'CONFLICT',
   disabled: 'NOT_FOUND',
   forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',

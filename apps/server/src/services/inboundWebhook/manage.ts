@@ -11,7 +11,11 @@ import type {
 
 import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
-import { InboundWebhookLimitError, InboundWebhookModel } from '@/database/models/inboundWebhook';
+import {
+  InboundWebhookConfigConflictError,
+  InboundWebhookLimitError,
+  InboundWebhookModel,
+} from '@/database/models/inboundWebhook';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertAgentUsableBy } from '@/database/utils/agent-access';
@@ -36,7 +40,7 @@ import {
 import { removeInboundWebhook } from './lifecycle';
 
 export type InboundWebhookManageErrorCode =
-  'bad_request' | 'disabled' | 'forbidden' | 'not_found' | 'rate_limited';
+  'bad_request' | 'conflict' | 'disabled' | 'forbidden' | 'not_found' | 'rate_limited';
 
 export class InboundWebhookManageError extends Error {
   constructor(
@@ -73,6 +77,8 @@ const notFound = () => new InboundWebhookManageError('not_found', 'Webhook not f
 /** Map domain errors to the codes the router and agent tools speak. */
 const toManageError = (error: unknown) => {
   if (error instanceof InboundWebhookManageError) return error;
+  if (error instanceof InboundWebhookConfigConflictError)
+    return new InboundWebhookManageError('conflict', error.message);
   if (error instanceof GenericWebhookError)
     return error.code === 'not_found'
       ? notFound()
