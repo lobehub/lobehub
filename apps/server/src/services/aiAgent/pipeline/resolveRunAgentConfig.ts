@@ -8,7 +8,6 @@ import {
   getAutoPluginIds,
   getBuiltinOverrides,
   getPinnedPluginIds,
-  resolveAgentAgencyConfig,
   resolveHeterogeneousModelOverride,
   withConversationMode,
 } from '@lobechat/types';
@@ -17,11 +16,13 @@ import debug from 'debug';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
+import { resolveCallerAgencyConfig } from '@/helpers/executionTarget';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { isResourceAuthorOrAdmin } from '@/server/services/resourcePermission';
 import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 
 import type { InternalExecAgentParams } from '../types';
+import { findRemovedDeviceIds } from './removedDeviceBinding';
 import { preferredConversationMode } from './userTurnConversationMode';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -40,6 +41,11 @@ export interface ResolveRunAgentConfigInput {
   /** Agent id or slug (agentId takes precedence at the call site). */
   identifier: string;
   instructions?: string;
+  /**
+   * This desktop's own device id, sent with a desktop request. With it a
+   * `local` target runs right there, so a removed binding does not unset it.
+   */
+  localDeviceId?: string;
   modelOverride?: string;
   providerOverride?: string;
   /**
@@ -181,6 +187,7 @@ export const resolveRunAgentConfig = async (
     chatConfigOverride,
     identifier,
     instructions,
+    localDeviceId,
     modelOverride,
     providerOverride,
     shareVisitorUserId,
@@ -226,11 +233,28 @@ export const resolveRunAgentConfig = async (
   // shared rules run, so a builtin runtime that pins its own execution target
   // (the onboarding agents set `executionTarget: 'none'`) still wins over a
   // saved member override when its `agencyConfig` is merged on top.
-  row.agencyConfig = resolveAgentAgencyConfig(row.agencyConfig, overrides.device, {
-    canManage: canManageAgent,
-    visibility: row.visibility,
-    workspaceId: agentWorkspaceId,
-  });
+  //
+  // A device choice whose device was removed counts as no choice: the run takes
+  // the default the composer shows, instead of staying locked to a device that
+  // can never come back online.
+  const removedDeviceIds = await findRemovedDeviceIds(deps, agentWorkspaceId, [
+    overrides.device?.boundDeviceId,
+    row.agencyConfig?.boundDeviceId,
+  ]);
+  const caller = resolveCallerAgencyConfig(
+    row.agencyConfig,
+    overrides.device,
+    {
+      canManage: canManageAgent,
+      visibility: row.visibility,
+      workspaceId: agentWorkspaceId,
+    },
+    {
+      isDeviceRemoved: (deviceId) => removedDeviceIds.has(deviceId),
+      localExecutionAvailable: !!localDeviceId,
+    },
+  );
+  row.agencyConfig = caller.agencyConfig;
 
   const preferredMode =
     toolModeOverride ??
@@ -386,7 +410,7 @@ export const resolveRunAgentConfig = async (
     conversationAgentId,
     disabledPluginIds,
     isPublicWorkspaceAgent,
-    memberDeviceOverride: overrides.device,
+    memberDeviceOverride: caller.deviceOverride,
     persistAgentId,
     resolvedAgentId,
   };

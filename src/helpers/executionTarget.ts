@@ -1,5 +1,6 @@
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import type {
+  AgentAgencyConfigContext,
   AgentDeviceOverride,
   DeviceExecutionTarget,
   ExecutionPlan,
@@ -12,6 +13,7 @@ import {
   isDeviceCapablePlan,
   isDeviceLockedPlan,
   RequestTrigger,
+  resolveAgentAgencyConfig,
   resolveToolMode,
 } from '@lobechat/types';
 
@@ -172,6 +174,91 @@ export const applySoleOwnDeviceDefault = (
   soleOwnDeviceId && takesPlatformDefaultTarget(agencyConfig, isHetero)
     ? { ...agencyConfig, boundDeviceId: soleOwnDeviceId, executionTarget: 'device' }
     : agencyConfig;
+
+export interface RemovedDeviceBindingOptions {
+  /**
+   * Whether a device id names no device the caller can reach any more. Must
+   * answer `false` while that is not known (a device list the server has not
+   * confirmed yet), so an unloaded list never reads as a removed device.
+   */
+  isDeviceRemoved: (deviceId: string) => boolean;
+  /**
+   * Whether `local` runs in-process here: the desktop client, or a server
+   * request that carries the desktop's own `localDeviceId`. Such a `local`
+   * target needs no device row, so only its stale binding is dropped.
+   */
+  localExecutionAvailable: boolean;
+}
+
+type DeviceBindingFields = Pick<
+  LobeAgentAgencyConfig,
+  'boundDeviceId' | 'executionTarget' | 'executionTargetSelectionPolicy'
+>;
+
+/**
+ * Forget a device choice whose device was removed, so the config reads as if
+ * no device had ever been chosen and takes the platform default again (see
+ * `takesPlatformDefaultTarget`). Works on a stored config and on a member's
+ * override alike.
+ *
+ * Left alone: a `fixed` policy (an author contract that fails the run instead
+ * of moving it), and `auto` / `sandbox` / `none`, where a stored
+ * `boundDeviceId` is dormant.
+ */
+export const dropRemovedDeviceBinding = <T extends DeviceBindingFields>(
+  config: T | null | undefined,
+  { isDeviceRemoved, localExecutionAvailable }: RemovedDeviceBindingOptions,
+): T | undefined => {
+  if (!config) return undefined;
+  const { boundDeviceId, executionTarget } = config;
+  if (!boundDeviceId || config.executionTargetSelectionPolicy === 'fixed') return config;
+  if (executionTarget === 'auto' || executionTarget === 'sandbox' || executionTarget === 'none')
+    return config;
+  if (!isDeviceRemoved(boundDeviceId)) return config;
+
+  const { boundDeviceId: _removed, ...rest } = config;
+  if (executionTarget === 'local' && localExecutionAvailable) return rest as T;
+  const { executionTarget: _target, ...unchosen } = rest;
+  return unchosen as T;
+};
+
+export interface CallerAgencyConfig {
+  agencyConfig: LobeAgentAgencyConfig | undefined;
+  /**
+   * A removed device was dropped from the member override or the stored
+   * config, so `agencyConfig` is a fallback rather than the user's pick.
+   */
+  deviceBindingRemoved: boolean;
+  /**
+   * The member override that still applies. Pass this one, not the stored
+   * override, to `resolveWorkspaceScoped`: an override that only named a
+   * removed device no longer opts the member out of the shared target.
+   */
+  deviceOverride: AgentDeviceOverride | undefined;
+}
+
+/**
+ * `resolveAgentAgencyConfig` for the current caller, minus device choices that
+ * point at a removed device. A member whose own pick is gone falls back to the
+ * shared target; a shared target whose device is gone falls back to the
+ * platform default.
+ */
+export const resolveCallerAgencyConfig = (
+  sharedAgencyConfig: LobeAgentAgencyConfig | null | undefined,
+  override: AgentDeviceOverride | null | undefined,
+  context: AgentAgencyConfigContext,
+  options: RemovedDeviceBindingOptions,
+): CallerAgencyConfig => {
+  const deviceOverride = dropRemovedDeviceBinding(override, options);
+  const merged = resolveAgentAgencyConfig(sharedAgencyConfig, deviceOverride, context);
+  const agencyConfig = dropRemovedDeviceBinding(merged, options);
+
+  return {
+    agencyConfig,
+    deviceBindingRemoved: deviceOverride !== (override ?? undefined) || agencyConfig !== merged,
+    deviceOverride,
+  };
+};
 
 /**
  * Single source of truth for where an agent executes — one global

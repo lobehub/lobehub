@@ -88,6 +88,19 @@ const mockedUseUserStore = vi.mocked(useUserStore);
 
 const sharedConfig = { boundDeviceId: 'creator-device', executionTarget: 'device' as const };
 
+const initialDeviceListReplica = useDeviceStore.getState().deviceListReplica;
+/** The device list as the server confirmed it this session. */
+const confirmDeviceList = (deviceIds: string[]) =>
+  useDeviceStore.setState({
+    deviceListMap: {
+      [DEVICE_LIST_KEY]: deviceIds.map((deviceId) => ({ deviceId, online: false })) as any,
+    },
+    deviceListReplica: {
+      ...initialDeviceListReplica,
+      entries: { [DEVICE_LIST_KEY]: { source: 'server' } },
+    } as any,
+  });
+
 const setupStores = ({
   agencyConfig = sharedConfig as unknown,
   fetchedPreference,
@@ -122,7 +135,7 @@ describe('useEffectiveAgencyConfig', () => {
     managementAccess.isAccessLoading = false;
     constState.gatewayMode = true;
     constState.isDesktop = false;
-    useDeviceStore.setState({ deviceListMap: {} });
+    useDeviceStore.setState({ deviceListMap: {}, deviceListReplica: initialDeviceListReplica });
   });
 
   it('returns the shared config as-is for personal agents, ignoring any override', () => {
@@ -180,6 +193,7 @@ describe('useEffectiveAgencyConfig', () => {
       agencyConfig: { boundDeviceId: 'owner-desktop', executionTarget: 'local' },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      deviceBindingRemoved: false,
       executionTargetOverridden: true,
       isPreferenceLoading: false,
       topicDeviceUnknown: false,
@@ -220,6 +234,7 @@ describe('useEffectiveAgencyConfig', () => {
       agencyConfig: { boundDeviceId: 'manager-desktop', executionTarget: 'local' },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      deviceBindingRemoved: false,
       executionTargetOverridden: true,
       isPreferenceLoading: false,
       topicDeviceUnknown: false,
@@ -541,6 +556,85 @@ describe('useEffectiveAgencyConfig', () => {
       expect(
         renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
       ).toEqual({});
+    });
+  });
+
+  describe('a picked device that was removed', () => {
+    it('shows the platform default instead of a device nothing can run on', () => {
+      setupStores();
+      confirmDeviceList(['another-device']);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+      expect(result.current.deviceBindingRemoved).toBe(true);
+    });
+
+    it("takes the user's only own online device on web", () => {
+      setupStores();
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [{ deviceId: 'laptop', online: true, scope: 'personal' }] as any,
+        },
+        deviceListReplica: {
+          ...initialDeviceListReplica,
+          entries: { [DEVICE_LIST_KEY]: { source: 'server' } },
+        } as any,
+      });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+      expect(result.current.deviceBindingRemoved).toBe(true);
+    });
+
+    it('keeps the pick while the device exists or the list is unconfirmed', () => {
+      setupStores();
+      // a persisted copy may simply miss the row
+      useDeviceStore.setState({
+        deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'another-device' }] as any },
+      });
+      const unconfirmed = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+      expect(unconfirmed.result.current.agencyConfig).toEqual(sharedConfig);
+      expect(unconfirmed.result.current.deviceBindingRemoved).toBe(false);
+
+      confirmDeviceList(['creator-device']);
+      const existing = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+      expect(existing.result.current.agencyConfig).toEqual(sharedConfig);
+      expect(existing.result.current.deviceBindingRemoved).toBe(false);
+    });
+
+    it("returns a member to the shared target when the member's own pick is gone", () => {
+      setupStores({
+        override: { boundDeviceId: 'my-device', executionTarget: 'device' },
+        visibility: 'public',
+        workspaceId: 'ws-1',
+      });
+      confirmDeviceList(['creator-device']);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual(sharedConfig);
+      expect(result.current.deviceBindingRemoved).toBe(true);
+      expect(result.current.executionTargetOverridden).toBe(false);
+      expect(result.current.workspaceScoped).toBe(true);
+    });
+
+    it('does not report the fallback for a conversation pinned to its own machine', () => {
+      setupStores();
+      confirmDeviceList(['topic-device']);
+      topicState.topic = { agentId: 'agent-1', metadata: { boundDeviceId: 'topic-device' } };
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'topic-device',
+        executionTarget: 'device',
+      });
+      expect(result.current.deviceBindingRemoved).toBe(false);
     });
   });
 

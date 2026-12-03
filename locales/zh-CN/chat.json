@@ -1659,6 +1659,7 @@
   "heteroAgent.executionTarget.cloudMachineCardTitle": "启用云主机",
   "heteroAgent.executionTarget.cloudMachineRecommended": "推荐",
   "heteroAgent.executionTarget.cloudMachinesGroup": "云主机",
+  "heteroAgent.executionTarget.deviceRemoved": "之前选择的设备已移除，可在下方重新选择。",
   "heteroAgent.executionTarget.downloadDesktop": "下载桌面端",
   "heteroAgent.executionTarget.downloadDesktopDesc": "让 Agent 直接连接你的电脑",
   "heteroAgent.executionTarget.downloadDesktopTitle": "下载桌面端",

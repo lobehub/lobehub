@@ -296,6 +296,7 @@ export const execAgentTurn = async (
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier,
         instructions,
+        localDeviceId,
         modelOverride,
         providerOverride,
         shareVisitorUserId: requestedShareGate?.visitorUserId,

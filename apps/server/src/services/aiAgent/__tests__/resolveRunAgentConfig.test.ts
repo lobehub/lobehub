@@ -6,13 +6,21 @@ import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnaps
 
 import { resolveRunAgentConfig } from '../pipeline/resolveRunAgentConfig';
 
-const { getInfoForAIGeneration, getPreference, isResourceAuthorOrAdmin, resolveConversationMode } =
-  vi.hoisted(() => ({
-    getInfoForAIGeneration: vi.fn(),
-    getPreference: vi.fn(),
-    isResourceAuthorOrAdmin: vi.fn(),
-    resolveConversationMode: vi.fn(),
-  }));
+const {
+  findRemovedDeviceIds,
+  getInfoForAIGeneration,
+  getPreference,
+  isResourceAuthorOrAdmin,
+  resolveConversationMode,
+} = vi.hoisted(() => ({
+  findRemovedDeviceIds: vi.fn(),
+  getInfoForAIGeneration: vi.fn(),
+  getPreference: vi.fn(),
+  isResourceAuthorOrAdmin: vi.fn(),
+  resolveConversationMode: vi.fn(),
+}));
+
+vi.mock('../pipeline/removedDeviceBinding', () => ({ findRemovedDeviceIds }));
 
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
@@ -58,6 +66,7 @@ const builtinRow = () =>
 describe('resolveRunAgentConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    findRemovedDeviceIds.mockResolvedValue(new Set());
     getPreference.mockResolvedValue({});
     isResourceAuthorOrAdmin.mockResolvedValue(false);
     getInfoForAIGeneration.mockResolvedValue({ preferredReplyLanguage: 'en-US' });
@@ -104,6 +113,88 @@ describe('resolveRunAgentConfig', () => {
     // … but the task recommender runtime disables execution outright, and the
     // runtime policy is merged on top of the member preference, not under it.
     expect(agentConfig.agencyConfig?.executionTarget).toBe('none');
+  });
+
+  describe('a bound device that was removed', () => {
+    const personalRow = (agencyConfig: unknown) =>
+      ({
+        ...(builtinRow() as object),
+        agencyConfig,
+        id: 'agent-regular',
+        slug: null,
+        userId: 'member-1',
+        visibility: 'private',
+        workspaceId: null,
+      }) as never;
+    const personalDeps = { db: {} as never, userId: 'member-1' };
+    const bound = { boundDeviceId: 'gone', executionTarget: 'device' };
+
+    it('runs as if no device had been chosen', async () => {
+      findRemovedDeviceIds.mockResolvedValue(new Set(['gone']));
+
+      const { agentConfig } = await resolveRunAgentConfig(
+        { ...personalDeps, resolveAgentConfigOrThrow: async () => personalRow(bound) },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(findRemovedDeviceIds).toHaveBeenCalledWith(expect.anything(), undefined, [
+        undefined,
+        'gone',
+      ]);
+      expect(agentConfig.agencyConfig?.boundDeviceId).toBeUndefined();
+      expect(agentConfig.agencyConfig?.executionTarget).toBeUndefined();
+    });
+
+    it('keeps the binding while the device exists', async () => {
+      const { agentConfig } = await resolveRunAgentConfig(
+        { ...personalDeps, resolveAgentConfigOrThrow: async () => personalRow(bound) },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(agentConfig.agencyConfig).toMatchObject(bound);
+    });
+
+    it('keeps `local` for a desktop request and unsets it for any other origin', async () => {
+      findRemovedDeviceIds.mockResolvedValue(new Set(['gone']));
+      const local = { boundDeviceId: 'gone', executionTarget: 'local' };
+      const run = (localDeviceId?: string) =>
+        resolveRunAgentConfig(
+          { ...personalDeps, resolveAgentConfigOrThrow: async () => personalRow(local) },
+          { identifier: 'agent-regular', localDeviceId, throwIfExecutionAborted: async () => {} },
+        );
+
+      const desktop = (await run('this-desktop')).agentConfig.agencyConfig;
+      expect(desktop?.executionTarget).toBe('local');
+      expect(desktop?.boundDeviceId).toBeUndefined();
+
+      const web = (await run()).agentConfig.agencyConfig;
+      expect(web?.executionTarget).toBeUndefined();
+      expect(web?.boundDeviceId).toBeUndefined();
+    });
+
+    it("returns a member to the shared target when the member's own pick is gone", async () => {
+      findRemovedDeviceIds.mockResolvedValue(new Set(['gone']));
+      getPreference.mockResolvedValue({ agentDeviceOverrides: { 'agent-regular': bound } });
+      const shared = { boundDeviceId: 'build-box', executionTarget: 'device' };
+
+      const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+        {
+          ...deps,
+          resolveAgentConfigOrThrow: async () =>
+            ({
+              ...(builtinRow() as object),
+              agencyConfig: shared,
+              id: 'agent-regular',
+              slug: null,
+            }) as never,
+        },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(agentConfig.agencyConfig).toMatchObject(shared);
+      // no longer an explicit pick, so the shared target stays workspace-scoped
+      expect(memberDeviceOverride?.executionTarget).toBeUndefined();
+    });
   });
 
   it('reads the reply language for the share visitor, not the owner, on a shared-agent run', async () => {
@@ -207,6 +298,7 @@ describe('resolveRunAgentConfig', () => {
 describe('Codex Task model overrides', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    findRemovedDeviceIds.mockResolvedValue(new Set());
     getPreference.mockResolvedValue({});
     isResourceAuthorOrAdmin.mockResolvedValue(false);
     getInfoForAIGeneration.mockResolvedValue({ preferredReplyLanguage: 'en-US' });

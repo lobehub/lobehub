@@ -11,11 +11,7 @@ import type {
   SendMessageParams,
   SendMessageServerResponse,
 } from '@lobechat/types';
-import {
-  applyTopicModelToHeterogeneousProvider,
-  resolveAgentAgencyConfig,
-  toComposerUserMessage,
-} from '@lobechat/types';
+import { applyTopicModelToHeterogeneousProvider, toComposerUserMessage } from '@lobechat/types';
 import { generateEntityId, nanoid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
@@ -32,6 +28,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { readCallerAgencyConfig } from '@/helpers/removedDeviceBinding';
 import { agentService } from '@/services/agent';
 import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
@@ -406,24 +403,21 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Every workspace caller's override matters — a manager's / private owner's
-    // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-    // never reference a personal device); `resolveAgentAgencyConfig` decides
-    // how it applies per role.
-    const deviceOverride = agent?.workspaceId
+    // A pick whose device was removed counts as no pick, as in the composer.
+    const override = agent?.workspaceId
       ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
       : undefined;
+    const caller = readCallerAgencyConfig(agentConfig?.agencyConfig, override, agent, canManage);
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);
     // an existing conversation then stays on the machine it already ran on.
     const topicBinding = applyTopicDeviceBinding(
       {
-        agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        }),
-        workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+        agencyConfig: caller.agencyConfig,
+        workspaceScoped: resolveWorkspaceScoped(
+          usesWorkspaceMemberSelection,
+          caller.deviceOverride,
+        ),
       },
       getTopicBoundDeviceId(
         context.topicId ? topicSelectors.getTopicById(context.topicId)(this.#get()) : undefined,

@@ -70,3 +70,30 @@ describe('deviceSelectors.hasTerminalTarget', () => {
     expect(deviceSelectors.hasTerminalTarget(state([]))).toBe(false);
   });
 });
+
+describe('deviceSelectors.isDeviceRemoved', () => {
+  const confirmed = (devices: DeviceListItem[]) =>
+    ({
+      ...state(devices),
+      deviceListReplica: { entries: { all: { source: 'server' } } },
+    }) as unknown as DeviceState;
+  const persisted = (devices: DeviceListItem[]) =>
+    ({ ...state(devices), deviceListReplica: { entries: {} } }) as unknown as DeviceState;
+
+  it('is true once the confirmed list no longer holds the device', () => {
+    expect(deviceSelectors.isDeviceRemoved('gone')(confirmed([device({})]))).toBe(true);
+    expect(deviceSelectors.isDeviceRemoved('gone')(confirmed([]))).toBe(true);
+  });
+
+  it('is false for a device that exists, even offline', () => {
+    const offline = device({ deviceId: 'dev-1', online: false });
+
+    expect(deviceSelectors.isDeviceRemoved('dev-1')(confirmed([offline]))).toBe(false);
+  });
+
+  it('is false until the server answers, and for no device at all', () => {
+    // a persisted copy may simply miss the row
+    expect(deviceSelectors.isDeviceRemoved('gone')(persisted([device({})]))).toBe(false);
+    expect(deviceSelectors.isDeviceRemoved(undefined)(confirmed([]))).toBe(false);
+  });
+});
