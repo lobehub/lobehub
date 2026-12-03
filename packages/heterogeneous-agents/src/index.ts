@@ -8,18 +8,17 @@ export {
   QoderAdapter,
 } from './adapters';
 export {
+  CLAUDE_CODE_ENTRYPOINT,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
+  resolveClaudeCodeEntrypoint,
+} from './adapters/claudeCode/entrypoint';
+export { createAdapter, listAgentTypes, listLocalAgentTypes } from './adapters/registry';
+export {
   appendAttachedFilesToPrompt,
   buildAttachedFilesPrompt,
   collectHeteroAttachedFiles,
   type HeteroAttachedFileRef,
 } from './attachedFiles';
-export {
-  buildClaudeCodeEntrypointEnv,
-  CLAUDE_CODE_ENTRYPOINT_ENV,
-  DEFAULT_CLAUDE_CODE_ENTRYPOINT,
-  normalizeClaudeCodeEntrypoint,
-  resolveDispatchedClaudeCodeEntrypoint,
-} from './claudeCodeEntrypoint';
 export type {
   HeterogeneousAgentCliError,
   HeterogeneousAgentDescriptor,
@@ -69,6 +68,7 @@ export {
   QODER_CLI_INSTALL_DOCS_URL,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
 export type {
@@ -88,6 +88,11 @@ export {
 } from './errors';
 export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
+export {
+  buildHeterogeneousSystemPrompt,
+  lobeHubIdentityPrompt,
+  shareVisitorWorkPrompt,
+} from './lobeHubSystemPrompt';
 export type {
   CreateAssistantIntent,
   MainAgentIntent,
@@ -137,7 +142,6 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
-export { createAdapter, listAgentTypes, listLocalAgentTypes } from './registry';
 export type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './scan/types';
 export type {
   CreateMessageIntent,
@@ -170,6 +174,13 @@ export {
   restoreFinalizedSubagentRun,
   restoreSubagentRun,
 } from './subagentCoordinator';
+export {
+  applyTextSnapshot,
+  HETERO_TEXT_SPLICE_CAPABILITY,
+  type HeteroTextSnapshotMode,
+  isSequencedSnapshot,
+  spliceHasGap,
+} from './textSnapshot';
 export type {
   AgentEventAdapter,
   AgentProcessConfig,

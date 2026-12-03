@@ -162,7 +162,7 @@ const NoteFileItem = memo<NoteFileItemProps>(
                   icon={FileBoxIcon}
                   loading={isCreatingFileParseTask}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                 />
               </div>
             </Tooltip>

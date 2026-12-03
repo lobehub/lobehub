@@ -50,6 +50,7 @@ import {
   createSignatureScope,
   getRuntimeSignatureScopeSource,
 } from '../../utils/signatureScope';
+import { systemPromptText } from '../../utils/systemPromptText';
 import { createGoogleImage } from './createImage';
 import { createGeminiSpeech } from './createSpeech';
 import { createGoogleVideo, isGeminiOmniVideoModel, pollGoogleVideoOperation } from './createVideo';
@@ -67,7 +68,7 @@ import {
   supportsGoogleSearchOnImageResponseModel,
 } from './modelId';
 import { recordGoogleGenerateContentResponse } from './providerDiagnostics';
-import { resolveGoogleThinkingConfig } from './thinkingResolver';
+import { resolveGoogleThinkingConfig, resolveGoogleThinkingLevel } from './thinkingResolver';
 import { createGoogleTranscription } from './transcribe';
 
 const log = debug('model-runtime:google');
@@ -169,7 +170,11 @@ export class LobeGoogleAI implements LobeRuntimeAI {
 
     try {
       const payload = this.buildPayload(rawPayload);
-      const { model, thinkingBudget, thinkingLevel, imageAspectRatio, imageResolution } = payload;
+      const { model, thinkingBudget, imageAspectRatio, imageResolution } = payload;
+      const thinkingLevel = resolveGoogleThinkingLevel(
+        payload.thinkingLevel,
+        payload.reasoning_effort,
+      );
       const requestPayload = withMappedModelId(payload, this.modelIdMappingOptions);
       const requestModel = requestPayload.model;
       const thoughtSignatureScope = await this.getThoughtSignatureScope(requestModel);
@@ -644,13 +649,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   }
 
   private buildPayload(payload: ChatStreamPayload) {
-    const system_message = payload.messages.find((m) => m.role === 'system');
     const user_messages = payload.messages.filter((m) => m.role !== 'system');
 
     return {
       ...payload,
       messages: user_messages,
-      system: system_message?.content,
+      system: systemPromptText(payload.messages),
     };
   }
 

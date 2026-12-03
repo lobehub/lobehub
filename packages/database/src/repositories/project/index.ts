@@ -108,7 +108,8 @@ export class ProjectRepository {
   /**
    * Deletes a project and retires a coordinator provisioned for it: a virtual,
    * non-builtin agent no other project still uses. Reusable agents (user agents,
-   * LobeAI) stay with their sessions intact.
+   * LobeAI) stay with their sessions intact. Its Channels stay as standalone
+   * ones (`channels.project_id` is `set null`).
    */
   async delete(id: string) {
     return this.db.transaction(async (tx) => {

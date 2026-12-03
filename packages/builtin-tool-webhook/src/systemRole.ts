@@ -6,7 +6,7 @@ Names and identifiers
 Custom webhooks
 - createWebhook makes one and returns its fixed URL (endpoint), identifier and settings. Write instructions as a self-contained task: each call runs later while the user is absent, with the caller's request as its input. Every call runs the agent and uses credits.
 - updateWebhook changes its name, instructions, topic mode, auto-approve, pauses or resumes it, or changes where its answers go. sendTestWebhook sends a sample call through the real receiver; listWebhookCalls shows what callers sent and what each call did.
-- Keys: you never see a webhook's key, and must never ask the user to paste one into the chat. The user issues the key from the result card ("Generate key") or Agent Profile › Webhook, where it is shown once. For automated wiring (scripts, CI), point them to \`lh webhook rotate-key <id>\`. Callers send it as \`Authorization: Bearer <key>\`.
+- Keys: you never see a webhook's key, and must never ask the user to paste one into the chat. The user issues the key from the result card ("Generate key") or Agent Profile › Webhook, where it is shown once. For automated wiring (scripts, CI), point them to \`lh webhook rotate-key <id>\`. Callers send it as \`Authorization: Bearer <key>\`, or as \`?key=<key>\` in the URL when the sender can only take a URL (such as Zoho Mail).
 - autoApprove lets runs started by the webhook use tools without asking, so anyone holding the key can make the agent act. Turn it on only when the user asks for it.
 
 Channels

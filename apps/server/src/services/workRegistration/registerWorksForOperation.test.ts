@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageModel } from '@/database/models/message';
 import type * as WorkModule from '@/database/models/work';
 import { WorkModel } from '@/database/models/work';
+import { MarketService } from '@/server/services/market';
 
 import { redeployFileWork, registerWorksForOperation } from './registerWorksForOperation';
 
 const {
   mockFindById,
+  mockFindFileById,
   mockListOperationTree,
   mockListPlugins,
   mockRegisterFile,
@@ -16,14 +18,17 @@ const {
   mockFindFileVersionByToolCall,
   mockExportAndUploadFile,
   mockCreateSandboxService,
+  mockResolveSandboxSessionConfig,
   mockFillAgentWorkCost,
   mockUpdateMessage,
   mockFindMessageById,
 } = vi.hoisted(() => ({
   mockCreateSandboxService: vi.fn(),
+  mockResolveSandboxSessionConfig: vi.fn(),
   mockExportAndUploadFile: vi.fn(),
   mockFillAgentWorkCost: vi.fn(),
   mockFindById: vi.fn(),
+  mockFindFileById: vi.fn(),
   mockFindFileVersionByToolCall: vi.fn(),
   mockFindMessageById: vi.fn(),
   mockListOperationTree: vi.fn(),
@@ -40,6 +45,12 @@ vi.mock('@/database/models/agentOperation', () => ({
       findById: mockFindById,
       listOperationTree: mockListOperationTree,
     };
+  }),
+}));
+
+vi.mock('@/database/models/file', () => ({
+  FileModel: vi.fn(function () {
+    return { findById: mockFindFileById };
   }),
 }));
 
@@ -69,7 +80,9 @@ vi.mock('@/database/models/work', async (importOriginal) => ({
 
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn(function () {
-    return {};
+    return {
+      getFileAccessUrl: async ({ id }: { id: string }) => `/f/${id}`,
+    };
   }),
 }));
 vi.mock('@/server/services/market', () => ({
@@ -79,6 +92,7 @@ vi.mock('@/server/services/market', () => ({
 }));
 vi.mock('@/server/services/sandbox', () => ({
   createSandboxService: mockCreateSandboxService,
+  resolveSandboxSessionConfig: mockResolveSandboxSessionConfig,
 }));
 
 const serverDB = {} as any;
@@ -163,12 +177,19 @@ beforeEach(() => {
   mockListOperationTree.mockResolvedValue([rootOp]);
   // Default: no parent lookup needed (root ops). Sub-op tests override this.
   mockFindById.mockResolvedValue(null);
+  // No reusable exportFile record by default, so export-only files re-export.
+  mockFindFileById.mockResolvedValue(undefined);
   // No pre-existing version by default, so every entity file exports + registers.
   mockFindFileVersionByToolCall.mockResolvedValue(null);
   mockRegisterShellGithubResult.mockResolvedValue({ id: 'work-github' });
   mockUpdateMessage.mockResolvedValue({ success: true });
   mockFindMessageById.mockResolvedValue(undefined);
   mockCreateSandboxService.mockReturnValue({ exportAndUploadFile: mockExportAndUploadFile });
+  mockResolveSandboxSessionConfig.mockResolvedValue({
+    claim: null,
+    drive: 'personal',
+    mode: 'ephemeral',
+  });
   mockRegisterFile.mockImplementation(async (params: any) => ({
     currentVersionId: `ver-${params.filePath}`,
     id: `work-${params.filePath}`,
@@ -240,6 +261,65 @@ describe('registerWorksForOperation', () => {
       includeShareVisitor: false,
     });
     expect(mockExportAndUploadFile.mock.calls[0][2]).not.toHaveProperty('metadata');
+  });
+
+  it('exports from the sandbox session the run used for a workspace drive run', async () => {
+    // A skills-driven docx export in a workspace topic: the run's tools reached
+    // the workspace sandbox (acting account + drive claim on the token). The
+    // completion export must open that same session, or it reads the personal
+    // ephemeral sandbox, where the file does not exist, and no card appears.
+    mockListPlugins.mockResolvedValue([
+      {
+        apiName: 'exportFile',
+        arguments: JSON.stringify({ filename: 'contract.docx', path: '/tmp/lk/contract.docx' }),
+        createdAt: new Date('2026-07-20T00:01:00.000Z'),
+        id: 'a',
+        identifier: 'lobe-skills',
+        state: { fileId: 'file-x', filename: 'contract.docx', url: 'https://f/file-x' },
+        toolCallId: 'tc-a',
+      },
+    ]);
+    const claim = { key: 'ws-1', scope: 'workspace' };
+    mockResolveSandboxSessionConfig.mockResolvedValue({
+      claim,
+      cwd: '/mnt/workspace/folder',
+      drive: 'public',
+      mode: 'drive',
+      workingDir: '/mnt/workspace',
+    });
+
+    await registerWorksForOperation({ ...baseParams, workspaceId: 'ws-1' });
+
+    expect(mockResolveSandboxSessionConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isShareVisitorRun: false,
+        topicId: 'topic-1',
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      }),
+    );
+    expect(vi.mocked(MarketService)).toHaveBeenCalledWith({
+      userInfo: {
+        sandboxOperation: { operationId: 'op-1', topicId: 'topic-1' },
+        sandboxStorage: claim,
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      },
+    });
+    expect(mockCreateSandboxService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sandboxCwd: '/mnt/workspace/folder',
+        sandboxMode: 'drive',
+        sandboxWorkingDir: '/mnt/workspace',
+        topicId: 'topic-1',
+      }),
+    );
+    expect(mockExportAndUploadFile).toHaveBeenCalledWith(
+      '/tmp/lk/contract.docx',
+      'contract.docx',
+      expect.anything(),
+    );
+    expect(mockRegisterFile).toHaveBeenCalledTimes(1);
   });
 
   it('registers one file Work version per edited entity file', async () => {
@@ -339,7 +419,11 @@ describe('registerWorksForOperation', () => {
     mockExportAndUploadFile.mockImplementation(async (path: string) => {
       const filename = base(path);
       if (filename === 'broken.pptx') {
-        return { error: { message: 'export boom' }, filename, success: false };
+        return {
+          error: { code: 'EXPORT_FAILED', message: 'export boom for broken.pptx' },
+          filename,
+          success: false,
+        };
       }
       return {
         fileId: `file-${filename}`,
@@ -350,8 +434,16 @@ describe('registerWorksForOperation', () => {
         url: `s3://exports/${filename}`,
       };
     });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const outcome = await registerWorksForOperation(baseParams);
+
+    // The production warning must not leak user file names (path or raw message).
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls[0].map(String).join(' ');
+    expect(logged).toContain('EXPORT_FAILED');
+    expect(logged).not.toContain('broken.pptx');
+    warnSpy.mockRestore();
 
     expect(mockRegisterFile).toHaveBeenCalledTimes(1);
     expect(mockRegisterFile.mock.calls[0][0].filePath).toBe('/mnt/data/ok.xlsx');
@@ -564,6 +656,120 @@ describe('registerWorksForOperation', () => {
 
     expect(mockRegisterFile).not.toHaveBeenCalled();
     expect(mockExportAndUploadFile).not.toHaveBeenCalled();
+  });
+
+  describe('export-only files reuse the exportFile record', () => {
+    const ownedFile = {
+      fileType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      id: 'file-exported',
+      name: 'report.docx',
+      size: 4096,
+      url: 'code-interpreter-exports/2026-07-20/topic-1/0b6f2d8e-1c3a-4f5b-9d7e-2a4c6e8f0b1d-report.docx',
+    };
+
+    it.each([
+      [
+        'lobe-cloud-sandbox',
+        {
+          ...exportRow('bb', '/workspace/report.docx'),
+          state: { ...exportRow('bb', '/workspace/report.docx').state, fileId: 'file-exported' },
+        },
+      ],
+      [
+        'lobe-skills',
+        {
+          ...skillsExportRow('bb', '/workspace/report.docx'),
+          state: {
+            ...skillsExportRow('bb', '/workspace/report.docx').state,
+            fileId: 'file-exported',
+          },
+        },
+      ],
+    ])('registers a %s export without uploading a second copy', async (_identifier, row) => {
+      mockListPlugins.mockResolvedValue([row]);
+      mockFindFileById.mockResolvedValue(ownedFile);
+
+      await registerWorksForOperation(baseParams);
+
+      // A second upload would leave a duplicate object and `files` row.
+      expect(mockExportAndUploadFile).not.toHaveBeenCalled();
+      expect(mockFindFileById).toHaveBeenCalledWith('file-exported');
+      expect(mockRegisterFile).toHaveBeenCalledTimes(1);
+      expect(mockRegisterFile.mock.calls[0][0].metadata).toMatchObject({
+        fileId: 'file-exported',
+        fileSize: 4096,
+        fileUrl: '/f/file-exported',
+        mimeType: ownedFile.fileType,
+      });
+    });
+
+    it('re-exports when the recorded file id is not a file this account owns', async () => {
+      mockListPlugins.mockResolvedValue([skillsExportRow('bb', '/workspace/report.docx')]);
+      mockFindFileById.mockResolvedValue(undefined);
+
+      await registerWorksForOperation(baseParams);
+
+      expect(mockFindFileById).toHaveBeenCalledWith('file-bb');
+      expect(mockExportAndUploadFile).toHaveBeenCalledTimes(1);
+      expect(mockRegisterFile.mock.calls[0][0].metadata.fileId).toBe('file-report.docx');
+    });
+
+    it('re-exports a record stored under the legacy filename-only key', async () => {
+      // A bare-filename object is overwritten by the next same-day export of
+      // that name, so a Work version reusing it would silently change bytes.
+      mockListPlugins.mockResolvedValue([skillsExportRow('bb', '/workspace/report.docx')]);
+      mockFindFileById.mockResolvedValue({
+        ...ownedFile,
+        url: 'code-interpreter-exports/2026-07-20/topic-1/report.docx',
+      });
+
+      await registerWorksForOperation(baseParams);
+
+      expect(mockExportAndUploadFile).toHaveBeenCalledTimes(1);
+      expect(mockRegisterFile.mock.calls[0][0].metadata.fileId).toBe('file-report.docx');
+    });
+
+    it('re-exports a legacy filename-only key whose name starts with a UUID', async () => {
+      const name = '0b6f2d8e-1c3a-4f5b-9d7e-2a4c6e8f0b1d-report.docx';
+      mockListPlugins.mockResolvedValue([skillsExportRow('bb', `/workspace/${name}`)]);
+      mockFindFileById.mockResolvedValue({
+        ...ownedFile,
+        name,
+        url: `code-interpreter-exports/2026-07-20/topic-1/${name}`,
+      });
+
+      await registerWorksForOperation(baseParams);
+
+      expect(mockExportAndUploadFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-exports with share provenance for a share visitor run', async () => {
+      mockListPlugins.mockResolvedValue([skillsExportRow('bb', '/workspace/report.docx')]);
+      mockFindFileById.mockResolvedValue(ownedFile);
+      const agentShareVisitor = { shareId: 'share-1', visitorUserId: 'visitor-1' };
+
+      await registerWorksForOperation({ ...baseParams, agentShareVisitor });
+
+      expect(mockFindFileById).not.toHaveBeenCalled();
+      expect(mockExportAndUploadFile).toHaveBeenCalledWith(
+        '/workspace/report.docx',
+        'report.docx',
+        expect.objectContaining({ metadata: { agentShare: agentShareVisitor } }),
+      );
+    });
+
+    it('still exports the current sandbox file for a path that was edited and exported', async () => {
+      mockListPlugins.mockResolvedValue([
+        writeRow('a', '/mnt/data/data.csv'),
+        skillsExportRow('bb', '/mnt/data/data.csv'),
+      ]);
+      mockFindFileById.mockResolvedValue(ownedFile);
+
+      await registerWorksForOperation(baseParams);
+
+      expect(mockFindFileById).not.toHaveBeenCalled();
+      expect(mockExportAndUploadFile).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not double-register a path that was both edited and exported', async () => {

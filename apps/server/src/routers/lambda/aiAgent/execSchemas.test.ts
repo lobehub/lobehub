@@ -56,3 +56,17 @@ describe('foldLegacyUserMessageFields', () => {
     expect(input.userMessage).toEqual({ metadata: { contextSelections: [quote] } });
   });
 });
+
+describe('ExecAgentSchema appContext', () => {
+  // zod strips undeclared keys and still answers 200: without the field the
+  // Goal page chat reached the server with no goal and the agent guessed one.
+  it('keeps the viewed goal of the Goal page side conversation', () => {
+    const input = ExecAgentSchema.parse({
+      agentId: 'agent-1',
+      appContext: { scope: 'main', viewedGoal: { goalId: 'goal-viewed' } },
+      prompt: 'How is this goal going?',
+    });
+
+    expect(input.appContext?.viewedGoal).toEqual({ goalId: 'goal-viewed' });
+  });
+});

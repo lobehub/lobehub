@@ -9,6 +9,7 @@ import {
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
   EXTERNAL_PUBLISH_ASSET_MAX_BYTES,
+  readFileForExport,
   toLocalFilePreviewFailure,
 } from '../filePreview';
 
@@ -68,6 +69,15 @@ describe('defaultGetLocalFilePreview', () => {
     });
     expect(result.success).toBe(true);
     expect(result.preview).toMatchObject({ content: 'hello preview\n', type: 'text' });
+  });
+
+  it('refuses oversized raw exports before reading, even for text', async () => {
+    const file = path.join(root, 'large.csv');
+    await writeFile(file, '');
+    await truncate(file, 20 * 1024 * 1024 + 1);
+    await expect(
+      readFileForExport({ approvedRoot: root, path: file, workingDirectory: root }),
+    ).rejects.toThrow('20 MiB');
   });
 
   it('falls back to a content-less document preview without reading oversized files', async () => {

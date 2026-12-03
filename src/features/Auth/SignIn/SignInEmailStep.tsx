@@ -19,6 +19,7 @@ import AuthIcons from '@/components/AuthIcons';
 import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
+import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   inlineLink: css`
@@ -114,7 +115,14 @@ export const SignInEmailStep = ({
   const showEmailForm = !disableEmailPassword && !isSocialOnly;
 
   return (
-    <AuthCard title={t('signin.subtitle', { appName: BRANDING_NAME })}>
+    <AuthCard
+      title={
+        // Lobot's window carries no brand: the page reads as Lobot's own sign-in step.
+        isEmbeddedAuth()
+          ? t('signin.embeddedTitle')
+          : t('signin.subtitle', { appName: BRANDING_NAME })
+      }
+    >
       {sessionExpired && (
         <Alert
           showIcon
@@ -136,7 +144,7 @@ export const SignInEmailStep = ({
                 loading={socialLoading === provider}
                 size="large"
                 styles={{ icon: PROVIDER_ICON_STYLE }}
-                type="fill"
+                variant="secondary"
                 onClick={() =>
                   continueWithAgreement(() => {
                     onSocialSignIn(provider);
@@ -200,7 +208,7 @@ export const SignInEmailStep = ({
             />
           </Form.Field>
           <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
+          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
             {t('betterAuth.signin.nextStep')}
           </Button>
         </Form>

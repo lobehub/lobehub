@@ -37,7 +37,7 @@ const IdentityForm = memo<{ agentId: string }>(({ agentId }) => {
         <Button
           disabled={!dirty || form.saving}
           loading={form.saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             void form.save();
           }}

@@ -99,8 +99,8 @@ const SecretInputView = memo<SecretInputViewProps>(
         <Button
           disabled={inert || !!blockedReason}
           loading={submitting}
-          onClick={() => void confirmProseSubmit()}
           size={'small'}
+          onClick={() => void confirmProseSubmit()}
         >
           {labels.confirmProse}
         </Button>
@@ -117,7 +117,7 @@ const SecretInputView = memo<SecretInputViewProps>(
           <Button
             disabled={isSecretSubmitDisabled({ blockedReason, complete, inert, proseWarning })}
             loading={submitting}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleSubmit()}
           >
             {submitting ? labels.submitting : labels.submit}

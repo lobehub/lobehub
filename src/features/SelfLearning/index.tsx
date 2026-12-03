@@ -267,7 +267,7 @@ const SelfLearning = memo(() => {
               </Button>
               {/* Starting a new direction belongs to the overview, not to one direction's page. */}
               {!domainId && (
-                <Button type={'text'} onClick={openCreate}>
+                <Button variant={'ghost'} onClick={openCreate}>
                   {t('nav.newDomain')}
                 </Button>
               )}
@@ -302,7 +302,7 @@ const SelfLearning = memo(() => {
                   style={{ maxWidth: 420 }}
                   title={t('empty.title')}
                   action={
-                    <Button icon={PlusIcon} type={'primary'} onClick={openCreate}>
+                    <Button icon={PlusIcon} variant={'primary'} onClick={openCreate}>
                       {t('nav.newDomain')}
                     </Button>
                   }
@@ -333,8 +333,8 @@ const SelfLearning = memo(() => {
                             <Button
                               key={d.id}
                               size={'small'}
-                              type={
-                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'default'
+                              variant={
+                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'outline'
                               }
                               onClick={() => setTeachDomainId(d.id)}
                             >

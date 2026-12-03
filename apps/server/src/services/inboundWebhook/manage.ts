@@ -7,6 +7,7 @@ import type {
   InboundWebhookKind,
 } from '@lobechat/types';
 
+import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookLimitError, InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
@@ -16,7 +17,6 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { redisService } from '@/server/services/redis';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 
-import { assertChannelDelivery, ChannelDeliveryError } from './channelDelivery';
 import { listInboundWebhookDeliveries } from './deliveries';
 import { isWebhookEnabled } from './featureGate';
 import { canConfigureInboundWebhook, canManageInboundWebhook, inboundWebhookItems } from './items';
@@ -284,7 +284,10 @@ export class InboundWebhookManager {
     });
   }
 
-  /** Issue a new key, shown this once; the old key stops working at once and the URL stays. */
+  /**
+   * Issue a new key, shown this once; the old key stops working at once. The URL stays, but a
+   * caller that sends the key as `?key=` needs the new key in its URL.
+   */
   rotateKey(id: string): Promise<InboundWebhookItemWithSecret> {
     return guard(async () => {
       const row = await this.manageableGeneric(id);

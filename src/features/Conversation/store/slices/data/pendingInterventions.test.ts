@@ -5,6 +5,7 @@ import {
   canApproveInterventionBatch,
   getInterventionBatch,
   getPendingInterventions,
+  mergePendingInterventions,
 } from './pendingInterventions';
 
 const toolMessage = (
@@ -170,13 +171,6 @@ describe('canApproveInterventionBatch', () => {
         pending('lobe-user-interaction', 'askUserQuestion', 2),
       ],
     ],
-    [
-      'marketplace',
-      [
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 1),
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 2),
-      ],
-    ],
     ['heterogeneous', [pending('claude-code', 'permission', 1), pending('qoder', 'plan', 2)]],
     [
       'cursor mixed provider form',
@@ -303,4 +297,16 @@ describe('canApproveInterventionBatch', () => {
       expect(getPendingInterventions([noDeadline])).toHaveLength(1);
     });
   });
+});
+
+it('keeps another assistant intervention when a provider reuses the MCP call id', () => {
+  const selected = getPendingInterventions([
+    toolMessage('old-row', 'call_1', 'assistant-one'),
+    toolMessage('mcp-row', 'call_1', 'assistant-two'),
+  ]);
+  const mcp = [{ ...selected[1], batchId: 'mcp-batch' }];
+  expect(mergePendingInterventions(selected, mcp).map((item) => item.toolMessageId)).toEqual([
+    'old-row',
+    'mcp-row',
+  ]);
 });

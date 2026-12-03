@@ -946,7 +946,7 @@ describe('ToolExecutionService', () => {
         contextWith({ name: 'my-mcp', type: 'http', url: 'https://mcp.example.com' }),
       );
 
-      expect(JSON.parse(result.content).state.structuredContent).toEqual({ temperature: 20 });
+      expect(JSON.parse(result.content)).toEqual({ temperature: 20 });
     });
 
     it("keeps an HTTP MCP result's _meta from the model when it has no view, in its state", async () => {
@@ -965,7 +965,7 @@ describe('ToolExecutionService', () => {
       );
 
       expect(result.content).not.toContain('view-only');
-      expect(JSON.parse(result.content).state.content).toEqual(state.content);
+      expect(result.content).toBe('failed');
       expect(result.state).toMatchObject({ state });
     });
 
@@ -1201,7 +1201,7 @@ describe('ToolExecutionService', () => {
       });
     });
 
-    it('keeps other MCP failures as raw replannable errors', async () => {
+    it('stops ambiguous MCP failures without replaying a remote side effect', async () => {
       const result = await run(
         { agentShareVisitor: { shareId: 'share-1' } },
         new TRPCError({
@@ -1212,7 +1212,7 @@ describe('ToolExecutionService', () => {
       );
 
       expect(result.content).toBe('boom');
-      expect(result.error).toMatchObject({ code: 'MCP_EXECUTION_ERROR', kind: 'replan' });
+      expect(result.error).toMatchObject({ code: 'MCP_EXECUTION_ERROR', kind: 'stop' });
     });
   });
 });

@@ -4,6 +4,7 @@ import { isDesktop } from '@lobechat/const';
 import {
   currentUtilization,
   displayPlanTier,
+  isAccountPoolRouted,
   isWeeklyAllLimit,
 } from '@lobechat/heterogeneous-agents/quota';
 import {
@@ -40,6 +41,8 @@ import { useTranslation } from 'react-i18next';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { cacheScope } from '@/libs/replica';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -49,6 +52,8 @@ import {
 } from '@/store/agentQuota';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
+
+import AccountPoolBinding from './AccountPoolBinding';
 
 const styles = stylex.create({
   footer: {
@@ -168,6 +173,11 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const scope = cacheScope.use();
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
+  // A pool-bound agent's runs pick their own account and device.
+  // An env that picks its own login keeps the normal controls: the pool is skipped then.
+  const poolBound = isAccountPoolRouted(
+    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
+  );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.
@@ -438,8 +448,16 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
+  if (poolBound)
+    return (
+      <Flexbox gap={2}>
+        <AccountPoolBinding agentId={agentId} />
+      </Flexbox>
+    );
+
   return (
     <Flexbox gap={2}>
+      <AccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}
@@ -626,7 +644,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
           <Button disabled={busy} onClick={() => setPending(null)}>
             {i18nT('cancel', { ns: 'common' })}
           </Button>
-          <Button loading={busy} type={'primary'} onClick={() => void applySelection()}>
+          <Button loading={busy} variant={'primary'} onClick={() => void applySelection()}>
             {t('heteroAgent.claudeQuota.manage.confirmSwitch')}
           </Button>
         </Flexbox>

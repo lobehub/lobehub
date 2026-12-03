@@ -56,7 +56,7 @@ const PublishConfirmModal = memo<PublishConfirmModalProps>(({ widgetId, versionI
         <Button
           disabled={blocked}
           loading={confirming}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void handleConfirm()}
         >
           {t('chat.publish')}

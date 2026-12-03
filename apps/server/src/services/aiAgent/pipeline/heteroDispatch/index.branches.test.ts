@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   planDeviceRouting: vi.fn(),
+  poolSchedule: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
@@ -75,6 +76,12 @@ vi.mock('@/server/services/agentQuota', () => ({
       planDeviceRouting: mocks.planDeviceRouting,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
+  }),
+}));
+
+vi.mock('@/server/services/agentQuota/accountPool', () => ({
+  AgentAccountPoolService: vi.fn(function () {
+    return { schedule: mocks.poolSchedule };
   }),
 }));
 
@@ -617,6 +624,30 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
   });
 
+  // Regression: every device send waited ~0.5 s for two market requests that
+  // read a GitHub credential only the cloud sandbox receives.
+  it('never reads the GitHub credential for a device run', async () => {
+    const credsList = vi.fn().mockResolvedValue({ data: [{ id: 'cred-1', key: 'github' }] });
+    const marketService = { market: { creds: { get: vi.fn(), list: credsList } } };
+    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'claude-code' },
+      }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-1' }),
+    );
+    expect(deps.getMarketService).not.toHaveBeenCalled();
+    expect(credsList).not.toHaveBeenCalled();
+  });
+
   // Regression: the plan was started without being waited for, so a dispatch that
   // returned first lost it and the builder's `plan state` read null all run.
   it('holds the dispatch until the verify plan has settled', async () => {
@@ -644,6 +675,31 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     settlePlan();
     await dispatch;
     expect(mocks.dispatchAgentRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispatches to the selected device when the topic previously used a read-only drive', async () => {
+    const { deps, topicModel } = createDeps();
+    topicModel.findById.mockResolvedValue({ metadata: { sandboxWorkingDirectory: '.' } });
+    mocks.resolveSandboxSessionConfig.mockResolvedValue({
+      claim: null,
+      drive: 'personal',
+      executionBlocked: 'read-only',
+      mode: 'ephemeral',
+    });
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx({
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'claude-code' },
+      }),
+      createInput('claude-code'),
+    );
+    expect(result.success).toBe(true);
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-1' }),
+    );
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
   });
 
   it('sends the Claude Code account the agent is routed to', async () => {

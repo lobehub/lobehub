@@ -3,11 +3,13 @@ import {
   AGENT_SHARE_DEVICE_ALLOW_USERS_LIMIT,
 } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 import { z } from 'zod';
 
+import { createAgentShareAuthorizationObserver } from '@/business/server/agent-share/authorizationObserver';
 import { getAgentShareMonthlySpend } from '@/business/server/agent-share/spendGate';
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { getAddressBook } from '@/business/server/contact/addressBook';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
@@ -17,13 +19,13 @@ import { AgentShareProfileModel } from '@/database/models/agentShareProfile';
 import { FileModel } from '@/database/models/file';
 import { RbacModel } from '@/database/models/rbac';
 import { TopicModel } from '@/database/models/topic';
-import { agents } from '@/database/schemas';
+import { agents, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentService } from '@/server/services/agent';
 import { listShareGrantableSkills } from '@/server/services/agentShare/grantableSkills';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
+import { buildSharedAgentData } from '@/server/services/agentShare/sharedAgentData';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
 import { assertAgentShareCreationEnabled } from './_helpers/agentShareFeatureGate';
@@ -107,6 +109,8 @@ export const agentShareConfigSchema = z
         message: 'Duplicate skill identifier in skillGrants',
       })
       .optional(),
+    /** Shows visitors the entry to tip the share; see `AgentShareConfig.tipsEnabled`. */
+    tipsEnabled: z.boolean().optional(),
     /**
      * At most one entry per identifier: two entries for the same tool would
      * make the effective grant depend on the merge rule in
@@ -127,9 +131,23 @@ export const agentShareConfigPatchSchema = agentShareConfigSchema.refine(
   'Config patch cannot be empty',
 );
 
+/**
+ * The notice the creator confirmed before saving a patch, passed on with the authorization
+ * changes it made. The version is the client's claim about the copy it rendered and is not
+ * enforced, so a client on an older bundle can still save.
+ */
+const shareNoticeSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    locale: z.string().trim().min(1).max(35).optional(),
+    version: z.string().trim().min(1).max(64),
+  })
+  .strict();
+
 const agentShareProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const workspaceId = ctx.workspaceId ?? undefined;
+  const onAuthorizationChange = createAgentShareAuthorizationObserver(ctx, 'agent_share_settings');
 
   return opts.next({
     ctx: {
@@ -146,8 +164,10 @@ const agentShareProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
                 workspaceId,
               })
           : undefined,
+        onAuthorizationChange,
       }),
       agentShareProfileModel: new AgentShareProfileModel(ctx.serverDB, ctx.userId),
+      onAuthorizationChange,
     },
   });
 });
@@ -244,12 +264,16 @@ export const agentShareRouter = router({
     await assertCanManageAgentShare(ctx, input.agentId);
     await assertAgentShareCreationEnabled(ctx.userId);
 
-    return ctx.agentService.withShareModelLock(input.agentId, async (service, shares) => {
-      await service.prepareShareModel(input.agentId);
-      const share = await shares.create(input.agentId, 'card');
-      if (share.visibility !== 'private') return share;
-      return requireShare(await shares.updateVisibility(input.agentId, 'card'));
-    });
+    return ctx.agentService.withShareModelLock(
+      input.agentId,
+      async (service, shares) => {
+        await service.prepareShareModel(input.agentId);
+        const share = await shares.create(input.agentId, 'card');
+        if (share.visibility !== 'private') return share;
+        return requireShare(await shares.updateVisibility(input.agentId, 'card'));
+      },
+      { onAuthorizationChange: ctx.onAuthorizationChange },
+    );
   }),
 
   enableShare: agentShareProcedure
@@ -260,10 +284,14 @@ export const agentShareRouter = router({
 
       const visibility = input.visibility;
       if (visibility === 'link' || visibility === 'card') {
-        return ctx.agentService.withShareModelLock(input.agentId, async (service, shares) => {
-          await service.prepareShareModel(input.agentId);
-          return shares.create(input.agentId, visibility);
-        });
+        return ctx.agentService.withShareModelLock(
+          input.agentId,
+          async (service, shares) => {
+            await service.prepareShareModel(input.agentId);
+            return shares.create(input.agentId, visibility);
+          },
+          { onAuthorizationChange: ctx.onAuthorizationChange },
+        );
       }
 
       return ctx.agentShareModel.create(input.agentId, visibility);
@@ -361,6 +389,24 @@ export const agentShareRouter = router({
   }),
 
   /**
+   * The visitor landing page as its settings preview shows it. Authorized as a
+   * share manager rather than through `share.getSharedAgent`: that visitor read
+   * treats only the Agent's creator as the owner, so a Workspace manager
+   * previewing a colleague's Agent would count a page view on a link share and
+   * be refused on a paused one. A preview never counts a view.
+   */
+  getProfilePreview: agentShareProcedure.input(agentIdInput).query(async ({ input, ctx }) => {
+    await assertCanManageAgentShare(ctx, input.agentId);
+    const status = await ctx.agentShareModel.getByAgentId(input.agentId);
+    const share = status && (await AgentShareModel.findByShareId(ctx.serverDB, status.id));
+    if (!share) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent share not found' });
+    }
+
+    return buildSharedAgentData(ctx.serverDB, share, { isOwner: share.ownerId === ctx.userId });
+  }),
+
+  /**
    * Administrator emergency stop for any share in the active Workspace,
    * including private Agents the administrator cannot otherwise configure.
    */
@@ -373,6 +419,11 @@ export const agentShareRouter = router({
           ctx.workspaceId,
           input.shareId,
           {
+            actorUserId: ctx.userId,
+            onAuthorizationChange: createAgentShareAuthorizationObserver(
+              ctx,
+              'workspace_share_audit',
+            ),
             authorizeMutation: async (db) => {
               const allowed = await new RbacModel(db, ctx.userId).hasPermission(
                 'agent:update:all',
@@ -459,13 +510,35 @@ export const agentShareRouter = router({
       const { book, enabled } = await shareAddressBook(ctx, input.agentId);
       const people = enabled ? await book.listAddressBookPeople() : [];
       const inBook = new Set(people.map((person) => person.id));
-      const unlisted = await pMap(
-        (share.shareConfig.deviceAllowUserIds ?? []).filter((id) => !inBook.has(id)),
-        (id) => book.findUser(id),
-        { concurrency: 5 },
+      const outside = (share.shareConfig.deviceAllowUserIds ?? []).filter((id) => !inBook.has(id));
+      // Approved by request: authorized outside the book, so listed as people, not as unlisted.
+      const approvedIds = new Set(
+        await AgentShareModel.requestGrantedUserIds(ctx.serverDB, share.id, outside),
       );
+      const [unlisted, approved] = await Promise.all([
+        pMap(
+          outside.filter((id) => !approvedIds.has(id)),
+          (id) => book.findUser(id),
+          { concurrency: 5 },
+        ),
+        approvedIds.size
+          ? ctx.serverDB
+              .select({
+                avatar: users.avatar,
+                fullName: users.fullName,
+                id: users.id,
+                username: users.username,
+              })
+              .from(users)
+              .where(inArray(users.id, [...approvedIds]))
+          : [],
+      ]);
 
-      return { enabled, people, unlisted: unlisted.filter((user) => !!user) };
+      return {
+        enabled,
+        people: [...people, ...approved],
+        unlisted: unlisted.filter((user) => !!user),
+      };
     }),
 
   updateShareConfig: agentShareProcedure
@@ -474,6 +547,8 @@ export const agentShareRouter = router({
         .object({
           agentId: z.string().trim().min(1),
           config: agentShareConfigPatchSchema,
+          /** The notice the creator confirmed for this patch. */
+          notice: shareNoticeSchema.optional(),
         })
         .strict(),
     )
@@ -497,14 +572,27 @@ export const agentShareRouter = router({
         const inBook = new Set(
           deviceAllowUserIds?.length ? await book.filterAddressBookPeople(deviceAllowUserIds) : [],
         );
-        if (deviceAllowUserIds?.some((id) => !inBook.has(id)))
+        // People the owner let in by approving their request to use the Agent stay listable
+        // outside the book: their request grant admits them (`resolveShareVisitorDeviceAccess`).
+        const outside = deviceAllowUserIds?.filter((id) => !inBook.has(id)) ?? [];
+        const share = outside.length
+          ? await ctx.agentShareModel.getByAgentId(input.agentId)
+          : undefined;
+        const approved = new Set(
+          share ? await AgentShareModel.requestGrantedUserIds(ctx.serverDB, share.id, outside) : [],
+        );
+        if (outside.some((id) => !approved.has(id)))
           throw new TRPCError({
             code: 'BAD_REQUEST',
             message: 'Device access can only be granted to people in your contacts',
           });
       }
 
-      return requireShare(await ctx.agentShareModel.updateConfig(input.agentId, input.config));
+      return requireShare(
+        await ctx.agentShareModel.updateConfig(input.agentId, input.config, {
+          notice: input.notice,
+        }),
+      );
     }),
 
   /**
@@ -544,10 +632,14 @@ export const agentShareRouter = router({
       const visibility = input.visibility;
       if (visibility === 'link' || visibility === 'card') {
         await assertAgentShareCreationEnabled(ctx.userId);
-        return ctx.agentService.withShareModelLock(input.agentId, async (service, shares) => {
-          await service.prepareShareModel(input.agentId);
-          return requireShare(await shares.updateVisibility(input.agentId, visibility));
-        });
+        return ctx.agentService.withShareModelLock(
+          input.agentId,
+          async (service, shares) => {
+            await service.prepareShareModel(input.agentId);
+            return requireShare(await shares.updateVisibility(input.agentId, visibility));
+          },
+          { onAuthorizationChange: ctx.onAuthorizationChange },
+        );
       }
 
       return requireShare(
@@ -558,4 +650,5 @@ export const agentShareRouter = router({
 
 export type AgentShareConfigInput = z.infer<typeof agentShareConfigSchema>;
 export type AgentShareConfigPatchInput = z.infer<typeof agentShareConfigPatchSchema>;
+export type AgentShareNoticeInput = z.infer<typeof shareNoticeSchema>;
 export type AgentShareRouter = typeof agentShareRouter;

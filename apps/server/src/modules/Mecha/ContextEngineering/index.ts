@@ -13,6 +13,7 @@ import { type ServerMessagesEngineParams } from './types';
  */
 export const toContextSnapshot = ({
   additionalContexts,
+  contextReplay,
   additionalVariables,
   agentAccountContext,
   agentBuilderContext,
@@ -46,11 +47,13 @@ export const toContextSnapshot = ({
   model,
   modelDisplayName,
   modelKnowledgeCutoff,
-  onboardingContext,
   planTodo,
   projectInstructions,
   provider,
   revokedDocumentReads,
+  runtimePrompt,
+  sandboxChanges,
+  skillChanges,
   skillsConfig,
   systemRole,
   toolDiscoveryConfig,
@@ -87,6 +90,7 @@ export const toContextSnapshot = ({
     provider,
   },
   run: {
+    contextReplay,
     additionalContexts,
     enableAgentMode,
     enableExpertise,
@@ -104,7 +108,6 @@ export const toContextSnapshot = ({
     agentManagementContext,
     documentReferences,
     groupAgentBuilderContext,
-    onboardingContext,
     planTodo,
     topicReferences,
     workspaceContext,
@@ -114,6 +117,8 @@ export const toContextSnapshot = ({
     enabledSkills: skillsConfig?.enabledSkills,
     enabledToolIds: toolsConfig?.tools,
     manifests: toolsConfig?.manifests,
+    sandboxChanges,
+    skillChanges,
     toolDiscoveryConfig,
   },
   variables: additionalVariables,
@@ -124,6 +129,7 @@ export const toContextSnapshot = ({
     evalContext,
     group: agentGroup,
     projectInstructions,
+    runtimePrompt,
     userMemory: userMemory?.memories
       ? { enabled: true, fetchedAt: userMemory.fetchedAt, memories: userMemory.memories }
       : undefined,

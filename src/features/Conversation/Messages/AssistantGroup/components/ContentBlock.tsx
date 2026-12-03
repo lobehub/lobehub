@@ -102,8 +102,9 @@ const ContentBlock = memo<ContentBlockProps>(
     ) : null;
 
     // Nothing was streamed before the turn died: the error stands in for the
-    // whole block.
-    if (error && (content === LOADING_FLAT || !content)) {
+    // whole block. Reasoning streamed before the error (e.g. a call stopped at
+    // its step deadline while thinking) was seen by the user and stays.
+    if (error && (content === LOADING_FLAT || !content) && !hasRenderableReasoning(reasoning)) {
       return taskCompletionNotice ? (
         <Flexbox gap={8}>
           {taskCompletionNotice}
@@ -123,8 +124,20 @@ const ContentBlock = memo<ContentBlockProps>(
       return null;
     }
 
+    // Compact tool and reasoning rows sit flush, like rows inside `Tools`, so a
+    // step boundary inside a run of rows doesn't open a visible gap.
+    const onlyStepRows =
+      hasTools &&
+      !hasContent &&
+      !showImageItems &&
+      !errorBlock &&
+      !finishType &&
+      !taskCompletionNotice;
+    let gap = 8;
+    if (compact) gap = onlyStepRows ? 0 : 4;
+
     return (
-      <Flexbox gap={compact ? 4 : 8} id={domId ?? id}>
+      <Flexbox gap={gap} id={domId ?? id}>
         {taskCompletionNotice}
 
         {showReasoning && (

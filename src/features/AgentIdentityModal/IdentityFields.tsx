@@ -45,6 +45,8 @@ interface IdentityFieldsProps {
   /** Focus the name when the form appears; off where the form is part of a page. @default true */
   autoFocus?: boolean;
   form: IdentityFieldsForm;
+  /** Creation only asks for a name; the profile owns the other fields. */
+  nameOnly?: boolean;
   /** Overrides the slug placeholder, e.g. to say an empty slug is generated. */
   slugPlaceholder?: string;
 }
@@ -54,7 +56,7 @@ const DESCRIPTION_MAX_LENGTH = 1000;
 
 /** Name / role / description / slug, shared by the edit and the create form. */
 const IdentityFields = memo<IdentityFieldsProps>(
-  ({ agentId, autoFocus = true, form, slugPlaceholder }) => {
+  ({ agentId, autoFocus = true, form, nameOnly, slugPlaceholder }) => {
     const { t } = useTranslation('setting');
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
     const { setName } = form;
@@ -73,24 +75,30 @@ const IdentityFields = memo<IdentityFieldsProps>(
       setName(randomAgentName(locale, takenNames));
     }, [agentId, locale, setName]);
 
+    const nameField = (
+      <Field label={t('settingAgent.personalName.label')}>
+        <Input
+          aria-label={t('settingAgent.personalName.label')}
+          autoFocus={autoFocus}
+          placeholder={t('settingAgent.personalName.placeholder')}
+          value={form.name}
+          suffix={
+            <ActionIcon
+              icon={DicesIcon}
+              size={'small'}
+              title={t('settingAgent.personalName.roll')}
+              onClick={rollName}
+            />
+          }
+          onChange={(e) => form.setName(e.target.value)}
+        />
+      </Field>
+    );
+    if (nameOnly) return nameField;
+
     return (
       <>
-        <Field label={t('settingAgent.personalName.label')}>
-          <Input
-            autoFocus={autoFocus}
-            placeholder={t('settingAgent.personalName.placeholder')}
-            value={form.name}
-            suffix={
-              <ActionIcon
-                icon={DicesIcon}
-                size={'small'}
-                title={t('settingAgent.personalName.roll')}
-                onClick={rollName}
-              />
-            }
-            onChange={(e) => form.setName(e.target.value)}
-          />
-        </Field>
+        {nameField}
         <Field label={t('settingAgent.role.label')}>
           <Input
             placeholder={t('settingAgent.role.placeholder')}

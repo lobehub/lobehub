@@ -25,6 +25,7 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
@@ -49,6 +50,7 @@ import { resolveRunSettings } from './runSettings';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
+import { resolveRunStartingModel } from './topicModelPin';
 import { bindTopicWorkingDirectory } from './topicWorkingDirectory';
 import { setupTurn } from './turnSetup';
 
@@ -113,6 +115,8 @@ export const execAgentTurn = async (
     botSender,
     createdThreadId,
     externalOrigin,
+    apiKeyId,
+    oauthClientId,
     clientIp,
     userAgent,
     deviceId: requestedDeviceId,
@@ -138,9 +142,13 @@ export const execAgentTurn = async (
     webhookThread,
     openedByTopicId,
     taskId,
+    additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
+    toolChoice,
     maxSteps,
+    timeLimitMs,
     disableLocalSystem,
     initialLlmCalls,
     initialStepCount,
@@ -325,8 +333,26 @@ export const execAgentTurn = async (
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: deps.workspaceId }),
     userId: deps.userId,
   });
+  // The fee is judged on the model this turn runs on, which a reused topic may pin
+  // over the agent's default; turn setup reuses the topic read here.
+  const startingModel = await resolveRunStartingModel(deps, {
+    agentConfig,
+    modelOverride,
+    providerOverride,
+    resolvedAgentId,
+    topicId: appContext?.topicId,
+  });
   await claimRunFee(runFee, {
+    agentShare: requestedShareGate
+      ? {
+          agentId: requestedShareGate.agentId,
+          shareId: requestedShareGate.shareId,
+          visitorUserId: requestedShareGate.visitorUserId,
+        }
+      : undefined,
     hold: shouldHoldRunFee(params, { workspaceId: deps.workspaceId }),
+    model: startingModel.model,
+    provider: startingModel.provider,
     userId: deps.userId,
   });
 
@@ -390,6 +416,51 @@ export const execAgentTurn = async (
       },
     ),
   );
+
+  const onOperationCreated = async (id: string) => {
+    // A person approved these exact source rows on the card. A call the approval
+    // policy lets through never parks, so it never reaches this continuation;
+    // `authorizeDeviceCredential` records that grant itself after re-resolving it.
+    const refs = shareGate
+      ? []
+      : await approvedCredentialReferences(
+          approvedToolEntries,
+          deps.userId,
+          deps.workspaceId,
+          approvalSourceOperationId,
+          async (sourceId) => {
+            const source = await deps.agentOperationModel.findOwnOperationById(sourceId);
+            if (
+              source?.topicId === appContext?.topicId &&
+              source?.userId === deps.userId &&
+              source.workspaceId === (deps.workspaceId ?? null)
+            )
+              return source.metadata;
+          },
+        );
+    if (
+      refs.length &&
+      !(await deps.agentOperationModel.mergeMetadata(id, { managedCredentialApprovals: refs }))
+    ) {
+      throw new Error('Could not record managed credential approval');
+    }
+    // Approval continuations execute tools owned by an earlier assistant. Persist
+    // those exact sources before dispatch; provider IDs and client operation IDs
+    // alone cannot authorize an elicitation checkpoint.
+    const sources = approvedToolEntries
+      .filter(({ plugin }) => plugin.type === 'mcp')
+      .map(({ plugin, toolMessageId }) => ({
+        assistantMessageId: approvalOwnerAssistantId ?? resumeParentMessage?.parentId,
+        toolCallId: plugin.toolCallId,
+        toolMessageId,
+      }));
+    if (
+      sources.length &&
+      !(await deps.agentOperationModel.mergeMetadata(id, { mcpInvocationSources: sources }))
+    )
+      throw new Error('Could not persist MCP continuation identity');
+    await params.onOperationCreated?.(id);
+  };
 
   // Deterministic continuation identity for a generic (v2) approval claim.
   // Also consumed by the turn setup below: a crash-safe re-entry must find
@@ -497,6 +568,7 @@ export const execAgentTurn = async (
         reservedOperationId: params.reservedOperationId,
         resolvedAgentId,
         resume,
+        reusedTopic: startingModel.topic,
         runFromHistory,
         selectedSkillIds,
         selectedToolIds,
@@ -629,7 +701,7 @@ export const execAgentTurn = async (
           markTopicRunning: params.markTopicRunning,
           onOperationCreated: async (operationId) => {
             await bindRunFee(runFee, deps.userId, operationId);
-            await params.onOperationCreated?.(operationId);
+            await onOperationCreated(operationId);
           },
           reservedOperationId: params.reservedOperationId,
           parentOperationId,
@@ -850,12 +922,14 @@ export const execAgentTurn = async (
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
+        apiKeyId,
+        oauthClientId,
         approvalClaim,
         approvalSourceOperationId,
         approvalSourceToolMessageIds,
         autoSkillIds,
         autoStart,
-        onOperationCreated: params.onOperationCreated,
+        onOperationCreated,
         markTopicRunning: params.markTopicRunning,
         // From here the run's completion releases the slot and settles the
         // fee; a run that never started (failed, or created without
@@ -870,8 +944,11 @@ export const execAgentTurn = async (
         disabledPluginIds,
         discordContext,
         enableExpertise,
+        additionalContexts,
         evalContext,
         evalRuntime,
+        runtimePrompt,
+        toolChoice,
         hooks,
         init,
         initialLlmCalls,
@@ -879,6 +956,7 @@ export const execAgentTurn = async (
         maxSteps,
         operationId,
         operationTaskId,
+        timeLimitMs,
         parentOperationId,
         providedApprovalResolutionRequestId,
         queueRetries,

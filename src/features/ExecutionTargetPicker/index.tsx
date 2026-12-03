@@ -1,8 +1,15 @@
 'use client';
 
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
-import { BoxIcon, LaptopIcon, MonitorOffIcon, MonitorSmartphoneIcon } from 'lucide-react';
+import {
+  BoxIcon,
+  CloudIcon,
+  LaptopIcon,
+  MonitorOffIcon,
+  MonitorSmartphoneIcon,
+} from 'lucide-react';
 import { memo } from 'react';
 
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
@@ -27,6 +34,16 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorSuccess};
     box-shadow: 0 0 0 2px ${cssVar.colorSuccessBg};
+  `,
+  dotSleeping: css`
+    flex: none;
+
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+
+    background: ${cssVar.colorInfo};
+    box-shadow: 0 0 0 2px ${cssVar.colorInfoBg};
   `,
   status: css`
     display: inline-flex;
@@ -249,50 +266,15 @@ export const findOwnWorkspaceDevice = (
       localMachineIds.includes(device.deviceId),
   );
 
-/**
- * The target a desktop picker writes on its own, or `undefined` to leave the
- * agent alone.
- *
- * - Nothing stored yet: this machine — its workspace row through the gateway
- *   when it has one, else the in-app `local` path.
- * - The member's own plain `local` pick on a workspace agent whose machine now
- *   has a workspace row moves to that row, so runs go through the gateway. A
- *   sandboxed `local` stays: only the in-app path can fence commands. A shared
- *   `local` the member merely inherits (`isOwnPick: false`) is not theirs to move.
- */
-export const getMachineDefaultTarget = ({
-  boundDeviceId,
-  executionTarget,
-  isOwnPick,
-  localSandboxEnabled,
-  ownWorkspaceDeviceId,
-}: {
-  boundDeviceId?: string;
-  executionTarget?: DeviceExecutionTarget;
-  isOwnPick: boolean;
-  localSandboxEnabled: boolean;
-  ownWorkspaceDeviceId?: string;
-}): ExecutionTargetSelection | undefined => {
-  if (executionTarget === undefined && boundDeviceId === undefined) {
-    return ownWorkspaceDeviceId
-      ? { deviceId: ownWorkspaceDeviceId, target: 'device' }
-      : { target: 'local' };
-  }
-
-  if (executionTarget === 'local' && isOwnPick && !localSandboxEnabled && ownWorkspaceDeviceId)
-    return { deviceId: ownWorkspaceDeviceId, target: 'device' };
-
-  return undefined;
-};
-
 interface ExecutionTargetIconProps {
   devicePlatform?: string | null;
+  isCloud?: boolean;
   size?: number;
   target: DeviceExecutionTarget;
 }
 
 export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
-  ({ devicePlatform, size = 14, target }) => {
+  ({ devicePlatform, isCloud, size = 14, target }) => {
     switch (target) {
       case 'auto': {
         // A device family, not sparkles: `auto` picks among the user's
@@ -300,6 +282,7 @@ export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
         return <Icon icon={MonitorSmartphoneIcon} size={size} />;
       }
       case 'device': {
+        if (isCloud) return <Icon icon={CloudIcon} size={size} />;
         return <>{getDeviceIcon(devicePlatform, size)}</>;
       }
       case 'local': {
@@ -321,6 +304,9 @@ interface ExecutionTargetDeviceStatusProps {
   offlineLabel: string;
   online: boolean;
   onlineLabel: string;
+  /** Sleeping managed cloud machine that wakes on demand. */
+  sleeping?: boolean;
+  sleepingLabel?: string;
   /**
    * Shown instead of offline for a row restored from the persisted device list
    * (`onlineUnknown`): its `online: false` is a placeholder until the server
@@ -331,13 +317,29 @@ interface ExecutionTargetDeviceStatusProps {
 }
 
 export const ExecutionTargetDeviceStatus = memo<ExecutionTargetDeviceStatusProps>(
-  ({ offlineLabel, online, onlineLabel, unknown, unknownLabel }) => (
+  ({ offlineLabel, online, onlineLabel, sleeping, sleepingLabel, unknown, unknownLabel }) => (
     <span className={styles.status}>
       <span
         aria-hidden
-        className={unknown ? styles.dotOffline : online ? styles.dotOnline : styles.dotOffline}
+        className={
+          unknown
+            ? styles.dotOffline
+            : online
+              ? styles.dotOnline
+              : sleeping
+                ? styles.dotSleeping
+                : styles.dotOffline
+        }
       />
-      <span>{unknown ? unknownLabel : online ? onlineLabel : offlineLabel}</span>
+      <span>
+        {unknown
+          ? unknownLabel
+          : online
+            ? onlineLabel
+            : sleeping && sleepingLabel
+              ? sleepingLabel
+              : offlineLabel}
+      </span>
     </span>
   ),
 );
@@ -358,18 +360,38 @@ interface ExecutionTargetLabelProps {
   label: string;
   offlineLabel: string;
   onlineLabel: string;
+  sleepingLabel?: string;
   target: DeviceExecutionTarget;
   unknownLabel: string;
 }
 
 export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
-  ({ compact, description, device, label, offlineLabel, onlineLabel, target, unknownLabel }) => {
-    const icon = <ExecutionTargetIcon devicePlatform={device?.platform} target={target} />;
+  ({
+    compact,
+    description,
+    device,
+    label,
+    offlineLabel,
+    onlineLabel,
+    sleepingLabel,
+    target,
+    unknownLabel,
+  }) => {
+    const sleeping = !!device && isWakeableManagedDevice(device);
+    const icon = (
+      <ExecutionTargetIcon
+        devicePlatform={device?.platform}
+        isCloud={!!device && isManagedCloudDevice(device)}
+        target={target}
+      />
+    );
     const secondary = device ? (
       <ExecutionTargetDeviceStatus
         offlineLabel={offlineLabel}
         online={device.online}
         onlineLabel={onlineLabel}
+        sleeping={sleeping}
+        sleepingLabel={sleepingLabel}
         unknown={device.onlineUnknown}
         unknownLabel={unknownLabel}
       />

@@ -28,8 +28,8 @@ const groupKeyOf = (row: InboundWebhookViewOf<'generic'>, signal: SignalItem) =>
 };
 
 /**
- * A webhook any outside system can call with a secret URL (or `Authorization: Bearer`) to wake the
- * Agent. Each call starts a new Topic, or continues the Topic of its thread.
+ * A webhook any outside system can call with its key (`Authorization: Bearer`, or `?key=` in the
+ * URL) to wake the Agent. Each call starts a new Topic, or continues the Topic of its thread.
  */
 export const genericKind: InboundWebhookKindHandler<'generic'> = {
   acknowledge: ({ id }, duplicate) =>

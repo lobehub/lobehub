@@ -246,6 +246,35 @@ describe('chat input tool picker', () => {
     },
   );
 
+  it.each([
+    { isEnabled: true, status: 'disconnected' },
+    { isEnabled: false, status: 'connected' },
+  ])('offers connection management until the MCP is usable ($status, $isEnabled)', (state) => {
+    const connector = {
+      ...state,
+      identifier: 'stripe-mcp',
+      metadata: {},
+      sourceType: 'custom' as const,
+    };
+    mocks.connectors = [connector];
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'auto' }];
+
+    const { result, rerender } = renderHook(() => useControls());
+    const option = () => result.current.toolOptions.find(({ id }) => id === connector.identifier);
+    expect(option()?.unavailableMcp).toEqual(connector);
+    expect(option()?.enabled).toBe(false);
+
+    mocks.connectors = [{ ...connector, isEnabled: true, status: 'connected' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(true);
+
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'disabled' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(false);
+  });
+
   it('writes an explicit auto entry when re-enabling a connector in agent mode', async () => {
     mocks.composioEnabled = true;
     mocks.composioServers = [{ identifier: 'gmail', status: ComposioServerStatus.ACTIVE }];
@@ -456,5 +485,17 @@ describe('chat input tool picker', () => {
     act(() => result.current.marketHeader.props.onSearchChange('alpha'));
     expect(result.current.marketItems).toEqual([]);
     expect(result.current.enabledSections).toEqual([]);
+  });
+
+  it('keeps the configure control reachable for a legacy custom MCP in enabledOnly mode', () => {
+    const { result } = renderHook(() => useControls({ enabledOnly: true }));
+    const customSection = result.current.enabledSections.find(
+      (section) => section.key === 'custom',
+    );
+    const row = customSection?.items.find((item) => String(item.key) === 'custom-mcp') as
+      { label?: { props?: Record<string, unknown> } } | undefined;
+
+    expect(row?.label?.props?.trailing).toBeDefined();
+    expect(row?.label?.props?.onContextMenu).toBeDefined();
   });
 });

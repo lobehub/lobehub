@@ -8,13 +8,13 @@ import {
   COMPUTER_USE_IDENTIFIER as AuvIdentifier,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
-import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
 import type {
   GatewayConnectionState,
   GatewayConnectResult,
   GatewayEndpointInfo,
 } from '@lobechat/electron-client-ipc';
+import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type { HeterogeneousAgentCancellationSignal } from '@lobechat/heterogeneous-agents/protocol';
 import { stripInheritedRunIdentity } from '@lobechat/heterogeneous-agents/protocol';
 import type { RemotePlatformCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
@@ -22,7 +22,7 @@ import {
   resolveRemotePlatformCommand,
   resolveRemotePlatformRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
-import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
@@ -32,23 +32,24 @@ import GatewayConnectionService, {
   type WorkspaceDeviceRegistration,
 } from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
-import { findHeteroExecProcesses } from '@/utils/heteroExecProcess';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
+import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
 import {
   type AgentNotifyParams,
   postAgentNotify,
   postDeviceRegistration,
-  requestWorktreeCleanupDrain,
 } from './gatewayDeviceServerCalls';
+import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
 import McpCtr from './McpCtr';
+import { executeMcpGatewayCall } from './mcpGatewayCall';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 
@@ -207,8 +208,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeToolCall(identifier, apiName, args),
     );
 
-    // Wire up MCP call handler (tunneled stdio MCP calls from the cloud server)
-    srv.setMcpCallHandler((mcpCall) => this.executeMcpCall(mcpCall));
+    // Wire up MCP call handler: tunneled calls from the cloud server run on the
+    // local MCP client, for stdio binaries and localhost / LAN HTTP endpoints
+    srv.setMcpCallHandler((call, context) => executeMcpGatewayCall(this.mcpCtr, call, context));
 
     // Wire up message API handler
     srv.setMessageApiHandler((platform, apiName, payload) =>
@@ -231,10 +233,15 @@ export default class GatewayConnectionCtr extends ControllerModule {
     // Wire up device registrar (persists this device to the server registry)
     srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
 
-    // Back online: the server runs the worktree cleanups that waited for this
-    // device (topics archived or trashed while it was offline).
-    srv.setConnectedHandler(({ deviceId, workspaceId }) =>
-      this.drainWorktreeCleanups(deviceId, workspaceId),
+    // Back online: drain the worktree cleanups that waited for this device and
+    // report its Codex and Claude logins.
+    srv.setConnectedHandler(
+      createGatewayConnectedHandler({
+        gateway: srv,
+        getServerAuth: () => this.getServerAuth(),
+        logger,
+        heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+      }),
     );
 
     // Wire up the workspace-share hooks: connect-token minting (startup restore
@@ -389,24 +396,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
-      const local = this.localFileCtr;
-      const shell = this.shellCommandCtr;
-      const service: ILocalSystemService = {
-        editLocalFile: (p) => local.handleEditFile(p),
-        getCommandOutput: (p) => shell.handleGetCommandOutput(p),
-        globFiles: (p) => local.handleGlobFiles(p),
-        grepContent: (p) => local.handleGrepContent(p),
-        killCommand: (p) => shell.handleKillCommand(p),
-        listLocalFiles: (p) => local.listLocalFiles(p),
-        moveLocalFiles: (p) => local.handleMoveFiles(p),
-        readLocalFile: (p) => local.readFile(p),
-        readLocalFiles: (p) => local.readFiles(p),
-        renameLocalFile: (p) => local.handleRenameFile(p),
-        runCommand: (p) => shell.handleRunCommand(p),
-        searchLocalFiles: (p) => local.handleLocalFilesSearch(p),
-        writeFile: (p) => local.handleWriteFile(p),
-      };
-      this.localSystemRuntime = new LocalSystemExecutionRuntime(service);
+      this.localSystemRuntime = new LocalSystemExecutionRuntime(
+        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+      );
     }
     return this.localSystemRuntime;
   }
@@ -557,38 +549,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
 
     return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
-  }
-
-  /**
-   * Run a tunneled MCP call through the local MCP client, for servers only this
-   * machine can reach: stdio binaries and localhost / LAN HTTP endpoints.
-   */
-  private async executeMcpCall(mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<BuiltinServerRuntimeOutput> {
-    const { apiName, arguments: args, params } = mcpCall;
-
-    if (params.type === 'http') {
-      return this.mcpCtr.runHttpMcpTool(
-        { auth: params.auth, headers: params.headers, name: params.name, url: params.url },
-        apiName,
-        args,
-      );
-    }
-
-    return this.mcpCtr.runStdioMcpTool({
-      args,
-      env: params.env,
-      params: {
-        args: params.args,
-        command: params.command,
-        name: params.name,
-      },
-      toolName: apiName,
-    });
   }
 
   private async executeMessageApi(
@@ -1214,18 +1174,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
   }
 
-  /**
-   * Ask the server to run the worktree cleanups waiting on this device (topics
-   * archived or trashed while it was offline). Best-effort: anything missed
-   * waits for the next connect, or for the renderer's drain on startup.
-   */
-  private async drainWorktreeCleanups(deviceId: string, workspaceId?: string): Promise<void> {
+  private async getServerAuth(): Promise<{ serverUrl: string; token: string } | null> {
     const [serverUrl, token] = await Promise.all([
       this.remoteServerConfigCtr.getRemoteServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
-    if (serverUrl && token)
-      await requestWorktreeCleanupDrain({ deviceId, workspaceId }, { serverUrl, token });
+    return serverUrl && token ? { serverUrl, token } : null;
   }
 
   /**

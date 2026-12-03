@@ -257,7 +257,7 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
                 </Text>
               </Flexbox>
               <WorkspaceLink style={{ textDecoration: 'none' }} to={`/eval/bench/${id}`}>
-                <Button icon={Upload} size={'small'} type={'fill'}>
+                <Button icon={Upload} size={'small'} variant={'secondary'}>
                   {t('benchmark.card.importDataset')}
                 </Button>
               </WorkspaceLink>
@@ -290,7 +290,7 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
                 </Text>
               </Flexbox>
               <WorkspaceLink style={{ textDecoration: 'none' }} to={`/eval/bench/${id}?tab=runs`}>
-                <Button icon={Play} size={'small'} type={'fill'}>
+                <Button icon={Play} size={'small'} variant={'secondary'}>
                   {t('benchmark.card.startFirst')}
                 </Button>
               </WorkspaceLink>

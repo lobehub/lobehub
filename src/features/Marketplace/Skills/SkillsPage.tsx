@@ -313,7 +313,7 @@ const SearchResults = memo<{ query: string }>(({ query }) => {
           <Center paddingBlock={8}>
             <Button
               loading={isLoading}
-              type={'fill'}
+              variant={'secondary'}
               onClick={() => setPageSize((size) => size + PAGE_SIZE)}
             >
               {t('market.skills.more')}
@@ -359,7 +359,7 @@ const GroupPage = memo<{ group: string }>(({ group }) => {
         <Center paddingBlock={8}>
           <Button
             loading={market.isLoading}
-            type={'fill'}
+            variant={'secondary'}
             onClick={() => setPageSize((size) => size + PAGE_SIZE)}
           >
             {t('market.skills.more')}
@@ -397,7 +397,7 @@ const SkillsPageContent = memo(() => {
       <DiscoverCatalogHeader
         kind={'skill'}
         action={
-          <Button icon={GithubIcon} type={'fill'} onClick={() => setGithubUrl('')}>
+          <Button icon={GithubIcon} variant={'secondary'} onClick={() => setGithubUrl('')}>
             {t('market.skills.github.entry')}
           </Button>
         }

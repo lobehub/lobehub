@@ -30,8 +30,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { openLegacyPluginMigrationModal } from '@/features/Connectors/CustomConnectorModal/imperative';
 import { useConnectorConfigure } from '@/features/Connectors/CustomConnectorModal/useConnectorConfigure';
-import { openPluginEditModal } from '@/features/PluginDevModal/imperative';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useFetchInstalledPlugins } from '@/hooks/useFetchInstalledPlugins';
 import { usePermission } from '@/hooks/usePermission';
@@ -48,6 +48,7 @@ import {
   pluginSelectors,
 } from '@/store/tool/selectors';
 import { ComposioServerStatus } from '@/store/tool/slices/composioStore';
+import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
 import { LobehubSkillStatus } from '@/store/tool/slices/lobehubSkillStore/types';
 
 import { useAgentId } from '../../hooks/useAgentId';
@@ -134,6 +135,7 @@ type SkillMenuItem = NonNullable<ItemType> & {
   popoverContent?: ReactNode;
   searchText?: string;
   canDisable?: boolean;
+  unavailableMcp?: ConnectorWithTools;
   optionTitle?: ReactNode;
   optionIcon?: ReactNode;
   detailContent?: ReactNode;
@@ -173,7 +175,7 @@ export const useControls = ({
     (s) =>
       resolveToolMode(agentByIdSelectors.getAgentConfigById(agentId)(s)?.chatConfig) === 'agent',
   );
-  const { connectorIds, disabledIdSet, optInIds } = useActivationSets(
+  const { connectedConnectorIds, connectorIds, disabledIdSet, optInIds } = useActivationSets(
     agentId,
     rawPlugins,
     discoverBuiltins,
@@ -454,7 +456,7 @@ export const useControls = ({
           </>
         }
         trailing={
-          enabledOnly || (!badge && !action) ? undefined : (
+          (enabledOnly && !action) || (!badge && !action) ? undefined : (
             <>
               {badge && <span {...stylex.props(styles.typeTag)}>{badge}</span>}
               {action}
@@ -465,7 +467,7 @@ export const useControls = ({
           stylex.props(styles.toolTrailing, policyOpenId === id && styles.toolTrailingVisible)
             .className
         }
-        onContextMenu={enabledOnly ? undefined : () => openSkillPolicyMenu(id)}
+        onContextMenu={enabledOnly && !action ? undefined : () => openSkillPolicyMenu(id)}
       />
     ),
     [detailPlacement, enabledOnly, openSkillPolicyMenu, policyOpenId],
@@ -500,8 +502,22 @@ export const useControls = ({
       searchText?: string;
       supportedModes?: SkillPolicyMode[];
       title: ReactNode;
-    }): SkillMenuItem =>
-      ({
+    }): SkillMenuItem => {
+      // The enabled-only sidebar is not activation UI, but a configurable row
+      // still needs its repair/manage path. Its menu omits the activation modes.
+      const action =
+        enabledOnly && !configureConfig
+          ? undefined
+          : renderPolicyMenu(id, {
+              configureConfig,
+              defaultMode,
+              deleteConfig,
+              deleteOnly: enabledOnly,
+              modeOverride,
+              panelExtra,
+              supportedModes,
+            });
+      return {
         optionTitle: title,
         optionIcon: icon,
         detailContent: popoverContent,
@@ -511,23 +527,15 @@ export const useControls = ({
         label: renderToolLabel(
           id,
           title,
-          enabledOnly
-            ? undefined
-            : renderPolicyMenu(id, {
-                configureConfig,
-                defaultMode,
-                deleteConfig,
-                modeOverride,
-                panelExtra,
-                supportedModes,
-              }),
+          action,
           enabledOnly ? undefined : badge,
           icon,
           enabledOnly ? undefined : extraTag,
           popoverContent,
         ),
         searchText: searchText || String(title || id),
-      }) as SkillMenuItem,
+      } as SkillMenuItem;
+    },
     [enabledOnly, renderPolicyMenu, renderToolLabel],
   );
 
@@ -910,7 +918,7 @@ export const useControls = ({
           />
         );
 
-        return createManagedSkillItem({
+        const item = createManagedSkillItem({
           badge: <Icon icon={McpIcon} size={12} />,
           configureConfig: getConfigure(connector),
           deleteConfig: {
@@ -927,8 +935,20 @@ export const useControls = ({
           searchText: `${title} ${connector.identifier}`,
           title,
         });
+        return {
+          ...item,
+          unavailableMcp: connectedConnectorIds.has(connector.identifier) ? undefined : connector,
+        };
       }),
-    [customConnectors, t, createManagedSkillItem, deleteConnector, getConfigure, unpinDeleted],
+    [
+      connectedConnectorIds,
+      customConnectors,
+      t,
+      createManagedSkillItem,
+      deleteConnector,
+      getConfigure,
+      unpinDeleted,
+    ],
   );
 
   // Distinguish community plugins and custom plugins.
@@ -977,7 +997,7 @@ export const useControls = ({
     return createManagedSkillItem({
       badge: isMcp ? <Icon icon={McpIcon} size={12} /> : undefined,
       configureConfig: isCustom
-        ? { onConfigure: () => openPluginEditModal(item.identifier) }
+        ? { onConfigure: () => openLegacyPluginMigrationModal(item.identifier) }
         : undefined,
       deleteConfig: {
         displayName: title,
@@ -1158,6 +1178,7 @@ export const useControls = ({
           : 'lobehub',
       icon: item.optionIcon,
       id: String(item.key),
+      unavailableMcp: item.unavailableMcp,
       connectionAction: item.optionTitle === undefined && 'label' in item ? item.label : undefined,
       detail: item.detailContent ?? item.popoverContent,
       searchText: item.searchText,

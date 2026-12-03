@@ -11,11 +11,8 @@ import type { ServerDefaultHeterogeneousModelDescriptor } from '@lobechat/types'
 
 import { HETERO_AGENT_BINDINGS_DIR, HETERO_AGENT_RUNS_DIR } from '@/const/heteroAgent';
 
-import type {
-  HeterogeneousAgentDriver,
-  ProviderBindingFilePlan,
-  ProviderBindingPlan,
-} from './types';
+import { startProviderBindingProxy } from './providerBindingProxy';
+import type { HarnessRuntime, ProviderBindingFilePlan, ProviderBindingPlan } from './types';
 
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -112,20 +109,20 @@ export const prepareHostedProviderBinding = async (params: {
   agentType: string;
   appStoragePath: string;
   args: string[];
-  driver: HeterogeneousAgentDriver;
+  runtime: HarnessRuntime;
   env?: Record<string, string>;
   reference: Extract<HeterogeneousProviderBindingReference, { kind: 'provider' }>;
   resolution: HeterogeneousProviderBindingResolution;
   sessionId: string;
 }): Promise<HostedProviderBinding> => {
-  if (!params.driver.prepareProviderBinding) {
+  if (!params.runtime.prepareProviderBinding) {
     throw new Error(`${params.agentType} does not implement LobeHub Provider binding.`);
   }
 
   // Pi, Grok, and TRAE persist a custom model definition in the reusable profile.
   // Include the selected upstream model so concurrent sessions cannot
   // overwrite one another's model catalog or strand a resumable session
-  // without its model. Other drivers retain their v1 identity and resume keys.
+  // without its model. Other harnesses retain their v1 identity and resume keys.
   const identityVersion = params.agentType === 'pi' ? 'v2' : 'v1';
   const modelScopedProfile =
     params.agentType === 'pi' || params.agentType === 'grok-build' || params.agentType === 'trae';
@@ -151,7 +148,7 @@ export const prepareHostedProviderBinding = async (params: {
   await mkdir(runDir, { mode: DIRECTORY_MODE, recursive: true });
   await chmod(profileDir, DIRECTORY_MODE);
   await chmod(runDir, DIRECTORY_MODE);
-  // Recorded before the driver plan so even a failed prepare counts as use.
+  // Recorded before the runtime plan so even a failed prepare counts as use.
   await writeFile(path.join(profileDir, LAST_USED_MARKER), new Date().toISOString(), {
     encoding: 'utf8',
     mode: FILE_MODE,
@@ -159,13 +156,12 @@ export const prepareHostedProviderBinding = async (params: {
 
   let plan: ProviderBindingPlan | undefined;
   try {
-    plan = await params.driver.prepareProviderBinding({
+    plan = await params.runtime.prepareProviderBinding({
       args: params.args,
       env: params.env,
       profileDir,
-      reference: params.reference,
       resolution: params.resolution,
-      runDir,
+      startProxy: startProviderBindingProxy,
     });
     await writeManagedFiles(profileDir, runDir, plan.profileFiles);
     await writeManagedFiles(runDir, runDir, plan.runFiles);
@@ -190,14 +186,14 @@ export const prepareHostedServerDefaultBinding = async (params: {
   agentType: string;
   appStoragePath: string;
   args: string[];
-  driver: HeterogeneousAgentDriver;
+  runtime: HarnessRuntime;
   endpoint: string;
   env?: Record<string, string>;
   model: string;
   modelDescriptor?: ServerDefaultHeterogeneousModelDescriptor;
   sessionId: string;
 }): Promise<HostedProviderBinding> => {
-  if (!params.driver.prepareServerDefaultBinding) {
+  if (!params.runtime.prepareServerDefaultBinding) {
     throw new Error(`${params.agentType} does not implement server-default binding.`);
   }
   const digest = hash(
@@ -224,7 +220,7 @@ export const prepareHostedServerDefaultBinding = async (params: {
   });
   let plan: ProviderBindingPlan | undefined;
   try {
-    plan = await params.driver.prepareServerDefaultBinding({
+    plan = await params.runtime.prepareServerDefaultBinding({
       args: params.args,
       endpoint: params.endpoint,
       env: params.env,

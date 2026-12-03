@@ -64,7 +64,7 @@ export default {
   'topics.subGroup.byStatus': 'By status',
   'settings.addDirectory': 'Add folder',
   'settings.addDirectoryDescription':
-    'Select a connected device, then enter the full path of an existing folder. Files stay on that device.',
+    'Pick a device and a workspace folder on it. The agent prepares the code inside this folder; nothing outside it is touched.',
   'settings.directoryUnavailable':
     'The device is disconnected or the directory is unavailable. Connect the device and check the path, then retry.',
 
@@ -86,6 +86,8 @@ export default {
   'settings.logoSizeExceeded': 'The logo must be smaller than 2 MB.',
   'settings.logoUploadFailed': 'Could not upload the logo',
   'settings.advanced': 'Advanced',
+  'settings.management': 'Project management',
+  'settings.managementDescription': 'Connected services and actions that affect the whole project.',
   'settings.noRepository': 'No GitHub repository linked',
   'settings.noDirectories':
     'No device folders yet. Add a folder on a connected device to run this project there.',
@@ -316,7 +318,7 @@ export default {
   'overview.context.target.noneTooltip':
     'This agent has nowhere to run yet. Switch to the cloud sandbox so it can work on the code.',
   'overview.context.target.sandboxTooltip':
-    'Runs in the cloud sandbox, so none of your devices need to be online.',
+    'Runs in a temporary cloud sandbox without needing your own computer online. For persistent files, add a Cloud Machine.',
   'overview.context.target.switchFailed': "Couldn't change where this agent runs",
   'overview.sendHint': '⌘ ↵ to send',
   'overview.startConversation': 'Start moving',
@@ -327,7 +329,7 @@ export default {
   'sections.dashboard': 'Dashboards',
   'sections.goals': 'Goals',
   'sections.home': 'Home',
-  'sections.knowledgeBases': 'Libraries',
+  'sections.knowledgeBases': 'Knowledge Bases',
   'sections.conversations': 'Topics',
   'sections.tasks': 'Tasks',
   'sidebar.reorderError': "Couldn't save the project order. Please try again.",
@@ -339,7 +341,7 @@ export default {
   'sidebar.agentsEmpty': 'No agents are connected yet',
   'sidebar.conversationsEmpty': 'No project topics yet',
   'sidebar.coordinatorTag': 'Lead',
-  'sidebar.librariesEmpty': 'No libraries are connected yet',
+  'sidebar.librariesEmpty': 'No knowledge bases are connected yet',
   'sidebar.newConversation': 'New topic',
   'sidebar.title': 'Projects',
   'sidebar.untitledConversation': 'Untitled topic',
@@ -395,6 +397,26 @@ export default {
   'review.members.noMatch': 'No matching workspace members',
   'review.members.search': 'Search by name or email',
   'review.members.setRoleError': 'Could not update the project role',
+  'review.members.left': 'Left workspace',
+  'review.members.remove': 'Remove',
+  'review.members.removeConfirmDescription':
+    'They have left the workspace. Removing them clears the project role they still hold here.',
+  'review.members.removeConfirmTitle': 'Remove this former member?',
+  'review.members.removeError': 'Could not remove the member',
+  'review.transfer.confirm': 'Transfer',
+  'review.transfer.creatorHint':
+    'You created this project. Hand it over to another workspace member here; managing member roles needs a project admin.',
+  'review.transfer.creatorFirstDescription':
+    'The creator still owns this project, so they can’t be removed directly. Transfer the project to an active workspace member first; a creator who has left then drops off this list.',
+  'review.transfer.creatorFirstTitle': 'Transfer the project first',
+  'review.transfer.description':
+    'Choose an active workspace member to take over this project. They become its creator; the previous creator keeps their current project role.',
+  'review.transfer.empty': 'No other active workspace members to transfer to',
+  'review.transfer.error': 'Could not transfer the project',
+  'review.transfer.success': 'Transferred to {{name}}',
+  'review.transfer.privateBlocked':
+    'Only a public project whose main agent, agents and knowledge bases are all public can be transferred. Make them public first; anything private would stay with the creator.',
+  'review.transfer.title': 'Transfer project',
   'review.members.inheritRole': 'Follow workspace role',
   'review.members.roleInheritance':
     'Workspace roles apply by default. Set a project role below to override a member’s access, or choose “Follow workspace role” to restore inheritance.',
@@ -402,24 +424,24 @@ export default {
   'review.role.member': 'Can edit',
   'review.role.admin': 'Administrator',
   'knowledgeBases.add': 'Link',
-  'knowledgeBases.addFailed': 'Could not link the library',
+  'knowledgeBases.addFailed': 'Could not link the knowledge base',
   'knowledgeBases.added': 'Linked',
-  'knowledgeBases.addTitle': 'Link libraries',
+  'knowledgeBases.addTitle': 'Link knowledge bases',
   'knowledgeBases.description':
-    "Agents can search these libraries while working on this project's tasks.",
+    "Agents can search these knowledge bases while working on this project's tasks.",
   'knowledgeBases.empty':
-    'No libraries linked yet. Link one so project tasks can draw on your material.',
+    'No knowledge bases linked yet. Link one so project tasks can draw on your material.',
   'knowledgeBases.enabled': 'Searchable in project tasks',
-  'knowledgeBases.libraryEmpty': 'You have no libraries yet. Create one in Resources first.',
-  'knowledgeBases.link': 'Link library',
-  'knowledgeBases.noMatch': 'No matching libraries',
+  'knowledgeBases.libraryEmpty': 'You have no knowledge bases yet. Create one in Library first.',
+  'knowledgeBases.link': 'Link knowledge base',
+  'knowledgeBases.noMatch': 'No matching knowledge bases',
   'knowledgeBases.remove': 'Unlink',
   'knowledgeBases.removeConfirmDescription':
-    'Project tasks will stop searching it. The library and its files are kept.',
+    'Project tasks will stop searching it. The knowledge base and its files are kept.',
   'knowledgeBases.removeConfirmTitle': 'Unlink {{name}}?',
-  'knowledgeBases.removeFailed': 'Could not unlink the library',
-  'knowledgeBases.searchPlaceholder': 'Search libraries',
-  'knowledgeBases.updateFailed': 'Could not update the library',
+  'knowledgeBases.removeFailed': 'Could not unlink the knowledge base',
+  'knowledgeBases.searchPlaceholder': 'Search knowledge bases',
+  'knowledgeBases.updateFailed': 'Could not update the knowledge base',
   'members.coordinatorResponsibility': 'Leads topics and tasks in this project',
   'members.description': 'Invite agents to work on this project and note what each one owns.',
   'members.edit': 'Edit role and responsibility',
@@ -452,7 +474,7 @@ export default {
   'members.role': 'Role',
   'members.rolePlaceholder': 'e.g. Researcher, Reviewer',
   'members.updateFailed': 'Could not update the agent',
-  'settings.knowledgeBases': 'Libraries',
+  'settings.knowledgeBases': 'Knowledge Bases',
   'settings.members': 'Members',
   'overview.createTask': 'Create task',
   'overview.createTaskFailed': 'Could not create the task',
@@ -471,7 +493,7 @@ export default {
   'review.sites.detectWaitingTitle': 'Waiting for the script to load for the first time',
   'create.moreSettings': 'More settings (identifier, slug)',
   'create.afterCreateHint':
-    "After it's created, the project home helps you connect code folders, sites and libraries.",
+    "After it's created, the project home helps you connect code folders, sites and knowledge bases.",
   'onboarding.basics.importTasks.title': 'Bring in or create tasks',
   'onboarding.basics.importTasks.create': 'New task',
   'onboarding.basics.firstChat.title': 'Start a first chat with the main agent',
@@ -487,7 +509,7 @@ export default {
   'onboarding.connect.site.description': 'Review right on the page',
   'onboarding.connect.site.waiting': 'Waiting for the script',
   'onboarding.connect.site.seen': 'Script detected',
-  'onboarding.connect.knowledge.title': 'Libraries',
+  'onboarding.connect.knowledge.title': 'Knowledge Bases',
   'onboarding.connect.knowledge.description': 'Docs and references',
   'onboarding.connect.knowledge.count': '{{count}} added',
   'onboarding.connect.goal.title': 'Goals',
@@ -558,6 +580,9 @@ export default {
   'artboard.share.unpublished': 'Sharing stopped',
   'artboard.share.unpublishFailed': 'Couldn’t stop sharing. Try again.',
   'artboard.share.update': 'Update share',
+  'artboard.outline.collapseAll': 'Collapse all',
+  'artboard.outline.expandAll': 'Expand all',
+  'artboard.outline.other': 'Other boards',
   'artboard.outline.title': 'Outline',
   'artboard.selection.discuss': 'Quote in chat',
   'artboard.selection.view': 'View larger',
@@ -684,16 +709,17 @@ export default {
   'createFromGithub.advancedWithCount': 'Advanced settings · {{count}} extra',
   'createFromGithub.extraRepositoriesLabel': 'More repositories',
   'createFromGithub.chooseFromGithub': 'Choose from GitHub',
-  'knowledgeBases.addFailedRetry': "Couldn't add this library. Check your network and try again.",
+  'knowledgeBases.addFailedRetry':
+    "Couldn't add this knowledge base. Check your network and try again.",
   'overview.context.location.sandboxes': 'Cloud sandbox',
   'overview.context.location.emptySandbox': 'Empty sandbox',
   'overview.context.location.emptySandboxDesc':
     'Starts in an empty folder, without the project environment',
   'settings.cloudSandboxGroup': 'Cloud sandbox',
-  'settings.addExecutionEnvironment': 'Add execution environment',
+  'settings.addExecutionEnvironment': 'Add runner',
   'settings.configureSandbox': 'Configure',
   'settings.executionOrderHint':
-    'New conversations use the first available execution environment in this order. Drag to reorder.',
+    'New conversations run on the first available runner in this order and prepare the environment there. Drag to reorder.',
   'settings.sandboxNoRepository': 'No repository yet',
   'settings.reorderFailed': "Couldn't save the new order. Try again.",
   'settings.setDeviceDirectory': 'Set folder',
@@ -708,4 +734,32 @@ export default {
     "This folder couldn't be set up. Check its path, or try again later.",
   'settings.directoryUnavailable_needsManager':
     'A project manager needs to open this page while the device is online.',
+  'settings.environment': 'Environment',
+  'settings.environmentNotes': 'Run notes',
+  'settings.environmentNotesEmpty': 'No notes',
+  'settings.environmentNotesHint':
+    'What a run needs from a machine. The agent reads these when it picks where to work; nothing enforces them.',
+  'settings.environmentNotesPlaceholder': 'For example: running dev needs at least 8 GB of memory',
+  'settings.runners': 'Runners',
+  'settings.sandboxRunnerDesc': 'A temporary cloud sandbox, removed after use',
+  'settings.envSandboxOnly':
+    'These variables are set only in the cloud sandbox, never on your devices. For runs on a device, set the variables you need on that device yourself.',
+  'runnerPicker.auto': 'Auto',
+  'runnerPicker.autoDesc': 'Run on the first available runner in the project order',
+  'runnerPicker.autoResolved': 'Will run on {{runner}}',
+  'runnerPicker.ownDevice.blocked_offline':
+    "The agent's device is offline. This agent runs only on its own device",
+  'runnerPicker.ownDevice.fallback_offline':
+    "The agent's device is offline, so this runs in the cloud sandbox",
+  'settings.agentDeviceOnly': 'Device only',
+  'settings.agentDevices': "Members' own devices",
+  'runnerPicker.ownDevice.workingDirectory':
+    "Runs on {{device}} in the agent's own working directory",
+  'settings.agentDeviceWorkingDirectory':
+    "No project folder here, so it uses the agent's own working directory: {{path}}",
+  'settings.agentDeviceDefaultDirectory':
+    "No project folder here, so it uses the device's default directory",
+  'settings.agentDeviceAddDirectory': 'Add project folder',
+  'settings.agentDevicesHint':
+    "These agents run on their own device and don't follow the order above. Without a project folder there, they use the agent's own working directory. While the device is offline, Claude Code and Codex use the cloud sandbox, and device-only agents stop and tell you why.",
 };

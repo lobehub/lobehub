@@ -65,7 +65,8 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -109,7 +110,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -150,7 +152,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -178,18 +181,18 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-4-carbon',
     isOfficial: true,
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-11-10',
@@ -197,7 +200,8 @@ const googleChatModels: AIChatModelCard[] = [
     // https://ai.google.dev/gemini-api/docs/latest-model
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -244,7 +248,8 @@ const googleChatModels: AIChatModelCard[] = [
     // sampling parameters are ignored. https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-neon
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel5', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -274,18 +279,18 @@ const googleChatModels: AIChatModelCard[] = [
     isOfficial: true,
     knowledgeCutoff: '2026-03',
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-10-13',
@@ -293,7 +298,57 @@ const googleChatModels: AIChatModelCard[] = [
     // https://ai.google.dev/gemini-api/docs/latest-model
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
+      searchImpl: 'params',
+      searchProvider: 'google',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      video: true,
+      vision: true,
+    },
+    // Unified 1M window shared by input, thinking and output: 64K output per synchronous request,
+    // up to 1M with long decode.
+    // https://aistudio.google.com/docs/models/gemini-4-hydrogen
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Hydrogen is the fastest and most affordable Gemini 4 model, built for everyday coding, agents and high-volume multimodal work at Flash speed.',
+    displayName: 'Gemini 4 Hydrogen',
+    enabled: true,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'gemini-4-hydrogen',
+    isOfficial: true,
+    maxOutput: 65_536,
+    /** One rate for every input modality, with no introductory period.
+     * Explicit caching is not supported, so there is no cache-write price.
+     * @see https://aistudio.google.com/docs/pricing
+     */
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-12',
+    // Thinking levels are low / medium / high / xhigh; the docs do not state a default, so the
+    // API default applies.
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -342,7 +397,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-09-02',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -390,7 +446,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-08-13',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -438,7 +495,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-21',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -482,7 +540,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-19',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -528,7 +587,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-21',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -600,7 +660,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-28',
     settings: {
-      extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
+      extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -633,7 +694,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-26',
     settings: {
-      extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
+      extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -761,7 +823,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-19',
     settings: {
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -800,7 +863,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-07',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -837,7 +901,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-04',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -880,7 +945,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-12-17',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -942,7 +1008,7 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel4'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -970,7 +1036,7 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel4'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },

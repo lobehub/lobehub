@@ -248,7 +248,7 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
             </Flexbox>
             <div {...stylex.props(styles.actions)}>
               <Button
-                type={'fill'}
+                variant={'secondary'}
                 onClick={async () => {
                   await copyToClipboard(urlJoin(AGENTS_OFFICIAL_URL, identifier));
                   toast.success(t('copySuccess', { ns: 'common' }));
@@ -257,14 +257,14 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
                 {t('marketplaceAgents.detail.copyLink')}
               </Button>
               {added && localId ? (
-                <Button type={'primary'} onClick={() => openChat(localId)}>
+                <Button variant={'primary'} onClick={() => openChat(localId)}>
                   {t('marketplaceAgents.detail.message')}
                 </Button>
               ) : (
                 <Button
                   disabled={!canCreate}
                   loading={pending}
-                  type={'primary'}
+                  variant={'primary'}
                   onClick={() => void add()}
                 >
                   {t('marketplaceAgents.detail.add')}

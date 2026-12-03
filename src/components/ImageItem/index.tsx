@@ -33,6 +33,8 @@ interface ImageItemProps {
   height?: number;
   loading?: boolean;
   onClick?: () => void;
+  /** The picture failed to load, such as when its signed URL expired. */
+  onError?: () => void;
   onRemove?: () => void;
   preview?: ImageProps['preview'];
   ratio?: number;
@@ -47,6 +49,7 @@ const ImageItem = memo<ImageItemProps>(
     style,
     editable,
     alt,
+    onError,
     onRemove,
     url,
     loading,
@@ -113,6 +116,7 @@ const ImageItem = memo<ImageItemProps>(
           ...(placeholderWidth ? { maxWidth: '100%', width: placeholderWidth } : { width: '100%' }),
           ...style,
         }}
+        onError={onError}
       />
     );
   },

@@ -3,11 +3,13 @@ import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type {
   AgentRunRequestMessage,
+  ExecSessionOpenMessage,
   GatewayClient,
   RpcRequestMessage,
   SystemInfoRequestMessage,
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
+import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
@@ -16,6 +18,7 @@ import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
+import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
@@ -110,15 +113,23 @@ export function bindGatewayClientHandlers(
           const message = 'MCP tool call is missing its connection params.';
           return { content: message, error: message, state: undefined, success: false };
         }
-        return executeDeviceMcpCall(
-          {
-            apiName: toolCall.apiName,
-            arguments: toolCall.arguments,
-            params: toolCall.params,
-            timeout,
-          },
-          getToolAuth,
-        );
+        // The result goes back on this connection: once it is lost, questions
+        // the call is still waiting on end with `cancel`
+        const connection = watchConnectionLoss(client);
+        try {
+          return await executeDeviceMcpCall(
+            {
+              apiName: toolCall.apiName,
+              arguments: toolCall.arguments,
+              cancelOn: connection.signal,
+              params: toolCall.params,
+              timeout,
+            },
+            getToolAuth,
+          );
+        } finally {
+          connection.dispose();
+        }
       }
       if (type !== 'tool') {
         const message = `This device's lh connect does not support "${type}" tool calls. Update the LobeHub CLI and retry.`;
@@ -221,6 +232,7 @@ export function bindGatewayClientHandlers(
             args: request.args,
             claudeAccountRouting: request.claudeAccountRouting,
             claudeCodeEntrypoint: request.claudeCodeEntrypoint,
+            codexAccountRouting: request.codexAccountRouting,
             collaborationMode: request.collaborationMode,
             cwd: request.cwd,
             imageList: request.imageList,
@@ -230,8 +242,10 @@ export function bindGatewayClientHandlers(
             prompt: request.prompt,
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
+            runCredential: request.runCredential,
             serverUrl: getAuth().serverUrl,
             systemContext: request.systemContext,
+            systemPrompt: request.systemPrompt,
             topicId: request.topicId,
             workspaceId: request.ingestWorkspaceId ?? request.workspaceId ?? connectionWorkspaceId,
           },
@@ -246,5 +260,13 @@ export function bindGatewayClientHandlers(
     } finally {
       endActivity?.();
     }
+  });
+
+  // Handle incoming per-session exec relay requests (from `lh device exec` or
+  // a remote orchestrator). Opens a dedicated binary WebSocket to the relay
+  // and serves one RBEP session on it.
+  client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
+    recordRequest();
+    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
   });
 }

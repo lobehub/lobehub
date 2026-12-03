@@ -116,7 +116,10 @@ export const inboundWebhookRouter = router({
     .query(({ ctx, input }): Promise<InboundWebhookItem[]> =>
       run(() => ctx.webhooks.list({ agentId: input?.agentId, kind: input?.kind })),
     ),
-  /** Issue a new key, shown this once; the old key stops working at once and the URL stays. */
+  /**
+   * Issue a new key, shown this once; the old key stops working at once. The URL stays, but a
+   * caller that sends the key as `?key=` needs the new key in its URL.
+   */
   rotateToken: writeProcedure
     .input(idInput)
     .mutation(({ ctx, input }): Promise<InboundWebhookItemWithSecret> =>

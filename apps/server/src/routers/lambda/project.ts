@@ -9,6 +9,11 @@ import {
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import {
+  createDefaultChannel,
+  deleteProjectKeepingChannels,
+  leaveProjectChannels,
+} from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { ProjectIdentifierTakenError, ProjectModel } from '@/database/models/project';
@@ -19,8 +24,6 @@ import { ProjectOverviewRepository } from '@/database/repositories/projectOvervi
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { createDefaultChannel } from '@/server/services/channel/defaultChannel';
-import { leaveProjectChannels } from '@/server/services/channel/projectMembership';
 import { GoalService } from '@/server/services/goal';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
@@ -246,7 +249,11 @@ export const projectRouter = router({
   delete: projectWriteProcedure.input(idInput).mutation(async ({ ctx, input }) => {
     try {
       return {
-        data: requireResult(await ctx.projectRepo.delete(input.id)),
+        data: requireResult(
+          await deleteProjectKeepingChannels(ctx.serverDB, input.id, () =>
+            ctx.projectRepo.delete(input.id),
+          ),
+        ),
         message: 'Project deleted',
         success: true,
       };
@@ -261,8 +268,6 @@ export const projectRouter = router({
         ctx.projectModel,
         requireResult(await ctx.projectModel.findByReference(input.id)),
       );
-      // TODO(2026-12-31): remove with `ProjectModel.joinTopicAgents`.
-      await ctx.projectModel.joinTopicAgents(project.id);
       const [agents, completionReviews, knowledgeBases, tasks, works, coordinatorRetires] =
         await Promise.all([
           ctx.projectModel.listAgents(project.id),

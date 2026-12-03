@@ -1,5 +1,5 @@
 import type { AiModelReasoningConfig } from 'model-bank';
-import { AiModelReasoningConfigSchema } from 'model-bank/aiModel';
+import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
@@ -123,35 +123,17 @@ export interface ChatTopicBotContext {
   senderExternalUserId: string;
 }
 
-export interface OnboardingFeedbackEntry {
-  comment?: string;
-  rating: 'good' | 'bad';
-  submittedAt: string;
-}
-
-export interface OnboardingAgentMarketplacePickSnapshot {
-  categoryHints: string[];
-  installedAgentIds?: string[];
-  requestId: string;
-  resolvedAt: string;
-  selectedTemplateIds?: string[];
-  skippedAgentIds?: string[];
-  skipReason?: string;
-  status: 'cancelled' | 'skipped' | 'submitted';
-}
-
 export interface OnboardingSessionSnapshot {
-  agentIdentityCompletedAt?: string;
-  agentMarketplacePick?: OnboardingAgentMarketplacePickSnapshot;
-  discoveryCompletedAt?: string;
-  finalAgentNames?: string[];
   finishedAt?: string;
   lastActiveAt: string;
-  phase: 'agent_identity' | 'user_identity' | 'discovery' | 'summary';
+  /**
+   * Written by Cloud's diagnostic onboarding topics, read by nothing. Kept so
+   * Cloud type-checks against both sides of this change; remove once Cloud stops writing it.
+   */
+  phase?: string;
   startedAt: string;
   taskRecommendations?: OnboardingTaskRecommendationSession;
   understanding?: OnboardingUnderstandingSession;
-  userIdentityCompletedAt?: string;
   version: number;
 }
 
@@ -174,6 +156,8 @@ export interface TopicOpenedBy {
   topicId: string;
 }
 
+export type ConversationMode = 'agent' | 'chat';
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -191,11 +175,13 @@ export interface ChatTopicMetadata {
     version: number;
   };
   bot?: ChatTopicBotContext;
-
   botCreator?: BotSenderMetadata | null;
+
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+  /** Committed with the first user turn; later turns inherit this intent. */
+  conversationMode?: ConversationMode;
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -357,10 +343,9 @@ export interface ChatTopicMetadata {
    */
   model?: string;
   /**
-   * Free-form feedback collected after agent onboarding completion.
-   * Comment text is stored only here (not analytics) and is length-capped server-side.
+   * Server-owned state of the personal onboarding topic: Understanding and task
+   * recommendations attach here, and `finishedAt` closes them.
    */
-  onboardingFeedback?: OnboardingFeedbackEntry;
   onboardingSession?: OnboardingSessionSnapshot;
   /**
    * The topic this one was opened from (its parent topic). Server-owned
@@ -376,6 +361,19 @@ export interface ChatTopicMetadata {
    * the client-writable metadata schema. See `./ownedWorktree`.
    */
   ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A project folder this conversation moves to when its next turn starts —
+   * set by the Project tool's `switchRunner`, which runs inside a turn and so
+   * cannot move the conversation under it. Server-only; cleared once applied.
+   */
+  pendingProjectWorkingDirectoryId?: string;
+  /**
+   * A project conversation of a heterogeneous agent with a device of its own
+   * (Claude Code, Codex) whose first run found that device offline, so it runs
+   * in the cloud sandbox — and keeps running there, where its session lives.
+   * Written by the server on that run (`withProjectSandboxFallback`).
+   */
+  projectSandboxFallback?: boolean;
   /** Measured dominant provider by token volume — see {@link ChatTopicMetadata.model}. */
   provider?: string;
   /**
@@ -775,41 +773,9 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSpeed: z.enum(['default', 'normal', 'fast', 'ultrafast']).optional(),
   model: z.string().optional(),
-  onboardingFeedback: z
-    .object({
-      comment: z.string().max(500).optional(),
-      rating: z.enum(['good', 'bad']),
-      submittedAt: z.string(),
-    })
-    .optional(),
-  onboardingSession: z
-    .object({
-      agentIdentityCompletedAt: z.string().optional(),
-      agentMarketplacePick: z
-        .object({
-          categoryHints: z.array(z.string()),
-          installedAgentIds: z.array(z.string()).optional(),
-          requestId: z.string(),
-          resolvedAt: z.string(),
-          selectedTemplateIds: z.array(z.string()).optional(),
-          skipReason: z.string().optional(),
-          skippedAgentIds: z.array(z.string()).optional(),
-          status: z.enum(['cancelled', 'skipped', 'submitted']),
-        })
-        .optional(),
-      discoveryCompletedAt: z.string().optional(),
-      finalAgentNames: z.array(z.string()).optional(),
-      finishedAt: z.string().optional(),
-      lastActiveAt: z.string().optional(),
-      phase: z.enum(['agent_identity', 'user_identity', 'discovery', 'summary']).optional(),
-      startedAt: z.string().optional(),
-      userIdentityCompletedAt: z.string().optional(),
-      version: z.number().optional(),
-    })
-    .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
-  reasoningConfig: AiModelReasoningConfigSchema.optional(),
+  reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
   repos: z.array(z.string()).optional(),
   // Runtime state and hooks are server-owned; clients may only clear a stale marker.
   runningOperation: z.null().optional(),

@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem, DeviceWorkspaceShare } from '@lobechat/types';
 import {
   ActionIcon,
@@ -8,6 +9,7 @@ import {
   cssVar,
   Flexbox,
   Icon,
+  Switch,
   Tag,
   Text,
   toast,
@@ -40,6 +42,7 @@ import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
+import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
@@ -245,13 +248,38 @@ interface DeviceOverviewProps {
   /** Operating the device (client updates); public workspace devices allow any non-viewer member. */
   canOperate: boolean;
   device: DeviceListItem;
+  /** True when viewing this desktop app's own local computer. */
+  isCurrent?: boolean;
 }
+
+const KeepAwakeCard = () => {
+  const { t } = useTranslation('setting');
+  const { enabled, isLoading, setKeepAwake } = useGatewayKeepAwake();
+
+  return (
+    <DetailCard icon={MonitorIcon} title={t('devices.thisComputer')}>
+      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+        <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+          <Text weight={500}>{t('devices.keepAwake.title')}</Text>
+          <Text fontSize={12} type={'secondary'}>
+            {t('devices.keepAwake.desc')}
+          </Text>
+        </Flexbox>
+        <Switch
+          checked={!!enabled}
+          disabled={isLoading}
+          onChange={(checked) => void setKeepAwake(checked)}
+        />
+      </Flexbox>
+    </DetailCard>
+  );
+};
 
 /**
  * Overview tab of the device detail page: runtime + spec cards, the current
  * CPU / memory / load readings, the health history, and the live connections.
  */
-const DeviceOverview = ({ canOperate, device }: DeviceOverviewProps) => {
+const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) => {
   const { t } = useTranslation('setting');
   const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope);
   const usage = latestUsageView({ data, error });
@@ -271,7 +299,7 @@ const DeviceOverview = ({ canOperate, device }: DeviceOverviewProps) => {
   const diskUsed = newest?.diskUsedBytes ?? null;
 
   const lastConnected = dayjs(channels[0]?.connectedAt ?? device.lastSeen).fromNow();
-  const platformLabel = getPlatformLabel(device.platform);
+  const platformLabel = getPlatformLabel(device.platform, undefined, device.metadata);
   const enrollerName =
     device.enroller?.fullName ||
     device.enroller?.username ||
@@ -468,6 +496,8 @@ const DeviceOverview = ({ canOperate, device }: DeviceOverviewProps) => {
       <DetailCard icon={CableIcon} title={t('devices.detail.connections')}>
         <Connections canEdit={canOperate} device={device} />
       </DetailCard>
+
+      {isDesktop && isCurrent && <KeepAwakeCard />}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
         <DetailCard icon={Share2Icon} padded={false} title={t('devices.share.detailLabel')}>

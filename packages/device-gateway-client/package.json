@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./connectionLoss": "./src/connectionLoss.ts",
     "./endpoint": "./src/endpoint.ts"
   },
   "main": "./src/index.ts",
@@ -12,11 +13,12 @@
     "test:coverage": "bunx vitest run --coverage"
   },
   "dependencies": {
+    "@lobechat/mcp-elicitation": "workspace:*",
     "@lobechat/types": "workspace:*",
     "ws": "^8.21.0"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

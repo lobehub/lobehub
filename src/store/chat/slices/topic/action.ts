@@ -73,7 +73,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, RUN_WATCH_INTERVAL } from './topicDetail';
+import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -280,14 +280,18 @@ export class ChatTopicActionImpl {
    * project list, the sidebar's project grouping and its execution routing.
    */
   setPendingNewTopicDirectory = (value?: PendingNewTopicDirectory): void => {
-    this.#set({ pendingNewTopicDirectory: value }, false, n('setPendingNewTopicDirectory'));
+    // A project draft is another blank conversation: it starts on the agent's model.
+    const model = value ? { pendingNewTopicModel: undefined } : {};
+    this.#set({ pendingNewTopicDirectory: value, ...model });
   };
+
+  setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
+    this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
 
   openNewTopicOrSaveTopic = async (): Promise<void> => {
     const { switchTopic, saveToTopic, refreshMessages, activeTopicId } = this.#get();
-    // An explicit new topic supersedes whatever a group "+" staged — the user
-    // asked for a plain conversation, not one inside that project directory.
-    this.#get().setPendingNewTopicDirectory();
+    // An explicit new topic drops what a group "+" or a carried model staged: a plain conversation.
+    this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
     const hasTopic = !!activeTopicId;
 
     if (hasTopic) switchTopic(null);
@@ -554,10 +558,7 @@ export class ChatTopicActionImpl {
     );
   };
 
-  updateTopicMetadata = async (
-    id: string,
-    metadata: UpdateTopicMetadataInput & Pick<ChatTopicMetadata, 'onboardingSession'>,
-  ): Promise<void> => {
+  updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
     const topic = topicSelectors.getTopicById(id)(this.#get());
     if (!topic) {
       await topicService.updateTopicMetadata(id, metadata);
@@ -685,7 +686,7 @@ export class ChatTopicActionImpl {
     provider: string;
   }): Promise<AiModelReasoningConfig | undefined> => {
     const aiInfraStore = getAiInfraStoreState();
-    if (!aiModelSelectors.isModelHasReasoningExtendParams(model, provider)(aiInfraStore)) return;
+    if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraStore)) return;
 
     await aiInfraStore.ensureModelReasoningConfig(model, provider);
     return aiModelSelectors.modelReasoningConfig(model, provider)(getAiInfraStoreState()) ?? {};
@@ -926,30 +927,26 @@ export class ChatTopicActionImpl {
    * sidebar reflects it at once; persistence is fire-and-forget so a network
    * blip never tears down the agent run that owns the write.
    *
-   * Pass `agentId`/`groupId` when the call originates from an agent run rather
-   * than the active UI — without them, the lookup falls back to the currently
-   * active agent, and a write arriving after the user switched agents lands in
-   * the wrong bucket. The DB write is unconditional so even if no bucket is
-   * loaded for this topic, the next refetch picks up the persisted status.
+   * Pass `agentId`/`groupId` when the call comes from an agent run, not the
+   * active UI: otherwise a write after the user switched agents lands in the
+   * wrong bucket. The DB write does not need a loaded bucket.
    */
   updateTopicStatus = async (params: {
     agentId?: string;
     /** Write even when the local row already reads `status`; the server's may differ. */
     force?: boolean;
     groupId?: string;
+    /** Server id of the run writing this status; the server drops it once that run settled. */
+    runOperationId?: string;
     scope?: TopicMapScope;
     status: ChatTopicStatus;
     topicId: string;
   }): Promise<void> => {
-    const { agentId, force, groupId, scope, status, topicId } = params;
+    const { agentId, force, groupId, runOperationId, scope, status, topicId } = params;
     const state = this.#get();
     const scopedAgentId = scope ? agentId : (agentId ?? state.activeAgentId);
     const scopedGroupId = scope ? groupId : (groupId ?? state.activeGroupId);
-    const key = topicMapKey({
-      agentId: scopedAgentId,
-      groupId: scopedGroupId,
-      scope,
-    });
+    const key = topicMapKey({ agentId: scopedAgentId, groupId: scopedGroupId, scope });
     const topic = state.topicDataMap[key]?.items?.find((t) => t.id === topicId);
 
     // Already at the target status — both the in-memory and DB writes are no-ops.
@@ -964,7 +961,10 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    await topicService.updateTopic(topicId, patch).catch((err) => {
+    const persisted = runOperationId
+      ? topicService.updateTopic(topicId, patch, { runOperationId })
+      : topicService.updateTopic(topicId, patch);
+    await persisted.catch((err) => {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);
@@ -1323,13 +1323,7 @@ export class ChatTopicActionImpl {
 
   /** By-id details and background run discovery. An absent id disables the read. */
   useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    this.#topicDetail.useSync(topicId || null, {
-      dedupingInterval: 1000,
-      focusThrottleInterval: 5000,
-      refreshInterval: watchRuns ? RUN_WATCH_INTERVAL : 0,
-      refreshWhenHidden: false,
-      refreshWhenOffline: false,
-    });
+    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
@@ -1500,12 +1494,8 @@ export class ChatTopicActionImpl {
       return;
 
     const epoch = ++this.#switchTopicEpoch;
-    // A staged project directory only describes the blank conversation it was
-    // opened from; moving to a real topic ends that window. Cleared here (after
-    // the guards) so a switch the guards dropped does not discard it.
-    if (id) {
-      this.#set({ pendingNewTopicDirectory: undefined }, false, n('clearPendingNewTopicDirectory'));
-    }
+    // A real topic ends the blank conversation of the staged directory and model (after the guards).
+    if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
 
     this.#set(
       { activeTopicId: id || (null as any), activeThreadId: undefined },

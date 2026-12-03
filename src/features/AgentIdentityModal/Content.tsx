@@ -31,7 +31,7 @@ const AgentIdentityContent = memo<AgentIdentityContentProps>(({ agentId }) => {
         <Button
           disabled={form.saving}
           loading={form.saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             void form.save();
           }}

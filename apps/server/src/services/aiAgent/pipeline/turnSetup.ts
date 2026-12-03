@@ -26,7 +26,7 @@ import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
-import { defaultsToAuto } from '@/helpers/executionTarget';
+import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -44,10 +44,13 @@ import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
+import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { createStageTracer, openStageMark } from './sendTracing';
 import { assertShareHeteroAllowed } from './shareHeteroGate';
+import { pickTopicModelPin } from './topicModelPin';
 import { resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { withUserTurnConversationMode } from './userTurnConversationMode';
 import { buildUserTurnMetadata } from './userTurnMetadata';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -76,9 +79,8 @@ export interface RunAttachments {
  * Build the reasoning snapshot for a topic being created — see
  * `ChatTopicMetadata.reasoningConfig` / `heteroEffort` / `heteroSpeed`. Returns
  * undefined when there is nothing to pin (non-reasoning model, hetero agent
- * without effort or speed)
- * so the caller leaves metadata untouched. Never throws: a failed lookup just
- * means the topic follows the user-level config until the user pins one.
+ * without effort or speed), leaving metadata untouched. Never throws: a failed
+ * lookup means the topic follows the user-level config until the user pins one.
  */
 const resolveTopicReasoningSnapshot = async ({
   deps,
@@ -102,12 +104,12 @@ const resolveTopicReasoningSnapshot = async ({
 
   try {
     const aiModelModel = new AiModelModel(deps.db, deps.userId, deps.workspaceId);
-    const { modelHasReasoningExtendParams } = await resolveModelExtendParamsForUser({
+    const { modelHasReasoningControls } = await resolveModelExtendParamsForUser({
       aiModelModel,
       model,
       provider,
     });
-    if (!modelHasReasoningExtendParams) return undefined;
+    if (!modelHasReasoningControls) return undefined;
 
     const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
     return { reasoningConfig: reasoningConfig ?? {} };
@@ -373,6 +375,8 @@ export interface TurnSetupInput {
   resolvedAgentId: string;
   /** Raw resume flag — a resume run must land on an existing topic. */
   resume?: boolean;
+  /** The reused topic, when the caller already read it (see `resolveRunStartingModel`). */
+  reusedTopic?: Awaited<ReturnType<TopicModel['findById']>>;
   runFromHistory: boolean;
   /** Skills the user selected for this turn; see `ExecAgentParams.selectedSkillIds`. */
   selectedSkillIds?: string[];
@@ -489,6 +493,7 @@ export const setupTurn = async (
     reservedOperationId,
     resolvedAgentId,
     resume,
+    reusedTopic,
     runFromHistory,
     selectedSkillIds,
     selectedToolIds,
@@ -737,7 +742,20 @@ export const setupTurn = async (
       // Explicit per-run values (such as callSubAgent) override their own field.
       // The pinned model lives in the top-level `topics.model`/`provider` columns
       // (config source of truth), NOT in metadata.
-      const existingTopic = await deps.topicModel.findById(topicId);
+      let existingTopic =
+        reusedTopic?.id === topicId ? reusedTopic : await deps.topicModel.findById(topicId);
+      // The Project tool's `switchRunner` cannot move a conversation inside the
+      // turn that called it, so it records the folder; the move happens here,
+      // at the start of the next turn a user message opens (not a resume of
+      // the same turn), before anything below reads where the topic runs.
+      if (!resume && !shareGate && existingTopic?.metadata?.pendingProjectWorkingDirectoryId) {
+        const moved = await new ProjectDirectoryRepository(
+          deps.db,
+          deps.userId,
+          deps.workspaceId,
+        ).applyPendingTopicMove(topicId);
+        if (moved) existingTopic = { ...existingTopic, ...moved };
+      }
       const pendingRun = existingTopic?.metadata?.scheduledRun;
       if (
         existingTopic?.status === 'scheduled' &&
@@ -781,15 +799,10 @@ export const setupTurn = async (
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
       }
 
-      /** A group topic pins its owning agent; member runs keep their own model and effort. */
-      const canUseTopicPin = !existingTopic?.groupId || existingTopic.agentId === resolvedAgentId;
-      // The model pin belongs to the topic's own agent. A `callAgent` child runs
-      // in an isolation thread on the CALLER's topic; inheriting that pin would
-      // run the callee on the caller's model (#19542). Legacy topics without an
-      // owner keep the pin.
-      const canUseTopicModelPin =
-        canUseTopicPin && (!existingTopic?.agentId || existingTopic.agentId === resolvedAgentId);
-      const pinnedModel = canUseTopicModelPin ? existingTopic?.model : undefined;
+      const { canUseTopicModelPin, canUseTopicPin, pinnedModel } = pickTopicModelPin(
+        existingTopic,
+        resolvedAgentId,
+      );
       if (pinnedModel) {
         model = nativeModelOverride || pinnedModel;
         provider = nativeProviderOverride || existingTopic?.provider || provider;
@@ -834,12 +847,10 @@ export const setupTurn = async (
       // grab whichever machine is online now.
       const topicDeviceBindingPinned =
         canUseTopicPin && existingTopic?.metadata?.deviceBindingPinned === true;
-      // An unset target is the same default as `auto` (see `defaultsToAuto`), so
-      // both re-pick a device on every turn instead of resurrecting an earlier
-      // pick — only a binding the caller chose explicitly pins the conversation.
-      const autoTargetSelected =
-        agentConfig.agencyConfig?.executionTarget === 'auto' ||
-        defaultsToAuto(agentConfig.agencyConfig, isHeterogeneousAgentModelId(model));
+      // Only an explicit `auto` re-picks a device every turn. An unset target is
+      // a concrete platform default (`local` / `none`), so its conversation
+      // stays on the machine it ran on, like any other target.
+      const autoTargetSelected = agentConfig.agencyConfig?.executionTarget === 'auto';
       // A project-directory topic already routed to its directory's device above.
       if (
         !requestedDeviceId &&
@@ -874,6 +885,9 @@ export const setupTurn = async (
   } finally {
     topicStage.end();
   }
+  // Its own device is offline for this project conversation: it runs in the sandbox.
+  const turn = { boundDeviceId: topicBoundDeviceId, projectId: turnProjectId, topicId };
+  agentConfig.agencyConfig = await withProjectSandboxFallback(deps, input, agentConfig, turn);
 
   if (heterogeneousProvider) {
     // A new topic has no pins, yet a native Task model still replaces the
@@ -935,6 +949,7 @@ export const setupTurn = async (
     steer,
     trigger,
   });
+  let persistedTurnMetadata = requestTriggerMetadata;
 
   // Attachment ingestion: raw bot/IM `files` → S3, pre-uploaded
   // `attachedFileIds` → signed URLs + classification.
@@ -984,6 +999,12 @@ export const setupTurn = async (
         return anchor.resolveParentId();
       };
       const userMessageParentId = await resolveParentId();
+      persistedTurnMetadata = await withUserTurnConversationMode(requestTriggerMetadata, {
+        ...deps,
+        topicId,
+        threadId: appContext?.threadId,
+        chatConfig: agentConfig.chatConfig,
+      });
       const userMessageParams = {
         agentId: conversationAgentId,
         content: prompt,
@@ -994,7 +1015,7 @@ export const setupTurn = async (
         // branch), so a group turn must stamp groupId or the message never
         // shows when the topic is reopened (group topic sidebar + ownership fix).
         groupId: appContext?.groupId ?? undefined,
-        metadata: requestTriggerMetadata,
+        metadata: persistedTurnMetadata,
         parentId: userMessageParentId,
         role: 'user' as const,
         threadId: appContext?.threadId ?? undefined,
@@ -1168,7 +1189,7 @@ export const setupTurn = async (
     projectId: turnProjectId,
     provider,
     requestedDeviceId: resolvedRequestedDeviceId,
-    requestTriggerMetadata,
+    requestTriggerMetadata: persistedTurnMetadata,
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

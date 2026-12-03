@@ -106,8 +106,8 @@ export const agentsRouter = router({
   getAntigravityQuota: deviceProcedure
     .input(
       z.object({
-        deviceId: z.string(),
         command: z.string().optional(),
+        deviceId: z.string(),
         env: z.record(z.string(), z.string()).optional(),
         force: z.boolean().optional(),
       }),

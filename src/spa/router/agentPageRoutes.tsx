@@ -7,6 +7,7 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
   agentEnvironmentRouteMeta,
@@ -33,12 +34,14 @@ import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
+import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, instruction, knowledge, engine, environment, tools, skills, channels, topics, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, channels, topics, deliveries, statistics, share, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
@@ -185,6 +188,14 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/deliveries'),
+      'Desktop > Chat > Deliveries',
+    ),
+    handle: { meta: agentDeliveriesRouteMeta },
+    path: 'deliveries',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/statistics'),
       'Desktop > Chat > Statistics',
     ),
@@ -316,15 +327,17 @@ export const agentPageChildren: RouteObject[] = [
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/tasks'), 'Desktop > Chat > Tasks'),
     handle: { meta: agentTasksRouteMeta },
-    loader: scheduledTaskListLoader,
+    loader: taskListLoader,
     path: 'tasks',
   },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/task/[taskId]'),
       'Desktop > Chat > Task Detail',
+      { preloadId: TASK_DETAIL_PRELOAD_ID },
     ),
     handle: { meta: taskRouteMeta },
+    loader: taskDetailLoader,
     // `:slug?` is the readable title tail (Linear-style). It is never
     // resolved against — `:taskId` alone identifies the task — so the
     // optional segment keeps every pre-slug link working.

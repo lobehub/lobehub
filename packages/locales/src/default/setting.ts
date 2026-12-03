@@ -18,6 +18,8 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'devices.managed.create.fundsExhausted':
+    'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
@@ -298,9 +300,9 @@ export default {
   'agentInfoDescription.model.temperature': 'Temperature',
   'agentInfoDescription.model.title': 'Model Settings',
   'agentInfoDescription.model.topP': 'Top P Value',
-  'agentInfoDescription.plugins.count': 'Skill Settings ({{count}})',
-  'agentInfoDescription.plugins.empty': 'No Skills installed yet',
-  'agentInfoDescription.plugins.title': 'Installed Skills',
+  'agentInfoDescription.plugins.count': 'Tool Settings ({{count}})',
+  'agentInfoDescription.plugins.empty': 'No tools installed yet',
+  'agentInfoDescription.plugins.title': 'Installed Tools',
   'agentInfoDescription.role.systemRole': 'Agent Profile',
   'agentInfoDescription.role.title': 'Agent Profile',
   'agentInfoDescription.value.unset': 'Not Set',
@@ -439,7 +441,7 @@ export default {
   'agentSkillTag': 'Agent Skill',
   'agentTab.graph': 'Graph Runtime',
   'agentTab.opening': 'Opening Settings',
-  'agentTab.plugin': 'Skill Settings',
+  'agentTab.plugin': 'Tool Settings',
   'agentTab.prompt': 'Agent Profile',
   'agentTab.tts': 'Voice Service',
   'identity.add': 'Add mailbox',
@@ -678,12 +680,9 @@ export default {
   'heterogeneousStatus.command.label': 'Launch Command',
   'heterogeneousStatus.command.placeholder': 'Command name or absolute path',
   'heterogeneousStatus.detecting': 'Detecting {{name}} CLI...',
-  'heterogeneousStatus.entrypoint.desc':
-    'Tell Claude Code that it is launched by {{name}}, to avoid the doubled usage that unattended runs are charged.',
+  'heterogeneousStatus.entrypoint.description':
+    'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch Source',
-  'heterogeneousStatus.entrypoint.risk':
-    "High risk: this changes how the client identifies itself to Anthropic. We can't tell how Anthropic monitors it, and your account may be restricted or banned. Turn it on at your own risk.",
-  'heterogeneousStatus.entrypoint.switch': 'Report a custom launch source',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -942,8 +941,10 @@ export default {
   'devices.detail.specs': 'Specs',
   'devices.detail.status': 'Status',
   'devices.detail.tabs.agents': 'Agent runtimes',
+  'devices.detail.tabs.connect': 'Connect',
   'devices.detail.tabs.files': 'Directories',
   'devices.detail.tabs.overview': 'Overview',
+  'devices.detail.tabs.terminal': 'Terminal',
   'devices.detail.usage': 'Usage',
   'devices.edit.browse': 'Browse…',
   'devices.edit.cancel': 'Cancel',
@@ -956,10 +957,11 @@ export default {
   'devices.capabilities.commands.desc': 'Safely execute terminal commands in your environment.',
   'devices.capabilities.commands.title': 'Run commands',
   'devices.capabilities.files.desc':
-    'Let agents directly access and organize the files on your computer.',
-  'devices.capabilities.files.title': 'Read & write local files',
-  'devices.capabilities.title': 'What you can do once connected',
-  'devices.capabilities.tools.desc': 'Connect local tools to extend what agents can do.',
+    'Let agents read, write, and organize files directly on your device.',
+  'devices.capabilities.files.title': 'Read & write files',
+  'devices.capabilities.title': 'What agents can do on your device',
+  'devices.capabilities.tools.desc':
+    'Use installed tools and runtimes to extend what agents can do.',
   'devices.capabilities.tools.title': 'Call system tools',
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
@@ -972,7 +974,13 @@ export default {
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
   'devices.connectWizard.cli.installTitle': 'Install the CLI',
+  'devices.connectWizard.cli.loginDesc':
+    'Opens a browser to confirm. On a machine without one, or to sign in an agent from a single prompt, use a one-time pairing code instead.',
   'devices.connectWizard.cli.loginTitle': 'Sign in',
+  'devices.connectWizard.cli.pairButton': 'Generate pairing code',
+  'devices.connectWizard.cli.pairDesc':
+    'Single use, expires in {{minutes}} minutes. Whoever runs it signs in as you, so only hand it to machines and agents you trust.',
+  'devices.connectWizard.cli.pairError': 'Could not generate a pairing code. Please try again.',
   'devices.connectWizard.desktop.downloadLink': 'Download LobeHub Desktop',
   'devices.connectWizard.desktop.step1': 'Download the desktop app',
   'devices.connectWizard.desktop.step1Desc':
@@ -998,6 +1006,7 @@ export default {
   'devices.empty.methodDesktop.desc':
     'Download the desktop app, sign in, and your device connects automatically.',
   'devices.empty.methodDesktop.title': 'Connect via Desktop',
+  'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
@@ -1030,29 +1039,30 @@ export default {
   'devices.lastSeen': 'Last connected {{time}}',
   'devices.managed.badge': 'Cloud',
   'devices.managed.badgeTooltip':
-    'A cloud device that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.button': 'Create in cloud',
+    'A cloud machine that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.button': 'Create cloud machine',
   'devices.managed.create.class.label': 'Size',
   'devices.managed.create.class.notIncluded': 'Not in your plan',
   'devices.managed.create.class.placeholder': 'Choose a size',
   'devices.managed.create.desc':
-    'LobeHub runs this device in the cloud for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.failed': 'Could not create the cloud device. Try again.',
+    'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
-    'Only workspace members who can add devices can create a cloud device.',
-  'devices.managed.create.loadFailed': 'Could not load the cloud device options. Try again.',
+    'Only workspace members who can add devices can create a cloud machine.',
+  'devices.managed.create.loadFailed': 'Could not load cloud machine options. Try again.',
   'devices.managed.create.name.label': 'Name',
-  'devices.managed.create.name.placeholder': 'My cloud device',
-  'devices.managed.create.noClass': 'Your plan includes no cloud device size.',
-  'devices.managed.create.notIncluded': 'Your plan does not include cloud devices.',
-  'devices.managed.create.quota': '{{count}} of {{limit}} cloud devices used',
+  'devices.managed.create.name.placeholder': 'My cloud machine',
+  'devices.managed.create.noClass': 'Your plan includes no cloud machine size.',
+  'devices.managed.create.notIncluded': 'Your plan does not include cloud machines.',
+  'devices.managed.create.quota': '{{count}} of {{limit}} cloud machines used',
   'devices.managed.create.quotaExceeded':
-    'You already have {{count}} of {{limit}} cloud devices. Remove one to create another.',
-  'devices.managed.create.quotaRefused': 'Your plan does not allow another cloud device right now.',
+    'You already have {{count}} of {{limit}} cloud machines. Upgrade your plan or remove one to create another.',
+  'devices.managed.create.quotaRefused':
+    'Your plan does not allow another cloud machine right now.',
   'devices.managed.create.submit': 'Create',
-  'devices.managed.create.success': 'Cloud device created. It starts in about a minute.',
-  'devices.managed.create.title': 'Create a cloud device',
-  'devices.managed.remove.confirmDesc': 'This deletes the cloud device. You cannot undo this.',
+  'devices.managed.create.success': 'Cloud machine created. It starts in about a minute.',
+  'devices.managed.create.title': 'Create a cloud machine',
+  'devices.managed.remove.confirmDesc': 'This deletes the cloud machine. You cannot undo this.',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
   'devices.managed.status.sleeping': 'Sleeping',
@@ -1064,6 +1074,12 @@ export default {
     'This disconnects the device from your account. It does not sign the device out, and it can re-register on next connect.',
   'devices.remove.currentSessionWarning':
     "This includes the device you're using right now — removing it disconnects your current session.",
+  'devices.search.clear': 'Clear search',
+  'devices.search.empty': 'No devices match "{{keyword}}"',
+  'devices.search.placeholder': 'Search name or hostname',
+  'devices.sections.cloud': 'Cloud machines',
+  'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.own': 'Your devices',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1096,6 +1112,35 @@ export default {
   'devices.status.online': 'Online',
   'devices.status.onlineConnections_one': 'Online · {{count}} connection',
   'devices.status.onlineConnections_other': 'Online · {{count}} connections',
+  'devices.terminal.checking': 'Checking whether the device is online…',
+  'devices.terminal.clear': 'Clear',
+  'devices.terminal.connecting': 'Opening a shell on the device…',
+  'devices.terminal.exitFullscreen': 'Exit full screen',
+  'devices.terminal.exited': 'The shell has ended',
+  'devices.terminal.failed': 'Could not open a terminal on this device',
+  'devices.terminal.fullscreen': 'Full screen',
+  'devices.terminal.hint':
+    'The shell runs on the device and starts in your home directory. It closes when you leave this tab or the page.',
+  'devices.terminal.offline': 'This device is offline',
+  'devices.terminal.offlineDesc':
+    'Start LobeHub Desktop or run lh connect on the device, then come back to open a terminal.',
+  'devices.terminal.reopen': 'Open a new shell',
+  'devices.terminal.restart': 'Restart the shell',
+  'devices.terminal.retry': 'Try again',
+  'devices.terminal.status.connected': 'Connected',
+  'devices.terminal.status.connecting': 'Connecting…',
+  'devices.terminal.status.ended': 'Session ended',
+  'devices.terminal.status.reconnecting': 'Connection lost, reconnecting…',
+  'devices.terminal.status.unavailable': 'Unavailable',
+  'devices.terminal.title': 'Terminal',
+  'devices.terminal.unsupported': 'This device cannot open a terminal yet',
+  'devices.terminal.unsupportedDesc':
+    'Its LobeHub CLI or Desktop version is too old. Update the CLI (lh) or the Desktop app on the device, then reconnect.',
+  'devices.terminal.wakeFailed': 'Could not wake this cloud device',
+  'devices.terminal.wakeSlow': 'The cloud device is still starting',
+  'devices.terminal.waking': 'Waking the cloud device…',
+  'devices.terminal.wakingDesc':
+    'This can take up to two minutes. The terminal opens once the device is online.',
   'devices.title': 'My Devices',
   'devices.summary_one': '{{count}} device',
   'devices.summary_other': '{{count}} devices',
@@ -1139,6 +1184,7 @@ export default {
   'group.aiConfig': 'Agent',
   'group.common': 'General',
   'group.connection': 'Connections',
+  'group.data': 'Data & Developer',
   'group.profile': 'Account',
   'group.resource': 'Runtime',
   'group.subscription': 'Plans & Billing',
@@ -1202,8 +1248,8 @@ export default {
     'The current file upload implementation is merely a hack solution and is intended for personal experimentation only. Please wait for a complete file upload capability in future updates.',
   'llm.customModelCards.modelConfig.files.title': 'Support File Upload',
   'llm.customModelCards.modelConfig.functionCall.extra':
-    'This only enables Skill calling in the app. Whether the model actually supports Skill calling depends on the model itself—please test it.',
-  'llm.customModelCards.modelConfig.functionCall.title': 'Supports Skill calling',
+    'This only enables tool calling in the app. Whether the model actually supports tool calling depends on the model itself—please test it.',
+  'llm.customModelCards.modelConfig.functionCall.title': 'Supports tool calling',
   'llm.customModelCards.modelConfig.id.extra': 'Will be displayed as the model label',
   'llm.customModelCards.modelConfig.id.placeholder':
     'Enter the model ID, such as gpt-4-turbo-preview or claude-2.1',
@@ -1294,6 +1340,7 @@ export default {
   'notification.item.image_generation_completed': 'Image generation completed',
   'notification.item.storage_overage_cap_reached': 'Storage pay-as-you-go cap reached',
   'notification.item.subscription_one_time_expired': 'One-time plan ended',
+  'notification.item.subscription_one_time_expiring': 'One-time plan ending soon',
   'notification.item.subscription_payment_failed': 'Subscription renewal payment failed',
   'notification.item.subscription_plan_changed': 'Subscription plan changed',
   'notification.item.subscription_renewed': 'Subscription renewed',
@@ -1343,13 +1390,13 @@ export default {
   'myAgents.status.unpublished': 'Unpublished',
   'myAgents.title': 'My Published Agents',
   'plugin.addMCPPlugin': 'Add MCP',
-  'plugin.addTooltip': 'Custom Skills',
-  'plugin.clearDeprecated': 'Remove Deprecated Skills',
-  'plugin.empty': 'No Skills installed yet. Explore the <1>Skill Store</1> to get started.',
+  'plugin.addTooltip': 'Custom Connectors',
+  'plugin.clearDeprecated': 'Remove Deprecated Tools',
+  'plugin.empty': 'No tools installed yet. Explore the <1>Skill Store</1> to get started.',
   'plugin.installStatus.deprecated': 'Uninstalled',
   'plugin.settings.hint': 'Please fill in the following configurations based on the description',
-  'plugin.settings.title': '{{id}} Skill Configuration',
-  'plugin.settings.tooltip': 'Skill Configuration',
+  'plugin.settings.title': '{{id}} Connector Configuration',
+  'plugin.settings.tooltip': 'Connector Configuration',
   'plugin.store': 'Skill Store',
   'settingAgent.avatar.sizeExceeded': 'Image size exceeds 1MB limit, please choose a smaller image',
   'settingAgent.avatar.title': 'Avatar',
@@ -1385,7 +1432,7 @@ export default {
   'settingAgent.description.placeholder': 'Enter agent description',
   'settingAgent.description.title': 'Agent Description',
   'settingAgent.export.dialogTitle': 'Export Agent Profile',
-  'settingAgent.export.enabledPlugins': 'Enabled Skills',
+  'settingAgent.export.enabledPlugins': 'Enabled Tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
@@ -1406,6 +1453,8 @@ export default {
   'settingAgent.identity.createFailed': 'Could not create the agent, please try again',
   'settingAgent.identity.done': 'Done',
   'settingAgent.identity.edit': 'Edit identity',
+  'settingAgent.identity.externalRuntime': 'Use a third-party agent',
+  'settingAgent.identity.externalRuntimeDesc': 'Runs on your personal device.',
   'settingAgent.identity.saved': 'Saved',
   'settingAgent.identity.saveFailed': 'Could not save the identity, please try again',
   'settingAgent.identity.untitled': 'Unnamed agent',
@@ -1417,7 +1466,6 @@ export default {
   'settingAgent.slug.error.invalid': 'Use lowercase letters, numbers and hyphens only',
   'settingAgent.slug.error.reserved': 'This identifier is reserved',
   'settingAgent.slug.error.taken': 'This identifier is already in use',
-  'settingAgent.slug.autoPlaceholder': 'Leave empty to generate one',
   'settingAgent.slug.placeholder': 'url-identifier',
   'settingAgent.slug.openWith': 'Open it directly with /agent/{{slug}}',
   'settingAgent.slug.tooltip': 'The agent’s url identifier — open it with /agent/<slug>',
@@ -1486,7 +1534,7 @@ export default {
   'settingAgent.tools.type.composio': 'Connected app',
   'settingAgent.tools.type.custom-connector': 'Custom connector',
   'settingAgent.tools.type.lobehub-skill': 'Connected app',
-  'settingAgent.tools.type.plugin': 'Plugin or skill',
+  'settingAgent.tools.type.plugin': 'Connector',
   'settingAgent.tools.type.skill': 'Skill',
   'settingAgent.driver.groupCli': 'Heterogeneous agent · local CLI',
   'settingAgent.driver.groupHarness': 'Built-in',
@@ -1495,7 +1543,12 @@ export default {
   'settingAgent.driver.brings.harness': 'You choose the model, tools, and instruction.',
   'settingAgent.driver.brings.hetero':
     'Brings its own model, tools and instruction; you set where it runs.',
+  'settingAgent.driver.brings.heteroInstruction':
+    'Brings its own model and tools and follows your core instruction too; you set where it runs.',
+  'settingAgent.driver.switchAddsPrompt':
+    "The core instruction is added after {{name}}'s own system prompt.",
   'settingAgent.driver.switchBackHarness': 'The core instruction and tools take effect again.',
+  'settingAgent.driver.switchBackHarnessTools': 'Tools take effect again.',
   'settingAgent.driver.switchFailed': 'Could not switch. Try again.',
   'settingAgent.driver.switchKeepTopics':
     'Existing topics are kept; new messages are handled by {{name}}.',
@@ -1512,22 +1565,61 @@ export default {
   'settingAgent.engine.title': 'Engine',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
+  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
+  'settingAgent.envPage.modes.cloud.title': 'Cloud Machine',
+  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
+  'settingAgent.envPage.modes.cloud.desc':
+    'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
+  'settingAgent.envPage.modes.sandbox.title': 'Cloud Sandbox',
+  'settingAgent.envPage.modes.sandbox.badge': 'Free for now',
+  'settingAgent.envPage.modes.sandbox.desc':
+    'Temporary cloud workspace. Files clear when the session ends.',
+  'settingAgent.envPage.modes.device.title': 'My Devices',
+  'settingAgent.envPage.modes.device.desc':
+    'Runs on your own computer. Pauses when offline or asleep.',
+  'settingAgent.envPage.modes.none.title': 'Chat Only',
+  'settingAgent.envPage.modes.none.desc': 'Text conversation only. No file access or commands.',
+  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
+  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
+  'settingAgent.envPage.cloud.createAction': 'Create Cloud Machine',
+  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated Cloud Machine',
+  'settingAgent.envPage.cloud.emptyDesc':
+    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
+  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
+  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
+  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
+  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
+  'settingAgent.envPage.cloud.manageDetail': 'Manage',
+  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
+  'settingAgent.envPage.cloud.sleepingNote':
+    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
+  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.fixedNotice':
+    'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
+  'settingAgent.readiness.localDesc':
+    'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a Cloud Machine for 24/7 availability.',
+  'settingAgent.readiness.sandboxTitle': 'Running in temporary Cloud Sandbox',
+  'settingAgent.readiness.sandboxDesc':
+    'Files are discarded after each session. Switch to a Cloud Machine to keep files and workspace state across triggers.',
+  'settingAgent.readiness.switchToCloud': 'Switch to Cloud Machine',
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
   'settingAgent.knowledgePage.title': 'Knowledge Base',
-  'settingAgent.knowledgePage.desc': 'The libraries and files it can search when it answers.',
-  'settingAgent.knowledgePage.libraries.title': 'Libraries',
+  'settingAgent.knowledgePage.desc': 'The knowledge bases and files it can search when it answers.',
+  'settingAgent.knowledgePage.libraries.title': 'Knowledge Bases',
   'settingAgent.knowledgePage.libraries.desc':
-    'Collections you manage in Resources. Switch one off to keep it without searching it.',
-  'settingAgent.knowledgePage.libraries.empty': 'No library attached yet',
+    'Knowledge bases you manage in Library. Switch one off to keep it without searching it.',
+  'settingAgent.knowledgePage.libraries.empty': 'No knowledge base attached yet',
   'settingAgent.knowledgePage.files.count_one': '{{count}} file',
   'settingAgent.knowledgePage.files.count_other': '{{count}} files',
   'settingAgent.knowledgePage.files.countMore': '{{count}}+ files',
   'settingAgent.knowledgePage.files.title': 'Files',
-  'settingAgent.knowledgePage.files.desc': 'Single files it can read without a library.',
+  'settingAgent.knowledgePage.files.desc': 'Single files it can read without a knowledge base.',
   'settingAgent.knowledgePage.files.empty': 'No file attached yet',
-  'settingAgent.knowledgePage.addLibrary': 'Add library',
+  'settingAgent.knowledgePage.addLibrary': 'Add knowledge base',
   'settingAgent.knowledgePage.addFile': 'Add file',
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
@@ -1553,6 +1645,19 @@ export default {
     'Private devices are for private agents only — other members cannot reach them',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
+  'settingAgent.device.label': 'Device',
+  'settingAgent.device.cloudHost.title': 'Cloud host',
+  'settingAgent.device.cloudHost.desc':
+    'Keeps its files, keeps running while you are away, sleeps when idle.',
+  'settingAgent.device.cloudHost.locked': 'Plus and up',
+  'settingAgent.device.sandbox.title': 'Cloud sandbox',
+  'settingAgent.device.sandbox.desc':
+    'A temporary environment; its files are discarded when the session ends.',
+  'settingAgent.device.sandbox.free': 'Free for now',
+  'settingAgent.device.local.title': 'This computer',
+  'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
+  'settingAgent.device.none.title': 'No device',
+  'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
   'settingAgent.modelPolicy.fixedTip':
     'The model is fixed in Agent Profile and cannot be switched while chatting.',
   'settingAgent.modelPolicy.title': 'Model',
@@ -1697,6 +1802,10 @@ export default {
     'Queue follow-ups while the agent runs, or steer the current run',
   'settingChatAppearance.followUpBehavior.options.queue': 'Queue',
   'settingChatAppearance.followUpBehavior.options.steer': 'Steer',
+  'settingChatAppearance.followUpBehavior.restartUnsteerable.desc':
+    'For an agent that can’t take messages mid-run, stop its current run and start again with your message, instead of waiting for the run to finish',
+  'settingChatAppearance.followUpBehavior.restartUnsteerable.title':
+    'Restart agents that can’t steer',
   'settingChatAppearance.followUpBehavior.title': 'Follow-up behavior',
   'settingChatAppearance.fontSize.desc': 'Font size of messages',
   'settingChatAppearance.fontSize.marks.normal': 'Standard',
@@ -1873,7 +1982,7 @@ export default {
   'settingOpening.openingQuestions.repeat': 'Question already exists',
   'settingOpening.openingQuestions.title': 'Opening Questions',
   'settingOpening.title': 'Opening Settings',
-  'settingPlugin.title': 'Skill List',
+  'settingPlugin.title': 'Tool List',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
   'settingGraphRuntime.enabled.title': 'Enable Graph Runtime',
@@ -1887,10 +1996,13 @@ export default {
   'settingGraphRuntime.validation.required':
     'A graph snapshot is required before enabling graph runtime.',
   'settingGraphRuntime.validation.unknown': 'Unknown graph validation error',
+  'settingsSwitch.account': 'Account Settings',
+  'settingsSwitch.personalSpace': 'Personal Space Settings',
+  'settingsSwitch.workspace': '{{name}} Settings',
   'settingsSearch.empty': 'No settings found for "{{keyword}}"',
   'settingsSearch.placeholder': 'Search settings...',
   'settingsSearch.tabKeywords.about': 'about, version, changelog, feedback, help',
-  'settingsSearch.tabKeywords.advanced': 'advanced, developer, labs, experiment, beta',
+  'settingsSearch.tabKeywords.advanced': 'advanced, developer, diagnostics, debug, logs',
   'settingsSearch.tabKeywords.apikey': 'api, api key, apikey, token, secret, personal key',
   'settingsSearch.tabKeywords.appearance':
     'appearance, theme, dark mode, light mode, font, language, color, background',
@@ -2310,10 +2422,6 @@ When I am ___, I need ___
   'systemAgent.translation.title': 'Message Translation',
   'systemAgent.verify.title': 'Task Acceptance',
   'tab.about': 'About',
-  'tab.advanced': 'Advanced',
-  'tab.advanced.gatewayMode.desc':
-    'Run supported agent tasks through the cloud Gateway by default. Individual agents can override this from the chat menu.',
-  'tab.advanced.gatewayMode.title': 'Gateway Mode',
   'tab.advanced.toolsAndDiagnostics.title': 'Tools and diagnostics',
   'tab.addAgentSkill': 'Add Agent Skill',
   'tab.advanced.updateChannel.canary': 'Canary',
@@ -2326,7 +2434,7 @@ When I am ___, I need ___
   'tab.advanced.updateChannel.stable': 'Stable',
   'tab.advanced.updateChannel.stableDesc': 'Production-ready releases.',
   'tab.advanced.updateChannel.title': 'Update channel',
-  'tab.addCustomMcp': 'Add Custom MCP Skill',
+  'tab.addCustomMcp': 'Add Custom MCP Connector',
   'tab.addCustomMcp.desc': 'Manually configure a custom MCP server',
   'tab.addCustomSkill': 'Add',
   'tab.agent': 'Agent',
@@ -2339,6 +2447,7 @@ When I am ___, I need ___
   'tab.conversation': 'Conversation',
   'tab.creds': 'Vault',
   'tab.devices': 'Devices',
+  'tab.diagnostics': 'Diagnostics & Debugging',
   'tab.experiment': 'Experiment',
   'tab.hotkey': 'Hotkeys',
   'tab.image': 'Image Generation',
@@ -2349,7 +2458,7 @@ When I am ___, I need ___
   'tab.labels': 'Labels',
   'tab.llm': 'Language Model',
   'tab.manualFill': 'Manually Fill In',
-  'tab.manualFill.desc': 'Configure a custom MCP skill manually',
+  'tab.manualFill.desc': 'Configure a custom MCP connector manually',
   'tab.memory': 'Memory',
   'tab.messenger': 'Messenger',
   'tab.notification': 'Notifications',
@@ -2444,6 +2553,7 @@ When I am ___, I need ___
   'trash.untitled': 'Untitled',
   'trash.workspaceDesc':
     'Public shows the shared content members deleted. Private shows only the private content you deleted, and no one else can see it. Deleted items stay here for {{days}} days and can be restored. After that they are removed permanently.',
+  'workspace.apiKey.viewUsageInConsole': 'View usage in console',
   'workspace.create.descPlaceholder': 'Describe what this workspace is for (optional)',
   'workspace.create.namePlaceholder': 'e.g. Acme Team',
   'workspace.create.submit': 'Create workspace',
@@ -3040,6 +3150,9 @@ When I am ___, I need ___
   'workspace.auditLog.actions.budget.member_override_created': 'Member budget override created',
   'workspace.auditLog.actions.budget.member_override_removed': 'Member budget override removed',
   'workspace.auditLog.actions.budget.member_override_updated': 'Member budget override updated',
+  'workspace.auditLog.actions.budget.agent_created': 'Agent budget created',
+  'workspace.auditLog.actions.budget.agent_deleted': 'Agent budget deleted',
+  'workspace.auditLog.actions.budget.agent_updated': 'Agent budget updated',
   'workspace.auditLog.actions.budget.pool_created': 'Dedicated budget created',
   'workspace.auditLog.actions.budget.pool_deleted': 'Dedicated budget deleted',
   'workspace.auditLog.actions.budget.pool_updated': 'Dedicated budget updated',
@@ -3048,6 +3161,13 @@ When I am ___, I need ___
   'workspace.auditLog.actions.api_key.revoked': 'API key revoked',
   'workspace.auditLog.actions.api_key.rotated': 'API key rotated',
   'workspace.auditLog.actions.api_key.updated': 'API key updated',
+  'workspace.auditLog.actions.oauth_app.created': 'OAuth app created',
+  'workspace.auditLog.actions.oauth_app.deleted': 'OAuth app deleted',
+  'workspace.auditLog.actions.oauth_app.disabled': 'OAuth app disabled',
+  'workspace.auditLog.actions.oauth_app.enabled': 'OAuth app enabled',
+  'workspace.auditLog.actions.oauth_app.secret_rotated': 'OAuth app secret rotated',
+  'workspace.auditLog.actions.oauth_app.updated': 'OAuth app updated',
+  'workspace.auditLog.actions.oauth_app.user_revoked': "User's OAuth app access revoked",
   'workspace.auditLog.actions.credential.created': 'Credential created',
   'workspace.auditLog.actions.credential.deleted': 'Credential deleted',
   'workspace.auditLog.actions.credential.tested': 'Credential tested',
@@ -3354,7 +3474,7 @@ When I am ___, I need ___
   'workspace.general.transferAgents.modal.memberGroup': 'Workspace members',
   'workspace.general.transferAgents.modal.moveAgent': 'Move Agent',
   'workspace.general.transferAgents.modal.moveAgentDesc':
-    'You can move to personal or workspaces that have permission to create an agent. All associated data moves with the agent: topics, documents, custom plugins, file and knowledge base links, scheduled jobs, and related tasks. Multi-agent group associations will be removed, and moved connectors may need to be reauthorized.',
+    'You can move to personal or workspaces that have permission to create an agent. All associated data moves with the agent: topics, documents, custom connectors, file and knowledge base links, scheduled jobs, and related tasks. Multi-agent group associations will be removed, and moved connectors may need to be reauthorized.',
   'workspace.general.transferAgents.modal.moveTitle': 'Move',
   'workspace.general.transferAgents.modal.noAgents': 'No agents in this workspace',
   'workspace.general.transferAgents.modal.requestSent': 'Transfer request sent',
@@ -4296,6 +4416,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.enrollTitle': 'Add a device',
   'workspaceSetting.devices.heroDesc': 'Connect to a device which you can dispatch from anywhere.',
   'workspaceSetting.devices.heroTitle': 'No device connected',
+  'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
+  'workspaceSetting.devices.sections.own': 'Self-hosted devices',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
@@ -4421,7 +4543,8 @@ When I am ___, I need ___
   'workspaceSetting.tab.connector': 'Connectors',
   'workspaceSetting.tab.skill': 'Skills',
   'tools.add': 'Add Skill',
-  'tools.noConfigurablePermissions': 'This skill does not expose configurable tool permissions.',
+  'tools.noConfigurablePermissions':
+    'This connector does not expose configurable tool permissions.',
   'tools.legacyConnector.configure': 'Configure',
   'tools.legacyConnector.upgradeDesc':
     'This connector still uses the legacy plugin format. Configure it to finish upgrading, then manage its tool permissions here.',
@@ -4531,9 +4654,6 @@ When I am ___, I need ___
   'tools.builtins.lobe-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-video-generation.title': 'Video Generation',
-  'tools.builtins.lobe-web-onboarding.description':
-    'Drive the web onboarding flow with a controlled agent runtime',
-  'tools.builtins.lobe-web-onboarding.title': 'Web Onboarding',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
@@ -4554,7 +4674,7 @@ When I am ___, I need ___
   'tools.builtins.notInstalled': 'Not Installed',
   'tools.builtins.uninstall': 'Uninstall',
   'tools.builtins.uninstallConfirm.desc':
-    'Are you sure you want to uninstall {{name}}? This skill will be removed from the current agent.',
+    'Are you sure you want to uninstall {{name}}? This connector will be removed from the current agent.',
   'tools.builtins.uninstallConfirm.title': 'Uninstall {{name}}',
   'tools.builtins.uninstalled': 'Uninstalled',
   'tools.composio.addServer': 'Add Server',
@@ -4752,11 +4872,25 @@ When I am ___, I need ___
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
 
+  'tools.lobehubSkill.disconnectConfirm.sharedWorkspaces':
+    'These workspaces use this authorization too and will lose {{provider}}: {{workspaces}}.',
+
   'tools.lobehubSkill.disconnectConfirm.title': 'Disconnect {{name}}?',
 
   'tools.lobehubSkill.disconnected': 'Disconnected',
 
   'tools.lobehubSkill.error': 'Error',
+
+  'tools.lobehubSkill.reference.disconnectDesc':
+    "This workspace will stop using {{name}}'s personal {{provider}} authorization. Their own connection stays as it is.",
+
+  'tools.lobehubSkill.reference.listSeparator': ', ',
+
+  'tools.lobehubSkill.reference.note': "Using {{name}}'s personal authorization",
+
+  'tools.lobehubSkill.reference.replace': 'Authorize for this workspace',
+
+  'tools.lobehubSkill.reference.unknownMember': 'a member',
   // LobeHub Skill Providers i18n
   'tools.lobehubSkill.providers.github.description':
     'GitHub is a platform for version control and collaboration, enabling developers to host, review, and manage code repositories.',
@@ -4789,7 +4923,7 @@ When I am ___, I need ___
 
   'tools.notInstalled': 'Not Installed',
   'tools.notInstalledWarning':
-    'This skill is not currently installed, which may affect agent functionality.',
+    'This tool is not currently installed, which may affect agent functionality.',
   'tools.picker.disabled': 'This model does not support tool calling.',
   'tools.picker.management': 'Manage tools',
   'tools.picker.emptyGroup': 'No tools in this group',
@@ -5332,6 +5466,74 @@ When I am ___, I need ___
   'subscriptionAccounts.calendar.tomorrow': 'Tomorrow {{time}}',
   'subscriptionAccounts.calendar.tomorrowDay': 'Tomorrow',
   'subscriptionAccounts.summary': '{{inRotation}} of {{count}} in rotation',
+  'subscriptionAccounts.tabs.accounts': 'Accounts',
+  'subscriptionAccounts.tabs.capacity': 'Capacity',
+  'subscriptionAccounts.tabs.pools': 'Pools',
+  'subscriptionAccounts.filter.allPools': 'All pools',
+  'subscriptionAccounts.pools.dragHint':
+    'Drag to set the priority. Among accounts with similar quota left, the higher one runs first.',
+  'subscriptionAccounts.pools.desc':
+    'Agents bound to a pool run on the account with the most quota left, on a device signed in to it.',
+  'subscriptionAccounts.pools.create': 'New pool',
+  'subscriptionAccounts.pools.edit': 'Edit',
+  'subscriptionAccounts.pools.form.createTitle': 'New account pool',
+  'subscriptionAccounts.pools.form.editTitle': 'Edit account pool',
+  'subscriptionAccounts.pools.form.namePlaceholder': 'Pool name, e.g. Team subscriptions',
+  'subscriptionAccounts.pools.form.descriptionPlaceholder': 'Description (optional)',
+  'subscriptionAccounts.pools.saveFailed': "Couldn't save the pool. Try again.",
+  'subscriptionAccounts.pools.loadFailed': "Couldn't load account pools",
+  'subscriptionAccounts.pools.empty.title': 'No account pools yet',
+  'subscriptionAccounts.pools.empty.descAdmin':
+    'Group shared subscription accounts into a pool, then bind agents to it: each run picks an account with quota and a device signed in to it.',
+  'subscriptionAccounts.pools.empty.descMember':
+    'A workspace admin can group shared subscription accounts into pools for agents to run on.',
+  'subscriptionAccounts.pools.emptyMembers.admin': 'Add shared accounts to this pool.',
+  'subscriptionAccounts.pools.emptyMembers.member': 'No accounts in this pool yet.',
+  'subscriptionAccounts.pools.addAccount': 'Add account',
+  'subscriptionAccounts.pools.removeAccount': 'Remove from pool',
+  'subscriptionAccounts.pools.deleteConfirm.title': 'Delete “{{name}}”?',
+  'subscriptionAccounts.pools.deleteConfirm.desc':
+    "Agents bound to this pool can't run until they are bound to another pool or a device. The accounts themselves are kept.",
+  'subscriptionAccounts.pools.next': 'Next run: {{account}} on {{device}}',
+  'subscriptionAccounts.pools.noneAvailable': 'No account can take a run right now',
+  'subscriptionAccounts.pools.noneAvailableUntil':
+    'No account can take a run · next one back {{time}}',
+  'subscriptionAccounts.pools.columns.state': 'Next run',
+  'subscriptionAccounts.pools.columns.device': 'Signed in on',
+  'subscriptionAccounts.pools.columns.priority': 'Priority',
+  'subscriptionAccounts.pools.columns.active': 'Active',
+  'subscriptionAccounts.pools.state.next': 'Next',
+  'subscriptionAccounts.pools.state.queued': '#{{position}}',
+  'subscriptionAccounts.pools.skip.paused': 'Paused',
+  'subscriptionAccounts.pools.skip.disabled': 'Out of rotation',
+  'subscriptionAccounts.pools.skip.exhausted': 'Used up',
+  'subscriptionAccounts.pools.skip.offline': 'Device offline',
+  'subscriptionAccounts.pools.skip.outdated': 'Device needs update',
+  'subscriptionAccounts.pools.skip.no-device': 'No device',
+  'subscriptionAccounts.pools.noDevice': 'Not signed in on a shared device',
+  'subscriptionAccounts.pools.resets': 'Resets {{time}}',
+  'subscriptionAccounts.pools.form.providerHint':
+    "This pool holds {{provider}} accounts only, and only {{provider}} agents can bind to it. The type can't be changed later.",
+  'subscriptionAccounts.pools.addAccountOf': 'Add {{provider}} account',
+  'subscriptionAccounts.pools.noAddable': 'No {{provider}} account left to add',
+  'subscriptionAccounts.pools.providerTip':
+    'Holds {{provider}} accounts only; only {{provider}} agents can bind to it',
+  'subscriptionAccounts.pools.agents.title': 'Bound agents ({{count}})',
+  'subscriptionAccounts.pools.agents.none': 'None yet',
+  'subscriptionAccounts.pools.agents.untitled': 'Untitled agent',
+  'subscriptionAccounts.pools.agents.hidden': '+{{count}} private',
+  'subscriptionAccounts.pools.agents.hiddenTip':
+    "Other members' private agents. Only their owners can see them.",
+  'subscriptionAccounts.pools.deleteConfirm.descBound':
+    "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
+  'settingAgent.subscriptionAccounts.title': 'Subscription accounts',
+  'settingAgent.subscriptionAccounts.managePools': 'Manage pools',
+  'settingAgent.subscriptionAccounts.unboundHint':
+    'Runs use the account signed in on the execution device. Bind a pool to let each run pick an account with quota and a device signed in to it.',
+  'settingAgent.subscriptionAccounts.poolAccounts': 'Accounts in {{name}}',
+  'settingAgent.subscriptionAccounts.scopeAccounts': 'Subscription accounts of this type',
+  'settingAgent.subscriptionAccounts.noAccounts':
+    'No subscription account of this type yet. An account shows up once a device signed in to it reports its usage.',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

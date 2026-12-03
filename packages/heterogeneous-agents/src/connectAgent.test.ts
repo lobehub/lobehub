@@ -66,6 +66,57 @@ describe('buildConnectAgentConfig', () => {
     });
   });
 
+  it.each(['codex', 'openclaw'])('keeps the chosen identity when %s drives the agent', (type) => {
+    const config = buildConnectAgentConfig({
+      overrides: { avatar: '🦊', name: ' Ada ', title: ' Reviewer ' },
+      profile: { avatar: 'device.png', title: 'Device profile' },
+      provider: getConnectableAgentDescriptor(type)!,
+      target: device,
+    });
+
+    expect(config).toMatchObject({
+      agencyConfig: { boundDeviceId: 'dev-1', heterogeneousProvider: { type } },
+      avatar: '🦊',
+      name: 'Ada',
+      provider: type,
+      title: 'Reviewer',
+    });
+  });
+
+  it('pins local cli and runtime agents to the desktop device while keeping executionTarget=local', () => {
+    for (const type of ['claude-code', 'codex', 'codebuddy', 'deepseek-harness'] as const) {
+      const provider = getConnectableAgentDescriptor(type)!;
+      const config = buildConnectAgentConfig({
+        provider,
+        target: { deviceId: 'desktop-win-1', kind: 'local' },
+      });
+
+      expect(config.agencyConfig).toEqual({
+        boundDeviceId: 'desktop-win-1',
+        executionTarget: 'local',
+        heterogeneousProvider: {
+          command: provider.kind === 'cli' ? provider.command : undefined,
+          type,
+        },
+      });
+    }
+  });
+
+  it('pins local platform agents (openclaw/hermes) to executionTarget=device with the desktop deviceId', () => {
+    for (const type of ['openclaw', 'hermes'] as const) {
+      const config = buildConnectAgentConfig({
+        provider: getConnectableAgentDescriptor(type)!,
+        target: { deviceId: 'desktop-win-1', kind: 'local' },
+      });
+
+      expect(config.agencyConfig).toEqual({
+        boundDeviceId: 'desktop-win-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type },
+      });
+    }
+  });
+
   it('prefills a platform agent from its device profile', () => {
     expect(
       buildConnectAgentConfig({

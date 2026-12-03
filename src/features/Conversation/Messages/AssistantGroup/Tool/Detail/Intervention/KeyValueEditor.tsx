@@ -170,7 +170,7 @@ const KeyValueEditor = memo<KeyValueEditorProps>(({ initialValue = {}, onFinish,
               <Button
                 icon={<Icon icon={LucidePlus} />}
                 size={'small'}
-                type="fill"
+                variant="secondary"
                 onClick={() => add({ id: `new-${Date.now()}`, key: '', value: '' })}
               >
                 {t('updateArgs.form.add')}
@@ -180,7 +180,12 @@ const KeyValueEditor = memo<KeyValueEditorProps>(({ initialValue = {}, onFinish,
                 <Button size={'small'} onClick={handleCancel}>
                   {t('cancel', { ns: 'common' })}
                 </Button>
-                <Button loading={updating} size={'small'} type={'primary'} onClick={handleFinish}>
+                <Button
+                  loading={updating}
+                  size={'small'}
+                  variant={'primary'}
+                  onClick={handleFinish}
+                >
                   {t('save', { ns: 'common' })}
                 </Button>
               </Flexbox>

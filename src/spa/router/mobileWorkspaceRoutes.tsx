@@ -16,6 +16,8 @@ import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
 import { resourceRoute as desktopResourceRoute } from '@/spa/router/resourceRoutes';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
+import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
+import { MOBILE_TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
 import { createTaskWorkspaceChildren } from '@/spa/router/taskWorkspaceRoutes';
 import { dynamicElement, dynamicLayout, ErrorBoundary, redirectElement } from '@/utils/router';
 
@@ -35,7 +37,11 @@ const pageLayout = (name: string) =>
 
 const taskWorkspaceRoute: RouteObject = {
   children: [
-    ...createTaskWorkspaceChildren({ label: 'Mobile', preloadId: 'mobile-tasks' }),
+    ...createTaskWorkspaceChildren({
+      detailPreloadId: MOBILE_TASK_DETAIL_PRELOAD_ID,
+      label: 'Mobile',
+      preloadId: 'mobile-tasks',
+    }),
     // Desktop serves this under the agent layout; mobile keeps it in the task
     // workspace so the task detail gets the workspace's task sidebar drawer.
     {
@@ -44,8 +50,10 @@ const taskWorkspaceRoute: RouteObject = {
           element: dynamicElement(
             () => import('@/routes/(main)/agent/task/[taskId]'),
             'Mobile > Agent Task Detail',
+            { preloadId: MOBILE_TASK_DETAIL_PRELOAD_ID },
           ),
           handle: { meta: taskRouteMeta },
+          loader: taskDetailLoader,
           path: ':aid/task/:taskId/:slug?',
         },
       ],
@@ -81,37 +89,31 @@ const projectRoutes: RouteObject[] = [
     children: [
       {
         ...projectWorkspaceRoute,
-        children: overlayRoutes(projectWorkspaceRoute.children ?? [], {
-          // Like `/channels/*` below: Channels have no mobile layout yet.
-          'channels/:channelId': (route) => ({
-            ...route,
-            element: redirectElement('..'),
-            handle: undefined,
-          }),
-          'channels/:channelId/threads/:threadId': (route) => ({
-            ...route,
-            element: redirectElement('../..'),
-            handle: undefined,
-          }),
-          'channels/:channelId/settings': (route) => ({
-            ...route,
-            element: redirectElement('../..'),
-            handle: undefined,
-          }),
-          'index': withHandle({
-            mobileShellHeader: true,
-            mobileShellTitle: ProjectMobileShellTitle,
-          }),
-          // The settings page opens with its own "Project settings" heading.
-          'settings/:section?': withHandle({ mobileShellHeader: 'untitled' }),
-          'topic/:topicId?': (route) => ({
-            ...route,
-            element: dynamicElement(
-              () => import('@/routes/(mobile)/project/[projectId]/topic'),
-              'Mobile > Project Topic',
+        children: [
+          ...overlayRoutes(
+            // Like `/channels/*` below: Channels have no mobile layout yet.
+            (projectWorkspaceRoute.children ?? []).filter(
+              (route) => !route.path?.startsWith('channels/'),
             ),
-          }),
-        }),
+            {
+              'index': withHandle({
+                mobileShellHeader: true,
+                mobileShellTitle: ProjectMobileShellTitle,
+              }),
+              // The settings page opens with its own "Project settings" heading.
+              'settings/:section?': withHandle({ mobileShellHeader: 'untitled' }),
+              'topic/:topicId?': (route) => ({
+                ...route,
+                element: dynamicElement(
+                  () => import('@/routes/(mobile)/project/[projectId]/topic'),
+                  'Mobile > Project Topic',
+                ),
+              }),
+            },
+          ),
+          // A project's Channel links open the project home.
+          { element: redirectElement('..'), path: 'channels/*' },
+        ],
         errorElement: undefined,
         path: undefined,
       } as RouteObject,

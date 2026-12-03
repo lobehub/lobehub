@@ -392,19 +392,16 @@ describe('generic webhook wakes', () => {
     expect(await model.findById(id)).toBeUndefined();
   });
 
-  it('runs a Channel delivery headless, with the hook that posts its answer there', async () => {
+  it('reports a stored Channel delivery as unavailable instead of running it when channels are off', async () => {
     await seedWebhook({ autoApprove: true, delivery: { channelId: 'chn_1', threadId: 'cht_1' } });
     await seedSignal();
 
-    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
-
-    const [params] = execute.mock.calls[0];
-    // Nobody can approve a tool in the Channel: never park, whatever the user's settings.
-    expect(params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
-    expect(params.instructions).toContain('posted as your message in the Channel');
-    expect(params.hooks).toEqual([
-      expect.objectContaining({ id: `inbound-webhook-report:${id}`, type: 'onComplete' }),
-    ]);
+    // The slot defaults have no channels: a run would answer into nowhere while the event read as
+    // delivered, so nothing runs and the webhook shows why.
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'failed' });
+    expect(execute).not.toHaveBeenCalled();
+    expect(await signalRows()).toMatchObject([{ error: 'channel_unavailable', status: 'failed' }]);
+    expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
 
   it('runs a webhook without a Channel delivery with no report hook', async () => {
@@ -416,6 +413,7 @@ describe('generic webhook wakes', () => {
     const [params] = execute.mock.calls[0];
     expect(params.hooks).toBeUndefined();
     expect(params.instructions).toBeUndefined();
+    expect(params.additionalPluginIds).toBeUndefined();
     expect(params.userInterventionConfig).toEqual({
       allowList: ['safe-read'],
       approvalMode: 'auto-run',

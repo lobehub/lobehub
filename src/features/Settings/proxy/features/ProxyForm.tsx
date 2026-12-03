@@ -304,7 +304,7 @@ const ProxyForm = () => {
                   setTestError(undefined);
                 }}
               />
-              <Button loading={isTesting} type="default" onClick={handleTest}>
+              <Button loading={isTesting} onClick={handleTest}>
                 {t('proxy.testButton')}
               </Button>
             </Flexbox>

@@ -23,6 +23,25 @@ ${exportFileGuideline}
 </sandbox_environment>
 `;
 
+/**
+ * System prompt for page scope, where Skills `runCommand` is hidden
+ * (`PAGE_HIDDEN_API_NAMES`): page edits go through the Cloud Sandbox
+ * `runCommand`, so the role must not name a Skills `runCommand`.
+ */
+export const pageSystemPrompt = `${intro}
+
+<guidelines>
+${sharedSkillGuidelines}
+- **execScript**: Use only when a command requires skill-bundled resources (ZIP packages, scripts, or config files) from the activated skill. Run other shell commands with the Cloud Sandbox \`runCommand\`.
+${exportFileGuideline}
+</guidelines>
+
+<sandbox_environment>
+\`execScript\` runs in the conversation's isolated cloud sandbox session and working directory:
+{{sandbox_workspace}}
+</sandbox_environment>
+`;
+
 const shellSandboxEnvironment = `
 <sandbox_environment>
 \`runCommand\` runs in the conversation's isolated cloud sandbox session and working directory:
@@ -71,12 +90,10 @@ export const extractExecutionEnvironment = (role: string | undefined): string =>
   return index < 0 ? '' : role!.slice(index);
 };
 
-/**
- * System prompt for device-routed runs (`executionEnv: 'device' | 'local'`),
- * where `runCommand` and `exportFile` are stripped from the manifest and
- * `execScript` executes directly on the user's device rather than in the
- * cloud sandbox.
- */
+export const deviceFileDelivery =
+  'When processing a chat attachment, download the original from its <file> url on the selected device, following redirects, into the working directory. Use exportFile for the finished file and link its returned Download URL in your reply.';
+
+/** Device skills use the local-system shell, not the sandbox shell. */
 export const deviceSystemPrompt = `${intro}
 
 <guidelines>

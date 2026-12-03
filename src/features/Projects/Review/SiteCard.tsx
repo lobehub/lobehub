@@ -140,7 +140,7 @@ export function SiteCard({ onChanged, site }: { onChanged: () => void; site: Pro
               icon={ExternalLinkIcon}
               rel="noreferrer"
               target="_blank"
-              type="primary"
+              variant="primary"
             >
               {t('review.sites.open')}
             </Button>

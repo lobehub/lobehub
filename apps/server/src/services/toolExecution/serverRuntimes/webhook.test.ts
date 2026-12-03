@@ -25,7 +25,7 @@ vi.mock('@/server/services/inboundWebhook/manage', () => ({
     list = mocks.list;
   },
 }));
-vi.mock('@/server/services/inboundWebhook/channelDelivery', () => ({
+vi.mock('@/business/server/channel/runDelivery', () => ({
   channelOriginOfRun: mocks.channelOriginOfRun,
 }));
 

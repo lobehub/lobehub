@@ -193,15 +193,12 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'question', surface: 'form' };
   }
 
-  if (identifier === 'lobe-web-onboarding' && apiName === 'showAgentMarketplace') {
-    return { interactionKind: 'custom', surface: 'form' };
-  }
-
-  // The secure credential form writes the secret itself and then resolves the
-  // call as an ordinary approval, so it keeps tool-approval semantics. It is
-  // still a form: approving it anywhere but the card (Approve all, a push or
-  // notification action) would skip the form and never store the secret.
-  if (identifier === 'lobe-creds' && apiName === 'requestCredsInput') {
+  // Keep ordinary approval semantics, but require the card: a batch or push
+  // action would skip secret entry or the review of the exact device grant.
+  if (
+    identifier === 'lobe-creds' &&
+    (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
+  ) {
     return { interactionKind: 'tool_approval', surface: 'form' };
   }
 

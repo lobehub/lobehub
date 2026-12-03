@@ -10,15 +10,20 @@ describe.each([chatTopicCreateMetadataSchema, chatTopicMetadataUpdateSchema])(
   'reasoning metadata validation',
   (schema) => {
     it('rejects invalid known reasoning enum values', () => {
-      expect(
-        schema.safeParse({ reasoningConfig: { gpt5ReasoningEffort: 'invalid' } }).success,
-      ).toBe(false);
+      expect(schema.safeParse({ reasoningConfig: { reasoningEffort: 'invalid' } }).success).toBe(
+        false,
+      );
       expect(schema.safeParse({ reasoningConfig: { reasoningMode: 'fast' } }).success).toBe(false);
     });
     it('accepts valid values and an explicit default pin', () => {
-      for (const reasoningConfig of [{}, { gpt5ReasoningEffort: 'high', reasoningMode: 'pro' }]) {
+      for (const reasoningConfig of [{}, { reasoningEffort: 'high', reasoningMode: 'pro' }]) {
         expect(schema.parse({ reasoningConfig })).toEqual({ reasoningConfig });
       }
+    });
+    it("keeps a released client's legacy effort keys for the write path", () => {
+      expect(schema.parse({ reasoningConfig: { thinkingLevel: 'high' } })).toEqual({
+        reasoningConfig: { thinkingLevel: 'high' },
+      });
     });
   },
 );
@@ -119,9 +124,8 @@ describe('chatTopicMetadataUpdateSchema', () => {
     const metadata = {
       boundDeviceId: 'device-1',
       model: 'test-model',
-      onboardingSession: { phase: 'summary', finishedAt: '2026-09-29T00:00:00.000Z' },
       provider: 'test-provider',
-      reasoningConfig: { gpt5ReasoningEffort: 'high' },
+      reasoningConfig: { reasoningEffort: 'high' },
       repos: ['owner/repo'],
       runningOperation: null,
       workingDirectory: '/repo',
@@ -177,16 +181,12 @@ describe('chatTopicMetadataUpdateSchema', () => {
     expect(chatTopicMetadataUpdateSchema.parse({ sandboxMode: 'persistent' })).toEqual({});
   });
 
-  it('keeps the onboarding feedback comment limit at the shared contract boundary', () => {
-    const result = chatTopicMetadataUpdateSchema.safeParse({
-      onboardingFeedback: {
-        comment: 'x'.repeat(501),
-        rating: 'good',
-        submittedAt: '2026-07-12T00:00:00.000Z',
-      },
-    });
-
-    expect(result.success).toBe(false);
+  it('strips the server-owned onboarding session from client writes', () => {
+    expect(
+      chatTopicMetadataUpdateSchema.parse({
+        onboardingSession: { finishedAt: '2026-09-29T00:00:00.000Z' },
+      }),
+    ).toEqual({});
   });
 });
 

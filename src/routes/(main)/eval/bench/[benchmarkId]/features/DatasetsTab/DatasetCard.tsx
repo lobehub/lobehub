@@ -298,7 +298,7 @@ const DatasetCard = memo<DatasetCardProps>(
                 className={styles.footerLink}
                 to={benchmarkDatasetPath(dataset.id, lobeBench)}
               >
-                <Button icon={ArrowRight} iconPosition="end" size="small" type="text">
+                <Button icon={ArrowRight} iconPosition="end" size="small" variant="ghost">
                   {t('dataset.detail.viewDetail')}
                 </Button>
               </WorkspaceLink>

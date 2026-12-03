@@ -63,8 +63,9 @@ import { isDevicePresenceUnknown, useDeviceList } from '@/store/device';
 import { useHomeStore } from '@/store/home';
 import { densityVars } from '@/styles/densityVars';
 
-import { getDeviceListState, isListableDevice } from './deviceListState';
+import { getDeviceListState, getScanDeviceOption, isListableDevice } from './deviceListState';
 import { DeviceSwitch } from './DeviceSwitch';
+import { persistWorkspaceDeviceOverrides, resolveConnectPlan } from './localTarget';
 import type { ConnectableProvider, ConnectAgentProfile } from './providers';
 import { buildConnectAgentConfig, CONNECTABLE_PROVIDERS } from './providers';
 import type { ScanTarget } from './useAgentScan';
@@ -384,16 +385,29 @@ const AgentScanRow = memo<{
   return row;
 });
 
-interface ConnectAgentContentProps {
+export interface OpenConnectAgentModalOptions {
   groupId?: string;
   initialDevice?: DeviceListItem;
-  onTitleChange: (title: string) => void;
   showOpenChat?: boolean;
   visibility?: 'private' | 'public';
 }
 
-const ConnectAgentContent = memo<ConnectAgentContentProps>(
+interface ConnectAgentContentProps extends OpenConnectAgentModalOptions {
+  /** A single agent being created. Device onboarding can still connect several at once. */
+  draft?: {
+    avatar?: string;
+    name?: string;
+    onBack: () => void;
+    onCreated: (id: string, device: ScanTarget['kind']) => void;
+    onCreatingChange?: (creating: boolean) => void;
+    title: string;
+  };
+  onTitleChange?: (title: string) => void;
+}
+
+export const ConnectAgentContent = memo<ConnectAgentContentProps>(
   ({
+    draft,
     groupId,
     initialDevice,
     onTitleChange,
@@ -417,10 +431,11 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
     // personal device is unreachable to other members and rejected server-side.
     const activeWorkspaceId = useActiveWorkspaceId();
     const restrictToWorkspaceDevices = Boolean(activeWorkspaceId);
+    const ownMachinesOnly = !!draft;
 
     // A preselected device the picker would not list starts at the picker instead.
     const preselected =
-      initialDevice && isListableDevice(initialDevice, restrictToWorkspaceDevices)
+      initialDevice && isListableDevice(initialDevice, restrictToWorkspaceDevices, ownMachinesOnly)
         ? initialDevice
         : undefined;
     // On desktop the wizard opens straight on an agent list (this computer's,
@@ -460,8 +475,11 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
     } = useDeviceList();
 
     const listableDevices = useMemo(
-      () => (devices ?? []).filter((d) => isListableDevice(d, restrictToWorkspaceDevices)),
-      [devices, restrictToWorkspaceDevices],
+      () =>
+        (devices ?? []).filter((d) =>
+          isListableDevice(d, restrictToWorkspaceDevices, ownMachinesOnly),
+        ),
+      [devices, ownMachinesOnly, restrictToWorkspaceDevices],
     );
     // This computer is offered as the local option already, so its own row is
     // left out — it lends that option its name instead.
@@ -481,7 +499,6 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
       [currentMachine, listableDevices],
     );
     const listedDevices = useMemo(() => [...available, ...offline], [available, offline]);
-    const onlineDevices = listedDevices.filter((d) => d.online);
     // Rows painted from the persisted list until the server confirms presence:
     // none of them is offline yet, so "no devices" would be a guess.
     const presencePending = !isDeviceListConfirmed || listedDevices.some(isDevicePresenceUnknown);
@@ -532,7 +549,9 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
         setSelectedTypes((prev) =>
           prev.includes(provider.type)
             ? prev.filter((type) => type !== provider.type)
-            : [...prev, provider.type],
+            : draft
+              ? [provider.type]
+              : [...prev, provider.type],
         );
         // Prefetch the platform's profile so create/customize can prefill
         // title / description / avatar without an extra wait.
@@ -550,7 +569,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
             .catch(() => {});
         }
       },
-      [currentDeviceId, profiles, target],
+      [currentDeviceId, draft, profiles, target],
     );
 
     const defaultSingleName = useCallback(
@@ -595,38 +614,31 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
       [defaultSingleName, visibilityState],
     );
 
-    const buildCreateParams = useCallback(
-      (provider: ConnectableProvider, overrides?: { description?: string; name?: string }) => {
-        return {
-          config: buildConnectAgentConfig({
-            overrides,
-            profile: isRemoteHeterogeneousType(provider.type) ? profiles[provider.type] : undefined,
-            provider,
-            target:
-              target?.kind === 'device'
-                ? { deviceId: target.device.deviceId, kind: 'device' }
-                : { kind: 'local' },
-          }),
-          groupId,
-          visibility,
-        };
-      },
-      [groupId, profiles, target, visibility],
-    );
-
     const handleCreate = useCallback(
       async (overrides?: { description?: string; name?: string }) => {
         if (!target || selectedProviders.length === 0) return;
         setCreating(true);
+        draft?.onCreatingChange?.(true);
         setCreateError(undefined);
         try {
+          const { createTarget, workspaceOverrideDeviceId } = await resolveConnectPlan({
+            activeWorkspaceId,
+            currentDeviceId,
+            localRow,
+            target,
+          });
+
           const created = await Promise.all(
             selectedProviders.map(async (provider) => {
-              const params = buildCreateParams(
+              const config = buildConnectAgentConfig({
+                overrides: draft ?? overrides,
+                profile: isRemoteHeterogeneousType(provider.type)
+                  ? profiles[provider.type]
+                  : undefined,
                 provider,
-                provider === single ? overrides : undefined,
-              );
-              const result = await storeCreateAgent(params);
+                target: createTarget,
+              });
+              const result = await storeCreateAgent({ config, groupId, visibility });
               return {
                 agentId: result.agentId,
                 locationLabel: targetLabel,
@@ -634,20 +646,24 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                 // Mirror the default-name seeding in createAgent so the done
                 // screen shows the same label the sidebar will.
                 title:
-                  params.config.name?.trim() ||
+                  config.name?.trim() ||
                   heteroAgentDefaultName({
-                    productTitle: params.config.title,
+                    productTitle: config.title,
                     visibility,
                     workspaceId: activeWorkspaceId,
                   }) ||
-                  agentDisplayName(params.config, provider.title),
+                  agentDisplayName(config, provider.title),
                 version: scanState.agents?.[provider.type]?.version,
               } satisfies CreatedAgent;
             }),
           );
           await refreshAgentList();
+          if (workspaceOverrideDeviceId) {
+            await persistWorkspaceDeviceOverrides(created, workspaceOverrideDeviceId);
+          }
+          if (draft) return draft.onCreated(created[0].agentId, target.kind);
           setDone(created);
-          onTitleChange(
+          onTitleChange?.(
             created.length === 1
               ? t('connectAgent.create.doneTitle', { name: created[0].title })
               : t('connectAgent.create.doneTitleMany', { total: created.length }),
@@ -656,16 +672,20 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
           setCreateError(error instanceof Error ? error.message : String(error));
         } finally {
           setCreating(false);
+          draft?.onCreatingChange?.(false);
         }
       },
       [
         activeWorkspaceId,
-        buildCreateParams,
+        currentDeviceId,
+        draft,
+        groupId,
+        localRow,
         onTitleChange,
+        profiles,
         refreshAgentList,
         scanState,
         selectedProviders,
-        single,
         storeCreateAgent,
         t,
         target,
@@ -710,7 +730,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
             ))}
           </Surface>
           <Flexbox horizontal justify={'flex-end'} style={{ paddingBlockStart: 8 }}>
-            <Button type={'primary'} onClick={close}>
+            <Button variant={'primary'} onClick={close}>
               {t('connectAgent.create.done')}
             </Button>
           </Flexbox>
@@ -727,12 +747,13 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
         isConfirmed: isDeviceListConfirmed,
         isFetching: isRefreshing,
       });
-      const showEmpty =
-        !isDesktop && !isRefreshing && !presencePending && onlineDevices.length === 0;
+      const showEmpty = !isDesktop && !isRefreshing && !presencePending && available.length === 0;
 
       return (
         <Flexbox gap={16} paddingBlock={'16px 8px'}>
-          <SectionLabel>{t('connectAgent.create.stepDevice')}</SectionLabel>
+          <SectionLabel>
+            {t(draft ? 'connectAgent.create.pickRuntimeDevice' : 'connectAgent.create.stepDevice')}
+          </SectionLabel>
           {showEmpty ? (
             <Surface padded={false}>
               <Flexbox align={'center'} className={styles.emptyHero} gap={10}>
@@ -740,7 +761,11 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   <Icon icon={LaptopIcon} size={26} />
                 </span>
                 <Text fontSize={17} weight={600}>
-                  {t('connectAgent.create.noDevices')}
+                  {t(
+                    draft
+                      ? 'connectAgent.create.noRuntimeDevices'
+                      : 'connectAgent.create.noDevices',
+                  )}
                 </Text>
                 <Text style={{ maxWidth: 400 }} type={'secondary'}>
                   {t('connectAgent.create.noDevicesDesc')}
@@ -762,7 +787,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       <Button
                         icon={<Icon icon={Download} size={14} />}
                         style={{ width: '100%' }}
-                        type={'primary'}
+                        variant={'primary'}
                       >
                         {t('connectAgent.create.download')}
                       </Button>
@@ -789,7 +814,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   icon={<Icon icon={RefreshCw} size={13} />}
                   loading={isRefreshing}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() => void refetchDevices()}
                 >
                   {t('connectAgent.create.refresh')}
@@ -826,7 +851,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       icon={<Icon icon={RefreshCw} size={13} />}
                       loading={isRefreshing}
                       size={'small'}
-                      type={'text'}
+                      variant={'ghost'}
                       onClick={() => void refetchDevices()}
                     >
                       {t('connectAgent.create.refresh')}
@@ -845,23 +870,20 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       ))
                     ) : (
                       [...available, ...(showOffline || available.length === 0 ? offline : [])].map(
-                        (device) => (
-                          <DeviceRow
-                            icon={getDeviceIcon(device.platform, 18)}
-                            key={device.deviceId}
-                            offline={!device.online}
-                            subtitle={device.hostname || device.deviceId}
-                            title={deviceLabel(device)}
-                            statusText={
-                              isDevicePresenceUnknown(device)
-                                ? t('heteroAgent.executionTarget.presenceChecking')
-                                : device.online
-                                  ? t('connectAgent.create.online')
-                                  : t('connectAgent.create.offline')
-                            }
-                            onClick={() => pickTarget({ device, kind: 'device' })}
-                          />
-                        ),
+                        (device) => {
+                          const option = getScanDeviceOption(device);
+                          return (
+                            <DeviceRow
+                              icon={getDeviceIcon(device.platform, 18)}
+                              key={device.deviceId}
+                              offline={option.disabled}
+                              statusText={t(option.label)}
+                              subtitle={device.hostname || device.deviceId}
+                              title={deviceLabel(device)}
+                              onClick={() => pickTarget({ device, kind: 'device' })}
+                            />
+                          );
+                        },
                       )
                     )}
                     {deviceListState === 'ready' && available.length > 0 && offline.length > 0 && (
@@ -882,6 +904,16 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
               )}
             </Flexbox>
           )}
+          {draft && (
+            <Button
+              icon={<Icon icon={ArrowLeft} size={14} />}
+              style={{ alignSelf: 'flex-start' }}
+              variant={'ghost'}
+              onClick={draft.onBack}
+            >
+              {t('connectAgent.create.back')}
+            </Button>
+          )}
         </Flexbox>
       );
     }
@@ -889,43 +921,51 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
     // ── Step 2: auto-scanned agent inventory ──
     if (step === 1 && target) {
       const scanning = scanState.status === 'scanning';
+      const selectHint = t(
+        draft ? 'connectAgent.create.selectRuntime' : 'connectAgent.create.selectFirst',
+      );
+
+      // Rescan stays mounted (disabled while scanning) so nothing jumps when the scan settles.
+      const rescanButton = !(scanState.status === 'success' && detectedCount === 0) &&
+        scanState.status !== 'error' && (
+          <Button
+            disabled={scanning}
+            icon={<Icon icon={RefreshCw} size={13} />}
+            style={{ flex: 'none' }}
+            variant={'secondary'}
+            onClick={rescan}
+          >
+            {t('connectAgent.create.refresh')}
+          </Button>
+        );
 
       return (
         <Flexbox gap={8} paddingBlock={'0 8px'}>
-          {/* Rescan stays mounted (disabled while scanning) and the row reserves
-              its height — no jump when the scan settles */}
-          <Flexbox horizontal align={'center'} justify={'space-between'} style={{ minHeight: 28 }}>
-            <SectionLabel>
-              {t(
-                deviceInline
-                  ? 'connectAgent.create.stepAgentsInline'
-                  : 'connectAgent.create.stepAgents',
-                { device: targetLabel },
-              )}
-            </SectionLabel>
-            {!(scanState.status === 'success' && detectedCount === 0) &&
-              scanState.status !== 'error' && (
-                <Button
-                  disabled={scanning}
-                  icon={<Icon icon={RefreshCw} size={13} />}
-                  size={'small'}
-                  type={'text'}
-                  onClick={rescan}
-                >
-                  {t('connectAgent.create.rescan')}
-                </Button>
-              )}
-          </Flexbox>
-
-          {deviceInline && listedDevices.length > 0 && (
+          {/* Inline, the device select names the target, so it replaces the step line. */}
+          {deviceInline && (!draft || listedDevices.length > 0) ? (
             <DeviceSwitch
               available={available}
+              extra={rescanButton}
               localLabel={localLabel}
               localRow={localRow}
               offline={offline}
               target={target}
               onPick={pickTarget}
             />
+          ) : (
+            <Flexbox
+              horizontal
+              align={'center'}
+              justify={'space-between'}
+              style={{ minHeight: 28 }}
+            >
+              <SectionLabel>
+                {t(draft ? 'connectAgent.create.runsOn' : 'connectAgent.create.stepAgents', {
+                  device: targetLabel,
+                })}
+              </SectionLabel>
+              {rescanButton}
+            </Flexbox>
           )}
 
           {scanning && (
@@ -962,7 +1002,11 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
               <Text style={{ textAlign: 'center' }} type={'secondary'}>
                 {t('connectAgent.create.noneDetectedHint')}
               </Text>
-              <Button icon={<Icon icon={RefreshCw} size={13} />} type={'primary'} onClick={rescan}>
+              <Button
+                icon={<Icon icon={RefreshCw} size={13} />}
+                variant={'primary'}
+                onClick={rescan}
+              >
                 {t('connectAgent.create.rescanDevice')}
               </Button>
             </Flexbox>
@@ -971,7 +1015,9 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
           {scanState.status === 'success' && detectedCount > 0 && (
             <Flexbox gap={6}>
               <SectionLabel>
-                {t('connectAgent.create.detectedCount', { total: detectedCount })}
+                {draft
+                  ? selectHint
+                  : t('connectAgent.create.detectedCount', { total: detectedCount })}
               </SectionLabel>
               <ScrollableAgentList>
                 {inventory.map(({ provider, status }) => (
@@ -989,7 +1035,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
             </Flexbox>
           )}
 
-          {scanState.status === 'success' && detectedCount > 0 && (
+          {!draft && scanState.status === 'success' && detectedCount > 0 && (
             <CreateVisibilityField state={visibilityState} />
           )}
 
@@ -1003,38 +1049,38 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
           )}
 
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-            {/* The device step is the switch above when inline: nothing to go back to. */}
-            {deviceInline ? (
+            {deviceInline && !draft ? (
               <span />
             ) : (
               <Button
+                disabled={creating}
                 icon={<Icon icon={ArrowLeft} size={14} />}
-                type={'text'}
-                onClick={() => setStep(0)}
+                variant={'ghost'}
+                onClick={deviceInline ? draft?.onBack : () => setStep(0)}
               >
                 {t('connectAgent.create.back')}
               </Button>
             )}
             <Flexbox horizontal align={'center'} gap={8}>
-              {single && (
-                <Button type={'text'} onClick={goConfirm}>
+              {!draft && single && (
+                <Button variant={'ghost'} onClick={goConfirm}>
                   {t('connectAgent.create.customizeName')}
                 </Button>
               )}
-              <Tooltip
-                title={selectedProviders.length > 0 ? '' : t('connectAgent.create.selectFirst')}
-              >
+              <Tooltip title={selectedProviders.length > 0 ? '' : selectHint}>
                 <Button
                   disabled={selectedProviders.length === 0}
                   loading={creating}
-                  type={'primary'}
+                  variant={'primary'}
                   onClick={() => void handleCreate()}
                 >
-                  {selectedProviders.length === 0
-                    ? t('connectAgent.create.connect')
-                    : selectedProviders.length === 1
-                      ? t('connectAgent.create.connectOne', { name: selectedProviders[0].title })
-                      : t('connectAgent.create.connectMany', { total: selectedProviders.length })}
+                  {draft
+                    ? t('settingAgent.identity.create', { ns: 'setting' })
+                    : selectedProviders.length === 0
+                      ? t('connectAgent.create.connect')
+                      : selectedProviders.length === 1
+                        ? t('connectAgent.create.connectOne', { name: selectedProviders[0].title })
+                        : t('connectAgent.create.connectMany', { total: selectedProviders.length })}
                 </Button>
               </Tooltip>
             </Flexbox>
@@ -1106,7 +1152,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <Button
               icon={<Icon icon={ArrowLeft} size={14} />}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setStep(1)}
             >
               {t('connectAgent.create.back')}
@@ -1114,7 +1160,7 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <Button
               disabled={!name.trim()}
               loading={creating}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => void handleCreate({ description, name })}
             >
               {t('connectAgent.create.connectOne', { name: single.title })}
@@ -1130,29 +1176,11 @@ const ConnectAgentContent = memo<ConnectAgentContentProps>(
 
 ConnectAgentContent.displayName = 'ConnectAgentContent';
 
-export interface OpenConnectAgentModalOptions {
-  groupId?: string;
-  /** Skip the machine picker and scan this device's agents right away. */
-  initialDevice?: DeviceListItem;
-  /** Offer "open chat" on the done view; off for hosts that must not navigate away. */
-  showOpenChat?: boolean;
-  visibility?: 'private' | 'public';
-}
-
 export const openConnectAgentModal = (options?: OpenConnectAgentModalOptions): ModalInstance => {
-  // The done view promotes the result into the modal title ("N agents
-  // connected") — content updates it through the instance, which only exists
-  // after createModal returns, hence the holder indirection.
-  const holder: { instance?: ModalInstance } = {};
-  holder.instance = createModal({
+  // The done view promotes the result into the modal title ("N agents connected").
+  const instance: ModalInstance = createModal({
     content: (
-      <ConnectAgentContent
-        groupId={options?.groupId}
-        initialDevice={options?.initialDevice}
-        showOpenChat={options?.showOpenChat}
-        visibility={options?.visibility}
-        onTitleChange={(title) => holder.instance?.update({ title })}
-      />
+      <ConnectAgentContent {...options} onTitleChange={(title) => instance.update({ title })} />
     ),
     footer: null,
     maskClosable: true,
@@ -1160,5 +1188,5 @@ export const openConnectAgentModal = (options?: OpenConnectAgentModalOptions): M
     title: i18nT('connectAgent.create.title', { ns: 'chat' }),
     width: 520,
   });
-  return holder.instance;
+  return instance;
 };

@@ -439,7 +439,7 @@ const ComposeContent = ({
             <Button
               icon={<Icon icon={PencilLineIcon} />}
               style={{ color: cssVar.colorTextTertiary }}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setStep('review')}
             >
               {t('rules.compose.blank')}
@@ -448,7 +448,7 @@ const ComposeContent = ({
           <Button
             disabled={step === 'describe' ? !brief.trim() : !title.trim()}
             loading={busy || step === 'preparing'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void (step === 'describe' ? draft() : submit())}
           >
             {step === 'describe' ? t('rules.compose.next') : t('rules.compose.submit')}

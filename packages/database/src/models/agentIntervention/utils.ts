@@ -257,53 +257,16 @@ export const hasValidCustomDetail = (request: AgentInterventionSanitizedRequest)
   const detailValue: unknown = request.customDetail;
   if (detailValue === undefined) return true;
   if (!isPlainRecord(detailValue)) return false;
-  const agentsValue = detailValue.agents;
-  if (
-    !hasOnlyKeys(detailValue, ['agents', 'categoryHints', 'kind', 'requestId', 'selectedIds']) ||
-    detailValue.kind !== 'agent_marketplace' ||
-    !Array.isArray(agentsValue) ||
-    agentsValue.length > 100
-  ) {
-    return false;
+  if (detailValue.kind === 'mcp_elicitation') {
+    return (
+      hasExactKeys(detailValue, ['kind', 'requests', 'serverName']) &&
+      typeof detailValue.requests === 'string' &&
+      detailValue.requests.length <= 100_000 &&
+      typeof detailValue.serverName === 'string' &&
+      detailValue.serverName.length <= 500
+    );
   }
-  const detail = detailValue;
-  const agents: unknown[] = agentsValue;
-  const ids = agents.map((agent) => (isPlainRecord(agent) ? agent.id : undefined));
-  if (
-    ids.some((id) => typeof id !== 'string') ||
-    new Set(ids).size !== ids.length ||
-    agents.some(
-      (agent) =>
-        !isPlainRecord(agent) ||
-        !hasOnlyKeys(agent, ['avatar', 'description', 'id', 'title']) ||
-        typeof agent.id !== 'string' ||
-        !agent.id ||
-        agent.id.length > 256 ||
-        typeof agent.title !== 'string' ||
-        !agent.title ||
-        agent.title.length > 500 ||
-        (agent.avatar !== undefined &&
-          (typeof agent.avatar !== 'string' || agent.avatar.length > 2048)) ||
-        (agent.description !== undefined &&
-          (typeof agent.description !== 'string' || agent.description.length > 10_000)),
-    ) ||
-    (detail.selectedIds !== undefined &&
-      (!Array.isArray(detail.selectedIds) ||
-        detail.selectedIds.length > 100 ||
-        detail.selectedIds.some((id) => typeof id !== 'string' || !ids.includes(id)) ||
-        new Set(detail.selectedIds).size !== detail.selectedIds.length)) ||
-    (detail.categoryHints !== undefined &&
-      (!Array.isArray(detail.categoryHints) ||
-        detail.categoryHints.length > 50 ||
-        detail.categoryHints.some(
-          (hint) => typeof hint !== 'string' || !hint || hint.length > 256,
-        ))) ||
-    (detail.requestId !== undefined &&
-      (typeof detail.requestId !== 'string' || !detail.requestId || detail.requestId.length > 256))
-  ) {
-    return false;
-  }
-  return true;
+  return false;
 };
 
 export const hasValidCustomResult = (
@@ -313,13 +276,11 @@ export const hasValidCustomResult = (
   if (!hasBoundedFormRecord(resultValue)) return false;
   const detail = request.customDetail;
   if (!detail) return true;
-  if (detail.kind === 'agent_marketplace') {
-    const result = resultValue;
-    if (!hasExactKeys(result, ['selectedIds']) || !Array.isArray(result.selectedIds)) return false;
-    const allowedIds = new Set(detail.agents.map((agent) => agent.id));
+  if (detail.kind === 'mcp_elicitation') {
     return (
-      new Set(result.selectedIds).size === result.selectedIds.length &&
-      result.selectedIds.every((id) => typeof id === 'string' && allowedIds.has(id))
+      hasExactKeys(resultValue, ['responses']) &&
+      typeof resultValue.responses === 'string' &&
+      resultValue.responses.length <= 100_000
     );
   }
   return false;

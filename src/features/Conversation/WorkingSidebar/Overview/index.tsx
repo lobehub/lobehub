@@ -522,7 +522,7 @@ const Overview = memo<OverviewProps>(
             <SectionHeader
               title={t('workingPanel.overview.outputs')}
               actions={
-                <Button size={'small'} type={'text'} onClick={() => onOpenTab('works')}>
+                <Button size={'small'} variant={'ghost'} onClick={() => onOpenTab('works')}>
                   {t('workingPanel.overview.viewAll')}
                 </Button>
               }

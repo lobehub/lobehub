@@ -1,5 +1,4 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
-import { formatWebOnboardingStateMessage } from '@lobechat/builtin-tool-web-onboarding/utils';
 import {
   resolveUninstalledBuiltinTools,
   type UninstalledBuiltinToolsScope,
@@ -35,17 +34,17 @@ import { PluginModel } from '@/database/models/plugin';
 import { TopicModel } from '@/database/models/topic';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { UserModel } from '@/database/models/user';
-import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { WorkspaceModel } from '@/database/models/workspace';
 import { appEnv } from '@/envs/app';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
+import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { MarketService } from '@/server/services/market';
-import { OnboardingService } from '@/server/services/onboarding';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
@@ -215,42 +214,6 @@ export const createServerContextFactProviders = ({
       };
     },
 
-    getOnboardingContext: async () => {
-      const onboardingService = new OnboardingService(db, userId);
-      const docService = new AgentDocumentsService(db, userId, workspaceId);
-      const personaModel = new UserPersonaModel(db, userId);
-
-      const [onboardingState, soulDoc, persona, userInfo] = await Promise.all([
-        onboardingService.getState(),
-        onboardingService
-          .getInboxAgentId()
-          .then((inboxAgentId) =>
-            inboxAgentId ? docService.getDocumentByFilename(inboxAgentId, 'SOUL.md') : null,
-          )
-          .catch((error) => {
-            log('Failed to fetch SOUL.md for onboarding context: %O', error);
-            return null;
-          }),
-        personaModel.getLatestPersonaDocument().catch((error) => {
-          log('Failed to fetch user persona for onboarding context: %O', error);
-          return null;
-        }),
-        onboardingService.getInitialUserInfo().catch((error) => {
-          log('Failed to fetch initial user info for onboarding context: %O', error);
-          return undefined;
-        }),
-      ]);
-
-      return {
-        discoveryUserMessageCount: onboardingState.discoveryUserMessageCount,
-        personaContent: persona?.persona ?? null,
-        phaseGuidance: formatWebOnboardingStateMessage(onboardingState),
-        remainingDiscoveryExchanges: onboardingState.remainingDiscoveryExchanges,
-        soulContent: soulDoc?.content ?? null,
-        userInfo,
-      };
-    },
-
     getPlanDocument: async (topicId) => {
       const [planDocument] = await new TopicDocumentModel(db, userId, workspaceId).findByTopicId(
         topicId,
@@ -371,21 +334,9 @@ export const createServerContextFactProviders = ({
         accessToken: marketAccessToken,
         userInfo: { userId },
       });
-      // Inside a workspace, the agent must only see the workspace's shared
-      // organization credentials — personal creds are not visible there.
-      const result = scopeWorkspaceId
-        ? await marketService.market.organizations.creds({ workspaceId: scopeWorkspaceId }).list()
-        : await marketService.market.creds.list();
-      const creds = (result as any)?.data ?? [];
+      const creds = await listCredentialFacts(marketService.market, scopeWorkspaceId);
       log('Fetched %d creds for {{CREDS_LIST}} substitution', creds.length);
-      return creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      }));
+      return creds;
     },
 
     // Custom MCP servers the user installed, beyond the shared catalog: custom
@@ -447,7 +398,18 @@ export const createServerContextFactProviders = ({
           });
         }
         providerMap.get(userModel.providerId)!.models.push({
-          abilities: userModel.abilities || modelInfo?.abilities,
+          // Same resolution as the run itself, so the list can't promise media
+          // the run would drop: an empty row falls back to the card, a non-empty
+          // one replaces it.
+          abilities: {
+            ...userModel.abilities,
+            ...resolveModelMediaCapabilities({
+              builtinModels,
+              model: userModel.id,
+              provider: userModel.providerId,
+              userAbilities: userModel.abilities,
+            }),
+          },
           description: modelInfo?.description,
           id: userModel.id,
           name: userModel.displayName || modelInfo?.displayName || userModel.id,

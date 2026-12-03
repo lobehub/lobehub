@@ -12,6 +12,14 @@ class TestController extends BaseController {
   respond(c: Context, error: Error) {
     return this.handleError(c, error);
   }
+
+  apiKeyIdOf(c: Context) {
+    return this.getApiKeyId(c);
+  }
+
+  oauthClientIdOf(c: Context) {
+    return this.getOAuthClientId(c);
+  }
 }
 
 const requestThrown = async (error: Error) => {
@@ -67,6 +75,16 @@ describe('BaseController.handleError', () => {
     await expect(response.json()).resolves.toMatchObject({ code: 'not_found' });
   });
 
+  it('answers 503 when a shared service reports its store unavailable', async () => {
+    // The steer queue throws this when Redis cannot be read: the outcome is
+    // unknown and the client must retry, which a 500 would not tell it.
+    const error = Object.assign(new Error('Queue unavailable'), {
+      code: 'SERVICE_UNAVAILABLE',
+      name: 'TRPCError',
+    });
+    expect((await requestThrown(error)).status).toBe(503);
+  });
+
   it('keeps the code and details an ApiException carries', async () => {
     const response = await requestThrown(
       new ApiException(403, 'workspace_mismatch', 'wrong workspace', [
@@ -85,5 +103,45 @@ describe('BaseController.handleError', () => {
       new HTTPException(403, { message: "insufficient_scope: missing 'agent:read'" }),
     );
     await expect(response.json()).resolves.toMatchObject({ code: 'insufficient_scope' });
+  });
+});
+
+describe('BaseController.getApiKeyId', () => {
+  const apiKeyIdFor = async (authType: string | null, authData: unknown) => {
+    const app = new Hono();
+    app.get('/', (c) => {
+      c.set('authType' as never, authType as never);
+      c.set('authData' as never, authData as never);
+      return c.json({ apiKeyId: new TestController().apiKeyIdOf(c) ?? null });
+    });
+    return (await (await app.request('/')).json()).apiKeyId;
+  };
+
+  it('names the API key a key-authenticated request used', async () => {
+    expect(await apiKeyIdFor('apikey', { apiKeyId: 'key_1', apiKeyName: 'ci' })).toBe('key_1');
+  });
+
+  it('names no key for an OIDC token, whatever its claims carry', async () => {
+    expect(await apiKeyIdFor('oidc', { apiKeyId: 'key_1' })).toBeNull();
+  });
+});
+
+describe('BaseController.getOAuthClientId', () => {
+  const clientIdFor = async (authType: string | null, authData: unknown) => {
+    const app = new Hono();
+    app.get('/', (c) => {
+      c.set('authType' as never, authType as never);
+      c.set('authData' as never, authData as never);
+      return c.json({ clientId: new TestController().oauthClientIdOf(c) ?? null });
+    });
+    return (await (await app.request('/')).json()).clientId;
+  };
+
+  it('names the OAuth client an OIDC token was issued to', async () => {
+    expect(await clientIdFor('oidc', { client_id: 'lca_cli', sub: 'user-1' })).toBe('lca_cli');
+  });
+
+  it('names no client for an API key request', async () => {
+    expect(await clientIdFor('apikey', { apiKeyId: 'key_1', client_id: 'lca_cli' })).toBeNull();
   });
 });

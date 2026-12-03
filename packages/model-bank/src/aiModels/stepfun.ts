@@ -13,6 +13,39 @@ const stepfunChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'StepFun’s flagship model for agentic work, upgraded from Step 5 Preview. It accepts text, image, and video input with a 1M-token context window, and completes coding and knowledge-work tasks with substantially fewer output tokens than the preview.',
+    displayName: 'Step 5',
+    enabled: true,
+    family: 'step',
+    generation: 'step-5',
+    id: 'step-5',
+    isOfficial: true,
+    maxOutput: 64_000,
+    /** @see https://platform.stepfun.ai/docs/en/guides/pricing/details */
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 2.7, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-01',
+    settings: {
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       'StepFun’s new-generation flagship base model for real-world tasks, focused on coding and professional knowledge work. It natively supports text, image, and video input with a 1M-token context window, and is built for tasks that need to process large amounts of information, call tools, and keep pushing through to a delivered result.',
     displayName: 'Step 5 Preview',
     enabled: true,
@@ -28,7 +61,7 @@ const stepfunChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -57,7 +90,7 @@ const stepfunChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['reasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -84,7 +117,7 @@ const stepfunChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['step3_5ReasoningEffort'],
+      reasoningEffort: { levels: ['low', 'high'] },
       searchImpl: 'params',
     },
     type: 'chat',

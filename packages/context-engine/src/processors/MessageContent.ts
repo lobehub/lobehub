@@ -1,13 +1,13 @@
-import { createMediaFileRef } from '../const/mediaRef';
 import { filesPrompts } from '@lobechat/prompts';
+import { normalizeAudioDurationMs } from '@lobechat/token-estimator/audio';
 import type { ChatAudioItem, MessageContentPart } from '@lobechat/types';
-import { normalizeAudioDurationMs } from '../utils/audio';
 import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
 import { parseDataUri } from '@lobechat/utils/uriParser';
 import { isDesktopLocalStaticServerUrl } from '@lobechat/utils/url';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
+import { createMediaFileRef } from '../const/mediaRef';
 import type { PipelineContext, ProcessorOptions } from '../types';
 
 declare module '../types' {
@@ -64,24 +64,34 @@ const getUnsupportedVisionImageType = (image: {
 const createUnsupportedImageFormatPlaceholder = (mimeType: string) =>
   `[image omitted: ${mimeType} is not a supported vision input format. Do not infer or describe the image. If the request depends on it, read the attached file with an available tool.]`;
 
+const escapeRegExp = (value: string) => value.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+
 /**
- * Heterogeneous-agent image uploads mirror each persisted image URL into tool
- * text as `![mediaType](url)`. Non-vision models must receive only the opaque
- * media ref, otherwise they can copy the signed URL into a later tool call.
+ * Tool results that upload their images also link each one in their text, as
+ * `![](url)` (MCP) or `![mediaType](url)` (heterogeneous agents). Once the image
+ * itself is forwarded or replaced by a media ref, the link only invites the
+ * model to fetch a URL it cannot open, and gives a non-vision model a signed URL
+ * it could copy into a later tool call.
  */
-const stripUploadedImageMarkdown = (
-  content: string,
-  images: Array<{ mediaType?: unknown; url: string }>,
-): string => {
+const stripUploadedImageMarkdown = (content: string, images: Array<{ url: string }>): string => {
   let sanitized = content;
 
   for (const image of images) {
-    if (typeof image.mediaType !== 'string') continue;
-    sanitized = sanitized.replaceAll(`![${image.mediaType}](${image.url})`, '');
+    sanitized = sanitized.replaceAll(
+      new RegExp(String.raw`!\[[^\]\n]*\]\(${escapeRegExp(image.url)}\)`, 'g'),
+      '',
+    );
   }
 
   return sanitized.trim();
 };
+
+/**
+ * Stands in for a tool-result image this process cannot load, e.g. a desktop's
+ * local file-server URL when the context is built on the server.
+ */
+const TOOL_IMAGE_UNAVAILABLE_PLACEHOLDER =
+  '[image omitted: it could not be loaded. Do not infer or describe the image; state that it cannot be inspected.]';
 
 /**
  * Deserialize content string to message content parts
@@ -570,8 +580,19 @@ export class MessageContentProcessor extends BaseProcessor {
     const fallbackImages = canUseVision
       ? images.filter((image) => requiresVisualAnalysis(image.mediaType))
       : images;
+    // Formats no vision API accepts (e.g. an MCP tool's SVG) stay out of the
+    // image parts: one would fail this request and every later one in the topic.
+    const unsupportedImageTypes: string[] = [];
     const visionImages = canUseVision
-      ? images.filter((image) => !requiresVisualAnalysis(image.mediaType))
+      ? images.filter((image) => {
+          if (requiresVisualAnalysis(image.mediaType)) return false;
+          const unsupportedType = getUnsupportedVisionImageType({
+            mimeType: typeof image.mediaType === 'string' ? image.mediaType : undefined,
+            url: image.url,
+          });
+          if (unsupportedType) unsupportedImageTypes.push(unsupportedType);
+          return !unsupportedType;
+        })
       : [];
 
     // Normalize text content (historical messages may already be multimodal).
@@ -585,13 +606,16 @@ export class MessageContentProcessor extends BaseProcessor {
         .join('\n\n');
     }
 
+    // Every forwarded image arrives as an image part or a media ref, so its
+    // markdown link leaves the text: the model gets the image once, never a
+    // URL to fetch.
+    let processedTextContent = stripUploadedImageMarkdown(textContent, images);
+
     // Native vision unavailable or image format unsupported: surface stable
     // opaque refs so the model can call the visual-analysis fallback.
     // The signed URL stays out of model-visible text, which prevents the model
     // from copying opaque image data between tool calls.
-    let processedTextContent = textContent;
     if (fallbackImages.length > 0) {
-      const fallbackTextContent = stripUploadedImageMarkdown(textContent, fallbackImages);
       const placeholders = fallbackImages
         .map(({ sourceIndex, url }) => {
           // Inline image data is safe to send as a structured vision input but
@@ -607,8 +631,17 @@ export class MessageContentProcessor extends BaseProcessor {
           return `[image omitted: native vision is not supported. Media ref: ${ref}. Do not infer or describe the image. Use an available visual-analysis tool with this ref before answering.]`;
         })
         .join('\n');
-      processedTextContent = fallbackTextContent
-        ? `${fallbackTextContent}\n\n${placeholders}`
+      processedTextContent = processedTextContent
+        ? `${processedTextContent}\n\n${placeholders}`
+        : placeholders;
+    }
+
+    if (unsupportedImageTypes.length > 0) {
+      const placeholders = unsupportedImageTypes
+        .map(createUnsupportedImageFormatPlaceholder)
+        .join('\n');
+      processedTextContent = processedTextContent
+        ? `${processedTextContent}\n\n${placeholders}`
         : placeholders;
     }
 
@@ -620,9 +653,31 @@ export class MessageContentProcessor extends BaseProcessor {
       contentParts.push({ text: processedTextContent, type: 'text' });
     }
 
-    contentParts.push(...(await this.processImageList(visionImages)));
+    contentParts.push(...(await this.processToolImages(visionImages)));
 
     return { ...message, content: contentParts };
+  }
+
+  /**
+   * A tool result's image that cannot be loaded here (a desktop's local
+   * file-server URL relayed to the server) becomes a text note: one unreadable
+   * image must not fail the whole request, and every later one in the topic.
+   */
+  private async processToolImages(images: any[]): Promise<UserMessageContentPart[]> {
+    return Promise.all(
+      images.map(async (image) => {
+        try {
+          const [part] = await this.processImageList([image]);
+          return part;
+        } catch (error) {
+          log('Tool result image could not be loaded: %O', error);
+          return {
+            text: TOOL_IMAGE_UNAVAILABLE_PLACEHOLDER,
+            type: 'text',
+          } as UserMessageContentPart;
+        }
+      }),
+    );
   }
 
   /**

@@ -1,8 +1,13 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
-import { rejectsDisabledThinkingAtEffort } from '../../../providers/anthropic/modelId';
-import type { ChatStreamPayload } from '../../../types';
+import {
+  rejectsDisabledThinkingAtEffort,
+  rejectsForcedToolChoice,
+} from '../../../providers/anthropic/modelId';
+import type { ChatStreamPayload, ChatToolChoice } from '../../../types';
+import { systemPromptText as joinSystemPrompts } from '../../../utils/systemPromptText';
+import { forcedToolChoiceInstruction, isForcedToolChoice } from '../../../utils/toolChoice';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
 import { type ComputeChatCostOptions } from '../../usageConverters/utils/computeChatCost';
 import { buildAnthropicMessages, buildAnthropicTools, buildSearchTool } from './messages';
@@ -11,6 +16,11 @@ import { resolveMaxTokens } from './resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from './resolveThinkingConfig';
 
 type AnthropicTools = Anthropic.Tool | Anthropic.WebSearchTool20250305;
+
+const toAnthropicToolChoice = (choice: ChatToolChoice): Anthropic.ToolChoice => {
+  if (typeof choice === 'object') return { name: choice.function.name, type: 'tool' };
+  return choice === 'required' ? { type: 'any' } : { type: choice };
+};
 
 /**
  * Build the default Anthropic Messages payload with LobeChat normalization.
@@ -25,6 +35,7 @@ export const buildDefaultAnthropicPayload = async (
     temperature,
     top_p,
     tools,
+    tool_choice,
     thinking,
     effort,
     enabledContextCaching = true,
@@ -40,13 +51,31 @@ export const buildDefaultAnthropicPayload = async (
     thinking,
   });
 
-  // Filter out empty/whitespace-only system prompts — Anthropic API rejects them
-  const systemMessage = messages.find((message) => message.role === 'system');
-  const userMessages = messages.filter((message) => message.role !== 'system');
-  const systemPromptText =
-    typeof systemMessage?.content === 'string' && systemMessage.content.trim()
-      ? systemMessage.content
+  const resolvedThinking = resolveClaudeThinkingConfig({
+    maxTokens: resolvedMaxTokens,
+    model,
+    thinking,
+  });
+
+  // Extended thinking and the newest Claude models refuse a forced tool choice, so the call is asked for in the prompt instead.
+  const forcedChoiceRefused =
+    isForcedToolChoice(tool_choice) &&
+    ((!!resolvedThinking && resolvedThinking.type !== 'disabled') ||
+      rejectsForcedToolChoice(model));
+  const toolChoice =
+    tool_choice && tools?.length
+      ? forcedChoiceRefused
+        ? ({ type: 'auto' } as const)
+        : toAnthropicToolChoice(tool_choice)
       : undefined;
+
+  const userMessages = messages.filter((message) => message.role !== 'system');
+  const systemPromptText = [
+    joinSystemPrompts(messages),
+    toolChoice && forcedChoiceRefused ? forcedToolChoiceInstruction(tool_choice!) : undefined,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const systemPrompts = systemPromptText
     ? ([
@@ -71,12 +100,6 @@ export const buildDefaultAnthropicPayload = async (
     postTools = postTools?.length ? [...postTools, webSearchTool] : [webSearchTool];
   }
 
-  const resolvedThinking = resolveClaudeThinkingConfig({
-    maxTokens: resolvedMaxTokens,
-    model,
-    thinking,
-  });
-
   if (resolvedThinking && resolvedThinking.type !== 'disabled') {
     return {
       max_tokens: resolvedMaxTokens,
@@ -85,6 +108,7 @@ export const buildDefaultAnthropicPayload = async (
       ...(effort ? { output_config: { effort } } : {}),
       system: systemPrompts,
       thinking: resolvedThinking as Anthropic.MessageCreateParams['thinking'],
+      ...(toolChoice && { tool_choice: toolChoice }),
       tools: postTools as Anthropic.MessageCreateParams['tools'],
     } as Anthropic.MessageCreateParams;
   }
@@ -110,6 +134,7 @@ export const buildDefaultAnthropicPayload = async (
     model,
     system: systemPrompts,
     temperature: resolvedSamplingParams.temperature,
+    ...(toolChoice && { tool_choice: toolChoice }),
     tools: postTools as Anthropic.MessageCreateParams['tools'],
     ...(resolvedThinking
       ? { thinking: resolvedThinking as Anthropic.MessageCreateParams['thinking'] }
@@ -128,19 +153,37 @@ export const buildDefaultAnthropicPayload = async (
   return basePayload;
 };
 
+const toPricingOptions = (cacheTTL: string | undefined): ComputeChatCostOptions | undefined =>
+  cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;
+
 /**
- * Resolve cache-aware pricing options for usage cost calculation.
+ * Resolve cache-aware pricing options for usage cost calculation on a Messages-compatible
+ * provider. It reports only a TTL the request states, never Anthropic's implicit default: see
+ * {@link resolveAnthropicPricingOptions} for Anthropic's own cache.
  */
 export const resolveDefaultAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
-): ComputeChatCostOptions | undefined => {
-  const cacheTTL = resolveCacheTTL(requestPayload, {
-    messages: anthropicPayload.messages,
-    system: anthropicPayload.system,
-  });
+): ComputeChatCostOptions | undefined =>
+  toPricingOptions(
+    resolveCacheTTL(requestPayload, {
+      messages: anthropicPayload.messages,
+      system: anthropicPayload.system,
+    }),
+  );
 
-  if (!cacheTTL) return undefined;
-
-  return { lookupParams: { ttl: cacheTTL } };
-};
+/**
+ * Pricing options for Anthropic's own cache, where a `cache_control` block without a TTL lives
+ * for the default 5 minutes. The TTL also becomes the message's recorded prompt cache lifetime.
+ */
+export const resolveAnthropicPricingOptions = (
+  requestPayload: ChatStreamPayload,
+  anthropicPayload: Anthropic.MessageCreateParams,
+): ComputeChatCostOptions | undefined =>
+  toPricingOptions(
+    resolveCacheTTL(
+      requestPayload,
+      { messages: anthropicPayload.messages, system: anthropicPayload.system },
+      { anthropicCache: true },
+    ),
+  );

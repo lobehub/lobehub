@@ -1,0 +1,140 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { runCredentialCommand } from './credentialCommand';
+
+const hostSupportsJobs =
+  process.platform === 'linux' &&
+  ['arm64', 'x64'].includes(process.arch) &&
+  (await promisify(execFile)('/usr/bin/python3', [
+    '-I',
+    '-c',
+    'import ctypes,sys; sys.exit(ctypes.CDLL(None).syscall(444,0,0,1)<6)',
+  ]).then(
+    () => true,
+    () => false,
+  ));
+const job = {
+  command: 'printf ok',
+  env: { EXAMPLE_TOKEN: 'fixture-token' },
+  sandbox: false,
+  sandboxNetwork: false,
+};
+const directories: string[] = [];
+const directory = async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'credential-command-test-'));
+  directories.push(dir);
+  return dir;
+};
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(directories.splice(0).map((dir) => rm(dir, { force: true, recursive: true })));
+});
+
+it.runIf(!hostSupportsJobs)('refuses to run without process containment', async () => {
+  expect(await runCredentialCommand(job)).toMatchObject({ success: false });
+});
+
+describe.runIf(hostSupportsJobs)('contained managed command', () => {
+  it('scrubs both streams after joining chunks, overlaps and interrupted suffixes', async () => {
+    const result = await runCredentialCommand({
+      ...job,
+      env: { A_KEY: 'fixture-token', B_KEY: 'token-value' },
+      command: `printf 'out:fixture-'; sleep 0.1; printf 'token-value.end'; printf 'err:fixture-' >&2; exit 7`,
+    });
+    expect(result).toEqual({
+      exitCode: 7,
+      stderr: 'err:[redacted]',
+      stdout: 'out:[redacted].end',
+      success: false,
+    });
+  });
+
+  it('runs an already-installed tool with the platform CA and all scoped database URLs but no platform secrets', async () => {
+    const dir = await directory();
+    const env = {
+      CLOUD_DATABASE_URL: 'fixture-cloud',
+      DATABASE_URL: 'fixture-db',
+      LOBEHUB_DATABASE_URL: 'fixture-platform-db',
+      MARKET_DATABASE_URL: 'fixture-market',
+    };
+    await writeFile(
+      path.join(dir, 'fixture-tool'),
+      `#!/bin/sh\nset -eu\n: "\${DATABASE_URL:?}" "\${CLOUD_DATABASE_URL:?}" "\${MARKET_DATABASE_URL:?}" "\${LOBEHUB_DATABASE_URL:?}"\n[ "$SSL_CERT_FILE" = /fixture/ca ] && [ -z "\${LOBEHUB_MANAGED_DEVICE_SECRET+x}" ] && [ -z "\${LOBEHUB_JWT+x}" ] && printf 'ready'\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+    vi.stubEnv('SSL_CERT_FILE', '/fixture/ca');
+    vi.stubEnv('LOBEHUB_MANAGED_DEVICE_SECRET', 'fixture-never-forward');
+    vi.stubEnv('LOBEHUB_JWT', 'other-never-forward');
+    const result = await runCredentialCommand({
+      ...job,
+      cwd: dir,
+      env,
+      // Opening the launching process's environment must be denied even to the same UID. No
+      // data is read, printed or inspected; the test uses only the access decision.
+      command: `if (exec 3</proc/${process.pid}/environ) 2>/dev/null; then exit 1; fi; fixture-tool`,
+    });
+    expect(result).toMatchObject({ stdout: 'ready', success: true });
+  });
+
+  it.each([
+    'PATH',
+    'LOBEHUB_CLI_API_KEY',
+    'LD_PRELOAD',
+    'NODE_OPTIONS',
+    'BASH_ENV',
+    'SSL_CERT_FILE',
+    'GIT_SSL_KEY',
+    'invalid-name',
+  ])('does not execute with a credential named %s', async (key) => {
+    expect(
+      await runCredentialCommand({ ...job, env: { ...job.env, [key]: 'fixture' } }),
+    ).toMatchObject({ success: false });
+  });
+
+  it('returns no partial prefix when the output budget is exceeded', async () => {
+    const result = await runCredentialCommand({
+      ...job,
+      command: `head -c 65530 /dev/zero | tr '\\000' x; printf '%s' "$EXAMPLE_TOKEN"`,
+    });
+    expect(result).toMatchObject({ success: false });
+    expect(result.stdout).toBeUndefined();
+    expect(result.stderr).toBeUndefined();
+  });
+
+  it('reclaims a daemonized descendant even after the foreground shell exits', async () => {
+    const result = await runCredentialCommand({
+      ...job,
+      command: `setsid sleep 60 >/dev/null 2>&1 & printf '%s' "$!"; sleep 0.1`,
+    });
+    expect(result.success).toBe(true);
+    expect(() => process.kill(Number(result.stdout), 0)).toThrow(
+      expect.objectContaining({ code: 'ESRCH' }),
+    );
+  });
+
+  it('terminates the foreground job and detached descendants at its deadline', async () => {
+    const cwd = await directory();
+    const result = await runCredentialCommand({
+      ...job,
+      cwd,
+      command: `setsid sleep 60 >/dev/null 2>&1 & echo "$!" > child; echo "$$" > shell; sleep 60`,
+    });
+    expect(result.success).toBe(false);
+    for (const file of ['child', 'shell']) {
+      const pid = Number(await readFile(path.join(cwd, file), 'utf8'));
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+    }
+  }, 26_000);
+
+  it('refuses a sandboxed command without an authorized fence root', async () => {
+    expect(await runCredentialCommand({ ...job, sandbox: true })).toMatchObject({ success: false });
+  });
+});

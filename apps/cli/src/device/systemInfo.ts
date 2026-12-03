@@ -8,9 +8,9 @@ import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolv
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { CodexAppServerClient } from '@lobechat/heterogeneous-agents/spawn';
 import { getShellInfo } from '@lobechat/local-file-shell';
-import { CODEX_COLLABORATION_MODE_RUNTIME } from '@lobechat/types';
+import { CODEX_ACCOUNT_ROUTING_RUNTIME, CODEX_COLLABORATION_MODE_RUNTIME } from '@lobechat/types';
 
-import { CLI_CONFIG_DIR_NAME } from '../constants/identity';
+import { resolveCliDirName } from '../constants/identity';
 import { cliVersion } from '../pkg';
 import type { BrowserDevice } from '../tools/browser';
 import type { ComputerUseDevice } from '../tools/computerUse';
@@ -75,11 +75,13 @@ async function supportsNativeCodex(): Promise<boolean> {
 /**
  * Native agent runtimes the resolved binaries support; one handshake per call.
  * `codex-collaboration-mode-v1` says this `lh` also takes the Codex Plan switch.
+ * `codex-account-routing-v1` does not depend on the binary: this `lh` checks a
+ * Codex run's routed account against its login, so an account pool may use it.
  */
 export async function probeNativeRuntimes(): Promise<string[]> {
   return (await supportsNativeCodex())
-    ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME]
-    : [];
+    ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, CODEX_ACCOUNT_ROUTING_RUNTIME]
+    : [CODEX_ACCOUNT_ROUTING_RUNTIME];
 }
 
 /**
@@ -120,10 +122,13 @@ export async function collectSystemInfo(
     musicPath: path.join(home, 'Music'),
     picturesPath: path.join(home, 'Pictures'),
     supportedAgentRuntimes: await nativeRuntimes.get(),
+    // Tunneled MCP calls run with their MCP Apps options, and views are read
+    // here (`readMcpUiResource`), so the server keeps a result's view.
+    supportedMcpFeatures: ['apps'],
     // Tunneled MCP calls (stdio / local-network servers) run on this machine.
     supportedToolCallTypes: ['tool', 'mcp'],
     ...(supportedTools.length > 0 && { supportedTools }),
-    userDataPath: path.join(home, CLI_CONFIG_DIR_NAME),
+    userDataPath: path.join(home, resolveCliDirName()),
     videosPath: path.join(home, videosDir),
     workingDirectory: process.cwd(),
   };

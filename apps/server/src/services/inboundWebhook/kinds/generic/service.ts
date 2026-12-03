@@ -11,6 +11,7 @@ import {
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
+import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
@@ -18,7 +19,6 @@ import { inboundWebhooks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
-import { assertChannelDelivery } from '../../channelDelivery';
 import { receiveInboundWebhook } from '../../receiver';
 import { generateWebhookToken } from './token';
 
@@ -225,7 +225,10 @@ export async function updateGenericWebhook(
   return asGeneric(updated);
 }
 
-/** Replace the key; the previous one stops working at once, and the URL stays as it was. */
+/**
+ * Replace the key; the previous one stops working at once. The URL stays, but a caller that sends
+ * the key as `?key=` needs the new key in its URL.
+ */
 export async function rotateGenericWebhookToken(
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,

@@ -1,6 +1,11 @@
+import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
 
+import {
+  CHANNEL_DELIVERY_INSTRUCTION,
+  createWebhookChannelReportHook,
+} from '@/business/server/channel/runDelivery';
 import { AgentModel } from '@/database/models/agent';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
@@ -13,15 +18,11 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/foregroundIntervention';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
-import {
-  CHANNEL_DELIVERY_INSTRUCTION,
-  CHANNEL_DELIVERY_INTERVENTION,
-  createWebhookChannelReportHook,
-} from './channelDelivery';
 import { getInboundWebhookKind } from './kinds';
 import type { InboundWebhookKindHandler } from './kinds/types';
 import { removeInboundWebhook } from './lifecycle';
 import { RUN_WINDOW_MS, RUNS_PER_WINDOW } from './limits';
+import { CHANNEL_DELIVERY_INTERVENTION } from './reportRun';
 import {
   claimWebhookSignals,
   releaseWebhookSignalClaim,
@@ -287,6 +288,16 @@ async function runClaim(
       await settle('ignored', 'feature_disabled');
       return { outcome: 'ignored' };
     }
+    // A webhook that delivers to a Channel posts the run's answer there once it completes. When this
+    // server has nowhere to post (no Channel implementation), running would end in an answer no one
+    // receives while the event reads as delivered, so the delivery is reported as unavailable instead.
+    const delivery = claim.row.config.delivery;
+    const reportHook = delivery ? createWebhookChannelReportHook(db, id) : undefined;
+    if (delivery && !reportHook) {
+      await model.update(id, { lastError: 'channel_unavailable' });
+      await settle('failed', 'channel_unavailable');
+      return { outcome: 'failed' };
+    }
     const intervention = deps.intervention ?? resolveForegroundInterventionConfig;
     const plan = await kind.planWake({
       batch,
@@ -316,8 +327,6 @@ async function runClaim(
         await model.releaseWake(id, reserved);
         return { outcome: 'deferred' };
       }
-      // A webhook that delivers to a Channel posts the run's answer there once it completes.
-      const delivery = claim.row.config.delivery;
       const result = await execute({
         agentId: row.agentId,
         ...(run.topicId ? { appContext: { topicId: run.topicId } } : {}),
@@ -325,7 +334,9 @@ async function runClaim(
         markTopicRunning: true,
         externalOrigin: run.externalOrigin,
         ...(delivery && {
-          hooks: [createWebhookChannelReportHook(db, id)],
+          // Its answer may be a card; the cards it draws are posted with it, like a Channel reply's.
+          additionalPluginIds: [A2uiIdentifier],
+          hooks: reportHook ? [reportHook] : [],
           instructions: CHANNEL_DELIVERY_INSTRUCTION,
         }),
         prompt: run.prompt,

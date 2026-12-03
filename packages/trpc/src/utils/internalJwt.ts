@@ -26,8 +26,20 @@ export const HETERO_OPERATION_JWT_ISSUER = 'urn:lobehub:internal';
 export const HETERO_OPERATION_JWT_AUDIENCE = 'urn:lobehub:hetero-operation';
 export const HETERO_OPERATION_JWT_PURPOSE = 'hetero-operation';
 
+/**
+ * `caller:act` lets the token act as its `sub` on ordinary user endpoints, for
+ * the `lh` commands an agent runs during a device run. It is accepted only
+ * while the operation is running and only in the operation's workspace (see
+ * `authorizeHeteroCallerToken`).
+ *
+ * `model:relay` lets a deployment's model relay accept the token as a run's
+ * credential for a model provider whose real credential stays on the server.
+ * Give it only to a token minted for that purpose, never with `caller:act`, so
+ * one exported from the run cannot reach anything but the relay.
+ */
 export type HeteroOperationCapability =
   | 'acceptance:evidence'
+  | 'caller:act'
   | 'channel:message'
   | 'channel:read'
   | 'goal:manage'
@@ -35,11 +47,14 @@ export type HeteroOperationCapability =
   | 'hetero:ingest'
   | 'hetero:intervention:read'
   | 'model:invoke'
+  | 'model:relay'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
   aud: typeof HETERO_OPERATION_JWT_AUDIENCE;
   capabilities: HeteroOperationCapability[];
+  /** `devices.deviceId` the run was dispatched to, when the token is bound to it. */
+  device_id?: string;
   exp: number;
   iat: number;
   iss: typeof HETERO_OPERATION_JWT_ISSUER;
@@ -177,10 +192,20 @@ export const signUserJWT = async (
 /**
  * Sign a long-lived OIDC-compatible JWT for hetero-agent operations.
  * Claude Code / Codex tasks can run for hours; this 4-hour token prevents
- * heteroIngest / heteroFinish from returning 401 mid-execution.
+ * heteroIngest / heteroFinish from returning 401 mid-execution. A token with
+ * `caller:act` is refused on user endpoints as soon as its run ends, so the
+ * expiry only bounds a run that never ends.
  */
 export const signHeteroOperationJWT = async (params: {
   capabilities: HeteroOperationCapability[];
+  /** Bind the token to the device the run is dispatched to (`device_id`). */
+  deviceId?: string;
+  /**
+   * Token lifetime (a `jose` time span such as `'24h'`). Default `'4h'`. Only
+   * for a token every use of which re-checks that its operation is running,
+   * so a longer one still stops working when the run ends.
+   */
+  expiresIn?: string;
   model?: string;
   operationId: string;
   providerId?: string;
@@ -191,6 +216,7 @@ export const signHeteroOperationJWT = async (params: {
 
   return new SignJWT({
     capabilities: params.capabilities,
+    ...(params.deviceId ? { device_id: params.deviceId } : {}),
     ...(params.model ? { model: params.model } : {}),
     operation_id: params.operationId,
     ...(params.providerId ? { provider_id: params.providerId } : {}),
@@ -203,7 +229,7 @@ export const signHeteroOperationJWT = async (params: {
     .setSubject(params.userId)
     .setJti(randomUUID())
     .setIssuedAt()
-    .setExpirationTime('4h')
+    .setExpirationTime(params.expiresIn ?? '4h')
     .sign(key);
 };
 
@@ -233,16 +259,19 @@ export const validateHeteroOperationClaims = (
     !capabilities.every((capability) =>
       [
         'acceptance:evidence',
+        'caller:act',
         'channel:message',
         'channel:read',
         'goal:manage',
         'model:invoke',
+        'model:relay',
         'hetero:ingest',
         'hetero:finish',
         'hetero:intervention:read',
         'work:write',
       ].includes(capability as string),
     ) ||
+    (payload.device_id !== undefined && typeof payload.device_id !== 'string') ||
     (payload.model !== undefined && typeof payload.model !== 'string') ||
     (payload.provider_id !== undefined && typeof payload.provider_id !== 'string') ||
     (payload.workspace_id !== undefined && typeof payload.workspace_id !== 'string')
@@ -325,6 +354,43 @@ export const signManagedDeviceToken = async (params: {
     .sign(key);
 
   return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
+};
+
+/** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
+export interface ManagedDevicePrincipal {
+  deviceId: string;
+  expiresAt: number;
+  sub: string;
+  workspaceId?: string;
+}
+
+export const validateManagedDeviceJWT = async (
+  token: string,
+): Promise<ManagedDevicePrincipal | null> => {
+  try {
+    const { payload } = await verifyJwt(token, {
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'sub', 'purpose', 'device_id'],
+    });
+    const { device_id: deviceId, exp, sub, workspace_id: workspaceId } = payload;
+    if (
+      payload.purpose !== MANAGED_DEVICE_JWT_PURPOSE ||
+      typeof exp !== 'number' ||
+      !Number.isFinite(exp) ||
+      typeof deviceId !== 'string' ||
+      !deviceId.trim() ||
+      deviceId.length > 64 ||
+      typeof sub !== 'string' ||
+      !sub.trim() ||
+      (workspaceId !== undefined && workspaceId !== sub)
+    )
+      return null;
+
+    return { deviceId, expiresAt: exp * 1000, sub, workspaceId };
+  } catch {
+    // JOSE/configuration errors may contain the received token or key material.
+    return null;
+  }
 };
 
 /**
@@ -414,3 +480,73 @@ const describeRejection = (token: string, error: unknown) => {
     return reason;
   }
 };
+
+/** A device callback ticket, deliberately unusable as a user/OIDC or agent-operation token. */
+export interface McpDeviceGrant {
+  apiName: string;
+  assistantMessageId: string;
+  deviceId: string;
+  identifier: string;
+  operationId: string;
+  toolCallId: string;
+  toolMessageId?: string;
+  userId: string;
+  workspaceId: string;
+}
+
+const MCP_DEVICE_AUDIENCE = 'urn:lobehub:mcp-device-callback';
+export async function signMcpDeviceGrant(grant: McpDeviceGrant, deadline: number) {
+  const { key, kid } = await getSigningKey();
+  return new SignJWT({
+    grant: { ...grant, deadline: Math.min(deadline, Date.now() + 15 * 60_000) },
+    purpose: 'mcp-device-callback',
+  })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setIssuer(HETERO_OPERATION_JWT_ISSUER)
+    .setAudience(MCP_DEVICE_AUDIENCE)
+    .setSubject(grant.userId)
+    .setJti(randomUUID())
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Math.min(deadline, Date.now() + 15 * 60_000) / 1000))
+    .sign(key);
+}
+
+export async function validateMcpDeviceGrant(
+  token: string,
+): Promise<(McpDeviceGrant & { deadline: number }) | null> {
+  try {
+    const { payload } = await verifyJwt(token, {
+      algorithms: ['RS256'],
+      issuer: HETERO_OPERATION_JWT_ISSUER,
+      audience: MCP_DEVICE_AUDIENCE,
+    });
+    if (
+      payload.purpose !== 'mcp-device-callback' ||
+      !payload.grant ||
+      typeof payload.grant !== 'object'
+    )
+      return null;
+    const grant = payload.grant as Record<string, unknown>;
+    if (
+      ![
+        'assistantMessageId',
+        'apiName',
+        'deviceId',
+        'identifier',
+        'operationId',
+        'toolCallId',
+        'userId',
+        'workspaceId',
+      ].every((key) => typeof grant[key] === 'string' && grant[key]) ||
+      payload.sub !== grant.userId ||
+      typeof grant.deadline !== 'number' ||
+      !Number.isFinite(grant.deadline) ||
+      grant.deadline <= Date.now() ||
+      (grant.toolMessageId !== undefined && typeof grant.toolMessageId !== 'string')
+    )
+      return null;
+    return grant as unknown as McpDeviceGrant & { deadline: number };
+  } catch {
+    return null;
+  }
+}

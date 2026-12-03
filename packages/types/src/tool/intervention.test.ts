@@ -34,4 +34,13 @@ describe('classifyToolInterventionPresentation', () => {
       surface: 'binary',
     });
   });
+
+  it('requires opening the device credential consent card instead of approving a batch or notification', () => {
+    expect(classifyToolInterventionPresentation('lobe-creds', 'authorizeDeviceCredential')).toEqual(
+      {
+        interactionKind: 'tool_approval',
+        surface: 'form',
+      },
+    );
+  });
 });

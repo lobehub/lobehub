@@ -183,7 +183,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
             <Button disabled={saving} size="small" onClick={cancel}>
               {t('common.cancel')}
             </Button>
-            <Button loading={saving} size="small" type="primary" onClick={handleSave}>
+            <Button loading={saving} size="small" variant="primary" onClick={handleSave}>
               {t('common.save')}
             </Button>
           </Flexbox>

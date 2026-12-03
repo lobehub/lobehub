@@ -89,7 +89,7 @@ const DateRangeContent = memo(() => {
         <Button disabled={submitting} onClick={close}>
           {t('analysis.modal.cancel')}
         </Button>
-        <Button loading={submitting} type={'primary'} onClick={handleSubmit}>
+        <Button loading={submitting} variant={'primary'} onClick={handleSubmit}>
           {t('analysis.modal.submit')}
         </Button>
       </Flexbox>

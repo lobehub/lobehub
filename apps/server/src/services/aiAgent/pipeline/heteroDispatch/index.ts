@@ -172,20 +172,33 @@ const dispatchHeteroAgentImpl = async (
   //   the builder finds no criteria to file evidence against. It never throws,
   //   and neither the preparation nor the routing reads the plan;
   // - the run preparation: resume session, operation JWT, topic repos, GitHub
-  //   token, recovery history, sandbox placement, system contexts and the CLI
-  //   request (the JWT is still minted only after the row above persisted);
+  //   token (sandbox runs only, so it waits for the routing), recovery
+  //   history, sandbox placement, system contexts and the CLI request (the
+  //   JWT is still minted only after the row above persisted);
   // - the routing: execution plans and device workspaces, reads only.
   // A failure rethrows in this order, the order they used to run in.
+  const routingPromise = traceHeteroStage('resolve_routing', () =>
+    resolveHeteroRouting(deps, ctx, input),
+  );
   const [, prepared, routing] = await settleInOrder([
     traceHeteroStage('wait_verify_plan', () => completionLifecycle.waitForVerifyPlan(operationId)),
-    traceHeteroStage('prepare', () => prepareHeteroRun(deps, ctx, input, operationId)),
-    traceHeteroStage('resolve_routing', () => resolveHeteroRouting(deps, ctx, input)),
+    traceHeteroStage('prepare', () =>
+      prepareHeteroRun(deps, ctx, input, operationId, {
+        runsInSandbox: routingPromise.then(
+          (resolved) => resolved.deviceHeteroPlan?.kind === 'sandbox',
+          () => false,
+        ),
+      }),
+    ),
+    routingPromise,
   ]);
   const {
     cliDeviceId,
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
+    poolAssignment,
+    poolFailure,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,
@@ -460,6 +473,8 @@ const dispatchHeteroAgentImpl = async (
       cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
+      poolAssignment,
+      poolFailure,
       prepared,
     };
     let failure: ExecAgentResult | undefined;

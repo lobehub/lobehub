@@ -108,7 +108,7 @@ export const List = memo<ListProps>(({ defaultKind }) => {
         description={t('knowledgeBase.picker.libraryEmpty')}
         icon={BookOpen}
         action={
-          <Button icon={<Icon icon={PlusIcon} />} type={'primary'} onClick={createLibrary}>
+          <Button icon={<Icon icon={PlusIcon} />} variant={'primary'} onClick={createLibrary}>
             {t('knowledgeBase.picker.createLibrary')}
           </Button>
         }

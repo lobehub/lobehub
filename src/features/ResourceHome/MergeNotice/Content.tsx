@@ -74,7 +74,7 @@ export const DocsMergeNoticeContent = memo(() => {
         />
       </Flexbox>
       <Flexbox horizontal justify={'flex-end'}>
-        <Button type={'primary'} onClick={() => close()}>
+        <Button variant={'primary'} onClick={() => close()}>
           {t('docs.mergeNotice.confirm')}
         </Button>
       </Flexbox>

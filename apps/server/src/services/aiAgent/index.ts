@@ -100,6 +100,7 @@ import type { SubAgentLlmRelayRequest } from './subAgentLlmRelay';
 import { closeSubAgentLlmRelay, openSubAgentLlmRelay } from './subAgentLlmRelay';
 import type { SubAgentRunDeps } from './subAgentRuns';
 import {
+  armSubAgentTimeout,
   cancelSubAgentThreadRun,
   execAgentMember,
   execAgentThreadRun,
@@ -624,7 +625,10 @@ export class AiAgentService {
    */
   async execGroupAgent(
     params: ExecGroupAgentParams &
-      Pick<InternalExecAgentParams, 'clientIds' | 'fileIds' | 'interactiveStart'>,
+      Pick<
+        InternalExecAgentParams,
+        'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart' | 'oauthClientId'
+      >,
   ): Promise<ExecGroupAgentResult> {
     const {
       agentId,
@@ -669,7 +673,9 @@ export class AiAgentService {
     // metadata and drives supervisor-flavored UI rendering.
     const result = await this.execAgent({
       agentId,
+      apiKeyId: params.apiKeyId,
       appContext: { groupId, orchestrationRole: 'supervisor', topicId },
+      oauthClientId: params.oauthClientId,
       autoStart: true,
       clientIds,
       fileIds,
@@ -848,8 +854,8 @@ export class AiAgentService {
    * sub-agent so it cannot recursively spawn more sub-agents, and it registers
    * the bridge that backfills the parent's placeholder tool message.
    */
-  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> =>
-    execAgentThreadRun(this.subAgentRunDeps, params, {
+  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> => {
+    const result = await execAgentThreadRun(this.subAgentRunDeps, params, {
       background: params.background,
       chatConfig: params.chatConfig,
       deviceId: params.deviceId,
@@ -862,7 +868,11 @@ export class AiAgentService {
       model: params.model,
       provider: params.provider,
       resumeParentOnComplete: true,
+      timeLimitMs: params.timeout,
     });
+    await armSubAgentTimeout(this.subAgentRunDeps, params, result);
+    return result;
+  };
 
   /**
    * Stop a running `lobe-agent.callSubAgent` child for the agent that
