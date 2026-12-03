@@ -197,12 +197,33 @@ export class AgentQuotaService {
         metadata: { ...account.metadata, extraUsage: params.extraUsage },
       });
     }
-    await this.ingestReadings(account.id, params.readings, params.deviceId);
+    const readings = await this.dropStoredReadings(account.id, params.readings);
+    await this.ingestReadings(account.id, readings, params.deviceId);
     // Ingestion is the only moment new evidence arrives, so it is also the only
     // sensible calibration trigger. Cheap and self-guarding: without enough clean
     // windows `recalibrate` writes nothing rather than guessing.
-    await this.recalibrate(account.id);
+    if (readings.length > 0) await this.recalibrate(account.id);
     return account;
+  };
+
+  /**
+   * Drop readings already stored as a bucket's newest. Two reporters on one
+   * machine (the desktop panel and its gateway connection) can hand in the
+   * same cached sample, and snapshots are append-only.
+   */
+  private dropStoredReadings = async (
+    accountId: string,
+    readings: QuotaLimitReading[],
+  ): Promise<QuotaLimitReading[]> => {
+    if (readings.length === 0) return readings;
+    const stored = new Set(
+      (await this.snapshots.latestPerBucket(accountId)).map((row) =>
+        JSON.stringify([row.limitType, row.scopeKey, row.capturedAt.getTime()]),
+      ),
+    );
+    return readings.filter(
+      (r) => !stored.has(JSON.stringify([r.limitType, r.scopeKey, r.capturedAt])),
+    );
   };
 
   /**

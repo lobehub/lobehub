@@ -38,10 +38,12 @@ export const worktreeBranch = (
   threadId: string | null,
   deviceId: string,
   sourceDirectory: string,
+  /** How many earlier worktrees of this branch were dropped; see {@link dropMissingWorktree}. */
+  drops = 0,
 ) =>
   `lobe-channel/${memberId.replaceAll('-', '').slice(0, 12)}-${worktreeKey(threadId)}-${shortHash(
     `${deviceId}\0${sourceDirectory}`,
-  )}`;
+  )}${drops > 0 ? `-r${drops}` : ''}`;
 
 /** The branch's worktree, while the member still runs in the directory it was cut from. */
 export const assignedWorktree = (
@@ -124,7 +126,13 @@ export const findWorktreeCandidate = async (
   if (!deviceUserId) return;
 
   return {
-    branch: worktreeBranch(member.id, job.threadId, deviceId, workingDirectory),
+    branch: worktreeBranch(
+      member.id,
+      job.threadId,
+      deviceId,
+      workingDirectory,
+      (member.metadata as ChannelMemberMetadata | null)?.worktreeDrops?.[worktreeKey(job.threadId)],
+    ),
     deviceId,
     deviceUserId,
     memberId: member.id,
@@ -211,4 +219,50 @@ export const markWorktreeUnavailable = async (
   await audit(tx, channelId, 'worktree_unavailable', member.id, {
     reason: reason.slice(0, 500),
   });
+};
+
+/**
+ * The run's worktree folder no longer exists on the device (removed by hand, `git worktree
+ * prune`, a disk cleanup). Without this every later reply in the branch would be sent back to
+ * the missing folder and fail the same way. Forgets the assignment when it is still the one the
+ * run used, so the next reply runs in the configured directory or gets a fresh worktree.
+ * Returns whether an assignment was dropped.
+ */
+export const dropMissingWorktree = async (
+  tx: Transaction,
+  channelId: string,
+  memberId: string,
+  threadId: string | null,
+  ran: { branch: string; path: string },
+): Promise<boolean> => {
+  const [member] = await tx
+    .select()
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.id, memberId)));
+  if (!member) return false;
+  const metadata = (member.metadata ?? {}) as ChannelMemberMetadata;
+  const key = worktreeKey(threadId);
+  const worktree = metadata.worktrees?.[key];
+  if (!worktree || worktree.branch !== ran.branch || worktree.path !== ran.path) return false;
+
+  const { [key]: _dropped, ...worktrees } = metadata.worktrees ?? {};
+  await tx
+    .update(channelMembers)
+    .set({
+      metadata: {
+        ...metadata,
+        worktreeDrops: {
+          ...metadata.worktreeDrops,
+          [key]: (metadata.worktreeDrops?.[key] ?? 0) + 1,
+        },
+        worktrees,
+      },
+    })
+    .where(eq(channelMembers.id, member.id));
+  await audit(tx, channelId, 'worktree_dropped', member.id, {
+    branch: worktree.branch,
+    path: worktree.path,
+    threadId,
+  });
+  return true;
 };

@@ -97,6 +97,21 @@ const SHARE_REFUSAL_MESSAGES: Record<string, string> = {
 
 const shareRefusal = (type: string) => new ChannelDispatchError(type, SHARE_REFUSAL_MESSAGES[type]);
 
+const WORKING_DIRECTORY_NOT_FOUND = 'working_directory_not_found';
+
+/** The run could not start because its working directory no longer exists on the device. */
+const isWorkingDirectoryMissing = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false;
+  const { body, code, type } = error as { body?: unknown; code?: unknown; type?: unknown };
+  return (
+    type === WORKING_DIRECTORY_NOT_FOUND ||
+    code === WORKING_DIRECTORY_NOT_FOUND ||
+    (!!body &&
+      typeof body === 'object' &&
+      (body as { code?: unknown }).code === WORKING_DIRECTORY_NOT_FOUND)
+  );
+};
+
 /** The failure a refused dispatch records: its type and text, when the requester can act on it. */
 const dispatchFailure = (error: unknown): { message: string; type: string } | undefined => {
   if (error instanceof ChannelDispatchError) return { message: error.message, type: error.type };
@@ -712,6 +727,10 @@ export class ChannelCoordinator {
         workspaceId: operation.workspaceId,
       });
     } else if (['error', 'interrupted', 'abandoned'].includes(operation.status)) {
+      // The branch's worktree folder was removed on the device: forget it, so a retry runs in
+      // the configured directory or a fresh worktree instead of failing the same way again.
+      if (isWorkingDirectoryMissing(operation.error))
+        await this.executions.dropMissingWorktree(channelId, jobId);
       await this.executions.fail(channelId, jobId, {
         message: 'Agent execution ended without a reply',
       });

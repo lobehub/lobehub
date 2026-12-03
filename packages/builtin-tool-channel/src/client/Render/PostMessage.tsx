@@ -28,23 +28,29 @@ export const PostMessageRender = memo<
   return (
     <Flexbox gap={8} paddingBlock={8}>
       <Text type={'secondary'}>
-        {t(
-          pluginState.threadId
-            ? 'builtins.lobe-channel.postedToThread'
-            : 'builtins.lobe-channel.postedTo',
-          { channel: pluginState.channelTitle },
-        )}
+        {pluginState.person
+          ? t('builtins.lobe-channel.postedToPerson', { name: pluginState.person })
+          : t(
+              pluginState.threadId
+                ? 'builtins.lobe-channel.postedToThread'
+                : 'builtins.lobe-channel.postedTo',
+              { channel: pluginState.channelTitle },
+            )}
         {pluginState.cards > 0 &&
           ` · ${t('builtins.lobe-channel.postedCards', { count: pluginState.cards })}`}
+        {pluginState.awaitingApproval && ` · ${t('builtins.lobe-channel.postedAwaitingApproval')}`}
       </Text>
       {args?.content && (
         <div style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
           {args.content.slice(0, 600)}
         </div>
       )}
-      <a href={pluginState.url} rel={'noreferrer'} target={'_blank'}>
-        {t('builtins.lobe-channel.openChannel')}
-      </a>
+      {/* Another person's direct conversation has no link: only they open it. */}
+      {pluginState.url && (
+        <a href={pluginState.url} rel={'noreferrer'} target={'_blank'}>
+          {t('builtins.lobe-channel.openChannel')}
+        </a>
+      )}
     </Flexbox>
   );
 });

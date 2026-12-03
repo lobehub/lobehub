@@ -427,6 +427,14 @@ describe('ChannelPostService.postMessage for a shared Agent’s visitor', () => 
     });
   });
 
+  it('refuses to reach a person directly, which would open a conversation as the owner', async () => {
+    const { service } = await setup();
+
+    await expect(
+      service.postMessage({ content: 'Hi', userId: fixture.ownerId }, 'c4'),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('refuses the owner’s Channels the Agent is not in', async () => {
     const { service } = await setup();
     const { channel: elsewhere } = await asOwner().create({ title: 'Owner only' });

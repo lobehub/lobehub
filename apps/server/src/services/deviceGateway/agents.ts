@@ -17,6 +17,7 @@ import type {
   ClaudeCodeQuotaSnapshot,
   CodexQuotaSnapshot,
   KimiCodeQuotaSnapshot,
+  SubscriptionAccountRouting,
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
   AgentRunCredential,
@@ -179,6 +180,8 @@ export async function dispatchAgentRun(
     args?: string[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
+    /** Codex account the device must run on; see the request message. */
+    codexAccountRouting?: SubscriptionAccountRouting;
     /** Claude Code launch source forwarded to the device; see the request message. */
     claudeCodeEntrypoint?: string;
     /** Restricts the run to connections of these clients; omitted means any client. */

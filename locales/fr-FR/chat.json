@@ -1439,8 +1439,6 @@
   "heteroAgent.antigravityQuota.error": "Impossible d’interroger le quota Antigravity. Vérifiez l’appareil et réessayez.",
   "heteroAgent.antigravityQuota.fiveHour": "5 heures",
   "heteroAgent.antigravityQuota.remainingAmount": "{{amount}} restants",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "Heure de réinitialisation atteinte. Actualisez pour vérifier le dernier quota.",
-  "heteroAgent.antigravityQuota.stale": "Affichage de la dernière interrogation. Actualisez pour confirmer le quota actuel.",
   "heteroAgent.antigravityQuota.timeout": "L’interrogation du quota a expiré. Vérifiez la connexion de l’appareil et réessayez.",
   "heteroAgent.antigravityQuota.title": "Quota Antigravity",
   "heteroAgent.antigravityQuota.tooltip": "Afficher les quotas des modèles Antigravity",

@@ -8,36 +8,57 @@ import {
 } from './createDevice';
 
 describe('resolveCreateAgentDeviceOptions', () => {
-  it('leads with chat-only, ends with the coming cloud host, and never offers this computer on the web', () => {
-    expect(resolveCreateAgentDeviceOptions(false)).toEqual(['none', 'sandbox', 'cloudHost']);
+  it('leads with chat-only, lists no cloud host by default, and never offers this computer on the web', () => {
+    expect(resolveCreateAgentDeviceOptions(false)).toEqual(['none', 'sandbox']);
+    expect(resolveCreateAgentDeviceOptions(false, 'hidden')).toEqual(['none', 'sandbox']);
   });
 
   it('offers this computer on the desktop app', () => {
-    expect(resolveCreateAgentDeviceOptions(true)).toEqual([
+    expect(resolveCreateAgentDeviceOptions(true)).toEqual(['none', 'local', 'sandbox']);
+  });
+
+  it('lists a locked cloud host last and an available one first', () => {
+    expect(resolveCreateAgentDeviceOptions(false, 'locked')).toEqual([
+      'none',
+      'sandbox',
+      'cloudHost',
+    ]);
+    expect(resolveCreateAgentDeviceOptions(true, 'available')).toEqual([
+      'cloudHost',
       'none',
       'local',
       'sandbox',
-      'cloudHost',
     ]);
   });
 });
 
 describe('stepCreateAgentDevice', () => {
-  const web = resolveCreateAgentDeviceOptions(false);
+  const web = resolveCreateAgentDeviceOptions(false, 'locked');
 
   it('moves down and up among the choosable rows', () => {
-    expect(stepCreateAgentDevice('none', 'ArrowDown', web)).toBe('sandbox');
-    expect(stepCreateAgentDevice('sandbox', 'ArrowUp', web)).toBe('none');
-    expect(stepCreateAgentDevice('none', 'ArrowRight', web)).toBe('sandbox');
-    expect(stepCreateAgentDevice('sandbox', 'ArrowLeft', web)).toBe('none');
+    expect(stepCreateAgentDevice('none', 'ArrowDown', web, 'cloudHost')).toBe('sandbox');
+    expect(stepCreateAgentDevice('sandbox', 'ArrowUp', web, 'cloudHost')).toBe('none');
+    expect(stepCreateAgentDevice('none', 'ArrowRight', web, 'cloudHost')).toBe('sandbox');
+    expect(stepCreateAgentDevice('sandbox', 'ArrowLeft', web, 'cloudHost')).toBe('none');
   });
 
-  it('skips the coming-soon cloud host and wraps around', () => {
-    expect(stepCreateAgentDevice('sandbox', 'ArrowDown', web)).toBe('none');
-    expect(stepCreateAgentDevice('none', 'ArrowUp', web)).toBe('sandbox');
+  it('skips the locked cloud host and wraps around', () => {
+    expect(stepCreateAgentDevice('sandbox', 'ArrowDown', web, 'cloudHost')).toBe('none');
+    expect(stepCreateAgentDevice('none', 'ArrowUp', web, 'cloudHost')).toBe('sandbox');
     expect(
-      stepCreateAgentDevice('sandbox', 'ArrowDown', resolveCreateAgentDeviceOptions(true)),
+      stepCreateAgentDevice(
+        'sandbox',
+        'ArrowDown',
+        resolveCreateAgentDeviceOptions(true, 'locked'),
+        'cloudHost',
+      ),
     ).toBe('none');
+  });
+
+  it('moves onto an available cloud host like any other row', () => {
+    const open = resolveCreateAgentDeviceOptions(false, 'available');
+    expect(stepCreateAgentDevice('none', 'ArrowUp', open)).toBe('cloudHost');
+    expect(stepCreateAgentDevice('cloudHost', 'ArrowDown', open)).toBe('none');
   });
 
   it('ignores other keys', () => {
@@ -58,12 +79,21 @@ describe('createAgentDeviceAgencyConfig', () => {
     });
     expect(createAgentDeviceAgencyConfig('local')).toEqual({ executionTarget: 'local' });
   });
+
+  it('binds a provisioned cloud host as a device, and stays chat-only without one', () => {
+    expect(createAgentDeviceAgencyConfig('cloudHost', 'dev-cloud')).toEqual({
+      boundDeviceId: 'dev-cloud',
+      executionTarget: 'device',
+    });
+    expect(createAgentDeviceAgencyConfig('cloudHost')).toEqual({ executionTarget: 'none' });
+  });
 });
 
 describe('resolveCreatedAgentPath', () => {
   it('opens an agent that can run on its chat and a chat-only one on its profile', () => {
     expect(resolveCreatedAgentPath('a1', 'sandbox')).toBe('/agent/a1');
     expect(resolveCreatedAgentPath('a1', 'local')).toBe('/agent/a1');
+    expect(resolveCreatedAgentPath('a1', 'cloudHost')).toBe('/agent/a1');
     expect(resolveCreatedAgentPath('a1', 'none')).toBe('/agent/a1/profile');
   });
 });

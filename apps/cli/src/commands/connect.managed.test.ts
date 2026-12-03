@@ -23,6 +23,16 @@ vi.mock('../device/systemInfo', async (importOriginal) => ({
 }));
 
 const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => ({
   ...(await importOriginal<typeof DeviceRegister>()),
   registerDevice: registerDeviceMock,
@@ -436,6 +446,11 @@ describe('connect --managed', () => {
     expect(activity.options.isBusy()).toBe(false);
     client.activeTunnelCount = 1;
     expect(activity.options.isBusy()).toBe(true);
+  });
+
+  it('does not report Codex logins over the gateway-only managed token', async () => {
+    await run();
+    expect(createCodexLoginReporterMock).not.toHaveBeenCalled();
   });
 
   it('does not create an activity hook without the variable', async () => {

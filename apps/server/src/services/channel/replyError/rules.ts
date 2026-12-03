@@ -6,6 +6,7 @@ import type {
   ChannelReplyErrorAction,
   ChannelReplyErrorDetail,
   ChannelReplyFailureKind,
+  ChatErrorDispatchContext,
   ChatMessageError,
 } from '@lobechat/types';
 import { ChatErrorType } from '@lobechat/types';
@@ -86,13 +87,31 @@ export const classifyReplyFailure = (facts: ChannelReplyErrorFacts): ChannelRepl
 export const canResumeReply = (facts: ChannelReplyErrorFacts) =>
   !!facts.job.topicId && !!facts.job.acceptedAt;
 
+const dispatchContext = (facts: ChannelReplyErrorFacts): ChatErrorDispatchContext | undefined => {
+  if (facts.share) return undefined;
+  const body = facts.operation?.error?.body as { dispatch?: unknown } | undefined;
+  const dispatch = body?.dispatch;
+  if (!dispatch || typeof dispatch !== 'object') return undefined;
+  return dispatch as ChatErrorDispatchContext;
+};
+
+const isNoBoundDeviceFailure = (facts: ChannelReplyErrorFacts): boolean =>
+  !facts.share && facts.operation?.error?.message === 'No bound device for hetero agent';
+
 /** The next steps the server can carry out for this failure, best first. */
 export const replyFailureActions = (
   kind: ChannelReplyFailureKind,
   facts: ChannelReplyErrorFacts,
 ): ChannelReplyErrorAction[] => {
   const resume = canResumeReply(facts);
+  const dispatch = dispatchContext(facts);
   const actions: ChannelReplyErrorAction[] = (() => {
+    if (
+      isNoBoundDeviceFailure(facts) ||
+      (dispatch?.stage === 'sandbox_spawn' && dispatch.missingCredential)
+    ) {
+      return ['switch_device', 'retry'];
+    }
     switch (kind) {
       case 'device': {
         return ['retry', 'switch_device'];
@@ -298,9 +317,23 @@ export const ruleBasedReplyError = (
 ): ChannelReplyErrorDraft & { kind: ChannelReplyFailureKind } => {
   const kind = classifyReplyFailure(facts);
   const name = facts.agent.name || 'Agent';
-  const copy = isChineseLocale(locale) ? ZH : EN;
+  const chinese = isChineseLocale(locale);
+  const copy = chinese ? ZH : EN;
   const visible = visibleError(facts);
   const error = errorDetail(facts, visible.errorType);
+  const dispatch = dispatchContext(facts);
+
+  let summary = copy[kind](name, !!facts.job.acceptedAt, !!facts.deviceId);
+  if (dispatch?.stage === 'sandbox_spawn' && dispatch.missingCredential) {
+    summary = chinese
+      ? `${name} 未绑定可用设备，回退到云端沙箱时缺少凭证 ${dispatch.missingCredential}，回复没能启动。请绑定在线本地设备，或在凭证管理中添加 ${dispatch.missingCredential} 后重试。`
+      : `${name} has no bound device and fell back to the cloud sandbox, which is missing ${dispatch.missingCredential}. Bind an online local device or add ${dispatch.missingCredential} in Credentials, then try again.`;
+  } else if (isNoBoundDeviceFailure(facts)) {
+    summary = chinese
+      ? `${name} 还没有绑定可执行设备，回复没能启动。请连接并绑定本地设备后再试。`
+      : `${name} has no bound device, so the reply could not start. Connect and bind a local device, then try again.`;
+  }
+
   return {
     actions: replyFailureActions(kind, facts),
     deviceId: kind === 'device' || kind === 'silence' || kind === 'network' ? facts.deviceId : null,
@@ -308,6 +341,6 @@ export const ruleBasedReplyError = (
     ...(error && { error }),
     kind,
     occurredAt: now.toISOString(),
-    summary: copy[kind](name, !!facts.job.acceptedAt, !!facts.deviceId),
+    summary,
   };
 };

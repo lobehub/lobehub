@@ -144,6 +144,13 @@ conversation with it (`metadata.agentAccess`, request key `agent-access:<grantId
 grants the share (a request grant, `AgentShareGrantSource.type = 'request'`), so a later
 `share` path admits them; a revoked share grant retires the approval at the next request.
 
+An Agent's owner can also open that conversation for someone else: asked by its owner,
+`lobe-channel.postMessage` with `userId` posts to anyone the owner could message one-on-one
+(`requirePeerRelation`) in that person's direct conversation with the Agent, opening it for them
+(`create` with `openedByOwnerId`, which binds only an untrashed Agent of that owner in the
+scope). When they cannot use the Agent, it is bound all the same, and each reply of theirs takes
+the `request` path above: nothing runs on the owner's account until the owner approves.
+
 ## Conversations between contacts
 
 `channels.peerUserId` marks a one-on-one conversation between two people (`openPeer`). One

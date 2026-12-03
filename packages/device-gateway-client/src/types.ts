@@ -391,6 +391,17 @@ export interface AgentRunRequestMessage {
    */
   claudeCodeEntrypoint?: string;
   /**
+   * Codex subscription account the run is routed to (a pool's pick, always
+   * `pinned`). A device holds one Codex login (`$CODEX_HOME`), so it only
+   * checks that login against the account and rejects the run on a mismatch.
+   * Sent only to a client advertising `codex-account-routing-v1`; omitted
+   * for other agent types and older servers.
+   */
+  codexAccountRouting?: {
+    candidates: Array<{ externalAccountId: string; name?: string }>;
+    mode: 'balanced' | 'pinned';
+  };
+  /**
    * Codex Plan switch, forwarded into the same
    * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
    */

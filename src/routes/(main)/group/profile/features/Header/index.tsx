@@ -84,6 +84,7 @@ const Header = memo(() => {
     for (const agent of members) {
       items.push({
         avatar: agent.isSupervisor ? undefined : agent.avatar || undefined,
+        backgroundColor: agent.isSupervisor ? undefined : agent.backgroundColor || undefined,
         icon: agent.isSupervisor ? <Crown size={16} /> : undefined,
         id: agent.id,
         isExternal: !agent.isSupervisor && !agent.virtual,

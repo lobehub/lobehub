@@ -190,16 +190,25 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, claudeAccountRouting] = await settleInOrder([
+  const [codexRuntime, boundDevice, accountRouting] = await settleInOrder([
     traceHeteroStage('device codex_runtime', () =>
       selectCodexDeviceDispatch({
         db: deps.db,
         heterogeneousProvider,
         heteroType,
-        readSystemInfo: (clientKinds) =>
-          deviceGateway.readDeviceSystemInfo(deps.userId, dispatchDeviceId, cliDeviceWorkspaceId, {
-            clientKinds,
-          }),
+        // A Codex pool run is pinned to the connection the pool found able to
+        // route its account; native support is judged on that connection only.
+        readSystemInfo: async (clientKinds) =>
+          poolAssignment?.clientKinds &&
+          heteroType === 'codex' &&
+          clientKinds.join() !== poolAssignment.clientKinds.join()
+            ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
+            : deviceGateway.readDeviceSystemInfo(
+                deps.userId,
+                dispatchDeviceId,
+                cliDeviceWorkspaceId,
+                { clientKinds },
+              ),
         resume: Boolean(resumeSessionId),
         userId: deps.userId,
       }),
@@ -221,6 +230,10 @@ export const dispatchToCliDevice = async (
           }),
     ),
   ]);
+  // A pool pins the run to its account whatever the agent type; the device
+  // checks it against the login of that type.
+  const claudeAccountRouting = heteroType === 'codex' ? undefined : accountRouting;
+  const codexAccountRouting = heteroType === 'codex' ? accountRouting : undefined;
   if (codexRuntime.kind === 'error') {
     return failHeteroDispatch(
       deps,
@@ -344,6 +357,7 @@ export const dispatchToCliDevice = async (
     ...uncommittedContext,
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    repos: topicRepos,
     unansweredUserTurns,
   });
   const deviceResumeFallbackSystemContext =
@@ -353,6 +367,7 @@ export const dispatchToCliDevice = async (
           ...uncommittedContext,
           agentSystemContext,
           conversationHistory,
+          repos: topicRepos,
         })
       : undefined;
 
@@ -391,7 +406,11 @@ export const dispatchToCliDevice = async (
           // Only a live client advertising the native protocol receives these wrapper flags.
           args: nativeCodex ? [...(heteroExecArgs ?? []), ...nativeCodex.args] : heteroExecArgs,
           ...(claudeAccountRouting && { claudeAccountRouting }),
-          clientKinds: nativeCodex?.clientKinds,
+          ...(codexAccountRouting && { codexAccountRouting }),
+          // A routed Codex run stays on the connection the pool found able to check it.
+          clientKinds:
+            nativeCodex?.clientKinds ??
+            (codexAccountRouting ? poolAssignment?.clientKinds : undefined),
           collaborationMode,
           cwd: deviceCwd,
           deviceId: dispatchDeviceId,
