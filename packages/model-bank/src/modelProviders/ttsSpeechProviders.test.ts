@@ -19,7 +19,7 @@ describe.each([
     enumValue: ModelProvider.FishAudio,
     exported: ExportedFishCard,
     id: 'fishaudio',
-    models: ['s2.1-pro', 'drama-3', 's2-pro', 's1'],
+    models: ['s3-pro', 's2.1-pro', 'drama-3', 's2-pro', 's1'],
     name: 'Fish Audio',
     proxy: 'https://api.fish.audio',
   },

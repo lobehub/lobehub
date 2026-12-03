@@ -5,7 +5,7 @@ import {
 } from '../const/ttsParameters';
 import type { AITTSModelCard } from '../types/aiModel';
 
-// API prices per million UTF-8 bytes: $15 for S2.1 Pro, S2 Pro and S1, $50 for Drama 3
+// API prices per million UTF-8 bytes: $15 for S3 Pro, S2.1 Pro, S2 Pro and S1, $50 for Drama 3
 // ($10 launch promotion until 2026-12-01 08:00 UTC, see below). The runtime reports the UTF-8 byte count as
 // `inputCharacters`, so `millionCharacters` here bills exactly what Fish Audio bills.
 // `s2.1-pro-free` is left out: it is free only for a limited time.
@@ -26,7 +26,21 @@ export const getFishAudioDrama3Rate = (now = Date.now()) =>
 const fishAudioTTSModels: AITTSModelCard[] = [
   {
     description:
-      'Fish Audio’s recommended production speech model: 80+ languages, natural-language [directions] for delivery, multi-speaker and voice cloning.',
+      'Fish Audio’s recommended speech model: 68 languages, natural-language [directions] for delivery, multi-speaker and voice cloning, with lower latency than S2.1 Pro.',
+    displayName: 'Fish Audio S3 Pro',
+    enabled: true,
+    id: 's3-pro',
+    isOfficial: true,
+    parameters: fishAudioDirectedTTSSchema,
+    pricing: {
+      units: [{ name: 'textInput', rate: 15, strategy: 'fixed', unit: 'millionCharacters' }],
+    },
+    type: 'tts',
+    voices: fishAudioTTSVoices,
+  },
+  {
+    description:
+      'Previous Fish Audio speech model: 80+ languages, natural-language [directions] for delivery, multi-speaker and voice cloning.',
     displayName: 'Fish Audio S2.1 Pro',
     enabled: true,
     id: 's2.1-pro',
@@ -77,7 +91,7 @@ const fishAudioTTSModels: AITTSModelCard[] = [
   },
   {
     description:
-      'Deprecated speech model with 13 languages and (parenthesis) emotion tags. Fish Audio retires it on 2026-12-31 and then serves requests with S2.1 Pro.',
+      'Deprecated speech model with 13 languages and (parenthesis) emotion tags. Fish Audio retires it on 2026-12-31 and then serves requests with S3 Pro.',
     displayName: 'Fish Audio S1',
     id: 's1',
     isOfficial: true,

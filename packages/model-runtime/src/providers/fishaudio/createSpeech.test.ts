@@ -154,6 +154,20 @@ describe('createFishAudioSpeech', () => {
     expect(result.usage?.inputCharacters).toBe(23);
   });
 
+  it.each(['s3-pro', 's3-pro-free'])(
+    'sends %s in the model header and takes instructions on it',
+    async (model) => {
+      await createFishAudioSpeech(
+        { input: 'Hi', model, params: { instructions: 'calm' }, voice: VOICE },
+        options,
+      );
+
+      const { body, headers } = lastRequest(fetchMock);
+      expect(headers['model']).toBe(model);
+      expect(body.text).toBe('[calm] Hi');
+    },
+  );
+
   it('bills UTF-8 bytes: a Han character costs three', async () => {
     const onUsage = vi.fn();
     const result = await createFishAudioSpeech(

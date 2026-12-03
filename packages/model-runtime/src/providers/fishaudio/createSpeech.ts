@@ -45,6 +45,8 @@ export const FISH_AUDIO_MODELS: ReadonlySet<string> = new Set([
   's2-pro',
   's2.1-pro',
   's2.1-pro-free',
+  's3-pro',
+  's3-pro-free',
   'drama-3',
 ]);
 
@@ -52,7 +54,14 @@ export const FISH_AUDIO_MODELS: ReadonlySet<string> = new Set([
 const FISH_AUDIO_REFERENCE_ID = /^[\da-f]{32}$/i;
 
 /** Models that read a leading `[direction]`; S1 would speak it aloud. */
-const DIRECTED_MODELS = new Set(['s2-pro', 's2.1-pro', 's2.1-pro-free', 'drama-3']);
+const DIRECTED_MODELS = new Set([
+  's2-pro',
+  's2.1-pro',
+  's2.1-pro-free',
+  's3-pro',
+  's3-pro-free',
+  'drama-3',
+]);
 
 /** Formats `/v1/tts` produces; there is no aac or flac output. */
 const FISH_AUDIO_FORMATS = new Set<TTSAudioFormat>(['mp3', 'opus', 'pcm', 'wav']);
@@ -151,7 +160,8 @@ export const buildFishAudioSpeechRequest = (
 
   // The TTS service validates against the card of the id it was given; a mapped alias
   // (`fish-pro` -> `s2.1-pro`) matches none, so check the resolved model's card here.
-  // `s2.1-pro-free` has no card of its own and takes the S2.1 Pro schema.
+  // The free tiers (`s2.1-pro-free`, `s3-pro-free`) have no card of their own and take the
+  // schema of the model they are the free tier of.
   const card =
     fishAudioModels.find((model) => model.id === requestModel) ??
     fishAudioModels.find((model) => model.id === requestModel.replace(/-free$/, ''));
