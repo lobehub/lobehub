@@ -34,7 +34,6 @@ import {
   Download,
   LaptopIcon,
   RefreshCw,
-  ScanSearch,
   TerminalIcon,
 } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
@@ -336,6 +335,7 @@ const AgentScanRow = memo<{
   const row = (
     <div
       {...stylex.props(styles.row, !available && styles.rowDisabled)}
+      aria-disabled={!available}
       role={'button'}
       tabIndex={available ? 0 : -1}
       onClick={available ? onToggle : undefined}
@@ -494,7 +494,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     const targetLabel = target?.kind === 'device' ? deviceLabel(target.device) : localLabel;
 
     const inventory = useMemo(() => {
-      if (scanState.status !== 'success' || !scanState.agents) return [];
+      if (scanState.status !== 'success') return [];
       const rank = (available?: boolean) => (available ? 0 : 1);
       return [...CONNECTABLE_PROVIDERS]
         .map((provider) => ({ provider, status: scanState.agents?.[provider.type] }))
@@ -913,18 +913,17 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       );
 
       // Rescan stays mounted (disabled while scanning) so nothing jumps when the scan settles.
-      const rescanButton = !(scanState.status === 'success' && detectedCount === 0) &&
-        scanState.status !== 'error' && (
-          <Button
-            disabled={scanning}
-            icon={<Icon icon={RefreshCw} size={13} />}
-            style={{ flex: 'none' }}
-            variant={'secondary'}
-            onClick={rescan}
-          >
-            {t('connectAgent.create.refresh')}
-          </Button>
-        );
+      const rescanButton = scanState.status !== 'error' && (
+        <Button
+          disabled={scanning}
+          icon={<Icon icon={RefreshCw} size={13} />}
+          style={{ flex: 'none' }}
+          variant={'secondary'}
+          onClick={rescan}
+        >
+          {t('connectAgent.create.refresh')}
+        </Button>
+      );
 
       return (
         <Flexbox gap={8} paddingBlock={'0 8px'}>
@@ -982,29 +981,14 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             />
           )}
 
-          {scanState.status === 'success' && detectedCount === 0 && (
-            <Flexbox align={'center'} gap={12} paddingBlock={24}>
-              <Icon icon={ScanSearch} size={28} />
-              <Text strong>{t('connectAgent.create.noneDetected')}</Text>
-              <Text style={{ textAlign: 'center' }} type={'secondary'}>
-                {t('connectAgent.create.noneDetectedHint')}
-              </Text>
-              <Button
-                icon={<Icon icon={RefreshCw} size={13} />}
-                variant={'primary'}
-                onClick={rescan}
-              >
-                {t('connectAgent.create.rescanDevice')}
-              </Button>
-            </Flexbox>
-          )}
-
-          {scanState.status === 'success' && detectedCount > 0 && (
+          {scanState.status === 'success' && (
             <Flexbox gap={6}>
               <SectionLabel>
-                {draft
-                  ? selectHint
-                  : t('connectAgent.create.detectedCount', { total: detectedCount })}
+                {detectedCount === 0
+                  ? t('connectAgent.create.noneDetected')
+                  : draft
+                    ? selectHint
+                    : t('connectAgent.create.detectedCount', { total: detectedCount })}
               </SectionLabel>
               <ScrollableAgentList>
                 {inventory.map(({ provider, status }) => (

@@ -21,19 +21,15 @@ const externalAgentPresetEnum = z.enum(
 );
 const externalAgentTypeEnum = z.enum(EXTERNAL_AGENT_TYPES);
 
-const CAPABILITY_TIMEOUT_MS = 5_000;
-
-const PROFILE_TIMEOUT_MS = 5_000;
-
-// Batch scan probes every agent type (which + --version per binary, with
-// login-shell PATH fallback), so it gets a longer budget than a single probe.
-const SCAN_TIMEOUT_MS = 10_000;
+// A cold WSL discovery can take 15 seconds to list distros and another
+// 30 seconds to probe them before validating binaries and reading profiles.
+const AGENT_PROBE_TIMEOUT_MS = 60_000;
 
 export const agentsRouter = router({
   /**
    * Probe whether a built-in external agent (openclaw / hermes) is available
    * on the given device. Dispatches a `checkPlatformCapability` tool call to
-   * the device via the gateway and waits up to 5 s for a response.
+   * the device via the gateway and waits for the local probe to respond.
    */
   checkCapability: deviceProcedure
     .input(
@@ -55,7 +51,7 @@ export const agentsRouter = router({
           arguments: JSON.stringify({ platform: input.platform }),
           identifier: 'local',
         },
-        CAPABILITY_TIMEOUT_MS,
+        AGENT_PROBE_TIMEOUT_MS,
       );
 
       if (!result.success) {
@@ -97,7 +93,7 @@ export const agentsRouter = router({
           arguments: JSON.stringify({}),
           identifier: 'local',
         },
-        SCAN_TIMEOUT_MS,
+        AGENT_PROBE_TIMEOUT_MS,
       );
 
       if (!result.success) {
@@ -216,7 +212,7 @@ export const agentsRouter = router({
           arguments: JSON.stringify({ agentId: input.agentId, platform: input.platform }),
           identifier: 'local',
         },
-        PROFILE_TIMEOUT_MS,
+        AGENT_PROBE_TIMEOUT_MS,
       );
 
       if (!result.success) return {};

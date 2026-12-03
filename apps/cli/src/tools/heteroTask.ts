@@ -241,7 +241,7 @@ function buildNotifyProtocol(lhPath: string, topicId: string): string {
     `Use the \`${lhPath} notify\` command. All your updates appear as a **single message bubble** in the UI — create it once and update it in place.\n\n` +
     `**Step 1 — Open the bubble on your first meaningful update** (captures the messageId):\n` +
     `\`\`\`\n` +
-    `MSG_ID=$(${lhPath} notify --topic ${topicId} --role assistant --content "Starting..." --json | grep -o '"messageId":"[^"]*"' | cut -d'"' -f4)\n` +
+    `MSG_ID=$(${lhPath} notify --topic ${topicId} --role assistant --content "Starting..." --json | grep -oE '"messageId"[[:space:]]*:[[:space:]]*"[^"]*"' | cut -d'"' -f4)\n` +
     `\`\`\`\n\n` +
     `**Step 2 — Update the same bubble as you make progress**:\n` +
     `\`\`\`\n` +
@@ -273,7 +273,6 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     workspaceId,
   } = params;
   const workDir = cwd || process.cwd();
-  const lhPath = resolveLhPath();
   // A connector may run inside another agent's conversation. Never reuse that identity.
   const inheritedEnv = { ...process.env };
   for (const key of [
@@ -320,7 +319,9 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
   // An agent that reports back itself always gets the notify protocol — even if the previous
   // turn failed and its session history was not cleanly committed.
   const turnPrompt =
-    invocation.reply === 'notify' ? `${prompt}\n\n${buildNotifyProtocol(lhPath, topicId)}` : prompt;
+    invocation.reply === 'notify'
+      ? `${prompt}\n\n${buildNotifyProtocol(runtime.notifyCommand ?? resolveLhPath(), topicId)}`
+      : prompt;
   const commandLine = buildExternalAgentCommandLine(invocation, {
     agentId: resolved.agentId,
     prompt: turnPrompt,
