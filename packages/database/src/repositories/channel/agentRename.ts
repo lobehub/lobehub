@@ -1,15 +1,13 @@
 import { CHANNEL_LIMITS } from '@lobechat/types';
-import type { SQL } from 'drizzle-orm';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
-import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 
 import { agents, channelMembers, channels } from '../../schemas';
-import type { LobeChatDatabase, Transaction } from '../../type';
+import type { LobeChatDatabase } from '../../type';
 import { resolveAgentLabel } from '../../utils/inboxAgent';
 
 /** PostgreSQL `deadlock_detected`: the victim's transaction was rolled back. */
 const DEADLOCK_DETECTED = '40P01';
-const RENAME_ATTEMPTS = 3;
+const FOLLOW_ATTEMPTS = 3;
 
 /** The SQLSTATE of a driver error, which Drizzle may wrap in `cause`. */
 const postgresErrorCode = (error: unknown): string | undefined => {
@@ -21,7 +19,7 @@ const postgresErrorCode = (error: unknown): string | undefined => {
   }
 };
 
-interface AgentLabelFields {
+export interface AgentLabelFields {
   name?: string | null;
   slug?: string | null;
   title?: string | null;
@@ -30,77 +28,12 @@ interface AgentLabelFields {
 /** The label a Channel stores for an Agent when it opens a direct conversation or adds it. */
 const channelAgentLabel = (agent: AgentLabelFields) => resolveAgentLabel(agent, 'Agent');
 
-/**
- * Carries an Agent's rename into the Channels that still show its old name. A direct
- * conversation's title and an Agent member's label are copied from the Agent when created, so
- * without this they keep the name it had then. Only copies that still equal the old name follow:
- * one a member renamed in the Channel stays as they set it.
- */
-const followAgentRename = async (
-  db: LobeChatDatabase | Transaction,
-  agentId: string,
-  before: AgentLabelFields,
-  after: AgentLabelFields,
-) => {
-  const previous = channelAgentLabel(before);
-  const next = channelAgentLabel(after);
-  if (previous === next) return;
+const titleOf = (label: string) => label.slice(0, CHANNEL_LIMITS.titleLength);
 
-  const titleOf = (label: string) => label.slice(0, CHANNEL_LIMITS.titleLength);
-  await db
-    .update(channels)
-    .set({ title: titleOf(next) })
-    .where(and(eq(channels.agentId, agentId), eq(channels.title, titleOf(previous))));
-  await db
-    .update(channelMembers)
-    .set({ name: next })
-    .where(
-      and(
-        eq(channelMembers.agentId, agentId),
-        eq(channelMembers.actorType, 'agent'),
-        eq(channelMembers.name, previous),
-      ),
-    );
-};
-
-/**
- * Write an Agent's columns, `where` selecting its row in the caller's scope. A rename also
- * carries the new label into its Channels, under row locks: overlapping renames would otherwise
- * each read the same previous label, and the later one would match no copy, leaving them at the
- * earlier name for good.
- *
- * Channel writes lock the Channel before the Agent (adding a member holds the Agent `for share`
- * under the Channel lock), so a rename takes the Channels it touches first, in id order, and the
- * Agent last. Deleting the Agent locks it first and reaches its Channels through the cascade, so
- * no single order suits both; a rename that loses a deadlock reruns whole, re-reading the label,
- * and finds nothing to rename once the Agent is gone.
- */
-export const writeAgent = async (
-  db: LobeChatDatabase,
-  where: SQL | undefined,
-  agentId: string,
-  data: AgentLabelFields & PgUpdateSetSource<typeof agents>,
-) => {
-  if (data.name === undefined && data.title === undefined)
-    return db.update(agents).set(data).where(where);
-
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await renameAgent(db, where, agentId, data);
-    } catch (error) {
-      if (postgresErrorCode(error) !== DEADLOCK_DETECTED || attempt === RENAME_ATTEMPTS)
-        throw error;
-    }
-  }
-};
-
-const renameAgent = (
-  db: LobeChatDatabase,
-  where: SQL | undefined,
-  agentId: string,
-  data: AgentLabelFields & PgUpdateSetSource<typeof agents>,
-) =>
+const follow = (db: LobeChatDatabase, agentId: string, previous: AgentLabelFields) =>
   db.transaction(async (tx) => {
+    // Channel writes lock the Channel before the Agent (adding a member holds the Agent
+    // `for share` under the Channel lock), so take the Channels first, in id order.
     const memberOf = tx
       .select({ id: channelMembers.channelId })
       .from(channelMembers)
@@ -111,12 +44,58 @@ const renameAgent = (
       .where(or(eq(channels.agentId, agentId), inArray(channels.id, memberOf)))
       .orderBy(asc(channels.id))
       .for('update');
-    const [before] = await tx
+
+    // Read the label the Agent has now, not the one this rename wrote: a rename still in flight
+    // holds the row, so this waits for it and sees the latest committed label.
+    const [current] = await tx
       .select({ name: agents.name, slug: agents.slug, title: agents.title })
       .from(agents)
-      .where(where)
-      .for('update');
-    const result = await tx.update(agents).set(data).where(where);
-    if (before) await followAgentRename(tx, agentId, before, { ...before, ...data });
-    return result;
+      .where(eq(agents.id, agentId))
+      .for('share');
+    if (!current) return;
+
+    const before = channelAgentLabel(previous);
+    const next = channelAgentLabel(current);
+    if (before === next) return;
+
+    await tx
+      .update(channels)
+      .set({ title: titleOf(next) })
+      .where(and(eq(channels.agentId, agentId), eq(channels.title, titleOf(before))));
+    await tx
+      .update(channelMembers)
+      .set({ name: next })
+      .where(
+        and(
+          eq(channelMembers.agentId, agentId),
+          eq(channelMembers.actorType, 'agent'),
+          eq(channelMembers.name, before),
+        ),
+      );
   });
+
+/**
+ * Carries an Agent's rename into the Channels that still show its old name, after the rename has
+ * been committed. A direct conversation's title and an Agent member's label are copied from the
+ * Agent when created, so without this they keep the name it had then. Only copies that still equal
+ * `previous` follow: one a member renamed in the Channel stays as they set it.
+ *
+ * Copies move to the label the Agent has when this runs, not to the one a given rename wrote, so
+ * overlapping renames end on the name the Agent keeps whichever finishes last. Deleting the Agent
+ * locks it first and reaches its Channels through the cascade, the opposite order to this; a run
+ * that loses that deadlock reruns, and finds no Agent once it is gone.
+ */
+export const followAgentRename = async (
+  db: LobeChatDatabase,
+  agentId: string,
+  previous: AgentLabelFields,
+) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await follow(db, agentId, previous);
+    } catch (error) {
+      if (postgresErrorCode(error) !== DEADLOCK_DETECTED || attempt === FOLLOW_ATTEMPTS)
+        throw error;
+    }
+  }
+};
