@@ -637,11 +637,31 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     </Flexbox>
   );
 
+  // A phone gets no scheduled calendar, so that tab has nothing to switch. Segmented does not
+  // forward `aria-label`, so the group is named on a wrapper; each icon-only option is named by
+  // its `title`.
+  const headerLeftWithSwitch =
+    isScheduledCollection && !isMobile ? (
+      <Flexbox horizontal align={'center'} gap={12}>
+        {headerLeft}
+        <Flexbox aria-label={t('taskList.view.title')} flex={'none'} role={'group'}>
+          <Segmented<ScheduledTaskViewMode>
+            options={scheduledViewOptions}
+            size={'small'}
+            value={scheduledViewMode}
+            onChange={handleScheduledViewModeChange}
+          />
+        </Flexbox>
+      </Flexbox>
+    ) : (
+      headerLeft
+    );
+
   return (
     <TaskListOriginContext value={taskListOrigin}>
       <Flexbox flex={1} height={'100%'}>
         <NavHeader
-          left={headerLeft}
+          left={headerLeftWithSwitch}
           styles={showGoalsAndTasksTabs ? undefined : { left: { gap: 8, paddingLeft: 4 } }}
           right={
             <Flexbox horizontal align={'center'} gap={4}>
@@ -678,18 +698,6 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                   title={canCreateTask ? t('createTask.submitScheduled') : reason}
                   onClick={handleCreateScheduledTask}
                 />
-              )}
-              {/* A phone gets no scheduled calendar, so that tab has nothing to switch. */}
-              {isScheduledCollection && !isMobile && (
-                // Segmented does not forward `aria-label`, so the group is named on a wrapper;
-                // each icon-only option is named by its `title`.
-                <Flexbox aria-label={t('taskList.view.title')} flex={'none'} role={'group'}>
-                  <Segmented<ScheduledTaskViewMode>
-                    options={scheduledViewOptions}
-                    value={scheduledViewMode}
-                    onChange={handleScheduledViewModeChange}
-                  />
-                </Flexbox>
               )}
               {/* The scheduled tab has no display options: its only control is the switch above. */}
               {headerVisibility.showViewOptions && !isScheduledCollection && (
