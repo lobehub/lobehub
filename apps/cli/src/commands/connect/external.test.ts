@@ -9,7 +9,10 @@ import { log } from '../../utils/logger';
 import { registerConnectExternalCommand } from './external';
 
 const { daemon, mockTrpcClient, services, spawnDaemon } = vi.hoisted(() => ({
-  daemon: { pid: null as number | null, status: null as { mode?: string } | null },
+  daemon: {
+    pid: null as number | null,
+    status: null as { deviceId?: string; mode?: string } | null,
+  },
   mockTrpcClient: {
     agent: { createAgent: { mutate: vi.fn() }, getAgentConfigById: { query: vi.fn() } },
     device: {
@@ -130,6 +133,17 @@ describe('lh connect external', () => {
     expect(mockTrpcClient.agent.createAgent.mutate).not.toHaveBeenCalled();
     expect(JSON.parse(fs.readFileSync(registryFile('dot'), 'utf8')).args).toEqual(['chat']);
     expect(spawnDaemon).not.toHaveBeenCalled();
+  });
+
+  it('does not count a connection enrolled as another device', async () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    daemon.pid = 100;
+    daemon.status = { deviceId: 'ws-team-device' };
+
+    await run('--name', 'Dot', '--exec', 'dot');
+
+    expect(spawnDaemon).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stays offline'));
   });
 
   it('leaves a running connection or service to serve it', async () => {

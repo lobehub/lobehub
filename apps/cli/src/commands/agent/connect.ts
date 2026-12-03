@@ -247,11 +247,6 @@ export const findConnectedAgents = async (
  * Rerunning with the same name updates the registration in place.
  */
 const registerExecAgent = (types: string[], options: ConnectOptions) => {
-  if (options.json === undefined) {
-    log.warn(
-      '`lh agent connect --exec` is replaced by `lh connect external --name <name> --exec "<command>"`, which also gives the agent its own identity and a connection that serves it alone.',
-    );
-  }
   if (types.length > 0) fail('--exec connects one agent of its own; drop the agent types.');
   if (options.device) {
     fail(

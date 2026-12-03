@@ -614,6 +614,53 @@ describe('agentNotifyRouter.notify — an external agent run token', () => {
     expect(mockExecAgent).not.toHaveBeenCalled();
   });
 
+  it("edits only its own run's reply, never someone else's message in the topic", async () => {
+    mockOpFindById.mockResolvedValue({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:00:00Z'),
+      topicId: TOPIC,
+    });
+
+    // Its own placeholder.
+    await scopedCaller().notify({
+      content: 'v1',
+      messageId: FINAL_MSG_ID,
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    // A reply its agent wrote during this run.
+    mockMessageFindById.mockResolvedValueOnce({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:01:00Z'),
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    await scopedCaller().notify({
+      content: 'v2',
+      messageId: 'msg-own',
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+
+    for (const message of [
+      { agentId: null, createdAt: new Date('2026-12-03T10:02:00Z'), role: 'user' },
+      { agentId: 'agent-2', createdAt: new Date('2026-12-03T10:02:00Z'), role: 'assistant' },
+      { agentId: 'agent-1', createdAt: new Date('2026-12-03T09:00:00Z'), role: 'assistant' },
+    ]) {
+      mockMessageFindById.mockResolvedValueOnce({ ...message, topicId: TOPIC });
+      await expect(
+        scopedCaller().notify({
+          content: 'overwrite',
+          messageId: 'msg-other',
+          role: 'assistant',
+          topicId: TOPIC,
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses a user turn or a continued turn', async () => {
     await expect(
       scopedCaller().notify({ content: 'go', role: 'user', topicId: TOPIC }),

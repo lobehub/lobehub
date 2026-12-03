@@ -131,6 +131,7 @@ export const createAgentNotifyRouter = (
       // its agent, as the assistant, and never starts another turn. Everything below then
       // treats the call as that operation's callback.
       const operationScope = ctx.heteroOperationScope;
+      let scopedOperation: { agentId: string | null; createdAt: Date } | undefined;
       if (operationScope) {
         if (role !== 'assistant' || shouldContinue) {
           throw new TRPCError({
@@ -144,15 +145,15 @@ export const createAgentNotifyRouter = (
             message: 'This token belongs to another operation',
           });
         }
-        const scopedOperation = await new AgentOperationModel(
+        const operation = await new AgentOperationModel(
           ctx.serverDB,
           ctx.userId,
           ctx.workspaceId ?? undefined,
         ).findById(operationScope);
         if (
-          !scopedOperation ||
-          scopedOperation.topicId !== topicId ||
-          (inputAgentId && inputAgentId !== scopedOperation.agentId)
+          !operation ||
+          operation.topicId !== topicId ||
+          (inputAgentId && inputAgentId !== operation.agentId)
         ) {
           throw new TRPCError({
             code: 'FORBIDDEN',
@@ -160,6 +161,7 @@ export const createAgentNotifyRouter = (
           });
         }
         input.operationId = operationScope;
+        scopedOperation = operation;
       }
 
       // An error is itself a terminal signal — finalize the run even if the
@@ -444,6 +446,21 @@ export const createAgentNotifyRouter = (
               throw new TRPCError({
                 code: 'FORBIDDEN',
                 message: 'Message does not belong to this topic',
+              });
+            }
+            // A run's own token rewrites only the reply that run is writing: its placeholder,
+            // or an assistant message its agent created since the run started — never a user's
+            // or another participant's message in the same topic.
+            if (
+              scopedOperation &&
+              resolvedMessageId !== placeholderMessageId &&
+              (existingMsg.role !== 'assistant' ||
+                existingMsg.agentId !== scopedOperation.agentId ||
+                new Date(existingMsg.createdAt) < new Date(scopedOperation.createdAt))
+            ) {
+              throw new TRPCError({
+                code: 'FORBIDDEN',
+                message: "This token only edits its own run's reply",
               });
             }
 

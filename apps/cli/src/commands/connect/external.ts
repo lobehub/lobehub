@@ -41,7 +41,7 @@ import { resolveToken } from '../../auth/resolveToken';
 import { resolveCliDirName } from '../../constants/identity';
 import { getRunningDaemonPid, readStatus, spawnDaemon } from '../../daemon/manager';
 import { registerDevice, resolveDeviceIdentity } from '../../device/register';
-import { getServiceRestartCommand, readConnectServices } from '../../service/status';
+import { readConnectServices } from '../../service/status';
 import { outputJson, printTable } from '../../utils/format';
 import { log } from '../../utils/logger';
 import {
@@ -137,20 +137,27 @@ const ensureThisDevice = async (
   return registered!;
 };
 
-type ConnectionState = 'external' | 'full' | 'service' | 'none';
+type ConnectionState = 'external' | 'full' | 'none' | 'other-device' | 'service';
 
-/** Whether something on this machine already serves its external agents. */
-const readConnectionState = async (): Promise<{ hint?: string; state: ConnectionState }> => {
+/**
+ * Whether something on this machine already serves the device the agent is bound to. A
+ * daemon or service enrolled as a workspace device runs under another identity, so it does not.
+ */
+const readConnectionState = async (deviceId: string): Promise<ConnectionState> => {
   const { services } = await readConnectServices();
   const service = services.find((s) => s.active || s.mainPid);
-  if (service) return { hint: getServiceRestartCommand(service), state: 'service' };
-  if (getRunningDaemonPid() === null) return { state: 'none' };
-  return { state: readStatus()?.mode === 'external' ? 'external' : 'full' };
+  if (!service && getRunningDaemonPid() === null) return 'none';
+
+  const status = readStatus();
+  // Before it first connects a running connection has not reported its device yet.
+  if (status?.deviceId && status.deviceId !== deviceId) return 'other-device';
+  if (service) return 'service';
+  return status?.mode === 'external' ? 'external' : 'full';
 };
 
-/** Start the external-agents-only background connection, unless one already serves them. */
-const ensureConnection = async (): Promise<ConnectionState> => {
-  const { state } = await readConnectionState();
+/** Start the external-agents-only background connection, unless one already serves the device. */
+const ensureConnection = async (deviceId: string): Promise<ConnectionState> => {
+  const state = await readConnectionState(deviceId);
   if (state !== 'none') return state;
 
   // Personal, and serving external agents only.
@@ -214,7 +221,7 @@ const addExternalAgent = async (options: ExternalConnectOptions) => {
     agentId = (result.agentId || result.id)!;
   }
 
-  const connection = options.start === false ? undefined : await ensureConnection();
+  const connection = options.start === false ? undefined : await ensureConnection(device.deviceId);
   const url = (await resolveAppUrlBuilder(client))(`/agent/${encodeURIComponent(agentId!)}`);
 
   if (json) {
@@ -238,6 +245,12 @@ const addExternalAgent = async (options: ExternalConnectOptions) => {
     log.info('The running lh connect daemon serves it.');
   } else if (connection === 'service') {
     log.info('The installed connect service serves it.');
+  } else if (connection === 'other-device') {
+    // Only one connection runs per machine, and the running one is another device (a
+    // workspace enrollment): this agent's device stays offline until it is connected.
+    log.warn(
+      `The running lh connect serves another device, so ${registration.title} stays offline. Stop it (lh connect stop) and rerun, or run lh connect for your personal device.`,
+    );
   }
 };
 
