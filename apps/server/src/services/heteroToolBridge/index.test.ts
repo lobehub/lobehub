@@ -339,7 +339,7 @@ describe('HeteroToolBridge.resolveRun', () => {
     );
   });
 
-  it('bills a root run to its own agent and a desktop run to the agent it names', async () => {
+  it('bills a root run to its own agent, and never trusts the agent a desktop run names', async () => {
     await expect(
       HeteroToolBridge.resolveRun(dbWith([{ ...operation, parentOperationId: null }]), {
         operationId: 'op_1',
@@ -348,9 +348,9 @@ describe('HeteroToolBridge.resolveRun', () => {
     ).resolves.toMatchObject({ billingAgentId: 'agt_1' });
 
     mocks.resolveTopicWorkspace.mockResolvedValue(undefined);
-    await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).resolves.toMatchObject({
-      billingAgentId: 'agt_1',
-    });
+    const desktop = await HeteroToolBridge.resolveRun(dbWith([]), unrecorded);
+    expect(desktop.agentId).toBe('agt_1');
+    expect(desktop.billingAgentId).toBeUndefined();
   });
 
   it('bills a child run to the agent the user started, up the run tree', async () => {

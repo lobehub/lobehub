@@ -196,10 +196,10 @@ export class HeteroToolBridge {
 
     if (!operation && params.unrecordedRun) {
       const { topicId } = params.unrecordedRun;
+      // No `billingAgentId`: the agent here is the caller's claim, and spend attribution decides
+      // an agent's budget, so it must come from server state (an operation row) or not at all.
       return {
         ...params.unrecordedRun,
-        // A desktop run is started by the user directly, so its agent is the root.
-        billingAgentId: params.unrecordedRun.agentId,
         operationId: params.operationId,
         userId: params.userId,
         workspaceId: topicId
