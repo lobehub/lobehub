@@ -35,6 +35,8 @@ export async function preflightFixture(t, existing) {
   };
   github.state.pullRequest = pr;
   const commits = new Map([
+    [fixtureOss, { sha: fixtureOss, commit: { tree: { sha: '5'.repeat(40) } } }],
+    ['a'.repeat(40), { sha: 'a'.repeat(40), commit: { tree: { sha: '6'.repeat(40) } } }],
     [
       previewSha,
       {
@@ -67,7 +69,38 @@ export async function preflightFixture(t, existing) {
     status: 'completed',
     conclusion: 'success',
   };
-  const history = [{ sha: fixtureNextCloud }, { sha: fixtureCloud }];
+  const stageJobs = [
+    'Type check desktop sources',
+    'Build desktop sources (darwin-arm64)',
+    'Build desktop sources (darwin-x64)',
+    'Build desktop sources (win32-x64)',
+    'Build desktop sources (linux-x64)',
+  ].map((name, index) => ({ ...job, id: 9001 + index, name }));
+  const history = [
+    { sha: fixtureNextCloud, parents: [{ sha: fixtureCloud }] },
+    { sha: fixtureCloud, parents: [] },
+  ];
+  const syncHistory = structuredClone(history);
+  const historyHeads = [];
+  const entries = [
+    { path: '.github', mode: '040000', type: 'tree', sha: '7'.repeat(40) },
+    { path: 'src', mode: '040000', type: 'tree', sha: '8'.repeat(40) },
+    { path: 'package.json', mode: '100644', type: 'blob', sha: '9'.repeat(40) },
+  ];
+  const trees = new Map([
+    ['5'.repeat(40), structuredClone(entries)],
+    [
+      mergeTreeSha,
+      entries.map((entry) => ({
+        ...entry,
+        ...(entry.path === 'package.json' && { sha: 'b'.repeat(40) }),
+      })),
+    ],
+    [
+      '6'.repeat(40),
+      entries.map((entry) => ({ ...entry, ...(entry.path === 'src' && { sha: 'c'.repeat(40) }) })),
+    ],
+  ]);
   const gitlinks = new Map([
     [fixtureNextCloud, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
     [fixtureCloud, fixtureOss],
@@ -86,12 +119,26 @@ export async function preflightFixture(t, existing) {
     if (url.pathname.startsWith('/repos/example/cloud/') && !url.pathname.includes('/commits/')) {
       if (request.headers.authorization !== 'Bearer cloud-test-token')
         return send(response, 403, {});
-      if (url.pathname.endsWith('/commits'))
-        return send(response, 200, url.searchParams.get('page') === '1' ? history : []);
+      if (url.pathname.endsWith('/commits')) {
+        historyHeads.push(url.searchParams.get('sha'));
+        return send(
+          response,
+          200,
+          url.searchParams.get('page') === '1'
+            ? url.searchParams.has('path')
+              ? syncHistory
+              : history
+            : [],
+        );
+      }
       if (url.pathname.endsWith('/contents/lobehub')) {
         const sha = gitlinks.get(url.searchParams.get('ref'));
         return send(response, sha ? 200 : 404, { type: 'submodule', sha });
       }
+    }
+    if (route.startsWith('/git/trees/')) {
+      const tree = trees.get(route.slice('/git/trees/'.length));
+      return send(response, tree ? 200 : 404, { tree, truncated: false });
     }
     const commit = commits.get(route.slice('/commits/'.length));
     if (route.startsWith('/commits/') && commit) {
@@ -138,8 +185,14 @@ export async function preflightFixture(t, existing) {
       return true;
     }
     if (route === '/actions/runs/7000') return send(response, 200, run);
-    if (route === '/actions/runs/7000/jobs') return send(response, 200, { jobs: [job] });
-    if (route === '/actions/jobs/9000') return send(response, 200, job);
+    if (route === '/actions/runs/7000/jobs')
+      return send(response, 200, { jobs: [job, ...stageJobs] });
+    if (route.startsWith('/actions/jobs/')) {
+      const result = [job, ...stageJobs].find(
+        (entry) => entry.id === Number(route.split('/').pop()),
+      );
+      if (result) return send(response, 200, result);
+    }
     return false;
   };
   return {
@@ -149,7 +202,11 @@ export async function preflightFixture(t, existing) {
     checks,
     run,
     job,
+    stageJobs,
     history,
+    syncHistory,
+    historyHeads,
+    trees,
     gitlinks,
     packages,
     store: createGithubStore(github.options),

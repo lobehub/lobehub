@@ -83,8 +83,8 @@ jobs:
           CLOUD_TOKEN: ${{ steps.overlay-token.outputs.token }}
         run: node .github/scripts/desktopReleaseCli.mjs select-pr-sources
 
-  preflight:
-    name: Preflight desktop sources
+  typecheck:
+    name: Type check desktop sources
     needs: [validate]
     if: needs.validate.outputs.preflight_required == 'true'
     runs-on: ubuntu-latest
@@ -127,6 +127,104 @@ jobs:
           overlay-ref: ${{ needs.validate.outputs.cloud_sha }}
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
+
+  build:
+    name: Build desktop sources (${{ matrix.platform }})
+    needs: [validate, typecheck]
+    if: needs.validate.outputs.preflight_required == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-latest
+          - platform: darwin-x64
+            os: macos-15-intel
+          - platform: win32-x64
+            os: windows-2025
+          - platform: linux-x64
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted build tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.tooling_sha }}
+          persist-credentials: false
+      - name: Preserve build tooling
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/desktop-release-tooling"
+          cp -R .github "$RUNNER_TEMP/desktop-release-tooling/"
+      - name: Checkout selected product sources
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.test_merge_sha }}
+          persist-credentials: false
+      - name: Verify selected sources and restore build tooling
+        shell: bash
+        env:
+          PREFLIGHT_MERGE_SHA: ${{ needs.validate.outputs.test_merge_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$PREFLIGHT_MERGE_SHA" ] || { echo '::error::PR merge preview changed'; exit 1; }
+          cp -R "$RUNNER_TEMP/desktop-release-tooling/.github/." .github/
+      - name: Create build overlay token
+        id: overlay-token
+        uses: ./.github/actions/overlay-token
+        with:
+          app-id: ${{ vars.LOBEHUB_BOT_APP_ID }}
+          private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
+          repository: ${{ vars.OVERLAY_REPOSITORY }}
+      - name: Setup pinned Desktop build
+        uses: ./.github/actions/desktop-build-setup
+        with:
+          node-version: '24.16.0'
+          cloud-repository: ${{ vars.OVERLAY_REPOSITORY }}
+          cloud-ref: ${{ needs.validate.outputs.cloud_sha }}
+          cloud-token: ${{ steps.overlay-token.outputs.token }}
+          require-pinned-cloud: 'true'
+      - name: Build selected Desktop sources
+        shell: bash
+        env:
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+          UPDATE_CHANNEL: stable
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          APP_URL: http://localhost:3015
+          DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+          KEY_VAULTS_SECRET: oLXWIiR/AKF+rWaqy9lHkrYgzpATbW3CtJp3UfkVgpE=
+        run: |
+          set -euo pipefail
+          node -e "if (process.platform + '-' + process.arch !== process.env.EXPECTED_PLATFORM) throw new Error('Build runner does not match the required Desktop platform')"
+          version="$(node -p "require('./package.json').version")"
+          npm run workflow:set-desktop-version "$version" stable
+          npm run desktop:build:main
+          cd apps/desktop
+          pnpm exec electron-builder --dir --config electron-builder.mjs --publish never
+      - name: Smoke test packaged Desktop on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: xvfb-run --auto-servernum node .github/scripts/desktopReleaseSmoke.mjs apps/desktop/release/linux-unpacked
+
+  preflight:
+    name: Preflight desktop sources
+    needs: [validate, typecheck, build]
+    if: always() && needs.validate.outputs.preflight_required == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all preflight stages
+        env:
+          TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$TYPECHECK_RESULT" != 'success' ] || [ "$BUILD_RESULT" != 'success' ]; then
+            echo '::error::Desktop type checking, all four builds and startup smoke must succeed'
+            exit 1
+          fi
 
   record:
     # Preserve the existing required-check name, but report it only after preflight.

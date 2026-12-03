@@ -54,6 +54,14 @@ export function validatePreflight(value) {
     value.checkRunId < 1
   )
     throw new Error('A verified PR preflight record is required');
+  if (
+    value.stageJobIds !== undefined &&
+    (!Array.isArray(value.stageJobIds) ||
+      value.stageJobIds.length === 0 ||
+      value.stageJobIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(value.stageJobIds).size !== value.stageJobIds.length)
+  )
+    throw new Error('Invalid preflight stage job identities');
   return {
     headSha: assertSha(value.headSha, 'Preflight PR head'),
     baseSha: assertSha(value.baseSha, 'Preflight PR base'),
@@ -61,6 +69,7 @@ export function validatePreflight(value) {
     runId: value.runId,
     jobId: value.jobId,
     checkRunId: value.checkRunId,
+    ...(value.stageJobIds && { stageJobIds: [...value.stageJobIds] }),
   };
 }
 

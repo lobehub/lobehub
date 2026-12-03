@@ -145,6 +145,7 @@ test('prepare-release binds weekly intent once and automatic source resolution c
       runId: '7000',
       jobId: 9000,
       checkRunId: 88000,
+      stageJobIds: [9001, 9002, 9003, 9004, 9005],
     },
   });
   await writeFile(eventPath, JSON.stringify({ action: 'published', release: { body } }));

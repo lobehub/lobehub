@@ -13,6 +13,47 @@ test('release PR selection skips newer OSS code and allows a package version bum
   assert.equal(await store.findCloudForOss(previewSha), fixtureCloud);
 });
 
+test('Cloud-only fixes after a gitlink update remain eligible for release selection', async (t) => {
+  const { store, history, gitlinks, github } = await preflightFixture(t);
+  const cloudOnly = 'e'.repeat(40);
+  history.unshift({ sha: cloudOnly, parents: [{ sha: fixtureNextCloud }] });
+  gitlinks.set(cloudOnly, gitlinks.get(fixtureCloud));
+  github.state.cloud = cloudOnly;
+  assert.equal(await store.findCloudForOss(previewSha), cloudOnly);
+});
+
+test('a merged side branch cannot displace the latest matching Cloud mainline state', async (t) => {
+  const { store, history, gitlinks } = await preflightFixture(t);
+  const side = 'f'.repeat(40);
+  history[0].parents.push({ sha: side });
+  history.splice(1, 0, { sha: side, parents: [{ sha: fixtureCloud }] });
+  gitlinks.set(side, gitlinks.get(fixtureCloud));
+  assert.equal(await store.findCloudForOss(previewSha), fixtureCloud);
+});
+
+test('candidate traversal stays anchored to the captured Cloud HEAD', async (t) => {
+  const { store, github, historyHeads } = await preflightFixture(t);
+  await store.findCloudForOss(previewSha);
+  assert.deepEqual(historyHeads, [github.state.cloud]);
+});
+
+test('workflow changes cannot be mistaken for source equivalence', async (t) => {
+  const { store, github, trees } = await preflightFixture(t);
+  github.state.comparison = {
+    status: 'ahead',
+    total_commits: 1,
+    files: [{ filename: '.github/workflows/build.yml' }],
+  };
+  trees.get('3'.repeat(40)).find((entry) => entry.path === '.github').sha = 'd'.repeat(40);
+  await assert.rejects(store.findCloudForOss(previewSha), /matching|compatible|Cloud/i);
+});
+
+test('a file mode change prevents automatic Cloud source matching', async (t) => {
+  const { store, trees } = await preflightFixture(t);
+  trees.get('3'.repeat(40)).find((entry) => entry.path === 'package.json').mode = '100755';
+  await assert.rejects(store.findCloudForOss(previewSha), /matching|compatible|Cloud/i);
+});
+
 test('manual preflight cannot execute a fork PR against the private Cloud overlay', async (t) => {
   const { store, pr } = await preflightFixture(t);
   pr.head.repo.full_name = 'outsider/fork';
@@ -57,6 +98,53 @@ test('only an actual successful preflight job can approve a source pair', async 
     /preflight|successful/i,
   );
   assert.equal(checks.length, 0);
+});
+
+for (const stage of [
+  'Type check desktop sources',
+  'Build desktop sources (darwin-arm64)',
+  'Build desktop sources (darwin-x64)',
+  'Build desktop sources (win32-x64)',
+  'Build desktop sources (linux-x64)',
+]) {
+  test(`an unsuccessful ${stage} prevents approval despite a green aggregate job`, async (t) => {
+    const { store, pr, stageJobs, checks } = await preflightFixture(t);
+    stageJobs.find((job) => job.name === stage).conclusion = 'failure';
+    await assert.rejects(
+      store.recordPrPreflight(
+        pr,
+        { ...(await store.prSources(pr)), cloudSha: fixtureCloud },
+        preflightRunId,
+      ),
+      /successful|preflight|stage/i,
+    );
+    assert.equal(checks.length, 0);
+  });
+}
+
+test('a later failed rebuild invalidates cached approval for the affected stage', async (t) => {
+  const { store, pr, stageJobs } = await preflightFixture(t);
+  await store.recordPrPreflight(
+    pr,
+    { ...(await store.prSources(pr)), cloudSha: fixtureCloud },
+    preflightRunId,
+  );
+  stageJobs[1].conclusion = 'failure';
+  assert.equal(await store.approvedPrSources(pr), null);
+});
+
+test('a typecheck-only legacy receipt cannot authorize the stronger release gate', async (t) => {
+  const { store, pr, checks } = await preflightFixture(t);
+  await store.recordPrPreflight(
+    pr,
+    { ...(await store.prSources(pr)), cloudSha: fixtureCloud },
+    preflightRunId,
+  );
+  checks[0].output.summary = checks[0].output.summary.replace(
+    /"schemaVersion":\d+/,
+    '"schemaVersion":1',
+  );
+  assert.equal(await store.approvedPrSources(pr), null);
 });
 
 test('an approval from a different app or workflow cannot authorize publication', async (t) => {

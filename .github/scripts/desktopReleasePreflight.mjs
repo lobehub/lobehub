@@ -4,6 +4,13 @@ import { assertSha, validatePreflight } from './desktopReleaseSources.mjs';
 
 export const preflightCheckName = 'Desktop source preflight';
 export const preflightJobName = 'Preflight desktop sources';
+const stageNames = [
+  'Type check desktop sources',
+  'Build desktop sources (darwin-arm64)',
+  'Build desktop sources (darwin-x64)',
+  'Build desktop sources (win32-x64)',
+  'Build desktop sources (linux-x64)',
+];
 const workflowPath = '.github/workflows/desktop-release-request.yml';
 const receiptMarker = /<!-- desktop-source-preflight ([\s\S]*?)-->/;
 
@@ -49,59 +56,64 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
     return pkg;
   }
 
-  async function sameProduct(base, target) {
+  async function sameReleaseSources(base, target) {
     if (base === target) return true;
-    const comparison = await api(`compare/${base}...${target}`);
-    if (
-      !['ahead', 'identical'].includes(comparison.status) ||
-      !Number.isSafeInteger(comparison.total_commits) ||
-      comparison.total_commits > 250 ||
-      !Array.isArray(comparison.files) ||
-      comparison.files.length >= 300
-    )
-      return false;
-    if (
-      comparison.files.some(
-        ({ filename }) =>
-          filename !== 'package.json' &&
-          !/^(?:\.github\/|\.agents\/|docs\/|scripts\/(?:releaseWorkflow|hotfixWorkflow)\/|(?:AGENTS|CLAUDE|DESIGN)\.md$)/.test(
-            filename,
-          ),
-      )
-    )
-      return false;
-    if (comparison.files.some(({ filename }) => filename === 'package.json')) {
-      const [before, after] = await Promise.all([
-        packageWithoutVersion(base),
-        packageWithoutVersion(target),
-      ]);
-      return isDeepStrictEqual(before, after);
-    }
-    return true;
+    const tree = async (ref) => {
+      const commit = await api(`commits/${ref}`);
+      const treeSha = assertSha(commit.commit?.tree?.sha, 'OSS source tree');
+      const result = await api(`git/trees/${treeSha}`);
+      if (result.truncated || !Array.isArray(result.tree))
+        throw new Error('Incomplete OSS source tree');
+      // Root subtree hashes cover every tracked descendant, including modes,
+      // symlinks, dependencies, build configuration, docs and workflow tooling.
+      return result.tree
+        .map(({ path, mode, type, sha }) => ({
+          path,
+          mode,
+          type,
+          sha: path === 'package.json' && type === 'blob' && mode === '100644' ? null : sha,
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+    };
+    const [beforeTree, afterTree] = await Promise.all([tree(base), tree(target)]);
+    if (!isDeepStrictEqual(beforeTree, afterTree)) return false;
+    const [before, after] = await Promise.all([
+      packageWithoutVersion(base),
+      packageWithoutVersion(target),
+    ]);
+    return isDeepStrictEqual(before, after);
   }
 
   async function findCloudForOss(ossSha) {
     assertSha(ossSha, 'Release OSS');
-    const compatibility = new Map();
-    // A gitlink update records an intentional OSS/Cloud pairing. Later Cloud-only
-    // commits may already require the next OSS change, so do not select Cloud HEAD.
-    for (let page = 1; page <= 2; page++) {
-      const history = await readCloud(`commits?path=lobehub&per_page=50&page=${page}`);
-      if (!Array.isArray(history)) throw new Error('Invalid Cloud gitlink history');
-      for (const commit of history) {
-        const cloudSha = assertSha(commit.sha, 'Cloud candidate');
+    const sourceMatches = new Map();
+    const snapshot = assertSha((await readCloud('commits/HEAD')).sha, 'Cloud search snapshot');
+    const historyBySha = new Map();
+    let next = snapshot;
+    // Follow the captured tip's first-parent lineage, including Cloud-only fixes.
+    // A merged feature branch's intermediate state is not a mainline candidate.
+    for (let page = 1; page <= 10; page++) {
+      const history = await readCloud(`commits?sha=${snapshot}&per_page=100&page=${page}`);
+      if (!Array.isArray(history)) throw new Error('Invalid Cloud commit history');
+      for (const commit of history)
+        historyBySha.set(assertSha(commit.sha, 'Cloud history'), commit);
+      while (next && historyBySha.has(next)) {
+        const cloudSha = next;
+        const commit = historyBySha.get(cloudSha);
+        if (!Array.isArray(commit.parents)) throw new Error('Missing Cloud commit parents');
+        next = commit.parents.length ? assertSha(commit.parents[0].sha, 'Cloud parent') : null;
         const link = await readCloud(`contents/lobehub?ref=${cloudSha}`);
         if (link.type !== 'submodule')
           throw new Error('Cloud lobehub path must be an OSS submodule');
         const linkedOss = assertSha(link.sha, 'Cloud OSS gitlink');
-        if (!compatibility.has(linkedOss))
-          compatibility.set(linkedOss, await sameProduct(linkedOss, ossSha));
-        if (compatibility.get(linkedOss)) return cloudSha;
+        if (!sourceMatches.has(linkedOss))
+          sourceMatches.set(linkedOss, await sameReleaseSources(linkedOss, ossSha));
+        if (sourceMatches.get(linkedOss)) return cloudSha;
       }
-      if (history.length < 50) break;
+      if (!next || history.length < 100) break;
     }
     throw new Error(
-      'No compatible Cloud gitlink found in the last 100 updates; select cloudSha in the release PR intent and rerun preflight',
+      'No Cloud source match found in the first 1000 commits of the captured history; select cloudSha in the release PR intent and rerun preflight',
     );
   }
 
@@ -113,13 +125,19 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
     );
   }
 
-  function passedJob(job, runId) {
+  function passedJob(job, runId, name = preflightJobName) {
     return (
-      job.name === preflightJobName &&
+      job.name === name &&
       String(job.run_id) === runId &&
       job.status === 'completed' &&
       job.conclusion === 'success'
     );
+  }
+
+  async function passedStages(runId, ids) {
+    if (!Array.isArray(ids) || ids.length !== stageNames.length) return false;
+    const jobs = await Promise.all(ids.map((id) => api(`actions/jobs/${id}`)));
+    return jobs.every((job, index) => passedJob(job, runId, stageNames[index]));
   }
 
   async function recordPrPreflight(pr, pair, runId) {
@@ -136,8 +154,11 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
     const job = candidate && (await api(`actions/jobs/${candidate.id}`));
     if (!job || !passedJob(job, runId))
       throw new Error('A successful Desktop preflight job is required');
+    const stageJobIds = stageNames.map((name) => result.jobs.find((job) => job.name === name)?.id);
+    if (stageJobIds.some((id) => !id) || !(await passedStages(runId, stageJobIds)))
+      throw new Error('Every Desktop preflight stage must be successful');
     const receipt = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       prNumber: pr.number,
       headSha: current.headSha,
       baseSha: current.baseSha,
@@ -145,6 +166,7 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
       cloudSha: pair.cloudSha,
       runId,
       jobId: job.id,
+      stageJobIds,
     };
     const check = await api('check-runs', {
       method: 'POST',
@@ -190,7 +212,7 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
         const receipt = JSON.parse(match[1]);
         const preflight = validatePreflight({ ...receipt, checkRunId: check.id });
         if (
-          receipt.schemaVersion !== 1 ||
+          receipt.schemaVersion !== 2 ||
           receipt.prNumber !== pr.number ||
           !sameSources(receipt, current) ||
           (cloudSha && receipt.cloudSha !== cloudSha)
@@ -202,7 +224,8 @@ export function createReleasePreflightStore({ api, readCloud, repository, resolv
         if (
           String(run.id) !== preflight.runId ||
           !validRun(run, current) ||
-          !passedJob(job, preflight.runId)
+          !passedJob(job, preflight.runId) ||
+          !(await passedStages(preflight.runId, preflight.stageJobIds))
         )
           continue;
         return { cloudSha: receipt.cloudSha, preflight };
