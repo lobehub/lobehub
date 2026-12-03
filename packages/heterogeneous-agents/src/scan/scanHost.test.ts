@@ -431,6 +431,20 @@ describe('external agents', () => {
     ).resolves.toMatchObject({ available: false });
   });
 
+  it('leaves a relative registered command to the task working directory', async () => {
+    // `./bin/agent` exists where the task runs, not necessarily in the host's current directory.
+    writeExternalAgentRegistration(
+      'local',
+      { args: [], command: './bin/agent', reply: 'stdout', title: 'Local' },
+      registryDir,
+    );
+    locateUserCommandMock.mockResolvedValue({ path: './bin/agent' });
+
+    await expect(
+      resolveExternalAgent({ externalAgentId: 'local', registryDir, type: 'external' }),
+    ).resolves.toMatchObject({ available: true });
+  });
+
   it('runs a preset from the catalog and passes the picked agent through', async () => {
     detectValidatedCommandCandidatesMock.mockResolvedValue({
       available: true,

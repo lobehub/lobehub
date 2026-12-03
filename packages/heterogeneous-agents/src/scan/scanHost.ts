@@ -242,7 +242,10 @@ const isExecutableFile = async (filePath: string): Promise<boolean> => {
 
 /**
  * A registered agent's command is the person's own, so there is no version banner to validate:
- * finding an executable file for it, on the login-shell PATH or at the path it names, is the check.
+ * finding an executable file for it, on the login-shell PATH or at the absolute path it names, is
+ * the check. A relative command (`./bin/agent`) resolves against the task's working directory,
+ * which neither a scan nor this resolver knows, so it is left to the spawn — whose failure
+ * `waitForExternalAgentPid` turns into a failed task.
  */
 const resolveRegisteredCommandRuntime = async (
   command: string,
@@ -252,7 +255,7 @@ const resolveRegisteredCommandRuntime = async (
   const env = { ...baseEnv, ...(userPath && { PATH: userPath }) };
   const located = await locateUserCommand(command, env);
   if (!located) return { available: false, error: `\`${command}\` was not found on PATH` };
-  if (!(await isExecutableFile(located.path))) {
+  if (path.isAbsolute(located.path) && !(await isExecutableFile(located.path))) {
     return { available: false, error: `\`${located.path}\` is not an executable file` };
   }
   return runtimeFor(located.path, env);
