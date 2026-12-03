@@ -319,6 +319,8 @@ export class UsageRecordService {
             .where(
               genWhere([
                 this.operationScope(),
+                // Same recycle-bin boundary as the messages: a trashed run is not counted.
+                hasLiveParentTopic(agentOperations.topicId),
                 eq(agentOperations.agentId, agentId),
                 sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
                 sql`jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayUsage')`,

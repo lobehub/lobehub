@@ -154,6 +154,14 @@ describe('UsageRecordService', () => {
       expect(stats.sources.system).toBeUndefined();
     });
 
+    it('skips runs whose topic is in the recycle bin, like their messages', async () => {
+      const { relayWhere } = setup([]);
+      await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-01');
+
+      expect(deepIncludes(relayWhere.mock.calls[0][0], 'topic_id')).toBe(true);
+      expect(deepIncludes(relayWhere.mock.calls[0][0], 'is_deleted')).toBe(true);
+    });
+
     it('scopes operations to the active workspace like the messages', async () => {
       service = new UsageRecordService(mockDb, userId, 'workspace-1');
       const { relayWhere } = setup([]);
