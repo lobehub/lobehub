@@ -20,7 +20,7 @@ vi.mock('../middleware/hetero-operation-auth', () => {
     async (c, next) => {
       c.set(
         'heteroOperationClaims' as never,
-        { model: relayContext.model, provider_id: 'lobehub' } as never,
+        { model: relayContext.model, operation_id: 'relay-run', provider_id: 'lobehub' } as never,
       );
       c.set(
         'heteroAgentType' as never,
@@ -166,7 +166,7 @@ describe('heterogeneous relay route failures', () => {
       type: 'error',
     });
     expect(invokeServerDefaultModel).toHaveBeenCalledWith(
-      expect.objectContaining({ agentType: 'kimi-code' }),
+      expect.objectContaining({ agentType: 'kimi-code', operationId: 'relay-run' }),
     );
   });
 
@@ -238,7 +238,7 @@ describe('heterogeneous relay route failures', () => {
       error: { message: failureMessage, type: 'api_error' },
     });
     expect(invokeServerDefaultModel).toHaveBeenCalledWith(
-      expect.objectContaining({ agentType: 'grok-build' }),
+      expect.objectContaining({ agentType: 'grok-build', operationId: 'relay-run' }),
     );
   });
 });

@@ -127,6 +127,12 @@ export * from './ownedWorktree';
 export * from './subscription';
 export * from './trace';
 export * from './understanding';
+export type {
+  AgentUsageBilling,
+  AgentUsageSourceStats,
+  AgentUsageStats,
+  ServerDefaultRelayUsage,
+} from './usage/usageRecord';
 export * from './userMemory';
 export * from './util';
 export * from './worktreeMode';
