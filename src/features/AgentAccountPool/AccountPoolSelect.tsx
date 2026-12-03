@@ -6,14 +6,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useAgentAccountPool } from './useAgentAccountPool';
 
-const NONE = 'none';
-
 interface AccountPoolSelectProps {
   agentId: string;
   style?: CSSProperties;
 }
 
-/** Pick the account pool an agent runs on, among the pools of its own type. */
+/** Pick the account pool an agent runs on in pool mode, among the pools of its own type. */
 const AccountPoolSelect = memo<AccountPoolSelectProps>(({ agentId, style }) => {
   const { t } = useTranslation('chat');
   const { bind, bound, canManage, poolId, pools, saving } = useAgentAccountPool(agentId);
@@ -25,11 +23,11 @@ const AccountPoolSelect = memo<AccountPoolSelectProps>(({ agentId, style }) => {
     <Select
       disabled={!canManage}
       loading={saving}
+      placeholder={t('heteroAgent.subscriptionMode.pickPool')}
       style={{ minWidth: 0, ...style }}
-      value={poolId ?? NONE}
+      value={poolId ?? undefined}
       variant={'filled'}
       options={[
-        { label: t('heteroAgent.claudeQuota.manage.pool.none'), value: NONE },
         ...pools.map((pool) => ({ label: pool.name, value: pool.id })),
         ...(stale
           ? [
@@ -42,7 +40,7 @@ const AccountPoolSelect = memo<AccountPoolSelectProps>(({ agentId, style }) => {
             ]
           : []),
       ]}
-      onChange={(value) => void bind(value === NONE ? null : (value as string))}
+      onChange={(value) => void bind(value as string)}
     />
   );
 });

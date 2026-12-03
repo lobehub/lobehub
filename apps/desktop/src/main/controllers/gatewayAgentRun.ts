@@ -160,11 +160,11 @@ export const executeGatewayAgentRun = async (
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)
           : {}),
       },
-      // A credential's own conflicts, or the API keys a pool-routed Codex run must not inherit.
+      // A credential's own conflicts, or the API keys a pool-routed run must not inherit.
       accountUnsetEnv:
         credential.kind === 'spawn'
           ? credential.unsetEnv
-          : 'unsetEnv' in account
+          : 'unsetEnv' in account && account.unsetEnv?.length
             ? [...account.unsetEnv]
             : undefined,
       agentId: request.agentId,

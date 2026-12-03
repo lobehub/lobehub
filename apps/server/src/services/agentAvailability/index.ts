@@ -4,6 +4,7 @@ import {
   isAccountPoolRouted,
 } from '@lobechat/heterogeneous-agents/quota';
 import type { AgentAvailability, LobeAgentAgencyConfig, ManagedDevicePhase } from '@lobechat/types';
+import { resolveAgentAgencyConfig } from '@lobechat/types';
 import debug from 'debug';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -12,6 +13,7 @@ import { agentDispatchPolicy } from '@/business/server/agentDispatchPolicy';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { AgentModel } from '@/database/models/agent';
 import { DeviceModel } from '@/database/models/device';
+import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
 import { channelJobs, channelMembers } from '@/database/schemas';
 import { loadAgentDeviceBindings } from '@/server/routers/lambda/deviceBoundAgents';
 import { AgentQuotaService } from '@/server/services/agentQuota';
@@ -96,11 +98,24 @@ export class AgentAvailabilityService {
 
     // A pool-bound agent runs wherever its pool places the run, so its own
     // (possibly stale) device binding says nothing about it: judge the pool.
-    const poolByAgent = new Map(
-      visible
-        .filter((agent) => isAccountPoolRouted(agent.agencyConfig))
-        .map((agent) => [agent.id, agent.agencyConfig!.accountPoolId!]),
-    );
+    // A member's own run mode / pool pick decides their runs, so judge the merged config.
+    const memberOverrides: NonNullable<
+      Awaited<ReturnType<WorkspaceUserSettingsModel['getPreference']>>['agentDeviceOverrides']
+    > = this.workspaceId
+      ? await new WorkspaceUserSettingsModel(this.db, this.userId, this.workspaceId)
+          .getPreference()
+          .then((preference) => preference.agentDeviceOverrides ?? {})
+          .catch(() => ({}))
+      : {};
+    const poolByAgent = new Map<string, string>();
+    for (const agent of visible) {
+      // Same rule as dispatch: the author's own pick applies even under a fixed policy.
+      const effective = resolveAgentAgencyConfig(agent.agencyConfig, memberOverrides[agent.id], {
+        canManage: agent.userId === this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (isAccountPoolRouted(effective)) poolByAgent.set(agent.id, effective!.accountPoolId!);
+    }
     const deviceByAgent = await loadAgentDeviceBindings({
       agentIds: ids.filter((id) => !poolByAgent.has(id)),
       db: this.db,

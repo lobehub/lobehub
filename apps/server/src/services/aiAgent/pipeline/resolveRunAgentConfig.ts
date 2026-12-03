@@ -2,7 +2,7 @@ import { getUserDisabledToolIds, isOnDemandBuiltinTool } from '@lobechat/builtin
 import { resolveSubAgentChatConfig } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { type AgentConfigSnapshot, resolveAgentConfig } from '@lobechat/mecha';
-import type { AgentModelOverride, LobeAgentAgencyConfig, MessageMapScope } from '@lobechat/types';
+import type { AgencyConfigOverride, AgentModelOverride, MessageMapScope } from '@lobechat/types';
 import {
   applyTopicModelToHeterogeneousProvider,
   getAutoPluginIds,
@@ -72,7 +72,7 @@ export interface ResolvedRunAgentConfig {
   /** Tri-state disabled plugin identifiers, captured before pinned-id collapse. */
   disabledPluginIds: string[];
   isPublicWorkspaceAgent: boolean;
-  memberDeviceOverride?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
+  memberDeviceOverride?: AgencyConfigOverride;
   /** Persistence-attribution agent id (Agent Signal marker aware). */
   persistAgentId: string;
   /** The actual executing agent row id resolved from id/slug. */
@@ -80,7 +80,7 @@ export interface ResolvedRunAgentConfig {
 }
 
 export interface WorkspaceMemberOverrides {
-  device?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
+  device?: AgencyConfigOverride;
   mode?: boolean;
   model?: AgentModelOverride;
 }

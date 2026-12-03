@@ -58,7 +58,7 @@ export const claudeCodeAgentEnvPicksLogin = (
 
 /**
  * Whether an agent's runs are placed by a subscription account pool: a Claude
- * Code or Codex agent bound to one (`accountPoolId`) whose env does not pick
+ * Code or Codex agent in pool mode (`subscriptionMode`) bound to one (`accountPoolId`) whose env does not pick
  * its own login. Such a run takes its account and device from the pool, so the
  * agent's own `boundDeviceId` neither gates nor routes it. The dispatcher, the
  * availability read and the composer all decide by this one rule.
@@ -68,11 +68,14 @@ export const isAccountPoolRouted = (
     | {
         accountPoolId?: string | null;
         heterogeneousProvider?: { env?: Record<string, string | undefined>; type?: string };
+        subscriptionMode?: 'device' | 'pool';
       }
     | null
     | undefined,
 ): boolean => {
-  if (!agencyConfig?.accountPoolId) return false;
+  // An agent saved before the mode existed is in pool mode exactly when it is bound.
+  const mode = agencyConfig?.subscriptionMode ?? (agencyConfig?.accountPoolId ? 'pool' : 'device');
+  if (!agencyConfig?.accountPoolId || mode !== 'pool') return false;
   const provider = agencyConfig.heterogeneousProvider;
   if (provider?.type === 'claude-code') return !claudeCodeAgentEnvPicksLogin(provider.env);
   if (provider?.type === 'codex') return !codexAgentEnvPicksLogin(provider.env);

@@ -25,7 +25,22 @@ export interface ResolveClaudeAccountSpawnEnvDeps {
 }
 
 export type ClaudeAccountSpawnEnv =
-  { env: Record<string, string>; kind: 'spawn' } | { kind: 'reject'; reason: string };
+  | { env: Record<string, string>; kind: 'spawn'; unsetEnv?: readonly string[] }
+  | { kind: 'reject'; reason: string };
+
+/**
+ * Inherited env keys Claude Code authenticates with ahead of the subscription
+ * login (`-p` prefers an API key / auth token). A pool-routed run must not
+ * inherit them, or it would spend that key while the pool records the usage
+ * on the subscription it assigned. `ANTHROPIC_BASE_URL` stays: it is usually
+ * a proxy the device's traffic has to cross, not a credential.
+ */
+export const CLAUDE_POOL_ROUTED_RUN_UNSET_ENV = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  // A setup token outranks the selected profile's own login too.
+  'CLAUDE_CODE_OAUTH_TOKEN',
+] as const;
 
 const NO_OVERRIDE: ClaudeAccountSpawnEnv = { env: {}, kind: 'spawn' };
 
@@ -41,6 +56,21 @@ const notSignedIn = (name: string): ClaudeAccountSpawnEnv => ({
  * rejects the run rather than quietly spending another account's quota.
  */
 export const resolveClaudeAccountSpawnEnv = async (
+  routing: ClaudeCodeAccountRouting | undefined,
+  deps: ResolveClaudeAccountSpawnEnvDeps,
+): Promise<ClaudeAccountSpawnEnv> => {
+  const resolved = await resolveLogin(routing, deps);
+  // A Bedrock / Vertex run has no subscription login: keep it as configured.
+  if (
+    resolved.kind !== 'spawn' ||
+    !routing?.poolRouted ||
+    claudeCodeRoutesExternally(undefined, deps.inheritedEnv)
+  )
+    return resolved;
+  return { ...resolved, unsetEnv: CLAUDE_POOL_ROUTED_RUN_UNSET_ENV };
+};
+
+const resolveLogin = async (
   routing: ClaudeCodeAccountRouting | undefined,
   deps: ResolveClaudeAccountSpawnEnvDeps,
 ): Promise<ClaudeAccountSpawnEnv> => {

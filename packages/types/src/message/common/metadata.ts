@@ -584,6 +584,19 @@ export interface ModelPerformance {
   ttft?: number;
 }
 
+/**
+ * Which subscription account and device ran an agent turn, written by the
+ * server when it dispatches the run so the message can show where it spent.
+ * `accountName` is set only for a pool run: a device run uses whichever login
+ * the device holds, which the server does not know.
+ */
+export interface MessageSubscriptionRoute {
+  accountName?: string;
+  deviceId: string;
+  deviceName?: string;
+  mode: 'device' | 'pool';
+}
+
 export interface MessageMetadata {
   // ───────────────────────────────────────────────────────────────
   // Token usage + performance fields — DEPRECATED flat shape.
@@ -747,13 +760,13 @@ export interface MessageMetadata {
    * Local-system tool snapshots materialized when the user sent @file mentions.
    */
   localSystemToolSnapshots?: LocalSystemToolSnapshot[];
-
   /**
    * Present on a user message an MCP App view posted into the conversation
    * (`ui/message`). The bubble names the view, so the message reads as a
    * follow-up from it rather than something the user typed.
    */
   mcpAppSource?: MessageMcpAppSource;
+
   /**
    * Orchestration role of the message author within a group conversation.
    * `'supervisor'` = the group's coordinating agent, `'member'` = a delegated
@@ -858,6 +871,8 @@ export interface MessageMetadata {
    */
   subAgentCallback?: MessageSubAgentCallback;
   subAgentId?: string;
+  /** Account and device this assistant turn ran on; see {@link MessageSubscriptionRoute}. */
+  subscriptionRoute?: MessageSubscriptionRoute;
   /**
    * Task-callback card pointer (for role='taskCallback' messages). Identifies
    * the task whose handoff result was delivered back into this conversation and

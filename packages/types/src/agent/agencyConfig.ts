@@ -544,6 +544,9 @@ export type AgentModelSelectionPolicy = 'fixed' | 'member';
  */
 export type AgentTopicSharePolicy = 'member' | 'restricted';
 
+/** How an agent picks the subscription its runs spend; see {@link LobeAgentAgencyConfig.subscriptionMode}. */
+export type AgentSubscriptionMode = 'device' | 'pool';
+
 /**
  * Agent agency configuration.
  * Contains settings for agent execution modes and device binding.
@@ -551,7 +554,7 @@ export type AgentTopicSharePolicy = 'member' | 'restricted';
 export interface LobeAgentAgencyConfig {
   /**
    * Subscription account pool the agent runs on (`agent_account_pools.id`).
-   * When set, a Claude Code run no longer uses `boundDeviceId`: each run picks
+   * While `subscriptionMode` is `pool`, a Claude Code run no longer uses `boundDeviceId`: each run picks
    * the pool account with the most headroom, then an online device signed in to
    * it. `null` clears the binding through a partial config update.
    */
@@ -650,6 +653,15 @@ export interface LobeAgentAgencyConfig {
     model?: string | null;
     provider?: string | null;
   };
+  /**
+   * Which subscription this agent's runs use. `device`: the login on the bound
+   * device (or the device the conversation runs on). `pool`: an account the
+   * `accountPoolId` pool assigns, on a device signed in to it; the device's own
+   * API keys are ignored. Switching to `device` keeps `accountPoolId`, so
+   * switching back needs no re-selection. Absent on agents saved before the
+   * mode existed: see {@link resolveSubscriptionMode}.
+   */
+  subscriptionMode?: AgentSubscriptionMode;
   /**
    * Who may publish a share link for this agent's topics. Missing values
    * resolve to `member` for legacy rows — see {@link AgentTopicSharePolicy}.
@@ -769,6 +781,28 @@ export const canPublishAgentTopicLink = (
   return !!agent.userId && agent.userId === viewer.userId;
 };
 
+/** The routing fields a member's personal override may carry over the shared config. */
+export type AgencyConfigOverride = Pick<
+  LobeAgentAgencyConfig,
+  | 'accountPoolId'
+  | 'boundDeviceId'
+  | 'executionTarget'
+  | 'localSandbox'
+  | 'localSandboxNetwork'
+  | 'subscriptionMode'
+>;
+
+/**
+ * Which subscription an agent's runs use: the login on its device, or an
+ * account the pool assigns. An agent saved before the mode existed has none:
+ * a stored pool binding then means `pool`, anything else `device`.
+ */
+export const resolveSubscriptionMode = (
+  agencyConfig:
+    Pick<LobeAgentAgencyConfig, 'accountPoolId' | 'subscriptionMode'> | null | undefined,
+): AgentSubscriptionMode =>
+  agencyConfig?.subscriptionMode ?? (agencyConfig?.accountPoolId ? 'pool' : 'device');
+
 /**
  * The raw override merge behind {@link resolveAgencyConfig}, without the
  * `fixed`-policy short-circuit. The owner path of
@@ -778,13 +812,7 @@ export const canPublishAgentTopicLink = (
  */
 const applyAgencyConfigOverride = (
   base: LobeAgentAgencyConfig | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
+  override: AgencyConfigOverride | null | undefined,
 ): LobeAgentAgencyConfig | undefined => {
   if (!override) return base;
   const hasTarget = override.executionTarget !== undefined;
@@ -794,13 +822,25 @@ const applyAgencyConfigOverride = (
   // not truthiness.
   const hasLocalSandbox = override.localSandbox !== undefined;
   const hasLocalSandboxNetwork = override.localSandboxNetwork !== undefined;
-  if (!hasTarget && !hasDevice && !hasLocalSandbox && !hasLocalSandboxNetwork) return base;
+  const hasSubscriptionMode = override.subscriptionMode !== undefined;
+  const hasAccountPool = override.accountPoolId !== undefined;
+  if (
+    !hasTarget &&
+    !hasDevice &&
+    !hasLocalSandbox &&
+    !hasLocalSandboxNetwork &&
+    !hasSubscriptionMode &&
+    !hasAccountPool
+  )
+    return base;
   return {
     ...base,
     ...(hasTarget ? { executionTarget: override.executionTarget } : {}),
     ...(hasDevice ? { boundDeviceId: override.boundDeviceId } : {}),
     ...(hasLocalSandbox ? { localSandbox: override.localSandbox } : {}),
     ...(hasLocalSandboxNetwork ? { localSandboxNetwork: override.localSandboxNetwork } : {}),
+    ...(hasSubscriptionMode ? { subscriptionMode: override.subscriptionMode } : {}),
+    ...(hasAccountPool ? { accountPoolId: override.accountPoolId } : {}),
   };
 };
 
@@ -829,13 +869,7 @@ const applyAgencyConfigOverride = (
  */
 export const resolveAgencyConfig = (
   agencyConfig: LobeAgentAgencyConfig | null | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
+  override: AgencyConfigOverride | null | undefined,
 ): LobeAgentAgencyConfig | undefined => {
   const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
   if (base?.executionTargetSelectionPolicy === 'fixed') return base;
@@ -864,13 +898,7 @@ export interface AgentAgencyConfigContext {
  */
 export const resolveAgentAgencyConfig = (
   agencyConfig: LobeAgentAgencyConfig | null | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
+  override: AgencyConfigOverride | null | undefined,
   context: AgentAgencyConfigContext,
 ): LobeAgentAgencyConfig | undefined => {
   const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);

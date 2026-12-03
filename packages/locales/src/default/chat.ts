@@ -809,6 +809,26 @@ export default {
   'heteroAgent.claudeQuota.manage.pool.boundHint':
     "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
   'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',
+  'heteroAgent.subscriptionMode.label': 'Run with',
+  'heteroAgent.subscriptionMode.device': 'Bound device',
+  'heteroAgent.subscriptionMode.pool': 'Account pool',
+  'heteroAgent.subscriptionMode.deviceDesc':
+    "Runs on the agent's bound device (or the device the conversation is on) with the login signed in there: the default login, or the account chosen for that device. API keys in the device environment work as usual. When quota runs out, the device login handles it.",
+  'heteroAgent.subscriptionMode.poolDesc':
+    'The pool picks the account with the most quota left, then an online device signed in to it, and refuses to run on a mismatched device. Only the assigned account is used: API keys in the device environment are ignored. When an account runs out, the next account or device takes over.',
+  'heteroAgent.subscriptionMode.poolEnvLocked':
+    "This agent's environment picks its own login (a config directory, API key or CODEX_HOME), so the account pool is unavailable. Remove that variable from the agent's environment to use a pool.",
+  'heteroAgent.subscriptionMode.poolUnavailable':
+    'No account pool of this agent type yet. Create one under Subscription Accounts.',
+  'heteroAgent.subscriptionMode.pickPool': 'Select a pool',
+  'heteroAgent.subscriptionMode.memberHint': 'Your choice applies to your own runs only.',
+  'heteroAgent.subscriptionMode.chip.pool': 'Account pool · {{name}}',
+  'heteroAgent.subscriptionMode.chip.poolUnnamed': 'Account pool',
+  'heteroAgent.subscriptionMode.chip.device': 'Device · {{name}}',
+  'heteroAgent.subscriptionMode.route.pool': 'Account pool · {{account}}, on {{device}}',
+  'heteroAgent.subscriptionMode.route.poolNoDevice': 'Account pool · {{account}}',
+  'heteroAgent.subscriptionMode.route.device': 'Device · {{device}}',
+  'heteroAgent.accountPool.error.useDevice': 'Use bound device',
   'heteroAgent.accountPool.error.title.empty': 'The account pool has no active account',
   'heteroAgent.accountPool.error.title.error': "Couldn't read the account pool",
   'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',

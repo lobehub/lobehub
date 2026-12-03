@@ -165,7 +165,8 @@ function spawnWithAccountRouting(
     inheritedEnv,
     listLogins: () => listDefaultClaudeLogin(inheritedEnv),
   }).then((account) => {
-    if (account.kind === 'spawn') return startHeteroAgentRun(params, account.env, logger);
+    if (account.kind === 'spawn')
+      return startHeteroAgentRun(params, account.env, logger, account.unsetEnv);
     logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${account.reason}`);
     return { reason: account.reason, status: 'rejected' as const };
   });

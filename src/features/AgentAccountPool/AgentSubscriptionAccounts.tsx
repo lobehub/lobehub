@@ -24,7 +24,7 @@ import { POOLS_TAB_PATH } from '@/features/SubscriptionAccounts/usePageTab';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
-import AccountPoolSelect from './AccountPoolSelect';
+import SubscriptionModeSwitch from './SubscriptionModeSwitch';
 import { useAgentAccountPool } from './useAgentAccountPool';
 
 /** The scheduling view moves with every run and device connection. */
@@ -204,33 +204,19 @@ ManagePoolsButton.displayName = 'ManagePoolsButton';
  * before that.
  */
 const AgentSubscriptionAccounts = memo<{ agentId: string }>(({ agentId }) => {
-  const { t } = useTranslation(['setting', 'chat']);
-  const { bound, poolId, poolSkipped, provider } = useAgentAccountPool(agentId);
+  const { t } = useTranslation('setting');
+  const { bound, mode, poolId, provider } = useAgentAccountPool(agentId);
   if (!provider) return null;
-
-  const hint = poolSkipped
-    ? t('heteroAgent.claudeQuota.manage.pool.envOverride', { ns: 'chat' })
-    : poolId
-      ? t('heteroAgent.claudeQuota.manage.pool.boundHint', { ns: 'chat' })
-      : t('settingAgent.subscriptionAccounts.unboundHint');
 
   return (
     <Flexbox gap={12}>
-      <Flexbox horizontal align={'center'} gap={12}>
-        <span style={{ flexShrink: 0, fontSize: 13, whiteSpace: 'nowrap' }}>
-          {t('heteroAgent.claudeQuota.manage.pool.label', { ns: 'chat' })}
-        </span>
-        <AccountPoolSelect agentId={agentId} style={{ maxWidth: 320, width: '100%' }} />
-      </Flexbox>
-      <Text fontSize={12} type={'secondary'}>
-        {hint}
-      </Text>
+      <SubscriptionModeSwitch agentId={agentId} />
       <Text fontSize={12} type={'secondary'} weight={500}>
-        {bound
+        {mode === 'pool' && bound
           ? t('settingAgent.subscriptionAccounts.poolAccounts', { name: bound.name })
           : t('settingAgent.subscriptionAccounts.scopeAccounts')}
       </Text>
-      {bound && poolId ? (
+      {mode === 'pool' && bound && poolId ? (
         <PoolAccounts poolId={poolId} provider={provider} />
       ) : (
         <ScopeAccounts provider={provider} />

@@ -128,4 +128,24 @@ describe('projectSharedTopicMessages', () => {
       type: ChatErrorType.InternalServerError,
     });
   });
+
+  it('drops the subscription account and device a turn ran on', () => {
+    const route = {
+      accountName: 'a@b.c',
+      deviceId: 'd1',
+      deviceName: 'Mac',
+      mode: 'pool' as const,
+    };
+    const [message] = projectSharedTopicMessages([
+      {
+        children: [{ id: 'b1', metadata: { subscriptionRoute: route } }],
+        id: 'm1',
+        metadata: { compare: true, subscriptionRoute: route },
+        role: 'assistant',
+      } as never,
+    ]);
+
+    expect(message.metadata).toEqual({ compare: true });
+    expect(message.children?.[0].metadata).toEqual({});
+  });
 });

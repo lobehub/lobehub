@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
+  AgencyConfigOverride,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
   LobeAgentAgencyConfig,
@@ -53,7 +54,7 @@ export interface HeteroDispatchInput {
   /** Server-only topic-status opt-in, propagated by the event waker. */
   markTopicRunning?: boolean;
   maxSteps?: number;
-  memberDeviceOverride?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
+  memberDeviceOverride?: AgencyConfigOverride;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   operationTaskId?: string;
   parentOperationId?: string;
