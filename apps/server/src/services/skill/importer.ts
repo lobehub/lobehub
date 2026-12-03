@@ -113,10 +113,12 @@ export class SkillImporter {
    * Re-importing an identifier that resolves to a teammate's shared skill is
    * an overwrite — same creator/owner rule as the explicit update procedure.
    */
+  private canOverwrite(existing: { userId?: string | null }) {
+    return !this.workspaceId || this.workspaceRole === 'owner' || existing.userId === this.userId;
+  }
+
   private assertCanOverwrite(existing: { userId?: string | null }) {
-    if (!this.workspaceId) return;
-    if (this.workspaceRole === 'owner') return;
-    if (existing.userId !== this.userId) {
+    if (!this.canOverwrite(existing)) {
       throw new SkillImportError(
         'Only the creator or a workspace owner can update this skill',
         'FORBIDDEN',
@@ -163,7 +165,7 @@ export class SkillImporter {
   /**
    * Import skill from ZIP file
    * @param input - Contains zipFileId from files table
-   * @returns SkillImportResult with status: 'created'
+   * @returns SkillImportResult with status: 'created' | 'updated' | 'unchanged'
    */
   async importFromZip(input: ImportZipInput): Promise<SkillImportResult> {
     log('importFromZip: starting with zipFileId=%s', input.zipFileId);
@@ -185,10 +187,23 @@ export class SkillImporter {
         zipHash,
       );
 
-      // 3. Check if name already exists for this user
-      const existingByName = await this.skillModel.findByName(manifest.name);
-      if (existingByName) {
-        throw new SkillImportError(`Skill with name "${manifest.name}" already exists`, 'CONFLICT');
+      // 3. A package named like an installed skill replaces it only when the
+      // caller confirmed. Refuse first when they could not replace it anyway,
+      // so the client never offers a replacement that is bound to fail.
+      const existing = await this.skillModel.findByName(manifest.name);
+      if (existing) {
+        if (unchanged(existing, { content, manifest, resources, zipHash }))
+          return { skill: existing, status: 'unchanged' };
+        if (!this.canOverwrite(existing))
+          throw new SkillImportError(
+            `Skill with name "${manifest.name}" already exists. Only its creator or a workspace owner can replace it`,
+            'FORBIDDEN',
+          );
+        if (!input.overwrite)
+          throw new SkillImportError(
+            `Skill with name "${manifest.name}" already exists`,
+            'CONFLICT',
+          );
       }
 
       // 4. Store resource files
@@ -196,6 +211,33 @@ export class SkillImporter {
         ? await this.resourceService.storeResources(zipHash, resources)
         : {};
       log('importFromZip: stored resources=%o', resourceIds);
+
+      if (existing) {
+        // Keep the row's identity: agents reference the identifier, and a
+        // GitHub-tracked row keeps its source so the next update still sees it
+        // (as a local change, since the fingerprint no longer matches).
+        const { repository, sourceUrl } = existing.manifest ?? {};
+        const skill = await this.skillModel.replaceImportedSkill(existing, {
+          content,
+          description: manifest.description,
+          editorData: null,
+          manifest: {
+            ...(repository && { repository }),
+            ...(sourceUrl && { sourceUrl }),
+            ...manifest,
+          },
+          name: manifest.name,
+          resources: resourceIds,
+          ...(zipHash && { zipFileHash: zipHash }),
+        });
+        if (!skill)
+          throw new SkillImportError(
+            `Skill "${manifest.name}" changed while importing. Try again.`,
+            'CONFLICT',
+          );
+        log('importFromZip: replaced skill id=%s', skill.id);
+        return { skill, status: 'updated' };
+      }
 
       // 5. Generate identifier
       const identifier = `user.${nanoid(12)}`;

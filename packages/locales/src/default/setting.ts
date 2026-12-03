@@ -427,6 +427,10 @@ export default {
     'Include a SKILL.md file with a name and description in its YAML front matter.',
   'agentSkillModal.upload.invalid': 'Choose one .zip or .skill file.',
   'agentSkillModal.upload.label': 'Skill package',
+  'agentSkillModal.upload.overwrite': 'Replace',
+  'agentSkillModal.upload.overwriteBody':
+    'Your library already has a skill with the same name as the one in {{file}}. Replacing it overwrites its content and files. This can’t be undone.',
+  'agentSkillModal.upload.overwriteTitle': 'Replace the existing skill?',
   'agentSkillModal.upload.replace': '{{size}} · Choose another file',
   'agentSkillModal.upload.requirementSkillMd':
     'SKILL.md contains skill name and description in YAML format',
