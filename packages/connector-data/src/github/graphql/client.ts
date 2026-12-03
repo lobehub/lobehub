@@ -193,7 +193,13 @@ export const createOctokitTransport = (accessToken: string): GitHubConnectorTran
   });
   const getAuthenticatedUser = createRecoverableMemo(async () => {
     const response = await octokit.rest.users.getAuthenticated();
-    return { id: response.data.id, login: response.data.login };
+    const { id, login } = response.data;
+    /**
+     * octokit 5.0.7 (@octokit/openapi-types 29) types GitHub user ids as
+     * `number | bigint`. Keep the transport contract JSON-serializable by
+     * converting bigint to a string instead of leaking bigint downstream.
+     */
+    return { id: typeof id === 'bigint' ? id.toString() : id, login };
   });
 
   return {
