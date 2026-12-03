@@ -6,7 +6,7 @@ import { getTestDB } from '../../../core/getTestDB';
 import { AgentModel } from '../../../models/agent';
 import { agents, channelMembers, channels } from '../../../schemas';
 import { ChannelRepository } from '..';
-import { writeAgent } from '../agentRename';
+import { followAgentRename } from '../agentRename';
 import { createChannelFixture } from './testUtils';
 
 const db = await getTestDB();
@@ -91,8 +91,19 @@ describe('renaming an Agent', () => {
     },
   );
 
-  it('reruns a rename that PostgreSQL picked as a deadlock victim', async () => {
+  it('moves copies of an older name to the name the Agent has now', async () => {
     const { agent, channel } = await createDirect('Writer');
+    await db.update(agents).set({ title: 'Reviewer' }).where(eq(agents.id, agent.id));
+
+    await followAgentRename(db, agent.id, { title: 'Writer' });
+
+    expect(await titleOf(channel.id)).toBe('Reviewer');
+    expect(await memberNameOf(channel.id)).toBe('Reviewer');
+  });
+
+  it('reruns a follow-up that PostgreSQL picked as a deadlock victim', async () => {
+    const { agent, channel } = await createDirect('Writer');
+    await db.update(agents).set({ title: 'Editor' }).where(eq(agents.id, agent.id));
     const deadlock = Object.assign(new Error('deadlock detected'), {
       cause: { code: '40P01' },
     });
@@ -102,7 +113,7 @@ describe('renaming an Agent', () => {
       .mockImplementation((fn) => db.transaction(fn));
     const flaky = Object.assign(Object.create(db), { transaction }) as typeof db;
 
-    await writeAgent(flaky, eq(agents.id, agent.id), agent.id, { title: 'Editor' });
+    await followAgentRename(flaky, agent.id, { title: 'Writer' });
 
     expect(transaction).toHaveBeenCalledTimes(2);
     expect(await titleOf(channel.id)).toBe('Editor');
