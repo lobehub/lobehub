@@ -233,6 +233,10 @@ export const getLLMConfig = () => {
       ENABLED_AI302: z.boolean(),
       AI302_API_KEY: z.string().optional(),
 
+      ENABLED_BROCODING: z.boolean(),
+      BROCODING_API_KEY: z.string().optional(),
+      BROCODING_PROXY_URL: z.string().optional(),
+
       ENABLED_AKASHCHAT: z.boolean(),
       AKASHCHAT_API_KEY: z.string().optional(),
 
@@ -506,6 +510,10 @@ export const getLLMConfig = () => {
 
       ENABLED_AI302: !!process.env.AI302_API_KEY,
       AI302_API_KEY: process.env.AI302_API_KEY,
+
+      ENABLED_BROCODING: !!process.env.BROCODING_API_KEY,
+      BROCODING_API_KEY: process.env.BROCODING_API_KEY,
+      BROCODING_PROXY_URL: process.env.BROCODING_PROXY_URL,
 
       ENABLED_AKASHCHAT: !!process.env.AKASHCHAT_API_KEY,
       AKASHCHAT_API_KEY: process.env.AKASHCHAT_API_KEY,
