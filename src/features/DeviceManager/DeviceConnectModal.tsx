@@ -3,13 +3,20 @@
 import { DOWNLOAD_URL } from '@lobechat/const';
 import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
 import { Button, createStaticStyles, cssVar, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
-import { DownloadIcon, MonitorDownIcon, ShieldCheckIcon, TerminalIcon } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import {
+  DownloadIcon,
+  KeyRoundIcon,
+  MonitorDownIcon,
+  ShieldCheckIcon,
+  TerminalIcon,
+} from 'lucide-react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import CommandLine from '@/components/CommandLine';
 import ImperativeModal from '@/components/ImperativeModal';
+import { lambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -101,6 +108,30 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
       if (open) setActive(isWorkspace ? 'cli' : (initialTab ?? 'desktop'));
     }, [open, initialTab, isWorkspace]);
 
+    // A one-time pairing code turns the sign-in step into a single pasteable command, so a
+    // headless machine — or an agent following one prompt — signs in without a browser.
+    const [pairing, setPairing] = useState<{ code: string; expiresIn: number }>();
+    const [pairingLoading, setPairingLoading] = useState(false);
+    const [pairingError, setPairingError] = useState(false);
+    useEffect(() => {
+      if (!open) {
+        setPairing(undefined);
+        setPairingError(false);
+      }
+    }, [open]);
+
+    const generatePairingCode = useCallback(async () => {
+      setPairingLoading(true);
+      setPairingError(false);
+      try {
+        setPairing(await lambdaClient.auth.createCliPairingCode.mutate());
+      } catch {
+        setPairingError(true);
+      } finally {
+        setPairingLoading(false);
+      }
+    }, []);
+
     const connectCommand = isWorkspace
       ? `lh connect --workspace ${workspaceId ?? '<workspace-id>'}${
           visibility === 'public' ? ' --public' : ''
@@ -112,8 +143,37 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         <Step index={1} title={t('devices.connectWizard.cli.installTitle')}>
           <CommandLine command={'npm install -g @lobehub/cli'} />
         </Step>
-        <Step index={2} title={t('devices.connectWizard.cli.loginTitle')}>
-          <CommandLine command={'lh login'} />
+        <Step
+          desc={t('devices.connectWizard.cli.loginDesc')}
+          index={2}
+          title={t('devices.connectWizard.cli.loginTitle')}
+        >
+          <Flexbox gap={8}>
+            <CommandLine command={pairing ? `lh login --pair ${pairing.code}` : 'lh login'} />
+            {pairing ? (
+              <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                {t('devices.connectWizard.cli.pairDesc', {
+                  minutes: Math.max(1, Math.round(pairing.expiresIn / 60)),
+                })}
+              </Text>
+            ) : (
+              <Flexbox horizontal align={'center'} gap={8}>
+                <Button
+                  icon={<Icon icon={KeyRoundIcon} />}
+                  loading={pairingLoading}
+                  size={'small'}
+                  onClick={generatePairingCode}
+                >
+                  {t('devices.connectWizard.cli.pairButton')}
+                </Button>
+                {pairingError && (
+                  <Text fontSize={12} type={'danger'}>
+                    {t('devices.connectWizard.cli.pairError')}
+                  </Text>
+                )}
+              </Flexbox>
+            )}
+          </Flexbox>
         </Step>
         <Step
           last
