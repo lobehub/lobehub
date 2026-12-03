@@ -1,4 +1,5 @@
 import type { ExecAgentResult } from '@lobechat/types';
+import { resolveExternalAgentId } from '@lobechat/types';
 import debug from 'debug';
 
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
@@ -16,7 +17,7 @@ import { failHeteroDispatch } from './utils';
 const log = debug('lobe-server:ai-agent-service');
 
 /**
- * Notify-based platform agents (openclaw / hermes) communicate back via
+ * External agents (openclaw / hermes / registered ones) communicate back via
  * agentNotify.notify. A local run uses the requesting desktop's device ID;
  * a remote run uses agencyConfig.boundDeviceId. Both use the gateway transport,
  * so open the stream before the first notify arrives.
@@ -54,7 +55,7 @@ export const dispatchToPlatformDevice = async (
   } = params;
   const { agentId: resolvedAgentId, assistantMessageId, operationId, topicId } = run;
 
-  // Platform task agents require either this desktop or a connected device — there is no sandbox to
+  // External agents require either this desktop or a connected device — there is no sandbox to
   // degrade to, so a denied sender (external bot user) is refused
   // outright instead of reaching the owner's machine.
   if (!canUseDevice) {
@@ -76,17 +77,17 @@ export const dispatchToPlatformDevice = async (
     );
   }
   if (!remoteDeviceId) {
-    log('execAgent: openclaw/hermes requires a local or connected device');
+    log('execAgent: external agent requires a local or connected device');
     return failHeteroDispatch(
       deps,
       run,
       {
         detail: 'No local or connected device is available for this agent.',
-        message: 'No execution device for platform agent',
+        message: 'No execution device for external agent',
       },
       {
         error: 'No bound device',
-        message: 'Platform agent requires a local or connected device',
+        message: 'External agent requires a local or connected device',
       },
     );
   }
@@ -114,6 +115,9 @@ export const dispatchToPlatformDevice = async (
     remoteDeviceId,
     remoteDeviceWorkspaceId,
   );
+  const externalAgentId = resolveExternalAgentId(
+    agentConfig.agencyConfig?.heterogeneousProvider ?? undefined,
+  );
   const result = authorizationError
     ? {
         content: 'The workspace device is no longer registered or visible for this run.',
@@ -135,7 +139,9 @@ export const dispatchToPlatformDevice = async (
             cwd: undefined,
             operationId,
             parentOperationId: topicStartOwnerOperationId,
-            platformAgentId: agentConfig.agencyConfig?.heterogeneousProvider?.platformAgentId,
+            externalAgentId,
+            // Older device clients read the OpenClaw agent name from here.
+            platformAgentId: externalAgentId,
             prompt,
             taskId: operationId,
             topicId,

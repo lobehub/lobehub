@@ -2,14 +2,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { RemoteHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
-import type { RemotePlatformCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
-import { resolveRemotePlatformRuntime } from '@lobechat/heterogeneous-agents/scanHost';
+import type { ExternalAgentType } from '@lobechat/heterogeneous-agents';
+import { readExternalAgentRegistration } from '@lobechat/heterogeneous-agents/externalAgentRegistry';
+import type { ExternalAgentCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
+import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  resolveExternalAgentPresetRuntime,
+} from '@lobechat/heterogeneous-agents/scanHost';
 
 export interface GetAgentProfileParams {
-  /** Agent ID to query (openclaw only). Defaults to the default agent. */
+  /** OpenClaw: the agent to query (defaults to the default agent); `external`: the registry id. */
   agentId?: string;
-  platform: RemoteHeterogeneousAgentType;
+  platform: ExternalAgentType;
 }
 
 export interface AgentProfileResult {
@@ -49,7 +53,7 @@ interface OpenClawAgentEntry {
   workspace?: string;
 }
 
-type AvailableRemotePlatformRuntime = Extract<RemotePlatformCommandRuntime, { available: true }>;
+type AvailableRemotePlatformRuntime = Extract<ExternalAgentCommandRuntime, { available: true }>;
 
 async function runPlatformCommand(
   runtime: AvailableRemotePlatformRuntime,
@@ -182,7 +186,15 @@ async function getHermesProfile(
  */
 export async function getAgentProfile(params: GetAgentProfileParams): Promise<AgentProfileResult> {
   const { platform, agentId } = params;
-  const runtime = await resolveRemotePlatformRuntime(platform);
+  if (platform === CUSTOM_EXTERNAL_AGENT_TYPE) {
+    // A registered agent's identity is what its owner registered it with.
+    const registration = agentId ? readExternalAgentRegistration(agentId) : undefined;
+    if (!registration) return {};
+    const { avatar, description, title } = registration;
+    return { avatar, description, title };
+  }
+
+  const runtime = await resolveExternalAgentPresetRuntime(platform);
   if (!runtime.available) return {};
 
   if (platform === 'openclaw') {

@@ -1,4 +1,4 @@
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   AgentDeviceOverride,
   DeviceExecutionTarget,
@@ -246,7 +246,7 @@ export const resolveExecutionTarget = (
   if (
     stored === undefined &&
     agencyConfig?.boundDeviceId &&
-    isRemoteHeterogeneousType(agencyConfig.heterogeneousProvider?.type ?? '')
+    isExternalAgentType(agencyConfig.heterogeneousProvider?.type ?? '')
   ) {
     return 'device';
   }
@@ -692,7 +692,7 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   // is what `device` mode is for) — ignore it so `auto` always picks fresh and
   // a stale binding left over from a previous `device` selection can't pin the
   // run. An explicit `requestedDeviceId` still wins everywhere.
-  const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  const isPlatformTask = isExternalAgentType(agencyConfig?.heterogeneousProvider?.type ?? '');
   // The binding comes from `planAgencyConfig`, which carries the web default.
   const boundDeviceId =
     effectiveRequestedDeviceId ||

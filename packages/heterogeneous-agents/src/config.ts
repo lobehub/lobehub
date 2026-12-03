@@ -1,4 +1,10 @@
 import type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
@@ -10,7 +16,12 @@ import type {
   RemoteHeterogeneousAgentType,
 } from '@lobechat/types';
 import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
@@ -30,6 +41,12 @@ import { piDefinition } from './adapters/pi/definition';
 import { qoderDefinition } from './adapters/qoder/definition';
 
 export type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
@@ -41,7 +58,12 @@ export type {
   RemoteHeterogeneousAgentType,
 };
 export {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
@@ -49,13 +71,10 @@ export {
 
 /** @deprecated Use `LocalHeterogeneousAgentDescriptor`. */
 export type HeterogeneousAgentConfig = LocalHeterogeneousAgentDescriptor;
-/** @deprecated Use `RemoteHeterogeneousAgentDescriptor`. */
-export type RemoteHeterogeneousAgentConfig = RemoteHeterogeneousAgentDescriptor;
+/** @deprecated Use `ExternalAgentDescriptor`. */
+export type RemoteHeterogeneousAgentConfig = ExternalAgentDescriptor;
 
 const LOCAL_HETERO_TYPES = new Set<string>(LOCAL_HETEROGENEOUS_AGENT_TYPES);
-const REMOTE_HETERO_TYPES = new Set<string>(
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
-);
 const LOCAL_RUNTIME_HETERO_TYPES = new Set<string>(
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
 );
@@ -63,8 +82,9 @@ const LOCAL_RUNTIME_HETERO_TYPES = new Set<string>(
 export const isLocalHeterogeneousType = (type: string): type is LocalHeterogeneousAgentType =>
   LOCAL_HETERO_TYPES.has(type);
 
+/** @deprecated Use `isExternalAgentType`. */
 export const isRemoteHeterogeneousType = (type: string): type is RemoteHeterogeneousAgentType =>
-  REMOTE_HETERO_TYPES.has(type);
+  isExternalAgentType(type);
 
 export const isLocalRuntimeHeterogeneousType = (
   type: string,

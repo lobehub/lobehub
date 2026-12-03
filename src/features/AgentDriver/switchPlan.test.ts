@@ -69,6 +69,43 @@ describe('planDriverSwitch', () => {
     expect(plan[1]).toMatchObject({ provider: 'codex' });
   });
 
+  it('pins an external agent to its device and names which one runs', () => {
+    const plan = planDriverSwitch({
+      currentlyHeterogeneous: true,
+      defaults,
+      target: { deviceId: 'dev-1', externalAgentId: 'dot', kind: 'external', type: 'external' },
+    });
+
+    expect(plan).toEqual([
+      { agencyConfig: { heterogeneousProvider: null } },
+      {
+        agencyConfig: {
+          boundDeviceId: 'dev-1',
+          executionTarget: 'device',
+          heterogeneousProvider: { externalAgentId: 'dot', type: 'external' },
+        },
+        provider: 'external',
+      },
+    ]);
+  });
+
+  it('writes no agent id for a built-in external agent that was not given one', () => {
+    const [apply] = planDriverSwitch({
+      currentlyHeterogeneous: false,
+      defaults,
+      target: { deviceId: 'dev-1', kind: 'external', type: 'hermes' },
+    });
+
+    expect(apply).toEqual({
+      agencyConfig: {
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'hermes' },
+      },
+      provider: 'hermes',
+    });
+  });
+
   it('hands the provider and model back to the default chat model when leaving a runtime', () => {
     const plan = planDriverSwitch({
       currentlyHeterogeneous: true,

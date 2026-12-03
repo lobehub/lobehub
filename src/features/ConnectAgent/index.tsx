@@ -2,11 +2,11 @@
 
 import { isDesktop } from '@lobechat/const';
 import type {
+  ExternalAgentType,
   HeterogeneousAgentScanStatus,
   HeterogeneousAgentType,
-  RemoteHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type { DeviceListItem } from '@lobechat/types';
 import { agentDisplayName } from '@lobechat/types';
 import {
@@ -451,7 +451,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     );
     const [selectedTypes, setSelectedTypes] = useState<HeterogeneousAgentType[]>([]);
     const [profiles, setProfiles] = useState<
-      Partial<Record<RemoteHeterogeneousAgentType, ConnectAgentProfile>>
+      Partial<Record<ExternalAgentType, ConnectAgentProfile>>
     >({});
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
@@ -556,8 +556,8 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
         // Prefetch the platform's profile so create/customize can prefill
         // title / description / avatar without an extra wait.
         if (
-          provider.kind === 'platform' &&
-          isRemoteHeterogeneousType(provider.type) &&
+          provider.kind === 'external' &&
+          isExternalAgentType(provider.type) &&
           !profiles[provider.type]
         ) {
           const deviceId = target?.kind === 'device' ? target.device.deviceId : currentDeviceId;
@@ -575,7 +575,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     const defaultSingleName = useCallback(
       (nextVisibility?: CreateVisibility) => {
         if (!single) return '';
-        const profile = isRemoteHeterogeneousType(single.type) ? profiles[single.type] : undefined;
+        const profile = isExternalAgentType(single.type) ? profiles[single.type] : undefined;
         const productTitle = profile?.title ?? single.title;
         return (
           heteroAgentDefaultName({
@@ -590,7 +590,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
 
     const goConfirm = useCallback(() => {
       if (!single) return;
-      const profile = isRemoteHeterogeneousType(single.type) ? profiles[single.type] : undefined;
+      const profile = isExternalAgentType(single.type) ? profiles[single.type] : undefined;
       setName(defaultSingleName(visibility));
       setDescription(profile?.description ?? '');
       setStep(2);
@@ -632,9 +632,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             selectedProviders.map(async (provider) => {
               const config = buildConnectAgentConfig({
                 overrides: draft ?? overrides,
-                profile: isRemoteHeterogeneousType(provider.type)
-                  ? profiles[provider.type]
-                  : undefined,
+                profile: isExternalAgentType(provider.type) ? profiles[provider.type] : undefined,
                 provider,
                 target: createTarget,
               });

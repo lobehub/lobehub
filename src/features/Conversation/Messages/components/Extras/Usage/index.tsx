@@ -1,7 +1,4 @@
-import {
-  HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
+import { HETEROGENEOUS_TYPE_LABELS, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type { ModelPerformance, ModelUsage } from '@lobechat/types';
 import {
   isServerDefaultHeterogeneousReportedModel,
@@ -85,9 +82,7 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   // (or the legacy `lobehub-default` alias); unwrap to the catalog id so this
   // footer matches what the user selected.
   const heteroName =
-    provider && isRemoteHeterogeneousType(provider)
-      ? HETEROGENEOUS_TYPE_LABELS[provider]
-      : undefined;
+    provider && isExternalAgentType(provider) ? HETEROGENEOUS_TYPE_LABELS[provider] : undefined;
 
   return (
     <Flexbox

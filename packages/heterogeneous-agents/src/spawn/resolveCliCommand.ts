@@ -625,6 +625,19 @@ const isProbeableCommand = (command: string): boolean => {
 };
 
 /**
+ * Where a command the user named themselves runs from, without validating what it is: for an
+ * external agent registered on this machine there is no version banner to recognise, so finding
+ * it on the login-shell PATH is the whole check. Path-like commands are returned as given.
+ */
+export const locateUserCommand = async (
+  command: string,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<{ env?: NodeJS.ProcessEnv; path: string } | undefined> => {
+  const [candidate] = await resolveCommandCandidates(command, probeEnv);
+  return candidate && { env: candidate.env, path: candidate.path };
+};
+
+/**
  * Validate an ordered command chain with candidate precedence above environment
  * precedence: candidate 1 inherited → candidate 1 recovered → candidate 2
  * inherited → candidate 2 recovered. PATH recovery is attempted at most once

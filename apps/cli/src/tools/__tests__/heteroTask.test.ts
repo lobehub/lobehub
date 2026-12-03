@@ -1,3 +1,4 @@
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrpcClient } from '../../api/client';
@@ -19,9 +20,24 @@ vi.mock('node:child_process', () => ({
   spawn: spawnMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<TypesModule>('@lobechat/types');
+  return {
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findOperationProcessGroups: findOperationProcessGroupsMock,
@@ -641,8 +657,9 @@ describe('runHeteroTask (hermes)', () => {
         topicId: 'topic-hermes',
       }),
     );
+    // One map for every external agent that captures its own session id, keyed by agent type.
     expect(JSON.parse(fsState.content!)).toEqual({
-      'topic-hermes': 'session-continuation',
+      'hermes:topic-hermes': 'session-continuation',
     });
   });
 

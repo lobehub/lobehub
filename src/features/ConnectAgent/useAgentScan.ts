@@ -1,4 +1,7 @@
-import type { HeterogeneousAgentScanMap } from '@lobechat/heterogeneous-agents';
+import type {
+  ExternalAgentListing,
+  HeterogeneousAgentScanMap,
+} from '@lobechat/heterogeneous-agents';
 import type { DeviceListItem } from '@lobechat/types';
 import { isWakeableManagedDevice } from '@lobechat/types';
 import { useCallback, useMemo } from 'react';
@@ -21,6 +24,8 @@ export type ScanTarget = { device: DeviceListItem; kind: 'device' } | { kind: 'l
 export interface AgentScanState {
   agents: HeterogeneousAgentScanMap | null;
   error?: string;
+  /** External agents registered on the scanned device (device scans only). */
+  externalAgents?: ExternalAgentListing[];
   status: 'error' | 'idle' | 'scanning' | 'success';
 }
 
@@ -75,7 +80,11 @@ export const useAgentScan = (target: ScanTarget | null) => {
   const { data: devices, mutate: refreshDevices } = useDeviceList();
   const { data, error, isValidating, mutate } = useClientDataSWR(
     scanTargetKey(target),
-    async (): Promise<{ agents: HeterogeneousAgentScanMap | null; error?: string }> => {
+    async (): Promise<{
+      agents: HeterogeneousAgentScanMap | null;
+      error?: string;
+      externalAgents?: ExternalAgentListing[];
+    }> => {
       if (target?.kind !== 'device') return { agents: await scanLocal() };
 
       const { deviceId, scope } = target.device;
@@ -103,7 +112,7 @@ export const useAgentScan = (target: ScanTarget | null) => {
     const failure = error ? (error instanceof Error ? error.message : String(error)) : data?.error;
     if (failure) return { agents: null, error: failure, status: 'error' };
     if (!data) return { agents: null, status: 'scanning' };
-    return { agents: data.agents, status: 'success' };
+    return { agents: data.agents, externalAgents: data.externalAgents, status: 'success' };
   }, [data, error, isValidating, target]);
 
   const rescan = useCallback(() => void mutate(), [mutate]);

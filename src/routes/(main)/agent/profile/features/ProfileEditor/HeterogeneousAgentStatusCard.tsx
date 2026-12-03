@@ -33,8 +33,8 @@ import HeterogeneousAgentStatusGuide from '@/features/Electron/HeterogeneousAgen
 import { supportsHeterogeneousApiMode } from '@/features/HeterogeneousAgent/apiMode';
 import {
   getHeterogeneousAgentClientConfig,
+  isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
 } from '@/features/HeterogeneousAgent/clientConfig';
 import { useProviderBindingCompatibleProviders } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import {
@@ -463,7 +463,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
     const detect = useCallback(async () => {
       // Remote platform agents (openclaw, hermes, …) have no local CLI to detect.
-      if (isRemoteHeterogeneousType(provider.type) || !isDesktop || !resolvedCommand) {
+      if (isExternalAgentType(provider.type) || !isDesktop || !resolvedCommand) {
         setDetecting(false);
         return;
       }

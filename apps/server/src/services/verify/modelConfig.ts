@@ -7,10 +7,7 @@ import {
   DEFAULT_VERIFY_PROVIDER,
 } from '@lobechat/business-const';
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
-import {
-  LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
-} from '@lobechat/types';
+import { EXTERNAL_AGENT_CONFIGS, LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { UserModel } from '@/database/models/user';
@@ -31,7 +28,7 @@ interface ResolveVerifyModelConfigParams {
 
 const HETEROGENEOUS_PROVIDER_IDS = new Set<string>([
   ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+  ...EXTERNAL_AGENT_CONFIGS.map(({ type }) => type),
 ]);
 
 export const isHeterogeneousVerifyProvider = (provider?: string | null): boolean =>

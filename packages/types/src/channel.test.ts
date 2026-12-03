@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EXTERNAL_AGENT_CONFIGS,
   LocalExecutionHeterogeneousAgentTypeSchema,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './agent/heterogeneousAgent';
-import { isChannelRuntime, isRemoteChannelRuntime } from './channel';
+import { isChannelRuntime, isExternalChannelRuntime } from './channel';
 import { channelMessageConnector } from './channelMessageCard';
 
 describe('isChannelRuntime', () => {
@@ -20,16 +20,16 @@ describe('isChannelRuntime', () => {
   });
 
   it('accepts every remote-task runtime', () => {
-    for (const { type } of REMOTE_HETEROGENEOUS_AGENT_CONFIGS) {
+    for (const { type } of EXTERNAL_AGENT_CONFIGS) {
       expect(isChannelRuntime(type)).toBe(true);
-      expect(isRemoteChannelRuntime(type)).toBe(true);
+      expect(isExternalChannelRuntime(type)).toBe(true);
     }
   });
 
   it('marks only remote-task runtimes as remote', () => {
-    expect(isRemoteChannelRuntime('native')).toBe(false);
+    expect(isExternalChannelRuntime('native')).toBe(false);
     for (const type of LocalExecutionHeterogeneousAgentTypeSchema.options)
-      expect(isRemoteChannelRuntime(type)).toBe(false);
+      expect(isExternalChannelRuntime(type)).toBe(false);
   });
 
   it('rejects unknown runtimes', () => {

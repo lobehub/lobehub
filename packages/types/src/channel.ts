@@ -1,7 +1,7 @@
 import type { LobeAgentAgencyConfig, LobeAgentConfig } from './agent';
 import {
+  EXTERNAL_AGENT_TYPES,
   LocalExecutionHeterogeneousAgentTypeSchema,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
@@ -26,20 +26,20 @@ import type { WorkSummaryItem } from './work';
  */
 
 /**
- * Remote-task runtimes (`openclaw`, `hermes`) run on their own host, so a Channel seats them
- * without a device or working directory; the run routes to that host as an ordinary one does.
+ * External agents (`openclaw`, `hermes`, `external`) run on their own host, so a Channel seats
+ * them without a device or working directory; the run routes to that host as an ordinary one does.
  */
-const REMOTE_RUNTIMES = REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type);
+const EXTERNAL_RUNTIMES = EXTERNAL_AGENT_TYPES;
 
 /**
  * Runtimes a Channel can seat: every runtime an Agent can have, derived rather than listed.
  * LobeHub's own `native` loop, every heterogeneous runtime that executes on its user's machine
- * and every remote-task runtime. A new runtime joins Channels when it joins the registry.
+ * and every external agent. A new runtime joins Channels when it joins the registry.
  */
 export const CHANNEL_RUNTIMES = [
   'native',
   ...LocalExecutionHeterogeneousAgentTypeSchema.options,
-  ...REMOTE_RUNTIMES,
+  ...EXTERNAL_RUNTIMES,
 ] as const;
 export type ChannelRuntime = (typeof CHANNEL_RUNTIMES)[number];
 
@@ -47,8 +47,11 @@ export const isChannelRuntime = (runtime: string): runtime is ChannelRuntime =>
   (CHANNEL_RUNTIMES as readonly string[]).includes(runtime);
 
 /** A runtime that runs on its own host: a Channel picks no device or directory for it. */
-export const isRemoteChannelRuntime = (runtime: string) =>
-  (REMOTE_RUNTIMES as readonly string[]).includes(runtime);
+export const isExternalChannelRuntime = (runtime: string) =>
+  (EXTERNAL_RUNTIMES as readonly string[]).includes(runtime);
+
+/** @deprecated Use `isExternalChannelRuntime`. */
+export const isRemoteChannelRuntime = isExternalChannelRuntime;
 
 /** The directory on that device: the Agent's own choice there, else the device's default. */
 export const defaultChannelAgentDirectory = (

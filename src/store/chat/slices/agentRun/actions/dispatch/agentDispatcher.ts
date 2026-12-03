@@ -2,7 +2,7 @@ import { isDesktop as defaultIsDesktop } from '@lobechat/const';
 import {
   HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
   HETEROGENEOUS_PROVIDER_BINDING_PERSONAL_ONLY_ERROR,
-  isRemoteHeterogeneousType,
+  isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import { type DeviceExecutionTarget, type HeterogeneousProviderConfig } from '@lobechat/types';
 
@@ -161,7 +161,7 @@ export const selectRuntimeType = (
   // targets: `local` presets this desktop's personal device ID on the request, while
   // `device` dispatches to the configured remote device. They do not implement the
   // JSONL/session protocol consumed by the in-process `hetero` transport.
-  if (ctx.heterogeneousProvider && isRemoteHeterogeneousType(ctx.heterogeneousProvider.type)) {
+  if (ctx.heterogeneousProvider && isExternalAgentType(ctx.heterogeneousProvider.type)) {
     return 'gateway';
   }
   // Local CLI hetero (Amp / Claude Code / Codex) — route by the resolved execution

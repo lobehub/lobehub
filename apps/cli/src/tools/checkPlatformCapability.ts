@@ -1,4 +1,4 @@
-import { resolveRemotePlatformCommand } from '@lobechat/heterogeneous-agents/scanHost';
+import { resolveExternalAgentCommand } from '@lobechat/heterogeneous-agents/scanHost';
 
 export interface CheckPlatformCapabilityParams {
   platform: string;
@@ -21,7 +21,7 @@ export async function checkPlatformCapability(
   params: CheckPlatformCapabilityParams,
 ): Promise<CheckPlatformCapabilityResult> {
   const { platform } = params;
-  const status = await resolveRemotePlatformCommand(platform);
+  const status = await resolveExternalAgentCommand(platform);
 
   if (!status.available) {
     return {
