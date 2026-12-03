@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
@@ -14,10 +13,7 @@ import {
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import {
-  buildLobeHubMcpTools,
-  LobeBuiltinMcpServer,
-} from '@lobechat/heterogeneous-agents/builtinMcp';
+import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -52,6 +48,7 @@ import { createLocalTraceStore } from '../../utils/traceStore';
 import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
+import { startLobeCcMcpServer } from './builtinMcp';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
@@ -551,41 +548,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
         provider: nativeAskUserProvider,
       });
     } else if (mcpAskUserProvider) {
-      askServer = new LobeBuiltinMcpServer({
-        // `lobehub_search` / `lobehub_exec`: the run's agent's LobeHub tools (builtins and
-        // connectors), called on the server with this run's operation token.
-        extraTools: buildLobeHubMcpTools({
-          exec: async (opId, input) =>
-            (await getTrpcClient()).aiAgent.heteroToolExec.mutate({ ...input, operationId: opId }),
-          search: async (opId, input) =>
-            (await getTrpcClient()).aiAgent.heteroToolSearch.mutate({
-              ...input,
-              operationId: opId,
-            }),
-        }),
-      });
-      await askServer.start();
-      askBridge = askServer.registerOperation(
-        operationId,
-        new AskUserBridge(operationId, {
-          identifier: mcpAskUserProvider,
-          provider: mcpAskUserProvider,
-        }),
-      );
-      askMcpConfigPath = path.join(os.tmpdir(), `lobe-cc-mcp-${operationId}.json`);
-      await writeFile(
-        askMcpConfigPath,
-        JSON.stringify({
-          mcpServers: {
-            lobe_cc: {
-              alwaysLoad: true,
-              type: 'http',
-              url: askServer.urlForOperation(operationId),
-            },
-          },
-        }),
-        'utf8',
-      );
+      ({
+        bridge: askBridge,
+        configPath: askMcpConfigPath,
+        server: askServer,
+      } = await startLobeCcMcpServer(operationId, mcpAskUserProvider));
     }
 
     // (i) Forward every bridge event into the same ordered durable ingest path
