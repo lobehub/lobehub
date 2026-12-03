@@ -2,7 +2,11 @@
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
-import { CUSTOM_EXTERNAL_AGENT_TYPE, isExternalAgentType } from '@lobechat/heterogeneous-agents';
+import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  getHeterogeneousTypeLabel,
+  isExternalAgentType,
+} from '@lobechat/heterogeneous-agents';
 import { resolveExternalAgentId } from '@lobechat/types';
 import { confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
@@ -32,40 +36,36 @@ const HARNESS = 'lobehub';
 
 interface AgentDriverSelectProps {
   agentId: string;
-  /** False when something else owns the choice, e.g. a workspace agent. */
+  /** False when something else owns the choice, e.g. a workspace agent: shows only the current driver. */
   canEdit: boolean;
 }
 
 interface DriverTileProps {
-  disabled: boolean;
   icon: ReactNode;
   label: string;
   onChoose: () => void;
   selected: boolean;
 }
 
-/** One driver as a tile; the chosen one is outlined, and one that cannot be picked is dimmed. */
-const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, selected }) => (
+/** One driver as a tile; the chosen one is outlined. */
+const DriverTile = memo<DriverTileProps>(({ icon, label, onChoose, selected }) => (
   <Flexbox
     horizontal
     align={'center'}
     aria-checked={selected}
     gap={10}
     role={'radio'}
-    tabIndex={disabled ? -1 : 0}
+    tabIndex={0}
     style={{
       background: selected ? cssVar.colorFillTertiary : 'transparent',
       border: `1px solid ${selected ? cssVar.colorText : cssVar.colorBorderSecondary}`,
       borderRadius: 10,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.5 : 1,
+      cursor: 'pointer',
       padding: '10px 12px',
     }}
-    onClick={() => {
-      if (!disabled) onChoose();
-    }}
+    onClick={onChoose}
     onKeyDown={(event) => {
-      if (event.key === 'Enter' && !disabled) onChoose();
+      if (event.key === 'Enter') onChoose();
     }}
   >
     {icon}
@@ -207,7 +207,6 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
 
   const providerTile = (provider: (typeof CONNECTABLE_PROVIDERS)[number]) => (
     <DriverTile
-      disabled={!canEdit}
       icon={<provider.brand.Avatar size={20} />}
       key={provider.type}
       label={provider.title}
@@ -225,6 +224,22 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
     </Flexbox>
   );
 
+  // Nothing to choose here, so name the driver in use instead of listing options that do nothing.
+  if (!canEdit) {
+    const Brand = heterogeneousProvider
+      ? (getConnectableProvider(heterogeneousProvider.type)?.brand ?? ExternalAgentIcon)
+      : undefined;
+
+    return (
+      <Flexbox horizontal align={'center'} gap={10}>
+        {Brand ? <Brand.Avatar size={20} /> : <ProductLogo size={20} style={{ flex: 'none' }} />}
+        <Text weight={600}>
+          {getHeterogeneousTypeLabel(heterogeneousProvider?.type) ?? harnessName}
+        </Text>
+      </Flexbox>
+    );
+  }
+
   // Every option is in view, so the choice is a look rather than a lookup.
   return (
     <Flexbox gap={16}>
@@ -232,7 +247,6 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
         t('settingAgent.driver.groupHarness'),
         grid(
           <DriverTile
-            disabled={!canEdit}
             icon={<ProductLogo size={20} style={{ flex: 'none' }} />}
             label={harnessName}
             selected={current === HARNESS}
@@ -252,7 +266,6 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
           <>
             {CONNECTABLE_PROVIDERS.filter((p) => p.kind === 'external').map((p) => providerTile(p))}
             <DriverTile
-              disabled={!canEdit}
               icon={<ExternalAgentIcon.Avatar size={20} />}
               label={t('settingAgent.driver.externalCustom')}
               selected={current === CUSTOM_EXTERNAL_AGENT_TYPE}
