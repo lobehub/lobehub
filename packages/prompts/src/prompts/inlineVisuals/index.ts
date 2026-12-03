@@ -37,7 +37,7 @@ Stay with plain text for conversation, feelings and wellbeing (even when the adv
 - Stat(label: string, value: string|number, delta?: string, trend?: "up"|"down"|"flat", caption?: string, tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent", icon?: string) — One numeric KPI: label, short value (number or <10 chars like '$84k'), optional delta (e.g. '+4.2%'), caption.
 - StatGroup(items: {label, value, delta?, trend?}[]) — Compact strip of several KPIs in one card.
 - Sparkline(label?: string, values: number[], value?: string, delta?: string, tone?: "positive"|"negative"|"default") — Tiny trend with label and latest value; a compact KPI with history, fits in a Grid instead of Stat. values: numbers.
-- Timeline(items: {title, time?, description?, status?: "done"|"current"|"todo"|"error", icon?}[]) — Vertical timeline of dated events or steps with status.
+- Timeline(items: {title, time?, description?, status?: "done"|"current"|"upcoming", icon?}[]) — Vertical timeline of dated events or steps with status.
 - Progress(label?: string, value: number, caption?: string, tone?: "accent"|"default"|"error"|"info"|"negative"|"positive"|"success"|"warning") — Labelled progress bar, value 0-100: goals, budgets used, completion, coverage.
 - RadialProgress(label?: string, value: number, display?: string, tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent") — Ring with centered value, value 0-100: a single score or percent complete.
 - LineChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, series?}[], curve?: bool, highlight?: string, …) — Trend over ordered x. data [{x,y,series?}]; one line per series.
