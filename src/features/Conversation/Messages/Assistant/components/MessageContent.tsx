@@ -55,7 +55,7 @@ const MessageContent = memo<UIChatMessage>(
           />
         )}
         {showFileChunks && <FileChunks data={chunksList} />}
-        {showReasoning && <Reasoning {...props.reasoning} id={id} />}
+        {showReasoning && <Reasoning {...props.reasoning} showLatestLine id={id} />}
         {noReplyReason ? (
           <NoReplyNotice reason={noReplyReason} />
         ) : (
