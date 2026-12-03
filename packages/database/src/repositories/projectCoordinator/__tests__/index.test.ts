@@ -12,6 +12,7 @@ import {
   agents,
   briefs,
   channelMembers,
+  channels,
   chatGroups,
   chatGroupsAgents,
   dashboards,
@@ -23,7 +24,6 @@ import {
   users,
   widgets,
 } from '../../../schemas';
-import { ChannelRepository } from '../../channel';
 import { ProjectRepository } from '../../project';
 import { ProjectCoordinatorRepository } from '../index';
 
@@ -219,11 +219,20 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
   it('keeps a coordinator that answers in a Channel when it is replaced', async () => {
     const project = await createProject({ name: 'Default channel' });
     const coordinatorId = project.coordinatorAgentId;
-    const { channel } = await new ChannelRepository(serverDB, userId).create({
-      agents: [{ agentId: coordinatorId }],
-      projectId: project.id,
-      title: 'General',
-    });
+    const [channel] = await serverDB
+      .insert(channels)
+      .values({ projectId: project.id, title: 'General', userId })
+      .returning();
+    await serverDB.insert(channelMembers).values([
+      { actorType: 'user', channelId: channel.id, role: 'owner', userId },
+      {
+        actorType: 'agent',
+        agentId: coordinatorId,
+        channelId: channel.id,
+        config: {},
+        name: 'Coordinator',
+      },
+    ]);
     const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
 
     await repo.replaceCoordinator(project.id, lead.id);

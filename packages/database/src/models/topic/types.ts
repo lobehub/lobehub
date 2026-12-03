@@ -119,7 +119,7 @@ export interface CreateTopicParams {
    *
    * Topic reads always exclude senderId rows. When a share enables
    * `allowCreatorViewSessions`, the creator reads the visitor's Channel instead
-   * (`repositories/channel/shareVisitors.ts`), never these run topics.
+   * (the channel repository's share visitors, in Cloud), never these run topics.
    */
   senderId?: string | null;
   sessionId?: string | null;
