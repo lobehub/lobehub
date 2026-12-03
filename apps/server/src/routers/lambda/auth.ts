@@ -1,5 +1,8 @@
+import { TRPCError } from '@trpc/server';
+
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { router } from '@/libs/trpc/lambda';
+import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { OIDCService } from '@/server/services/oidc';
 
 /**
  * Where the effective workspace of a request came from:
@@ -16,7 +19,33 @@ export interface CredentialScope {
   workspaceId: string | null;
 }
 
+export interface CliPairingCode {
+  code: string;
+  /** Seconds until the code expires. */
+  expiresIn: number;
+}
+
 export const authRouter = router({
+  /**
+   * Mint a one-time code that `lh login --pair <code>` redeems for CLI tokens without a browser,
+   * so a single pasted prompt can sign an agent's machine in.
+   *
+   * The code carries the caller's full CLI access, so only a signed-in browser session may mint
+   * one: an API key (scoped or not) or an OIDC token handed to another client would otherwise
+   * trade itself up for a full-access CLI login.
+   */
+  createCliPairingCode: authedProcedure.mutation(async ({ ctx }): Promise<CliPairingCode> => {
+    if (ctx.apiKeyScopes !== undefined || ctx.oidcAuth) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'CLI pairing codes can only be created from a signed-in browser session',
+      });
+    }
+
+    const oidcService = await OIDCService.initialize();
+    return oidcService.createCliPairingCode(ctx.userId);
+  }),
+
   /**
    * The workspace scope the presented credential actually runs under, so a
    * client (e.g. `lh whoami`) reports it instead of guessing it locally.

@@ -974,7 +974,13 @@ export default {
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
   'devices.connectWizard.cli.installTitle': 'Install the CLI',
+  'devices.connectWizard.cli.loginDesc':
+    'Opens a browser to confirm. On a machine without one, or to sign in an agent from a single prompt, use a one-time pairing code instead.',
   'devices.connectWizard.cli.loginTitle': 'Sign in',
+  'devices.connectWizard.cli.pairButton': 'Generate pairing code',
+  'devices.connectWizard.cli.pairDesc':
+    'Single use, expires in {{minutes}} minutes. Whoever runs it signs in as you, so only hand it to machines and agents you trust.',
+  'devices.connectWizard.cli.pairError': 'Could not generate a pairing code. Please try again.',
   'devices.connectWizard.desktop.downloadLink': 'Download LobeHub Desktop',
   'devices.connectWizard.desktop.step1': 'Download the desktop app',
   'devices.connectWizard.desktop.step1Desc':
