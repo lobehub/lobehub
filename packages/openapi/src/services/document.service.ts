@@ -1,12 +1,27 @@
+import { CUSTOM_FOLDER_FILE_TYPE, HTML_DOCUMENT_FILE_TYPE } from '@lobechat/const';
+import { TRPCError } from '@trpc/server';
+
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
+import { DocumentModel } from '@/database/models/document';
 import type { DocumentItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
+import { isValidEditorData } from '@/libs/editor/isValidEditorData';
+import { DOCUMENT_EDITOR_DATA_MAX_LENGTH } from '@/server/routers/lambda/_schema/documentHistory';
 import { documentRouter } from '@/server/routers/lambda/document';
 import { exportEditorDataSnapshot } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
-import { getRestrictedKnowledgeBaseIds } from '@/server/services/knowledgeBaseAccess';
+import {
+  createDocumentFromInput,
+  type DocumentWriteContext,
+  updateDocumentFromInput,
+} from '@/server/services/document/writeFlow';
+import { getDocumentForViewer } from '@/server/services/documentAccess';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  getRestrictedKnowledgeBaseIds,
+} from '@/server/services/knowledgeBaseAccess';
 
 import { BaseService } from '../common/base.service';
 import { ApiException } from '../common/errors';
@@ -71,9 +86,56 @@ export const toDocument = (row: DocumentItem): DocumentResponse => ({
   ...toDocumentSummary(row),
   content: row.content ?? null,
   description: row.description ?? null,
-  editorData: row.editorData ?? null,
+  // Older CLI builds stored `{ type: 'doc', content }`; only Lexical state is editor data.
+  editorData: isValidEditorData(row.editorData) ? row.editorData : null,
   knowledgeBaseId: row.knowledgeBaseId ?? null,
 });
+
+const notFound = (id: string) => new ApiException(404, 'not_found', `Document not found: ${id}`);
+
+/** `ifUpdatedAt` no longer names the stored version; the detail carries the one that does. */
+const versionConflict = (updatedAt: Date) =>
+  new ApiException(
+    409,
+    'conflict',
+    'Document was updated after ifUpdatedAt; read it again before saving',
+    [{ message: updatedAt.toISOString(), path: 'json.ifUpdatedAt' }],
+  );
+
+/**
+ * The body fields a write hands to the shared write flow, which takes editor
+ * state serialized. Editor data sent without Markdown gets the Markdown the
+ * editor exports from it, so `content` never lags behind the rich text.
+ */
+const toBodyWrite = async (
+  { content, editorData }: { content?: string; editorData?: Record<string, unknown> },
+  fileType: string | undefined,
+): Promise<{ content?: string; editorData?: string }> => {
+  if (editorData === undefined) return { content };
+
+  // An HTML page's body is its content alone, and a folder has no body; the
+  // write flow would drop or keep the state silently, so refuse it here.
+  if (fileType === HTML_DOCUMENT_FILE_TYPE || fileType === CUSTOM_FOLDER_FILE_TYPE) {
+    throw new ApiException(
+      400,
+      'bad_request',
+      `A ${fileType} document carries no editorData; send Markdown content instead`,
+    );
+  }
+
+  const serialized = JSON.stringify(editorData);
+  if (serialized.length > DOCUMENT_EDITOR_DATA_MAX_LENGTH) {
+    const message = `Serialized editorData exceeds ${DOCUMENT_EDITOR_DATA_MAX_LENGTH} characters`;
+    throw new ApiException(400, 'validation_error', `Invalid request: ${message}`, [
+      { message, path: 'json.editorData' },
+    ]);
+  }
+
+  return {
+    content: content ?? (await exportEditorDataSnapshot({ editorData })).content,
+    editorData: serialized,
+  };
+};
 
 interface HistoryState {
   editorData: Record<string, any> | null;
@@ -133,10 +195,25 @@ const SHARE_UNAVAILABLE = 'Page sharing is not available on this deployment';
  */
 export class DocumentRestService extends BaseService {
   private readonly ctx: { userId: string; workspaceId?: string };
+  private readonly documentModel: DocumentModel;
+  private readonly documentService: DocumentService;
 
   constructor(db: LobeChatDatabase, userId: string | null, workspaceId?: string) {
     super(db, userId, workspaceId);
     this.ctx = { userId: this.userId, workspaceId };
+    this.documentModel = new DocumentModel(db, this.userId, workspaceId);
+    this.documentService = new DocumentService(db, this.userId, workspaceId);
+  }
+
+  /** The create / update flow the in-app editor uses (`document/writeFlow`). */
+  private get writeContext(): DocumentWriteContext {
+    return {
+      documentModel: this.documentModel,
+      documentService: this.documentService,
+      serverDB: this.db,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
   }
 
   private get documents() {
@@ -156,26 +233,23 @@ export class DocumentRestService extends BaseService {
 
   async listDocuments(query: DocumentListQuery) {
     const { limit, offset } = resolvePagination(query);
-    const excludeKnowledgeBaseIds = this.workspaceId
-      ? await getRestrictedKnowledgeBaseIds({
-          serverDB: this.db,
-          userId: this.userId,
-          workspaceId: this.workspaceId,
-        })
-      : [];
+    let parentId: string | null | undefined = query.parentId === 'root' ? null : query.parentId;
+    if (parentId) {
+      const folderBySlug = await this.documentModel.findBySlug(parentId);
+      if (folderBySlug) parentId = folderBySlug.id;
+    }
+    // Pages in restricted (member No-access) libraries stay out of listings,
+    // the same exclusion the in-app sidebar applies.
+    const excludeKnowledgeBaseIds = await getRestrictedKnowledgeBaseIds(this.writeContext);
 
-    const { items, total } = await new DocumentService(
-      this.db,
-      this.userId,
-      this.workspaceId,
-    ).queryDocuments({
+    const { items, total } = await this.documentService.queryDocuments({
       creator: query.creator,
       excludeKnowledgeBaseIds,
       fileTypes: query.fileTypes,
       keyword: query.keyword,
       offset,
       pageSize: limit,
-      parentId: query.parentId === 'root' ? null : query.parentId,
+      parentId,
       sortBy: query.sortBy,
       sourceTypes: query.sourceTypes,
       standaloneOnly: query.standaloneOnly,
@@ -185,15 +259,19 @@ export class DocumentRestService extends BaseService {
   }
 
   async getDocument(id: string): Promise<DocumentResponse> {
-    return toDocument(await this.requireDocument(id));
+    await assertContentsNotInRestrictedKnowledgeBase(this.writeContext, [id]);
+    const document = await getDocumentForViewer(this.writeContext, id);
+    if (!document) throw notFound(id);
+
+    return toDocument(document as DocumentItem);
   }
 
   async createDocument(body: CreateDocumentRequest): Promise<DocumentResponse> {
-    const document = await this.documents.createDocument({
-      ...body,
-      editorData: body.editorData ? JSON.stringify(body.editorData) : undefined,
-    });
-    return toDocument(document);
+    const { editorData, ...input } = body;
+    const bodyWrite = await toBodyWrite({ content: input.content, editorData }, input.fileType);
+    const document = await createDocumentFromInput(this.writeContext, { ...input, ...bodyWrite });
+
+    return toDocument(document as DocumentItem);
   }
 
   async batchCreateDocuments({ documents }: BatchCreateDocumentsRequest) {
@@ -207,16 +285,39 @@ export class DocumentRestService extends BaseService {
   }
 
   async updateDocument(id: string, body: UpdateDocumentRequest): Promise<DocumentResponse> {
-    await this.requireDocument(id);
-    await this.documents.updateDocument({
-      content: body.content,
-      editorData: body.editorData ? JSON.stringify(body.editorData) : undefined,
-      expectedUpdatedAt: body.expectedUpdatedAt ? new Date(body.expectedUpdatedAt) : undefined,
-      fileType: body.fileType,
-      id,
-      metadata: body.metadata,
-      title: body.title,
-    });
+    const { editorData, ifUpdatedAt, ...input } = body;
+    // The document service reports a missing row as a plain error; answer 404.
+    const current = await this.documentModel.findById(id);
+    if (!current) throw notFound(id);
+
+    // An early answer for a version that is already stale. The write enforces it
+    // itself, on the row or in the page's live room, where it cannot race.
+    const expectedUpdatedAt = ifUpdatedAt === undefined ? undefined : new Date(ifUpdatedAt);
+    if (expectedUpdatedAt && current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+      throw versionConflict(current.updatedAt);
+    }
+
+    const bodyWrite = await toBodyWrite({ content: input.content, editorData }, current.fileType);
+    try {
+      await updateDocumentFromInput(this.writeContext, {
+        ...input,
+        ...bodyWrite,
+        expectedUpdatedAt,
+        id,
+      });
+    } catch (error) {
+      // Another save landed before the write, or the page's live room held edits
+      // the stored page did not show yet (the write stored them first).
+      const versionMismatch =
+        error instanceof TRPCError &&
+        error.code === 'CONFLICT' &&
+        (error.cause as { data?: { code?: string } } | undefined)?.data?.code ===
+          'DocumentVersionMismatch';
+      const latest = versionMismatch ? await this.documentModel.findById(id) : undefined;
+      if (latest) throw versionConflict(latest.updatedAt);
+      throw error;
+    }
+
     return this.getDocument(id);
   }
 

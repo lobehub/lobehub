@@ -1,14 +1,12 @@
 import { z } from 'zod';
 
+import {
+  DOCUMENT_CONTENT_MAX_LENGTH,
+  DOCUMENT_EDITOR_DATA_MAX_LENGTH,
+} from '@/server/routers/lambda/_schema/documentHistory';
+
 import { CursorPaginationQuerySchema, paginatedListSchema } from '../helpers/pagination';
 import { dateTimeSchema, jsonObjectSchema } from './common.type';
-
-/**
- * Transport backstops, the same the tRPC document router applies. The plan's
- * per-document character limit is enforced by the service.
- */
-export const DOCUMENT_CONTENT_MAX_LENGTH = 10_000_000;
-export const DOCUMENT_EDITOR_DATA_MAX_LENGTH = 50_000_000;
 
 /** Batch requests stay small enough to answer within one request. */
 export const DOCUMENT_BATCH_MAX = 50;
@@ -30,12 +28,23 @@ const booleanQuery = z
   .optional()
   .transform((value) => (value === undefined ? undefined : value === 'true'));
 
-const editorDataSchema = jsonObjectSchema
-  .refine((value) => JSON.stringify(value).length <= DOCUMENT_EDITOR_DATA_MAX_LENGTH, {
-    message: `editorData must not exceed ${DOCUMENT_EDITOR_DATA_MAX_LENGTH} characters`,
+/**
+ * Lexical editor state (`SerializedEditorState`), the shape the web editor
+ * saves: a `root` node with at least one child. Nodes are stored as sent, so
+ * node types the server does not know survive the round trip.
+ */
+const EditorDataInputSchema = z
+  .looseObject({
+    root: z.looseObject({
+      children: z.array(z.unknown()).min(1),
+      type: z.literal('root'),
+    }),
   })
   .describe(
-    'Optional editor (Lexical) JSON state. When omitted, the server builds it from the Markdown `content`.',
+    'Lexical editor state (`SerializedEditorState`) with a non-empty `root`, at most ' +
+      `${DOCUMENT_EDITOR_DATA_MAX_LENGTH} characters serialized. Replaces the whole body. ` +
+      'When `content` is omitted, the server exports the Markdown body from it. ' +
+      'Not accepted for folders or HTML pages (`custom/html`).',
   );
 
 const markdownContentSchema = z
@@ -89,7 +98,9 @@ export const DocumentListQuerySchema = CursorPaginationQuerySchema.extend({
     .string()
     .min(1)
     .optional()
-    .describe('Only direct children of this folder. Pass `root` for top-level documents.'),
+    .describe(
+      'Only the direct children of this folder (id or slug). Pass `root` for top-level documents.',
+    ),
   sortBy: DocumentSortBySchema.optional().describe(
     '`updatedAt` (default) and `createdAt` list newest first; `title` lists A→Z.',
   ),
@@ -138,7 +149,12 @@ export const DocumentSchema = z
     ...documentSummaryShape,
     content: z.string().nullable().describe('Document body as Markdown.'),
     description: z.string().nullable(),
-    editorData: jsonObjectSchema.nullable().describe('Editor (Lexical) JSON state of the body.'),
+    editorData: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .describe(
+        'Lexical editor state (`SerializedEditorState`) of the body; `null` for folders, HTML pages and pages saved without one.',
+      ),
     knowledgeBaseId: z.string().nullable(),
   })
   .strict()
@@ -165,27 +181,27 @@ export const DocumentBreadcrumbSchema = z
 // ==================== Requests ====================
 
 const documentWriteShape = {
-  content: markdownContentSchema.optional(),
-  editorData: editorDataSchema.optional(),
+  content: markdownContentSchema.optional().describe('Markdown body. Omit for a folder.'),
+  editorData: EditorDataInputSchema.optional(),
   fileType: z
     .string()
     .min(1)
     .max(255)
     .optional()
-    .describe('`custom/document` (default) creates a page, `custom/folder` a folder.'),
+    .describe('`custom/folder` creates a folder; defaults to a page (`custom/document`).'),
   knowledgeBaseId: z.string().min(1).optional().describe('Create the document in this library.'),
   metadata: jsonObjectSchema.optional(),
-  parentId: z.string().min(1).optional().describe('Folder to create the document in.'),
+  parentId: z.string().min(1).optional().describe('Folder to create in (id or slug).'),
   slug: z.string().min(1).max(255).optional(),
-  title: z.string().max(1000),
+  title: z.string().min(1).max(1000),
   visibility: DocumentVisibilitySchema.optional(),
 };
 
-export const CreateDocumentRequestSchema = z.object(documentWriteShape);
+export const CreateDocumentRequestSchema = z.object(documentWriteShape).strict();
 export type CreateDocumentRequest = z.infer<typeof CreateDocumentRequestSchema>;
 
 export const BatchCreateDocumentsRequestSchema = z.object({
-  documents: z.array(z.object(documentWriteShape)).min(1).max(DOCUMENT_BATCH_MAX),
+  documents: z.array(z.object(documentWriteShape).strict()).min(1).max(DOCUMENT_BATCH_MAX),
 });
 export type BatchCreateDocumentsRequest = z.infer<typeof BatchCreateDocumentsRequestSchema>;
 
@@ -196,22 +212,30 @@ export type BatchDeleteDocumentsRequest = z.infer<typeof BatchDeleteDocumentsReq
 
 export const UpdateDocumentRequestSchema = z
   .object({
-    content: markdownContentSchema.optional(),
-    editorData: editorDataSchema.optional(),
-    expectedUpdatedAt: z
-      .string()
-      .datetime()
+    content: markdownContentSchema
       .optional()
       .describe(
-        "Optimistic concurrency: the save fails with 409 unless the document's `updatedAt` still equals this value.",
+        'Markdown body; replaces the whole body. Sent with `editorData`, it is stored as that state’s Markdown.',
       ),
-    fileType: z.string().min(1).max(255).optional(),
+    editorData: EditorDataInputSchema.optional(),
+    ifUpdatedAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        'The `updatedAt` the client last read. When the stored `updatedAt` differs, nothing is written and the API answers 409 `conflict`; the error’s `details` entry for `json.ifUpdatedAt` carries the stored `updatedAt` as its message.',
+      ),
     metadata: jsonObjectSchema.optional(),
-    title: z.string().max(1000).optional(),
+    title: z.string().min(1).max(1000).optional(),
   })
-  .refine((value) => Object.values(value).some((field) => field !== undefined), {
-    message: 'At least one field must be provided',
-  });
+  .strict()
+  .refine(
+    (value) =>
+      value.content !== undefined ||
+      value.editorData !== undefined ||
+      value.metadata !== undefined ||
+      value.title !== undefined,
+    { message: 'Provide content, editorData, metadata or title' },
+  );
 export type UpdateDocumentRequest = z.infer<typeof UpdateDocumentRequestSchema>;
 
 export const MoveDocumentRequestSchema = z.object({
