@@ -370,6 +370,11 @@ export const RedisKeys = {
      * Full key: integrations:linear_oauth_state:v1:{state}
      */
     linearOAuthState: (state: string): string => `linear_oauth_state:v1:${state}`,
+    /**
+     * What a public post on X said when it was last read, or that it was unavailable.
+     * Full key: integrations:tweet:v1:{tweetId}
+     */
+    tweet: (tweetId: string): string => `tweet:v1:${tweetId}`,
   },
   /**
    * Lobechat core scope - for application-level caching

@@ -29,6 +29,7 @@ import { skillTools } from './skillTools';
 import { steerQueue } from './steerQueue';
 import { taskRunDelivery } from './taskRunDelivery';
 import { threadStartFence } from './threadStartFence';
+import { tweets } from './tweets';
 import { workspaceRescan } from './workspaceRescan';
 
 /** Business Redis API. Providers, keys and expiry policy stay inside each domain. */
@@ -64,5 +65,6 @@ export const redisService = {
   steerQueue,
   taskRunDelivery,
   threadStartFence,
+  tweets,
   workspaceRescan,
 };
