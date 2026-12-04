@@ -102,7 +102,7 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       )
         return fail(denied);
     } else {
-      const run = { ...address, db, metadata: operation.metadata };
+      const run = { ...address, db, key: ref.key, metadata: operation.metadata };
       if (!(await coveredByApprovalPolicy(ctx, run))) return fail(denied);
       // Nobody reviewed this reference on a card, so it is only the model's
       // arguments: grant it only if it is exactly what the lookup resolves for

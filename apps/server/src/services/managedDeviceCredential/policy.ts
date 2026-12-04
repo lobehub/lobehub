@@ -10,6 +10,18 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 
 const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
 
+/**
+ * Operation metadata field listing the keys of saved credentials the requester attached to the
+ * message this run answers. The Channel dispatcher is the only writer, from a reference the person
+ * picked in the composer: never from the message's text, which can be pasted or written by others.
+ */
+export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
+
+const isAttached = (metadata: Record<string, unknown> | null | undefined, key: string) => {
+  const keys = metadata?.[ATTACHED_CREDENTIALS_FIELD];
+  return Array.isArray(keys) && keys.includes(key);
+};
+
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>
   config?.approvalMode === 'auto-run' || config?.allowList?.includes(AUTHORIZE_TOOL_KEY) === true;
@@ -69,6 +81,8 @@ const isOwnerAutomation = async (
  * - An unattended run carries no choice of the owner's, so it is covered only
  *   when it is the owner's own automation and their saved approval setting
  *   would have let the call through in a conversation.
+ * - A credential the requester attached to the message is covered for the run answering it,
+ *   attended or not: attaching it is the approval. It never reaches a sub-agent or a bot channel.
  */
 export const coveredByApprovalPolicy = async (
   ctx: Pick<
@@ -77,11 +91,14 @@ export const coveredByApprovalPolicy = async (
   >,
   run: {
     db: LobeChatDatabase;
+    /** The credential asked for. */
+    key: string;
     metadata: Record<string, unknown> | null | undefined;
     userId: string;
     workspaceId?: string;
   },
 ) => {
+  if (!ctx.botContext && !ctx.isSubAgent && isAttached(run.metadata, run.key)) return true;
   const config = ctx.userInterventionConfig;
   if (config?.approvalMode !== 'headless') return ownerOptedIn(config);
   if (!(await isOwnerAutomation(ctx, run))) return false;
