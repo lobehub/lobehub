@@ -183,6 +183,12 @@ export interface OperationMetadata {
    * scheduling/execution index.
    */
   llmCalls?: number;
+  /**
+   * Claude Code MCP servers a device run's first message still waits for
+   * (`lh hetero exec` holds it until they connect). Cleared once it went out.
+   */
+  mcpStartup?: McpStartupMetadata;
+
   // Progress information
   progress?: {
     current: number;
@@ -231,6 +237,13 @@ export interface OperationMetadata {
    * (`agent_runtime_end`) for cache, queue, unread, and notification effects.
    */
   visibleLoadingDone?: boolean;
+}
+
+export interface McpStartupMetadata {
+  /** Names of the servers still connecting. */
+  pending: string[];
+  /** The server operation a skip is sent to. */
+  serverOperationId?: string;
 }
 
 export interface StreamRetryMetadata {

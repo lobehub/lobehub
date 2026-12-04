@@ -321,6 +321,10 @@ export class DeviceGateway {
     return agents.antigravityQuota(this.clientGetter, ...args);
   }
 
+  prewarmHeteroAgent(...args: DeviceRpcArgs<typeof agents.prewarmHeteroAgent>) {
+    return agents.prewarmHeteroAgent(this.clientGetter, ...args);
+  }
+
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }

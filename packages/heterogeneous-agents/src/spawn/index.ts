@@ -219,6 +219,14 @@ export {
   ClaudeCodeLiveInput,
   resolveClaudeCodeLiveRuntimeEnd,
 } from '../adapters/claudeCode/liveInput';
+export {
+  type ClaudeCodeMcpServerState,
+  type ClaudeCodeMcpStartupOutcome,
+  type ClaudeCodeMcpStartupResult,
+  hasClaudeAiConnectors,
+  MCP_STARTUP_PHASE,
+  type McpStartupEventData,
+} from '../adapters/claudeCode/mcpStartupWait';
 export { CLAUDE_CODE_BASE_ARGS } from '../adapters/claudeCode/runtime';
 export { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
 export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from '../adapters/claudeCode/stopTask';
@@ -270,6 +278,19 @@ export {
 } from '../core/acp/prompt';
 export { getHeterogeneousAgentSpawnEnv } from './presetEnv';
 export {
+  HeteroPrewarmHost,
+  type HeteroPrewarmHostOptions,
+  type PrewarmDispatchLaunch,
+} from './prewarmHost';
+export {
+  HeteroPrewarmPool,
+  type HeteroPrewarmPoolOptions,
+  type HeteroPrewarmWarmResult,
+  type PrewarmSpareSpec,
+  prewarmSpecKey,
+} from './prewarmPool';
+export { createPrewarmRunContext, type PrewarmRunContext } from './prewarmRunContext';
+export {
   type HeterogeneousAgentRuntimeState,
   type HeterogeneousAgentRuntimeStatus,
   type HeterogeneousAgentRuntimeTask,
@@ -277,6 +298,7 @@ export {
 export {
   spawnAgent,
   type SpawnAgentHandle,
+  type SpawnAgentMcpStartupWait,
   type SpawnAgentOptions,
   spawnTraeAcpAgent,
 } from './spawnAgent';

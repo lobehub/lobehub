@@ -494,6 +494,27 @@ class AiAgentService {
   }
 
   /**
+   * Have a device start the Claude Code a next send to `agentId` can claim
+   * (the composer opened or is being typed in). Best-effort.
+   */
+  async prewarmHeteroAgent(params: {
+    agentId: string;
+    deviceId: string;
+    permissionMode?: HeteroPermissionMode;
+    topicId?: string;
+  }) {
+    return await lambdaClient.aiAgent.prewarmHeteroAgent.mutate(params);
+  }
+
+  /**
+   * Send the held first message of a Claude Code run hosted by `lh hetero exec`
+   * now, without waiting for its remaining MCP servers.
+   */
+  async skipHeteroMcpStartup(params: { operationId: string }) {
+    return await lambdaClient.aiAgent.skipHeteroMcpStartup.mutate(params);
+  }
+
+  /**
    * Switch the Claude Code permission mode of a run hosted by `lh hetero exec`
    * (the composer's mode chip, mid-run). `accepted` means Claude Code confirmed.
    */

@@ -182,3 +182,9 @@ export const resolvePrompt = async (
   }
   return buildPromptFromText(raw, images);
 };
+
+/** The input a prewarmed run's claim carries: the same envelope `--input-json -` reads. */
+export const resolvePromptFromInput = (input: unknown): ResolvedPrompt => {
+  const raw = JSON.stringify(input) ?? '';
+  return { describe: () => raw.trim(), ...coerceJsonPrompt(input) };
+};
