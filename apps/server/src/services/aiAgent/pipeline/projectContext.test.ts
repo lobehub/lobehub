@@ -183,6 +183,13 @@ describe('buildCoordinatorHandoffContext', () => {
     expect(await buildCoordinatorHandoffContext(deps, 'agt-x')).toBeUndefined();
   });
 
+  it("never reveals the creator's project to a share visitor", async () => {
+    mocks.listCoordinatedBy.mockResolvedValue([{ id: 'prj_1', name: 'Lobot' }]);
+
+    expect(await buildCoordinatorHandoffContext(deps, 'agt-coord', {} as never)).toBeUndefined();
+    expect(mocks.listCoordinatedBy).not.toHaveBeenCalled();
+  });
+
   it('leaves the turn without it when the read fails', async () => {
     mocks.listCoordinatedBy.mockRejectedValue(new Error('db down'));
     expect(await buildCoordinatorHandoffContext(deps, 'agt-x')).toBeUndefined();

@@ -782,7 +782,7 @@ export const prepareOperation = async (
         })
       : // A coordinator in a Channel outside its project still relays hand-offs there.
         toolsResult.enabledToolIds?.includes(ChannelIdentifier)
-        ? buildCoordinatorHandoffContext(deps, resolvedAgentId)
+        ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
         : undefined,
     toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
       ? buildArtboardCommentsPrompt(deps, appContext?.projectId, topicId)

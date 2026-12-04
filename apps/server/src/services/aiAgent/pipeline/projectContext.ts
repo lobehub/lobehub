@@ -4,6 +4,7 @@ import debug from 'debug';
 
 import { ProjectModel } from '@/database/models/project';
 
+import type { AgentShareGate } from '../shareGate';
 import { readProjectRunnersContext } from './projectRunners';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -96,7 +97,11 @@ export const buildRunProjectContextPrompt = async (
 export const buildCoordinatorHandoffContext = async (
   deps: ProjectContextDeps,
   agentId: string,
+  shareGate?: AgentShareGate,
 ): Promise<string | undefined> => {
+  // A share visitor's run acts as the creator but never enters the creator's projects.
+  if (shareGate) return;
+
   try {
     const projectModel = new ProjectModel(deps.db, deps.userId, deps.workspaceId);
     const coordinated = await projectModel.listCoordinatedBy(agentId, 2);
