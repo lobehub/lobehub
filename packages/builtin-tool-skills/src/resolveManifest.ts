@@ -160,7 +160,7 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
           return {
             ...api,
             description:
-              'Upload a finished file (up to 20 MiB) inside the selected device working directory. Returns a chat download URL; no device-side login is needed.',
+              'Upload a finished file (up to 20 MiB) inside the selected device working directory. Returns a chat download URL; no device-side login is needed. Files a skill script wrote in its own directory must be copied into the working directory first. Without a working directory nothing can be exported.',
             humanIntervention: 'required' as const,
           };
         if (!EXEC_API_NAMES.has(api.name)) return api;

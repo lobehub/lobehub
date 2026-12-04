@@ -11,6 +11,9 @@ import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { deviceGateway, isPathWithinRoot } from '@/server/services/deviceGateway';
 import type { FileService } from '@/server/services/file';
 
+const NO_WORKING_DIRECTORY_MESSAGE =
+  'This device run has no working directory, so exportFile cannot read any file on the device and another path will not help. Ask the user to select a working directory for this device, save the file inside it, then call exportFile again.';
+
 /** The gateway carries only a contained read; the server owns the upload and its quota. */
 export const exportDeviceFile = async (params: {
   db: LobeChatDatabase;
@@ -33,13 +36,19 @@ export const exportDeviceFile = async (params: {
     workingDirectory,
     workspaceId,
   } = params;
-  if (!workingDirectory || !params.path)
-    throw new Error('Device export requires a file in the selected working directory.');
+  // A run without a working directory has no approved root at all, so every
+  // path fails the same way. Say so, or the model keeps trying other paths.
+  if (!workingDirectory) throw new Error(NO_WORKING_DIRECTORY_MESSAGE);
+  if (!params.path) throw new Error('Pass the path of a file inside the working directory.');
   if (!isValidDirectoryName(filename, workingDirectory))
     throw new Error('Pass a filename without a directory.');
   const path = resolve(workingDirectory, params.path);
+  // Skill scripts run in the skill's own directory, outside the working
+  // directory, so name the directory the file has to be copied into.
   if (!isPathWithinRoot(workingDirectory, path))
-    throw new Error('File is outside the selected working directory.');
+    throw new Error(
+      `File is outside the working directory (${workingDirectory}). Copy it into that directory, then call exportFile with the new path.`,
+    );
 
   const devices = new DeviceModel(db, userId, deviceWorkspaceId);
   const device = deviceWorkspaceId
