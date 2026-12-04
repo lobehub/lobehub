@@ -56,7 +56,10 @@ export class ExpertiseModel {
 
   // Binding resolution
 
-  /** Lists the agent-level and workspace-level expertise available to one authorized agent. */
+  /**
+   * Lists the expertise mounted on one authorized agent. Only its own mounts: the owner's
+   * groups are not inherited, so a group reaches an Agent only when it is mounted there.
+   */
   listDomainsForAgent = async (agentId: string) => {
     const [agent] = await this.db
       .select({ id: agents.id })
@@ -70,7 +73,9 @@ export class ExpertiseModel {
       .limit(1);
     if (!agent) return [];
 
-    return this.listDomainsBoundTo(eq(expertiseBindings.agentId, agentId));
+    return this.listDomainsBoundTo(eq(expertiseBindings.agentId, agentId), {
+      includeOwner: false,
+    });
   };
 
   /**
