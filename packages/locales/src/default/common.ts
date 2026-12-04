@@ -18,6 +18,7 @@ export default {
   'agentLabel.menuTitle': 'Labels',
   'agentSkills.ensureFailed':
     'Some skills this agent relies on could not be installed automatically: {{skills}}. You can add them manually in the Skill Store.',
+  'agentViewAll.author.left': '{{name}} (left)',
   'agentViewAll.groupBy.author': 'Author',
   'agentViewAll.groupBy.label': 'Label',
   'agentViewAll.groupBy.noLabel': 'No label',
