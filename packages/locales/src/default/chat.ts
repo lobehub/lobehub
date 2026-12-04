@@ -2317,7 +2317,7 @@ export default {
   'tab.deliveries': 'Deliveries',
   'tab.skills': 'Skills',
   'tab.search': 'Search',
-  'tab.goalsAndTasks': 'Tasks and goals',
+  'tab.goalsAndTasks': 'Tasks and Goals',
   'tab.scheduled': 'Scheduled',
   'tab.tasks': 'Tasks',
   'task.activity.calling': 'Calling tool...',
