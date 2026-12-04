@@ -75,11 +75,18 @@ const manifest = (identifier: string, version = '1.0.0') => ({
   version,
 });
 
-const install = (identifier = 'weather', key: string = KEYS.ownerWrite) =>
-  call('/plugins', {
-    body: { identifier, manifest: manifest(identifier), type: 'plugin' },
-    key,
-    method: 'POST',
+/**
+ * Seeds an installed plugin row. There is no REST install: plugin installs
+ * moved to connectors (`POST /mcp-servers`) and the legacy
+ * `plugin.createOrInstallPlugin` procedure is gone.
+ */
+const install = (identifier = 'weather', workspaceId?: string) =>
+  serverDB.insert(userInstalledPlugins).values({
+    identifier,
+    manifest: manifest(identifier) as any,
+    type: 'plugin',
+    userId: OWNER,
+    workspaceId: workspaceId ?? null,
   });
 
 beforeEach(async () => {
@@ -117,37 +124,32 @@ beforeEach(async () => {
 
 describe('authentication and API-key scopes', () => {
   it('answers 401 without credentials', async () => {
-    expect((await install('weather', '')).status).toBe(401);
+    await install();
+    expect((await call('/plugins/weather', { method: 'DELETE' })).status).toBe(401);
   });
 
   it('refuses a key without agent:write, and an agent:read key', async () => {
+    await install();
     for (const key of [KEYS.chatOnly, KEYS.ownerRead]) {
-      const res = await install('weather', key);
+      const res = await call('/plugins/weather', { key, method: 'DELETE' });
       expect(res.status).toBe(403);
       expect((await json(res)).code).toBe('insufficient_scope');
     }
+    expect(await serverDB.select().from(userInstalledPlugins)).toHaveLength(1);
+  });
+
+  it('has no install endpoint', async () => {
+    const res = await call('/plugins', {
+      body: { identifier: 'weather', manifest: manifest('weather'), type: 'plugin' },
+      key: KEYS.ownerWrite,
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
     expect(await serverDB.select().from(userInstalledPlugins)).toHaveLength(0);
   });
 });
 
 describe('request validation', () => {
-  it('rejects a manifest whose identifier differs, and an unknown type', async () => {
-    const mismatch = await call('/plugins', {
-      body: { identifier: 'weather', manifest: manifest('other'), type: 'plugin' },
-      key: KEYS.ownerWrite,
-      method: 'POST',
-    });
-    expect(mismatch.status).toBe(400);
-    expect((await json(mismatch)).code).toBe('validation_error');
-
-    const badType = await call('/plugins', {
-      body: { identifier: 'weather', manifest: manifest('weather'), type: 'mcp' },
-      key: KEYS.ownerWrite,
-      method: 'POST',
-    });
-    expect(badType.status).toBe(400);
-  });
-
   it('rejects an empty update', async () => {
     await install();
     const res = await call('/plugins/weather', { body: {}, key: KEYS.ownerWrite, method: 'PATCH' });
@@ -156,25 +158,11 @@ describe('request validation', () => {
 });
 
 describe('install, update, uninstall', () => {
-  it('installs, lists, reinstalls, updates settings and uninstalls a plugin', async () => {
-    const res = await install();
-    expect(res.status).toBe(200);
-    const installed = (await json(res)).data;
-    expect(() => InstalledPluginSchema.parse(installed)).not.toThrow();
-    expect(installed).toMatchObject({ identifier: 'weather', type: 'plugin' });
+  it('lists, updates settings and uninstalls an installed plugin', async () => {
+    await install();
 
     const list = (await json(await call('/plugins', { key: KEYS.ownerRead }))).data;
     expect(list.plugins.map((p: any) => p.identifier)).toEqual(['weather']);
-
-    // Installing again replaces the manifest instead of failing
-    const again = await call('/plugins', {
-      body: { identifier: 'weather', manifest: manifest('weather', '2.0.0'), type: 'plugin' },
-      key: KEYS.ownerWrite,
-      method: 'POST',
-    });
-    expect(again.status).toBe(200);
-    const [row] = await serverDB.select().from(userInstalledPlugins);
-    expect((row.manifest as any).version).toBe('2.0.0');
 
     const updated = await call('/plugins/weather', {
       body: { settings: { unit: 'celsius' } },
@@ -182,6 +170,9 @@ describe('install, update, uninstall', () => {
       method: 'PATCH',
     });
     expect(updated.status).toBe(200);
+    const updatedBody = (await json(updated)).data;
+    expect(() => InstalledPluginSchema.parse(updatedBody)).not.toThrow();
+    expect(updatedBody).toMatchObject({ identifier: 'weather', type: 'plugin' });
     const [after] = await serverDB.select().from(userInstalledPlugins);
     expect(after.settings).toEqual({ unit: 'celsius' });
 
@@ -219,7 +210,7 @@ describe('ownership and workspace isolation', () => {
 
   it('keeps personal and workspace installs apart', async () => {
     await install('weather');
-    await install('search', KEYS.workspace);
+    await install('search', WORKSPACE);
 
     const personal = (await json(await call('/plugins', { key: KEYS.ownerWrite }))).data;
     const shared = (await json(await call('/plugins', { key: KEYS.workspace }))).data;
@@ -232,10 +223,10 @@ describe('ownership and workspace isolation', () => {
   });
 
   it('refuses a workspace header the key does not belong to', async () => {
-    const res = await call('/plugins', {
-      body: { identifier: 'weather', manifest: manifest('weather'), type: 'plugin' },
+    await install('search', WORKSPACE);
+    const res = await call('/plugins/search', {
       key: KEYS.stranger,
-      method: 'POST',
+      method: 'DELETE',
       workspaceId: WORKSPACE,
     });
     expect(res.status).toBe(403);

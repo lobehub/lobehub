@@ -308,7 +308,10 @@ export class MessageEditService extends BaseService {
       // would run; a scoped request collapses to a single verdict and simply
       // reports empty statistics when it is refused.
       const rows = await model.countGroupByTopic(query);
-      const refs = await this.statsConversationRefs(query.agentId, rows.map((row) => row.topicId));
+      const refs = await this.statsConversationRefs(
+        query.agentId,
+        rows.map((row) => row.topicId),
+      );
       const visible = await createConversationViewFilter(this.guardCtx, refs);
 
       return model.topicStatsFromCounts(

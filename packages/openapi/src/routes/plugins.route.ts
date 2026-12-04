@@ -13,7 +13,6 @@ import { EvalPaginationSchema } from '../types/eval-resource.type';
 import {
   InstalledPluginListSchema,
   InstalledPluginSchema,
-  InstallPluginRequestSchema,
   PluginIdentifierParamSchema,
   UpdatePluginRequestSchema,
 } from '../types/plugin.type';
@@ -33,23 +32,6 @@ PluginsRoutes.get(
 );
 
 const requireWrite = requireAnyPermission(getAllScopePermissions('AGENT_UPDATE'));
-
-PluginsRoutes.post(
-  '/',
-  routeDoc({
-    data: InstalledPluginSchema,
-    description:
-      'Installs a plugin from its manifest. Installing an identifier that is already installed replaces its manifest. Remote MCP servers are added with `POST /mcp-servers` instead.',
-    errors: [409],
-    operationId: 'plugins.install',
-    summary: 'Install a plugin',
-    tags: ['plugins'],
-  }),
-  requireAuth,
-  requireWrite,
-  zValidator('json', InstallPluginRequestSchema),
-  async (c) => new PluginController().installPlugin(c),
-);
 
 PluginsRoutes.patch(
   '/:identifier',

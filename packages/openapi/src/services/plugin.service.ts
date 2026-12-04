@@ -4,11 +4,7 @@ import { pluginRouter } from '@/server/routers/lambda/plugin';
 
 import { BaseService } from '../common/base.service';
 import type { DeletedResource } from '../types/common.type';
-import type {
-  InstalledPlugin,
-  InstallPluginRequest,
-  UpdatePluginRequest,
-} from '../types/plugin.type';
+import type { InstalledPlugin, UpdatePluginRequest } from '../types/plugin.type';
 
 /**
  * Installed plugins REST service (`user_installed_plugins`).
@@ -51,15 +47,6 @@ export class PluginRestService extends BaseService {
       type: row.type,
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  async installPlugin(request: InstallPluginRequest): Promise<InstalledPlugin> {
-    const existing = await this.pluginModel.findById(request.identifier);
-    if (existing?.source === 'agent-eval') {
-      throw this.createConflictError('Plugin identifier is held by an evaluation install');
-    }
-    await this.plugins.createOrInstallPlugin(request);
-    return this.requirePlugin(request.identifier);
   }
 
   async updatePlugin(identifier: string, request: UpdatePluginRequest): Promise<InstalledPlugin> {

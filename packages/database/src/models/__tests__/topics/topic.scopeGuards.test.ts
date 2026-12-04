@@ -100,10 +100,7 @@ describe('TopicModel lookup guards', () => {
       .select({ id: topics.id })
       .from(topics)
       .where(ctx.matchKeywordScope({ containerId: null }));
-    expect(legacy.map((row) => row.id).sort()).toEqual([
-      'kw-unscoped-agent',
-      'kw-unscoped-bare',
-    ]);
+    expect(legacy.map((row) => row.id).sort()).toEqual(['kw-unscoped-agent', 'kw-unscoped-bare']);
   });
 
   it('answers empty id lists and blank keywords without a query', async () => {

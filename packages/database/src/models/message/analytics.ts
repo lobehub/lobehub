@@ -242,8 +242,7 @@ export class MessageAnalyticsQueries extends MessageScope {
    * for callers that must drop topics the caller may not see before
    * aggregating — the REST stats route resolves conversation access per topic.
    */
-  topicStatsFromCounts = (counts: number[]): TopicMessageStats =>
-    computeTopicMessageStats(counts);
+  topicStatsFromCounts = (counts: number[]): TopicMessageStats => computeTopicMessageStats(counts);
 
   hasTopicMessages = async (topicId: string): Promise<boolean> => {
     const rows = await this.db

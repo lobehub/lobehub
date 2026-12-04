@@ -472,9 +472,38 @@ describe('POST /mcp-servers/{id}/tools/call', () => {
   });
 
   it('runs the addressed server when a sibling shares its identifier', async () => {
-    // A workspace holds a shared `docs` server and the caller's private `docs`
-    // server: the id-addressed route must run the row it addressed, not the
-    // shared sibling the identifier also resolves to.
+    // A workspace holds two shared `docs` servers on different endpoints: the
+    // id-addressed route must run the row it addressed, not whichever row the
+    // identifier resolves to first.
+    const first = await seedConnector({ identifier: 'docs', workspaceId: WORKSPACE });
+    const second = await seedConnector({
+      identifier: 'docs',
+      mcpServerUrl: 'https://second-docs.example.com/mcp',
+      workspaceId: WORKSPACE,
+    });
+    await seedTool(first, 'search');
+    await seedTool(second, 'search');
+
+    const res = await call(`/mcp-servers/${second.id}/tools/call`, {
+      body: { arguments: { q: 'auth' }, toolName: 'search' },
+      key: KEYS.workspace,
+      method: 'POST',
+      workspaceId: WORKSPACE,
+    });
+
+    expect(res.status).toBe(200);
+    expect(mcp.callTool).toHaveBeenCalledTimes(1);
+    expect(mcp.callTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientParams: expect.objectContaining({ url: 'https://second-docs.example.com/mcp' }),
+      }),
+    );
+  });
+
+  it("does not run a member's private server without an agent", async () => {
+    // A private connector serves its owner's private agents only
+    // (`ConnectorModel.sharedBaseScope`); pinning it by id must not widen that,
+    // and the shared sibling on the same identifier must not run in its place.
     const shared = await seedConnector({ identifier: 'docs', workspaceId: WORKSPACE });
     const own = await seedConnector({
       identifier: 'docs',
@@ -492,13 +521,8 @@ describe('POST /mcp-servers/{id}/tools/call', () => {
       workspaceId: WORKSPACE,
     });
 
-    expect(res.status).toBe(200);
-    expect(mcp.callTool).toHaveBeenCalledTimes(1);
-    expect(mcp.callTool).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clientParams: expect.objectContaining({ url: 'https://private-docs.example.com/mcp' }),
-      }),
-    );
+    expect(res.status).toBe(404);
+    expect(mcp.callTool).not.toHaveBeenCalled();
   });
 
   it('applies the same approval gate as POST /tools/call', async () => {
