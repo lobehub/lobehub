@@ -16,6 +16,7 @@ const historyMessage = {
 
 const {
   archiveThread,
+  postMessage,
   startThread,
   detail,
   hasOperationToken,
@@ -30,6 +31,7 @@ const {
   output,
 } = vi.hoisted(() => ({
   archiveThread: vi.fn(),
+  postMessage: vi.fn(),
   startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
       archiveThread: { mutate: archiveThread },
+      postMessage: { mutate: postMessage },
       startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
@@ -245,8 +248,44 @@ describe('Channel CLI', () => {
     expect(startThread.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('posts in an existing Thread, or on the main timeline without --thread', async () => {
+    const posted = { channelId: 'chn-1', messageId: 'msg-1', threadId: 'cht-1' };
+    postMessage.mockResolvedValue(posted);
+    await run([
+      'channel',
+      'post',
+      '--thread',
+      'cht-1',
+      '-c',
+      '@Cook continue here',
+      '--request-key',
+      'retry-1',
+    ]);
+    expect(postMessage).toHaveBeenCalledWith({
+      channelId: undefined,
+      content: '@Cook continue here',
+      requestKey: 'retry-1',
+      threadId: 'cht-1',
+    });
+    expect(output).toHaveBeenCalledWith(posted);
+
+    await run(['channel', 'post', '--channel', 'chn-2', '-c', 'Done']);
+    expect(postMessage.mock.calls[1][0]).toMatchObject({
+      channelId: 'chn-2',
+      threadId: undefined,
+    });
+    expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
   describe('with your own login', () => {
     beforeEach(() => hasOperationToken.mockReturnValue(false));
+
+    it('posts nothing outside an Agent run', async () => {
+      await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(
+        'running Agent conversation',
+      );
+      expect(postMessage).not.toHaveBeenCalled();
+    });
 
     it('opens no Thread outside an Agent run', async () => {
       await expect(
