@@ -30,6 +30,7 @@ import { LobeGLMCodingPlanAI } from './providers/glmCodingPlan';
 import { LobeGoogleAI } from './providers/google';
 import { LobeGroq } from './providers/groq';
 import { LobeHigressAI } from './providers/higress';
+import { LobeHopBaseAI } from './providers/hopbase';
 import { LobeHuggingFaceAI } from './providers/huggingface';
 import { LobeHunyuanAI } from './providers/hunyuan';
 import { LobeInfiniAI } from './providers/infiniai';
@@ -122,6 +123,7 @@ export const providerRuntimeMap = {
   glmcodingplan: LobeGLMCodingPlanAI,
   groq: LobeGroq,
   higress: LobeHigressAI,
+  hopbase: LobeHopBaseAI,
   huggingface: LobeHuggingFaceAI,
   hunyuan: LobeHunyuanAI,
   infiniai: LobeInfiniAI,

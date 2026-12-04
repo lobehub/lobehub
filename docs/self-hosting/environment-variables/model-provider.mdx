@@ -1,9 +1,7 @@
 ---
 title: LobeHub Model Service Providers - Environment Variables and Configuration
 description: >-
-  Learn about the environment variables and configuration settings for various
-  model service providers like OpenAI, Google AI, AWS Bedrock, Ollama,
-  Perplexity AI, Anthropic AI, Mistral AI, Groq AI, OpenRouter AI, and 01.AI.
+  Learn about the environment variables and configuration settings for various model service providers like OpenAI, Google AI, AWS Bedrock, Ollama, Perplexity AI, Anthropic AI, Mistral AI, Groq AI, OpenRouter AI, and 01.AI.
 tags:
   - Model Service Providers
   - Environment Variables
@@ -1015,5 +1013,30 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Description: The magpie gateway address the server sends requests to, and with it the switch that stops the browser from sending them. Leave it unset when magpie runs on the user's own machine: the browser reaches `127.0.0.1:3425`, which a hosted deployment's server cannot. Set it when magpie runs where the server can reach it: a container, another host, or behind a proxy. A browser cannot reach those directly, because magpie refuses a preflight that carries no gateway key and the browser never sends one.
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
+
+## HopBase
+
+See [Using HopBase in LobeHub](/docs/usage/providers/hopbase) for setup instructions.
+
+### `HOPBASE_API_KEY`
+
+- Type: Optional for the deployment; required when providing a shared server key. Users can instead configure their own key in provider settings.
+- Description: An API key created in the [HopBase Console](https://api.hop-base.com/login). Setting a non-empty key enables HopBase in the server configuration (`ENABLED_HOPBASE` is derived from this key).
+- Default: `-`
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `HOPBASE_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the HopBase gateway base URL. Supply the gateway root (`https://api.hop-base.com`); protocol version suffixes are appended automatically per route.
+- Default: `https://api.hop-base.com`
+- Example: `https://api.hop-base.com`
+
+### `HOPBASE_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the HopBase model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate entries with commas.
+- Default: `-`
+- Example: `-all,+claude-sonnet-5-5,+deepseek-v4.1-flash-1017`
 
 [model-list]: /docs/self-hosting/advanced/model-list

@@ -33,6 +33,7 @@ import { default as glmcodingplan } from './glmCodingPlan';
 import { default as google } from './google';
 import { default as groq } from './groq';
 import { default as higress } from './higress';
+import { default as hopbase } from './hopbase';
 import { default as huggingface } from './huggingface';
 import { default as hunyuan } from './hunyuan';
 import { default as infiniai } from './infiniai';
@@ -150,6 +151,7 @@ const staticModelMap: ModelsMap = {
   glmcodingplan,
   groq,
   higress,
+  hopbase,
   huggingface,
   hunyuan,
   infiniai,
