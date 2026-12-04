@@ -19,7 +19,6 @@ import CreateAgentButton from '../CreateAgentButton';
 import { resolveAgentListContentState } from './agentListContentState';
 import Group from './Group';
 import InboxItem from './InboxItem';
-import { pageWithInbox } from './inboxRow';
 import SessionList from './List';
 import SortableList from './SortableList';
 import { useWorkspaceAgentSections } from './useWorkspaceAgentSections';
@@ -55,7 +54,7 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
     () => ({
       ...resolved,
       hasMore: resolved.rest.length > agentPageSize,
-      rest: pageWithInbox(resolved.rest, agentPageSize),
+      rest: resolved.rest.slice(0, agentPageSize),
     }),
     [agentPageSize, resolved],
   );

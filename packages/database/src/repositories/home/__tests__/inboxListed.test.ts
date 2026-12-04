@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 describe('inbox agent in the sidebar list', () => {
-  it('lists the personal inbox by recency like any agent, with its default title, and keeps other virtual rows out', async () => {
+  it('lists the personal inbox first, with its default title, and keeps other virtual rows out', async () => {
     await clientDB.insert(Schema.agents).values([
       {
         id: 'a-inbox',
@@ -54,8 +54,8 @@ describe('inbox agent in the sidebar list', () => {
       true,
     );
 
-    expect(ids(result.ungrouped)).toEqual(['a-recent', 'a-inbox']);
-    expect(result.ungrouped[1]).toMatchObject({
+    expect(ids(result.ungrouped)).toEqual(['a-inbox', 'a-recent']);
+    expect(result.ungrouped[0]).toMatchObject({
       slug: INBOX_SESSION_ID,
       title: DEFAULT_INBOX_TITLE,
     });

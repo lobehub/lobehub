@@ -22,7 +22,6 @@ import {
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
-import { AgentModel } from '@/database/models/agent';
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
@@ -728,15 +727,6 @@ export const setupTurn = async (
           )
         : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
       topicId = newTopic.id;
-      // A new conversation is activity on the agent: refresh its `updatedAt` so
-      // the sidebar sorts it by recency (Lobe AI included). Mirrors the
-      // `aiChat.sendMessageInServer` new-topic path; best-effort, and skipped for
-      // share visitors, whose runs are not the owner's activity.
-      if (!shareGate && resolvedAgentId) {
-        await new AgentModel(deps.db, deps.userId, deps.workspaceId)
-          .touchUpdatedAt(resolvedAgentId)
-          .catch((error) => log('execAgent: touch agent updatedAt failed: %O', error));
-      }
       log(
         'execAgent: created new topic %s with trigger %s, groupId %s, cronJobId %s',
         topicId,

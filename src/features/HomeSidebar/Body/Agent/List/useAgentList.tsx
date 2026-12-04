@@ -10,7 +10,6 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 
 import { useSidebarGroupVisibility } from '../useSidebarGroupVisibility';
 import { useSidebarItemVisibility } from '../useSidebarItemVisibility';
-import { pageWithInbox } from './inboxRow';
 
 /**
  * Filter predicate over the caller's effective sidebar membership: legacy
@@ -66,10 +65,11 @@ export const useAgentList = (limitDefault = true) => {
   return useMemo(() => {
     // Filter BEFORE the page-size cut so an unpin doesn't shrink the page.
     const filteredUngrouped = keep(ungroupedAgents);
-    // Lobe AI sorts like any Agent but is kept inside the page, so a stale
-    // updatedAt cannot push it out of the sidebar.
+    // Lobe AI is an ordinary row that leads its bucket by default (the server
+    // sorts it first), so it stays inside the page and can be pinned, filed or
+    // outranked by pinning other Agents like any Agent.
     const pageUngrouped = limitDefault
-      ? pageWithInbox(filteredUngrouped, agentPageSize)
+      ? filteredUngrouped.slice(0, agentPageSize)
       : filteredUngrouped;
 
     const custom = keepGroups(agentGroups).map((group) => ({ ...group, items: keep(group.items) }));
