@@ -47,6 +47,7 @@ import { resolveStepSideEvent } from '../stepSideEvent';
 import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
+import { createStreamBaseGuard, toStreamRetryMetadata } from './streamContinuity';
 import { createSnapshotApplier } from './streamedSnapshot';
 import { createTopicRefreshGate } from './topicRefreshGate';
 
@@ -292,6 +293,8 @@ export const createGatewayEventHandler = (
   get: () => ChatStore,
   params: {
     assistantMessageId: string;
+    /** Attached to a run already streaming: see `createStreamBaseGuard`. */
+    awaitStreamStart?: boolean;
     context: ConversationContext;
     /**
      * Server-side operation id — used to look up the `AgentStreamClient` in
@@ -352,9 +355,10 @@ export const createGatewayEventHandler = (
   let terminalState: 'completed' | 'error' | undefined;
   let shouldRefreshWorkViews = false;
 
-  // Accumulated content from stream chunks (reset on each stream_start)
+  // Accumulated content from stream chunks (reset on each stream_start / stream_retry)
   let accumulatedContent = '';
   let accumulatedReasoning = '';
+  const streamBase = createStreamBaseGuard(params.awaitStreamStart);
   let lastMessagePatchRevision = 0;
   // Set even when the step_start read fails, so Stop can tell which step it landed in.
   let lastStepStartRevision = 0;
@@ -374,11 +378,9 @@ export const createGatewayEventHandler = (
   // the store indefinitely).
   let hasStreamedContent = false;
 
-  // Active reasoning sub-op id. Mirrors the LLM `StreamingHandler` lifecycle so
-  // `isMessageInReasoning(messageId)` (which drives the Thinking UI's
-  // "thinking..." title + auto-expand) flips to `true` while thinking is
-  // streaming. Without this, heterogeneous server-mode messages render the
-  // collapsed "completed" state from the first chunk on.
+  // Active reasoning sub-op id, mirroring `StreamingHandler` so
+  // `isMessageInReasoning` (the Thinking UI's "thinking..." title + auto-expand)
+  // is true while thinking streams, not "completed" from the first chunk on.
   let reasoningOperationId: string | undefined;
 
   const startReasoningIfNeeded = () => {
@@ -613,11 +615,9 @@ export const createGatewayEventHandler = (
   return (event: AgentStreamEvent) => {
     if (terminalState) return;
 
-    // Subagent (`Agent`/`Task`) inner-tool events are tagged `data.subagent` and
-    // belong to an isolation Thread. This handler is main-agent-only, so
-    // dispatching them leaks the subagent's tools into the parent bubble
-    // mid-stream until the terminal fetch corrects it. The local executor drops
-    // them before forwarding; the gateway path doesn't. (DB is unaffected.)
+    // Subagent (`Agent`/`Task`) inner-tool events (`data.subagent`) belong to an
+    // isolation Thread; this main-agent handler would leak them into the parent
+    // bubble until the terminal fetch (the local executor drops them earlier).
     if ((event.data as { subagent?: unknown } | undefined)?.subagent) return;
 
     if (event.type === 'stream_chunk' && isToolStateChunkData(event.data)) {
@@ -637,7 +637,7 @@ export const createGatewayEventHandler = (
       case 'stream_start': {
         enqueue(async () => {
           const data = event.data as HeteroStreamStartData | undefined;
-
+          streamBase.open();
           const newAssistantMessageId = data?.assistantMessage?.id;
 
           // Switch to the new assistant message created by the server for this step
@@ -645,8 +645,7 @@ export const createGatewayEventHandler = (
             currentAssistantMessageId = newAssistantMessageId;
             // Associate the new message with the operation so UI shows generating state
             get().associateMessageWithOperation(currentAssistantMessageId, operationId);
-            // Server-confirmed assistant id is durable state — preserve it on
-            // interrupt instead of falling back to a placeholder-clobbering refetch.
+            // A server-confirmed id is durable: keep it on interrupt (no refetch).
             hasStreamedContent = true;
 
             // The step_start uiMessages snapshot predates this step's rows;
@@ -656,18 +655,15 @@ export const createGatewayEventHandler = (
               if (data?.assistantMessage?.role) {
                 insertStreamStartSeeds(get, data, context, dispatchContext);
               } else {
-                // Older servers send only `{ id }` — fall back to a DB read.
-                // The row is inserted before stream_start is published, so the
-                // fetch is guaranteed to bring it into the store.
+                // Older servers send only `{ id }`: the row is inserted before
+                // stream_start is published, so a DB read brings it in.
                 await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
               }
             }
           }
 
-          // Close any reasoning op carried over from the previous step.
-          // Safe to run after the assistant-id swap: the op was started with
-          // its own messageId context, so completion doesn't depend on the
-          // current id.
+          // Close a reasoning op carried over from the previous step (started
+          // with its own messageId context, so the id swap above is safe).
           endReasoningIfNeeded();
 
           // Reset accumulators for the new stream — unless this tab already
@@ -678,9 +674,8 @@ export const createGatewayEventHandler = (
               : undefined;
           accumulatedContent = localRelay?.content ?? '';
           accumulatedReasoning = localRelay?.reasoning ?? '';
-          // Output that raced ahead of the shell inserted above was dispatched
-          // to a missing id (a no-op), and the server echo of it is skipped:
-          // put it on the message now.
+          // Output that raced ahead of the shell went to a missing id (a no-op)
+          // and its server echo is skipped: put it on the message now.
           if (localRelay?.content) {
             get().internal_dispatchMessage(
               {
@@ -703,18 +698,13 @@ export const createGatewayEventHandler = (
           }
           applyStreamStartMetadata(get, { context, operationId }, data);
 
-          // Native gateway streams carry `assistantMessage.id` directly on
-          // stream_start and the shell-insert above guarantees a valid chunk
-          // target in `dbMessagesMap`, so they skip this DB read — that skip
-          // is what un-blocks the enqueue chain so live chunks can land
-          // mid-stream.
-          //
-          // Server-ingested hetero runs get `assistantMessage.id` stamped at
-          // publish; desktop-local hetero steps and older servers send none,
-          // so the DB read stays mandatory for them — it (a) pulls the
-          // executor-created placeholder into `dbMessagesMap` for later
-          // chunks, and (b) resolves the `newStep` fallback, which only knows
-          // "the assistant after the current one" (wrong for a replay).
+          // Native gateway streams carry `assistantMessage.id` on stream_start
+          // and the shell-insert above gives chunks a target, so they skip this
+          // DB read — which un-blocks the queue so live chunks land mid-stream.
+          // Desktop-local hetero steps and older servers send no id, so the
+          // read stays mandatory for them: it (a) pulls the executor-created
+          // placeholder into `dbMessagesMap`, and (b) resolves the `newStep`
+          // fallback ("the assistant after the current one", wrong for a replay).
           if (!newAssistantMessageId) {
             const messages = await refreshMessagesFromDb({
               skipWorks: true,
@@ -768,6 +758,13 @@ export const createGatewayEventHandler = (
           ) {
             return;
           }
+          if (streamBase.blocks(data)) {
+            if (streamBase.takeRefetch(data))
+              await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
+            return;
+          }
+          if (get().operations?.[operationId]?.metadata?.streamRetry)
+            get().updateOperationMetadata(operationId, { streamRetry: undefined });
 
           // `lh hetero exec` sends `replace`/`splice` text snapshots (a splice may be empty);
           // native gateway runs stream plain deltas. Redelivered seqs are dropped.
@@ -835,16 +832,10 @@ export const createGatewayEventHandler = (
               toolsCalling.map(() => true),
             );
 
-            // If the server attached a `toolMessageIds` map, it has persisted
-            // pending tool messages (human approval, deferred async tools).
-            // Fetch the latest messages so ApprovalActions can read them by id
-            // instead of waiting for `agent_runtime_end` (which won't fire while
-            // paused in `waiting_for_human` / `waiting_for_async_tool`).
-            //
-            // AWAITED so the fetch is actually part of the queued work. Anything
-            // enqueued behind this chunk addresses rows that only exist once it
-            // lands — a fire-and-forget fetch would let the next event overtake
-            // it and dispatch onto a message the store doesn't have yet.
+            // A `toolMessageIds` map means the server persisted pending tool
+            // messages (approval, deferred async tools): fetch them for
+            // ApprovalActions, as no terminal comes while the run is parked.
+            // AWAITED: events queued behind this chunk address those rows.
             if ((data as any).toolMessageIds) {
               await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
             }
@@ -857,7 +848,7 @@ export const createGatewayEventHandler = (
         enqueue(() => {
           const data = toRecord(event.data);
           const finalContent = pickNonEmptyString(data?.finalContent);
-          if (finalContent !== undefined) {
+          if (finalContent !== undefined && streamBase.known) {
             // Example: reasoning-only answers stream as reasoning chunks, then
             // the server promotes that text into stream_end.finalContent. Apply
             // it before ending reasoning so visible_output_end cannot leave an
@@ -879,29 +870,38 @@ export const createGatewayEventHandler = (
         break;
       }
 
+      case 'stream_retry': {
+        // `callLlm` retries a failed provider attempt on the same message; the
+        // next attempt streams its reply from the start and only its output is
+        // kept. Start over so its first delta replaces the failed partial text.
+        get().updateOperationMetadata(operationId, {
+          streamRetry: toStreamRetryMetadata(event.data),
+        });
+        enqueue(() => {
+          endReasoningIfNeeded();
+          accumulatedContent = '';
+          accumulatedReasoning = '';
+        });
+        break;
+      }
+
       case 'visible_output_end': {
         enqueue(() => {
-          // Guard: only clear visible loading when the streamed content has
-          // actually landed in the store. If the message shell is missing (or
-          // text streamed but never applied), clearing here would show
-          // "loading done" with the answer still invisible —
-          // skip the hint instead and let agent_runtime_end reconcile content
-          // and loading in the same frame, i.e. the pre-early-hint behavior.
+          // Only clear visible loading once the streamed content is in the
+          // store; otherwise "loading done" shows with the answer invisible, so
+          // let agent_runtime_end reconcile content and loading in one frame.
           const stored = dbMessageSelectors.getDbMessageById(currentAssistantMessageId)(get());
           if (!stored || (accumulatedContent && !stored.content)) return;
 
           get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
           endReasoningIfNeeded();
-          // Example: CC/Codex may emit stream_end -> stream_start(newStep) for
-          // assistant-assistant transitions. Only this explicit producer signal
-          // means visible output is done; the operation still waits for
-          // agent_runtime_end to preserve terminal side-effect ordering.
+          // CC/Codex may emit stream_end -> stream_start(newStep) between
+          // assistants; only this explicit signal means visible output is done.
+          // The op still waits for agent_runtime_end (terminal side effects).
           get().updateOperationMetadata(operationId, { visibleLoadingDone: true });
-          // From here the sidebar item stops showing the running spinner (the
-          // answer is visibly complete) and — when the user isn't viewing the
-          // topic — shows the unread dot instead, ahead of markTopicUnread's
-          // persisted 'unread' at the terminal. See `isRunningTailUnread` in
-          // the sidebar topic Item.
+          // The sidebar item now drops its spinner and, when the topic is not
+          // viewed, shows the unread dot ahead of the terminal's persisted
+          // 'unread' (see `isRunningTailUnread` in the sidebar topic Item).
         });
         break;
       }

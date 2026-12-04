@@ -276,6 +276,13 @@ export class GatewayActionImpl {
   /** Reconnects still being established, by server operation id. */
   readonly #reconnectsInFlight = new Map<string, Promise<void>>();
 
+  /**
+   * Server runs whose Stop this tab got confirmed. A native run keeps the topic
+   * marker until it settles, so a topic read in between re-installs it; never
+   * reattach to them (lobehub#24202: the reply "started thinking again").
+   */
+  readonly #stoppedRuns = new Set<string>();
+
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
     void _api;
     this.#set = set;
@@ -1333,11 +1340,9 @@ export class GatewayActionImpl {
         );
     }
 
-    // When the local operation is cancelled (e.g. user clicks stop), forward
-    // the interrupt directly to the server via the existing tRPC endpoint.
-    // Closure captures `result.operationId` (the server-side id) so we don't
-    // depend on any metadata lookup. The returned promise preserves an
-    // unconfirmed device shutdown so Send now can keep its queued message.
+    // Forward a local cancel (Stop) to the server run by its captured server id.
+    // The returned promise keeps an unconfirmed device shutdown so Send now can
+    // keep its queued message.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       if (agentShareId) {
         await shareChatService
@@ -1350,6 +1355,7 @@ export class GatewayActionImpl {
         operationId: result.operationId,
         topicId: result.topicId,
       });
+      this.#stoppedRuns.add(result.operationId);
       await serverSteerQueue.reclaimServerQueuedMessages(
         this.#get,
         messageMapKey(resolvedMessageContext),
@@ -1592,23 +1598,18 @@ export class GatewayActionImpl {
       params;
 
     const agentGatewayUrl = getGatewayServerConfig()?.agentGatewayUrl;
-    if (!agentGatewayUrl) return;
+    if (!agentGatewayUrl || this.#stoppedRuns.has(operationId)) return;
 
-    // Skip reconnect if the gateway action already established (or is establishing)
-    // a fresh connection for this operation. This prevents a race on new-topic creation
-    // where switchTopic loads runningOperation → useGatewayReconnect fires → overwrites
-    // the connectToGateway call made by executeGatewayAgent with resumeOnConnect: true,
-    // causing the gateway to treat a brand-new session as a resume → stuck / no events.
-    // Any status other than 'disconnected' means the gateway action already owns this
-    // connection (connecting / authenticating / reconnecting / connected). Skip to avoid
-    // overwriting the fresh non-resume connect with resumeOnConnect:true.
+    // Skip if the gateway action already owns (or is establishing) a connection for
+    // this operation: on new-topic creation switchTopic loads runningOperation and
+    // useGatewayReconnect fires, and overwriting executeGatewayAgent's fresh connect
+    // with resumeOnConnect: true makes the gateway treat a new session as a resume
+    // (stuck, no events). Any status but 'disconnected' means it is owned.
     const existingStatus = this.#get().gatewayConnections[operationId]?.status;
     if (existingStatus && existingStatus !== 'disconnected') return;
 
-    // Skip reconnect if the topic already has a newer running operation. This
-    // happens when executeGatewayAgent was called (creating a new op) while this
-    // stale reconnect was still queued — connecting to the old op would produce
-    // duplicate streaming events alongside the new connection.
+    // Skip if the topic already has a newer running operation (a send while this
+    // stale reconnect was queued): attaching would duplicate streaming events.
     const topicCurrentOpId = topicSelectors.getTopicById(topicId)(this.#get())?.metadata
       ?.runningOperation?.operationId;
     if (topicCurrentOpId && topicCurrentOpId !== operationId) return;
@@ -1629,14 +1630,10 @@ export class GatewayActionImpl {
     };
 
     // Anchor the operation to the run's real start so elapsed-time displays
-    // (OpStatusTray, topic-list timers) don't reset on page refresh. Priority:
-    // the marker's server-written `startedAt` stamp → the assistant message's
-    // `createdAt` (the message is created when the run begins) → fall through
-    // to startOperation's Date.now() default.
-    //
-    // The message lookup races this reconnect's SWR against the messages-list
-    // fetch, so on a cold boot `messagesMap` can still be empty — the marker
-    // stamp is what keeps the anchor correct in exactly that case.
+    // (OpStatusTray, topic-list timers) don't reset on refresh: the marker's
+    // `startedAt` → the assistant message's `createdAt` → startOperation's
+    // Date.now(). On a cold boot `messagesMap` can still be empty (this SWR
+    // races the messages fetch), which is what the marker stamp covers.
     const markerStartedAt = params.startedAt ? Date.parse(params.startedAt) : Number.NaN;
     const assistantMessage = Object.values(this.#get().messagesMap)
       .flat()
@@ -1689,6 +1686,7 @@ export class GatewayActionImpl {
       }
 
       await interruptGatewayTaskOrThrow({ operationId });
+      this.#stoppedRuns.add(operationId);
       await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
 
       this.#settleLocalTopicAfterConfirmedStop({
@@ -1757,9 +1755,11 @@ export class GatewayActionImpl {
 
     const eventHandler = createGatewayEventHandler(this.#get, {
       assistantMessageId,
+      // A native run's marker names its first step's message, and the replay may
+      // start mid-step; hetero runs move the marker per step and send snapshots.
+      awaitStreamStart: !heteroType,
       context,
-      // Server-side operation id — needed for tool_result dispatch back over
-      // the same WS that gatewayConnections is keyed on.
+      // Server-side operation id, for tool_result dispatch over the same WS.
       gatewayOperationId: operationId,
       operationId: gatewayOpId,
       runLifecycle: buildRunLifecycle(this.#get, {
