@@ -60,7 +60,7 @@ import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
-import { interruptGatewayTaskOrThrow } from './gatewayStartRequest';
+import { interruptGatewayTaskOrThrow, isInterruptConfirmed } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import {
   type GatewayMuxIdentity,
@@ -282,6 +282,12 @@ export class GatewayActionImpl {
    * reattach to them (lobehub#24202: the reply "started thinking again").
    */
   readonly #stoppedRuns = new Set<string>();
+
+  /** A share visitor's Stop goes through the share mirror; a confirmed one counts too. */
+  #interruptShareRun = async (shareId: string, topicId: string, operationId: string) => {
+    if (isInterruptConfirmed(await shareChatService.interruptTask(shareId, topicId, operationId)))
+      this.#stoppedRuns.add(operationId);
+  };
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
     void _api;
@@ -1058,22 +1064,21 @@ export class GatewayActionImpl {
 
       if (!hasInterruptedAfterPersistence) {
         hasInterruptedAfterPersistence = true;
-        // Cancel arrived after execAgentTask resolved — server task exists. Interrupt generation,
-        // but keep reconciling the persisted message before returning to the caller.
-        // Share visitors have no access to the owner-scoped interrupt (and no
-        // device runtimes to confirm), so they go through the share mirror.
+        // Cancel after execAgentTask resolved: interrupt the server task, but keep
+        // reconciling the persisted message (share visitors use the share mirror).
         if (agentShareId)
-          shareChatService
-            .interruptTask(agentShareId, result.topicId, result.operationId)
-            .catch((err) =>
-              console.error('[Gateway] share interruptTask after cancel failed:', err),
-            );
+          this.#interruptShareRun(agentShareId, result.topicId, result.operationId).catch((err) =>
+            console.error('[Gateway] share interruptTask after cancel failed:', err),
+          );
         else
           lateInterruptConfirmed = interruptGatewayTaskOrThrow({
             operationId: result.operationId,
             topicId: result.topicId,
           }).then(
-            () => true,
+            () => {
+              this.#stoppedRuns.add(result.operationId);
+              return true;
+            },
             (err) => {
               console.error('[Gateway] interruptTask after cancel failed:', err);
               return false;
@@ -1222,9 +1227,8 @@ export class GatewayActionImpl {
     cancelledAfterPersistence = interruptIfCancelledAfterPersistence() || cancelledAfterPersistence;
 
     if (cancelledAfterPersistence || failedBeforeStart) {
-      // No socket opens here, so no terminal frame retires the row. A stop settles
-      // once confirmed AND the sidebar refetch landed: settling first finds no
-      // marker, and the refetch would reinstall a `running` row nobody retires.
+      // No socket opens here to retire the row: settle once the stop is confirmed AND
+      // the sidebar refetch landed, or that refetch reinstalls a `running` row.
       const { topicId } = result;
       if (lateInterruptConfirmed && topicId) {
         void Promise.all([lateInterruptConfirmed, topicRefresh]).then(([confirmed]) => {
@@ -1345,9 +1349,9 @@ export class GatewayActionImpl {
     // keep its queued message.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       if (agentShareId) {
-        await shareChatService
-          .interruptTask(agentShareId, result.topicId, result.operationId)
-          .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
+        await this.#interruptShareRun(agentShareId, result.topicId, result.operationId).catch(
+          (err) => console.error('[Gateway] share interruptTask failed:', err),
+        );
         return;
       }
 
@@ -1672,16 +1676,13 @@ export class GatewayActionImpl {
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
     void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
 
-    // Forward local-op cancellation to the server-side agent loop via tRPC.
-    // See note in executeGatewayAgent for details.
+    // Forward local-op cancellation to the server run, as in executeGatewayAgent
+    // (share visitors go through the share mirror).
     this.#get().onOperationCancel(gatewayOpId, async () => {
-      // Share visitors have no access to the owner-scoped interrupt (and no
-      // device runtimes to confirm), so they go through the share mirror —
-      // same split as executeGatewayAgent's cancel path.
       if (agentShareId) {
-        await shareChatService
-          .interruptTask(agentShareId, topicId, operationId)
-          .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
+        await this.#interruptShareRun(agentShareId, topicId, operationId).catch((err) =>
+          console.error('[Gateway] share interruptTask failed:', err),
+        );
         return;
       }
 
@@ -1702,9 +1703,8 @@ export class GatewayActionImpl {
     // keep the marker. Both bail silently so the reconnect SWR fetcher resolves.
     let token: string;
     try {
-      // Share visitors have no owner-scoped access to `aiAgentService.refreshGatewayToken`
-      // (its TopicModel is scoped to the caller, and share topics belong to the
-      // creator) — see the param JSDoc above for why the visitor mirror is used instead.
+      // Share visitors cannot use the owner-scoped `refreshGatewayToken` (share
+      // topics belong to the creator); see the param JSDoc for the visitor mirror.
       ({ token } = agentShareId
         ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
         : await aiAgentService.refreshGatewayToken(topicId));

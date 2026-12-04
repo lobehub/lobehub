@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ConstVersion from '@/const/version';
 import { aiAgentService, type ExecAgentResult } from '@/services/aiAgent';
 import { messageService } from '@/services/message';
+import { shareChatService } from '@/services/shareChat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import { GatewayActionImpl } from '../transports/gateway/gateway';
@@ -21,7 +22,11 @@ vi.mock('@/services/aiAgent', () => ({
 }));
 
 vi.mock('@/services/shareChat', () => ({
-  shareChatService: { execAgentTask: vi.fn(), interruptTask: vi.fn() },
+  shareChatService: {
+    execAgentTask: vi.fn(),
+    interruptTask: vi.fn(),
+    refreshGatewayToken: vi.fn(),
+  },
 }));
 
 vi.mock('@/services/message', () => ({
@@ -163,6 +168,7 @@ const createConversationStore = () => {
     connectToGateway: vi.fn(),
     drainQueuedMessages: vi.fn(() => []),
     failOperation: vi.fn(),
+    getOperationAbortSignal: vi.fn((id: string) => state.operations[id]?.abortController.signal),
     internal_dispatchMessage: vi.fn((action: any) => {
       if (action.type === 'updateMessage') updateMessage(action.id, action.value);
       if (action.type === 'createMessage')
@@ -530,5 +536,157 @@ describe('a topic read after a confirmed Stop', () => {
     });
 
     expect(state.connectToGateway).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a provider retry reaching a reattached handler', () => {
+  const stepOne = {
+    content: 'Let me look that up.',
+    id: 'ast-1',
+    parentId: 'usr-1',
+    role: 'assistant',
+  } as UIChatMessage;
+  const stepTwo = {
+    content: LOADING_FLAT,
+    id: 'ast-2',
+    parentId: 'ast-1',
+    role: 'assistant',
+  } as UIChatMessage;
+
+  // The retry restarts the attempt from an empty reply, so a retry that names
+  // its message is a complete base even when the replay lost `stream_start`.
+  it('streams the retried attempt onto the message the retry names', async () => {
+    const { onEvent, shown } = await reloadAndReconnect([user, stepOne, stepTwo], 'ast-1');
+
+    onEvent(event('stream_chunk', { chunkType: 'text', content: 'tail of step two' }));
+    onEvent(
+      event('stream_retry', {
+        assistantMessageId: 'ast-2',
+        attempt: 2,
+        delayMs: 1000,
+        maxAttempts: 6,
+      }),
+    );
+    onEvent(event('stream_chunk', { chunkType: 'text', content: 'Fresh attempt' }));
+    onEvent(event('stream_chunk', { chunkType: 'text', content: ' streams live.' }));
+    await flush();
+
+    expect(shown('ast-1')?.content).toBe('Let me look that up.');
+    expect(shown('ast-2')?.content).toBe('Fresh attempt streams live.');
+  });
+
+  // An older server sends no message id: the handler cannot tell which step
+  // restarts, so it keeps holding the deltas back rather than guess.
+  it('keeps holding back deltas when the retry names no message', async () => {
+    const { onEvent, shown } = await reloadAndReconnect([user, stepOne, stepTwo], 'ast-1');
+
+    onEvent(event('stream_retry', { attempt: 2, delayMs: 1000, maxAttempts: 6 }));
+    onEvent(event('stream_chunk', { chunkType: 'text', content: 'Fresh attempt' }));
+    await flush();
+
+    expect(shown('ast-1')?.content).toBe('Let me look that up.');
+    expect(shown('ast-2')?.content).toBe(LOADING_FLAT);
+  });
+});
+
+describe('remembering a confirmed Stop on every cancel path', () => {
+  const reconnectParams = (agentShareId?: string) => ({
+    agentId: 'agent-1',
+    ...(agentShareId && { agentShareId }),
+    assistantMessageId: 'ast-1',
+    heteroType: null,
+    operationId: 'server-op',
+    topicId: 'topic-1',
+  });
+
+  // Stop pressed while `execAgentTask` is still resolving: the interrupt is
+  // confirmed on the late path and the topic settles without a socket.
+  it('does not reattach after a Stop confirmed while the send was resolving', async () => {
+    const { get, set, state } = createConversationStore();
+    state.dbMessagesMap[key] = [user];
+    vi.mocked(messageService.getMessages).mockResolvedValue([user]);
+    vi.mocked(aiAgentService.interruptTask).mockResolvedValue({
+      operationId: 'server-op',
+      success: true,
+    });
+    vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({ token: 'fresh' } as any);
+
+    const action = new GatewayActionImpl(set as any, get, undefined);
+    const { operationId: parentOperationId } = get().startOperation({
+      context,
+      type: 'sendMessage',
+    });
+    vi.mocked(aiAgentService.execAgentTask).mockImplementation(async () => {
+      state.operations[parentOperationId].abortController.abort();
+      return serverResult;
+    });
+
+    await action.executeGatewayAgent({
+      context: context as any,
+      message: 'Find the release date',
+      parentOperationId,
+    });
+    await flush();
+    expect(aiAgentService.interruptTask).toHaveBeenCalled();
+    expect(state.connectToGateway).not.toHaveBeenCalled();
+
+    await action.reconnectToGatewayOperation(reconnectParams());
+
+    expect(state.connectToGateway).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['confirmed', { success: true }, 0],
+    ['unconfirmed', { success: false }, 1],
+  ])('share visitor Stop after a reattach (%s)', async (_label, interruptResult, reattachCount) => {
+    const { get, set, state } = createConversationStore();
+    state.dbMessagesMap[key] = [user];
+    vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValue({ token: 'fresh' } as any);
+    vi.mocked(shareChatService.interruptTask).mockResolvedValue({
+      operationId: 'server-op',
+      ...interruptResult,
+    } as any);
+
+    const action = new GatewayActionImpl(set as any, get, undefined);
+    await action.reconnectToGatewayOperation(reconnectParams('share-1'));
+    expect(state.connectToGateway).toHaveBeenCalledTimes(1);
+    const [localOpId, onCancel] = state.onOperationCancel.mock.calls.at(-1);
+
+    state.operations[localOpId].status = 'cancelled';
+    await onCancel();
+    expect(shareChatService.interruptTask).toHaveBeenCalledWith('share-1', 'topic-1', 'server-op');
+    state.gatewayConnections = {};
+
+    await action.reconnectToGatewayOperation(reconnectParams('share-1'));
+
+    expect(state.connectToGateway).toHaveBeenCalledTimes(1 + reattachCount);
+  });
+
+  it('does not reattach after a share visitor Stop confirmed on the sending tab', async () => {
+    const { get, set, state } = createConversationStore();
+    state.dbMessagesMap[key] = [user];
+    vi.mocked(messageService.getMessages).mockResolvedValue([user]);
+    vi.mocked(shareChatService.execAgentTask).mockResolvedValue(serverResult as any);
+    vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValue({ token: 'fresh' } as any);
+    vi.mocked(shareChatService.interruptTask).mockResolvedValue({
+      operationId: 'server-op',
+      success: true,
+    } as any);
+
+    const action = new GatewayActionImpl(set as any, get, undefined);
+    await action.executeGatewayAgent({
+      context: { ...context, agentShareId: 'share-1' } as any,
+      message: 'Find the release date',
+    });
+    expect(state.connectToGateway).toHaveBeenCalledTimes(1);
+    const [localOpId, onCancel] = state.onOperationCancel.mock.calls.at(-1);
+
+    state.operations[localOpId].status = 'cancelled';
+    await onCancel();
+    state.gatewayConnections = {};
+
+    await action.reconnectToGatewayOperation(reconnectParams('share-1'));
+
+    expect(state.connectToGateway).toHaveBeenCalledTimes(1);
   });
 });

@@ -369,13 +369,9 @@ export const createGatewayEventHandler = (
   const completedToolStateCallIds = new Set<string>();
   const pendingInterventionToolCallIds = new Set<string>();
 
-  // Tracks whether any server-confirmed state has actually arrived
-  // (server-assigned assistant id, streamed text/reasoning/tools, or a SoT
-  // uiMessages snapshot). Used by `agent_runtime_end` to decide between
-  // preserving in-memory streamed content (when interrupted MID-stream) vs.
-  // falling back to a DB refetch (when interrupted BEFORE any server state
-  // landed — otherwise the optimistic `tmp_*` placeholder messages stay in
-  // the store indefinitely).
+  // Whether server-confirmed state arrived (assistant id, streamed output, a SoT
+  // snapshot): `agent_runtime_end` then keeps the streamed content on interrupt;
+  // before any, it refetches so optimistic `tmp_*` placeholders do not linger.
   let hasStreamedContent = false;
 
   // Active reasoning sub-op id, mirroring `StreamingHandler` so
@@ -400,9 +396,8 @@ export const createGatewayEventHandler = (
     reasoningOperationId = undefined;
   };
 
-  // Reply of the relayed LLM attempt this tab is executing (`llm_execute`),
-  // rendered from the local model output instead of the server's echo. Reset
-  // per call id: a re-dispatched attempt starts its reply over.
+  // Reply of the relayed attempt this tab executes (`llm_execute`), rendered from
+  // local output; reset per call id (a re-dispatched attempt starts over).
   let relayRender:
     { callId: string; content: string; messageId: string; reasoning: string } | undefined;
 
@@ -414,9 +409,8 @@ export const createGatewayEventHandler = (
     return processingChain;
   };
 
-  // Bumped on every snapshot this handler applies. `step_start` is not queued,
-  // so an earlier `tool_end` getMessages can still resolve after it and would
-  // otherwise last-write-wins the older list over the next step.
+  // Bumped per applied snapshot: `step_start` is not queued, so an earlier
+  // `tool_end` read resolving later must not overwrite the next step's list.
   const snapshotGeneration = { current: 0 };
 
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
@@ -565,10 +559,8 @@ export const createGatewayEventHandler = (
 
   /**
    * Optimistic render of a relayed attempt this tab executes: the local model's
-   * text and reasoning land on the step's assistant message as they are
-   * produced, and the server's echo of the same output (`relayCallId`) is
-   * skipped. Tool calls, `stream_end` and the step's message patch still come
-   * from the server, so its final state overrides what was rendered here.
+   * text and reasoning land as produced and the server echo (`relayCallId`) is
+   * skipped; tools, `stream_end` and the message patch still come from the server.
    */
   const applyLocalRelayOutput = (call: LlmExecuteData, chunk: RelayProtocolChunk) => {
     const messageId = call.assistantMessageId;
@@ -849,10 +841,9 @@ export const createGatewayEventHandler = (
           const data = toRecord(event.data);
           const finalContent = pickNonEmptyString(data?.finalContent);
           if (finalContent !== undefined && streamBase.known) {
-            // Example: reasoning-only answers stream as reasoning chunks, then
-            // the server promotes that text into stream_end.finalContent. Apply
-            // it before ending reasoning so visible_output_end cannot leave an
-            // empty completed assistant bubble while waiting for terminal SoT.
+            // Reasoning-only answers get their text promoted into finalContent;
+            // apply it before ending reasoning so visible_output_end cannot
+            // leave an empty completed bubble while waiting for terminal SoT.
             accumulatedContent = finalContent;
             hasStreamedContent = true;
             get().internal_dispatchMessage(
@@ -874,10 +865,19 @@ export const createGatewayEventHandler = (
         // `callLlm` retries a failed provider attempt on the same message; the
         // next attempt streams its reply from the start and only its output is
         // kept. Start over so its first delta replaces the failed partial text.
+        // A retry naming its message is a fresh base even for a reattach.
+        const retryMessageId = pickNonEmptyString(toRecord(event.data)?.assistantMessageId);
         get().updateOperationMetadata(operationId, {
           streamRetry: toStreamRetryMetadata(event.data),
         });
-        enqueue(() => {
+        enqueue(async () => {
+          if (retryMessageId) {
+            currentAssistantMessageId = retryMessageId;
+            get().associateMessageWithOperation(retryMessageId, operationId);
+            if (!dbMessageSelectors.getDbMessageById(retryMessageId)(get()))
+              await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
+            streamBase.open();
+          }
           endReasoningIfNeeded();
           accumulatedContent = '';
           accumulatedReasoning = '';

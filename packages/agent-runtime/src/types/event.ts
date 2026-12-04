@@ -23,6 +23,8 @@ export interface AgentEventLlmResult {
 
 export interface AgentEventStreamRetry {
   data: {
+    /** The message the next attempt streams onto, from the start. */
+    assistantMessageId?: string;
     attempt: number;
     delayMs: number;
     errorType?: string;
