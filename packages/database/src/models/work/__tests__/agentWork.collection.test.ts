@@ -58,6 +58,18 @@ const createCollection = (overrides: Partial<AgentWorkRunContext> = {}) =>
   );
 
 describe('WorkModel · agent collections', () => {
+  it('rejects a collection without any image', async () => {
+    await expectAgentWorkError(
+      workModel().createAgentWork(run, {
+        coverFileId: 'file-cd-1',
+        items: [],
+        title: 'Empty shelf',
+        type: 'collection',
+      } as any),
+      'BAD_REQUEST',
+    );
+  });
+
   it('creates a collection whose card shows the cover and whose version holds every image', async () => {
     const work = await createCollection();
 
