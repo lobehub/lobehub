@@ -71,7 +71,13 @@ it('still rejects a device tool after the member switches to another device', as
   await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/device/i);
 });
 
-it('checks a device tool against current policy when the run carries no binding', async () => {
+it('gives no device verdict when the run carries no binding snapshot', async () => {
+  // Without the binding the run started under, a routed device that differs
+  // from the current pin cannot be told apart from routing by design (offline
+  // fallback, `auto`, wake-up, mid-run pick) — comparing the two refused every
+  // device call of such runs for their whole lifetime (T-15152). Server runs
+  // always carry the snapshot; the device runtime still routes by the run's
+  // own device.
   const { expectedBinding: _binding, ...unbound } = call;
   await expect(assertCurrentToolDispatch(unbound)).resolves.toBeUndefined();
   preference.mockResolvedValue({
@@ -79,7 +85,20 @@ it('checks a device tool against current policy when the run carries no binding'
       'agent-1': { boundDeviceId: 'other-device', executionTarget: 'device' },
     },
   });
-  await expect(assertCurrentToolDispatch(unbound)).rejects.toThrow(/device/i);
+  await expect(assertCurrentToolDispatch(unbound)).resolves.toBeUndefined();
+  // Policy still applies without a snapshot.
+  preference.mockResolvedValue({
+    agentDeviceOverrides: { 'agent-1': { boundDeviceId: 'member-device' } },
+  });
+  agentPolicy.mockResolvedValue({
+    agencyConfig: { boundDeviceId: 'shared-device', executionTarget: 'none' },
+    chatConfig: {},
+    plugins: [{ identifier: 'lobe-local-system', mode: 'disabled' }],
+    userId: 'owner',
+    visibility: 'public',
+    workspaceId: 'workspace-1',
+  });
+  await expect(assertCurrentToolDispatch(unbound)).rejects.toThrow(/no longer enabled/);
 });
 
 it('dispatches the tool a builtin agent declares in code, not in its stored plugins', async () => {
