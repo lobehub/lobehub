@@ -16,6 +16,7 @@ export const CHANNEL_MESSAGE_KINDS = [
   'deviceGrant',
   'agentAccess',
   'voice',
+  'digest',
 ] as const;
 
 /**
@@ -28,6 +29,8 @@ export const CHANNEL_MESSAGE_KINDS = [
  * - `agentAccess`: an Agent asking its owner to let someone use it (`metadata.agentAccess`).
  * - `voice`: a person's recorded voice note (`metadata.voice`, see `ChannelMessageVoice`); the
  *   audio is its one attachment and `content` its transcript, empty when nothing was said.
+ * - `digest`: what a person missed while away (`metadata.digest`, see `ChannelDigest`). Only its
+ *   author reads it: every other read of the timeline leaves it out.
  */
 export type ChannelMessageKind = (typeof CHANNEL_MESSAGE_KINDS)[number];
 

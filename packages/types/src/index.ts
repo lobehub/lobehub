@@ -21,6 +21,7 @@ export * from './brief';
 export * from './channel';
 export * from './channelAsk';
 export * from './channelCli';
+export * from './channelDigest';
 export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
