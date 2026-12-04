@@ -79,14 +79,17 @@ const addAgentDocument = async (agentId: string, fileId: string) => {
       fileId,
       fileType: 'image/png',
       filename: `${fileId}.png`,
+      // The dedicated provenance `createWithTx` stamps: an agent-created
+      // document names its owner agent in `source` and carries sourceType 'agent'.
       source: `agent-document://${agentId}/${fileId}.png`,
-      sourceType: 'file',
+      sourceType: 'agent',
       totalCharCount: 0,
       totalLineCount: 0,
       userId,
     })
     .returning();
   await serverDB.insert(agentDocuments).values({ agentId, documentId: document.id, userId });
+  return document.id;
 };
 
 /** A file a visitor uploaded through the agent's public share. */
@@ -170,6 +173,60 @@ describe('agent hard deletes release the storage only the agent held', () => {
 
     expect(await remainingFileIds(['batch-doc', 'batch-tool'])).toEqual([]);
     expect(releasedUrls(releasedFiles)).toEqual(['files/batch-doc.png', 'files/batch-tool.png']);
+  });
+
+  it('AgentModel.delete keeps a pre-existing knowledge-base document the agent only associated', async () => {
+    // agentDocument.associateDocument binds a pre-existing KB row (see
+    // file.updateFile.integration.test.ts); its provenance is not agent-document
+    // machinery, so the purge must not destroy its parsed content — deduped
+    // upload or not, the document row and its file both stay.
+    const agent = await agentModel.create({ title: 'Reader' });
+    await addAgentDocument(agent.id, 'dedicated-doc');
+    const [kbFile] = await serverDB
+      .insert(files)
+      .values({
+        fileType: 'text/markdown',
+        name: 'engine.md',
+        size: 100,
+        url: 'files/engine.md',
+        userId,
+      })
+      .returning();
+    await serverDB.insert(globalFiles).values({
+      creator: userId,
+      fileType: 'text/markdown',
+      hashId: 'hash-engine',
+      size: 100,
+      url: 'files/engine.md',
+    });
+    const [kbDocument] = await serverDB
+      .insert(documents)
+      .values({
+        content: '# Chapter engine',
+        fileId: kbFile.id,
+        fileType: 'custom/document',
+        filename: 'engine.md',
+        source: 'files/engine.md',
+        sourceType: 'file',
+        title: 'engine.md',
+        totalCharCount: 16,
+        totalLineCount: 1,
+        userId,
+      })
+      .returning();
+    await serverDB
+      .insert(agentDocuments)
+      .values({ agentId: agent.id, documentId: kbDocument.id, userId });
+
+    const { releasedFiles } = await agentModel.delete(agent.id);
+
+    expect(await remainingFileIds(['dedicated-doc', kbFile.id])).toEqual([kbFile.id]);
+    const surviving = await serverDB
+      .select({ id: documents.id })
+      .from(documents)
+      .where(inArray(documents.id, [kbDocument.id]));
+    expect(surviving.map((row) => row.id)).toEqual([kbDocument.id]);
+    expect(releasedUrls(releasedFiles)).toEqual(['files/dedicated-doc.png']);
   });
 
   it('AgentGroupRepository.deleteGroup releases owned members only', async () => {

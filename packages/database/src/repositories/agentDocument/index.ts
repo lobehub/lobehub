@@ -24,6 +24,7 @@ import {
   findById,
   findByIdWithOptions,
   listBindingsByAgents,
+  listDedicatedDocumentIdsByAgents,
 } from '../../models/agentDocuments/agentDocument/queries';
 import { listSubtreeByDocumentId } from '../../models/agentDocuments/agentDocument/tree';
 import type {
@@ -302,6 +303,12 @@ export class AgentDocumentRepository {
    * and the documents no other agent still binds. Run before the agents are
    * deleted: their FK cascade drops the bindings but strands the documents.
    *
+   * Only DEDICATED documents — created for one of these agents — are released;
+   * a document these agents merely `associate`d (a pre-existing knowledge-base
+   * row made visible to the agent) keeps its content and lifecycle, the same
+   * dedicated/associated split the ownership-transfer doctrine applies. Its
+   * orphaned binding is dropped here without touching the backing document.
+   *
    * Returns:
    * - Backing file IDs requiring reference-safe storage cleanup.
    */
@@ -309,18 +316,17 @@ export class AgentDocumentRepository {
     if (agentIds.length === 0) return [];
 
     return this.ctx.db.transaction(async (trx) => {
-      const bindings = await listBindingsByAgents(this.ctx, trx, agentIds);
-      if (bindings.length === 0) return [];
-
+      const [bindings, dedicatedDocumentIds] = await Promise.all([
+        listBindingsByAgents(this.ctx, trx, agentIds),
+        listDedicatedDocumentIdsByAgents(this.ctx, trx, agentIds),
+      ]);
       await deleteBindings(
         this.ctx,
         trx,
         bindings.map((binding) => binding.id),
       );
 
-      return deleteUnboundDocuments(this.ctx, trx, [
-        ...new Set(bindings.map((binding) => binding.documentId)),
-      ]);
+      return deleteUnboundDocuments(this.ctx, trx, dedicatedDocumentIds);
     });
   }
 }

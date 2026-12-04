@@ -26,7 +26,7 @@ import { buildWorkspaceWhere } from './workspace';
 const DEDICATED_AGENT_DOCUMENT_SOURCE_TYPES = ['agent', SKILL_MANAGEMENT_SOURCE_TYPE] as const;
 const AGENT_DOCUMENT_SOURCE_PREFIX = 'agent-document://';
 
-const isDedicatedProvenance = (source: string | null, sourceType: string | null) =>
+export const isDedicatedProvenance = (source: string | null, sourceType: string | null) =>
   !!sourceType &&
   (DEDICATED_AGENT_DOCUMENT_SOURCE_TYPES as readonly string[]).includes(sourceType) &&
   !!source &&
@@ -47,7 +47,7 @@ const isDedicatedProvenance = (source: string | null, sourceType: string | null)
  *   borrowed skill — someone else's bundle made visible to this agent — stays
  *   distinguishable from one the agent actually owns.
  */
-const isDedicatedToAgents = (
+export const isDedicatedToAgents = (
   row: { bindingTemplateId: string | null; source: string | null; sourceType: string | null },
   agentIds: Set<string>,
 ) => {

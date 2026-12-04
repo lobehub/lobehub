@@ -1,4 +1,4 @@
-import { ordinaryDocumentAccessScope } from '@lobechat/types';
+import { FileSource, ordinaryDocumentAccessScope } from '@lobechat/types';
 import {
   and,
   asc,
@@ -19,9 +19,11 @@ import {
   agentDocuments,
   DOCUMENT_FOLDER_TYPE,
   documents,
+  files,
   knowledgeBaseFiles,
 } from '../../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../../type';
+import { isDedicatedToAgents } from '../../../utils/agentDocumentsOwnership';
 import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
 import { isUuid } from '../../../utils/uuid';
 import { deriveAgentDocumentFields } from '../deriveFields';
@@ -595,6 +597,52 @@ export async function listBindingsByAgents(
     .select({ documentId: agentDocuments.documentId, id: agentDocuments.id })
     .from(agentDocuments)
     .where(and(agentDocOwnership(ctx), inArray(agentDocuments.agentId, agentIds)));
+}
+
+/**
+ * Ids of the documents these agents DEDICATED: a document the agents created
+ * (agent-document provenance or a managed skill binding), plus a file-backed
+ * document whose upload is itself agent-dedicated (`files.source =
+ * 'agent-document'`, what `importFile` produces). The companion read to
+ * `listBindingsByAgents` for a hard delete.
+ *
+ * Associated pre-existing documents — a knowledge-base row an agent only made
+ * visible to itself via `associateDocument` — are excluded: they keep their
+ * content and lifecycle, the same dedicated/associated split the
+ * ownership-transfer doctrine applies. An unknown provenance fails safe as
+ * associated and is kept.
+ *
+ * Expects:
+ * - `trx` is the caller-owned transaction about to delete the bindings.
+ */
+export async function listDedicatedDocumentIdsByAgents(
+  ctx: AgentDocumentContext,
+  trx: Transaction,
+  agentIds: string[],
+): Promise<string[]> {
+  const rows = await trx
+    .select({
+      bindingTemplateId: agentDocuments.templateId,
+      documentId: documents.id,
+      fileId: documents.fileId,
+      source: documents.source,
+      sourceType: documents.sourceType,
+      fileSource: files.source,
+    })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+    .leftJoin(files, eq(files.id, documents.fileId))
+    .where(and(agentDocOwnership(ctx), inArray(agentDocuments.agentId, agentIds)));
+
+  const agentIdSet = new Set(agentIds);
+  // `fileSource` only brands a file-backed document dedicated; a TEXT-ONLY
+  // dedicated document is one `isDedicatedToAgents` recognizes on its own.
+  const dedicated = rows.filter(
+    (row) =>
+      isDedicatedToAgents(row, agentIdSet) ||
+      (!!row.fileId && row.fileSource === FileSource.AgentDocument),
+  );
+  return [...new Set(dedicated.map((row) => row.documentId))];
 }
 
 /**
