@@ -3,6 +3,7 @@
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
+import { channelRouter } from '@/business/server/lambda-routers/channel';
 import { contactRouter } from '@/business/server/lambda-routers/contact';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
@@ -56,7 +57,6 @@ import { botMessageRouter } from './botMessage';
 import { briefRouter } from './brief';
 import { canvasRouter } from './canvas';
 import { changelogRouter } from './changelog';
-import { channelRouter } from './channel';
 import { chunkRouter } from './chunk';
 import { comfyuiRouter } from './comfyui';
 import { composioRouter } from './composio';
@@ -87,6 +87,7 @@ import { klavisRouter } from './klavis';
 import { knowledgeRouter } from './knowledge';
 import { knowledgeBaseRouter } from './knowledgeBase';
 import { linearRouter } from './linear';
+import { linkPreviewRouter } from './linkPreview';
 import { llmGenerationTracingRouter } from './llmGenerationTracing';
 import { marketRouter } from './market';
 import { mcpElicitationRouter } from './mcpElicitation';
@@ -206,6 +207,7 @@ export const lambdaRouter = router({
   knowledge: knowledgeRouter,
   knowledgeBase: knowledgeBaseRouter,
   linear: linearRouter,
+  linkPreview: linkPreviewRouter,
   llmGenerationTracing: llmGenerationTracingRouter,
   market: marketRouter,
   meeting: meetingRouter,

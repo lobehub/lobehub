@@ -37,6 +37,8 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `gitHubRefs`: the commit a public GitHub ref points at, shared by every user's skill update
   check for five minutes. `record` replaces it with a commit an import just resolved live.
   Without Redis each check resolves live.
+- `tweets`: what a public post on X said, shared by every user for half an hour, including that it
+  is unavailable. A failed read is not remembered. Without Redis each read is live.
 - `connectorOAuth`: how each connector OAuth flow ended (account and outcome), for ten minutes,
   read back by the window that started the flow. `null` without Redis.
 - `agentDocumentIndex`: the agent-document index snapshot and change notes one conversation

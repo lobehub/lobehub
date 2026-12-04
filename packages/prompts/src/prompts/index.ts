@@ -14,6 +14,7 @@ export * from './files';
 export * from './fileSystem';
 export * from './goal';
 export * from './groupChat';
+export * from './inlineVisuals';
 export * from './knowledgeBaseQA';
 export * from './messagesToText';
 export * from './optionalReply';

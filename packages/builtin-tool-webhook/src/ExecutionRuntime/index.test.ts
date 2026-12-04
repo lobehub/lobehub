@@ -58,8 +58,35 @@ const setup = (origin?: WebhookChannelOrigin) => {
     }),
     list: vi.fn(async () => [item(), subscription]),
     listDeliveries: vi.fn(async () => ({ items: [] })),
+    removeRoute: vi.fn(async () => item()),
     sendTest: vi.fn(async () => ({ accepted: true, status: 202 })),
     update: vi.fn(async () => item()),
+    upsertRoute: vi.fn(async () => ({
+      item: item({
+        routes: [
+          {
+            channelId: 'chn_1',
+            channelTitle: 'Refunds',
+            enabled: true,
+            id: 'rt_abc123',
+            instructions: 'Only refund emails',
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      }),
+      route: {
+        channelId: 'chn_1',
+        channelTitle: 'Refunds',
+        enabled: true,
+        id: 'rt_abc123',
+        instructions: 'Only refund emails',
+        projectId: null,
+        threadId: null,
+        threadTitle: null,
+      },
+    })),
   } satisfies WebhookManageService;
   const channelOrigin = vi.fn(async () => origin);
   const runtime = new WebhookExecutionRuntime(service, { agentId: AGENT, channelOrigin });
@@ -176,12 +203,11 @@ describe('webhook tool: Channel delivery', () => {
   const thread = { channelId: 'ch_1', threadId: 'cht_1' };
   const timeline = { channelId: 'ch_1', threadId: null };
 
-  it('defaults a webhook made in a Thread to that Thread, with auto-approve', async () => {
+  it('defaults a webhook made in a Thread to that Thread without enabling auto-approve', async () => {
     const { runtime, service } = setup(thread);
     await runtime.createWebhook({ instructions: 'Triage' });
     expect(service.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        autoApprove: true,
         delivery: { channelId: 'ch_1', threadId: 'cht_1' },
       }),
     );
@@ -191,7 +217,7 @@ describe('webhook tool: Channel delivery', () => {
     const { runtime, service } = setup(timeline);
     await runtime.createWebhook({});
     expect(service.create).toHaveBeenCalledWith(
-      expect.objectContaining({ autoApprove: true, delivery: { channelId: 'ch_1' } }),
+      expect.objectContaining({ delivery: { channelId: 'ch_1' } }),
     );
   });
 
@@ -202,7 +228,7 @@ describe('webhook tool: Channel delivery', () => {
       expect.objectContaining({ delivery: { channelId: 'ch_1' } }),
     );
     await runtime.createWebhook({ deliverTo: 'topic' });
-    expect(service.create).toHaveBeenLastCalledWith({ agentId: AGENT });
+    expect(service.create).toHaveBeenLastCalledWith({ agentId: AGENT, delivery: null });
   });
 
   it("refuses 'thread' on the main timeline", async () => {
@@ -212,26 +238,36 @@ describe('webhook tool: Channel delivery', () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
-  it('offers only topics outside a Channel run', async () => {
+  it('uses the default direct Channel outside a Channel run and refuses a Thread', async () => {
     const { runtime, service } = setup(undefined);
-    await runtime.createWebhook({ autoApprove: false });
-    expect(service.create).toHaveBeenLastCalledWith({ agentId: AGENT, autoApprove: false });
-    for (const deliverTo of ['channel', 'thread'] as const) {
-      const result = await runtime.createWebhook({ deliverTo });
-      expect(result).toMatchObject({
-        error: { type: 'not_in_channel' },
-        state: { error: { code: 'not_in_channel' } },
-        success: false,
-      });
-    }
+    await runtime.createWebhook({ autoApprove: false, deliverTo: 'channel' });
+    expect(service.create).toHaveBeenLastCalledWith({
+      agentId: AGENT,
+      autoApprove: false,
+      delivery: 'direct',
+    });
+    await runtime.updateWebhook({ deliverTo: 'channel', webhookId: ID });
+    expect(service.update).toHaveBeenLastCalledWith(ID, { delivery: 'direct' });
+    expect((await runtime.createWebhook({ deliverTo: 'thread' })).state.error.code).toBe(
+      'not_in_channel',
+    );
     expect(service.create).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a Channel destination with auto-approve explicitly off', async () => {
+  it('leaves an omitted destination to the manager outside a Channel run', async () => {
+    const { runtime, service } = setup(undefined);
+    await runtime.createWebhook({});
+    expect(service.create).toHaveBeenCalledWith({ agentId: AGENT });
+  });
+
+  it('accepts a Channel destination with auto-approve explicitly off', async () => {
     const { runtime, service } = setup(thread);
-    const result = await runtime.createWebhook({ autoApprove: false });
-    expect(result.state.error.code).toBe('bad_request');
-    expect(service.create).not.toHaveBeenCalled();
+    await runtime.createWebhook({ autoApprove: false });
+    expect(service.create).toHaveBeenCalledWith({
+      agentId: AGENT,
+      autoApprove: false,
+      delivery: thread,
+    });
   });
 
   it('on update keeps the destination unless deliverTo is given, and topic stops posting', async () => {
@@ -242,7 +278,6 @@ describe('webhook tool: Channel delivery', () => {
 
     await runtime.updateWebhook({ deliverTo: 'thread', webhookId: ID });
     expect(service.update).toHaveBeenLastCalledWith(ID, {
-      autoApprove: true,
       delivery: { channelId: 'ch_1', threadId: 'cht_1' },
     });
 
@@ -250,14 +285,13 @@ describe('webhook tool: Channel delivery', () => {
     expect(service.update).toHaveBeenLastCalledWith(ID, { autoApprove: false, delivery: null });
   });
 
-  it('refuses turning auto-approve off while the webhook still posts to a Channel', async () => {
+  it('can turn auto-approve off while the webhook still posts to a Channel', async () => {
     const { runtime, service } = setup(undefined);
     service.get.mockResolvedValue(
       item({ source: { autoApprove: true, delivery: thread, kind: 'generic', topicMode: 'new' } }),
     );
-    const result = await runtime.updateWebhook({ autoApprove: false, webhookId: ID });
-    expect(result.state.error.code).toBe('bad_request');
-    expect(service.update).not.toHaveBeenCalled();
+    await runtime.updateWebhook({ autoApprove: false, webhookId: ID });
+    expect(service.update).toHaveBeenCalledWith(ID, { autoApprove: false });
   });
 
   it('refuses an update with nothing to change', async () => {
@@ -318,5 +352,72 @@ describe('webhook tool: results and errors', () => {
     );
     expect((await runtime.deleteWebhook({ webhookId: ID })).state.error.code).toBe('not_found');
     expect(service.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('webhook tool: Layer 2 Channel routes', () => {
+  it('attaches a route to the current Channel main timeline by default and preserves auto-approval', async () => {
+    const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
+    const result = await runtime.setWebhookRoute({
+      instructions: 'Only refund emails',
+      webhookId: ID,
+    });
+
+    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
+      channelId: 'chn_1',
+      enabled: true,
+      instructions: 'Only refund emails',
+    });
+    expect(result.success).toBe(true);
+    expect(result.state.route).toMatchObject({ channelId: 'chn_1', id: 'rt_abc123' });
+    expect(result.state.webhook.routes).toHaveLength(1);
+  });
+
+  it('targets the current Thread when target is thread', async () => {
+    const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
+    await runtime.setWebhookRoute({
+      instructions: 'Thread alerts',
+      target: 'thread',
+      webhookId: ID,
+    });
+
+    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
+      channelId: 'chn_1',
+      enabled: true,
+      instructions: 'Thread alerts',
+      threadId: 'cht_1',
+    });
+  });
+
+  it('refuses setWebhookRoute outside a Channel conversation', async () => {
+    const { runtime, service } = setup(undefined);
+    const result = await runtime.setWebhookRoute({
+      instructions: 'Refunds',
+      webhookId: ID,
+    });
+    expect(result.success).toBe(false);
+    expect(result.state.error.code).toBe('not_in_channel');
+    expect(service.upsertRoute).not.toHaveBeenCalled();
+  });
+
+  it('refuses thread target when on a Channel main timeline', async () => {
+    const { runtime, service } = setup({ channelId: 'chn_1', threadId: null });
+    const result = await runtime.setWebhookRoute({
+      instructions: 'Refunds',
+      target: 'thread',
+      webhookId: ID,
+    });
+    expect(result.success).toBe(false);
+    expect(result.state.error.code).toBe('not_in_channel');
+    expect(service.upsertRoute).not.toHaveBeenCalled();
+  });
+
+  it('removes a route by routeId or by current Channel', async () => {
+    const { runtime, service } = setup({ channelId: 'chn_1', threadId: null });
+    await runtime.removeWebhookRoute({ routeId: 'rt_abc123', webhookId: ID });
+    expect(service.removeRoute).toHaveBeenCalledWith(ID, { routeId: 'rt_abc123' });
+
+    await runtime.removeWebhookRoute({ webhookId: ID });
+    expect(service.removeRoute).toHaveBeenLastCalledWith(ID, { channelId: 'chn_1' });
   });
 });

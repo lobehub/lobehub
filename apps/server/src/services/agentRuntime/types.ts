@@ -1,6 +1,7 @@
 import {
   type AgentRunLlmExecutor,
   type AgentRuntimeContext,
+  type AgentRunToolChoice,
   type AgentState,
 } from '@lobechat/agent-runtime';
 import type {
@@ -34,6 +35,7 @@ import type {
 } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentSignalOperationMarker } from '@/server/services/agentSignal/operationMarker';
 import type { DeviceAccessReason } from '@/server/services/aiAgent/deviceAccessPolicy';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import { type AgentHook } from './hooks/types';
 
@@ -712,6 +714,7 @@ export interface OperationCreationParams {
   stream?: boolean;
   /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
   timeLimitMs?: number;
+  toolChoice?: AgentRunToolChoice;
   toolSet: OperationToolSet;
   userId?: string;
   /**
@@ -724,6 +727,7 @@ export interface OperationCreationParams {
   userMemory?: ServerUserMemoryConfig;
   /** User's timezone from settings (e.g. 'Asia/Shanghai') */
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
   /**
    * Workspace ID propagated down from the originating chat/task router so
    * tool executions (createBrief / pinTask / etc.) ownership-filter to the

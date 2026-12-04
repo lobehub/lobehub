@@ -1,4 +1,5 @@
 import type { AgentState, AgentWorldSnapshot, CallLLMPayload } from '@lobechat/agent-runtime';
+import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import type { ResolvedToolSet } from '@lobechat/context-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +15,8 @@ const serverMessagesEngineMock = vi.hoisted(() => vi.fn());
 const marketCredsListMock = vi.hoisted(() => vi.fn());
 const workspaceFindByIdMock = vi.hoisted(() => vi.fn());
 const runContextGetMock = vi.hoisted(() => vi.fn());
+const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
+const sandboxContextGetMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -52,7 +55,14 @@ vi.mock('@/config/composio', () => ({
 }));
 
 vi.mock('@/server/services/redis', () => ({
-  redisService: { agentRunContext: { get: runContextGetMock } },
+  redisService: {
+    agentRunContext: { get: runContextGetMock },
+    sandboxContext: { get: sandboxContextGetMock, set: vi.fn() },
+  },
+}));
+
+vi.mock('@/server/services/sandbox', () => ({
+  resolveSandboxSessionConfig: resolveSandboxSessionConfigMock,
 }));
 
 vi.mock('./serverCallLlmContextHints', () => ({
@@ -106,6 +116,8 @@ beforeEach(() => {
   marketCredsListMock.mockResolvedValue({ data: [] });
   workspaceFindByIdMock.mockResolvedValue(undefined);
   runContextGetMock.mockResolvedValue(undefined);
+  resolveSandboxSessionConfigMock.mockResolvedValue({ claim: null, mode: 'ephemeral' });
+  sandboxContextGetMock.mockResolvedValue(undefined);
   serverMessagesEngineMock.mockResolvedValue({ messages: [], metadata: {} });
   resolveServerCallLlmContextHintsMock.mockResolvedValue({
     capabilities: {
@@ -150,6 +162,23 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
       }
     },
   );
+
+  it.each([
+    ['channel', false],
+    ['agent_share', false],
+    ['user', true],
+  ])('sets inline visuals for %s runs to %s', async (trigger, inlineVisuals) => {
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({ origin: { agentId: 'self-agent', trigger } }),
+      tooling,
+    });
+
+    expect(serverMessagesEngineMock.mock.calls[0][0].inlineVisuals).toBe(inlineVisuals);
+  });
 
   it('forwards the project instructions off the world snapshot', async () => {
     const projectInstructions = [{ content: 'Use bun.', source: 'AGENTS.md' }];
@@ -446,5 +475,90 @@ describe('buildServerCallLlmContext - run additional contexts', () => {
     runContextGetMock.mockResolvedValue([fragment('canvas')]);
     await build({ origin: { trigger: 'api' } });
     expect(engineContexts()).toEqual([fragment('canvas')]);
+  });
+});
+
+describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the snapshot', () => {
+  const drive = { cwd: 'projects/site', mode: 'drive' as const };
+  const at = (minute: number) => `2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const sandboxTooling = {
+    ...tooling,
+    resolved: { ...tooling.resolved, enabledToolIds: [CloudSandboxIdentifier] },
+  } as unknown as ServerCallLlmTooling;
+  const build = (ctx: RuntimeExecutorContext, stateOverrides: Partial<AgentState> = {}) =>
+    buildServerCallLlmContext({
+      ctx,
+      llmPayload,
+      model: 'gemini',
+      provider: 'google',
+      state: createState({
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+        ...stateOverrides,
+      } as never),
+      tooling: sandboxTooling,
+    });
+  const engineInput = () => serverMessagesEngineMock.mock.calls.at(-1)![0];
+  const withMessages = (messages: unknown[]) =>
+    resolveServerCallLlmContextHintsMock.mockResolvedValue({
+      capabilities: {
+        isCanUseAudio: () => false,
+        isCanUseFC: () => false,
+        isCanUseVideo: () => false,
+        isCanUseVision: () => false,
+      },
+      messagesForContext: messages,
+      shouldReplayAssistantReasoning: false,
+    });
+
+  it('keeps the system prompt on the pinned folder and notes the change at the tail when the folder is cleared mid-run', async () => {
+    resolveSandboxSessionConfigMock.mockResolvedValue({ claim: {}, ...drive });
+    const bindFirst = vi.fn();
+    await build(createCtx({ bindSandboxContext: bindFirst }));
+    const firstStepWorkspace = engineInput().additionalVariables.sandbox_workspace;
+    expect(firstStepWorkspace).toContain('projects/site');
+    const pinned = bindFirst.mock.calls[0][0];
+
+    // The user clears the topic's folder while the run streams.
+    resolveSandboxSessionConfigMock.mockResolvedValue({ claim: null, mode: 'ephemeral' });
+    const bindSecond = vi.fn();
+    await build(createCtx({ bindSandboxContext: bindSecond }), {
+      binding: { sandboxContext: pinned },
+    });
+
+    expect(engineInput().additionalVariables.sandbox_workspace).toBe(firstStepWorkspace);
+    expect(bindSecond).not.toHaveBeenCalled();
+    expect(engineInput().additionalContexts).toEqual([
+      expect.objectContaining({ placement: 'virtual_tail', wrapper: { tag: 'sandbox_changes' } }),
+    ]);
+  });
+
+  it('continues the stored snapshot on the next warm turn and notes the change on its user message', async () => {
+    sandboxContextGetMock.mockResolvedValue({
+      placement: { notes: [], value: drive },
+      takenAt: at(0),
+    });
+    resolveSandboxSessionConfigMock.mockResolvedValue({ claim: null, mode: 'ephemeral' });
+    withMessages([
+      { createdAt: at(0), id: 'u1', role: 'user' },
+      { createdAt: at(1), id: 'a1', role: 'assistant' },
+      { createdAt: at(2), id: 'u2', role: 'user' },
+    ]);
+
+    await build(createCtx());
+
+    expect(engineInput().additionalVariables.sandbox_workspace).toContain('projects/site');
+    expect(Object.keys(engineInput().sandboxChanges)).toEqual(['u2']);
+    expect(engineInput().sandboxChanges.u2).toContain('Files created here are temporary');
+    expect(engineInput().additionalContexts).toBeUndefined();
+  });
+
+  it('adds no note while the live placement matches the snapshot', async () => {
+    resolveSandboxSessionConfigMock.mockResolvedValue({ claim: {}, ...drive });
+    await build(createCtx(), {
+      binding: { sandboxContext: { placement: { notes: [], value: drive }, takenAt: at(0) } },
+    });
+
+    expect(engineInput().additionalContexts).toBeUndefined();
+    expect(engineInput().sandboxChanges).toBeUndefined();
   });
 });

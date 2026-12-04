@@ -192,6 +192,11 @@ export const ExecAgentFieldsSchema = z.object({
       taskId: z.string().nullish(),
       threadId: z.string().nullish(),
       topicId: z.string().nullish(),
+      /**
+       * The Goal the Goal page side conversation is opened on: the server
+       * builds the goal overview from it for built-in and external agents.
+       */
+      viewedGoal: z.object({ goalId: z.string() }).optional(),
     })
     .optional(),
   /** Whether to auto-start execution after creating operation */
@@ -337,6 +342,9 @@ export const ExecAgentFieldsSchema = z.object({
     .string()
     .refine((value) => value !== RequestTrigger.Bot, {
       message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+    })
+    .refine((value) => value !== RequestTrigger.Webhook, {
+      message: 'The webhook trigger is reserved for server-side webhook ingress',
     })
     .optional(),
   /**

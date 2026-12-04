@@ -25,6 +25,7 @@ describe('buildMessagesEngineParams', () => {
     expect(forProvider('openai')).toBe(true);
     expect(forProvider('chatgpt')).toBe(true);
     expect(forProvider('lobehub')).toBe(true);
+    expect(forProvider('deepseek')).toBe(true);
     expect(forProvider('my-openai-relay')).toBe(true);
     expect(forProvider('anthropic')).toBe(false);
   });

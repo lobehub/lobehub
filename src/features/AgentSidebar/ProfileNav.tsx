@@ -12,6 +12,7 @@ import {
   MailIcon,
   MessageSquareHeartIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
@@ -42,6 +43,7 @@ import Agent from './Header/Agent';
 const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
+  'deliveries': PackageCheckIcon,
   'engine': CpuIcon,
   'environment': MonitorSmartphoneIcon,
   'graph': GitBranchIcon,

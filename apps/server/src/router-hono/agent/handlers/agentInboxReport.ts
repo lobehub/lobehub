@@ -1,8 +1,8 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+import { reportRunToOwnerChannel } from '@/business/server/channel/ownerReport';
 import { getServerDB } from '@/database/core/db-adaptor';
-import { reportRunToOwnerChannel } from '@/server/services/agentIdentity/ownerChannel';
 
 const payloadSchema = z.object({
   accountId: z.string().uuid(),

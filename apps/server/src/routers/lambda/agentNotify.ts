@@ -1,5 +1,5 @@
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -173,7 +173,7 @@ export const createAgentNotifyRouter = (
       // ambiguous and must use an operation-scoped client.
       if (role === 'assistant' && !input.operationId && marker?.childOperations?.length) {
         const remoteCandidates = [marker, ...(marker.childOperations ?? [])].filter((operation) =>
-          isRemoteHeterogeneousType(operation.heteroType),
+          isExternalAgentType(operation.heteroType),
         );
         if (remoteCandidates.length === 1) {
           [activeOperation] = remoteCandidates;

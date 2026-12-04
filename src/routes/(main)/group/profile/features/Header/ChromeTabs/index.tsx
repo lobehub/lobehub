@@ -107,7 +107,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     max-width: 120px;
 
     font-size: 13px;
-    line-height: 1.2;
+    line-height: 1.3;
     text-overflow: ellipsis;
     white-space: nowrap;
   `,

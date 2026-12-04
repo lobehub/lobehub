@@ -341,7 +341,7 @@ describe('dispatchHeteroAgent — preparation failures', () => {
   });
 });
 
-describe('dispatchHeteroAgent — remote platform agents', () => {
+describe('dispatchHeteroAgent — external agents', () => {
   const remoteConfig = (extra: Record<string, unknown> = {}) => ({
     executionTarget: 'device',
     heterogeneousProvider: { platformAgentId: 'platform-agent', type: 'openclaw' },
@@ -407,13 +407,13 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
       deps,
       finalizeParams({
         detail: 'No local or connected device is available for this agent.',
-        message: 'No execution device for platform agent',
+        message: 'No execution device for external agent',
       }),
     );
     expect(result).toStrictEqual(
       errorResult({
         error: 'No bound device',
-        message: 'Platform agent requires a local or connected device',
+        message: 'External agent requires a local or connected device',
       }),
     );
   });
@@ -470,6 +470,8 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
     expect(args).toEqual({
       agentId: 'agent-1',
       agentType: 'openclaw',
+      // Older device clients read the agent name from `platformAgentId`.
+      externalAgentId: 'platform-agent',
       operationId: result.operationId,
       platformAgentId: 'platform-agent',
       prompt: 'hello',

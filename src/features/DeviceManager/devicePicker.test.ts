@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import { type DeviceListItem, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { isCurrentMachineDevice, splitPickerDevices } from './devicePicker';
@@ -36,6 +36,28 @@ describe('splitPickerDevices', () => {
     expect(result.current?.deviceId).toBe('win');
     expect(result.available.map((d) => d.deviceId)).toEqual(['win', 'mac', 'checking']);
     expect(result.offline.map((d) => d.deviceId)).toEqual(['old']);
+  });
+
+  it('keeps sleeping managed cloud machines available instead of folding them as offline', () => {
+    const result = splitPickerDevices(
+      [
+        device('sleeping-cloud', {
+          identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+          managedPhase: 'suspended',
+          online: false,
+        }),
+        device('failed-cloud', {
+          identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+          managedPhase: 'failed',
+          online: false,
+        }),
+        device('laptop-off', { online: false }),
+      ],
+      { ids: [] },
+    );
+
+    expect(result.available.map((d) => d.deviceId)).toEqual(['sleeping-cloud']);
+    expect(result.offline.map((d) => d.deviceId)).toEqual(['failed-cloud', 'laptop-off']);
   });
 
   it('prefers an id match over a hostname match', () => {

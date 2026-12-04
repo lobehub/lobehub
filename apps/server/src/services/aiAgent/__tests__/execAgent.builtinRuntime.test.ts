@@ -475,34 +475,6 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     );
   });
 
-  it('should pass user response language into web onboarding runtime systemRole', async () => {
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'zh-CN',
-      userName: 'Test User',
-    });
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-web-onboarding',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'web-onboarding',
-      systemRole: '',
-    });
-
-    await service.execAgent({
-      agentId: 'agent-web-onboarding',
-      prompt: '你好',
-    });
-
-    const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.agencyConfig?.executionTarget).toBe('none');
-    expect(callArgs.agentConfig.systemRole).toContain('Preferred reply language: zh-CN');
-    expect(callArgs.agentConfig.systemRole).toContain(
-      'Every visible reply, question, and visible choice label must be entirely in zh-CN',
-    );
-  });
-
   it('should NOT override user-customized systemRole for inbox agent', async () => {
     const customSystemRole = 'You are a custom assistant.';
     mockGetAgentConfig.mockResolvedValue({

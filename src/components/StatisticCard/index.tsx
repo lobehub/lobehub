@@ -24,7 +24,7 @@ const styles = stylex.create({
     flex: '1',
     fontSize: { default: 16, [media.sm]: 14 },
     fontWeight: 500,
-    lineHeight: { default: '32px', [media.sm]: '16px' },
+    lineHeight: { default: '32px', [media.sm]: '20px' },
     overflow: 'hidden',
   },
 });

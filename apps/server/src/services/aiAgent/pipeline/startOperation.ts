@@ -6,6 +6,7 @@ import type { TopicModel } from '@/database/models/topic';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { isAbortError } from '@/server/services/agentRuntime/abort';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
@@ -92,11 +93,13 @@ export interface StartOperationInput {
   signal?: AbortSignal;
   stream?: boolean;
   timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
+  toolChoice?: InternalExecAgentParams['toolChoice'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
   userInterventionConfig: InternalExecAgentParams['userInterventionConfig'];
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
 }
 
 /**
@@ -150,6 +153,7 @@ export const startOperation = async (
     evalContext,
     evalRuntime,
     runtimePrompt,
+    toolChoice,
     hooks,
     init,
     initialLlmCalls,
@@ -376,6 +380,7 @@ export const startOperation = async (
       evalContext,
       evalRuntime,
       runtimePrompt,
+      toolChoice,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
@@ -408,6 +413,7 @@ export const startOperation = async (
       stream,
       userId: deps.userId,
       userInterventionConfig,
+      webhookRouteGrant: input.webhookRouteGrant,
       workspaceId: deps.workspaceId,
     });
     approvalClaim.continuationStarted = true;

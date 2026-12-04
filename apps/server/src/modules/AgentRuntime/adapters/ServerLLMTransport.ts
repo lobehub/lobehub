@@ -754,6 +754,7 @@ export class ServerLLMTransport implements LLMTransport {
       model: input.model,
       stream: resolveRequestStream(this.ctx, input.context),
       tools,
+      ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
       ...(apiMode && { apiMode }),
       ...modelParameters,
       // After the agent's parameters: they carry `max_tokens: undefined` when

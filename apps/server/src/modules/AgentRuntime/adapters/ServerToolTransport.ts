@@ -11,6 +11,7 @@ import {
   executeToolWithRetry,
   previewAgentFileDiscovery,
   selectOperationToolSet,
+  selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
@@ -397,6 +398,7 @@ export class ServerToolTransport implements ToolTransport {
               toolResultMaxLength: context.toolResultMaxLength,
               topicId: this.ctx.topicId,
               userId,
+              userInterventionConfig: selectUserInterventionConfig(context.state),
               workingDirectory: context.state.binding?.device?.systemInfo?.workingDirectory,
               workspaceId: context.state.origin?.workspaceId ?? this.ctx.workspaceId,
             }),

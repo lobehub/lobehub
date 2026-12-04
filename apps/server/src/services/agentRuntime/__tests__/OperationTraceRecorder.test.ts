@@ -68,6 +68,30 @@ describe('OperationTraceRecorder', () => {
       expect(saved.steps).toHaveLength(1);
     });
 
+    it('records the model the run calls, not the agent default, when the run overrides it', async () => {
+      store.loadPartial.mockResolvedValue(null);
+
+      await recorder.appendStep('op-1', {
+        afterStepSignalEvents: [],
+        agentState: {
+          messages: [],
+          modelRuntimeConfig: { model: 'deepseek-v4-flash', provider: 'deepseek' },
+          world: { agent: { model: 'gpt-6.1-sol', provider: 'lobehub' } },
+        },
+        beforeStepSignalEvents: [],
+        currentContext: { phase: 'user_input' },
+        externalRetryCount: 0,
+        presentation: buildPresentation(),
+        startedAt: 1_777_960_000_000,
+        stepIndex: 0,
+        stepResult: { events: [], newState: { activatedStepTools: [], messages: [] } },
+      });
+
+      const saved = store.savePartial.mock.calls[0][1];
+      expect(saved.model).toBe('deepseek-v4-flash');
+      expect(saved.provider).toBe('deepseek');
+    });
+
     it('strips llm_stream events and prunes finalState on done events', async () => {
       store.loadPartial.mockResolvedValue({ startedAt: 1, steps: [] });
 

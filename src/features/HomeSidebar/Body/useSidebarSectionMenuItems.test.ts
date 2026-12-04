@@ -22,7 +22,7 @@ vi.mock('@/store/global', () => ({
   useGlobalStore: (selector: (s: unknown) => unknown) =>
     selector({ status: mocks.status, updateSystemStatus: mocks.updateSystemStatus }),
 }));
-vi.mock('@/features/Channels/useChannelsEnabled', () => ({
+vi.mock('@/hooks/useChannelsEnabled', () => ({
   useChannelsEnabled: () => mocks.channelsEnabled,
 }));
 vi.mock('@/features/Favorites', () => ({

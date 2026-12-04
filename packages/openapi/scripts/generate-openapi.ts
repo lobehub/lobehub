@@ -35,6 +35,8 @@ const HTTP_METHODS = new Set(['DELETE', 'GET', 'PATCH', 'POST', 'PUT']);
 const SPEC_EXEMPT = new Set([
   'GET /api/v1/docs',
   'GET /api/v1/openapi.json',
+  'GET /api/v1/llms.txt',
+  'GET /api/v1/llms-full.txt',
   'POST /api/v1/anthropic/v1/messages',
   'POST /api/v1/openai/v1/responses',
 ]);

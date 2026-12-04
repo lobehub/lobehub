@@ -25,6 +25,7 @@
   "navigation.channels": "IM 机器人",
   "navigation.chat": "对话",
   "navigation.dashboard": "看板",
+  "navigation.deliveries": "交付分析",
   "navigation.document": "文档",
   "navigation.engine": "助理引擎",
   "navigation.environment": "助理执行环境",

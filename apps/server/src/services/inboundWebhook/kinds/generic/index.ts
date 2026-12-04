@@ -28,8 +28,8 @@ const groupKeyOf = (row: InboundWebhookViewOf<'generic'>, signal: SignalItem) =>
 };
 
 /**
- * A webhook any outside system can call with a secret URL (or `Authorization: Bearer`) to wake the
- * Agent. Each call starts a new Topic, or continues the Topic of its thread.
+ * A webhook any outside system can call with its key (`Authorization: Bearer`, or `?key=` in the
+ * URL) to wake the Agent. Each call starts a new Topic, or continues the Topic of its thread.
  */
 export const genericKind: InboundWebhookKindHandler<'generic'> = {
   acknowledge: ({ id }, duplicate) =>
@@ -101,7 +101,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
                 webhookThread: { threadKey, webhookId: row.id },
               }),
             }),
-        // Never `headless`: it would skip tools that must always be confirmed.
+        // Auto-approval only applies to tools with a required policy.
         userInterventionConfig: row.config.autoApprove
           ? { allowList: preferences.allowList, approvalMode: 'auto-run' }
           : preferences,
@@ -109,7 +109,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
     };
   },
   signalSource: 'webhook',
-  source: (row) => ({ ...row.config, kind: 'generic' }),
+  source: ({ config: { routes: _routes, ...source } }) => ({ ...source, kind: 'generic' }),
   /** The agent itself is checked by the waker; a generic webhook needs nothing else. */
   targetExists: async () => true,
   trigger: RequestTrigger.Webhook,

@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} انتخاب شده",
   "management.bulk.unarchive": "خروج از بایگانی",
   "management.card.noPreview": "پیش‌نمایشی در دسترس نیست",
-  "management.channels.desc": "کانال‌هایی که این عامل در آن‌ها عضو است. یکی را باز کنید تا کل گفت‌وگو را بخوانید.",
   "management.channels.title": "کانال‌ها",
   "management.columns.project": "پروژه",
   "management.columns.status": "وضعیت",

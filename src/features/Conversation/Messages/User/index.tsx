@@ -28,10 +28,14 @@ import {
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
 import Actions from './Actions';
+import { readCardAction } from './cardAction';
+import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
 import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
 import PendingUploadActions from './components/PendingUploadActions';
+import ReplyHeaderLine from './components/ReplyHeaderLine';
+import { resolveReplyLine } from './components/replyLine';
 import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
 import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
@@ -54,6 +58,10 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const item = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual)!;
   const { content, createdAt, error, role, extra, targetId, sender, metadata } = item;
   const botSender = getBotSender(item);
+  const replyLine = useMemo(
+    () => resolveReplyLine(content, metadata?.contextSelections),
+    [content, metadata?.contextSelections],
+  );
   // An agent → agent turn (a sibling agent's `lh agent run`): the row belongs to
   // the receiving agent's topic, so the sending agent — not the human owner —
   // is who the bubble must be attributed to.
@@ -66,6 +74,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const mcpSource = useMemo(() => getMcpEventSource(content), [content]);
   // And for a generic webhook call: the webhook is the sender.
   const webhookSource = useMemo(() => getWebhookEventSource(content), [content]);
+  const cardAction = useMemo(() => readCardAction(content), [content]);
   // A background sub-agent reporting back speaks in a user turn of its own.
   const subAgentCallback = metadata?.subAgentCallback;
   const subAgentSender = useSubAgentSenderIdentity(subAgentCallback);
@@ -149,6 +158,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       actions={<Actions data={item} disableEditing={editingDisabled} id={id} />}
       avatar={{ avatar, title }}
       editing={editing}
+      headerLine={replyLine && <ReplyHeaderLine line={replyLine} />}
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
@@ -167,6 +177,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
         <>
           {subAgentCallback && <SubAgentThreadLink callback={subAgentCallback} />}
           {metadata?.mcpAppSource && <McpAppSourceFooter source={metadata.mcpAppSource} />}
+          {cardAction && <CardActionSourceFooter title={cardAction.title} />}
           <ScheduledRunFooter id={id} />
         </>
       }

@@ -1,25 +1,27 @@
 import dayjs from 'dayjs';
 import debug from 'debug';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { messages } from '@/database/schemas';
+import { agentOperations, agents, messages } from '@/database/schemas';
 import { type LobeChatDatabase } from '@/database/type';
 import { notCopiedTranscript } from '@/database/utils/copiedTranscript';
 import { genRangeWhere, genWhere } from '@/database/utils/genWhere';
 import { hasLiveParentTopic } from '@/database/utils/topicVisibility';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
-import { type MessageMetadata, type ModelUsage } from '@/types/message';
+import { type MessageMetadata } from '@/types/message';
 import {
-  type AgentUsageBucket,
   type AgentUsageGranularity,
-  type AgentUsageModelRow,
   type AgentUsageStats,
   type UsageLog,
   type UsageRecordItem,
 } from '@/types/usage/usageRecord';
 import { formatDate } from '@/utils/format';
 
-import { computeMessageCostSplit } from './cost';
+import {
+  aggregateAgentUsage,
+  isHeterogeneousUsageRow,
+  mayBeHeterogeneousUsageRow,
+} from './agentUsage';
 
 const log = debug('lobe-usage:service');
 
@@ -32,6 +34,10 @@ export class UsageRecordService {
     this.workspaceId = workspaceId;
     this.db = db;
   }
+
+  /** Operation rows visible under the same personal / workspace scope as {@link messageScope}. */
+  private operationScope = () =>
+    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agentOperations);
 
   private messageScope = () =>
     genWhere([
@@ -239,138 +245,141 @@ export class UsageRecordService {
     endAt: string,
     granularity: AgentUsageGranularity = 'day',
   ): Promise<AgentUsageStats> => {
-    const rows = await this.db
-      .select({
-        createdAt: messages.createdAt,
-        metadata: messages.metadata,
-        model: messages.model,
-        provider: messages.provider,
-        usage: messages.usage,
-      })
-      .from(messages)
-      .where(
-        genWhere([
-          this.messageScope(),
-          eq(messages.role, 'assistant'),
-          notCopiedTranscript(),
-          eq(messages.agentId, agentId),
-          genRangeWhere([startAt, endAt], messages.createdAt, (date) => date.toDate()),
-        ]),
-      )
-      .orderBy(asc(messages.createdAt));
-
-    const bucketStart = (date: Date) =>
-      granularity === 'week' ? dayjs(date).startOf('week') : dayjs(date).startOf('day');
-
-    const buckets = new Map<string, AgentUsageBucket>();
-    const models = new Map<string, AgentUsageModelRow>();
-    const summary = {
-      cacheHitRate: 0,
-      cacheReadTokens: 0,
-      cacheSavings: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalCost: 0,
-      totalRequests: 0,
-      totalTokens: 0,
+    const selection = {
+      createdAt: messages.createdAt,
+      id: messages.id,
+      metadata: messages.metadata,
+      model: messages.model,
+      provider: messages.provider,
+      usage: messages.usage,
     };
-    let cacheMissTokens = 0;
+    const scope = [
+      this.messageScope(),
+      eq(messages.role, 'assistant'),
+      notCopiedTranscript(),
+      eq(messages.agentId, agentId),
+    ];
+    const [rows, [agent]] = await Promise.all([
+      this.db
+        .select(selection)
+        .from(messages)
+        .where(
+          genWhere([
+            ...scope,
+            genRangeWhere([startAt, endAt], messages.createdAt, (date) => date.toDate()),
+          ]),
+        )
+        .orderBy(asc(messages.createdAt), asc(messages.id)),
+      this.db
+        .select({ agencyConfig: agents.agencyConfig })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.id, agentId),
+            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agents),
+          ),
+        ),
+    ]);
+    const heterogeneous = !!agent?.agencyConfig?.heterogeneousProvider?.type;
 
-    for (const row of rows) {
-      const metadata = row.metadata as MessageMetadata | null;
-      const usage = (row.usage as ModelUsage | null) ?? metadata?.usage;
-      const storedCost = usage?.cost ?? metadata?.cost ?? 0;
-      const split = computeMessageCostSplit(usage, row.provider, row.model, storedCost);
+    // Only heterogeneous runs need their full run; decided per message and its
+    // operation, so a driver switch does not change how past usage is billed.
+    const operationIdOf = (row: { metadata: unknown }) =>
+      (row.metadata as MessageMetadata | null)?.operationId;
+    const candidateIds = [
+      ...new Set(
+        rows.flatMap((row) => {
+          const operationId = operationIdOf(row);
+          return operationId && mayBeHeterogeneousUsageRow(row, heterogeneous) ? [operationId] : [];
+        }),
+      ),
+    ];
+    const [operations, relayOperations] = await Promise.all([
+      candidateIds.length > 0
+        ? this.db
+            .select({ id: agentOperations.id, metadata: agentOperations.metadata })
+            .from(agentOperations)
+            .where(and(this.operationScope(), inArray(agentOperations.id, candidateIds)))
+        : [],
+      // Relay runs stay counted after the agent is switched back to a native driver.
+      this.db
+        .select({
+          createdAt: agentOperations.createdAt,
+          id: agentOperations.id,
+          metadata: agentOperations.metadata,
+          model: agentOperations.model,
+          provider: agentOperations.provider,
+        })
+        .from(agentOperations)
+        .where(
+          genWhere([
+            this.operationScope(),
+            // Same recycle-bin boundary as the messages: a trashed run is not counted.
+            hasLiveParentTopic(agentOperations.topicId),
+            eq(agentOperations.agentId, agentId),
+            sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
+            sql`jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayUsage')`,
+            genRangeWhere([startAt, endAt], agentOperations.createdAt, (date) => date.toDate()),
+          ]),
+        ),
+    ]);
 
-      // bucket
-      const start = bucketStart(row.createdAt);
-      const key = start.format('YYYY-MM-DD');
-      const bucket = buckets.get(key) ?? {
-        cachedInputCost: 0,
-        cachedInputTokens: 0,
-        cacheWriteCost: 0,
-        cacheWriteTokens: 0,
-        date: start.valueOf(),
-        inputCost: 0,
-        inputTokens: 0,
-        label: start.format('M/D'),
-        outputCost: 0,
-        outputTokens: 0,
-        totalCost: 0,
-      };
-      bucket.inputCost += split.inputCost;
-      bucket.cachedInputCost += split.cachedInputCost;
-      bucket.outputCost += split.outputCost;
-      bucket.cacheWriteCost += split.cacheWriteCost;
-      bucket.totalCost += split.totalCost;
-      bucket.inputTokens += split.cacheMissTokens;
-      bucket.cachedInputTokens += split.cacheReadTokens;
-      bucket.outputTokens += split.outputTokens;
-      bucket.cacheWriteTokens += split.cacheWriteTokens;
-      buckets.set(key, bucket);
+    const operationsById = new Map(operations.map((operation) => [operation.id, operation]));
+    const operationIds = [
+      ...new Set(
+        rows.flatMap((row) => {
+          const operationId = operationIdOf(row);
+          return operationId &&
+            isHeterogeneousUsageRow(row, heterogeneous, operationsById.get(operationId))
+            ? [operationId]
+            : [];
+        }),
+      ),
+    ];
+    // Full runs, so filtering by date cannot charge a run twice.
+    const runRows =
+      operationIds.length > 0
+        ? await this.db
+            .select(selection)
+            .from(messages)
+            .where(
+              genWhere([
+                ...scope,
+                inArray(sql<string>`${messages.metadata}->>'operationId'`, operationIds),
+              ]),
+            )
+            .orderBy(asc(messages.createdAt), asc(messages.id))
+        : [];
 
-      // per-model
-      const model = row.model || 'unknown';
-      const provider = row.provider || 'unknown';
-      const modelKey = `${provider}/${model}`;
-      const modelRow = models.get(modelKey) ?? {
-        cost: 0,
-        id: modelKey,
-        model,
-        provider,
-        requests: 0,
-        totalTokens: 0,
-      };
-      modelRow.cost += split.totalCost;
-      modelRow.totalTokens += split.totalTokens;
-      modelRow.requests += 1;
-      models.set(modelKey, modelRow);
+    // A relay charge counts through its messages wherever they fall in time; only
+    // runs that never got an attributed message are counted on their own.
+    const operationIdSet = new Set(operationIds);
+    const unattributed = relayOperations
+      .map(({ id }) => id)
+      .filter((id) => !operationIdSet.has(id));
+    const attributedElsewhere =
+      unattributed.length > 0
+        ? await this.db
+            .selectDistinct({ operationId: sql<string>`${messages.metadata}->>'operationId'` })
+            .from(messages)
+            .where(
+              genWhere([
+                ...scope,
+                inArray(sql<string>`${messages.metadata}->>'operationId'`, unattributed),
+              ]),
+            )
+        : [];
+    const attributedIds = new Set(attributedElsewhere.map(({ operationId }) => operationId));
 
-      // summary
-      summary.totalCost += split.totalCost;
-      summary.cacheSavings += split.cacheSavings;
-      summary.cacheReadTokens += split.cacheReadTokens;
-      summary.inputTokens += split.inputTokens;
-      summary.outputTokens += split.outputTokens;
-      summary.totalTokens += split.totalTokens;
-      summary.totalRequests += 1;
-      cacheMissTokens += split.cacheMissTokens;
-    }
-
-    const cacheBase = summary.cacheReadTokens + cacheMissTokens;
-    summary.cacheHitRate = cacheBase > 0 ? summary.cacheReadTokens / cacheBase : 0;
-
-    // pad missing buckets so the chart spans the whole range
-    const step = granularity === 'week' ? 'week' : 'day';
-    const padded: AgentUsageBucket[] = [];
-    const end = dayjs(endAt);
-    for (
-      let cursor = bucketStart(dayjs(startAt).toDate());
-      cursor.isBefore(end) || cursor.isSame(end, step);
-      cursor = cursor.add(1, step)
-    ) {
-      const key = cursor.format('YYYY-MM-DD');
-      padded.push(
-        buckets.get(key) ?? {
-          cachedInputCost: 0,
-          cachedInputTokens: 0,
-          cacheWriteCost: 0,
-          cacheWriteTokens: 0,
-          date: cursor.valueOf(),
-          inputCost: 0,
-          inputTokens: 0,
-          label: cursor.format('M/D'),
-          outputCost: 0,
-          outputTokens: 0,
-          totalCost: 0,
-        },
-      );
-    }
-
-    return {
-      buckets: padded,
-      byModel: [...models.values()].sort((a, b) => b.totalTokens - a.totalTokens),
-      summary,
-    };
+    return aggregateAgentUsage({
+      endAt,
+      granularity,
+      heterogeneous,
+      operations,
+      relayOperations: relayOperations.filter(({ id }) => !attributedIds.has(id)),
+      rows,
+      runRows,
+      startAt,
+    });
   };
 }

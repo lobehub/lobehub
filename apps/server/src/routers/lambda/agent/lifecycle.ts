@@ -1,22 +1,25 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { type AgentDeleteImpact, CreateAgentSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { createAgentDirectChannel } from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { AGENT_COPY_IN_PROGRESS } from '@/database/models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS } from '@/database/models/agentTransferJob';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS, users } from '@/database/schemas';
+import { takesPlatformDefaultTarget } from '@/helpers/executionTarget';
 import { router } from '@/libs/trpc/lambda';
-import { createAgentDirectChannel } from '@/server/services/channel/defaultChannel';
 import {
   assertCanPerformResourceAction,
   canPerformResourceAction,
   getResourceMeta,
 } from '@/server/services/resourcePermission';
+import { isSandboxAvailableForUser } from '@/server/services/sandbox';
 import { TrashService } from '@/server/services/trash';
 import { TransferErrorCode } from '@/types/transferError';
 
@@ -128,15 +131,35 @@ export const lifecycleRouter = router({
     .input(
       z.object({
         config: CreateAgentSchema.optional(),
+        /**
+         * Run a plain agent with no execution target in the cloud sandbox when
+         * this user can use one. Web clients set it; desktop leaves it off so
+         * the agent runs on that machine.
+         */
+        defaultToSandbox: z.boolean().optional(),
         groupId: z.string().optional(),
         visibility: z.enum(['private', 'public']).optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const result = await ctx.agentService.createAgent(input);
+      const { defaultToSandbox, ...params } = input;
+      if (
+        defaultToSandbox &&
+        takesPlatformDefaultTarget(
+          params.config?.agencyConfig,
+          isHeterogeneousAgentModelId(params.config?.model),
+        ) &&
+        (await isSandboxAvailableForUser(ctx.serverDB, ctx.userId))
+      ) {
+        params.config = {
+          ...params.config,
+          agencyConfig: { ...params.config?.agencyConfig, executionTarget: 'sandbox' },
+        };
+      }
+      const result = await ctx.agentService.createAgent(params);
       // A hidden (virtual) copy, such as a Market agent run from an @ mention, is
       // never a conversation of its own, so it gets no direct Channel.
-      if (input.config?.virtual) return result;
+      if (params.config?.virtual) return result;
       await createAgentDirectChannel({
         agentId: result.agentId,
         db: ctx.serverDB,

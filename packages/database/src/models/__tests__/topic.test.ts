@@ -1579,7 +1579,6 @@ describe('TopicModel', () => {
         metadata: {
           onboardingSession: {
             lastActiveAt: '2026-01-01',
-            phase: 'discovery',
             startedAt: '2026-01-01',
             version: 1,
           },
@@ -1588,12 +1587,12 @@ describe('TopicModel', () => {
       });
 
       const [updated] = await topicModel.updateMetadata(topic.id, {
-        onboardingSession: { phase: 'summary' },
+        onboardingSession: { finishedAt: '2026-01-02' },
       });
 
       expect(updated.metadata?.onboardingSession).toMatchObject({
         lastActiveAt: '2026-01-01',
-        phase: 'summary',
+        finishedAt: '2026-01-02',
         startedAt: '2026-01-01',
         version: 1,
       });

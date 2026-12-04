@@ -30,6 +30,7 @@ import type { NewUser, UserItem, UserSettingsItem } from '../schemas';
 import {
   agentAccountPools,
   agents,
+  channelMessages,
   channels,
   chatGroups,
   goals,
@@ -738,6 +739,11 @@ export class UserModel {
             or(isNull(channels.workspaceId), isNotNull(channels.agentId)),
           ),
         );
+      await applyRemainingTimeout();
+      // A group's history outlives its authors, but a digest was written for this user alone.
+      await tx
+        .delete(channelMessages)
+        .where(and(eq(channelMessages.userId, id), eq(channelMessages.kind, 'digest')));
       await applyRemainingTimeout();
       // Personal account pools go with their owner; a workspace pool is shared
       // capacity and stays, the user cascade only clears its `user_id`.

@@ -20,7 +20,7 @@ describe('CONNECTABLE_AGENT_DESCRIPTORS', () => {
     });
     expect(getConnectableAgentDescriptor('deepseek-harness')?.kind).toBe('runtime');
     expect(getConnectableAgentDescriptor('openclaw')).toEqual({
-      kind: 'platform',
+      kind: 'external',
       title: expect.any(String),
       type: 'openclaw',
     });
@@ -63,6 +63,23 @@ describe('buildConnectAgentConfig', () => {
 
     expect(config.agencyConfig).toEqual({
       heterogeneousProvider: { command: undefined, type: 'deepseek-harness' },
+    });
+  });
+
+  it.each(['codex', 'openclaw'])('keeps the chosen identity when %s drives the agent', (type) => {
+    const config = buildConnectAgentConfig({
+      overrides: { avatar: '🦊', name: ' Ada ', title: ' Reviewer ' },
+      profile: { avatar: 'device.png', title: 'Device profile' },
+      provider: getConnectableAgentDescriptor(type)!,
+      target: device,
+    });
+
+    expect(config).toMatchObject({
+      agencyConfig: { boundDeviceId: 'dev-1', heterogeneousProvider: { type } },
+      avatar: '🦊',
+      name: 'Ada',
+      provider: type,
+      title: 'Reviewer',
     });
   });
 

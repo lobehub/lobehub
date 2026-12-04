@@ -1,5 +1,13 @@
 import { type GatewayConnectionErrorCode, useWatchBroadcast } from '@lobechat/electron-client-ipc';
-import { ActionIcon, Button, createStaticStyles, Flexbox, Popover, Switch } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  Flexbox,
+  Popover,
+  Switch,
+  Tooltip,
+} from '@lobehub/ui';
 import { HardDrive, SettingsIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +21,10 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
+
+import { useGatewayKeepAwake } from './useGatewayKeepAwake';
 
 /** Why the last attempt ended, phrased with the next step. */
 const ERROR_MESSAGE_KEYS = {
@@ -52,6 +64,15 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     background: #52c41a;
   `,
+  keepAwakeRow: css`
+    margin-block-start: 4px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  keepAwakeTitle: css`
+    font-size: 12px;
+    color: ${cssVar.colorTextSecondary};
+  `,
   popoverContent: css`
     width: 250px;
   `,
@@ -71,12 +92,16 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 interface DeviceGatewayProps {
   /** Keeps the status subscriptions running while a page claims the corner for its own actions. */
   hidden?: boolean;
+  /** User preference; when off the icon only surfaces to report a failed connection. */
+  showIndicator: boolean;
   workspaceScoped: boolean;
 }
 
-const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, workspaceScoped }) => {
+const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, showIndicator, workspaceScoped }) => {
   const { t } = useTranslation('electron');
+  const { t: tSetting } = useTranslation('setting');
   const navigate = useWorkspaceAwareNavigate();
+  const { enabled: keepAwake, isLoading: keepAwakeLoading, setKeepAwake } = useGatewayKeepAwake();
   const [
     gatewayStatus,
     gatewayError,
@@ -187,10 +212,24 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, workspaceScoped }) => 
           </Flexbox>
         </Flexbox>
       )}
+      {!workspaceScoped && (
+        <Flexbox horizontal align="center" className={styles.keepAwakeRow} justify="space-between">
+          <Tooltip title={tSetting('devices.keepAwake.desc')}>
+            <span className={styles.keepAwakeTitle}>{tSetting('devices.keepAwake.title')}</span>
+          </Tooltip>
+          <Switch
+            aria-label={tSetting('devices.keepAwake.title')}
+            checked={!!keepAwake}
+            disabled={keepAwakeLoading}
+            size="small"
+            onChange={(checked) => void setKeepAwake(checked)}
+          />
+        </Flexbox>
+      )}
     </Flexbox>
   );
 
-  if (hidden) return null;
+  if (hidden || (!showIndicator && !failure)) return null;
 
   return (
     <Popover
@@ -223,10 +262,17 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, workspaceScoped }) => 
 const DeviceGatewayWithAuth = memo<{ hidden?: boolean }>(({ hidden }) => {
   const isSyncActive = useElectronStore(electronSyncSelectors.isSyncActive);
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
+  const showIndicator = useGlobalStore(systemStatusSelectors.showDeviceGatewayIndicator);
 
   if (!isSyncActive) return null;
 
-  return <DeviceGateway hidden={hidden} workspaceScoped={!!activeWorkspaceSlug} />;
+  return (
+    <DeviceGateway
+      hidden={hidden}
+      showIndicator={showIndicator}
+      workspaceScoped={!!activeWorkspaceSlug}
+    />
+  );
 });
 
 export default DeviceGatewayWithAuth;

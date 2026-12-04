@@ -26,6 +26,7 @@ import {
   type ContextReplaySnapshot,
   RequestTrigger,
   type ResolveToolActivationContext,
+  type RuntimeAdditionalContextFragment,
   type UIChatMessage,
 } from '@lobechat/types';
 
@@ -34,6 +35,7 @@ import {
   createServerContextFactProviders,
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
+import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { loadContextReplays, revokedContextSources } from '@/server/services/contextReplay';
@@ -89,6 +91,8 @@ export interface ServerCallLlmContextBuildResult {
   stream?: boolean;
 }
 
+const channelReplyTriggers = new Set<string | undefined>(['channel', RequestTrigger.AgentShare]);
+
 /**
  * What this LLM call carries besides the conversation: the caller's run context
  * (its latest mid-run replacement, else what the run started with), then what
@@ -113,6 +117,11 @@ const resolveAdditionalContexts = async (
   if (runContexts.length === 0 && stepContexts.length === 0) return;
   return [...runContexts, ...stepContexts];
 };
+
+const withTail = (
+  contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
+  tail: RuntimeAdditionalContextFragment | undefined,
+) => (tail ? [...(contexts ?? []), tail] : contexts);
 
 export const buildServerCallLlmContext = async ({
   contextReplay,
@@ -182,6 +191,9 @@ export const buildServerCallLlmContext = async ({
   // Which facts this turn needs is decided by the shared rules; the server
   // only answers the lookups they ask for.
   const liveSkills = resolvedSkills?.enabledSkills ?? [];
+  // The cloud-sandbox prompt blocks render from a snapshot; a change since
+  // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
+  const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
   const [facts, skillIndexSnapshot] = await Promise.all([
     gatherContextFacts(
       {
@@ -209,11 +221,13 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      createServerContextFactProviders({
-        ctx,
-        documentIndexTurn: indexTurn,
-        state,
-      }),
+      sandboxContext.wrap(
+        createServerContextFactProviders({
+          ctx,
+          documentIndexTurn: indexTurn,
+          state,
+        }),
+      ),
     ),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
@@ -225,6 +239,8 @@ export const buildServerCallLlmContext = async ({
         }).catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
+
+  const sandboxOutcome = await sandboxContext.finish();
 
   const effectiveSkills = skillIndexSnapshot
     ? skillsFromSnapshot(liveSkills, skillIndexSnapshot)
@@ -294,7 +310,10 @@ export const buildServerCallLlmContext = async ({
       },
     }),
     enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
-    additionalContexts: await resolveAdditionalContexts(operationId, state, llmPayload),
+    additionalContexts: withTail(
+      await resolveAdditionalContexts(operationId, state, llmPayload),
+      sandboxOutcome.tail,
+    ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
     agentDocuments: facts.agentDocuments,
@@ -319,6 +338,9 @@ export const buildServerCallLlmContext = async ({
     userTimezone: state.world?.userTimezone,
     capabilities,
     botPlatformContext: state.world?.channel?.botPlatform,
+    // A Channel reply is published to members whose clients (Lobot included) draw only the cards
+    // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
+    inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
     ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
     discordContext: state.world?.channel?.discord,
     enableExpertise: selectEnableExpertise(state),
@@ -383,12 +405,12 @@ export const buildServerCallLlmContext = async ({
       skillsConfig: { enabledSkills: effectiveSkills },
     }),
     ...(skillChanges && { skillChanges }),
+    ...(sandboxOutcome.changesByMessage && { sandboxChanges: sandboxOutcome.changesByMessage }),
     enableAgentMode,
     ...(facts.step.topicReferences && { topicReferences: facts.step.topicReferences }),
     ...(facts.step.documentReferences && {
       documentReferences: facts.step.documentReferences,
     }),
-    ...(facts.step.onboardingContext && { onboardingContext: facts.step.onboardingContext }),
   };
 
   const { messages: processedMessages, metadata: ceMetadata } =

@@ -1,10 +1,4 @@
-import type {
-  Generation,
-  GenerationBatch,
-  GenerationConfig,
-  ImageGenerationAsset,
-  VideoGenerationAsset,
-} from '@lobechat/types';
+import type { Generation, GenerationBatch, GenerationConfig } from '@lobechat/types';
 import debug from 'debug';
 import { and, desc, eq, exists } from 'drizzle-orm';
 
@@ -17,6 +11,7 @@ import type {
 } from '../schemas/generation';
 import { generationBatches, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase } from '../type';
+import type { DeletedGeneration } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { GenerationModel } from './generation';
 
@@ -241,28 +236,31 @@ export class GenerationBatchModel {
   }
 
   /**
-   * Delete a generation batch and return associated file URLs for cleanup
+   * Delete a generation batch; its generations go with it through the FK cascade.
    *
-   * This method follows the "database first, files second" deletion principle:
-   * 1. First queries the batch with its generations to collect asset file URLs
-   * 2. Then deletes the database record (cascade delete handles related generations)
-   * 3. Returns the deleted batch data and file URLs for cleanup
+   * The generations' `files` rows are another aggregate, so releasing them is left to
+   * `GenerationDeletionRepo`, which runs this delete and that release in one transaction.
    *
    * @param id - The batch ID to delete
-   * @returns Object containing deleted batch data and file URLs to clean, or undefined if batch not found or access denied
+   * @returns The deleted batch and the asset / file of each generation it took with it, or
+   * undefined if the batch is not found or not accessible
    */
-  async delete(
-    id: string,
-  ): Promise<{ deletedBatch: GenerationBatchItem; filesToDelete: string[] } | undefined> {
+  async delete(id: string): Promise<
+    | {
+        deletedBatch: GenerationBatchItem;
+        generations: DeletedGeneration[];
+      }
+    | undefined
+  > {
     log('Deleting generation batch: %s for user: %s', id, this.userId);
 
-    // 1. First, get generations with their assets to collect file URLs for cleanup
     const batchWithGenerations = await this.db.query.generationBatches.findFirst({
       where: (table, { and, eq }) => and(eq(table.id, id), this.ownership(table)),
       with: {
         generations: {
           columns: {
             asset: true,
+            fileId: true,
           },
         },
       },
@@ -273,32 +271,15 @@ export class GenerationBatchModel {
       return undefined;
     }
 
-    // 2. Collect asset file URLs that need to be deleted (video, cover, thumbnail)
-    const filesToDelete: string[] = [];
-    for (const gen of batchWithGenerations.generations) {
-      const asset = gen.asset as ImageGenerationAsset | VideoGenerationAsset | null;
-      if (asset?.url) filesToDelete.push(asset.url);
-      if (asset?.thumbnailUrl) filesToDelete.push(asset.thumbnailUrl);
-      if (asset && 'coverUrl' in asset && asset.coverUrl) {
-        filesToDelete.push(asset.coverUrl);
-      }
-    }
-
-    // 3. Delete the batch record (this will cascade delete all associated generations)
     const [deletedBatch] = await this.db
       .delete(generationBatches)
       .where(and(eq(generationBatches.id, id), this.ownership()))
       .returning();
 
-    log(
-      'Generation batch %s deleted successfully with %d files to clean',
-      id,
-      filesToDelete.length,
-    );
+    if (!deletedBatch) return undefined;
 
-    return {
-      deletedBatch,
-      filesToDelete,
-    };
+    log('Generation batch %s deleted successfully', id);
+
+    return { deletedBatch, generations: batchWithGenerations.generations };
   }
 }

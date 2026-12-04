@@ -132,25 +132,32 @@ describe('settings useCategory', () => {
     expect(keys).not.toContain('drive');
   });
 
-  it('lists the business tab under Runtime, labelled by its slot, only where the slot supplies it', () => {
-    const resourceItems = () =>
+  it('lists the business tab right after Plans, labelled by its slot, only where the slot supplies it', () => {
+    const groupItems = (key: SettingsGroupKey) =>
       renderHook(() => useCategory(), { wrapper: createWrapper(true, true) }).result.current.find(
-        (group) => group.key === SettingsGroupKey.Resource,
+        (group) => group.key === key,
       )?.items;
 
-    expect(resourceItems()?.map((item) => item.key)).not.toContain(SettingsTabs.CodingPlans);
+    expect(groupItems(SettingsGroupKey.Subscription)?.map((item) => item.key)).not.toContain(
+      SettingsTabs.CodingPlans,
+    );
 
     mocks.codingPlans = true;
-    const items = resourceItems();
+    const items = groupItems(SettingsGroupKey.Subscription);
     expect(items?.map((item) => item.key)).toEqual([
-      SettingsTabs.Devices,
-      SettingsTabs.SubscriptionAccounts,
+      SettingsTabs.Plans,
       SettingsTabs.CodingPlans,
-      SettingsTabs.Environments,
+      SettingsTabs.Usage,
+      SettingsTabs.Billing,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',
     );
+    expect(groupItems(SettingsGroupKey.Resource)?.map((item) => item.key)).toEqual([
+      SettingsTabs.Devices,
+      SettingsTabs.SubscriptionAccounts,
+      SettingsTabs.Environments,
+    ]);
   });
 
   it('keeps Provider and hides Messenger and OAuth Apps by default', () => {

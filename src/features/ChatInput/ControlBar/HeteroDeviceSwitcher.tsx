@@ -9,9 +9,11 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ChevronDownIcon,
+  CloudIcon,
   ExternalLinkIcon,
   InfoIcon,
   MonitorDownIcon,
+  PlusIcon,
   SettingsIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
@@ -57,18 +59,13 @@ import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
+import { reconnectDevice } from './reconnectDevice';
+import { showManagedDeviceWakeError } from './showManagedDeviceWakeError';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
 import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
-
-/** Toast for each wake refusal the user can act on. */
-const WAKE_REFUSAL_MESSAGE_KEYS = {
-  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
-  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
-} as const;
 
 const styles = stylex.create({
   button: {
@@ -119,6 +116,33 @@ const styles = stylex.create({
     paddingInline: '8px',
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
+  },
+  cloudCard: {
+    alignItems: 'center',
+    backgroundColor: { 'default': cssVar.colorInfoBg, ':hover': cssVar.colorInfoBgHover },
+    backgroundImage: 'none',
+    borderColor: cssVar.colorInfoBorder,
+    borderRadius: cssVar.borderRadius,
+    borderStyle: 'solid',
+    borderWidth: 1,
+    cursor: 'pointer',
+    display: 'flex',
+    gap: '8px',
+    marginBlockStart: '4px',
+    paddingBlock: '8px',
+    paddingInline: '8px',
+    textAlign: 'start',
+    transition: 'background-color 0.2s',
+    width: '100%',
+  },
+  cloudCardIcon: {
+    alignItems: 'center',
+    color: cssVar.colorInfo,
+    display: 'flex',
+    flex: 'none',
+    height: '16px',
+    justifyContent: 'center',
+    width: '16px',
   },
   downloadCard: {
     cursor: 'pointer',
@@ -282,21 +306,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
-        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
-        toast.error(
-          t(
-            refusal
-              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
-              : managed
-                ? 'heteroAgent.executionTarget.wakeFailed'
-                : 'heteroAgent.executionTarget.reconnectFailed',
-          ),
-        );
+        if (managed) showManagedDeviceWakeError(error, t, navigate);
+        else toast.error(t('heteroAgent.executionTarget.reconnectFailed'));
       } finally {
         setReconnectingDeviceId(undefined);
       }
     },
-    [localMachineDeviceIds, refreshDevices, t],
+    [localMachineDeviceIds, navigate, refreshDevices, t],
   );
 
   // A member's explicit target override may resolve `local`; without one the
@@ -477,7 +493,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     },
   );
   const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(otherDevices);
-  const privateDevices = isWorkspaceAgent ? privateWorkspace : [];
+  const privateDevices = isWorkspaceAgent
+    ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
+    : [];
   // A manager's pick on a published fixed Agent writes the shared contract,
   // which the server only accepts with a public device
   // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
@@ -493,7 +511,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
       : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
+  const workspaceCloudDevices = isWorkspaceAgent
+    ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
+    : [];
+  const workspaceOwnDevices = workspaceDevices.filter((d) => !isManagedCloudDevice(d));
   const personalOnlyDevices = isWorkspaceAgent ? [] : personal;
+  const personalCloudDevices = personalOnlyDevices.filter(isManagedCloudDevice);
+  const personalOwnDevices = personalOnlyDevices.filter((d) => !isManagedCloudDevice(d));
   // Workspace agents always render the Private / Workspace group split (even
   // when one side is empty — the labels tell the user which pool they're
   // looking at). Personal mode stays flat.
@@ -514,6 +538,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     rowCount: deviceRows.length,
   });
   const isPoolEmpty = poolStatus === 'empty';
+  const hasCloudMachine = deviceRows.some(isManagedCloudDevice);
+  const showCloudMachineCard =
+    !hasCloudMachine && poolStatus !== 'loading' && poolStatus !== 'error';
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
   // enroll hint instead: downloading the desktop app wouldn't help until the
@@ -575,7 +602,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
   } else if (chipExecutionTarget === 'device') {
-    chipIcon = <ExecutionTargetIcon devicePlatform={boundDevice?.platform} target={'device'} />;
+    chipIcon = (
+      <ExecutionTargetIcon
+        devicePlatform={boundDevice?.platform}
+        isCloud={!!boundDevice && isManagedCloudDevice(boundDevice)}
+        target={'device'}
+      />
+    );
     chipLabel = canShowExecutionTargetSelector
       ? (boundDevice?.friendlyName ??
         boundDevice?.hostname ??
@@ -817,6 +850,19 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ) : null}
       {/* Devices sit one level down too, a row per group: the list keeps
           growing, and the environments above should not scroll away with it. */}
+      {showDeviceGroups && workspaceCloudDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={workspaceCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
+          renderDevice={(d) =>
+            renderDeviceRow(d, {
+              blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
+            })
+          }
+        />
+      ) : null}
       {showDeviceGroups && privateDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
@@ -826,19 +872,28 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           renderDevice={(d) => renderDeviceRow(d, { blockedReason: privateDeviceBlockedReason })}
         />
       ) : null}
-      {showDeviceGroups && workspaceDevices.length > 0 ? (
+      {showDeviceGroups && workspaceOwnDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={workspaceDevices}
+          devices={workspaceOwnDevices}
           kind={'workspace'}
           label={t('heteroAgent.executionTarget.workspaceGroup')}
           renderDevice={renderDeviceRow}
         />
       ) : null}
-      {!showDeviceGroups && personalOnlyDevices.length > 0 ? (
+      {!showDeviceGroups && personalCloudDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={personalOnlyDevices}
+          devices={personalCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
+          renderDevice={renderDeviceRow}
+        />
+      ) : null}
+      {!showDeviceGroups && personalOwnDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={personalOwnDevices}
           kind={'devices'}
           renderDevice={renderDeviceRow}
           label={t(
@@ -873,6 +928,40 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             cmd: `lh connect --workspace ${agentWorkspaceId}`,
           })}
         </div>
+      ) : null}
+      {/* Highlight Cloud Machine whenever the user has none yet — positioned
+          above desktop download on web so cloud conversion leads the flow. */}
+      {showCloudMachineCard ? (
+        <button
+          type={'button'}
+          {...stylex.props(styles.cloudCard)}
+          onClick={() => {
+            setOpen(false);
+            navigate('/settings/devices');
+          }}
+        >
+          <div {...stylex.props(styles.cloudCardIcon)}>
+            <Icon icon={CloudIcon} size={15} />
+          </div>
+          <div {...stylex.props(styles.optionMeta)}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              <div {...stylex.props(styles.optionTitle)}>
+                {t('heteroAgent.executionTarget.cloudMachineCardTitle')}
+              </div>
+              <Tag color={'info'} size={'small'} style={{ flex: 'none' }}>
+                {t('heteroAgent.executionTarget.cloudMachineRecommended')}
+              </Tag>
+            </Flexbox>
+            <div {...stylex.props(styles.desc)}>
+              {t('heteroAgent.executionTarget.cloudMachineCardDesc')}
+            </div>
+          </div>
+          <Icon
+            className={stylex.props(styles.downloadCardArrow).className}
+            icon={PlusIcon}
+            size={13}
+          />
+        </button>
       ) : null}
       {/* On web with no remote device, guide the user to the desktop app (which
           unlocks local execution + `lh connect`) rather than a muted dead-end. */}

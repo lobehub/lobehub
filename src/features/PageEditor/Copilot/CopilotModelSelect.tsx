@@ -21,7 +21,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     max-width: 120px;
 
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorTextSecondary};
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -51,6 +51,22 @@ export const HETERO_OPERATION_ROUTE_CAPABILITIES: ReadonlyMap<
   ['verify.uploadEvidence', EVIDENCE],
 ]);
 
+/**
+ * Routes of HETERO_OPERATION_ROUTE_CAPABILITIES that a `caller:act` token may
+ * call as the user who started the run when it lacks the route's capability.
+ * Any other route in that map refuses such a token.
+ *
+ * Listing a route here drops its own-round checks for those runs, so add one
+ * only when acting as the user is safe, and say why.
+ */
+export const HETERO_CALLER_FALLBACK_ROUTES: ReadonlySet<string> = new Set([
+  // An ordinary user read; only the evidence capability narrows it to the language.
+  'user.getUserState',
+  // A chat or Channel run publishes its round as the user, so it attaches the
+  // round's evidence as the user too. The route takes no verdict.
+  'verify.uploadEvidence',
+]);
+
 const reject = (message = 'hetero-operation tokens are not accepted on this endpoint') =>
   new TRPCError({ code: 'UNAUTHORIZED', message });
 

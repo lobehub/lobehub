@@ -1,7 +1,4 @@
-import {
-  HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
+import { HETEROGENEOUS_TYPE_LABELS, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type { ModelPerformance, ModelUsage } from '@lobechat/types';
 import {
   isServerDefaultHeterogeneousReportedModel,
@@ -18,11 +15,10 @@ import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { isDev } from '@/utils/env';
 import { formatNumber } from '@/utils/format';
 
 import { contextSelectors, useConversationStore } from '../../../../store';
@@ -51,7 +47,6 @@ interface UsageProps {
 
 const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   const { t } = useTranslation('chat');
-  const onboardingAgentId = useAgentStore(builtinAgentSelectors.webOnboardingAgentId);
   const conversationAgentId = useConversationStore(contextSelectors.agentId);
   const serverDefaultConfiguredModel = useAgentStore((s) => {
     if (!conversationAgentId) return undefined;
@@ -80,8 +75,6 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
     serverDefault: isServerDefaultHeterogeneousReportedModel(model),
   });
 
-  if (!isDev && onboardingAgentId && conversationAgentId === onboardingAgentId) return null;
-
   // Only remote platform agents (openclaw, hermes) replace the model name with
   // the brand label — they don't expose a real model id. Local CLI agents
   // (claude-code, codex) report their actual model on `turn_metadata` and
@@ -89,9 +82,7 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   // (or the legacy `lobehub-default` alias); unwrap to the catalog id so this
   // footer matches what the user selected.
   const heteroName =
-    provider && isRemoteHeterogeneousType(provider)
-      ? HETEROGENEOUS_TYPE_LABELS[provider]
-      : undefined;
+    provider && isExternalAgentType(provider) ? HETEROGENEOUS_TYPE_LABELS[provider] : undefined;
 
   return (
     <Flexbox

@@ -915,7 +915,6 @@
   "webhook.actions.usage": "نحوه فراخوانی",
   "webhook.autoApproveTag": "تأیید خودکار",
   "webhook.cancel": "انصراف",
-  "webhook.channel.readOnly": "نتایج در این کانال منتشر می‌شوند. آنچه اجرا می‌شود با lh CLI یا با پرسیدن از عامل تغییر می‌کند؛ اینجا می‌توانید نام آن را تغییر دهید یا حذفش کنید.",
   "webhook.create": "ایجاد وب‌هوک",
   "webhook.created.done": "تمام",
   "webhook.created.title": "وب‌هوک ایجاد شد",

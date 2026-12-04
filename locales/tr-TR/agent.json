@@ -915,7 +915,6 @@
   "webhook.actions.usage": "Nasıl çağrılır",
   "webhook.autoApproveTag": "Otomatik onayla",
   "webhook.cancel": "İptal",
-  "webhook.channel.readOnly": "Sonuçlar bu kanala gönderilir. Neyin çalıştırılacağı lh CLI ile veya Ajana sorularak değiştirilir; burada yalnızca yeniden adlandırabilir veya silebilirsiniz.",
   "webhook.create": "Webhook oluştur",
   "webhook.created.done": "Tamam",
   "webhook.created.title": "Webhook oluşturuldu",
