@@ -166,11 +166,13 @@ const SCOPE_GROUPS: readonly ScopeGroup[] = [
     label: 'apikey.scopes.groups.mcp',
     read: 'mcp:read',
     write: 'mcp:write',
-    extra: {
-      createLabel: 'apikey.scopes.toolInvoke',
-      overviewLabel: 'apikey.scopes.invoke',
-      scope: 'tool:invoke',
-    },
+    extras: [
+      {
+        createLabel: 'apikey.scopes.toolInvoke',
+        overviewLabel: 'apikey.scopes.invoke',
+        scope: 'tool:invoke',
+      },
+    ],
   },
   { key: 'usage', label: 'apikey.scopes.groups.usage', read: 'usage:read' },
   {

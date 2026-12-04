@@ -251,6 +251,23 @@ export const TaskContextSchema = z
       })
       .strict()
       .optional(),
+    delivery: z
+      .object({
+        lastError: z
+          .object({
+            at: z.string(),
+            code: z.enum(['channel_unavailable']),
+            message: z.string().optional(),
+          })
+          .strict()
+          .nullable()
+          .optional(),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "How the task's Channel delivery last went; `lastError` is set when the Channel refused a run's post.",
+      ),
     lifecycle: jsonObjectSchema.optional().describe('Lifecycle audit of the latest runs.'),
     origin: jsonObjectSchema.optional().describe('Where the task was created from.'),
     scheduler: jsonObjectSchema.optional().describe('Schedule and heartbeat bookkeeping.'),

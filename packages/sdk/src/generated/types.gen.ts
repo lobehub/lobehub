@@ -3617,6 +3617,16 @@ export type TaskContext = {
         requestedByOperationId?: string;
     };
     /**
+     * How the task's Channel delivery last went; `lastError` is set when the Channel refused a run's post.
+     */
+    delivery?: {
+        lastError?: {
+            at: string;
+            code: 'channel_unavailable';
+            message?: string;
+        } | null;
+    };
+    /**
      * Lifecycle audit of the latest runs.
      */
     lifecycle?: {

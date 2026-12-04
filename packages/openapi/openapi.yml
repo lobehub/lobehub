@@ -11501,6 +11501,29 @@ components:
             requestedByOperationId:
               type: string
           additionalProperties: false
+        delivery:
+          description: How the task's Channel delivery last went; `lastError` is set when
+            the Channel refused a run's post.
+          type: object
+          properties:
+            lastError:
+              anyOf:
+                - type: object
+                  properties:
+                    at:
+                      type: string
+                    code:
+                      type: string
+                      enum:
+                        - channel_unavailable
+                    message:
+                      type: string
+                  required:
+                    - at
+                    - code
+                  additionalProperties: false
+                - type: "null"
+          additionalProperties: false
         lifecycle:
           description: Lifecycle audit of the latest runs.
           type: object
