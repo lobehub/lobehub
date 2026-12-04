@@ -1084,9 +1084,9 @@ describe('TopicModel - Query', () => {
       expect(item).not.toHaveProperty('firstUserMessage');
       expect(item).not.toHaveProperty('messageCount');
       expect(item).not.toHaveProperty('description');
-      expect(item).not.toHaveProperty('trigger');
       expect(item).not.toHaveProperty('cost');
       expect(item).not.toHaveProperty('tokenUsage');
+      expect(item.trigger).toBe('chat'); // plain column the sidebar reads, not a detail
     });
 
     it('returns detail columns when withDetails is true', async () => {

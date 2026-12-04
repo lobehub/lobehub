@@ -122,7 +122,7 @@ const AgentTopicManager = memo(() => {
     agentId: activeAgentId,
     pageSize: PAGE_SIZE,
     // Opt into the heavier card-detail columns (firstUserMessage,
-    // messageCount, cost, tokenUsage, description, trigger). Sidebar paths
+    // messageCount, cost, tokenUsage, description). Sidebar paths
     // omit this so their query stays cheap.
     withDetails: true,
   });
