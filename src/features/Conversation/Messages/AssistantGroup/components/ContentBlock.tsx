@@ -127,14 +127,11 @@ const ContentBlock = memo<ContentBlockProps>(
     }
 
     // Compact tool and reasoning rows sit flush, like rows inside `Tools`, so a
-    // step boundary inside a run of rows doesn't open a visible gap.
+    // step boundary inside a run of rows doesn't open a visible gap. A persisted
+    // `finishType` (`tool_use` on every tool step) must not count here: the
+    // finish notice only shows for moderation stops, which emit no tool calls.
     const onlyStepRows =
-      hasTools &&
-      !hasContent &&
-      !showImageItems &&
-      !errorBlock &&
-      !finishType &&
-      !taskCompletionNotice;
+      hasTools && !hasContent && !showImageItems && !errorBlock && !taskCompletionNotice;
     let gap = 8;
     if (compact) gap = onlyStepRows ? 0 : 4;
 
