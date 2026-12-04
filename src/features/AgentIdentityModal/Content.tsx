@@ -4,6 +4,8 @@ import { Button, Flexbox, useModalContext } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensityTokens } from '@/styles/density';
+
 import IdentityFields from './IdentityFields';
 import { useAgentIdentityForm } from './useAgentIdentityForm';
 
@@ -20,9 +22,10 @@ const AgentIdentityContent = memo<AgentIdentityContentProps>(({ agentId }) => {
   const { t } = useTranslation('common');
   const { close } = useModalContext();
   const form = useAgentIdentityForm({ agentId, onSaved: close });
+  const { modalPadding, space2xl } = useDensityTokens();
 
   return (
-    <Flexbox gap={20} padding={20}>
+    <Flexbox gap={space2xl} padding={modalPadding}>
       <IdentityFields agentId={agentId} form={form} />
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button disabled={form.saving} onClick={() => close()}>

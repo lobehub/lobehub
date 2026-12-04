@@ -10,5 +10,14 @@
   "readDetails": "阅读详情",
   "title": "更新日志",
   "versionDetails": "版本详情",
-  "welcomeBack": "欢迎回来!"
+  "welcomeBack": "欢迎回来!",
+  "whatsNew.compactDensity.desc": "列表、菜单和面板的间距收紧了，一屏能看到更多内容。随时可以在「设置 › 外观」里改回来。",
+  "whatsNew.compactDensity.setting": "紧凑界面",
+  "whatsNew.compactDensity.settingHint": "关闭后恢复宽松间距",
+  "whatsNew.compactDensity.title": "界面默认改为紧凑模式",
+  "whatsNew.done": "知道了",
+  "whatsNew.eyebrow": "新变化",
+  "whatsNew.eyebrowStep": "新变化 · {{current}} / {{total}}",
+  "whatsNew.next": "下一个",
+  "whatsNew.skip": "跳过"
 }

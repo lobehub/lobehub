@@ -28,7 +28,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     row-gap: ${densityVars.sectionGap};
-    padding-block-start: 24px;
+    padding-block-start: ${densityVars.space3xl};
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       grid-template-columns: minmax(0, 1fr) ${SIDEBAR_WIDTH}px;
@@ -58,7 +58,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       position: sticky;
-      inset-block-start: 24px;
+      inset-block-start: ${densityVars.space3xl};
 
       grid-column: 2;
       grid-row: 1 / span 2;
@@ -70,7 +70,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
   // The grid's row gap (16px loose / 12px compact) plus this under the header.
   body: css`
     min-width: 0;
-    margin-block-start: 20px;
+    margin-block-start: ${densityVars.space2xl};
     padding-block-end: 120px;
   `,
   properties: css`
@@ -84,7 +84,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       flex-direction: column;
       flex-wrap: nowrap;
-      gap: 20px;
+      gap: ${densityVars.space2xl};
       align-items: stretch;
     }
   `,
@@ -117,10 +117,11 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
   `,
   propertyItem: css`
     max-width: 100%;
-    height: 28px;
+    height: ${densityVars.iconBox};
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadius};
 
+    font-size: ${densityVars.fontSize};
     white-space: nowrap;
 
     background: ${cssVar.colorFillTertiary};
@@ -129,6 +130,10 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
       width: 100%;
       height: 30px;
       background: transparent;
+
+      html[data-density='compact'] & {
+        height: 28px;
+      }
     }
   `,
   // Rows whose trigger is a control of its own (model select, runtime and
@@ -140,7 +145,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
     align-items: center;
 
     max-width: 100%;
-    min-height: 28px;
+    min-height: ${densityVars.iconBox};
     border-radius: ${cssVar.borderRadius};
 
     background: ${cssVar.colorFillTertiary};
@@ -151,6 +156,10 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
       width: 100%;
       min-height: 30px;
       background: transparent;
+
+      html[data-density='compact'] & {
+        min-height: 28px;
+      }
 
       /* Trigger fills the row and may shrink below its content, so a long
        * model / agent / project name ellipsizes instead of pushing the caret

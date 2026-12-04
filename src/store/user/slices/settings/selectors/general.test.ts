@@ -21,7 +21,7 @@ describe('settingsSelectors', () => {
         costEstimateWarningThreshold: 0.5,
         fontSize: 12,
         highlighterTheme: 'lobe-theme',
-        interfaceDensity: 'loose',
+        interfaceDensity: 'compact',
         isLiteMode: false,
         mermaidTheme: 'lobe-theme',
         telemetry: true,
@@ -67,18 +67,18 @@ describe('settingsSelectors', () => {
   });
 
   describe('interfaceDensity', () => {
-    it('defaults to loose when unset', () => {
+    it('defaults to compact when unset', () => {
       expect(userGeneralSettingsSelectors.interfaceDensity(initialState as UserStore)).toBe(
-        'loose',
+        'compact',
       );
     });
 
-    it('returns compact when chosen', () => {
+    it('returns loose when chosen', () => {
       const s: UserState = merge(initialState, {
-        settings: { general: { interfaceDensity: 'compact' } },
+        settings: { general: { interfaceDensity: 'loose' } },
       });
 
-      expect(userGeneralSettingsSelectors.interfaceDensity(s as UserStore)).toBe('compact');
+      expect(userGeneralSettingsSelectors.interfaceDensity(s as UserStore)).toBe('loose');
     });
   });
 

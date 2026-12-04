@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 
 import { catalogStyles } from '@/features/Marketplace/Catalog/styles';
 import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
+import { densityVars } from '@/styles/densityVars';
 
 import SkeletonBar from './Bar';
 import { CommunityPageChrome } from './CommunityList';
@@ -14,8 +15,15 @@ export const CatalogRowsSkeleton = ({ count = 6 }: { count?: number }) => {
   return (
     <div aria-busy {...stylex.props(catalogStyles.grid)}>
       {Array.from({ length: count }, (_, index) => (
-        <Flexbox horizontal align={'center'} gap={12} height={60} key={index} paddingInline={8}>
-          <SkeletonBar height={40} width={40} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={12}
+          height={`calc(${densityVars.listIconSize} + 20px)`}
+          key={index}
+          paddingInline={8}
+        >
+          <SkeletonBar height={densityVars.listIconSize} width={densityVars.listIconSize} />
           <Flexbox flex={1} gap={6}>
             <SkeletonBar height={14} width={'40%'} />
             <SkeletonBar height={12} width={'70%'} />
@@ -30,7 +38,7 @@ export const CatalogRowsSkeleton = ({ count = 6 }: { count?: number }) => {
 export const MarketplaceCatalogSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => (
   <CommunityPageChrome chrome={chrome}>
     <div {...stylex.props(catalogStyles.frame)}>
-      <Flexbox gap={24} style={{ paddingBlockStart: 24 }}>
+      <Flexbox gap={densityVars.space3xl} style={{ paddingBlockStart: densityVars.space3xl }}>
         <Flexbox gap={4}>
           <SkeletonBar height={28} width={112} />
           <SkeletonBar height={20} width={'min(100%, 420px)'} />
@@ -43,7 +51,7 @@ export const MarketplaceCatalogSkeleton = ({ chrome = 'page' }: RouteSkeletonPro
         </Flexbox>
       </Flexbox>
       <div {...stylex.props(catalogStyles.section)}>
-        <SkeletonBar height={32} width={132} />
+        <SkeletonBar height={densityVars.controlHeight} width={132} />
         <CatalogRowsSkeleton />
       </div>
     </div>
@@ -58,9 +66,9 @@ const FACT_WIDTHS = ['36%', '24%', '30%', '42%'];
  * the content cards (rows, then the facts).
  */
 export const MarketplaceDetailBodySkeleton = () => (
-  <Flexbox aria-busy gap={24}>
+  <Flexbox aria-busy gap={densityVars.space3xl}>
     <Flexbox horizontal align={'center'} gap={16}>
-      <SkeletonBar height={56} radius={14} width={56} />
+      <SkeletonBar height={densityVars.heroIconSize} radius={14} width={densityVars.heroIconSize} />
       <Flexbox flex={1} gap={8} style={{ minWidth: 0 }}>
         <SkeletonBar height={22} width={'min(100%, 220px)'} />
         <SkeletonBar height={14} width={'min(100%, 420px)'} />

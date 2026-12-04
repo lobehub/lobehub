@@ -5,13 +5,12 @@ import { type FC, type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderLogo } from '@/components/ProviderLogo';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { type ProviderSummary } from '../types';
 import { getRevealScrollTop } from '../utils';
 
 // StyleX resolves `stylex.create` values at build time, so they must be declared in this file.
-const RAIL_WIDTH = 48;
-const ITEM_SIZE = 36;
 
 const styles = stylex.create({
   indicator: {
@@ -32,8 +31,8 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
 
-    width: ITEM_SIZE,
-    height: ITEM_SIZE,
+    width: densityTokens['--lobe-density-row-height'],
+    height: densityTokens['--lobe-density-row-height'],
     padding: 0,
     borderWidth: 0,
     borderStyle: 'none',
@@ -58,11 +57,11 @@ const styles = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     flexShrink: 0,
-    gap: 4,
+    gap: densityTokens['--lobe-density-space2xs'],
     alignItems: 'center',
 
-    width: RAIL_WIDTH,
-    paddingBlock: 6,
+    width: `calc(${densityTokens['--lobe-density-row-height']} + 12px)`,
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     borderInlineEndWidth: 1,
     borderInlineEndStyle: 'solid',
     borderInlineEndColor: cssVar.colorBorderSecondary,

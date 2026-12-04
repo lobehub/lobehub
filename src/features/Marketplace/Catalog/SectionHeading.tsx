@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   heading: {
@@ -25,15 +26,15 @@ const styles = stylex.create({
     display: 'inline-flex',
     flexShrink: 0,
     justifyContent: 'center',
-    minHeight: 32,
-    minWidth: 32,
+    minHeight: densityTokens['--lobe-density-control-height'],
+    minWidth: densityTokens['--lobe-density-control-height'],
   },
   root: {
     alignItems: 'center',
     display: 'flex',
     gap: 12,
     justifyContent: 'space-between',
-    minHeight: 32,
+    minHeight: densityTokens['--lobe-density-control-height'],
   },
 });
 
