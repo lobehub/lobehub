@@ -18,6 +18,9 @@ import { sidebarRow } from '@/styles/density.stylex';
  */
 const styles = stylex.create({
   check: { flex: 'none', marginInlineStart: 'auto', color: cssVar.colorPrimary },
+  /* Holds the check's place on rows that are not picked, so a trailing column
+     stays one straight line down the menu. */
+  checkSlot: { flex: 'none', width: '14px', height: '14px' },
   desc: {
     display: 'flex',
     gap: '6px',
@@ -43,6 +46,12 @@ const styles = stylex.create({
     transition: 'background-color 0.2s',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  trailing: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    marginInlineStart: 'auto',
   },
   optionActive: {
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
@@ -158,6 +167,11 @@ export interface OptionRowProps {
   /** Several tags, each in its own pill rather than one pill holding them all. */
   tags?: ReactNode[];
   testId?: string;
+  /**
+   * A passive mark at the row's end, such as who owns it. Unlike `extra` it is
+   * part of the row: a click on it picks the row, and it dims with it.
+   */
+  trailing?: ReactNode;
   /** Restyles the row; applied last so it wins over the defaults. */
   xstyle?: stylex.StyleXStyles;
 }
@@ -178,6 +192,7 @@ const OptionRow = memo<OptionRowProps>(
     tag,
     tags,
     testId,
+    trailing,
     xstyle,
   }) => (
     <div
@@ -238,6 +253,9 @@ const OptionRow = memo<OptionRowProps>(
           {extra}
         </div>
       ) : null}
+      {trailing ? (
+        <div {...stylex.props(styles.trailing, disabled && styles.dimmed)}>{trailing}</div>
+      ) : null}
       {arrow ? <Icon icon={ChevronRightIcon} size={14} /> : null}
       {active && !arrow ? (
         <Icon
@@ -245,6 +263,8 @@ const OptionRow = memo<OptionRowProps>(
           icon={CheckIcon}
           size={14}
         />
+      ) : trailing && !arrow ? (
+        <span aria-hidden {...stylex.props(styles.checkSlot)} />
       ) : null}
     </div>
   ),

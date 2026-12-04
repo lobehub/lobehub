@@ -666,8 +666,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     d: DeviceListItem,
     {
       blockedReason,
+      showEnroller,
       thisComputer = false,
-    }: { blockedReason?: string; thisComputer?: boolean } = {},
+    }: { blockedReason?: string; showEnroller?: boolean; thisComputer?: boolean } = {},
   ) => (
     <DeviceOptionRow
       active={isActive('device', d.deviceId)}
@@ -677,6 +678,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       // Users pick a machine, not a transport: this one is "This computer".
       label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
       reconnecting={reconnectingDeviceId === d.deviceId}
+      showEnroller={showEnroller}
       tags={tagsFor(isActive('device', d.deviceId))}
       onReconnect={() => void handleReconnectDevice(d)}
       onSelect={() => void handleSelect('device', d.deviceId)}
@@ -859,6 +861,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           renderDevice={(d) =>
             renderDeviceRow(d, {
               blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
+              // A shared cloud machine is someone's, like a shared device.
+              showEnroller: d.visibility !== 'private',
             })
           }
         />
@@ -878,7 +882,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           devices={workspaceOwnDevices}
           kind={'workspace'}
           label={t('heteroAgent.executionTarget.workspaceGroup')}
-          renderDevice={renderDeviceRow}
+          // Members share this pool, so each machine says whose it is.
+          renderDevice={(d) => renderDeviceRow(d, { showEnroller: true })}
         />
       ) : null}
       {!showDeviceGroups && personalCloudDevices.length > 0 ? (
