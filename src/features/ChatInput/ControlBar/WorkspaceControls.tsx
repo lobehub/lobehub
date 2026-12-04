@@ -22,7 +22,10 @@ interface WorkspaceControlsProps {
    * local mode.
    */
   alwaysShowWorkspace?: boolean;
-  /** The selected cloud machine is waking up; says so next to the device chip. */
+  /**
+   * The selected cloud machine is waking up: its folders cannot be listed yet, so the wake hint
+   * takes the workspace's place until it is online.
+   */
   deviceWaking?: boolean;
 }
 
@@ -98,10 +101,11 @@ const WorkspaceControls = memo<WorkspaceControlsProps>(
     return (
       <>
         <DeviceSwitcher agentId={agentId} />
-        {deviceWaking && <DeviceWakeHint />}
-        {surfaces.map((surface) => (
-          <Fragment key={surface}>{withAccessGate(surface)}</Fragment>
-        ))}
+        {deviceWaking ? (
+          <DeviceWakeHint />
+        ) : (
+          surfaces.map((surface) => <Fragment key={surface}>{withAccessGate(surface)}</Fragment>)
+        )}
       </>
     );
   },
