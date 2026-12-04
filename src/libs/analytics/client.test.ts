@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { __testing, analyticsClient, loadAnalytics } from './client';
+import { dropTextlessAutocaptureClick } from './posthogBeforeSend';
 
 const fake = vi.hoisted(() => ({
   getProvider: vi.fn(),
@@ -10,7 +11,7 @@ const fake = vi.hoisted(() => ({
   track: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@lobehub/analytics', () => ({ createSingletonAnalytics: () => fake }));
+vi.mock('@lobehub/analytics', () => ({ createSingletonAnalytics: vi.fn(() => fake) }));
 
 const config = {
   ga4: { enabled: false, measurementId: '' },
@@ -42,6 +43,19 @@ describe('analytics client', () => {
     await analyticsClient.track({ name: 'live' });
 
     expect(fake.track).toHaveBeenCalledWith({ name: 'live' });
+  });
+
+  it('runs the cost filter before any configured posthog before_send', async () => {
+    const custom = vi.fn((event) => event);
+    const { createSingletonAnalytics } = await import('@lobehub/analytics');
+    const create = vi.mocked(createSingletonAnalytics);
+
+    await loadAnalytics({ ...config, posthog: { ...config.posthog, before_send: custom } });
+
+    const beforeSend = create.mock.calls[0][0].providers.posthog?.before_send;
+    expect(Array.isArray(beforeSend) && beforeSend.length).toBe(2);
+    expect((beforeSend as unknown[])[0]).toBe(dropTextlessAutocaptureClick);
+    expect((beforeSend as unknown[])[1]).toBe(custom);
   });
 
   it('loads the library only once', async () => {
