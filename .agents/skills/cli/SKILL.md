@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 LobeHub CLI (`@lobehub/cli`) is a command-line tool for managing and interacting with LobeHub services. Built with Commander.js + TypeScript.
 
-- **Package**: `apps/cli/`
+- **Package**: `@lobehub/cli`. Its source (`apps/cli/`) lives in the LobeHub Cloud repository, not in this one; paths below are relative to that repository.
 - **Entry**: `apps/cli/src/index.ts`
 - **Binaries**: `lh`, `lobe`, `lobehub` (all aliases for the same CLI)
 - **Build**: tsup

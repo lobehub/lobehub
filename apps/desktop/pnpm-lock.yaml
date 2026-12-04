@@ -125,6 +125,9 @@ importers:
       '@lobechat/utils':
         specifier: workspace:*
         version: link:../../packages/utils
+      '@lobehub/cli':
+        specifier: 0.0.372
+        version: 0.0.372
       '@lobehub/i18n-cli':
         specifier: ^1.27.0
         version: 1.27.0(@types/react@19.3.0)(immer@11.1.18)(supports-color@9.4.0)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.2.7))(ws@8.22.0)(zod@4.6.5)
@@ -878,130 +881,6 @@ importers:
         specifier: ^1.1.4
         version: 1.2.0(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.1)(happy-dom@21.0.4)(vite@8.4.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
 
-  ../cli:
-    dependencies:
-      '@lydell/node-pty':
-        specifier: 1.2.0-beta.15
-        version: 1.2.0-beta.15
-      ws:
-        specifier: ^8.21.0
-        version: 8.22.0
-    devDependencies:
-      '@lobechat/agent-gateway-client':
-        specifier: workspace:*
-        version: link:../../packages/agent-gateway-client
-      '@lobechat/agent-tracing':
-        specifier: workspace:*
-        version: link:../../packages/agent-tracing
-      '@lobechat/const':
-        specifier: workspace:*
-        version: link:../../packages/const
-      '@lobechat/device-control':
-        specifier: workspace:*
-        version: link:../../packages/device-control
-      '@lobechat/device-gateway-client':
-        specifier: workspace:*
-        version: link:../../packages/device-gateway-client
-      '@lobechat/device-identity':
-        specifier: workspace:*
-        version: link:../../packages/device-identity
-      '@lobechat/device-mcp':
-        specifier: workspace:*
-        version: link:../../packages/device-mcp
-      '@lobechat/eval-rubric':
-        specifier: workspace:*
-        version: link:../../packages/eval-rubric
-      '@lobechat/heterogeneous-agents':
-        specifier: workspace:*
-        version: link:../../packages/heterogeneous-agents
-      '@lobechat/html-artifact':
-        specifier: workspace:*
-        version: link:../../packages/html-artifact
-      '@lobechat/local-file-shell':
-        specifier: workspace:*
-        version: link:../../packages/local-file-shell
-      '@lobechat/prompts':
-        specifier: workspace:*
-        version: link:../../packages/prompts
-      '@lobechat/tool-runtime':
-        specifier: workspace:*
-        version: link:../../packages/tool-runtime
-      '@lobechat/types':
-        specifier: workspace:*
-        version: link:../../packages/types
-      '@lobechat/utils':
-        specifier: workspace:*
-        version: link:../../packages/utils
-      '@modelcontextprotocol/client':
-        specifier: 2.4.0
-        version: 2.4.0(patch_hash=30da141e3b84d3ad8e18fc36fc9e320b23623f34f6a9cffe217613255d4ae401)
-      '@trpc/client':
-        specifier: ^11.18.0
-        version: 11.19.0(@trpc/server@11.19.0(typescript@6.0.3))(typescript@6.0.3)
-      '@types/node':
-        specifier: ^24.13.2
-        version: 24.19.1
-      '@types/semver':
-        specifier: ^7.7.1
-        version: 7.8.0
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.2
-      boxide-js:
-        specifier: ^0.1.1
-        version: 0.1.1
-      commander:
-        specifier: ^13.1.0
-        version: 13.1.0
-      dayjs:
-        specifier: ^1.11.21
-        version: 1.11.23
-      debug:
-        specifier: ^4.4.3
-        version: 4.4.3(supports-color@9.4.0)
-      diff:
-        specifier: ^8.0.4
-        version: 8.0.4
-      es-toolkit:
-        specifier: ^1.50.0
-        version: 1.52.0
-      fast-glob:
-        specifier: ^3.3.3
-        version: 3.3.3
-      ignore:
-        specifier: ^7.0.5
-        version: 7.0.11
-      picocolors:
-        specifier: ^1.1.1
-        version: 1.1.1
-      semver:
-        specifier: ^7.8.5
-        version: 7.8.5
-      superjson:
-        specifier: ^2.2.6
-        version: 2.2.6
-      tinyexec:
-        specifier: ^1.3.0
-        version: 1.3.1
-      tree-kill:
-        specifier: ^1.2.2
-        version: 1.2.2
-      tsdown:
-        specifier: ^0.21.10
-        version: 0.21.10(@typescript/native-preview@7.0.0-dev.20260707.2)(synckit@0.11.13)(typescript@6.0.3)
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      url-join:
-        specifier: ^5.0.0
-        version: 5.0.0
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.1)(happy-dom@21.0.4)(vite@8.4.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-
 packages:
 
   '@a2ui/markdown-it@0.2.4':
@@ -1317,18 +1196,6 @@ packages:
 
   '@borewit/text-codec@0.2.2':
     resolution: {integrity: sha512-DDaRehssg1aNrH4+2hnj1B7vnUGEjU6OIlyRdkMd0aUdIUvKXrJfXsy8LVtXAy7DRvYVluWbMspsRhz2lcW0mQ==}
-
-  '@boxide/protocol-rbep@0.1.1':
-    resolution: {integrity: sha512-WUy8a4HXLkpZxJ0fRa3VVCAFCZafyobkQfEVVC4MqZSL7bYSUQXnIzGKcb6vlu6GP4njyqeXVGQFPpeNBKgqwg==}
-    engines: {node: '>= 18'}
-
-  '@boxide/remote-exec@0.1.1':
-    resolution: {integrity: sha512-+ppMKZ5izQG91Mko1riuQRMU8hwXauo7s6P1qKsvZJlRJxUKY5gnDnbBo8UDpDp6C9Vrc0cLqA5rxtGcHbNLDQ==}
-    engines: {node: '>= 18'}
-
-  '@boxide/remote-fs@0.1.1':
-    resolution: {integrity: sha512-3yGNpVkVieYwDq4PleKdYZAaLlCY01+/nJUDN4naZrIoUcFFE95ztudUMDB/lbXZDrq8ke7GsjGRyavulmhUVA==}
-    engines: {node: '>= 18'}
 
   '@bufbuild/protobuf@2.13.0':
     resolution: {integrity: sha512-acq7c49vxfm1ggJ95P70TX7ABDM0vxr1SYD3BB0o0jnBLB4OAqeHyKuN+cD3w80gXEDQ2zxHpR6CUeA+O/aU9g==}
@@ -2322,6 +2189,11 @@ packages:
   '@lobehub/cli-ui@1.13.0':
     resolution: {integrity: sha512-7kXm84dc6yiniEFb/KRZv5H4g43n+xKTSpKSczlv54DY3tHSuZjBARyI/UDxFVgn7ezWYAIFuphzs0hSdhs6hw==}
     engines: {node: '>=18'}
+
+  '@lobehub/cli@0.0.372':
+    resolution: {integrity: sha512-oo69b719BBFSiGY3iJJBrUX6DblXNHfO1wnCVvBnsGz7p9GVKJ/oAy5SUai5A52I54wu/v7nc9c6AP1/1LxhDQ==}
+    engines: {node: '>=22.15'}
+    hasBin: true
 
   '@lobehub/emojilib@1.0.0':
     resolution: {integrity: sha512-s9KnjaPjsEefaNv150G3aifvB+J3P4eEKG+epY9zDPS2BeB6+V2jELWqAZll+nkogMaVovjEE813z3V751QwGw==}
@@ -3662,19 +3534,6 @@ packages:
   '@tokenizer/token@0.3.0':
     resolution: {integrity: sha512-OvjF+z51L3ov0OyAU0duzsYuvO01PH7x4t6DJx+guahgTnBHkhJdG7soQeTSFLWN3efnHyibZ4Z8l2EuWwJN3A==}
 
-  '@trpc/client@11.19.0':
-    resolution: {integrity: sha512-0MKkPq6MejsKB5Opca1Rl22KVIaqo2+A1EiXyZ8EGUsl9TLrPdpGn+Usux20TZKFwnSC2+wI/WilqNJaP4ODfw==}
-    hasBin: true
-    peerDependencies:
-      '@trpc/server': 11.19.0
-      typescript: '>=5.7.2'
-
-  '@trpc/server@11.19.0':
-    resolution: {integrity: sha512-7C1goiDurz82yFKtZUbEzjXd0Rg/jyisaIZQhdvus+1l7E6mwcEYZXjZ1US/HF8kOyz1LERL8UN3bcboJtjcyQ==}
-    hasBin: true
-    peerDependencies:
-      typescript: '>=5.7.2'
-
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs6':
     resolution: {integrity: sha512-d8a0vUFoT07wFTeifsndeBzU7m1QsIoaZHpjfgZ0tdY5RzQ9Y6ZuTXX9VvwNlkosauWiJpeup/CZvVWvo53GIA==}
     engines: {node: '>=16.20.0'}
@@ -4277,10 +4136,6 @@ packages:
   boxen@8.0.1:
     resolution: {integrity: sha512-F3PH5k5juxom4xktynS7MoFY+NUWH5LC4CnH11YB8NPew+HLpmBLCybSAEyb2F+4pRXhuhWqFesoQd6DAyc2hw==}
     engines: {node: '>=18'}
-
-  boxide-js@0.1.1:
-    resolution: {integrity: sha512-EfP/cH3RroBrpm9TYwz0njcfNuwNnWyXDG7STV/uOXwPRTvmuJNXWlWssDBZ4jCAMVa1XyteUgHQSBbW3gqtIw==}
-    engines: {node: '>= 18'}
 
   brace-expansion@1.1.21:
     resolution: {integrity: sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==}
@@ -9181,20 +9036,6 @@ snapshots:
 
   '@borewit/text-codec@0.2.2': {}
 
-  '@boxide/protocol-rbep@0.1.1':
-    dependencies:
-      '@bufbuild/protobuf': 2.13.0
-
-  '@boxide/remote-exec@0.1.1':
-    dependencies:
-      '@boxide/protocol-rbep': 0.1.1
-      '@bufbuild/protobuf': 2.13.0
-
-  '@boxide/remote-fs@0.1.1':
-    dependencies:
-      '@boxide/protocol-rbep': 0.1.1
-      '@bufbuild/protobuf': 2.13.0
-
   '@bufbuild/protobuf@2.13.0': {}
 
   '@cacheable/memory@2.2.0':
@@ -9975,6 +9816,14 @@ snapshots:
       - '@types/react'
       - bufferutil
       - react-devtools-core
+      - utf-8-validate
+
+  '@lobehub/cli@0.0.372':
+    dependencies:
+      '@lydell/node-pty': 1.2.0-beta.15
+      ws: 8.22.0
+    transitivePeerDependencies:
+      - bufferutil
       - utf-8-validate
 
   '@lobehub/emojilib@1.0.0': {}
@@ -11230,15 +11079,6 @@ snapshots:
 
   '@tokenizer/token@0.3.0': {}
 
-  '@trpc/client@11.19.0(@trpc/server@11.19.0(typescript@6.0.3))(typescript@6.0.3)':
-    dependencies:
-      '@trpc/server': 11.19.0(typescript@6.0.3)
-      typescript: 6.0.3
-
-  '@trpc/server@11.19.0(typescript@6.0.3)':
-    dependencies:
-      typescript: 6.0.3
-
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs6':
     optional: true
 
@@ -11917,12 +11757,6 @@ snapshots:
       type-fest: 4.41.0
       widest-line: 5.0.0
       wrap-ansi: 9.0.2
-
-  boxide-js@0.1.1:
-    dependencies:
-      '@boxide/protocol-rbep': 0.1.1
-      '@boxide/remote-exec': 0.1.1
-      '@boxide/remote-fs': 0.1.1
 
   brace-expansion@1.1.21:
     dependencies:

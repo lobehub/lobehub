@@ -780,7 +780,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /**
    * Identity for a WORKSPACE share connection. MUST stay byte-compatible with
-   * the CLI's `resolveWorkspaceDeviceIdentity` (apps/cli/src/device/register.ts):
+   * the CLI's `resolveWorkspaceDeviceIdentity` (apps/cli/src/device/register.ts in the Cloud repository):
    * both hash the `workspace:<id>` principal, so the same physical machine
    * enrolled into a workspace — via desktop share or `lh connect --workspace` —
    * resolves to one workspace device.

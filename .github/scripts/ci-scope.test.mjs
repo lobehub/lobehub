@@ -136,7 +136,6 @@ test('app source runs the app, server, database and E2E jobs; a test-only change
   assert.deepEqual(ran(computeScope(pr('apps/workbench/src/a.ts'))), ['app', 'e2e']);
   assert.deepEqual(ran(computeScope(pr('e2e/src/steps/a.ts'))), ['e2e', 'renderBudget']);
   assert.deepEqual(ran(computeScope(pr('locales/zh-CN/chat.json'))), ['app', 'e2e']);
-  assert.deepEqual(ran(computeScope(pr('apps/cli/src/a.ts'))), ['packages']);
   assert.deepEqual(ran(computeScope(pr('.github/scripts/pr-comment.js'))), ['packages']);
   assert.deepEqual(ran(computeScope(pr('public/favicon.ico'))), ['e2e', 'renderBudget']);
 });

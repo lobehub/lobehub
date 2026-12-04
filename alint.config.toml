@@ -495,7 +495,7 @@ lobehub = "./packages/alint/rules"
 
 # Security: no-shell-command-injection.
 [[config.group]]
-files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts", "apps/cli/src/**/*.ts", "packages/agent-runtime/src/**/*.ts", "packages/local-file-shell/src/**/*.ts", "packages/heterogeneous-agents/src/**/*.ts" ]
+files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts", "packages/agent-runtime/src/**/*.ts", "packages/local-file-shell/src/**/*.ts", "packages/heterogeneous-agents/src/**/*.ts" ]
 ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/migrations/**" ]
 [config.group.plugins]
 lobehub = "./packages/alint/rules"
@@ -559,7 +559,7 @@ lobehub = "./packages/alint/rules"
 
 # Security: no-secret-exposure.
 [[config.group]]
-files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts", "apps/cli/src/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "packages/env/src/**/*.ts" ]
+files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "packages/env/src/**/*.ts" ]
 ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/migrations/**" ]
 [config.group.plugins]
 lobehub = "./packages/alint/rules"

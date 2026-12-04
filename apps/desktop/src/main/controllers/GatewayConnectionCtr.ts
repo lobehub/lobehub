@@ -81,7 +81,7 @@ const BrowserIdentifier = 'lobe-browser';
 /**
  * Inject the lh-notify protocol into the first turn of a new hetero-agent session.
  * Tells the agent binary how to push results back to the LobeHub chat UI via `lh notify`.
- * Ported directly from apps/cli/src/tools/heteroTask.ts so desktop and CLI stay in sync.
+ * Ported directly from the CLI's tools/heteroTask.ts (Cloud repository, apps/cli) so desktop and CLI stay in sync.
  */
 function buildNotifyProtocol(lhPath: string, topicId: string): string {
   return (
@@ -732,7 +732,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   // ─── External Agent Task Execution ───
   //
-  // Mirrors apps/cli/src/tools/heteroTask.ts so that devices connected via
+  // Mirrors the CLI's tools/heteroTask.ts (Cloud repository, apps/cli) so that devices connected via
   // the desktop gateway can execute external agent tasks without requiring `lh connect`.
 
   private async runHeteroTask(args: {

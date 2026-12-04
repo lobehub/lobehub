@@ -181,22 +181,11 @@ jobs:
       - name: Verify standalone workspace manifests
         run: node --test .github/scripts/standalone-workspaces.test.mjs
 
-      - name: Install CLI deps
-        run: pnpm install
-        working-directory: apps/cli
-
-      - name: Verify CLI release automation
-        run: node --test .github/scripts/cliRelease.test.mjs
-
       - name: Verify hotfix operator CLI
         run: node --test .github/scripts/hotfixWorkflow.test.mjs
 
       - name: Verify desktop release workflows
         run: node --test .github/scripts/desktop-publish-s3.test.mjs .github/scripts/release-desktop-canary.test.mjs .github/scripts/desktop-overlay-type-check.test.mjs .github/scripts/overlayTypeErrors.test.mjs
-
-      - name: Test CLI build configuration, bundle and model-facing docs
-        run: bunx vitest run --config vitest.config.mts --silent='passed-only' tsdown.config.test.ts bundle.test.ts src/modelFacingDocs.test.ts
-        working-directory: apps/cli
 
       # Each package runs its own vitest. Two at a time with two workers each
       # fills the 4 vCPUs instead of paying every small package's startup one

@@ -20,7 +20,6 @@ export * from './auth';
 export * from './brief';
 export * from './channel';
 export * from './channelAsk';
-export * from './channelCli';
 export * from './channelCredential';
 export * from './channelDigest';
 export * from './channelMember';

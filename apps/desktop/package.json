@@ -11,9 +11,8 @@
   "author": "LobeHub",
   "main": "./shell/main.js",
   "scripts": {
-    "build:cli": "cd ../cli && cross-env MINIFY=1 bun run build",
     "build:main": "cross-env NODE_OPTIONS=--max-old-space-size=8192 npm run build:main:raw",
-    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && npm run build:cli && node scripts/assembleCore.mjs",
+    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && node scripts/assembleCore.mjs",
     "build:renderer": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.renderer.config.ts",
     "build:run-unpack": "electron .",
     "db:generate:local": "drizzle-kit generate --config drizzle.local.config.ts",
@@ -89,6 +88,7 @@
     "@lobechat/napi-loader": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/utils": "workspace:*",
+    "@lobehub/cli": "0.0.372",
     "@lobehub/i18n-cli": "^1.27.0",
     "@modelcontextprotocol/client": "~2.4.0",
     "@sentry/electron": "7.20.0",

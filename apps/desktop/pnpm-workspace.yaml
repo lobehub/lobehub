@@ -1,6 +1,5 @@
 packages:
   - '../../packages/mcp-elicitation'
-  - '../cli'
   - '../../packages/agent-gateway-client'
   - '../../packages/agent-tracing'
   - '../../packages/chat-adapter-imessage'

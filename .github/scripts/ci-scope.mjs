@@ -96,7 +96,7 @@ export function computeScope({ eventName, headRef = '', labels = [], changes, wo
       return full(`${from ?? file} was ${status.startsWith('D') ? 'deleted' : 'renamed'}`);
     }
     if (
-      (SOURCE_ROOT.test(file) || file.startsWith('apps/cli/')) &&
+      SOURCE_ROOT.test(file) &&
       !CODE_FILE.test(file) &&
       !STATIC_ASSET.test(file) &&
       // A package's own data files only matter to its tests, which Test
@@ -165,7 +165,7 @@ export function computeScope({ eventName, headRef = '', labels = [], changes, wo
     } else if (file.startsWith('scripts/')) {
       // app-project tests cover scripts/, and the build runs them
       Object.assign(scope, { app: true, e2e: true });
-    } else if (file.startsWith('apps/cli/') || file.startsWith('.github/scripts/')) {
+    } else if (file.startsWith('.github/scripts/')) {
       scope.packages = true;
     } else if (file.startsWith('e2e/')) {
       Object.assign(scope, { e2e: true, renderBudget: true });

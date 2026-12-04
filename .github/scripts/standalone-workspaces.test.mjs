@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'yaml';
 
-for (const app of ['cli', 'desktop']) {
+for (const app of ['desktop']) {
   const cliRoot = fileURLToPath(new URL(`../../apps/${app}/`, import.meta.url));
   test(`the standalone ${app} workspace contains every transitive workspace dependency`, async () => {
     const config = parse(await readFile(path.join(cliRoot, 'pnpm-workspace.yaml'), 'utf8'));
