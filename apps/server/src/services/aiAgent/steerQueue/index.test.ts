@@ -212,6 +212,8 @@ describe('startQueuedFollowUp', () => {
       // Only the run confirmed ended; the live one and the finishing run itself are not orphans.
       ['op-ended'],
       expect.any(String),
+      // A join-only follow-up it never took is not started: it stays for whoever queued it.
+      { joinOnly: false },
     );
     expect(isRunAlive).not.toHaveBeenCalledWith(expect.anything(), 'user-1', 'op-1');
     expect(startComposerRun).toHaveBeenCalledWith(
@@ -267,37 +269,6 @@ describe('startQueuedFollowUp', () => {
     );
     // The person's follow-up waits for the turn this starts to finish.
     expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), [typed.id]);
-  });
-
-  it('never starts a join-only follow-up; it goes back for whoever queued it', async () => {
-    drain.mockResolvedValue([
-      { ...followUp('steer', 1, {}), joinOnly: true },
-      followUp('typed', 2, {}),
-    ]);
-
-    await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toEqual({
-      operationId: 'op-2',
-    });
-
-    expect(startComposerRun.mock.calls[0][1].prompt).toBe('typed');
-    expect(settle).toHaveBeenCalledWith(
-      expect.objectContaining({ topicId: 'tpc-1' }),
-      expect.any(String),
-      ['steer'],
-    );
-  });
-
-  it('starts nothing when only join-only follow-ups are left', async () => {
-    drain.mockResolvedValue([{ ...followUp('steer', 1, {}), joinOnly: true }]);
-
-    await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toBeUndefined();
-
-    expect(startComposerRun).not.toHaveBeenCalled();
-    expect(settle).toHaveBeenCalledWith(
-      expect.objectContaining({ topicId: 'tpc-1' }),
-      expect.any(String),
-      ['steer'],
-    );
   });
 
   it('puts the follow-ups back when the next turn cannot start', async () => {
