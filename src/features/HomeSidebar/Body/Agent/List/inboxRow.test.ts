@@ -2,7 +2,7 @@ import { INBOX_SESSION_ID } from '@lobechat/const';
 import type { SidebarAgentItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { liftInboxRow, withoutInboxInGroups } from './inboxRow';
+import { pageWithInbox } from './inboxRow';
 
 const item = (id: string, extra: Partial<SidebarAgentItem> = {}): SidebarAgentItem =>
   ({
@@ -16,34 +16,21 @@ const item = (id: string, extra: Partial<SidebarAgentItem> = {}): SidebarAgentIt
 
 const inbox = item('inbox-row', { slug: INBOX_SESSION_ID });
 
-describe('liftInboxRow', () => {
-  it('takes Lobe AI out of a pinned list so it can lead the sidebar', () => {
-    const { inbox: lifted, lists } = liftInboxRow({
-      defaultList: [item('a')],
-      pinnedList: [item('p1'), inbox, item('p2')],
-    });
-
-    expect(lifted).toBe(inbox);
-    expect(lists.pinnedList.map((i) => i.id)).toEqual(['p1', 'p2']);
-    expect(lists.defaultList.map((i) => i.id)).toEqual(['a']);
+describe('pageWithInbox', () => {
+  it('cuts by position and keeps Lobe AI where it sorts when it is inside the page', () => {
+    const list = [item('a'), inbox, item('b'), item('c')];
+    expect(pageWithInbox(list, 3).map((i) => i.id)).toEqual(['a', 'inbox-row', 'b']);
   });
 
-  it('leaves the lists untouched when Lobe AI is hidden or absent', () => {
-    const { inbox: lifted, lists } = liftInboxRow({ defaultList: [item('a'), item('b')] });
-
-    expect(lifted).toBeUndefined();
-    expect(lists.defaultList.map((i) => i.id)).toEqual(['a', 'b']);
+  it('pulls Lobe AI into the last slot when it would fall outside the page', () => {
+    const list = [item('a'), item('b'), item('c'), inbox];
+    expect(pageWithInbox(list, 2).map((i) => i.id)).toEqual(['a', 'inbox-row']);
   });
-});
 
-describe('withoutInboxInGroups', () => {
-  it('takes Lobe AI out of the folder it was moved into', () => {
-    const { groups, inbox: lifted } = withoutInboxInGroups([
-      { id: 'g1', items: [item('x')] },
-      { id: 'g2', items: [inbox, item('y')] },
+  it('is a plain cut when Lobe AI is absent', () => {
+    expect(pageWithInbox([item('a'), item('b'), item('c')], 2).map((i) => i.id)).toEqual([
+      'a',
+      'b',
     ]);
-
-    expect(lifted).toBe(inbox);
-    expect(groups.map((g) => g.items.map((i) => i.id))).toEqual([['x'], ['y']]);
   });
 });

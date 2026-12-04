@@ -35,7 +35,7 @@ const DefaultMode = memo(() => {
   const hasInboxAgent = useHomeStore(homeAgentListSelectors.hasInboxAgent);
   const useFetchAgentList = useHomeStore((s) => s.useFetchAgentList);
   useFetchAgentList(isLogin);
-  const { defaultList, inboxItem, pinnedList, customList, privateGroupList, privateUngroupedList } =
+  const { defaultList, pinnedList, customList, privateGroupList, privateUngroupedList } =
     useAgentList(false);
   const keep = useKeepSidebarListed();
   const privatePinned = useHomeStore(homeAgentListSelectors.privatePinnedAgents, isEqual);
@@ -99,7 +99,6 @@ const DefaultMode = memo(() => {
           the standalone entry stands in until that list holds it. */}
       {!hasInboxAgent && <Inbox />}
       {/* Lobe AI's own row leads the list wherever it is pinned or filed. */}
-      {inboxItem && <SessionList dataSource={[inboxItem]} />}
       <CollapseGroup
         activeKey={sessionGroupKeys}
         items={items}

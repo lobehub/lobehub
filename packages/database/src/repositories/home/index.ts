@@ -22,7 +22,6 @@ import {
 import { type LobeChatDatabase } from '../../type';
 import { sanitizeBm25Query } from '../../utils/bm25';
 import {
-  isInboxAgentIdentity,
   keywordMatchesInboxTitle,
   listedAgentWhere,
   normalizeInboxAgentMeta,
@@ -579,14 +578,9 @@ export class HomeRepository {
       }),
     ];
 
-    // Sort all items by updatedAt descending. The inbox (LobeAI) leads its
-    // bucket: its row is rarely updated, so by recency alone the default
-    // Agent would sink below the page-size cut and vanish from the sidebar.
-    allItems.sort(
-      (a, b) =>
-        Number(isInboxAgentIdentity(b)) - Number(isInboxAgentIdentity(a)) ||
-        b.updatedAt.getTime() - a.updatedAt.getTime(),
-    );
+    // Sort all items by updatedAt descending. Lobe AI (the inbox) sorts like any
+    // other Agent; the client keeps it inside the page-size cut.
+    allItems.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
     // Categorize: pinned / grouped / ungrouped, split by visibility. Pinned
     // wins over grouping, but stays within its visibility bucket — a pinned
