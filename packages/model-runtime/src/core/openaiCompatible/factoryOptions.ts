@@ -176,7 +176,7 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
      */
     useResponse?: boolean;
     /**
-     * Consume a streaming Responses API request and aggregate its text.
+     * Send stateless (`store: false`) streaming Responses requests and aggregate their text.
      * Required by providers whose structured-output endpoint rejects non-streaming requests.
      */
     useResponseStreaming?: boolean;

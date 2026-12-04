@@ -92,6 +92,7 @@ export const generateObjectViaResponses = async (
     const stream = await runtime.client!.responses.create(
       {
         ...preparedRequest.payload,
+        store: false,
         stream: true,
       } as OpenAI.Responses.ResponseCreateParamsStreaming,
       requestOptions,

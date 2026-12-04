@@ -90,8 +90,7 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
       };
     },
     prepareRequest: (payload) => {
-      const { safety_identifier: _safetyIdentifier, ...payloadWithoutSafety } = payload;
-      const subscriptionPayload = { ...payloadWithoutSafety, store: false };
+      const { safety_identifier: _safetyIdentifier, ...subscriptionPayload } = payload;
 
       // Final capability gate for `reasoning.mode`: strip the field for models
       // the Codex backend rejects it on (see supportsReasoningMode). This runs

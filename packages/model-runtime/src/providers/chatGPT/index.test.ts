@@ -310,6 +310,8 @@ describe('LobeChatGPTAI', () => {
       tool_choice: 'required',
     });
     expect(request.safety_identifier).toBeUndefined();
+    expect(request.store).toBeUndefined();
+    expect(request.stream).toBeUndefined();
     expect(request.tools).toBeUndefined();
     expect(requestOptions.headers).toMatchObject({
       'x-openai-internal-codex-responses-lite': 'true',
