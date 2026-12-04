@@ -5,7 +5,6 @@ import { isAccountPoolRouted } from '@lobechat/heterogeneous-agents/quota';
 import { isHeteroSelectorAvailable } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -31,7 +30,6 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
 import { useChatStore } from '@/store/chat';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
-import { shinyTextStyles } from '@/styles';
 
 import ApiModeModelBar from './ApiModeModelBar';
 import HeteroPlus from './HeteroPlus';
@@ -80,28 +78,6 @@ const GuardBanner = memo<{ action?: ReactNode; hint?: string; title: string }>(
 );
 
 GuardBanner.displayName = 'GuardBanner';
-
-/**
- * A single muted line above the composer for a transient device state (a cloud
- * machine waking up), in the same register as the run-status row: no box, no icon.
- */
-const DeviceWakeHint = memo<{ action?: ReactNode; shiny?: boolean; text: string }>(
-  ({ action, shiny, text }) => (
-    <Flexbox
-      horizontal
-      align={'center'}
-      gap={8}
-      paddingBlock={'0 8px'}
-      paddingInline={14}
-      style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
-    >
-      <span className={shiny ? shinyTextStyles.shinyText : undefined}>{text}</span>
-      {action}
-    </Flexbox>
-  ),
-);
-
-DeviceWakeHint.displayName = 'DeviceWakeHint';
 
 /**
  * HeterogeneousChatInput
@@ -307,9 +283,8 @@ const HeterogeneousChatInput = memo(() => {
   };
 
   const renderDeviceWakeGuard = () => {
-    // Waking is routine, so it gets a quiet one-line hint; anything that went wrong is a warning.
-    if (deviceWaking)
-      return <DeviceWakeHint shiny text={t('platformAgent.deviceGuard.waking.title')} />;
+    // Waking is routine, so the control bar says it quietly beside the device chip; only a wake
+    // that went wrong is a warning here.
     if (!deviceWakeStalled) return null;
 
     // A refusal (no device time left, machine limit reached) is not cured by asking again: point
@@ -449,7 +424,6 @@ const HeterogeneousChatInput = memo(() => {
     !!apiModeBindingError ||
     deviceSelectionRequired ||
     deviceBlocked ||
-    deviceWaking ||
     deviceWakeStalled ||
     (!isConfigured && !isDeviceExecution && !poolRouted);
 
@@ -472,7 +446,7 @@ const HeterogeneousChatInput = memo(() => {
       <ChatInput
         skipScrollMarginWithList
         allowExpand={false}
-        controlBarSlot={<HeteroControlBar />}
+        controlBarSlot={<HeteroControlBar deviceWaking={deviceWaking} />}
         extraActionItems={extraActionItems}
         leftActions={leftActions}
         notices={notices}
