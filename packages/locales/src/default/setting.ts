@@ -6010,7 +6010,7 @@ When I am ___, I need ___
     "Couldn't save the label. Check your network and try again.",
   'workspace.auditLog.actions.budget.model_policy_removed': 'Model tier rule removed',
   'workspace.auditLog.actions.budget.model_policy_updated': 'Model tier rule updated',
-  'tab.webhook': 'Webhooks',
+  'tab.webhook': 'Developer webhooks',
   'settingsSearch.tabKeywords.webhook':
     'webhook, webhooks, callback, event, events, signing secret',
   'webhook.list.title': 'Webhooks',

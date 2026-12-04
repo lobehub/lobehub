@@ -4859,7 +4859,7 @@
   "workspaceSetting.tab.skill": "Skills",
   "workspaceSetting.tab.teams": "Teams",
   "settingsSearch.tabKeywords.webhook": "webhook, webhooks, callback, event, events, signing secret",
-  "tab.webhook": "Webhooks",
+  "tab.webhook": "Developer webhooks",
   "webhook.actions.delete": "Delete",
   "webhook.actions.deliveries": "Deliveries",
   "webhook.actions.edit": "Edit",

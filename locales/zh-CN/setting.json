@@ -4859,7 +4859,7 @@
   "workspaceSetting.tab.skill": "技能",
   "workspaceSetting.tab.teams": "团队",
   "settingsSearch.tabKeywords.webhook": "webhook, 回调, 事件, 推送, 通知, 签名密钥",
-  "tab.webhook": "Webhook",
+  "tab.webhook": "开发者 Webhook",
   "webhook.actions.delete": "删除",
   "webhook.actions.deliveries": "投递记录",
   "webhook.actions.edit": "编辑",

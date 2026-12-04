@@ -198,8 +198,8 @@ describe('settings useCategory', () => {
     expect(renderWithApiKeyFlag(true).filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
   });
 
-  // Event webhooks follow the API Key gate and sit right after it.
-  it('lists Event webhooks right after API Key, behind the same flag', () => {
+  // Developer webhooks follow the API Key gate and sit right after it.
+  it('lists Developer webhooks right after API Key, behind the same flag', () => {
     const keys = renderWithApiKeyFlag(true);
     expect(keys.filter((key) => key === SettingsTabs.Webhook)).toHaveLength(1);
     expect(keys.indexOf(SettingsTabs.Webhook)).toBe(keys.indexOf(SettingsTabs.APIKey) + 1);
