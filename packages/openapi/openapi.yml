@@ -258,7 +258,7 @@ components:
       properties:
         id:
           type: string
-          description: The run id. Post its reply to `/agent-inbox/runs/{id}/reply`.
+          description: The run id. Post its reply to `/agent/inbox/runs/{id}/reply`.
         prompt:
           type: string
           description: "Everything needed to answer, as one text: the Channel
@@ -15560,7 +15560,7 @@ paths:
           required: true
         - $ref: "#/components/parameters/WorkspaceId"
       description: "**API key scopes:** `agent:write`."
-  /api/v1/agent-inbox/runs:
+  /api/v1/agent/inbox/runs:
     get:
       operationId: agentInbox.listRuns
       description: >-
@@ -15678,7 +15678,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
       x-required-scopes: []
-  /api/v1/agent-inbox/runs/{id}/reply:
+  /api/v1/agent/inbox/runs/{id}/reply:
     post:
       operationId: agentInbox.reply
       description: >-

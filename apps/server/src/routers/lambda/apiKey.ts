@@ -74,7 +74,7 @@ const recordApiKeyAudit = async (
 export const apiKeyRouter = router({
   /**
    * Mint the inbox key of a hosted External Agent the caller owns: it lets that agent take its
-   * queued runs and post their replies (`/api/v1/agent-inbox`) and nothing else. The plaintext is
+   * queued runs and post their replies (`/api/v1/agent/inbox`) and nothing else. The plaintext is
    * returned once; the key is listed and revoked with the caller's other keys.
    */
   createAgentInboxKey: apiKeyProcedure

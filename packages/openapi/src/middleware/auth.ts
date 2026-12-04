@@ -14,7 +14,7 @@ import { extractBearerToken } from '@/utils/server/auth';
 // Create context logger namespace
 const log = debug('lobe-hono:auth-middleware');
 
-const AGENT_INBOX_PATH = '/api/v1/agent-inbox';
+const AGENT_INBOX_PATH = '/api/v1/agent/inbox';
 
 const isAgentInboxPath = (pathname: string) =>
   pathname === AGENT_INBOX_PATH || pathname.startsWith(`${AGENT_INBOX_PATH}/`);

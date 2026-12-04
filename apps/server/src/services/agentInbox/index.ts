@@ -16,7 +16,7 @@ const log = debug('lobe-server:agent-inbox');
 export { EXTERNAL_INBOX_METADATA_KEY, type ExternalInboxEntry } from './entry';
 
 export interface AgentInboxRun {
-  /** The run's id: reply to it at `/api/v1/agent-inbox/runs/{id}/reply`. */
+  /** The run's id: reply to it at `/api/v1/agent/inbox/runs/{id}/reply`. */
   id: string;
   /** Everything the agent needs to answer, as one text. */
   prompt: string;

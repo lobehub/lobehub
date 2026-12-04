@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const AgentInboxRunSchema = z
   .object({
-    id: z.string().describe('The run id. Post its reply to `/agent-inbox/runs/{id}/reply`.'),
+    id: z.string().describe('The run id. Post its reply to `/agent/inbox/runs/{id}/reply`.'),
     prompt: z
       .string()
       .describe(

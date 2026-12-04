@@ -45,7 +45,7 @@ import VideosRoutes from './videos.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
-  'agent-inbox': AgentInboxRoutes,
+  'agent/inbox': AgentInboxRoutes,
   'agent-labels': AgentLabelsRoutes,
   'agents': AgentsRoutes,
   'anthropic': AnthropicRoutes,

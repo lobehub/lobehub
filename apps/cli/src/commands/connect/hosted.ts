@@ -39,7 +39,7 @@ export const buildHostedAgentInvite = (params: {
   name: string;
   serverUrl: string;
 }) => {
-  const base = `${params.serverUrl.replace(/\/+$/, '')}/api/v1/agent-inbox`;
+  const base = `${params.serverUrl.replace(/\/+$/, '')}/api/v1/agent/inbox`;
   const expires = params.expiresAt ? new Date(params.expiresAt).toISOString().slice(0, 10) : '';
 
   return [

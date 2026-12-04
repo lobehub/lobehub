@@ -141,7 +141,7 @@ export interface HeterogeneousProviderConfig {
    * How an `external` agent's runs reach it.
    * - `device` (default): sent to the machine it is registered on (`lh connect external`);
    * - `inbox`: queued for a hosted agent that runs on its own platform. It takes them with its
-   *   agent inbox key (`/api/v1/agent-inbox`) and posts each reply there; nothing runs on any
+   *   agent inbox key (`/api/v1/agent/inbox`) and posts each reply there; nothing runs on any
    *   machine of ours.
    */
   delivery?: ExternalAgentDelivery;

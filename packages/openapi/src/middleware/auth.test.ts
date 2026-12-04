@@ -88,7 +88,7 @@ const createApp = () => {
   });
 
   app.use('*', userAuthMiddleware);
-  app.get('/api/v1/agent-inbox/runs', requireAuth, (c) => c.json({ userId: c.get('userId') }));
+  app.get('/api/v1/agent/inbox/runs', requireAuth, (c) => c.json({ userId: c.get('userId') }));
   app.get('/protected', requireAuth, (c) =>
     c.json({
       apiKeyWorkspaceId: c.get('apiKeyWorkspaceId') ?? null,
@@ -270,12 +270,12 @@ describe('OpenAPI auth middleware', () => {
     const app = createApp();
     const headers = { Authorization: `Bearer ${API_KEY_PREFIX}inboxkey00001` };
 
-    const inbox = await app.request('/api/v1/agent-inbox/runs', { headers });
+    const inbox = await app.request('/api/v1/agent/inbox/runs', { headers });
     expect(inbox.status).toBe(200);
     expect(await inbox.json()).toEqual({ userId: 'user-1' });
 
     expect((await app.request('/protected', { headers })).status).toBe(401);
-    expect((await app.request('/api/v1/agent-inboxes', { headers })).status).toBe(404);
+    expect((await app.request('/api/v1/agent/inboxes', { headers })).status).toBe(404);
   });
 
   it('should not log API Key fragments', async () => {

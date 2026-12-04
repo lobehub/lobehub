@@ -150,7 +150,7 @@ export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
  * machine of ours to run on) holds to take the runs queued for it and post their replies, as that
  * one agent. Its only scope is `agent-inbox:<agentId>`, which `isValidApiKeyScope` rejects, so it
  * is minted only by `agent.createInboxKey`. Both API key entry points accept it on the agent
- * inbox endpoints alone (`/api/v1/agent-inbox`); tRPC refuses it outright.
+ * inbox endpoints alone (`/api/v1/agent/inbox`); tRPC refuses it outright.
  */
 export const AGENT_INBOX_SCOPE_PREFIX = 'agent-inbox:';
 
