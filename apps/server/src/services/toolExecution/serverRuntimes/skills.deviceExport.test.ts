@@ -194,6 +194,26 @@ describe('file delivery from the selected device', () => {
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 
+  it('says a run without a working directory cannot export any path', async () => {
+    const result = await (
+      await runtime({ workingDirectory: undefined })
+    ).exportFile({ filename: 'out.jpg', path: '/home/agent/render/out.jpg' });
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('no working directory');
+    expect(result.content).toContain('another path will not help');
+    expect(mocks.invokeRpc).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('names the working directory a file outside it must be copied into', async () => {
+    const result = await (
+      await runtime()
+    ).exportFile({ filename: 'out.jpg', path: '/home/agent/.lobehub/skills/extracted/x/out.jpg' });
+    expect(result.success).toBe(false);
+    expect(result.content).toContain(`outside the working directory (${root})`);
+    expect(mocks.invokeRpc).not.toHaveBeenCalled();
+  });
+
   it('does not upload a symlink outside the selected root', async () => {
     await symlink(process.execPath, path.join(root, 'outside'));
     const result = await (await runtime()).exportFile({ filename: 'out.xlsx', path: 'outside' });
