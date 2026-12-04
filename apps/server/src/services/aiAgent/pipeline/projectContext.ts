@@ -1,9 +1,10 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { buildProjectContextPrompt } from '@lobechat/prompts';
+import { buildCoordinatorHandoffPrompt, buildProjectContextPrompt } from '@lobechat/prompts';
 import debug from 'debug';
 
 import { ProjectModel } from '@/database/models/project';
 
+import type { AgentShareGate } from '../shareGate';
 import { readProjectRunnersContext } from './projectRunners';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -82,6 +83,32 @@ export const buildRunProjectContextPrompt = async (
     });
   } catch (error) {
     log('execAgent: failed to build project context for %s: %O', projectId, error);
+    return;
+  }
+};
+
+/**
+ * For a run outside any project: when the agent coordinates exactly one project, the
+ * hand-off rules for it, so "have Cook do this" asked in an unbound Channel still lands
+ * in that project's group Channel instead of a private conversation. The conversation
+ * stays outside the project (no binding, no full context); an agent leading several
+ * projects gets nothing, since which one is meant cannot be told.
+ */
+export const buildCoordinatorHandoffContext = async (
+  deps: ProjectContextDeps,
+  agentId: string,
+  shareGate?: AgentShareGate,
+): Promise<string | undefined> => {
+  // A share visitor's run acts as the creator but never enters the creator's projects.
+  if (shareGate) return;
+
+  try {
+    const projectModel = new ProjectModel(deps.db, deps.userId, deps.workspaceId);
+    const coordinated = await projectModel.listCoordinatedBy(agentId, 2);
+    if (coordinated.length !== 1) return;
+    return buildCoordinatorHandoffPrompt({ project: coordinated[0] });
+  } catch (error) {
+    log('execAgent: failed to build coordinator hand-off context for %s: %O', agentId, error);
     return;
   }
 };

@@ -1,0 +1,453 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  callConnectorToolById: vi.fn(),
+  composioManifests: vi.fn(),
+  executeTool: vi.fn(),
+  getAgentToolPolicy: vi.fn(),
+  getAgentVisibility: vi.fn(),
+  queryByConnector: vi.fn(),
+  resolveByIdentifiers: vi.fn(),
+  resolveRunSettings: vi.fn(),
+  resolveTopicWorkspace: vi.fn(),
+  resolveToolSets: vi.fn(),
+  skillManifests: vi.fn(),
+}));
+
+vi.mock('@/server/routers/lambda/aiAgent/guards', () => ({
+  resolveHeteroTopicWorkspace: mocks.resolveTopicWorkspace,
+}));
+vi.mock('@/server/services/aiAgent/pipeline/runSettings', () => ({
+  resolveRunSettings: mocks.resolveRunSettings,
+}));
+vi.mock('@/server/services/aiAgent/runFacts', () => ({ createRunFacts: () => ({}) }));
+vi.mock('@/server/featureFlags', () => ({
+  getServerFeatureFlagsStateFromRuntimeConfig: async () => ({}),
+}));
+vi.mock('@lobechat/builtin-tools/featureGates', () => ({ getFeatureDisabledToolIds: () => [] }));
+vi.mock('@lobechat/builtin-tools', () => ({
+  getUnavailableBuiltinToolIds: (_: unknown, __: unknown, uninstalled: string[]) => uninstalled,
+  builtinTools: [
+    ...[
+      { discoverable: false, identifier: 'agent-signal-review' },
+      { identifier: 'lobe-agent' },
+      { identifier: 'lobe-user-memory' },
+    ].map((tool) => ({
+      ...tool,
+      manifest: {
+        api: [{ description: 'Internal', name: 'run', parameters: {} }],
+        identifier: tool.identifier,
+        meta: { title: tool.identifier },
+      },
+    })),
+    {
+      identifier: 'lobe-knowledge-base',
+      manifest: {
+        api: [{ description: 'Search knowledge', name: 'search', parameters: {} }],
+        identifier: 'lobe-knowledge-base',
+        meta: { title: 'Knowledge Base' },
+      },
+      title: 'Knowledge Base',
+    },
+  ],
+}));
+vi.mock('@/server/services/toolExecution/serverRuntimes', () => ({
+  hasServerRuntime: () => true,
+}));
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  createToolDispatchFilter: async () => () => true,
+}));
+vi.mock('@/server/services/toolExecution', () => ({
+  ToolExecutionService: class {
+    executeTool = mocks.executeTool;
+  },
+}));
+vi.mock('@/server/services/toolExecution/builtin', () => ({ BuiltinToolsExecutor: class {} }));
+vi.mock('@/server/services/mcp', () => ({ mcpService: {} }));
+vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
+vi.mock('@/server/services/connector/exec', () => ({
+  callConnectorToolById: mocks.callConnectorToolById,
+}));
+vi.mock('@/server/services/composio', () => ({
+  ComposioService: class {
+    getComposioManifests = mocks.composioManifests;
+  },
+}));
+vi.mock('@/server/services/market', () => ({
+  MarketService: class {
+    getLobehubSkillManifests = mocks.skillManifests;
+  },
+}));
+vi.mock('@/database/models/user', () => ({
+  UserModel: class {
+    getUserSettings = async () => ({});
+  },
+}));
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    existsById = async () => true;
+    getAgentToolPolicy = mocks.getAgentToolPolicy;
+    getAgentVisibility = mocks.getAgentVisibility;
+  },
+}));
+vi.mock('@/database/models/connector', () => ({
+  ConnectorModel: class {
+    resolveByIdentifiers = mocks.resolveByIdentifiers;
+    resolveToolSets = mocks.resolveToolSets;
+  },
+}));
+vi.mock('@/database/models/connectorTool', () => ({
+  ConnectorToolModel: class {
+    queryAllByConnectorIds = mocks.queryByConnector;
+  },
+}));
+vi.mock('@/database/models/connectorLink', () => ({ ConnectorLinkModel: class {} }));
+vi.mock('@/database/models/plugin', () => ({ PluginModel: class {} }));
+vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
+  KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
+}));
+
+const { HeteroToolBridge } = await import('./index');
+
+const run = { agentId: 'agt_1', operationId: 'op_1', topicId: 'tpc_1', userId: 'u_1' };
+const bridge = () => new HeteroToolBridge({} as any, run);
+
+const manifest = (identifier: string, api: string) => ({
+  api: [{ description: `${api} on ${identifier}`, name: api, parameters: { type: 'object' } }],
+  identifier,
+  meta: { title: identifier },
+});
+
+describe('HeteroToolBridge', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.executeTool.mockResolvedValue({ content: 'done', success: true });
+    mocks.resolveToolSets.mockResolvedValue([]);
+    mocks.composioManifests.mockResolvedValue([]);
+    mocks.skillManifests.mockResolvedValue([]);
+    mocks.getAgentVisibility.mockResolvedValue('private');
+    mocks.resolveByIdentifiers.mockResolvedValue([]);
+    mocks.getAgentToolPolicy.mockResolvedValue({ chatConfig: {}, plugins: [] });
+    mocks.resolveRunSettings.mockResolvedValue({
+      globalMemoryEnabled: true,
+      uninstalledBuiltinIds: [],
+    });
+    mocks.queryByConnector.mockResolvedValue([]);
+  });
+
+  it('keeps a Composio or LobeHub Skill tool the user set to need approval out of reach', async () => {
+    // The raw manifests carry no stored permissions; without them `needs_approval` ran unasked.
+    mocks.skillManifests.mockResolvedValue([
+      {
+        ...manifest('github', 'list_issues'),
+        api: [
+          { description: 'List issues', name: 'list_issues', parameters: {} },
+          { description: 'Merge a pull request', name: 'merge_pull_request', parameters: {} },
+        ],
+      },
+    ]);
+    mocks.resolveByIdentifiers.mockResolvedValue([{ id: 'c_gh', identifier: 'github' }]);
+    mocks.queryByConnector.mockResolvedValue([
+      { metadata: null, permission: 'auto', toolName: 'list_issues', userConnectorId: 'c_gh' },
+      {
+        metadata: null,
+        permission: 'needs_approval',
+        toolName: 'merge_pull_request',
+        userConnectorId: 'c_gh',
+      },
+    ]);
+
+    const result = await bridge().search({ category: 'github' });
+    expect(result).toEqual({
+      kind: 'tools',
+      tools: [expect.objectContaining({ api: 'list_issues' })],
+      total: 1,
+    });
+    await expect(
+      bridge().exec({ api: 'merge_pull_request', arguments: {}, identifier: 'github' }),
+    ).rejects.toThrow();
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('runs a builtin with the agent visibility native dispatch passes', async () => {
+    // A public agent must not reach the caller's private knowledge or documents.
+    mocks.getAgentVisibility.mockResolvedValue('public');
+
+    await bridge().exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'lobe-knowledge-base',
+    });
+
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+      expect.objectContaining({ agentId: 'agt_1', agentVisibility: 'public' }),
+    );
+  });
+
+  it('bills a builtin call to the agent at the root of the run tree', async () => {
+    // Image, video and memory embedding runtimes stamp it on their spend, which an agent's
+    // budget and per-agent usage read.
+    await new HeteroToolBridge({} as any, { ...run, billingAgentId: 'agt_root' }).exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'lobe-knowledge-base',
+    });
+
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentId: 'agt_1', billingAgentId: 'agt_root' }),
+    );
+  });
+
+  it('runs a Composio app through the builtin executor, not the MCP connector path', async () => {
+    // A Composio connector has no MCP endpoint; the MCP path fails with "no MCP server URL".
+    mocks.resolveToolSets.mockResolvedValue([
+      {
+        id: 'c1',
+        identifier: 'gmail',
+        isEnabled: true,
+        mcpServerUrl: null,
+        name: 'Gmail',
+        status: 'connected',
+        toolIdentifier: 'gmail',
+      },
+    ]);
+    mocks.composioManifests.mockResolvedValue([manifest('gmail', 'GMAIL_SEND_EMAIL')]);
+
+    const result = await bridge().exec({
+      api: 'GMAIL_SEND_EMAIL',
+      arguments: {},
+      identifier: 'gmail',
+    });
+
+    expect(result).toEqual({ content: 'done', success: true });
+    expect(mocks.callConnectorToolById).not.toHaveBeenCalled();
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiName: 'GMAIL_SEND_EMAIL',
+        identifier: 'gmail',
+        source: 'composio',
+      }),
+      expect.objectContaining({ toolManifestMap: { gmail: expect.anything() } }),
+    );
+  });
+
+  it('lists a user-defined MCP only once the agent turned it on', async () => {
+    mocks.resolveToolSets.mockResolvedValue([
+      {
+        id: 'c1',
+        identifier: 'my-mcp',
+        isEnabled: true,
+        mcpServerUrl: 'https://mcp.example.com',
+        name: 'My MCP',
+        sourceType: 'custom',
+        status: 'connected',
+        toolIdentifier: 'my-mcp',
+      },
+    ]);
+    mocks.queryByConnector.mockResolvedValue([
+      { permission: 'auto', toolName: 'ping', userConnectorId: 'c1' },
+    ]);
+    const listed = async () =>
+      ((await bridge().search({})) as { categories: { identifier: string }[] }).categories.map(
+        (category) => category.identifier,
+      );
+
+    expect(await listed()).not.toContain('my-mcp');
+
+    mocks.getAgentToolPolicy.mockResolvedValue({
+      chatConfig: {},
+      plugins: [{ identifier: 'my-mcp', mode: 'auto' }],
+    });
+    expect(await listed()).toContain('my-mcp');
+  });
+
+  it('runs a LobeHub Skill (e.g. GitHub) through the builtin executor', async () => {
+    mocks.skillManifests.mockResolvedValue([manifest('github', 'list_issues')]);
+
+    await bridge().exec({ api: 'list_issues', arguments: {}, identifier: 'github' });
+
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: 'github', source: 'lobehubSkill' }),
+      expect.anything(),
+    );
+  });
+
+  it('lists Composio and LobeHub Skill apps as connector categories', async () => {
+    mocks.composioManifests.mockResolvedValue([manifest('gmail', 'GMAIL_SEND_EMAIL')]);
+    mocks.skillManifests.mockResolvedValue([manifest('github', 'list_issues')]);
+
+    const result = await bridge().search({});
+
+    expect(result).toEqual({
+      categories: expect.arrayContaining([
+        expect.objectContaining({ identifier: 'gmail', source: 'connector' }),
+        expect.objectContaining({ identifier: 'github', source: 'connector' }),
+        expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+      ]),
+      kind: 'categories',
+    });
+  });
+
+  it('keeps the agent’s read-only memory permission', async () => {
+    mocks.getAgentToolPolicy.mockResolvedValue({
+      chatConfig: { memory: { toolPermission: 'read-only' } },
+      plugins: [],
+    });
+    await bridge().exec({ api: 'run', identifier: 'lobe-user-memory' });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ memoryToolPermission: 'read-only' }),
+    );
+  });
+
+  it.each([
+    ['memory is off', { globalMemoryEnabled: false, uninstalledBuiltinIds: [] }],
+    [
+      'the tool is uninstalled',
+      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['lobe-user-memory'] },
+    ],
+  ])('refuses the memory tool when %s', async (_, settings) => {
+    mocks.resolveRunSettings.mockResolvedValue(settings);
+    await expect(bridge().exec({ api: 'run', identifier: 'lobe-user-memory' })).rejects.toThrow(
+      'not available',
+    );
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it.each(['agent-signal-review', 'lobe-agent'])(
+    'neither lists nor runs %s, which only a native run can host',
+    async (identifier) => {
+      const result = await bridge().search({});
+      expect(result).toMatchObject({ kind: 'categories' });
+      expect(JSON.stringify(result)).not.toContain(identifier);
+      await expect(bridge().exec({ api: 'run', identifier })).rejects.toThrow('not available');
+      expect(mocks.executeTool).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('HeteroToolBridge.resolveRun', () => {
+  const dbWith = (rows: unknown[]) =>
+    ({ select: () => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }) }) as any;
+  /** Answers each lookup in turn: the operation first, then its parents up the run tree. */
+  const dbWithRows = (...rows: unknown[][]) => {
+    let next = 0;
+    return {
+      select: () => ({
+        from: () => ({ where: () => ({ limit: async () => rows[next++] ?? [] }) }),
+      }),
+    } as any;
+  };
+  const operation = {
+    agentId: 'agt_1',
+    status: 'running',
+    topicId: 'tpc_1',
+    trigger: 'chat',
+    userId: 'u_1',
+    workspaceId: null,
+  };
+  const unrecorded = {
+    operationId: 'op_local',
+    unrecordedRun: { agentId: 'agt_1', topicId: 'tpc_1' },
+    userId: 'u_1',
+  };
+
+  it('scopes an unrecorded desktop run to its topic’s workspace', async () => {
+    mocks.resolveTopicWorkspace.mockResolvedValue('ws_1');
+    await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).resolves.toMatchObject({
+      agentId: 'agt_1',
+      workspaceId: 'ws_1',
+    });
+  });
+
+  it('refuses an unrecorded run in a topic outside the user’s scope', async () => {
+    mocks.resolveTopicWorkspace.mockRejectedValue(new Error('Topic is outside the caller scope'));
+    await expect(HeteroToolBridge.resolveRun(dbWith([]), unrecorded)).rejects.toThrow(
+      'outside the caller scope',
+    );
+  });
+
+  it('bills a root run to its own agent, and never trusts the agent a desktop run names', async () => {
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, parentOperationId: null }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      }),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_1' });
+
+    mocks.resolveTopicWorkspace.mockResolvedValue(undefined);
+    const desktop = await HeteroToolBridge.resolveRun(dbWith([]), unrecorded);
+    expect(desktop.agentId).toBe('agt_1');
+    expect(desktop.billingAgentId).toBeUndefined();
+  });
+
+  it('bills a child run to the agent the user started, up the run tree', async () => {
+    const params = { operationId: 'op_child', userId: 'u_1' };
+    const child = { ...operation, agentId: 'agt_member', parentOperationId: 'op_mid' };
+    const mid = {
+      agentId: 'agt_sub',
+      parentOperationId: 'op_root',
+      topicId: 'tpc_1',
+      userId: 'u_1',
+    };
+    const root = { agentId: 'agt_root', parentOperationId: null, topicId: 'tpc_1', userId: 'u_1' };
+
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], [mid], [root]), params),
+    ).resolves.toMatchObject({ agentId: 'agt_member', billingAgentId: 'agt_root' });
+
+    // A parent on another topic or of another user is not this run's spawner, and a parent
+    // that is gone leaves the root unknown: nothing is guessed.
+    for (const parents of [
+      [[{ ...root, topicId: 'tpc_other' }]],
+      [[{ ...root, userId: 'u_other' }]],
+      [[mid], []],
+    ]) {
+      const result = await HeteroToolBridge.resolveRun(dbWithRows([child], ...parents), params);
+      expect(result.agentId).toBe('agt_member');
+      expect(result.billingAgentId).toBeUndefined();
+    }
+  });
+
+  it('follows a deep sub-agent chain to its root, and stops only past the bound', async () => {
+    const params = { operationId: 'op_child', userId: 'u_1' };
+    const child = { ...operation, agentId: 'agt_leaf', parentOperationId: 'op_0' };
+    const chain = (depth: number) => [
+      ...Array.from({ length: depth - 1 }, (_, i) => [
+        { agentId: `agt_${i}`, parentOperationId: `op_${i + 1}`, topicId: 'tpc_1', userId: 'u_1' },
+      ]),
+      [{ agentId: 'agt_root', parentOperationId: null, topicId: 'tpc_1', userId: 'u_1' }],
+    ];
+
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(12)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+    await expect(
+      HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(32)), params),
+    ).resolves.toMatchObject({ billingAgentId: 'agt_root' });
+
+    const tooDeep = await HeteroToolBridge.resolveRun(dbWithRows([child], ...chain(33)), params);
+    expect(tooDeep.billingAgentId).toBeUndefined();
+  });
+
+  it('refuses an eval run, which must not reach the user’s real memory', async () => {
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'eval' }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      }),
+    ).rejects.toThrow('eval runs');
+  });
+
+  it('refuses a bot run, whose sender may not be the owner', async () => {
+    const params = { operationId: 'op_1', userId: 'u_1' };
+    await expect(
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'bot' }]), params),
+    ).rejects.toThrow('bot conversations');
+    await expect(HeteroToolBridge.resolveRun(dbWith([operation]), params)).resolves.toMatchObject({
+      agentId: 'agt_1',
+    });
+  });
+});

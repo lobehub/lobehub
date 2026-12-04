@@ -240,4 +240,46 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
 
     expect(installedPluginsArg().some((p) => p.identifier === 'plugin-a')).toBe(false);
   });
+
+  describe('user-defined MCP', () => {
+    const manifestIds = () =>
+      Object.keys(mockCreateOperation.mock.calls[0][0].toolSet.manifestMap ?? {});
+    const customMcp = connectorOf({ id: 'c2', identifier: 'my-mcp', sourceType: 'custom' });
+
+    beforeEach(() => {
+      mockResolveAllConnectors.mockResolvedValue([customMcp]);
+      mockConnectorToolQueryAll.mockResolvedValue([
+        { permission: 'auto', toolName: 'x', userConnectorId: 'c2' },
+      ]);
+    });
+
+    it('stays out of a run until the agent turns it on', async () => {
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).not.toContain('my-mcp');
+    });
+
+    it('is found on demand once the agent turned it on', async () => {
+      mockGetAgentConfig.mockResolvedValue({
+        chatConfig: {},
+        id: 'agent-1',
+        model: 'gpt-4',
+        plugins: [{ identifier: 'my-mcp', mode: 'auto' }],
+        provider: 'openai',
+        systemRole: 'You are a helper',
+      });
+
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).toContain('my-mcp');
+    });
+
+    it('keeps the connector default for a row the agent owns', async () => {
+      mockResolveAllConnectors.mockResolvedValue([{ ...customMcp, agentId: 'agent-1' }]);
+
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).toContain('my-mcp');
+    });
+  });
 });

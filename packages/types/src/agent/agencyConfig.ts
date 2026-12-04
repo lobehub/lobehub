@@ -4,9 +4,9 @@ import type { AgentGraph } from './graph';
 import { hasAnyCliFlag, hasCliConfigKey } from './heteroCliArgs';
 import type { HeterogeneousAgentType, LocalHeterogeneousAgentType } from './heterogeneousAgent';
 import {
+  EXTERNAL_AGENT_TYPES,
   HETEROGENEOUS_AGENT_CONFIGS,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './heterogeneousAgent';
 import type {
   CodexSpeedMode,
@@ -121,10 +121,13 @@ export type HeterogeneousApiConfig =
  *   spawned as a child process on the desktop or a connected device; uses
  *   `command`, `args`, `env`, `systemContext`.
  *
- * - **Platform task** (`openclaw` | `hermes`): runs on this desktop when
- *   `executionTarget` is `local`, or on a machine connected via `lh connect`
- *   when it is `device`. `platformAgentId` selects the named platform agent.
+ * - **External agent** (`openclaw` | `hermes` | `external`): an agent with its own
+ *   runtime, identity and memory, run one turn at a time on this desktop when
+ *   `executionTarget` is `local`, or on a machine connected via `lh connect` when it
+ *   is `device`. `externalAgentId` selects which one (see its doc).
  */
+export type ExternalAgentDelivery = 'device' | 'inbox';
+
 export interface HeterogeneousProviderConfig {
   /** Credential-free API binding used when `authMode` is `api`. */
   apiConfig?: HeterogeneousApiConfig;
@@ -135,6 +138,14 @@ export interface HeterogeneousProviderConfig {
   /** Command to spawn the agent (e.g. 'claude') (local CLI only). */
   command?: string;
   /**
+   * How an `external` agent's runs reach it.
+   * - `device` (default): sent to the machine it is registered on (`lh connect external`);
+   * - `inbox`: queued for a hosted agent that runs on its own platform. It takes them with its
+   *   agent inbox key (`/api/v1/agent/inbox`) and posts each reply there; nothing runs on any
+   *   machine of ours.
+   */
+  delivery?: ExternalAgentDelivery;
+  /**
    * Reasoning effort, surfaced through the chat-input model selector and
    * translated into the provider-specific CLI flags/config at spawn time.
    * Omitted or `'default'` values are displayed as Default in the UI and are
@@ -144,6 +155,14 @@ export interface HeterogeneousProviderConfig {
   effort?: HeterogeneousReasoningEffort;
   /** Custom environment variables (local CLI only). */
   env?: Record<string, string>;
+  /**
+   * Which external agent runs this agent (external agents only).
+   * - `external`: the id the agent is registered under on its device
+   *   (`~/.lobehub/external-agents/<id>.json`), which holds its command;
+   * - `openclaw`: the named OpenClaw agent (defaults to `'main'`);
+   * - `hermes`: unused.
+   */
+  externalAgentId?: string;
   /**
    * Amp agent mode, surfaced through the chat-input selector and translated
    * into `--mode <mode>` at spawn time. Omitted or `'default'` values leave
@@ -157,11 +176,7 @@ export interface HeterogeneousProviderConfig {
    * so the CLI can keep its own settings, env vars, and account defaults.
    */
   model?: string;
-  /**
-   * Platform-side agent identifier used by remote device runtimes.
-   * - openclaw: selects the named agent (defaults to `'main'`)
-   * - hermes: reserved for future use
-   */
+  /** @deprecated Read through `resolveExternalAgentId`; written by older clients for OpenClaw. */
   platformAgentId?: string;
   /**
    * Speed mode (Codex only), surfaced through the chat-input model selector
@@ -382,8 +397,17 @@ export const applyTopicModelToHeterogeneousProvider = (
 const HETEROGENEOUS_AGENT_TYPES = new Set<string>([
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
   ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
-  ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+  ...EXTERNAL_AGENT_TYPES,
 ]);
+
+/**
+ * The external agent an agent row runs on. Older clients wrote OpenClaw's agent name as
+ * `platformAgentId`; it is read as the same thing.
+ */
+export const resolveExternalAgentId = (
+  config: Pick<HeterogeneousProviderConfig, 'externalAgentId' | 'platformAgentId'> | undefined,
+): string | undefined =>
+  config?.externalAgentId?.trim() || config?.platformAgentId?.trim() || undefined;
 
 const LEGACY_COMMAND_INFERENCE_TYPES = new Set<LocalHeterogeneousAgentType>([
   'claude-code',

@@ -401,8 +401,9 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
   },
   {
     auth: {
-      docsUrl: 'https://docs.qoder.com/cli/auth.md',
-      errorMessage: 'Qoder could not authenticate. Run `qodercli login`, then retry.',
+      docsUrl: 'https://docs.qoder.com/cli/authentication',
+      errorMessage:
+        'Qoder could not authenticate. Run `qoder login` or `qodercli login`, then retry.',
       patterns: [...COMMON_AUTH_REQUIRED_PATTERNS, 'not logged in', 'please run \\/login'],
       signInCommand: 'qodercli login',
     },
@@ -414,7 +415,7 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
         'curl -fsSL https://qoder.com/install | bash',
         'npm install -g @qoder-ai/qodercli',
       ],
-      docsUrl: 'https://docs.qoder.com/cli/install.md',
+      docsUrl: 'https://docs.qoder.com/cli/installation',
     },
     kind: 'local-cli',
     menuKey: 'newQoderAgent',
@@ -455,7 +456,7 @@ export const LOCAL_HETEROGENEOUS_AGENT_TYPES = HETEROGENEOUS_AGENT_CONFIGS.map((
 
 export const LocalHeterogeneousAgentTypeSchema = z.enum(LOCAL_HETEROGENEOUS_AGENT_TYPES);
 
-export interface RemoteHeterogeneousAgentCliDescriptor {
+export interface ExternalAgentCliDescriptor {
   command: string;
   validation: {
     helpKeywords?: readonly string[];
@@ -465,12 +466,88 @@ export interface RemoteHeterogeneousAgentCliDescriptor {
   wellKnownHomePaths?: readonly string[];
 }
 
-export interface RemoteHeterogeneousAgentDescriptor {
-  cli: RemoteHeterogeneousAgentCliDescriptor;
-  kind: 'remote-task';
+/**
+ * How a device runs one turn of an external agent and gets its answer back. Every external
+ * agent — the built-in presets and the ones a person registers on their own machine — is run
+ * from this one description, so adding an agent never needs a new code path.
+ *
+ * Placeholders in `args` / `resumeArgs`:
+ * - `{prompt}`: the turn's prompt (with the notify protocol appended when `reply` is `notify`);
+ * - `{sessionId}`: LobeHub's stable key for the conversation (the topic, or the operation for a
+ *   group member), for agents that take a caller-chosen session id;
+ * - `{agentId}`: the agent selected inside the external runtime (e.g. an OpenClaw agent name);
+ * - `{resumeId}`: the session id the agent itself printed last turn (`session.capture`).
+ *
+ * When no argument carries `{prompt}`, the prompt is written to the process's stdin instead.
+ */
+export interface ExternalAgentInvocation {
+  args: readonly string[];
+  /** `{agentId}` when the agent row does not pick one. */
+  defaultAgentId?: string;
+  /**
+   * - `notify`: the agent reports back itself through `lh notify` (it needs a shell);
+   * - `stdout`: whatever the process prints is posted as the reply when it exits.
+   */
+  reply: 'notify' | 'stdout';
+  /** Appended when a previous turn captured a session id; carries `{resumeId}`. */
+  resumeArgs?: readonly string[];
+  /**
+   * How turns of one conversation are linked. Omitted: every turn starts fresh (unless
+   * `{sessionId}` in `args` already links them). `capture`: a regex whose first group is the
+   * agent's own session id, read from `from` after each turn and passed back via `resumeArgs`.
+   */
+  session?: { capture: string; from: 'stderr' | 'stdout' };
+}
+
+/** A built-in external agent: a known runtime LobeHub can find, validate and run. */
+export interface ExternalAgentDescriptor {
+  cli: ExternalAgentCliDescriptor;
+  invocation: ExternalAgentInvocation;
+  kind: 'external';
   title: string;
   type: string;
 }
+
+/**
+ * The agent type of an external agent the person registered on their own device
+ * (`lh agent connect --exec`). Its invocation lives only in that device's registry, and the agent
+ * row names it by `externalAgentId` — the server never stores a command for a device to run.
+ */
+export const CUSTOM_EXTERNAL_AGENT_TYPE = 'external';
+
+/**
+ * One external agent registered on a device, as the device's registry file holds it. The file is
+ * the only place its command lives.
+ */
+export const ExternalAgentRegistrationSchema = z.object({
+  args: z.array(z.string()).default([]),
+  avatar: z.string().optional(),
+  command: z.string().min(1),
+  description: z.string().optional(),
+  reply: z.enum(['notify', 'stdout']).default('stdout'),
+  resumeArgs: z.array(z.string()).optional(),
+  session: z
+    .object({ capture: z.string().min(1), from: z.enum(['stderr', 'stdout']).default('stderr') })
+    .optional(),
+  title: z.string().min(1),
+});
+
+export type ExternalAgentRegistration = z.infer<typeof ExternalAgentRegistrationSchema>;
+
+/** A registered external agent as a device scan reports it — never its command. */
+export interface ExternalAgentListing {
+  available: boolean;
+  avatar?: string;
+  description?: string;
+  id: string;
+  reason?: string;
+  title: string;
+}
+
+/** @deprecated Use `ExternalAgentCliDescriptor`. */
+export type RemoteHeterogeneousAgentCliDescriptor = ExternalAgentCliDescriptor;
+/** @deprecated Use `ExternalAgentDescriptor`. */
+export type RemoteHeterogeneousAgentDescriptor = ExternalAgentDescriptor;
 
 /**
  * A runtime LobeHub drives over a protocol instead of parsing a CLI's JSONL
@@ -510,7 +587,7 @@ export const LocalExecutionHeterogeneousAgentTypeSchema = z.enum([
   ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
 ]);
 
-export const REMOTE_HETEROGENEOUS_AGENT_CONFIGS = [
+export const EXTERNAL_AGENT_CONFIGS = [
   {
     cli: {
       command: 'openclaw',
@@ -521,7 +598,23 @@ export const REMOTE_HETEROGENEOUS_AGENT_CONFIGS = [
       },
       wellKnownHomePaths: ['.openclaw/bin/openclaw', '.local/bin/openclaw'],
     },
-    kind: 'remote-task',
+    // `openclaw agent --local` handles one message and exits; `--session-id` links the turns
+    // into one conversation on disk. OpenClaw reports back through `lh notify`.
+    invocation: {
+      args: [
+        'agent',
+        '--agent',
+        '{agentId}',
+        '--session-id',
+        '{sessionId}',
+        '--message',
+        '{prompt}',
+        '--local',
+      ],
+      defaultAgentId: 'main',
+      reply: 'notify',
+    },
+    kind: 'external',
     title: 'OpenClaw',
     type: 'openclaw',
   },
@@ -531,23 +624,50 @@ export const REMOTE_HETEROGENEOUS_AGENT_CONFIGS = [
       validation: { keywords: ['hermes'] },
       wellKnownHomePaths: ['.local/bin/hermes'],
     },
-    kind: 'remote-task',
+    // In `--quiet` mode stdout is the answer alone, and the session id to resume next turn is
+    // printed to stderr.
+    invocation: {
+      args: ['chat', '--query', '{prompt}', '--quiet', '--accept-hooks'],
+      reply: 'stdout',
+      resumeArgs: ['--resume', '{resumeId}'],
+      session: { capture: '^session_id:\\s*(\\S+)\\s*$', from: 'stderr' },
+    },
+    kind: 'external',
     title: 'Hermes',
     type: 'hermes',
   },
-] as const satisfies readonly RemoteHeterogeneousAgentDescriptor[];
+] as const satisfies readonly ExternalAgentDescriptor[];
+
+/** @deprecated Use `EXTERNAL_AGENT_CONFIGS`. */
+export const REMOTE_HETEROGENEOUS_AGENT_CONFIGS = EXTERNAL_AGENT_CONFIGS;
+
+/** Every external agent type: the built-in presets, then agents registered on a device. */
+export const EXTERNAL_AGENT_TYPES = [
+  ...EXTERNAL_AGENT_CONFIGS.map(({ type }) => type),
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+] as const;
+
+export const isExternalAgentType = (type: string | undefined): type is ExternalAgentType =>
+  !!type && (EXTERNAL_AGENT_TYPES as readonly string[]).includes(type);
+
+export const getExternalAgentPreset = (type: string) =>
+  EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
 
 export type HeterogeneousAgentDescriptor =
   | (typeof HETEROGENEOUS_AGENT_CONFIGS)[number]
   | (typeof LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS)[number]
-  | (typeof REMOTE_HETEROGENEOUS_AGENT_CONFIGS)[number];
+  | (typeof EXTERNAL_AGENT_CONFIGS)[number];
 
 export type HeterogeneousAgentMenuLabelKey =
   (typeof HETEROGENEOUS_AGENT_CONFIGS)[number]['menuLabelKey'];
 export type LocalHeterogeneousAgentType = (typeof HETEROGENEOUS_AGENT_CONFIGS)[number]['type'];
 export type LocalRuntimeHeterogeneousAgentType =
   (typeof LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS)[number]['type'];
-export type RemoteHeterogeneousAgentType =
-  (typeof REMOTE_HETEROGENEOUS_AGENT_CONFIGS)[number]['type'];
+/** A built-in external agent preset (`openclaw`, `hermes`). */
+export type ExternalAgentPresetType = (typeof EXTERNAL_AGENT_CONFIGS)[number]['type'];
+/** Every external agent type: the presets plus agents registered on a device. */
+export type ExternalAgentType = ExternalAgentPresetType | typeof CUSTOM_EXTERNAL_AGENT_TYPE;
+/** @deprecated Use `ExternalAgentType`. */
+export type RemoteHeterogeneousAgentType = ExternalAgentType;
 export type HeterogeneousAgentType =
-  LocalHeterogeneousAgentType | LocalRuntimeHeterogeneousAgentType | RemoteHeterogeneousAgentType;
+  LocalHeterogeneousAgentType | LocalRuntimeHeterogeneousAgentType | ExternalAgentType;

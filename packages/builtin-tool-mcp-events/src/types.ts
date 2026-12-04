@@ -34,11 +34,8 @@ export interface SubscribeEventArgs {
   arguments?: Record<string, unknown>;
   /** 连接器 identifier */
   connector: string;
-  /**
-   * Subscribing from a Channel Thread: `thread` (default) posts each event's result to that
-   * Thread, `channel` to the Channel's main timeline. Ignored outside a Thread.
-   */
-  deliverTo?: 'channel' | 'thread';
+  /** Post to the current conversation, the default direct Channel, or only the run's Topic. */
+  deliverTo?: 'channel' | 'thread' | 'topic';
   /** 事件到达时 agent 应该做什么 */
   instructions: string;
   /** 事件类型名 */
@@ -49,7 +46,7 @@ export interface SubscribeEventArgs {
 export interface McpEventSubscriptionSummary {
   arguments: Record<string, unknown>;
   connector: { identifier: string; name: string };
-  /** Where each event's result is posted, for a subscription made in a Channel. */
+  /** Where each event’s result is posted when a Channel target is set. */
   deliversTo?: 'channel' | 'thread';
   /**
    * The event it follows: fixed for its life, and what every wake message carries as

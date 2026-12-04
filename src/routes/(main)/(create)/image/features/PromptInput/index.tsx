@@ -22,6 +22,7 @@ import {
   GenerationPromptInput,
   GenerationVisibilitySelector,
   InlineImageReference,
+  useGenerationModelAction,
   useImageGenerationModelNotice,
 } from '@/routes/(main)/(create)/features/GenerationInput';
 import {
@@ -51,6 +52,7 @@ import {
 } from '@/store/image/slices/generationConfig/hooks';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/slices/auth/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import PromptTitle from './Title';
 import { useImageReferenceUpload } from './useImageReferenceUpload';
@@ -191,6 +193,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   );
   const { notice: modelNotice, isModelUnavailable } = useImageGenerationModelNotice();
   const { showDimensionControl } = useDimensionControl();
+  const { modelAction, modelIconSize } = useGenerationModelAction();
+  const { space4xl } = useDensityTokens();
 
   useFetchAiImageConfig();
 
@@ -289,7 +293,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
     : undefined;
 
   return (
-    <Flexbox gap={32} width={'100%'}>
+    <Flexbox gap={space4xl} width={'100%'}>
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'image'} />
       <GenerationPromptInput
@@ -341,11 +345,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
               }}
             >
               <ActionIcon
-                icon={<ModelIcon model={currentModel ?? ''} size={22} />}
-                size={{
-                  blockSize: 36,
-                  size: 20,
-                }}
+                icon={<ModelIcon model={currentModel ?? ''} size={modelIconSize} />}
+                size={modelAction}
               />
             </ModelSwitchPanel>
             <ConfigAction

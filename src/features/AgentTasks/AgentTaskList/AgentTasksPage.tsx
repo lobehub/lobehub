@@ -3,6 +3,7 @@ import {
   Button,
   Flexbox,
   Pagination,
+  Spin,
   TabsIndicator,
   TabsList,
   TabsRoot,
@@ -138,6 +139,38 @@ export const resolveHeaderEmptyHero = ({
   isEmptyHero: boolean;
   isOrdinaryCollection: boolean;
 }) => isOrdinaryCollection && isEmptyHero && !hasOnlyArchivedTasks;
+
+/**
+ * Which request the header's refresh spinner follows: the surface actually
+ * rendered. The scheduled calendar loads (and polls) its own month, so it gets
+ * none; the empty hero replaces the board, so there the page's list request is
+ * what the user sees.
+ */
+export const resolveHeaderRefreshing = ({
+  boardRevalidating,
+  collectionRevalidating,
+  isBoardView,
+  isCalendarView,
+  isEmptyHero,
+  isMineBoard,
+  isOrdinaryCollection,
+  listRevalidating,
+}: {
+  boardRevalidating: boolean;
+  collectionRevalidating: boolean;
+  isBoardView: boolean;
+  isCalendarView: boolean;
+  isEmptyHero: boolean;
+  isMineBoard: boolean;
+  isOrdinaryCollection: boolean;
+  listRevalidating: boolean;
+}): boolean => {
+  if (isCalendarView) return false;
+  if (isOrdinaryCollection) {
+    return isBoardView && !isEmptyHero ? boardRevalidating : listRevalidating;
+  }
+  return isMineBoard ? boardRevalidating : collectionRevalidating;
+};
 
 interface AgentTasksPageProps {
   /**
@@ -356,7 +389,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     : agentId
       ? { agentId }
       : { allAgents: true };
-  const { error, isLoading, mutate, queryKey } = useFetchTaskList({
+  const { error, isLoading, isRevalidating, mutate, queryKey } = useFetchTaskList({
     ...listScope,
     automated: false,
     complete: isListView,
@@ -580,6 +613,20 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     [searchParams, setSearchParams],
   );
 
+  // A persisted copy paints at once and can be stale: show the refresh in the
+  // header, like the sidebar's topic list, instead of letting it pass as current.
+  const [isBoardRevalidating, setBoardRevalidating] = useState(false);
+  const isRefreshing = resolveHeaderRefreshing({
+    boardRevalidating: isBoardRevalidating,
+    collectionRevalidating: collectionSWR.isRevalidating,
+    isBoardView,
+    isCalendarView,
+    isEmptyHero,
+    isMineBoard,
+    isOrdinaryCollection,
+    listRevalidating: isRevalidating,
+  });
+
   const headerVisibility = getTaskPageHeaderVisibility({
     agentId,
     isEmptyHero: resolveHeaderEmptyHero({
@@ -636,8 +683,13 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     <TaskListOriginContext value={taskListOrigin}>
       <Flexbox flex={1} height={'100%'}>
         <NavHeader
-          left={headerLeft}
           styles={showGoalsAndTasksTabs ? undefined : { left: { gap: 8, paddingLeft: 4 } }}
+          left={
+            <Flexbox horizontal align={'center'} gap={8}>
+              {headerLeft}
+              {isRefreshing && <Spin size="small" variant="network" />}
+            </Flexbox>
+          }
           right={
             <Flexbox horizontal align={'center'} gap={4}>
               {showFind && <TaskListFind content={filter?.content} onChange={handleFindChange} />}
@@ -737,6 +789,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                     : 'taskList.mine.emptyAssigned',
                 )
               }
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : !isOrdinaryCollection ? (
@@ -822,6 +875,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               options={viewOptions}
               projectId={projectId}
               routeScope={routeScope}
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : (

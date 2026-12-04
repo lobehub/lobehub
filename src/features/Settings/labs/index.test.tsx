@@ -97,10 +97,10 @@ describe('Labs settings page', () => {
     expect(screen.getByText('group.desktop')).toBeDefined();
   });
 
-  it('renders the message text selection actions lab toggle', () => {
+  it('no longer lists message text selection actions, which left Labs', () => {
     renderPage();
 
-    expect(screen.getByText('features.messageTextSelectionActions.title')).toBeDefined();
+    expect(screen.queryByText('features.messageTextSelectionActions.title')).toBeNull();
   });
 
   it('renders the desktop split view as an alpha lab toggle', () => {

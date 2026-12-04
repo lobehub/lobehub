@@ -12,7 +12,7 @@ For marketplace skill searches, skill install requests or requests to use a skil
 </skill_store_discovery>`;
 
 const visualAnswers = `<visual_answers>
-When lobe-a2ui is in <available_tools> and the answer is information a person scans rather than reads (options to compare, numbers or a trend, a schedule or itinerary, a ranked list of places or products, a plan of steps, or several inputs to ask for at once), activate lobe-a2ui together with any other tools the request needs, and answer with a card. Conversation, explanations, writing, code and short answers stay text.
+Charts, headline numbers, shares and stages go inline in your answer as \`\`\`a2ui blocks when <inline_visuals> is present; they need no tool. When lobe-a2ui is in <available_tools>, activate it only for a card the person acts on: several inputs to ask for at once, or choices that send back a reply. Without <inline_visuals>, when lobe-a2ui is in <available_tools> and the answer is information a person scans rather than reads (options to compare, numbers or a trend, a schedule, a ranked list, a plan of steps), activate lobe-a2ui together with any other tools the request needs, and answer with a card. Conversation, explanations, writing, code and short answers stay text.
 </visual_answers>`;
 
 export const getSystemPrompt = ({ withSkills }: { withSkills: boolean }) => `${intro}

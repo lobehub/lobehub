@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useMemo } from 'react';
 
+import StarterAgentsCard from '@/business/client/features/StarterAgentsCard';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useHomeStore } from '@/store/home';
@@ -107,6 +108,7 @@ const AgentListContent = memo<AgentListContentProps>(({ hideInbox, onMoreClick }
         groupId={SessionDefaultGroup.Default}
         onMoreClick={onMoreClick}
       />
+      <StarterAgentsCard />
     </>
   );
 });

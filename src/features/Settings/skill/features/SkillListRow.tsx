@@ -8,6 +8,8 @@ import { createContext, memo, type ReactNode, use } from 'react';
 
 import NavItem, { type NavItemProps } from '@/features/NavPanel/components/NavItem';
 import { useInterfaceDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 /**
  * `nav` is the compact sidebar row beside a detail pane; `page` is the
@@ -42,8 +44,8 @@ const styles = stylex.create({
     width: 32,
   },
   iconTileCatalog: {
-    height: 40,
-    width: 40,
+    height: densityTokens['--lobe-density-list-icon-size'],
+    width: densityTokens['--lobe-density-list-icon-size'],
   },
   row: {
     minHeight: 64,
@@ -53,7 +55,7 @@ const styles = stylex.create({
     minHeight: 48,
   },
   rowCatalog: {
-    minHeight: 60,
+    minHeight: `calc(${densityTokens['--lobe-density-list-icon-size']} + 20px)`,
   },
   trailing: {
     alignItems: 'center',
@@ -122,7 +124,7 @@ const SkillListRow = memo<SkillListRowProps>(
         data-agent-type={agentType}
         data-testid={testId}
         gap={12}
-        paddingBlock={compact && !isCatalog ? 6 : 8}
+        paddingBlock={densityVars.spaceSm}
         paddingInline={isCatalog ? 8 : 12}
         variant={'borderless'}
         onClick={onClick}

@@ -280,6 +280,28 @@ export default {
   'audioPlayer.pause': 'Pause audio',
   'audioPlayer.play': 'Play audio',
   'audioPlayer.seek': 'Seek audio',
+  'agentDeliveries.column.cost': 'Cost',
+  'agentDeliveries.column.delivery': 'Delivery',
+  'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.result': 'Result',
+  'agentDeliveries.column.settledAt': 'Delivered at',
+  'agentDeliveries.empty':
+    'No deliveries yet. Each conversation, thread or task this Agent finishes shows up here once it is archived.',
+  'agentDeliveries.loadError': 'Could not load the deliveries.',
+  'agentDeliveries.loadMore': 'Load more',
+  'agentDeliveries.result.firstPass': 'Passed first time',
+  'agentDeliveries.result.rejected': 'Turned down',
+  'agentDeliveries.result.reworked': 'Reworked {{count}}×',
+  'agentDeliveries.result.unmeasured': 'Not measured',
+  'agentDeliveries.retry': 'Retry',
+  'agentDeliveries.summary.avgCost': 'Average cost',
+  'agentDeliveries.summary.delivered': 'Delivered',
+  'agentDeliveries.summary.firstPassRate': 'First-pass rate',
+  'agentDeliveries.summary.firstPassDesc': '{{firstPass}} of {{rounded}} measured',
+  'agentDeliveries.summary.medianDuration': 'Typical working time',
+  'agentDeliveries.untitled': 'Untitled delivery',
+  'agentDeliveries.visibility.requested':
+    'Showing the deliveries you asked for. Workspace owners and admins see every one.',
   'agentBuilder.installPlugin.authRequired': 'Cloud MCP requires sign-in to continue',
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':
@@ -319,6 +341,13 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingUpload.cancel': 'Cancel',
+  'pendingUpload.discard': 'Discard',
+  'pendingUpload.retry': 'Retry',
+  'pendingUpload.status.sendFailed': 'Not sent. Retry, or discard this message.',
+  'pendingUpload.status.uploadFailed':
+    'An attachment failed to upload, so this message was not sent.',
+  'pendingUpload.status.uploading': 'Uploading attachments… {{progress}}%',
   'permission.configAccess.agentChatOnly':
     'You can only use this Agent, not configure it. You were returned to chat.',
   'permission.configAccess.agentManageRestricted':
@@ -817,6 +846,9 @@ export default {
     'Bind the agent to a pool of its own type in its environment settings.',
   'heteroAgent.accountPool.error.viewPool': 'View pool',
   'heteroAgent.accountPool.error.retry': 'Retry',
+  'heteroAgent.deviceRejected.fallback':
+    'The device did not give a reason. Check its connection, then retry.',
+  'heteroAgent.deviceRejected.title': 'The device declined this run',
   'heteroAgent.claudeQuota.manage.modeAutoHint':
     'Route each run to the account with the most weekly headroom.',
   'heteroAgent.claudeQuota.manage.modeManual': 'Pin one',
@@ -1094,6 +1126,7 @@ export default {
     'The cloud machine is still starting. A run on it waits until it is ready.',
   'heteroAgent.executionTarget.wakeUpgradeAction': 'View plans & balance',
   'heteroAgent.executionTarget.wakesWhenUsed': 'Wakes when used',
+  'heteroAgent.executionTarget.codingPlanTag': 'Coding plan',
   'hideForYou':
     "Direct message content is hidden. Please enable 'Show Direct Message Content' in settings to view.",
   'history.title': 'The Agent will keep only the latest {{count}} messages.',
@@ -1274,6 +1307,7 @@ export default {
   'mention.marketInstall.failed':
     '{{names}} isn’t available right now. The message was not sent; try again.',
   'mention.title': 'Mention Members',
+  'messageImage.loading': 'Loading image',
   'messageAction.codexEdit.alreadySubmitting': 'This edit is already being submitted',
   'messageAction.codexEdit.branchFailed':
     'Could not create the new topic. Your edit is kept; try sending again.',
@@ -1818,6 +1852,7 @@ export default {
   'connectAgent.providerDesc.pi': 'Minimal coding agent CLI',
   'connectAgent.providerDesc.qoder': 'Qoder coding agent CLI',
   'connectAgent.providerDesc.trae': 'TRAE Enterprise coding agent CLI',
+  'connectAgent.providerDesc.external': 'An agent registered on the device',
   'connectAgent.providerDesc.openclaw': 'Personal agent platform',
   'connectAgent.providerDesc.hermes': 'Personal agent platform',
 
@@ -1833,6 +1868,13 @@ export default {
     'This agent has no bound device. Edit the agent profile to configure one.',
   'platformAgent.deviceGuard.refresh': 'Refresh',
   'platformAgent.deviceGuard.configure': 'Configure',
+  'platformAgent.deviceGuard.wakeFailed.desc': 'Check your plan and try again.',
+  'platformAgent.deviceGuard.wakeFailed.title': "Couldn't start the cloud machine",
+  'platformAgent.deviceGuard.wakeRetry': 'Try again',
+  'platformAgent.deviceGuard.wakeStarting.desc':
+    "It hasn't come online yet. Try again in a moment.",
+  'platformAgent.deviceGuard.wakeStarting.title': 'The cloud machine is still starting',
+  'platformAgent.deviceGuard.waking.title': 'Waking up the cloud machine…',
   'newPage': 'Create Page',
   'noReply.reason.already_handled': 'Someone else is on it',
   'noReply.reason.duplicate': 'Already answered',
@@ -1861,11 +1903,22 @@ export default {
   'operation.sendMessage': 'Sending message',
   'owner': 'Group owner',
   'pageCopilot.title': 'Page Agent',
+  'messageReply.label': 'Reply to {{sender}}:',
+  'messageReply.remove': 'Remove reply',
   'pageSelection.lines': 'Lines {{start}}-{{end}}',
   'pageSelection.reference': 'Selected Text',
   'textSelection.copied': 'Copied',
   'textSelection.copy': 'Copy',
-  'textSelection.quote': 'Quote',
+  'textSelection.explain': 'Explain',
+  'textSelection.more': 'More actions',
+  'textSelection.presetBusy': 'Available once the current reply finishes',
+  'textSelection.presetPrompt.explain': 'Explain the quoted text.',
+  'textSelection.presetPrompt.search':
+    'Search the web for the quoted text and summarize what you find.',
+  'textSelection.presetPrompt.translate': 'Translate the quoted text into {{language}}.',
+  'textSelection.reply': 'Reply',
+  'textSelection.search': 'Search',
+  'textSelection.translate': 'Translate',
   'pin': 'Pin',
   'pinOff': 'Unpin',
   'recommendAgent': 'Add to recommended agents',
@@ -2261,9 +2314,10 @@ export default {
   'tab.webhook': 'Webhook',
   'tab.profile': 'Agent Profile',
   'tab.profileBasic': 'Profile',
+  'tab.deliveries': 'Deliveries',
   'tab.skills': 'Skills',
   'tab.search': 'Search',
-  'tab.goalsAndTasks': 'Tasks and goals',
+  'tab.goalsAndTasks': 'Tasks and Goals',
   'tab.scheduled': 'Scheduled',
   'tab.tasks': 'Tasks',
   'task.activity.calling': 'Calling tool...',
@@ -4510,6 +4564,11 @@ export default {
   'workingPanel.skills.convert.title': 'Convert document to skill',
   'workingPanel.skills.convert.titleLabel': 'Title',
   'workingPanel.skills.convert.titlePlaceholder': 'e.g. Weekly Report',
+  'workingPanel.skills.delete.content':
+    'This will delete the skill and all its files from this agent.',
+  'workingPanel.skills.delete.error': 'Could not delete the skill.',
+  'workingPanel.skills.delete.success': 'Skill deleted',
+  'workingPanel.skills.delete.title': 'Delete “{{name}}”?',
   'workingPanel.skills.detail.title': 'Skill details',
   'workingPanel.skills.empty': 'No skills available',
   'workingPanel.skills.noSearchResults': 'No matching skills',
@@ -4896,6 +4955,10 @@ export default {
   'shareModal.downloadFailedRetry': "Couldn't download the PDF. Check your network and try again.",
   'shareModal.generation.updateFailedRetry':
     "Couldn't update the share link. Check your network and try again.",
+  'starterAgents.add': 'Add {{count}}',
+  'starterAgents.dismiss': 'Dismiss',
+  'starterAgents.failed': "Couldn't add some of them. Try again.",
+  'starterAgents.title': 'Meet new friends',
   'taskDetail.statusCascade.applyFailedRetry':
     "Couldn't update the task status. Check your network and try again.",
 };

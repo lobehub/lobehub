@@ -240,7 +240,8 @@ export const RedisKeys = {
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
-    managedCredentialCommand: (digest: string): string => `managed_credential_command:v1:${digest}`,
+    managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
+    managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     contextReplay: (userId: string, messageId: string): string =>
       `context_replay:v1:${userId}:${messageId}`,
     /**
@@ -370,6 +371,11 @@ export const RedisKeys = {
      * Full key: integrations:linear_oauth_state:v1:{state}
      */
     linearOAuthState: (state: string): string => `linear_oauth_state:v1:${state}`,
+    /**
+     * What a public post on X said when it was last read, or that it was unavailable.
+     * Full key: integrations:tweet:v1:{tweetId}
+     */
+    tweet: (tweetId: string): string => `tweet:v1:${tweetId}`,
   },
   /**
    * Lobechat core scope - for application-level caching

@@ -53,6 +53,12 @@ const overlayDevEnglishCopy = async (instance: typeof i18n) => {
 const defaultResources = createBundledResources();
 const bundledNamespaces = Object.keys(defaultResources);
 
+// The sidebars (inbox entry, topic list and its project groups) render on every
+// full page load. Without Suspense, `useTranslation` shows raw keys such as
+// `sidebar.title` until its namespace arrives, so start loading these right
+// after init instead of waiting for the sidebars to mount and ask for them.
+const shellNamespaces = ['notification', 'project', 'topic'];
+
 const { I18N_DEBUG, I18N_DEBUG_BROWSER, I18N_DEBUG_SERVER } = getDebugConfig();
 const debugMode = (I18N_DEBUG ?? isOnServerSide) ? I18N_DEBUG_SERVER : I18N_DEBUG_BROWSER;
 
@@ -134,6 +140,7 @@ export const createI18nNext = (lang?: string) => {
       });
 
       void initPromise.then(() => overlayDevEnglishCopy(instance));
+      void initPromise.then(() => instance.loadNamespaces(shellNamespaces));
 
       if (initialLang !== DEFAULT_LANG) {
         initPromise.then(async () => {

@@ -4,8 +4,11 @@ import { GENERIC_WEBHOOK_THREAD_KEY_MAX } from '@lobechat/types';
 
 import type { DeliveryResult, InboundDeliveryRequest } from '../types';
 
-/** Query parameters the receiver reads itself; they are not part of the payload. */
-const RESERVED_QUERY = new Set(['thread']);
+/**
+ * Query parameters the receiver reads itself; they are not part of the payload. `key` is the
+ * caller's credential: kept out, it never reaches the stored delivery or the Agent's prompt.
+ */
+const RESERVED_QUERY = new Set(['thread', 'key']);
 const MAX_EVENT_ID = 200;
 
 /** Request headers worth handing the Agent: content shape, sender, and event-style `X-` headers. */

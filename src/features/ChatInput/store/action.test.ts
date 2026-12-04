@@ -574,4 +574,30 @@ describe('sending while uploads are in flight', () => {
     expect(onSend).toHaveBeenCalledOnce();
     expect(store.getState().uploadQueuedSend).toBeUndefined();
   });
+  it('lets the host decide per send whether to wait for uploads', () => {
+    const onSend = vi.fn();
+    let wait = false;
+    const queueSendWhileUploading = vi.fn(() => wait);
+    const store = createStore({
+      contextSelectionKey: KEY,
+      draftKey: KEY,
+      editor: createHelloEditor() as unknown as IEditor,
+      onSend,
+      queueSendWhileUploading,
+    });
+    setUploads([upload('a', 'uploading')]);
+
+    // The host sends while the upload runs: onSend gets it at once.
+    store.getState().handleSendButton();
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(queueSendWhileUploading).toHaveBeenCalledWith({ editorData: expect.anything() });
+
+    // The host needs the upload first: the send waits for it.
+    wait = true;
+    store.getState().handleSendButton();
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(selectors.isSendQueuedForUploads(store.getState())).toBe(true);
+    setUploads([upload('a', 'success')]);
+    expect(onSend).toHaveBeenCalledTimes(2);
+  });
 });

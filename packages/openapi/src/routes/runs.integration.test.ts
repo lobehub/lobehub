@@ -501,6 +501,50 @@ describe('runs: cancel', () => {
     },
     TIMEOUT * 2,
   );
+
+  it(
+    'cancels a run parked on client tools, answers its calls and frees the topic',
+    async () => {
+      let turn = 0;
+      modelCall.mockImplementation(
+        () => Promise.resolve((++turn === 1 ? screenshotTurn() : answerTurn()) as any) as any,
+      );
+      const started = await request('/', {
+        body: {
+          agentId,
+          input: 'Look at the model.',
+          tools: [{ name: 'take_screenshot', type: 'function' }],
+        },
+        method: 'POST',
+      });
+      const { id, topicId } = await json(started);
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+
+      expect(await json(await request(`/${id}/cancel`, { method: 'POST' }))).toEqual({
+        cancelled: true,
+        id,
+        status: 'cancelled',
+      });
+      expect((await json(await request(`/${id}`))).status).toBe('cancelled');
+      expect((await readEvents(await request(`/${id}/events`))).at(-1)!.event).toBe(
+        'run.cancelled',
+      );
+
+      const next = await request('/', {
+        body: { agentId, input: 'Carry on.', topicId },
+        method: 'POST',
+      });
+      expect(next.status).toBe(202);
+      const { id: nextId } = await json(next);
+      expect((await waitForStop(nextId)).status).toBe('completed');
+
+      const resumedInput = JSON.stringify((modelCall.mock.calls[1][0] as any).input);
+      expect(resumedInput).toContain('function_call_output');
+      expect(resumedInput).toContain('call_shot_1');
+      expect(resumedInput).toContain('Tool execution was aborted by user.');
+    },
+    TIMEOUT * 2,
+  );
 });
 
 describe('runs: ownership', () => {

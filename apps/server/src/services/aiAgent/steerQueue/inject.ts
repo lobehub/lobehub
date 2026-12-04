@@ -1,7 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { RequestTrigger } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
@@ -129,6 +130,18 @@ export const injectQueuedFollowUp = async (
       );
       await ackFollowUps(scope, drained);
       return;
+    }
+
+    if (agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
     }
 
     const messageModel = new MessageModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);

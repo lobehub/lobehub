@@ -61,7 +61,7 @@ The workspace comes from the current scope (`LOBEHUB_WORKSPACE_ID` or `lh worksp
 
 ## `lh agent connect [types...]`
 
-Connect external agent CLIs (Claude Code, Codex, Antigravity, OpenClaw, …) as agents bound to a device: the CLI form of the Web "Connect agent" wizard, creating the same agent config.
+Connect agent CLIs (Claude Code, Codex, Antigravity, …) and external agents (OpenClaw, Hermes, or any other agent via `lh connect external`) as agents bound to a device: the CLI form of the Web "Connect agent" wizard, creating the same agent config.
 
 ```bash
 lh agent connect [types...] [--device <deviceId>] [--visibility <private|public>] [-n <name>] [-d <desc>] [--yes] [--json [fields]]
@@ -79,7 +79,25 @@ lh agent connect [types...] [--device <deviceId>] [--visibility <private|public>
 
 The device defaults to this machine in the current scope's pool: its workspace device inside a workspace (only workspace devices qualify there), else its personal device. It must be connected (`lh connect`, or `lh connect --workspace <id>` for a workspace) and online. The device is scanned through the server, so a named type that is not installed there fails with the scan's reason. Types you already have an agent for on the device are skipped (teammates' agents on a shared workspace device do not count), so rerunning connects only what is missing. The scan checks the binary only: an agent CLI that needs sign-in (Antigravity, Codex, …) must be signed in on the device before its first run.
 
----
+### Any other agent: `lh connect external`
+
+Connecting an agent that is not one of the CLIs above — any command line that answers a prompt — is `lh connect external`:
+
+```bash
+lh connect external --name <name> --exec "<command> {prompt}" [--reply <stdout|notify>] [--id <id>] [--avatar <url>] [--description <desc>] [--no-create] [--no-start] [--json [fields]]
+lh connect external list [--json [fields]]
+lh connect external remove <id>
+```
+
+It does three things in one step:
+
+1. **Records it on this machine.** Name, avatar, description and how to run one turn go to `~/.lobehub/external-agents/<id>.json`. `{prompt}` and `{sessionId}` in the command are filled in per turn (without `{prompt}` the prompt goes to stdin); the command is split like shell words but never run through a shell. With `--reply stdout` (default) its output is the reply; with `notify` it reports back through `lh notify` itself. The command lives only in that file: the agent row names it by `externalAgentId`.
+2. **Gives it an identity of its own.** An agent in LobeHub bound to this machine, which Channels can seat and people can mention. Each run gets a token from the server for that run alone (`LOBEHUB_JWT` in its environment): it posts that run's reply, and reads and writes the Channel when it answers one, never with the machine owner's login, and it stops working when the run ends. Rerunning with the same id updates the record and keeps the agent.
+3. **Keeps it connected.** Unless `lh connect` already runs here, it starts a background connection that serves external agents only: every other remote operation on this machine (device tools, files, git, agent CLI runs, exec relays) is refused.
+
+`--no-create` only records it (then pick it as an agent's driver under **External agent**); `--no-start` skips the connection. External agents are personal: run it outside a workspace scope. `remove` deletes the record, after which runs for it are refused on this machine; its agent in LobeHub stays until deleted there.
+
+## `lh agent connect --exec` still works but is deprecated in favour of `lh connect external`.
 
 ## `lh agent edit [agentId]`
 

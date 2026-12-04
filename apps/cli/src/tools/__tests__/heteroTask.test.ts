@@ -1,3 +1,4 @@
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrpcClient } from '../../api/client';
@@ -19,9 +20,24 @@ vi.mock('node:child_process', () => ({
   spawn: spawnMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  return {
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findOperationProcessGroups: findOperationProcessGroupsMock,
@@ -173,6 +189,29 @@ describe.each(['openclaw', 'hermes'] as const)('runHeteroTask (%s) identity', (a
     expect(env.LOBEHUB_ASSISTANT_MESSAGE_ID).toBeUndefined();
     expect(env.LOBEHUB_TASK_ID).toBeUndefined();
   });
+
+  it("signs the agent in with its run's own token, never an inherited one", async () => {
+    vi.stubEnv('LOBEHUB_JWT', 'owner-session-jwt');
+
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-current',
+      prompt: 'hello',
+      runToken: 'run-scoped-jwt',
+      taskId: 'device-task-current',
+      topicId: 'topic-current',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBe('run-scoped-jwt');
+    spawnMock.mockClear();
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-older-server',
+      prompt: 'hello',
+      taskId: 'device-task-older-server',
+      topicId: 'topic-other',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBeUndefined();
+  });
 });
 
 describe('runHeteroTask (openclaw)', () => {
@@ -189,27 +228,35 @@ describe('runHeteroTask (openclaw)', () => {
     vi.restoreAllMocks();
   });
 
-  it('always injects buildNotifyProtocol into the prompt regardless of session history', async () => {
-    const child = makeMockChild();
-    spawnMock.mockReturnValue(child);
+  it.each([undefined, "'/home/agent/app tools/lh'"])(
+    'injects the OpenClaw notify protocol with callback %s',
+    async (notifyCommand) => {
+      const command = notifyCommand ? 'wsl.exe' : 'openclaw';
+      resolveRemotePlatformRuntimeMock.mockResolvedValueOnce({
+        available: true,
+        notifyCommand,
+        prepareSpawn: async (args: string[]) => ({ args, command, env: {} }),
+      });
+      spawnMock.mockReturnValue(makeMockChild());
 
-    await runHeteroTask({
-      agentType: 'openclaw',
-      operationId: 'op-1',
-      prompt: 'what time is it',
-      taskId: 'task-1',
-      topicId: 'topic-1',
-    });
+      await runHeteroTask({
+        agentType: 'openclaw',
+        operationId: 'op-1',
+        prompt: 'what time is it',
+        taskId: 'task-1',
+        topicId: 'topic-1',
+      });
 
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    const [, spawnArgs] = spawnMock.mock.calls[0] as [string, string[]];
-    const msgIdx = spawnArgs.indexOf('--message');
-    const messageArg = spawnArgs[msgIdx + 1];
-
-    expect(messageArg).toContain('what time is it');
-    expect(messageArg).toContain('lh notify');
-    expect(messageArg).toContain('MSG_ID');
-  });
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      const [spawnedCommand, args] = spawnMock.mock.calls[0] as [string, string[]];
+      const message = args[args.indexOf('--message') + 1];
+      expect(spawnedCommand).toBe(command);
+      expect(message).toContain('what time is it');
+      expect(message).toContain(
+        `MSG_ID=$(${notifyCommand ?? '/usr/local/bin/lh'} notify --topic topic-1`,
+      );
+    },
+  );
 
   it.each([
     {
@@ -641,8 +688,9 @@ describe('runHeteroTask (hermes)', () => {
         topicId: 'topic-hermes',
       }),
     );
+    // One map for every external agent that captures its own session id, keyed by agent type.
     expect(JSON.parse(fsState.content!)).toEqual({
-      'topic-hermes': 'session-continuation',
+      'hermes:topic-hermes': 'session-continuation',
     });
   });
 

@@ -294,7 +294,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
             style={{
               fontSize: mobile ? 22 : 28,
               fontWeight: 650,
-              lineHeight: 1.12,
+              lineHeight: 1.3,
               margin: 0,
             }}
           >

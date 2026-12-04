@@ -41,6 +41,7 @@ import {
 } from '@/store/device';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
@@ -124,6 +125,7 @@ const Overview = memo<OverviewProps>(
   }) => {
     const { t } = useTranslation('chat');
     const { t: tDevice } = useTranslation('device');
+    const { tokens } = useDensity();
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
     const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
     const topicId = useChatStore((s) => s.activeTopicId);
@@ -505,7 +507,7 @@ const Overview = memo<OverviewProps>(
 
         <TopicBackgroundActivity topicId={topicId} />
         {showEmptyWorkspace && (
-          <Center paddingBlock={24}>
+          <Center paddingBlock={tokens.space3xl}>
             <Empty
               description={t('workingPanel.overview.workspace.emptyDesc')}
               icon={LaptopIcon}
@@ -534,7 +536,7 @@ const Overview = memo<OverviewProps>(
         )}
 
         {!environmentAvailable && !topicId && visibleWorks.length === 0 && (
-          <Center {...sectionProps()} paddingBlock={24}>
+          <Center {...sectionProps()} paddingBlock={tokens.space3xl}>
             <Empty
               description={t('workingPanel.overview.empty')}
               icon={BoxesIcon}

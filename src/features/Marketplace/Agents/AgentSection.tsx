@@ -6,6 +6,7 @@ import { memo, type ReactNode, type RefObject, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { densityTokens } from '@/styles/density.stylex';
 import type { AssistantMarketSource } from '@/types/discover';
 
 import type { MarketAgentSummary } from './marketAgentCatalog';
@@ -18,7 +19,7 @@ export const agentGridStyles = stylex.create({
       'default': 'repeat(3, minmax(0, 1fr))',
       '@media (max-width: 720px)': 'minmax(0, 1fr)',
     },
-    gap: 12,
+    gap: densityTokens['--lobe-density-space-base'],
   },
   divider: {
     height: 1,
@@ -30,8 +31,11 @@ export const agentGridStyles = stylex.create({
       'default': 'repeat(2, minmax(0, 1fr))',
       '@media (max-width: 720px)': 'minmax(0, 1fr)',
     },
-    columnGap: 16,
-    rowGap: 4,
+    columnGap: densityTokens['--lobe-density-space-xl'],
+    rowGap: densityTokens['--lobe-density-space2xs'],
+  },
+  header: {
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
   },
 });
 
@@ -83,7 +87,12 @@ export const AgentSection = ({
   return (
     <Flexbox aria-labelledby={id} as={'section'} gap={8} ref={sectionRef}>
       <div {...stylex.props(agentGridStyles.divider)} />
-      <Flexbox horizontal align={'center'} justify={'space-between'} paddingBlock={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        justify={'space-between'}
+        {...stylex.props(agentGridStyles.header)}
+      >
         <Flexbox horizontal align={'baseline'} gap={8}>
           <Text as={'h2'} fontSize={14} id={id} weight={600}>
             {title}

@@ -12,6 +12,7 @@ import { useSignOut } from '@/hooks/useSignOut';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 
 import UserLoginOrSignup from '../UserLoginOrSignup';
 import { useMenu } from './useMenu';
@@ -22,6 +23,7 @@ const PanelContent: FC<{ closePopover: () => void }> = ({ closePopover }) => {
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { mainItems, logoutItems } = useMenu();
   const signOut = useSignOut();
+  const { compact, tokens } = useDensity();
 
   const handleSignIn = () => {
     openSignIn();
@@ -37,12 +39,15 @@ const PanelContent: FC<{ closePopover: () => void }> = ({ closePopover }) => {
   return (
     // lobe-ui List rows carry no outer padding, so the panel keeps a 4px bottom
     // inset (matching the rows' 4px side inset) or the last row sits on the edge.
-    <Flexbox gap={2} paddingBlock={'0 4px'} style={{ minWidth: 300 }}>
+    <Flexbox gap={2} paddingBlock={'0 4px'} style={{ minWidth: compact ? 280 : 300 }}>
       {isDesktop || isLoginWithAuth ? (
         <>
-          {/* The section below opens with gap + divider margin (6px), so a 6px bottom
-              padding keeps the header's space below the avatar equal to the 12px above. */}
-          <UserInfo avatarProps={{ clickable: false }} paddingBlock={'12px 6px'} />
+          {/* The section below opens with gap + divider margin (6px), so the bottom padding
+              is the top one minus 6px to keep the space below the avatar equal to the space above. */}
+          <UserInfo
+            avatarProps={{ clickable: false }}
+            paddingBlock={`${tokens.spaceBase}px ${tokens.spaceBase - 6}px`}
+          />
           <UserPanelStatistics />
           {enableBusinessFeatures && <BusinessPanelContent />}
           <UserPanelWorkspaceSection onSwitch={closePopover} />

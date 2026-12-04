@@ -5,6 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import StarterAgentsCard from '@/business/client/features/StarterAgentsCard';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -115,6 +116,7 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
       {/* New agents from the sidebar start private, the safe default; the
           "+" menu also offers a workspace agent. */}
       <CreateAgentButton visibility={'private'} />
+      <StarterAgentsCard />
     </>
   );
 });

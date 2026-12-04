@@ -163,6 +163,8 @@ export interface TaskCollectionPageResult extends TaskCollectionSyncResult {
 export interface TaskCollectionSyncResult extends ReplicaSyncResult {
   /** A request is in flight and there is nothing to show for this query yet. */
   isLoading: boolean;
+  /** A request is in flight while the persisted copy is already on screen (possibly stale). */
+  isRevalidating: boolean;
   /** Alias of `revalidate`. */
   mutate: () => Promise<unknown>;
   /** Read the collection with `taskListSelectors.*(queryKey)`; undefined while disabled. */
@@ -325,6 +327,7 @@ export class TaskListSliceActionImpl {
   ): TaskCollectionSyncResult => ({
     ...sync,
     isLoading: sync.isValidating && !hasValue,
+    isRevalidating: sync.isValidating && hasValue,
     mutate: sync.revalidate,
     queryKey,
   });

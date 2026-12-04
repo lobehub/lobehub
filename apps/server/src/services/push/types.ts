@@ -1,3 +1,5 @@
+import type { PushApp } from '@lobechat/types';
+
 /**
  * Push notification channel contract.
  *
@@ -16,6 +18,8 @@ export interface PushDeliveryContext {
    * HTTPS URL; legacy in-app routes may remain relative.
    */
   actionUrl?: string;
+  /** App whose devices receive the push. Defaults to `lobehub`. */
+  app?: PushApp;
   /** Notification body text */
   content: string;
   /** Underlying notifications.id — sent as `data.notificationId` for tracing */
@@ -41,7 +45,7 @@ export interface PushDeliveryContext {
   type?: string;
   /** Ignored by push (kept for cloud `NotificationChannel` compatibility) */
   userEmail?: string;
-  /** Target user — push channel fans out to all of this user's `push_tokens` */
+  /** Target user — push channel fans out to their devices of `app` */
   userId: string;
 }
 

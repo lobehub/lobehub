@@ -49,18 +49,6 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
-  'blackFriday.badge': 'Black Friday deal',
-  'blackFriday.bannerTitle': 'Black Friday: 2-for-1',
-  'blackFriday.claim': 'Claim offer',
-  'blackFriday.countdown.days': 'Days',
-  'blackFriday.countdown.hours': 'Hrs',
-  'blackFriday.countdown.minutes': 'Min',
-  'blackFriday.countdown.seconds': 'Sec',
-  'blackFriday.notStackable':
-    'Black Friday does not stack with your current discount. This change includes 1 year.',
-  'blackFriday.payOnceTwoYears': '2 years (1 free)',
-  'blackFriday.title': 'Black Friday: Pay for 1 year, get 1 free',
-  'blackFriday.twoYears': '{{total}} / 2 years, then {{total}} yearly',
   'crossPlatform.desc':
     'This subscription was purchased through the mobile app and cannot be modified here. Please manage your subscription on your mobile device.',
   'crossPlatform.manageOnMobile': 'Manage on mobile device',
@@ -170,7 +158,7 @@ export default {
   'limitation.insufficientBudget.window.rule.auto5h': 'Auto Model 5-hour limit',
   'limitation.insufficientBudget.window.rule.auto7d': 'Auto Model weekly limit',
   'limitation.insufficientBudget.window.rule.autoMonth': 'Auto Model monthly limit',
-  'limitation.insufficientBudget.window.rule.deviceMonth': 'cloud device time',
+  'limitation.insufficientBudget.window.rule.deviceMonth': 'cloud machine runtime',
   'limitation.insufficientBudget.window.rule.overflowMonth': 'monthly balance limit',
   'limitation.insufficientBudget.window.rule.plan5h': '5-hour limit',
   'limitation.insufficientBudget.window.rule.plan7d': 'weekly limit',
@@ -698,14 +686,6 @@ export default {
   'plans.downgradeWillCancel': 'This action will cancel your scheduled plan downgrade',
   'plans.cancelDowngrade': 'Cancel scheduled downgrade',
   'plans.cancelDowngradeSuccess': 'Scheduled downgrade has been cancelled',
-  'plans.legacy.banner.blackFriday':
-    'Your plan lists at {{current}}/mo. Black Friday: pay for 1 year of {{target}} and get 1 free, {{price}}/mo over the two years.',
-  'plans.legacy.banner.blackFridayCheaper':
-    'Your plan lists at {{current}}/mo. Black Friday: pay for 1 year of {{target}} and get 1 free, {{price}}/mo over the two years, below its list price.',
-  'plans.legacy.banner.blackFridayPayOnce':
-    'Your plan lists at {{current}}/mo. Black Friday: a one-time payment for 1 year of {{target}} gets 1 more year free, {{price}}/mo over the two years.',
-  'plans.legacy.banner.blackFridayPayOnceCheaper':
-    'Your plan lists at {{current}}/mo. Black Friday: a one-time payment for 1 year of {{target}} gets 1 more year free, {{price}}/mo over the two years, below its list price.',
   'plans.legacy.banner.canceledDesc':
     'Your subscription is canceled and ends with this billing period. You can upgrade to a current plan anytime to keep going.',
   'plans.legacy.banner.desc':
@@ -713,7 +693,6 @@ export default {
   'plans.legacy.banner.downgrade': 'Switches to {{plan}} when this billing period ends',
   'plans.legacy.banner.title': 'You are on {{plan}}, a legacy plan',
   'plans.legacy.banner.viewBenefits': 'View current benefits',
-  'plans.legacy.banner.viewTarget': 'View {{plan}}',
   'plans.legacy.upgradeOnly': 'A legacy plan can only be upgraded to a higher-tier plan',
   'plans.limits.agentMemory.unavailable': 'Agent memory',
   'plans.limits.agentMemory.unlimited': 'Agent memory',
@@ -1137,13 +1116,32 @@ export default {
   'usage.overview.title': 'Overview',
   'usage.overview.credits.subscription': 'Subscription credits',
   'usage.overview.credits.topUp': 'Top-up credits',
+  'usage.limits.device.desc':
+    'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses none while asleep.',
+  'usage.limits.device.monthly': 'Monthly runtime',
+  'usage.limits.notice.hiddenPool.low': '{{pool}} · {{window}}: {{percent}}% used.',
+  'usage.limits.notice.hiddenPool.spent': '{{pool}} · {{window}}: used up.',
+  'usage.limits.notice.steerToAuto.low':
+    '{{window}} is running low. Auto Model still has room: switch to Auto Model in a chat to keep going.',
+  'usage.limits.notice.steerToAuto.spent':
+    '{{window}} is used up. Auto Model still has room: switch to Auto Model in a chat to keep going.',
+  'usage.limits.notice.steerToOther':
+    '{{window}} is used up. Other models still have room: pick a model yourself to keep going.',
+  'usage.limits.notice.viewAuto': 'View Auto Model limits',
+  'usage.limits.notice.viewOther': 'View other model limits',
+  'usage.limits.notice.withReset': '{{message}} {{reset}}.',
+  'usage.limits.pool.auto.desc':
+    'Auto Model picks a suitable model for each conversation. Its usage has its own limits and does not count toward other models.',
+  'usage.limits.pool.other.desc':
+    'These limits apply when you pick a model yourself. Everyday tasks can go to Auto Model, which has its own limits.',
+  'usage.limits.pool.switch': 'Model pool',
   'usage.overview.section.credits': 'Credits',
   'usage.overview.section.limits': 'Limits',
   'usage.overview.section.storage': 'Storage',
   'usage.storage.embeddings.used': 'Vector storage',
   'usage.storage.file.used': 'File usage',
   'usage.storage.sandboxStorage.used': 'Sandbox storage',
-  'usage.window.rule.deviceMonth': 'Cloud device time',
+  'usage.window.rule.deviceMonth': 'Cloud machine runtime',
   'usage.window.rule.planUltraWeek': 'Pro model weekly limit',
   'usage.storage.sandboxStorage.pool': 'Sandbox drives (workspace pool)',
   'usage.window.credits': 'Balance',
@@ -1166,7 +1164,7 @@ export default {
   'usage.window.rule.auto7d': 'Auto Model weekly limit',
   'usage.window.rule.autoMonth': 'Auto Model monthly limit',
   'usage.window.pool.auto': 'Auto Model',
-  'usage.window.pool.device': 'Cloud devices',
+  'usage.window.pool.device': 'Cloud machine',
   'usage.window.pool.other': 'Other models',
   'usage.window.rule.plan5h': '5-hour limit',
   'usage.window.rule.plan7d': 'Weekly limit',

@@ -248,3 +248,72 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     expect(client.reportToolCallCompletion).not.toHaveBeenCalled();
   });
 });
+
+describe('bindGatewayClientHandlers external-only connection', () => {
+  let client: ReturnType<typeof createClient>['client'] & {
+    sendAgentRunAck: ReturnType<typeof vi.fn>;
+    sendRpcResponse: ReturnType<typeof vi.fn>;
+  };
+  let handlers: ReturnType<typeof createClient>['handlers'];
+
+  beforeEach(() => {
+    vi.mocked(executeToolCall)
+      .mockClear()
+      .mockResolvedValue({ content: 'local tool ran', success: true });
+    vi.mocked(executeDeviceMcpCall).mockClear();
+    const created = createClient();
+    client = Object.assign(created.client, {
+      sendAgentRunAck: vi.fn(),
+      sendRpcResponse: vi.fn(),
+    });
+    handlers = created.handlers;
+    bindGatewayClientHandlers(client as unknown as GatewayClient, {
+      ...createContext(),
+      externalOnly: true,
+    });
+  });
+
+  const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('runs and stops external agents', async () => {
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'runHeteroTask', type: 'tool' }));
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'cancelHeteroTask' }));
+
+    expect(vi.mocked(executeToolCall).mock.calls.map(([apiName]) => apiName)).toEqual([
+      'runHeteroTask',
+      'cancelHeteroTask',
+    ]);
+  });
+
+  it('refuses every other device tool, including MCP calls', async () => {
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'runCommand' }));
+    expect(lastToolReply()).toMatchObject({ success: false });
+
+    await handlers.tool_call_request(
+      toolCallRequest({
+        apiName: 'runHeteroTask',
+        params: { command: 'x', name: 'x', type: 'stdio' } as any,
+        type: 'mcp',
+      }),
+    );
+    expect(lastToolReply()).toMatchObject({ success: false });
+    expect(executeToolCall).not.toHaveBeenCalled();
+    expect(executeDeviceMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('refuses file and git RPCs but keeps CLI maintenance', async () => {
+    await handlers.rpc_request({ method: 'readFile', params: {}, requestId: 'r1' });
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r1',
+      result: expect.objectContaining({ success: false }),
+    });
+  });
+
+  it('rejects agent runs instead of spawning them', async () => {
+    await handlers.agent_run_request({ agentType: 'claude-code', operationId: 'op-1' });
+
+    expect(client.sendAgentRunAck).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op-1', status: 'rejected' }),
+    );
+  });
+});

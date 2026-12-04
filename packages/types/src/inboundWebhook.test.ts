@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  activeWebhookRoutes,
   GENERIC_WEBHOOK_IDENTIFIER_PATTERN,
+  GenericWebhookConfigSchema,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
+  MAX_INBOUND_WEBHOOK_ROUTES,
   uniqueGenericWebhookIdentifier,
 } from './inboundWebhook';
 
@@ -46,5 +49,37 @@ describe('genericWebhookIdentifierOf', () => {
     expect(
       genericWebhookIdentifierOf({ config: {}, id: '0b6f3c2a-1111-2222-3333-444455556666' }),
     ).toBe('webhook-0b6f3c2a');
+  });
+});
+
+describe('Layer 2 webhook routes schema and helpers', () => {
+  it('filters active routes (enabled omitted or true)', () => {
+    const routes = [
+      { channelId: 'chn_1', id: 'rt_1', instructions: 'Refunds only' },
+      { channelId: 'chn_2', enabled: false, id: 'rt_2', instructions: 'Paused' },
+      { channelId: 'chn_3', enabled: true, id: 'rt_3', instructions: 'Bugs', threadId: 'cht_1' },
+    ];
+    expect(activeWebhookRoutes({ routes }).map((r) => r.id)).toEqual(['rt_1', 'rt_3']);
+    expect(activeWebhookRoutes({})).toEqual([]);
+  });
+
+  it('validates routes on GenericWebhookConfigSchema and enforces max route count', () => {
+    const valid = GenericWebhookConfigSchema.safeParse({
+      autoApprove: true,
+      routes: [{ channelId: 'chn_1', id: 'rt_1', instructions: 'Refund alerts' }],
+      topicMode: 'new',
+    });
+    expect(valid.success).toBe(true);
+
+    const tooMany = GenericWebhookConfigSchema.safeParse({
+      autoApprove: true,
+      routes: Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES + 1 }, (_, i) => ({
+        channelId: `chn_${i}`,
+        id: `rt_${i}`,
+        instructions: 'Rule',
+      })),
+      topicMode: 'new',
+    });
+    expect(tooMany.success).toBe(false);
   });
 });

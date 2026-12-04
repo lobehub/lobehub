@@ -59,6 +59,7 @@ run commands.
 | \`lh memory\` | User memory management (identity, activity, preference) | \`references/memory\` |
 | \`lh search\` / \`lh recall\` | Search local resources or the web / recall past work in a time window | \`references/search\` |
 | \`lh gen\` | Content generation (text, image, video, TTS, ASR) | \`references/generate\` |
+| \`lh emoji\` | The user's custom emojis / stickers: draw one or a set, add images, list, remove | \`references/emoji\` |
 | \`lh project\` | Projects | \`references/project\` |
 | \`lh task\` | Tasks, dependencies and task documents | \`references/task\` |
 | \`lh goal\` | Long-running goal graphs | \`references/goal\` |

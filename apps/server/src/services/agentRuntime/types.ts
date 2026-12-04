@@ -35,6 +35,7 @@ import type {
 } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentSignalOperationMarker } from '@/server/services/agentSignal/operationMarker';
 import type { DeviceAccessReason } from '@/server/services/aiAgent/deviceAccessPolicy';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import { type AgentHook } from './hooks/types';
 
@@ -726,6 +727,7 @@ export interface OperationCreationParams {
   userMemory?: ServerUserMemoryConfig;
   /** User's timezone from settings (e.g. 'Asia/Shanghai') */
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
   /**
    * Workspace ID propagated down from the originating chat/task router so
    * tool executions (createBrief / pinTask / etc.) ownership-filter to the

@@ -13,6 +13,7 @@ import WideScreenContainer from '@/features/WideScreenContainer';
 import { useRegisterFilesHotkeys } from '@/hooks/useHotkeys';
 import { usePermission } from '@/hooks/usePermission';
 import { pageActions } from '@/store/page';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { StyleSheet } from '@/utils/styles';
 
 import { focusEditorAtBlankPoint } from './blankAreaClick';
@@ -92,6 +93,11 @@ const styles = StyleSheet.create({
     paddingInline: DEFAULT_BLOCK_ANCHOR_PADDING,
     position: 'relative',
   },
+  // Touch has no hover, so no block handle or line comment marker needs the
+  // side gutters; on a phone they would take a third of the width.
+  editorContentMobile: {
+    position: 'relative',
+  },
 });
 
 interface PageEditorProps {
@@ -145,6 +151,7 @@ interface PageEditorCanvasProps {
 const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   const { askCopilotTarget, header, fullWidthHeader, rightPanel } = props;
   const showRightPanel = rightPanel !== false;
+  const mobile = isMobileSurface();
   const editable = usePageEditable();
   const editor = usePageEditorStore((s) => s.editor);
   const documentId = usePageEditorStore((s) => s.documentId);
@@ -398,7 +405,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
             <Flexbox
               flex={1}
               ref={editorContentRef}
-              style={styles.editorContent}
+              style={mobile ? styles.editorContentMobile : styles.editorContent}
               {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
             >
               <TitleSection />
@@ -413,7 +420,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               <CharLimitBanner sticky documentId={documentId} />
               <CollabBlockedBanner />
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
-              <BlockCommentMarker hostRef={editorContentRef} />
+              {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
               {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
               <DocumentComments />
             </Flexbox>

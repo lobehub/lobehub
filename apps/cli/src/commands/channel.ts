@@ -20,6 +20,12 @@ const numberOption = (value: string) => {
   return result;
 };
 
+const NO_RUN_THREAD =
+  'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
+
+const NO_RUN_POST =
+  'Posting needs a running Agent conversation: run it from an Agent run that answers in a Channel';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -44,12 +50,22 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Messages per page (1–20, default 10)', numberOption)
     .option(
       '--thread <threadId>',
-      'Read another Thread of this Channel (from `channel threads`) live, instead of your own conversation',
+      'Read another Thread of this Channel (from `channel threads`), or of --exchange, live',
+    )
+    .option(
+      '--exchange <channelId>',
+      'Read, within this run, your conversation with another Agent (the `exchange` of your report)',
     )
     .option('--channel <channelId>', 'Read this Channel as yourself, with your own login')
     .option('--json', 'Print structured JSON')
     .action(
-      async (options: { before?: number; channel?: string; limit?: number; thread?: string }) => {
+      async (options: {
+        before?: number;
+        channel?: string;
+        exchange?: string;
+        limit?: number;
+        thread?: string;
+      }) => {
         if (options.channel) {
           outputJson(
             await readOwnHistory(await getChannelUserApi(), {
@@ -67,6 +83,7 @@ export const registerChannelCommand = (program: Command) => {
           projectChannelHistory(
             await channel.readMessages.query({
               beforeSequence: options.before,
+              channelId: options.exchange,
               limit: options.limit,
               threadId: options.thread,
             }),
@@ -79,19 +96,26 @@ export const registerChannelCommand = (program: Command) => {
     .description('Read a full public message and its attachment links')
     .option('--offset <characters>', 'Continue at nextOffset', numberOption)
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
+    .option('--exchange <channelId>', 'The conversation `history --exchange` returned it from')
     .option('--json', 'Print structured JSON')
-    .action(async (messageId: string, options: { offset?: number; thread?: string }) => {
-      const channel = await getChannelApi();
-      outputJson(
-        projectChannelHistory(
-          await channel.readMessage.query({
-            messageId,
-            offset: options.offset,
-            threadId: options.thread,
-          }),
-        ),
-      );
-    });
+    .action(
+      async (
+        messageId: string,
+        options: { exchange?: string; offset?: number; thread?: string },
+      ) => {
+        const channel = await getChannelApi();
+        outputJson(
+          projectChannelHistory(
+            await channel.readMessage.query({
+              channelId: options.exchange,
+              messageId,
+              offset: options.offset,
+              threadId: options.thread,
+            }),
+          ),
+        );
+      },
+    );
   channel
     .command('react <messageId> <emoji>')
     .description(
@@ -203,6 +227,71 @@ export const registerChannelCommand = (program: Command) => {
         outputJson({ archived, channelId: options.channel, threadId });
       });
   }
+  channel
+    .command('create-thread')
+    .description(
+      'Open a new Thread in this Channel for one piece of work: the title is posted as its root, the request as its first message, and the Agent (you by default) answers there in a run of its own',
+    )
+    .requiredOption(
+      '--title <title>',
+      'Short title of the work, in the requester’s language (at most 200 characters)',
+    )
+    .requiredOption(
+      '-c, --content <text>',
+      'The request, self-contained: the run in the Thread sees the Thread and the Channel up to its root, not your conversation',
+    )
+    .option('--agent <agentId>', 'An Agent member of this Channel to answer; defaults to you')
+    .option('--request-key <key>', 'Reuse to retry without opening the Thread twice')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (options: { agent?: string; content: string; requestKey?: string; title: string }) => {
+        if (!hasOperationToken()) throw new Error(NO_RUN_THREAD);
+        const channel = await getChannelApi();
+        outputJson(
+          await channel.startThread.mutate({
+            agentId: options.agent,
+            content: options.content,
+            requestKey: options.requestKey ?? randomUUID(),
+            title: options.title,
+          }),
+        );
+      },
+    );
+  channel
+    .command('post')
+    .description(
+      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, or another Channel you are a member of; an Agent you @mention by name answers there',
+    )
+    .requiredOption(
+      '-c, --content <text>',
+      'The message, self-contained: people there do not see this conversation',
+    )
+    .option(
+      '--thread <threadId>',
+      'The Thread to post in (from `channel threads`); omit for the main timeline',
+    )
+    .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
+    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (options: {
+        channel?: string;
+        content: string;
+        requestKey?: string;
+        thread?: string;
+      }) => {
+        if (!hasOperationToken()) throw new Error(NO_RUN_POST);
+        const channel = await getChannelApi();
+        outputJson(
+          await channel.postMessage.mutate({
+            channelId: options.channel,
+            content: options.content,
+            requestKey: options.requestKey ?? randomUUID(),
+            threadId: options.thread,
+          }),
+        );
+      },
+    );
   channel
     .command('send <channelId>')
     .description(

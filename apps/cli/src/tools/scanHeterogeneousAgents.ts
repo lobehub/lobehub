@@ -1,8 +1,16 @@
-import type { HeterogeneousAgentScanMap } from '@lobechat/heterogeneous-agents';
-import { scanHeterogeneousAgentsOnHost } from '@lobechat/heterogeneous-agents/scanHost';
+import type {
+  ExternalAgentListing,
+  HeterogeneousAgentScanMap,
+} from '@lobechat/heterogeneous-agents';
+import {
+  scanHeterogeneousAgentsOnHost,
+  scanRegisteredExternalAgents,
+} from '@lobechat/heterogeneous-agents/scanHost';
 
 export interface ScanHeterogeneousAgentsResult {
   agents: HeterogeneousAgentScanMap;
+  /** External agents registered on this device (`lh agent connect --exec`), identity only. */
+  externalAgents: ExternalAgentListing[];
 }
 
 /**
@@ -13,5 +21,9 @@ export interface ScanHeterogeneousAgentsResult {
  * after `lh connect` started shows up on the next scan without a restart.
  */
 export async function scanHeterogeneousAgents(): Promise<ScanHeterogeneousAgentsResult> {
-  return { agents: await scanHeterogeneousAgentsOnHost() };
+  const [agents, externalAgents] = await Promise.all([
+    scanHeterogeneousAgentsOnHost(),
+    scanRegisteredExternalAgents(),
+  ]);
+  return { agents, externalAgents };
 }

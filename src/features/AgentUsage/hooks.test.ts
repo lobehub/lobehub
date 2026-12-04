@@ -5,6 +5,7 @@
  * the last session saw are there before the network answers, then the server's
  * answer replaces them.
  */
+import type { AgentUsageStats } from '@lobechat/types';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement, useEffect } from 'react';
@@ -54,7 +55,27 @@ const boot = async (agentId = 'agent-1') => {
 
 const never = () => new Promise<never>(() => {});
 
-const stats = (totalSpend: number) => ({ buckets: [], byModel: [], summary: { totalSpend } });
+const stats = (totalCost: number): AgentUsageStats => ({
+  byModel: [],
+  sources: {
+    system: {
+      buckets: [],
+      cacheSavings: 0,
+      totalCost,
+      totalRequests: 1,
+      totalTokens: 100,
+      unpricedRequests: 0,
+    },
+  },
+  summary: {
+    cacheHitRate: 0,
+    cacheReadTokens: 0,
+    inputTokens: 80,
+    outputTokens: 20,
+    totalRequests: 1,
+    totalTokens: 100,
+  },
+});
 
 /** Let the server answer reach the persisted copy. */
 const flushPersist = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));

@@ -1,4 +1,4 @@
-import { WORK_TYPES_HEADER } from '@lobechat/const';
+import { resolveAgentInboxAgentId, WORK_TYPES_HEADER } from '@lobechat/const';
 import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
@@ -50,6 +50,8 @@ const validateApiKey = async (apiKey: string): Promise<ValidatedApiKey | null> =
     if (!apiKeyRecord) return null;
     if (!apiKeyRecord.enabled) return null;
     if (isApiKeyExpired(apiKeyRecord.expiresAt)) return null;
+    // An agent inbox key works only on the REST agent inbox, never here.
+    if (resolveAgentInboxAgentId(apiKeyRecord.scopes)) return null;
 
     const userApiKeyModel = new ApiKeyModel(
       db,

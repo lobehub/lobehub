@@ -3,9 +3,11 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
 import { memo, useState } from 'react';
 
-import UploadCard, { UPLOAD_CARD_SIZE, type UploadData } from './UploadCard';
+import { useDensityTokens } from '@/styles/density';
 
-const STACK_OFFSET = -(UPLOAD_CARD_SIZE - 8);
+import UploadCard, { type UploadData } from './UploadCard';
+
+const STACK_PEEK = 8;
 const EXPAND_OFFSET = 4;
 
 const styles = createStaticStyles(({ css }) => ({
@@ -52,6 +54,8 @@ const InlineImageReference = memo<InlineImageReferenceProps>(
     uploadingPreviews = [],
   }) => {
     const [isHovered, setIsHovered] = useState(false);
+    const { thumbnailSize: uploadCardSize } = useDensityTokens();
+    const collapsedOffset = -(uploadCardSize - STACK_PEEK);
 
     const totalCount = images.length + uploadingPreviews.length;
     const canAddMore = totalCount < maxCount;
@@ -59,7 +63,7 @@ const InlineImageReference = memo<InlineImageReferenceProps>(
     const shouldCollapse = hasItems && !isHovered;
 
     const stackOffset = (index: number) =>
-      index > 0 ? (shouldCollapse ? STACK_OFFSET : EXPAND_OFFSET) : 0;
+      index > 0 ? (shouldCollapse ? collapsedOffset : EXPAND_OFFSET) : 0;
 
     return (
       <Flexbox

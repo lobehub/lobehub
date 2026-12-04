@@ -1,10 +1,12 @@
 import type {
   BuiltinServerRuntimeOutput,
   GenericWebhookTopicMode,
-  InboundWebhookChannelDelivery,
+  InboundWebhookChannelRouteInput,
   InboundWebhookDeliveryPage,
+  InboundWebhookDeliverySelection,
   InboundWebhookItem,
   InboundWebhookKind,
+  InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 import type {
@@ -13,10 +15,14 @@ import type {
   ListWebhookCallsArgs,
   ListWebhookCallsState,
   ListWebhooksState,
+  RemoveWebhookRouteArgs,
   SendTestWebhookState,
+  SetWebhookRouteArgs,
   UpdateWebhookArgs,
   WebhookDeliverTo,
   WebhookIdArgs,
+  WebhookRouteState,
+  WebhookRouteTarget,
   WebhookState,
   WebhookSummary,
   WebhookToolErrorCode,
@@ -39,7 +45,7 @@ interface WebhookSettings {
 export interface WebhookManageService {
   /** Also returns the key; the runtime drops it before anything reaches the model or the UI. */
   create: (
-    input: WebhookSettings & { agentId: string; delivery?: InboundWebhookChannelDelivery },
+    input: WebhookSettings & { agentId: string; delivery?: InboundWebhookDeliverySelection },
   ) => Promise<{ item: InboundWebhookItem; secret?: string }>;
   delete: (id: string) => Promise<unknown>;
   get: (id: string) => Promise<InboundWebhookItem>;
@@ -48,11 +54,19 @@ export interface WebhookManageService {
     id: string,
     cursor?: { createdAt: string; id: string },
   ) => Promise<InboundWebhookDeliveryPage>;
+  removeRoute: (
+    id: string,
+    selector: { channelId?: string; routeId?: string; threadId?: string },
+  ) => Promise<InboundWebhookItem>;
   sendTest: (id: string) => Promise<{ accepted: boolean; error?: string; status: number }>;
   update: (
     id: string,
-    input: WebhookSettings & { delivery?: InboundWebhookChannelDelivery | null; paused?: boolean },
+    input: WebhookSettings & { delivery?: InboundWebhookDeliverySelection; paused?: boolean },
   ) => Promise<InboundWebhookItem>;
+  upsertRoute: (
+    id: string,
+    input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
+  ) => Promise<{ item: InboundWebhookItem; route: InboundWebhookRouteItem }>;
 }
 
 /** Where a Channel run is answering: its Channel, and the Thread when it is in one. */
@@ -113,6 +127,18 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
         }
       : null;
 
+  const routes = item.routes?.length
+    ? item.routes.map((route) => ({
+        channelId: route.channelId,
+        channelTitle: route.channelTitle,
+        enabled: route.enabled,
+        id: route.id,
+        instructions: route.instructions,
+        threadId: route.threadId,
+        threadTitle: route.threadTitle,
+      }))
+    : undefined;
+
   return {
     agentId: item.agent?.id ?? null,
     autoApprove: item.source.autoApprove,
@@ -127,6 +153,7 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
     lastDeliveryAt: item.lastDeliveryAt,
     lastError: item.lastError,
     name: item.name,
+    ...(routes && { routes }),
     status: item.status,
     topicMode: item.source.topicMode,
   };
@@ -190,25 +217,19 @@ export class WebhookExecutionRuntime {
     return item;
   }
 
-  /**
-   * The Channel destination a `deliverTo` names. Only the Channel (and Thread) this run answers
-   * in can be named; on create, an omitted `deliverTo` means "where I am answering". Returns
-   * `undefined` for no change / no delivery and `null` to stop posting (update only).
-   */
+  /** Resolve the current Channel or Thread, or let the server open the direct Channel. */
   private async resolveDelivery(
     deliverTo: WebhookDeliverTo | undefined,
     mode: 'create' | 'update',
-  ): Promise<InboundWebhookChannelDelivery | null | undefined> {
-    if (deliverTo === 'topic') return mode === 'update' ? null : undefined;
+  ): Promise<InboundWebhookDeliverySelection | undefined> {
+    if (deliverTo === 'topic') return null;
     if (deliverTo === undefined && mode === 'update') return undefined;
 
     const origin = await this.scope.channelOrigin();
     if (!origin) {
-      if (deliverTo === undefined) return undefined;
-      throw new WebhookToolError(
-        'not_in_channel',
-        "This conversation is not in a Channel, so answers can only stay in a topic. Omit deliverTo or use 'topic'; to post to a Channel, ask from that Channel, or use the `lh webhook` CLI.",
-      );
+      if (deliverTo === 'thread')
+        throw new WebhookToolError('not_in_channel', 'This conversation is not in a Thread.');
+      return deliverTo === 'channel' ? 'direct' : undefined;
     }
     if (deliverTo === 'channel') return { channelId: origin.channelId };
     if (deliverTo === 'thread' && !origin.threadId)
@@ -223,18 +244,25 @@ export class WebhookExecutionRuntime {
     };
   }
 
-  /** A Channel destination needs auto-approve: nobody can approve a tool where the answer goes. */
-  private resolveAutoApprove(
-    autoApprove: boolean | undefined,
-    delivery: InboundWebhookChannelDelivery | null | undefined,
-  ) {
-    if (!delivery) return autoApprove;
-    if (autoApprove === false)
+  /** Resolve the Channel (or Thread) for a Layer 2 route tool call in the current Channel run. */
+  private async resolveRouteTarget(
+    target: WebhookRouteTarget | undefined,
+  ): Promise<{ channelId: string; threadId?: string }> {
+    const origin = await this.scope.channelOrigin();
+    if (!origin)
       throw new WebhookToolError(
-        'bad_request',
-        "Posting to a Channel needs autoApprove, because nobody can approve a tool there. Pass deliverTo: 'topic' to keep approvals.",
+        'not_in_channel',
+        'Channel routes can only be attached from inside a Channel conversation, or with the `lh webhook route` CLI.',
       );
-    return true;
+    if (target === 'thread') {
+      if (!origin.threadId)
+        throw new WebhookToolError(
+          'not_in_channel',
+          "This conversation is on the Channel's main timeline, not in a Thread. Use target: 'channel'.",
+        );
+      return { channelId: origin.channelId, threadId: origin.threadId };
+    }
+    return { channelId: origin.channelId };
   }
 
   /** What the manager returns for a custom webhook is one; anything else is a server fault. */
@@ -257,17 +285,16 @@ export class WebhookExecutionRuntime {
   createWebhook = (args: CreateWebhookArgs = {}) =>
     this.result(async (): Promise<WebhookState> => {
       const delivery = await this.resolveDelivery(args.deliverTo, 'create');
-      const autoApprove = this.resolveAutoApprove(args.autoApprove, delivery);
       // Only the row is kept: the key is shown once, by the user, never in the conversation.
       const { item } = await this.service.create({
         agentId: this.scope.agentId,
         ...definedEntries({
-          autoApprove,
+          autoApprove: args.autoApprove,
+          delivery,
           instructions: args.instructions,
           name: args.name,
           topicMode: args.topicMode,
         }),
-        ...(delivery && { delivery }),
       });
       return { webhook: this.summary(item) };
     });
@@ -276,14 +303,8 @@ export class WebhookExecutionRuntime {
     this.result(async (): Promise<WebhookState> => {
       const current = await this.own(args.webhookId);
       const delivery = await this.resolveDelivery(args.deliverTo, 'update');
-      const autoApprove = this.resolveAutoApprove(args.autoApprove, delivery);
-      if (autoApprove === false && delivery === undefined && current.source.delivery)
-        throw new WebhookToolError(
-          'bad_request',
-          "This webhook posts to a Channel, which needs autoApprove. Pass deliverTo: 'topic' together with autoApprove: false.",
-        );
       const changes = definedEntries({
-        autoApprove,
+        autoApprove: args.autoApprove,
         delivery,
         instructions: args.instructions,
         name: args.name,
@@ -293,6 +314,43 @@ export class WebhookExecutionRuntime {
       if (Object.keys(changes).length === 0)
         throw new WebhookToolError('bad_request', 'Nothing to change: pass at least one setting.');
       return { webhook: this.summary(await this.service.update(current.id, changes)) };
+    });
+
+  setWebhookRoute = (args: SetWebhookRouteArgs) =>
+    this.result(async (): Promise<WebhookRouteState> => {
+      const current = await this.own(args.webhookId);
+      const instructions = args.instructions?.trim();
+      if (!instructions)
+        throw new WebhookToolError('bad_request', 'Route instructions cannot be empty.');
+      const target = await this.resolveRouteTarget(args.target);
+      const enabled = args.enabled ?? true;
+      const { item, route } = await this.service.upsertRoute(current.id, {
+        channelId: target.channelId,
+        enabled,
+        instructions,
+        ...(target.threadId ? { threadId: target.threadId } : {}),
+      });
+      return {
+        route: {
+          channelId: route.channelId,
+          channelTitle: route.channelTitle,
+          enabled: route.enabled,
+          id: route.id,
+          instructions: route.instructions,
+          threadId: route.threadId,
+          threadTitle: route.threadTitle,
+        },
+        webhook: this.summary(item),
+      };
+    });
+
+  removeWebhookRoute = (args: RemoveWebhookRouteArgs) =>
+    this.result(async (): Promise<WebhookState> => {
+      const current = await this.own(args.webhookId);
+      const routeId = args.routeId?.trim();
+      const selector = routeId ? { routeId } : await this.resolveRouteTarget(args.target);
+      const updated = await this.service.removeRoute(current.id, selector);
+      return { webhook: this.summary(updated) };
     });
 
   sendTestWebhook = (args: WebhookIdArgs) =>

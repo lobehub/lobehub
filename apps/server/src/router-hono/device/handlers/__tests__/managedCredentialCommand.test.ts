@@ -7,11 +7,12 @@ import {
   devices,
   topics,
   users,
+  userSettings,
   workspaceMembers,
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { channelRunMetadata, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +20,7 @@ import { signManagedDeviceToken, signUserJWT } from '@/libs/trpc/utils/internalJ
 import { IoRedisRedisProvider } from '@/server/modules/Redis/redis';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import { issueManagedCredentialCommand } from '@/server/services/managedDeviceCredential/command';
+import { issueRunCredentialTicket } from '@/server/services/managedDeviceCredential/run';
 import {
   authorizeDeviceCredential,
   checkDeviceCredential,
@@ -53,8 +55,8 @@ vi.mock('@/database/core/web-server', async (importOriginal) => ({
   getServerDB: async () => db,
 }));
 
-const post = (token: string | null, body: unknown) =>
-  app.request('/api/device/managed/credential-command', {
+const post = (token: string | null, body: unknown, path = 'credential-command') =>
+  app.request(`/api/device/managed/${path}`, {
     body: JSON.stringify(body),
     headers: token === null ? {} : { authorization: `Bearer ${token}` },
     method: 'POST',
@@ -170,6 +172,57 @@ describe('managed credential command exchange', () => {
     await realRedis?.disconnect();
   });
 
+  it('gives an external run what its requester allowed, once, and only on its managed device', async () => {
+    const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+    const issue = (device: { workspaceId?: string } = { workspaceId }) =>
+      issueRunCredentialTicket(db, { ...run, ...device });
+    const record = (metadata: Record<string, unknown>) =>
+      db.update(agentOperations).set({ metadata }).where(eq(agentOperations.id, input.operationId));
+    const allowed = {
+      ...channelRunMetadata({ requesterAuthored: true }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+    };
+    mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+    const redeem = (token: string, ticket?: string) => post(token, { ticket }, 'run-credentials');
+
+    // Nothing allowed, or a request the requester did not type.
+    expect(await issue()).toBeUndefined();
+    await record({ ...allowed, ...channelRunMetadata({ requesterAuthored: false }) });
+    expect(await issue()).toBeUndefined();
+    await record({ attachedCredentials: ['GITHUB_TOKEN'] });
+    expect(await issue()).toBeUndefined();
+
+    await record(allowed);
+    expect(await issue({ workspaceId: randomUUID() })).toBeUndefined();
+    const ticket = await issue();
+    expect(mock.env).not.toHaveBeenCalled();
+    // Another device cannot use the ticket, nor spend it.
+    const other = await deviceToken(workspaceId, workspaceId, 'other-device');
+    expect((await redeem(other, ticket)).status).toBe(403);
+    const response = await redeem(await deviceToken(), ticket);
+    expect(await response.json()).toEqual({ env: fixtureEnv });
+    expect(mock.lookup).toHaveBeenCalledWith(userId, workspaceId, 'GITHUB_TOKEN', {
+      includePrivate: true,
+    });
+    expect((await redeem(await deviceToken(), ticket)).status).toBe(403);
+
+    // The requester's own cloud computer serves their workspace run too.
+    const personal = await issue({});
+    expect((await redeem(await deviceToken(userId, null), personal)).status).toBe(200);
+
+    // Someone else's text joined the run after the ticket was issued.
+    const stale = await issue();
+    await record({ ...allowed, ...channelRunMetadata({ requesterAuthored: false }) });
+    expect((await redeem(await deviceToken(), stale)).status).toBe(403);
+
+    await record(allowed);
+    await db
+      .update(devices)
+      .set({ identitySource: 'machine-id' })
+      .where(eq(devices.deviceId, deviceId));
+    expect(await issue()).toBeUndefined();
+  });
+
   it('keeps lookup read-only and requires an exact human-approved reference before shell dispatch', async () => {
     const ctx: ToolExecutionContext = {
       activeDeviceId: deviceId,
@@ -249,6 +302,151 @@ describe('managed credential command exchange', () => {
       (await checkDeviceCredential({ ...ctx, enabledToolIds: [] }, { key: 'fixture' })).success,
     ).toBe(false);
     expect(mock.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the run approval policy grant only the reference the lookup resolves for the selected computer', async () => {
+    const ctx: ToolExecutionContext = {
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    };
+    const grants = async () => {
+      const [row] = await db
+        .select({ metadata: agentOperations.metadata })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, input.operationId));
+      return (row.metadata as { managedCredentialApprovals?: unknown[] })
+        .managedCredentialApprovals;
+    };
+    const reset = () =>
+      db
+        .update(agentOperations)
+        .set({ metadata: { managedCredentialApprovals: [] } })
+        .where(eq(agentOperations.id, input.operationId));
+    const authorize = (
+      userInterventionConfig: ToolExecutionContext['userInterventionConfig'],
+      ref: object = approved,
+    ) => authorizeDeviceCredential({ ...ctx, userInterventionConfig }, ref);
+    await reset();
+    mock.lookup.mockResolvedValue({ id: 12, key: 'fixture', type: 'kv-env' });
+
+    // A mode that asks stays closed until a person approves the card.
+    for (const config of [
+      undefined,
+      { approvalMode: 'manual' },
+      { allowList: ['lobe-local-system/runCommand'], approvalMode: 'allow-list' },
+      // Nobody watching is not the owner agreeing: see policy.test.ts.
+      { approvalMode: 'headless' },
+    ] as const) {
+      expect((await authorize(config)).success).toBe(false);
+    }
+    expect(mock.lookup).not.toHaveBeenCalled();
+
+    // The policy covers the call, but the arguments are still only the model's.
+    const autoRun = { approvalMode: 'auto-run' } as const;
+    expect((await authorize(autoRun, { ...approved, deviceId: 'other' })).success).toBe(false);
+    expect((await authorize(autoRun, { ...approved, workspaceId: null })).success).toBe(false);
+    expect((await authorize(autoRun, { ...approved, credentialId: 13 })).success).toBe(false);
+    mock.lookup.mockResolvedValueOnce(null);
+    expect((await authorize(autoRun)).success).toBe(false);
+    expect(await grants()).toEqual([]);
+
+    expect((await authorize(autoRun)).success).toBe(true);
+    expect(await grants()).toEqual([approved]);
+    // Already granted: confirmed without a second lookup or a duplicate entry.
+    mock.lookup.mockClear();
+    expect((await authorize(autoRun)).success).toBe(true);
+    expect(mock.lookup).not.toHaveBeenCalled();
+    expect(await grants()).toEqual([approved]);
+
+    const shell = await localSystemRuntime.factory(ctx);
+    mock.run.mockResolvedValue({ exitCode: 0, stdout: 'fixture status: ok', success: true });
+    expect(
+      await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' }),
+    ).toMatchObject({ success: true });
+
+    for (const config of [
+      { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'allow-list' },
+      { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'manual' },
+    ] as const) {
+      await reset();
+      expect((await authorize(config)).success).toBe(true);
+      expect(await grants()).toEqual([approved]);
+    }
+
+    // A top-level Channel run (`approvalMode: 'headless'`) follows the requester's saved setting
+    // once its dispatcher recorded that the requester typed the request.
+    const stamp = (requesterAuthored: boolean) =>
+      db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            ...channelRunMetadata({ requesterAuthored }),
+            managedCredentialApprovals: [],
+          },
+        })
+        .where(eq(agentOperations.id, input.operationId));
+    await stamp(true);
+    await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, input.topicId));
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    const headless = { approvalMode: 'headless' } as const;
+    expect((await authorize(headless)).success).toBe(false);
+
+    await db
+      .insert(userSettings)
+      .values({ id: userId, tool: { humanIntervention: { approvalMode: 'auto-run' } } });
+    // The trigger alone does not say who wrote the request: another Agent's question or a relay
+    // runs as the same requester in the same topic.
+    await reset();
+    expect((await authorize(headless)).success).toBe(false);
+    await stamp(false);
+    expect((await authorize(headless)).success).toBe(false);
+    expect(await grants()).toEqual([]);
+
+    await stamp(true);
+    expect((await authorize(headless)).success).toBe(true);
+    expect(await grants()).toEqual([approved]);
+
+    // If an Agent steers the live run (`requesterAuthored: false`), an already-recorded grant is
+    // revoked immediately without needing to rewrite `managedCredentialApprovals`.
+    await db
+      .update(agentOperations)
+      .set({
+        metadata: {
+          ...channelRunMetadata({ requesterAuthored: false }),
+          managedCredentialApprovals: [approved],
+        },
+      })
+      .where(eq(agentOperations.id, input.operationId));
+    expect(
+      (await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' })).success,
+    ).toBe(false);
+    await expect(issueManagedCredentialCommand(input)).rejects.toThrow(
+      'Managed credential command unavailable',
+    );
+    expect((await authorize(headless)).success).toBe(false);
+
+    // Webhook wake or child operation inside the Channel topic stays closed.
+    await stamp(true);
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'webhook' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
+    await db
+      .update(agentOperations)
+      .set({ parentOperationId: 'op-parent', trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
   });
 
   it('redeems only once across concurrent requests with the bound device and pool', async () => {

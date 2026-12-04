@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { ExecAgentSchema, foldLegacyUserMessageFields } from './execSchemas';
+import { ExecAgentSchema, ExecAgentsSchema, foldLegacyUserMessageFields } from './execSchemas';
 
 const quote = { content: 'Quoted reply', id: 'selection-1', source: 'text' as const };
 const page = { content: 'Selected paragraph', id: 'page-selection-1', pageId: 'page-1' };
+
+it('reserves webhook ingress for the server in both single and batch exec', () => {
+  const task = { agentId: 'agent-1', prompt: 'Hello', trigger: 'webhook' };
+  expect(ExecAgentSchema.safeParse(task).success).toBe(false);
+  expect(ExecAgentsSchema.safeParse({ tasks: [task] }).success).toBe(false);
+});
 
 describe('foldLegacyUserMessageFields', () => {
   it('folds the deprecated top-level selections into userMessage.metadata', () => {

@@ -403,9 +403,9 @@ export class AcceptanceService {
     // report or flow event instead of leaving the task open for good. An
     // already-completed task is a no-op.
     //
-    // The round records the Agent Run that published it. When that run is the
-    // task's own (an agent ingesting acceptance for the task it executes), the
-    // completion waits for the run to end rather than interrupting it.
+    // The round records the Agent Run that published it when it can. Whoever
+    // published, the completion waits for the task's running run to end rather
+    // than interrupting it (see `completeTaskForDelivery`).
     if (
       status === 'delivered' &&
       (!current.status || current.status === 'delivered') &&

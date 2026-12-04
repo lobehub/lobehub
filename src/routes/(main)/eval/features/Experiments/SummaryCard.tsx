@@ -7,13 +7,15 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import RunRow from './RunRow';
 
 const styles = createStaticStyles(({ css }) => ({
   card: css`
     height: 100%;
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -52,8 +54,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    width: 40px;
-    height: 40px;
+    width: ${densityVars.listIconSize};
+    height: ${densityVars.listIconSize};
     border-radius: ${cssVar.borderRadius};
 
     color: ${cssVar.colorInfo};
@@ -80,13 +82,14 @@ const SummaryCard = memo<SummaryCardProps>(({ experiment }) => {
   const { t } = useTranslation('eval');
   const recentRuns = experiment.recentRuns?.slice(0, 3) || [];
   const fallbackBenchmarkId = experiment.benchmarks[0]?.id || '';
+  const { tokens } = useDensity();
 
   return (
-    <Flexbox className={styles.card} gap={16}>
+    <Flexbox className={styles.card} gap={tokens.sectionGap}>
       <Flexbox horizontal align="flex-start" gap={12} justify="space-between">
         <Flexbox horizontal align="center" gap={12} style={{ minWidth: 0 }}>
           <div className={styles.iconBox}>
-            <Icon icon={Beaker} size={22} />
+            <Icon icon={Beaker} size={tokens.largeIconSize} />
           </div>
           <Flexbox gap={2} style={{ minWidth: 0 }}>
             <WorkspaceLink className={styles.name} to={`/eval/experiments/${experiment.id}`}>

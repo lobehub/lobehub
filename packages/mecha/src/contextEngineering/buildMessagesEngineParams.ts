@@ -11,9 +11,10 @@ const definedOnly = <T extends Record<string, unknown>>(record: T): Partial<T> =
   ) as Partial<T>;
 
 const builtInProviders = new Set<string>(Object.values(ModelProvider));
-const responsesProviders = new Set<string>([
+const toolAnchoringProviders = new Set<string>([
   ModelProvider.OpenAI,
   ModelProvider.ChatGPT,
+  ModelProvider.DeepSeek,
   ModelProvider.LobeHub,
 ]);
 
@@ -125,7 +126,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
       // decision until aliases, relays and the effective protocol are resolved.
       anchorActivatedTools:
         !!run.contextReplay ||
-        responsesProviders.has(model.provider) ||
+        toolAnchoringProviders.has(model.provider) ||
         !builtInProviders.has(model.provider),
       disabledToolIdentifiers,
       manifests: withRuntimePrompt ? manifests : [],
@@ -152,6 +153,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
       connectorOwnershipNote: world?.connectorOwnershipNote,
       discordContext: world?.discordContext,
       evalContext: world?.evalContext,
+      inlineVisuals: world?.inlineVisuals,
       projectInstructions: world?.projectInstructions,
       userMemory: withRuntimePrompt ? world?.userMemory : undefined,
     }),

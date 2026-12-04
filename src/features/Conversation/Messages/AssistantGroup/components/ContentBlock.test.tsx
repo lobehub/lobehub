@@ -190,6 +190,24 @@ describe('AssistantGroup ContentBlock', () => {
     ).toBe('0px');
   });
 
+  it('stacks compact step rows flush once the step persists its tool_use finish type', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        metadata={{ finishType: 'tool_use' }}
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
   it('keeps the compact gap between prose and tool rows', () => {
     compactMock = true;
     const { container } = render(

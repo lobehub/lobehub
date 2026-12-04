@@ -29,6 +29,7 @@ interface SkillsListProps {
   onOpenSkill?: (item: SkillListItem) => void;
   /** Select into the conversation instead of browsing the skill's files. */
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   /**
    * When provided, each skill row becomes draggable and this fires on dragstart.
    * The handler is expected to write the drag payload onto `event.dataTransfer`
@@ -284,6 +285,7 @@ interface SkillRowProps {
   onOpenFile?: (item: SkillListItem, relativePath: string) => void;
   onOpenSkill?: (item: SkillListItem) => void;
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
   onToggle: (id: string) => void;
   reserveChevronSlot: boolean;
@@ -300,6 +302,7 @@ const SkillRow = memo<SkillRowProps>(
     onOpenFile,
     onOpenSkill,
     onSelectSkill,
+    onSkillContextMenu,
     onSkillDragStart,
     onToggle,
     reserveChevronSlot,
@@ -346,6 +349,7 @@ const SkillRow = memo<SkillRowProps>(
         role={activateSkill ? 'button' : undefined}
         tabIndex={activateSkill ? 0 : undefined}
         onClick={activateSkill ? () => activateSkill(item) : undefined}
+        onContextMenu={onSkillContextMenu ? (event) => onSkillContextMenu(item, event) : undefined}
         onDragStart={onSkillDragStart ? (event) => onSkillDragStart(item, event) : undefined}
         onKeyDown={(event) => {
           if (!activateSkill || event.target !== event.currentTarget) return;
@@ -419,7 +423,15 @@ const SkillRow = memo<SkillRowProps>(
 SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
-  ({ compact, items, onOpenFile, onOpenSkill, onSelectSkill, onSkillDragStart }) => {
+  ({
+    compact,
+    items,
+    onOpenFile,
+    onOpenSkill,
+    onSelectSkill,
+    onSkillContextMenu,
+    onSkillDragStart,
+  }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
     const toggle = useCallback((id: string) => {
@@ -448,6 +460,7 @@ const SkillsList = memo<SkillsListProps>(
             onOpenFile={onOpenFile}
             onOpenSkill={onOpenSkill}
             onSelectSkill={onSelectSkill}
+            onSkillContextMenu={onSkillContextMenu}
             onSkillDragStart={onSkillDragStart}
             onToggle={toggle}
           />

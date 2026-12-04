@@ -706,7 +706,9 @@ export class GoalModel {
       .select()
       .from(goals)
       .where(and(...conditions))
-      .orderBy(desc(goals.createdAt))
+      // The Archived tab reads newest-put-away first: ordering by creation would bury a
+      // just-archived older goal far down the list.
+      .orderBy(archived ? desc(goals.archivedAt) : desc(goals.createdAt), desc(goals.id))
       .limit(limit)
       .offset(offset);
 

@@ -363,7 +363,7 @@ describe('chat input tool picker', () => {
     expect(ids).not.toContain('lent-elsewhere');
   });
 
-  it('counts a newly connected library tool without a plugin entry and leaves the pending tool off', () => {
+  it('leaves a user-defined MCP off until the agent turns it on, and a pending one off either way', () => {
     mocks.connectors = [
       {
         identifier: 'ready',
@@ -381,10 +381,19 @@ describe('chat input tool picker', () => {
       },
     ];
 
-    const { result } = renderHook(() => useControls());
-    const activeIds = result.current.toolOptions.filter((row) => row.enabled).map((row) => row.id);
-    expect(activeIds).toContain('ready');
-    expect(activeIds).not.toContain('pending');
+    const activeIds = () =>
+      renderHook(() => useControls())
+        .result.current.toolOptions.filter((row) => row.enabled)
+        .map((row) => row.id);
+
+    expect(activeIds()).not.toContain('ready');
+
+    mocks.plugins = [
+      { identifier: 'ready', mode: 'auto' },
+      { identifier: 'pending', mode: 'auto' },
+    ];
+    expect(activeIds()).toContain('ready');
+    expect(activeIds()).not.toContain('pending');
   });
 
   it('derives the profile summary from the same unfiltered options as chat', () => {

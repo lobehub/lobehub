@@ -20,6 +20,7 @@ import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
+import { redeemRunCredentials } from '../../device/runCredentials';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
@@ -37,6 +38,12 @@ export interface GatewayHandlerContext {
   computerUse?: Awaited<ReturnType<typeof resolveComputerUseDevice>>;
   deps: DeviceControlDeps;
   error: (msg: string) => void;
+  /**
+   * Set by `lh connect external`: this connection only serves the external agents registered on
+   * this machine. Every other remote operation — tool calls, file / git RPCs, agent runs, exec
+   * relays — is refused, so connecting an agent never opens the machine to LobeHub at large.
+   */
+  externalOnly?: boolean;
   /** Read at dispatch time — the underlying auth may be refreshed mid-session. */
   getAuth: () => Awaited<ReturnType<typeof resolveToken>>;
   /** Credentials tools may use against the server API (e.g. image upload); none when absent. */
@@ -55,6 +62,25 @@ export interface GatewayHandlerContext {
  * the `enrollWorkspace` RPC — so a workspace principal exposes exactly the same
  * tool / RPC / agent-run surface as the personal one.
  */
+/** The device tools an external-agent-only connection serves: run, stop and describe them. */
+export const EXTERNAL_AGENT_TOOL_APIS: ReadonlySet<string> = new Set([
+  'cancelHeteroTask',
+  'checkPlatformCapability',
+  'getAgentProfile',
+  'runHeteroTask',
+  'scanHeterogeneousAgents',
+]);
+
+/** CLI self-maintenance stays available, so the connection can still be updated remotely. */
+const MAINTENANCE_RPC_METHODS: ReadonlySet<string> = new Set([
+  'checkCliUpdate',
+  'getCliUpdateState',
+  'restartCli',
+]);
+
+const EXTERNAL_ONLY_REFUSAL =
+  'This device is connected for external agents only (lh connect external); it does not run other remote operations.';
+
 export function bindGatewayClientHandlers(
   client: GatewayClient,
   ctx: GatewayHandlerContext,
@@ -66,6 +92,7 @@ export function bindGatewayClientHandlers(
     computerUse,
     deps,
     error,
+    externalOnly,
     getAuth,
     getToolAuth,
     info,
@@ -103,6 +130,20 @@ export function bindGatewayClientHandlers(
     const startedAt = performance.now();
     const dispatch = async () => {
       const type = toolCall.type ?? 'tool';
+      if (
+        externalOnly &&
+        (type !== 'tool' ||
+          toolCall.identifier === COMPUTER_USE_IDENTIFIER ||
+          toolCall.identifier === BROWSER_IDENTIFIER ||
+          !EXTERNAL_AGENT_TOOL_APIS.has(toolCall.apiName))
+      ) {
+        return {
+          content: EXTERNAL_ONLY_REFUSAL,
+          error: EXTERNAL_ONLY_REFUSAL,
+          state: undefined,
+          success: false,
+        };
+      }
       // Route on the explicit discriminator, never on the apiName alone: a
       // call of a kind this client does not run (e.g. an MCP server's
       // `runCommand`) must fail instead of reaching a same-named local tool.
@@ -193,6 +234,14 @@ export function bindGatewayClientHandlers(
     if (isDaemonChild) appendLog(`[RPC] ${method} (${requestId})`);
     else info(`Received rpc_request: method=${method} (${requestId})`);
 
+    if (externalOnly && !MAINTENANCE_RPC_METHODS.has(method)) {
+      client.sendRpcResponse({
+        requestId,
+        result: { error: EXTERNAL_ONLY_REFUSAL, success: false },
+      });
+      return;
+    }
+
     const endActivity = activity?.begin();
     try {
       const run = () => executeDeviceRpc(method, params, deps);
@@ -222,7 +271,20 @@ export function bindGatewayClientHandlers(
     info(
       `Received agent_run_request: operationId=${request.operationId} type=${request.agentType}`,
     );
+    if (externalOnly) {
+      client.sendAgentRunAck({
+        operationId: request.operationId,
+        reason: EXTERNAL_ONLY_REFUSAL,
+        status: 'rejected',
+      });
+      endActivity?.();
+      return;
+    }
     try {
+      const { serverUrl, token } = getAuth();
+      const credentials = request.credentialTicket
+        ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
+        : undefined;
       const ack = await maintenance.run(() =>
         spawnHeteroAgentRun(
           {
@@ -234,6 +296,7 @@ export function bindGatewayClientHandlers(
             claudeCodeEntrypoint: request.claudeCodeEntrypoint,
             codexAccountRouting: request.codexAccountRouting,
             collaborationMode: request.collaborationMode,
+            credentials,
             cwd: request.cwd,
             imageList: request.imageList,
             jwt: request.jwt,
@@ -243,7 +306,7 @@ export function bindGatewayClientHandlers(
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
             runCredential: request.runCredential,
-            serverUrl: getAuth().serverUrl,
+            serverUrl,
             systemContext: request.systemContext,
             systemPrompt: request.systemPrompt,
             topicId: request.topicId,
@@ -267,6 +330,11 @@ export function bindGatewayClientHandlers(
   // and serves one RBEP session on it.
   client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
     recordRequest();
+    // No relay socket is opened, so the requester sees the session never come up.
+    if (externalOnly) {
+      error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
+      return;
+    }
     handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
   });
 }
