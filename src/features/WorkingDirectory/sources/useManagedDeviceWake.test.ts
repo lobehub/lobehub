@@ -84,6 +84,29 @@ describe('useManagedDeviceWake', () => {
     expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1);
   });
 
+  it('lets retry join a wake another surface started and report its outcome', async () => {
+    let rejectWake!: (cause: unknown) => void;
+    vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(
+      new Promise((_, reject) => {
+        rejectWake = reject;
+      }),
+    );
+    const active = renderHook(() => useManagedDeviceWake('cloud-1'));
+    const passive = renderHook(() => useManagedDeviceWake('cloud-1', { autoWake: false }));
+    await waitFor(() => expect(passive.result.current.status).toBe('waking'));
+
+    // A save queued behind that wake asks for it too: no second request is sent...
+    passive.result.current.retry();
+    await waitFor(() => expect(passive.result.current.status).toBe('waking'));
+    expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1);
+
+    // ...and when the shared wake is refused, the surface that queued the save hears it.
+    rejectWake(new Error('MANAGED_DEVICE_QUOTA_EXCEEDED'));
+    await waitFor(() => expect(active.result.current.status).toBe('failed'));
+    await waitFor(() => expect(passive.result.current.status).toBe('failed'));
+    expect(passive.result.current.refusal).toBe('quota');
+  });
+
   it('starts waking when retry is called on a passive sleeping hook', async () => {
     const { result } = renderHook(() => useManagedDeviceWake('cloud-1', { autoWake: false }));
     expect(result.current.sleeping).toBe(true);

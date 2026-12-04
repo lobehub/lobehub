@@ -582,13 +582,17 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     const requestDeviceOnline = useCallback(
       (afterOnline: 'reload' | (() => Promise<void>)): boolean => {
         if (!deviceId || sandboxTopicId) return false;
-        if (wakeStatus === 'waking') {
-          pendingOnlineActionRef.current = afterOnline;
-          return true;
-        }
-        if (deviceSleeping || wakeStatus === 'starting' || wakeStatus === 'failed') {
+        if (
+          deviceSleeping ||
+          wakeStatus === 'waking' ||
+          wakeStatus === 'starting' ||
+          wakeStatus === 'failed'
+        ) {
           pendingOnlineActionRef.current = afterOnline;
           setActionWakeTabId(tabId);
+          // While another surface's wake is already in flight this joins it
+          // instead of sending a second request, so the queued save still gets
+          // the saving notice and the failure toast if that wake does not land.
           wakeDevice();
           return true;
         }

@@ -45,6 +45,10 @@ export const useManagedDeviceActivity = (
   const activeDirtyHold =
     holdWhileDirty && Boolean(device && device.online && isManagedCloudDevice(device));
 
+  // Bounded: a tick only reaches the network while the user interacted within
+  // the last `DIRTY_BUFFER_ACTIVITY_GRACE_MS` and the tab is visible
+  // (`touchManagedDeviceActivity` checks both), so an abandoned or hidden tab
+  // stops touching the device two minutes after the last gesture.
   useEffect(() => {
     if (!activeDirtyHold) return;
 
