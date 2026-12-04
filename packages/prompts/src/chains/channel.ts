@@ -39,6 +39,12 @@ const DEFERRED_WAKE_HINT = `Another participant was asked to answer this request
  */
 const SILENT_REACTION_HINT = `Staying silent is not ignoring: when the message thanks you, confirms, agrees with or takes up something you said, react to it with one fitting emoji (for example 👍, 🙏 or 🎉) using the request's \`id\`, then end with \`${BOT_NO_REPLY_TOKEN}\`. When the message is not for you at all, do not react.`;
 
+/**
+ * What a run in a Thread is told. It cannot see where it answers otherwise, and the guidance to
+ * move long work into a Thread would open a sibling for work that already has one.
+ */
+const THREAD_HINT = `You are answering in a Thread: it is already this work's own conversation. Answer here, in as many rounds as it needs; do not open another Thread for it.`;
+
 /** What an Agent asked together with others is told, so the answers divide the work. */
 const peersHint = (names: string[]) =>
   `This request also asked ${names.join(', ')} to answer. They answer it in parallel, in the same conversation, and the person reads all the answers together, so a second walk through the whole request is noise. Do not lay out the full picture end to end, even when the request asks for it: answer only the part your own role owns, in depth, and leave the rest to them. Do not describe this division or say what the others will do.`;
@@ -125,7 +131,10 @@ const createBoundary = (contents: string[]) => {
  * older history stays behind the tools.
  */
 export const buildChannelPrompt = (
-  manifest: Pick<ChannelInputManifest, 'requestMessageId' | 'requestMessageIds' | 'self'>,
+  manifest: Pick<
+    ChannelInputManifest,
+    'requestMessageId' | 'requestMessageIds' | 'self' | 'threadId'
+  >,
   messages: ChannelContextMessage[],
   options: {
     boundary?: string;
@@ -221,6 +230,7 @@ export const buildChannelPrompt = (
       boundary,
       request?.content ?? '',
     ),
+    ...(manifest.threadId ? [block('channel_thread', {}, boundary, THREAD_HINT)] : []),
     ...(options.credentials?.keys.length
       ? [block('channel_credentials', {}, boundary, credentialsHint(options.credentials))]
       : []),

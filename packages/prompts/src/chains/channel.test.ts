@@ -242,6 +242,19 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('tells a run in a Thread to answer there instead of opening another', () => {
+    const request = [message('current', 'Work through this with me', caller)];
+    const prompt = buildChannelPrompt({ ...manifest, threadId: 'thread-1' }, request, {
+      boundary: 'b0',
+    });
+
+    expect(prompt).toContain('<channel_thread boundary="b0">');
+    expect(prompt.indexOf('<channel_thread')).toBeGreaterThan(prompt.indexOf('<channel_request'));
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      'channel_thread',
+    );
+  });
+
   it('renders the unseen context without ids and the request with the id to react to', () => {
     const prompt = buildChannelPrompt(
       manifest,
