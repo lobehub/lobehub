@@ -13,7 +13,9 @@ const { client, upload } = vi.hoisted(() => ({
   client: {
     channel: {
       'emoji.create': { mutate: vi.fn() },
+      'emoji.createPack': { mutate: vi.fn() },
       'emoji.favorites': { query: vi.fn() },
+      'emoji.packs': { query: vi.fn() },
       'emoji.remove': { mutate: vi.fn() },
       'emoji.resolve': { query: vi.fn() },
       'emoji.save': { mutate: vi.fn() },
@@ -80,6 +82,27 @@ describe('lh emoji', () => {
     });
     expect(output.mock.calls.flat().join('\n')).toContain('<:狗头:emj_aaaaaaaaaaaa>');
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('fills the caller’s pack of that name, making it only when there is none', async () => {
+    const file = path.join(dir, 'doge.png');
+    await writeFile(file, PNG);
+    // Someone else's pack of the same name is not theirs to fill.
+    client.channel['emoji.packs'].query.mockResolvedValue({
+      data: [
+        { id: 'epk_other', owned: false, title: 'Cats' },
+        { id: 'epk_dogs', owned: true, title: 'Dogs' },
+      ],
+    });
+    client.channel['emoji.createPack'].mutate.mockResolvedValue({ data: { id: 'epk_cats' } });
+
+    await run('add', file, '--pack', 'Dogs');
+    expect(client.channel['emoji.createPack'].mutate).not.toHaveBeenCalled();
+    await run('add', file, '--pack', 'Cats');
+    expect(client.channel['emoji.createPack'].mutate).toHaveBeenCalledWith({ title: 'Cats' });
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.packId)).toEqual(
+      ['epk_dogs', 'epk_cats'],
+    );
   });
 
   it('refuses a file the server would refuse, without uploading it', async () => {
