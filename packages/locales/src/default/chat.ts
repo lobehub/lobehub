@@ -280,6 +280,11 @@ export default {
   'audioPlayer.pause': 'Pause audio',
   'audioPlayer.play': 'Play audio',
   'audioPlayer.seek': 'Seek audio',
+  'agentDeliveries.column.cost': 'Cost',
+  'agentDeliveries.column.delivery': 'Delivery',
+  'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.result': 'Result',
+  'agentDeliveries.column.settledAt': 'Delivered at',
   'agentDeliveries.empty':
     'No deliveries yet. Each conversation, thread or task this Agent finishes shows up here once it is archived.',
   'agentDeliveries.loadError': 'Could not load the deliveries.',
