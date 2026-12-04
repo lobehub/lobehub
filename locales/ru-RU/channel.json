@@ -63,7 +63,7 @@
   "chooseDirectory": "Выберите директорию",
   "closeThread": "Закрыть ветку",
   "collapseThreads": "Свернуть ветки",
-  "composer": "Отправить сообщение · введите @, чтобы выбрать, кто ответит",
+  "composer": "Сообщение #{{name}}",
   "composer.actions": "Дополнительные действия",
   "composer.mention": "Упомянуть кого-нибудь",
   "composerToJoin": "Напишите в #{{name}}, чтобы присоединиться",
