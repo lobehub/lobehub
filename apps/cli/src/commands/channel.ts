@@ -23,6 +23,9 @@ const numberOption = (value: string) => {
 const NO_RUN_THREAD =
   'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
 
+const NO_RUN_POST =
+  'Posting needs a running Agent conversation: run it from an Agent run that answers in a Channel';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -250,6 +253,41 @@ export const registerChannelCommand = (program: Command) => {
             content: options.content,
             requestKey: options.requestKey ?? randomUUID(),
             title: options.title,
+          }),
+        );
+      },
+    );
+  channel
+    .command('post')
+    .description(
+      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, or another Channel you are a member of; an Agent you @mention by name answers there',
+    )
+    .requiredOption(
+      '-c, --content <text>',
+      'The message, self-contained: people there do not see this conversation',
+    )
+    .option(
+      '--thread <threadId>',
+      'The Thread to post in (from `channel threads`); omit for the main timeline',
+    )
+    .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
+    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (options: {
+        channel?: string;
+        content: string;
+        requestKey?: string;
+        thread?: string;
+      }) => {
+        if (!hasOperationToken()) throw new Error(NO_RUN_POST);
+        const channel = await getChannelApi();
+        outputJson(
+          await channel.postMessage.mutate({
+            channelId: options.channel,
+            content: options.content,
+            requestKey: options.requestKey ?? randomUUID(),
+            threadId: options.thread,
           }),
         );
       },
