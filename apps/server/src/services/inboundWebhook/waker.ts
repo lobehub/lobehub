@@ -1,5 +1,5 @@
-import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
-import { WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { A2uiApiName, A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
+import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
 import type { InboundWebhookChannelRoute } from '@lobechat/types';
 import { activeWebhookRoutes } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
@@ -28,7 +28,6 @@ import type { InboundWebhookKindHandler } from './kinds/types';
 import { escapeXmlAttribute, escapeXmlText } from './kinds/xml';
 import { removeInboundWebhook } from './lifecycle';
 import { RUN_WINDOW_MS, RUNS_PER_WINDOW } from './limits';
-import { CHANNEL_DELIVERY_INTERVENTION } from './reportRun';
 import {
   WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
   webhookRouteDigest,
@@ -329,12 +328,12 @@ async function runClaim(
     // A webhook that delivers to a Channel (legacy single `delivery`, or Layer 2 `routes`) posts
     // results there. When this server has nowhere to post (no Channel implementation), running
     // would end in an answer no one receives while the event reads as delivered, so fail fast.
-    const delivery = claim.row.config.delivery;
     const routes = claim.row.kind === 'generic' ? activeWebhookRoutes(claim.row.config) : [];
     const hasRoutes = routes.length > 0;
-    const hasChannelTarget = !!delivery || hasRoutes;
-    const reportHook = delivery ? createWebhookChannelReportHook(db, id) : undefined;
-    if ((delivery && !reportHook) || (hasRoutes && !isChannelDeliveryAvailable())) {
+    const effectiveDelivery = hasRoutes ? undefined : claim.row.config.delivery;
+    const hasChannelTarget = !!effectiveDelivery || hasRoutes;
+    const reportHook = effectiveDelivery ? createWebhookChannelReportHook(db, id) : undefined;
+    if ((effectiveDelivery && !reportHook) || (hasRoutes && !isChannelDeliveryAvailable())) {
       await model.update(id, { lastError: 'channel_unavailable' });
       await settle('failed', 'channel_unavailable');
       return { outcome: 'failed' };
@@ -355,7 +354,7 @@ async function runClaim(
         })()
       : undefined;
     const deliveryInstructions = [
-      delivery ? CHANNEL_DELIVERY_INSTRUCTION : undefined,
+      effectiveDelivery ? CHANNEL_DELIVERY_INSTRUCTION : undefined,
       routeInstructions,
     ]
       .filter((part): part is string => !!part)
@@ -375,6 +374,24 @@ async function runClaim(
     });
     if ('outcome' in plan) return plan;
     const { run } = plan;
+    const policy = run.userInterventionConfig;
+    const userInterventionConfig = hasChannelTarget
+      ? {
+          ...policy,
+          // The webhook's delivery configuration authorizes only these delivery actions.
+          ...(policy.approvalMode === 'allow-list' && {
+            allowList: [
+              ...(policy.allowList ?? []),
+              `${A2uiIdentifier}/${A2uiApiName.renderUI}`,
+              `${A2uiIdentifier}/${A2uiApiName.readCardDocs}`,
+              ...(hasRoutes
+                ? [`${WebhookDeliveryIdentifier}/${WebhookDeliveryApiName.deliverToRoute}`]
+                : []),
+            ],
+          }),
+          unattended: true,
+        }
+      : policy;
     const reserved = await model.reserveWake(id, RUNS_PER_WINDOW, RUN_WINDOW_MS);
     if (!reserved) {
       await model.update(id, { lastError: 'wake_cap' });
@@ -408,14 +425,12 @@ async function runClaim(
         markTopicRunning: true,
         externalOrigin: run.externalOrigin,
         ...(additionalPluginIds && { additionalPluginIds }),
-        ...(delivery && reportHook && { hooks: [reportHook] }),
+        ...(reportHook && { hooks: [reportHook] }),
         ...(deliveryInstructions && { instructions: deliveryInstructions }),
         prompt: run.prompt,
         ...(run.title !== undefined ? { title: run.title } : {}),
         trigger: kind.trigger,
-        userInterventionConfig: hasChannelTarget
-          ? CHANNEL_DELIVERY_INTERVENTION
-          : run.userInterventionConfig,
+        userInterventionConfig,
         ...(run.webhookThread ? { webhookThread: run.webhookThread } : {}),
       });
       if (result.error) throw result.error;

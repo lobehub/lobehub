@@ -5,19 +5,18 @@ import { Alert, Flexbox } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import type { CreateWebhookArgs } from '../../types';
-import { NoApprovalWarning, postsToChannel, Row, useDestinationLabel } from './shared';
+import { NoApprovalWarning, Row, useDestinationLabel } from './shared';
 
 /**
  * Approval for a standing entry point, not a one-off call: what the webhook will be called, what
  * each call will do, where its answers go, and what saying yes allows — every call runs the agent
- * and uses credits, and with auto-approve (always, for a Channel) anyone with the key makes the
- * agent use tools unasked. The key itself is issued afterwards, by the user, from the result.
+ * and uses credits. With auto-approve on, anyone with the key can trigger tools that normally
+ * need approval. The key itself is issued afterwards, by the user, from the result.
  */
 const CreateWebhookIntervention = ({ args }: BuiltinInterventionProps<CreateWebhookArgs>) => {
   const { t } = useTranslation('plugin');
   const { t: tAgent } = useTranslation('agent');
   const destination = useDestinationLabel();
-  const channel = postsToChannel(args?.deliverTo);
 
   return (
     <Flexbox gap={4} paddingBlock={4}>
@@ -33,7 +32,7 @@ const CreateWebhookIntervention = ({ args }: BuiltinInterventionProps<CreateWebh
       <Row label={t('builtins.lobe-webhook.intervention.destination.label')}>
         {destination(args?.deliverTo)}
       </Row>
-      {(channel || args?.autoApprove) && <NoApprovalWarning channel={channel} />}
+      {args?.autoApprove && <NoApprovalWarning />}
       <Alert
         showIcon
         description={t('builtins.lobe-webhook.intervention.createDesc')}

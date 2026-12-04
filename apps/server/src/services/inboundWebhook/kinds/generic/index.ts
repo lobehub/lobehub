@@ -101,7 +101,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
                 webhookThread: { threadKey, webhookId: row.id },
               }),
             }),
-        // Never `headless`: it would skip tools that must always be confirmed.
+        // Auto-approval only applies to tools with a required policy.
         userInterventionConfig: row.config.autoApprove
           ? { allowList: preferences.allowList, approvalMode: 'auto-run' }
           : preferences,

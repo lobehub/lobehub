@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { UpdateWebhookArgs } from '../../types';
 import { useWebhookTarget } from '../components/useWebhookTarget';
-import { NoApprovalWarning, postsToChannel, Row, useDestinationLabel } from './shared';
+import { NoApprovalWarning, Row, useDestinationLabel } from './shared';
 
 /**
  * Approval for changing a webhook: which one (read from the server, not the model), then only the
@@ -17,7 +17,6 @@ const UpdateWebhookIntervention = ({ args }: BuiltinInterventionProps<UpdateWebh
   const { t: tAgent } = useTranslation('agent');
   const destination = useDestinationLabel();
   const { data: target } = useWebhookTarget(args?.webhookId);
-  const channel = postsToChannel(args?.deliverTo);
   const onOff = (value: boolean) =>
     t(value ? 'builtins.lobe-webhook.intervention.on' : 'builtins.lobe-webhook.intervention.off');
 
@@ -42,9 +41,9 @@ const UpdateWebhookIntervention = ({ args }: BuiltinInterventionProps<UpdateWebh
           {destination(args.deliverTo)}
         </Row>
       )}
-      {(args?.autoApprove !== undefined || channel) && (
+      {args?.autoApprove !== undefined && (
         <Row label={t('builtins.lobe-webhook.intervention.autoApprove')}>
-          {onOff(channel || !!args?.autoApprove)}
+          {onOff(args.autoApprove)}
         </Row>
       )}
       {args?.paused !== undefined && (
@@ -56,7 +55,7 @@ const UpdateWebhookIntervention = ({ args }: BuiltinInterventionProps<UpdateWebh
           )}
         </Row>
       )}
-      {(channel || args?.autoApprove) && <NoApprovalWarning channel={channel} />}
+      {args?.autoApprove && <NoApprovalWarning />}
     </Flexbox>
   );
 };

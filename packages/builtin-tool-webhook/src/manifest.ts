@@ -12,12 +12,12 @@ const webhookId = {
 const settings = {
   autoApprove: {
     description:
-      'true lets runs started by this webhook use tools without asking for approval, so anyone holding the key can make the agent act. Only when the user asks. Posting to a Channel turns it on.',
+      'true automatically approves required tools, so anyone holding the key can make the agent act. Enable only when the user asks.',
     type: 'boolean',
   },
   deliverTo: {
     description:
-      "Only in a Channel conversation: where each run's answer is posted. 'thread' = the Thread this conversation is in, 'channel' = the Channel's main timeline, 'topic' = not posted (stays in the run's topic). A Channel destination turns autoApprove on. Outside a Channel only 'topic' is valid.",
+      "Where each run's answer is posted. 'thread' posts to the current Thread, 'channel' posts to the current Channel's main timeline or to the Agent's direct Channel from an ordinary topic, and 'topic' keeps the result in the run's Topic.",
     enum: ['topic', 'channel', 'thread'],
     type: 'string',
   },
@@ -64,7 +64,13 @@ export const WebhookManifest: BuiltinToolManifest = {
         'Create a custom webhook for this agent and return its fixed URL. Every call runs the agent and uses credits. The key is not returned: the user generates it from the result card.',
       parameters: {
         type: 'object',
-        properties: settings,
+        properties: {
+          ...settings,
+          deliverTo: {
+            ...settings.deliverTo,
+            description: `${settings.deliverTo.description} Omit to use the current Channel or Thread, or the direct Channel from an ordinary topic when available.`,
+          },
+        },
       },
     },
     {
@@ -93,7 +99,7 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.setWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Attach or update a Layer 2 Channel delivery route on an existing custom webhook for this Channel (or Thread). Lets one webhook fan out to multiple Channels with different screening and formatting rules; turns autoApprove on.',
+        'Attach or update a Layer 2 Channel delivery route on an existing custom webhook for this Channel (or Thread). Lets one webhook fan out to multiple Channels with different screening and formatting rules. Active routes take over from single-target delivery.',
       parameters: {
         type: 'object',
         required: ['webhookId', 'instructions'],

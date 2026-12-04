@@ -1,9 +1,14 @@
-import type { GenericWebhookTopicMode, InboundWebhookKind } from '@lobechat/types';
+import type {
+  GenericWebhookTopicMode,
+  InboundWebhookDeliverySelection,
+  InboundWebhookKind,
+} from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
 export interface GenericWebhookSettings {
   autoApprove?: boolean;
+  delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
@@ -37,6 +42,12 @@ class InboundWebhookService {
   check = async (id: string) => lambdaClient.inboundWebhook.check.mutate({ id });
 
   delete = async (id: string) => lambdaClient.inboundWebhook.delete.mutate({ id });
+
+  getDeliveryTargets = async (agentId: string) =>
+    lambdaClient.inboundWebhook.deliveryTargets.query({ agentId });
+
+  removeRoute = async (id: string, routeId: string) =>
+    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
 
   /** A generic webhook for the agent, with its key: the one time the key is returned. */
   create = async (agentId: string, settings: GenericWebhookSettings) =>

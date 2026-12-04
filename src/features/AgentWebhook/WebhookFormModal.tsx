@@ -2,6 +2,8 @@
 
 import type {
   GenericWebhookTopicMode,
+  InboundWebhookDeliverySelection,
+  InboundWebhookDeliveryTargets,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
 } from '@lobechat/types';
@@ -13,6 +15,8 @@ import {
   Input,
   type ModalInstance,
   Segmented,
+  Select,
+  Skeleton,
   Switch,
   Text,
   TextArea,
@@ -22,17 +26,31 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
+import { createReplica } from 'local-replica/react';
 import { CheckCircle2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { defineReplica, replicaSWRDriver } from '@/libs/replica';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
 import { KeyReveal } from './KeyReveal';
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
+
+const deliveryTargets = createReplica(
+  defineReplica<string, InboundWebhookDeliveryTargets>({
+    fetcher: inboundWebhookService.getDeliveryTargets,
+    key: (agentId) => agentId,
+    name: 'agent-webhook-delivery-targets',
+    storage: 'memory',
+    version: 1,
+  }),
+  { driver: replicaSWRDriver },
+);
 
 const styles = stylex.create({
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
@@ -71,6 +89,36 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const [instructions, setInstructions] = useState(item?.instructions ?? '');
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>(source?.topicMode ?? 'new');
   const [autoApprove, setAutoApprove] = useState(source?.autoApprove ?? false);
+  const [delivery, setDelivery] = useState<InboundWebhookDeliverySelection>();
+  const targets = deliveryTargets.useReplica(agentId, { revalidateOnMount: true });
+  const configured = source?.delivery;
+  const direct = targets.data?.directChannel;
+  const groups = targets.data?.channels ?? [];
+  const selected = delivery === undefined ? configured : delivery;
+  const channelId = typeof selected === 'object' ? selected?.channelId : undefined;
+  const threadId = typeof selected === 'object' ? selected?.threadId : undefined;
+  const group = groups.find((channel) => channel.channelId === channelId);
+  const hasRoutes = item?.routes?.some((route) => route.enabled) ?? false;
+  const keepCurrent =
+    !!configured &&
+    !(direct?.channelId === configured.channelId && !configured.threadId) &&
+    !groups.some(
+      (channel) =>
+        channel.channelId === configured.channelId &&
+        (!configured.threadId ||
+          channel.threads.some((thread) => thread.threadId === configured.threadId)),
+    );
+  const channelValue =
+    selected === 'direct' || (direct?.channelId && channelId === direct.channelId && !threadId)
+      ? 'direct'
+      : group && (!threadId || group.threads.some((thread) => thread.threadId === threadId))
+        ? group.channelId
+        : selected
+          ? 'keep'
+          : !item && delivery === undefined && direct
+            ? 'direct'
+            : 'topic';
+  const deliversToChannel = hasRoutes || channelValue !== 'topic';
   // The topic a `reuse` webhook continues; the row carries it as `topic` when one was picked.
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>(
     source?.topicId && item?.topic ? item.topic : undefined,
@@ -87,6 +135,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
     try {
       const settings = {
         autoApprove,
+        delivery: !item && delivery === 'direct' ? undefined : delivery,
         instructions,
         name,
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,
@@ -175,17 +224,101 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           <TopicPicker agentId={agentId} value={topic} onChange={setTopic} />
         </Field>
       )}
+      {!targets.data &&
+        (targets.error ? (
+          <Flexbox gap={8}>
+            <AsyncError
+              error={targets.error}
+              variant={'inline'}
+              onRetry={() => {
+                void deliveryTargets.revalidate(agentId);
+              }}
+            />
+            {!item && (
+              <Button
+                disabled={delivery === null}
+                size={'small'}
+                variant={'ghost'}
+                onClick={() => setDelivery(null)}
+              >
+                {t('webhook.delivery.topic')}
+              </Button>
+            )}
+          </Flexbox>
+        ) : (
+          <Skeleton height={32} width={'100%'} />
+        ))}
+      {targets.data?.available && (
+        <Field
+          hint={hasRoutes ? t('webhook.delivery.routesTakeOver') : undefined}
+          label={t('webhook.delivery.label')}
+        >
+          <Select
+            aria-label={t('webhook.delivery.label')}
+            value={channelValue}
+            options={[
+              ...(direct ? [{ label: t('webhook.delivery.direct'), value: 'direct' }] : []),
+              ...(keepCurrent ? [{ label: t('webhook.delivery.keep'), value: 'keep' }] : []),
+              ...groups.map((channel) => ({ label: channel.title, value: channel.channelId })),
+              { label: t('webhook.delivery.topic'), value: 'topic' },
+            ]}
+            onChange={(value) => {
+              if (!value || value === channelValue) return;
+              if (value === 'keep') setDelivery(undefined);
+              else if (value === 'topic') setDelivery(null);
+              else if (value === 'direct') setDelivery('direct');
+              else setDelivery({ channelId: value });
+            }}
+          />
+          {group && channelValue === group.channelId && group.threads.length > 0 && (
+            <Select
+              aria-label={t('webhook.delivery.thread')}
+              value={threadId ?? 'timeline'}
+              options={[
+                { label: t('webhook.delivery.timeline'), value: 'timeline' },
+                ...group.threads.map((thread) => ({
+                  label: thread.title?.trim() || t('webhook.delivery.untitledThread'),
+                  value: thread.threadId,
+                })),
+              ]}
+              onChange={(value) => {
+                if (value)
+                  setDelivery({
+                    channelId: group.channelId,
+                    ...(value !== 'timeline' && { threadId: value }),
+                  });
+              }}
+            />
+          )}
+        </Field>
+      )}
       <Flexbox gap={6}>
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
           <Text weight={500}>{t('webhook.form.autoApprove.label')}</Text>
           <Switch checked={autoApprove} onChange={setAutoApprove} />
         </Flexbox>
         <span {...stylex.props(autoApprove ? styles.warning : styles.hint)}>
-          {t(autoApprove ? 'webhook.form.autoApprove.onHint' : 'webhook.form.autoApprove.offHint')}
+          {autoApprove
+            ? t(
+                deliversToChannel
+                  ? 'webhook.delivery.autoApproveOn'
+                  : 'webhook.form.autoApprove.onHint',
+              )
+            : t(
+                deliversToChannel
+                  ? 'webhook.delivery.autoApproveOff'
+                  : 'webhook.form.autoApprove.offHint',
+              )}
         </span>
       </Flexbox>
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
-      <Button block loading={saving} variant={'primary'} onClick={submit}>
+      <Button
+        block
+        disabled={!item && !targets.data && delivery !== null}
+        loading={saving}
+        variant={'primary'}
+        onClick={submit}
+      >
         {t(item ? 'webhook.form.save' : 'webhook.form.create')}
       </Button>
     </Flexbox>

@@ -142,11 +142,14 @@ export interface UserInterventionConfig {
    *             security blacklist tools are skipped (not blocked)
    */
   approvalMode: 'auto-run' | 'allow-list' | 'manual' | 'headless';
+  /** Return a blocked tool result when approval is needed and nobody can respond. */
+  unattended?: boolean;
 }
 
 export const UserInterventionConfigSchema = z.object({
   allowList: z.array(z.string()).optional(),
   approvalMode: z.enum(['auto-run', 'allow-list', 'manual', 'headless']),
+  unattended: z.boolean().optional(),
 });
 
 /**

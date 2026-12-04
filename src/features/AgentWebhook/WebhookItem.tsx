@@ -36,8 +36,7 @@ import {
   AutomationStatusReason,
   AutomationStatusTag,
 } from '@/features/Automations/AutomationStatus';
-import ChannelTarget from '@/features/Automations/ChannelTarget';
-import { openRenameAutomationModal } from '@/features/Automations/RenameAutomationModal';
+import ChannelTarget, { ChannelTargetLink } from '@/features/Automations/ChannelTarget';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 import { densityTokens } from '@/styles/density.stylex';
@@ -118,10 +117,8 @@ const WebhookItem = memo<WebhookItemProps>(
     // Bumped after a test so an open log reads the new delivery.
     const [logKey, setLogKey] = useState(0);
     const source = item.source.kind === 'generic' ? item.source : undefined;
-    // One that posts to a Channel is configured from the CLI or by the Agent; here it is shown and
-    // can be deleted, not changed.
-    const readOnly = !!source?.delivery;
-    const canConfigure = item.canConfigure && !readOnly;
+    const canConfigure = item.canConfigure;
+    const hasRoutes = item.routes?.some((route) => route.enabled) ?? false;
     const active = pendingActive ?? item.status !== 'paused';
     const name = item.name?.trim() || t('webhook.defaultName');
     const toggle = (next: Section) =>
@@ -193,38 +190,22 @@ const WebhookItem = memo<WebhookItemProps>(
         title: t('webhook.delete.title'),
       });
 
-    // The name is for people: renaming leaves the identifier the Agent knows it by.
-    const rename = () =>
-      openRenameAutomationModal({
-        currentName: item.name ?? '',
-        fallback: t('webhook.defaultName'),
-        onSubmit: async (next) => {
+    const removeRoute = (routeId: string) =>
+      confirmModal({
+        cancelText: t('webhook.cancel'),
+        okButtonProps: { danger: true },
+        okText: t('webhook.routes.remove'),
+        onOk: async () => {
           try {
-            onChange(await inboundWebhookService.update(item.id, { name: next }));
-            toast.success(t('webhook.renamed'));
-            return undefined;
+            onChange(await inboundWebhookService.removeRoute(item.id, routeId));
           } catch {
-            return t('webhook.updateFailed');
+            toast.error(t('webhook.updateFailed'));
           }
         },
-        title: t('webhook.actions.rename'),
+        title: t('webhook.routes.removeTitle'),
       });
 
-    // What the webhook runs is its creator's to change; others who manage it can stop or delete it.
-    // One that posts to a Channel keeps what it runs as the CLI or chat set it; only its name
-    // changes here.
     const menu: DropdownItem[] = [
-      ...(item.canConfigure && readOnly
-        ? ([
-            {
-              icon: <Icon icon={PencilIcon} />,
-              key: 'rename',
-              label: t('webhook.actions.rename'),
-              onClick: rename,
-            },
-            { type: 'divider' },
-          ] satisfies DropdownItem[])
-        : []),
       ...(canConfigure
         ? ([
             {
@@ -283,12 +264,7 @@ const WebhookItem = memo<WebhookItemProps>(
             </Flexbox>
             <span {...stylex.props(styles.meta)}>{meta}</span>
           </Flexbox>
-          {item.canManage && readOnly && (
-            <DropdownMenu items={menu} placement={'bottomRight'}>
-              <ActionIcon icon={MoreHorizontalIcon} title={t('webhook.actions.more')} />
-            </DropdownMenu>
-          )}
-          {item.canManage && !readOnly && (
+          {item.canManage && (
             <>
               <Switch
                 checked={active}
@@ -324,14 +300,43 @@ const WebhookItem = memo<WebhookItemProps>(
 
         <AutomationStatusReason item={item} />
 
-        {readOnly && (
-          <Flexbox gap={2}>
-            <ChannelTarget item={item} />
-            <Text style={{ fontSize: 12 }} type={'secondary'}>
-              {t('webhook.channel.readOnly')}
-            </Text>
+        {item.routes && item.routes.length > 0 && (
+          <Flexbox gap={4}>
+            {item.routes.map((route) => (
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={8}
+                key={route.id}
+                title={route.instructions}
+              >
+                <ChannelTargetLink
+                  visible={
+                    route.channelTitle === null
+                      ? null
+                      : {
+                          id: route.channelId,
+                          projectId: route.projectId,
+                          threadId: route.threadId,
+                          threadTitle: route.threadTitle,
+                          title: route.channelTitle,
+                        }
+                  }
+                />
+                <Tag>{t(route.enabled ? 'webhook.routes.active' : 'webhook.routes.inactive')}</Tag>
+                {canConfigure && (
+                  <ActionIcon
+                    icon={Trash2Icon}
+                    size={'small'}
+                    title={t('webhook.routes.remove')}
+                    onClick={() => removeRoute(route.id)}
+                  />
+                )}
+              </Flexbox>
+            ))}
           </Flexbox>
         )}
+        {!hasRoutes && <ChannelTarget item={item} />}
 
         {item.endpoint && (
           <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.endpointRow)}>

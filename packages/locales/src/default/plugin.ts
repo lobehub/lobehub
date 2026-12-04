@@ -98,8 +98,7 @@ export default {
   'builtins.lobe-mcp-events.render.noFilter': 'All {{event}} events',
   'builtins.lobe-mcp-events.render.moreArgs': '{{text}} +{{count}}',
   'builtins.lobe-mcp-events.render.expiresNever': 'Never expires',
-  'builtins.lobe-mcp-events.render.deliversToChannel':
-    "Results post to the Channel's main timeline",
+  'builtins.lobe-mcp-events.render.deliversToChannel': 'Results post to a Channel',
   'builtins.lobe-mcp-events.render.deliversToThread': 'Results post to this thread',
   'builtins.lobe-mcp-events.render.expiresAt': 'Valid until {{time}}, renewed automatically',
   'builtins.lobe-mcp-events.render.manage': 'Manage in Automations',
@@ -154,7 +153,7 @@ export default {
   'builtins.lobe-webhook.intervention.routeTarget': 'Channel route',
   'builtins.lobe-webhook.intervention.routeRule': 'Rule',
   'builtins.lobe-webhook.intervention.routeRemoveDesc':
-    'Stops delivering events from this webhook to this Channel. Other Channels and the webhook itself are unchanged.',
+    'Removes this delivery rule. If no active routes remain, the webhook uses its fallback destination.',
   'builtins.lobe-webhook-delivery.title': 'Webhook Delivery',
   'builtins.lobe-webhook-delivery.apiName.deliverToRoute': 'Deliver to Channel route',
   'builtins.lobe-webhook.inspector.failed': 'Failed',
@@ -196,12 +195,14 @@ export default {
   'builtins.lobe-webhook.intervention.destination.topic': 'Stay in the topic each call runs in',
   'builtins.lobe-webhook.intervention.destination.channel':
     "Posted to this Channel's main timeline",
+  'builtins.lobe-webhook.intervention.destination.channelOrDirect':
+    'Current Channel timeline, or the direct Channel if available',
+  'builtins.lobe-webhook.intervention.destination.default':
+    'Current Channel or Thread, or the direct Channel if available',
   'builtins.lobe-webhook.intervention.destination.thread': 'Posted to this Thread',
-  'builtins.lobe-webhook.intervention.autoApproveTitle': 'Runs tools without asking',
+  'builtins.lobe-webhook.intervention.autoApproveTitle': 'Automatically approves required tools',
   'builtins.lobe-webhook.intervention.autoApproveDesc':
-    "Anyone with this webhook's key can make the agent use its tools without your approval. Tools that always ask are skipped.",
-  'builtins.lobe-webhook.intervention.channelAutoApproveDesc':
-    "Nobody can approve a tool where the answer is posted, so auto-approve is turned on: anyone with this webhook's key can make the agent use its tools without your approval.",
+    "Anyone with this webhook's key can make the agent use tools that normally need your approval.",
   'builtins.lobe-webhook.intervention.createTitle': 'Every call runs the agent',
   'builtins.lobe-webhook.intervention.createDesc':
     "Each call runs this agent once and uses credits, until you pause or delete the webhook. The key isn't shown in the chat: generate it from the result card or the agent's Webhook page.",
@@ -213,7 +214,7 @@ export default {
   'builtins.lobe-webhook.error.forbidden': 'Only the member who created this webhook can do that',
   'builtins.lobe-webhook.error.not_found': "This agent doesn't have that webhook",
   'builtins.lobe-webhook.error.not_in_channel':
-    'Answers can only be posted to the Channel or Thread this conversation is in',
+    'This action needs the Channel or Thread for the selected destination',
   'builtins.lobe-webhook.error.rate_limited':
     'Too many requests. Wait a moment, or delete a webhook you no longer use',
   'builtins.lobe-webhook.error.unknown': "The webhook request didn't finish",

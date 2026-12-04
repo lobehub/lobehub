@@ -5,6 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as channelLookup from '@/business/server/channel/deliveryChannels';
+import * as runDelivery from '@/business/server/channel/runDelivery';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agents, signals, topics, users, workspaceAuditLogs, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -531,6 +532,38 @@ describe('generic webhook management', () => {
 });
 
 describe('Channel delivery without channels', () => {
+  it('lists no targets when the deployment has no Channels', async () => {
+    await expect(caller().deliveryTargets({ agentId })).resolves.toEqual({
+      available: false,
+      channels: [],
+      directChannel: null,
+    });
+  });
+
+  it('defaults new webhooks to the direct Channel and honors explicit opt-out', async () => {
+    const resolver = vi
+      .spyOn(runDelivery, 'resolveDefaultChannelDelivery')
+      .mockResolvedValue({ channelId: 'chn_direct' });
+    const { item } = await caller().create({ agentId });
+    expect(item.source).toMatchObject({
+      autoApprove: false,
+      delivery: { channelId: 'chn_direct' },
+    });
+    const optOut = await caller().create({ agentId, delivery: null });
+    expect(optOut.item.source).not.toHaveProperty('delivery');
+    expect(resolver).toHaveBeenCalledTimes(1);
+
+    const edited = await caller().update({ id: optOut.item.id, autoApprove: false });
+    expect(edited.source).not.toHaveProperty('delivery');
+    expect(resolver).toHaveBeenCalledTimes(1);
+
+    const direct = await caller().update({ id: edited.id, delivery: 'direct' });
+    expect(direct.source).toMatchObject({
+      autoApprove: false,
+      delivery: { channelId: 'chn_direct' },
+    });
+  });
+
   // The slot defaults have no channels, so no delivery target can be checked.
   it('refuses a webhook that posts to a Channel, and leaves one without a delivery alone', async () => {
     await expect(

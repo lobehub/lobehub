@@ -36,6 +36,13 @@ export const assertChannelDelivery = async (
   throw new ChannelDeliveryError('Channels are not available on this server');
 };
 
+/** The creator's default direct delivery, when the deployment supports it. */
+export const resolveDefaultChannelDelivery = async (
+  _db: LobeChatDatabase,
+  _scope: ChannelDeliveryScope,
+  _agentId: string,
+): Promise<InboundWebhookChannelDelivery | undefined> => undefined;
+
 /** Where a run is answering, when it runs for a conversation. The default knows none. */
 export const channelOriginOfRun = async (
   _db: LobeChatDatabase,
