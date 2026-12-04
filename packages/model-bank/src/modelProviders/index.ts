@@ -151,8 +151,8 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
 ].flat();
 
 export const DEFAULT_MODEL_PROVIDER_LIST = [
-  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : []),
-  LobeBaseProvider,
+  // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
+  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : [LobeBaseProvider]),
   AnthropicProvider,
   GoogleProvider,
   GLMCodingPlanProvider,
