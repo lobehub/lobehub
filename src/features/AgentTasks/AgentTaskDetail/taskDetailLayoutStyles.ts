@@ -83,6 +83,7 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       flex-direction: column;
+      flex-wrap: nowrap;
       gap: 20px;
       align-items: stretch;
     }
@@ -144,13 +145,19 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorFillTertiary};
 
+    min-width: 0;
+
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
-      flex-wrap: wrap;
       width: 100%;
       min-height: 30px;
       background: transparent;
 
+      /* Trigger fills the row and may shrink below its content, so a long
+       * model / agent / project name ellipsizes instead of pushing the caret
+       * and the label out of the rail. */
       & > * {
+        flex: 1 1 0;
+        min-width: 0;
         max-width: 100%;
       }
     }
