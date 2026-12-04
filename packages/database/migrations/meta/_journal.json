@@ -1659,6 +1659,13 @@
       "when": 1796289852817,
       "tag": "0236_channel_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1796380002788,
+      "tag": "0237_push_tokens_app",
+      "breakpoints": true
     }
   ],
   "version": "6"
