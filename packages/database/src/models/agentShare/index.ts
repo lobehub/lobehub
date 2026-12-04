@@ -31,6 +31,7 @@ import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '../../utils
 import { notTrashed } from '../../utils/softDelete';
 import { isUuid } from '../../utils/uuid';
 import { AgentShareProfileModel } from '../agentShareProfile';
+import { grantSourceAfterRevoke, takeOverGrantSource } from './requestGrantSource';
 
 const DEFAULT_AGENT_SHARE_CONFIG = {
   allowCreatorViewSessions: false,
@@ -810,7 +811,7 @@ export class AgentShareModel {
     },
     options: { actorUserId: string; onAuthorizationChange?: AgentShareAuthorizationObserver },
   ): Promise<{ widened: boolean }> => {
-    const source: AgentShareGrantSource = {
+    const source: Extract<AgentShareGrantSource, { type: 'request' }> = {
       ...(params.allChannels ? { allChannels: true as const } : {}),
       channelId: params.channelId,
       grantId: params.grantId,
@@ -860,7 +861,7 @@ export class AgentShareModel {
       if (!source.allChannels && wasAllChannels) return { widened: false };
       await tx
         .update(agentShareGrants)
-        .set({ source })
+        .set({ source: takeOverGrantSource(source, live?.source) })
         .where(and(person, isNull(agentShareGrants.revokedAt)));
       const widened = !!source.allChannels && !wasAllChannels;
       if (!live || live.source.type === source.type) return { widened };
@@ -990,8 +991,9 @@ export class AgentShareModel {
    *
    * `handOverTo` names, under the Agent row lock this takes, another approval of theirs still
    * standing: the grant then rests on that one instead of being withdrawn (as one for a single
-   * Channel), since its Channel still admits them through it. Returns `withdrawn`, `handed_over`,
-   * or false when the grant did not rest on `grantId`.
+   * Channel), since its Channel still admits them through it. Otherwise a card grant the request
+   * took over is given back (`grantSourceAfterRevoke`). Returns `withdrawn`, `handed_over`,
+   * `card_restored`, or false when the grant did not rest on `grantId`.
    */
   revokeRequestGrant = async (
     agentId: string,
@@ -1002,7 +1004,7 @@ export class AgentShareModel {
         tx: LobeChatDatabase,
       ) => Promise<{ channelId: string; grantId: string } | undefined>;
     } = {},
-  ): Promise<'handed_over' | 'withdrawn' | false> =>
+  ): Promise<'card_restored' | 'handed_over' | 'withdrawn' | false> =>
     (await this.withScopedAgentLock(agentId, async (tx) => {
       const [share] = await tx
         .select({ id: agentShares.id })
@@ -1018,42 +1020,37 @@ export class AgentShareModel {
         sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
       );
       const [live] = await tx
-        .select({ id: agentShareGrants.id })
+        .select({ id: agentShareGrants.id, source: agentShareGrants.source })
         .from(agentShareGrants)
         .where(onThisRequest)
         .limit(1);
       if (!live) return false;
-      const next = options.handOverTo && (await options.handOverTo(tx));
-      if (next) {
+      const after = grantSourceAfterRevoke(
+        live.source,
+        options.handOverTo && (await options.handOverTo(tx)),
+      );
+      const person = { shareId: share.id, userId };
+      if (after.outcome === 'withdrawn') {
         await tx
           .update(agentShareGrants)
-          .set({ source: { channelId: next.channelId, grantId: next.grantId, type: 'request' } })
+          .set({ revokedAt: new Date() })
           .where(eq(agentShareGrants.id, live.id));
-        return 'handed_over' as const;
+      } else {
+        await tx
+          .update(agentShareGrants)
+          .set({ source: after.source })
+          .where(eq(agentShareGrants.id, live.id));
+        if (after.outcome === 'handed_over') return after.outcome;
       }
-      const removed = await tx
-        .update(agentShareGrants)
-        .set({ revokedAt: new Date() })
-        .where(
-          and(
-            eq(agentShareGrants.shareId, share.id),
-            eq(agentShareGrants.userId, userId),
-            isNull(agentShareGrants.revokedAt),
-            sql`${agentShareGrants.source} ->> 'type' = 'request'`,
-            sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
-          ),
-        )
-        .returning({ id: agentShareGrants.id, source: agentShareGrants.source });
-      const [grant] = removed;
-      if (!grant) return false;
-
+      // Withdrawn, or back to a card, which unlike a request grant does not admit them to the
+      // device outside the address book: either narrows what they reach.
       await AgentShareModel.reportPersonGrant(tx, this.onAuthorizationChange, {
         actorUserId: this.userId,
-        after: null,
-        before: { shareId: share.id, source: grant.source.type, userId },
+        after: after.outcome === 'withdrawn' ? null : { ...person, source: 'card' },
+        before: { ...person, source: 'request' },
         shareId: share.id,
       });
-      return 'withdrawn' as const;
+      return after.outcome;
     })) ?? false;
 
   /**
