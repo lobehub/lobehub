@@ -1,7 +1,6 @@
 'use client';
 
-import { DESKTOP_OIDC_CLIENT_IDS, LOBOT_MOBILE_CLIENT_ID } from '@lobechat/const';
-import { isOAuthApiScope } from '@lobechat/const';
+import { DESKTOP_OIDC_CLIENT_IDS, LOBOT_MOBILE_CLIENT_ID, isOAuthApiScope } from '@lobechat/const';
 import { Block, Button, Flexbox, Tag, Text } from '@lobehub/ui';
 import React, { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';

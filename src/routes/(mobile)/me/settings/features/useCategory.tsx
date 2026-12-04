@@ -133,7 +133,7 @@ export const useCategory = (): CategoryGroup[] => {
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
       showApiKeyManage &&
         makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
-      (showApiKeyManage || isDevMode) &&
+      showApiKeyManage &&
         makeItem({ icon: WebhookIcon, key: SettingsTabs.Webhook, label: t('setting:tab.webhook') }),
       enableOAuthApps &&
         makeItem({

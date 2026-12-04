@@ -524,15 +524,15 @@ const ScopeSelector: FC<ScopeSelectorProps> = ({
                   {group.extras
                     ?.filter((extra) => !isExplicitApiKeyScope(extra.scope))
                     .map((extra) => (
-                    <Checkbox
-                      checked={selectedSet.has(extra.scope)}
-                      disabled={fullAccess}
-                      key={extra.scope}
-                      onChange={(checked) => toggle(extra.scope, checked)}
-                    >
-                      {t(extra.createLabel)}
-                    </Checkbox>
-                  ))}
+                      <Checkbox
+                        checked={selectedSet.has(extra.scope)}
+                        disabled={fullAccess}
+                        key={extra.scope}
+                        onChange={(checked) => toggle(extra.scope, checked)}
+                      >
+                        {t(extra.createLabel)}
+                      </Checkbox>
+                    ))}
                 </Flexbox>
               </Flexbox>
             ))}
