@@ -53,9 +53,8 @@ const updatedAtMs = (item: SidebarAgentItem) => new Date(item.updatedAt).getTime
 
 const isInbox = (item: Pick<SidebarAgentItem, 'slug'>) => item.slug === INBOX_SESSION_ID;
 
-/** Newest first, with Lobe AI (the inbox), the default Agent, leading. */
-const byInboxThenRecency = (a: SidebarAgentItem, b: SidebarAgentItem) =>
-  Number(isInbox(b)) - Number(isInbox(a)) || updatedAtMs(b) - updatedAtMs(a);
+/** Newest first; Lobe AI (the inbox) sorts like any Agent. */
+const byRecency = (a: SidebarAgentItem, b: SidebarAgentItem) => updatedAtMs(b) - updatedAtMs(a);
 
 /**
  * Whether a row outside the pinned sections belongs in the member's sidebar.
@@ -98,8 +97,7 @@ export const isListedInWorkspaceSidebar = (
  *    catalogue structure browsed on the Agents page.
  * 3. The rest — rows outside the private folders (including rows inside a
  *    public folder or the team-pin bucket) that
- *    {@link isListedInWorkspaceSidebar} keeps, Lobe AI first, then newest
- *    first. A new member's recommended Agents land here (unpinned) once their
+ *    {@link isListedInWorkspaceSidebar} keeps, newest first. A new member's recommended Agents land here (unpinned) once their
  *    sidebar is set up.
  *
  * Every row appears at most once.
@@ -161,7 +159,7 @@ export const resolveWorkspaceAgentSections = ({
   // The server puts each row in exactly one bucket, so no dedupe is needed.
   const rest = [...teamPinned, ...ungrouped, ...privateUngrouped, ...publicFolderItems]
     .filter((item) => notPinned(item) && isListedInWorkspaceSidebar(item, membership))
-    .sort(byInboxThenRecency);
+    .sort(byRecency);
 
   return { folders, pinned, rest };
 };

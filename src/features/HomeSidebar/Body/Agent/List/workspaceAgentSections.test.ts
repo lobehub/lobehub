@@ -255,7 +255,7 @@ describe('resolveWorkspaceAgentSections', () => {
 });
 
 describe('resolveWorkspaceAgentSections with Lobe AI', () => {
-  it('leads the rest with Lobe AI even when other rows are newer', () => {
+  it('sorts Lobe AI by recency like any other row', () => {
     const sections = resolveWorkspaceAgentSections({
       ...base,
       ungrouped: [
@@ -264,6 +264,6 @@ describe('resolveWorkspaceAgentSections with Lobe AI', () => {
       ],
     });
 
-    expect(ids(sections.rest)).toEqual(['inbox-agent', 'newer']);
+    expect(ids(sections.rest)).toEqual(['newer', 'inbox-agent']);
   });
 });
