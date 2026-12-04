@@ -48,6 +48,11 @@ vi.mock('./shareVisitorUpload', async (importOriginal) => ({
   uploadShareVisitorFile: mockUploadShareVisitorFile,
 }));
 
+const { mockGetImageDimensions } = vi.hoisted(() => ({
+  mockGetImageDimensions: vi.fn(),
+}));
+vi.mock('@/utils/client/imageDimensions', () => ({ getImageDimensions: mockGetImageDimensions }));
+
 vi.mock('@/services/shareChat', () => ({
   shareChatService: {
     removeFile: vi.fn().mockResolvedValue(undefined),
@@ -568,6 +573,30 @@ describe('useFileStore:chat', () => {
     expect(uploadWithProgress).toHaveBeenCalledTimes(1);
   });
 
+  // A message sent mid-upload lays its images out by ratio; without it a blank strip shows.
+  it('gives an image chip its dimensions before the upload finishes', async () => {
+    mockAgentMode({ enableAgentMode: false, heterogeneous: false });
+    const dimensions = { height: 100, ratio: 2, width: 200 };
+    mockGetImageDimensions.mockResolvedValueOnce(dimensions);
+
+    const { result } = renderHook(() => useStore());
+    let atUploadStart: unknown;
+    vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(async () => {
+      atUploadStart = uploadList()?.[0]?.dimensions;
+      return undefined;
+    });
+
+    await act(async () => {
+      await result.current.uploadChatFiles(
+        CONTEXT_KEY,
+        [new File(['gif'], 'wide.gif', { type: 'image/gif' })],
+        AGENT_ID,
+      );
+    });
+
+    expect(atUploadStart).toEqual(dimensions);
+  });
+
   it('keeps a permission-denied upload in place with a retryable error', async () => {
     mockAgentMode({ enableAgentMode: false, heterogeneous: false });
 
@@ -993,6 +1022,69 @@ describe('useFileStore:chat', () => {
       // message must NOT be deleted
       expect(uploadList()).toEqual([]);
       expect(removeFile).not.toHaveBeenCalled();
+    });
+  });
+  describe('handing chips to a message that sends while they upload', () => {
+    it('keeps an in-flight upload reporting to its chip at the new key', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const { result } = renderHook(() => useStore());
+      const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+      let finish!: () => void;
+      vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(
+        ({ onStatusUpdate, uploadId }) =>
+          new Promise((resolve) => {
+            finish = () => {
+              onStatusUpdate?.({
+                id: uploadId!,
+                type: 'updateFile',
+                value: { fileUrl: 'https://f/readme.zip', id: 'file-readme', status: 'success' },
+              });
+              resolve({ id: 'file-readme', url: 'https://f/readme.zip' });
+            };
+          }),
+      );
+
+      let upload!: Promise<void>;
+      await act(async () => {
+        upload = result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+        await vi.waitFor(() => expect(uploadList()).toHaveLength(1));
+      });
+
+      act(() => result.current.takeChatUploadFiles(CONTEXT_KEY, [uploadList()[0].id], 'message'));
+      expect(uploadList()).toEqual([]);
+
+      await act(async () => {
+        finish();
+        await upload;
+      });
+
+      expect(useStore.getState().chatUploadFileListByContext.message).toEqual([
+        expect.objectContaining({ id: 'file-readme', status: 'success' }),
+      ]);
+      expect(uploadList()).toEqual([]);
+    });
+
+    it('retries a failed upload in its original position', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const { result } = renderHook(() => useStore());
+      const first = new File(['a'], 'a.zip', { type: 'application/zip' });
+      const second = new File(['b'], 'b.zip', { type: 'application/zip' });
+      vi.spyOn(result.current, 'uploadWithProgress')
+        .mockRejectedValueOnce(new UploadRequestError({ status: 500 }))
+        .mockResolvedValue({ id: 'file-x', url: 'https://f/x.zip' });
+
+      await act(async () => {
+        await result.current.uploadChatFiles(CONTEXT_KEY, [first, second], AGENT_ID);
+      });
+      expect(uploadList().map((item) => item.file.name)).toEqual(['a.zip', 'b.zip']);
+      expect(uploadList()[0].status).toBe('error');
+
+      await act(async () => {
+        await result.current.retryChatUploadFile(CONTEXT_KEY, uploadList()[0].id);
+      });
+
+      expect(uploadList().map((item) => item.file.name)).toEqual(['a.zip', 'b.zip']);
+      expect(uploadList()[0].status).not.toBe('error');
     });
   });
 });

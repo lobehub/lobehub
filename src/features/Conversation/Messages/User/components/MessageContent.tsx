@@ -64,7 +64,9 @@ const UserMessageContent = memo<UIChatMessage>(
       <Flexbox gap={8} id={id}>
         {selections && selections.length > 0 && <PageSelections selections={selections} />}
         {textBody && <CollapsibleContent>{textBody}</CollapsibleContent>}
-        {imageList && imageList?.length > 0 && <ImageFileListViewer items={imageList} />}
+        {imageList && imageList?.length > 0 && (
+          <ImageFileListViewer items={imageList} messageId={id} />
+        )}
         {videoList && videoList?.length > 0 && <VideoFileListViewer items={videoList} />}
         {audioList && audioList?.length > 0 && (
           <AudioFileListViewer items={audioList} messageId={id} />
