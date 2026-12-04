@@ -18,8 +18,18 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 const { getTestDB } = await import('@/database/core/getTestDB');
-const { agents, apiKeys, knowledgeBases, projects, users, workspaceMembers, workspaces, works } =
-  await import('@/database/schemas');
+const {
+  agents,
+  apiKeys,
+  environments,
+  knowledgeBases,
+  projectEnvironments,
+  projects,
+  users,
+  workspaceMembers,
+  workspaces,
+  works,
+} = await import('@/database/schemas');
 const { hashApiKey } = await import('@lobechat/utils/server');
 const { HTTPException } = await import('hono/http-exception');
 const { DeletedResourceSchema } = await import('../types/common.type');
@@ -108,6 +118,9 @@ const createProjectWithWork = async () => {
 };
 
 beforeEach(async () => {
+  // A project's default environment references it
+  await serverDB.delete(projectEnvironments);
+  await serverDB.delete(environments);
   await serverDB.delete(projects);
   await serverDB.delete(knowledgeBases);
   await serverDB.delete(agents);

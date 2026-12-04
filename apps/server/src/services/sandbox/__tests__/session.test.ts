@@ -611,14 +611,14 @@ describe('resolveSandboxSessionConfig', () => {
   });
 
   // The REST API addresses a sandbox by its instance, with no conversation
-  // behind it: the instance resolves exactly as a topic's binding would.
+  // behind it: the instance resolves exactly as a topic's binding would — as a
+  // plain folder on its drive (T-14825).
   it('runs in an instance named directly, without a topic', async () => {
     await expect(resolve({ instanceId: INSTANCE_ID, topicId: undefined })).resolves.toEqual({
       claim: CLAIM,
       cwd: 'projects/atlas',
       drive: 'personal',
-      environment: INSTANCE_ID,
-      mode: 'persistent',
+      mode: 'drive',
     });
     expect(findById).not.toHaveBeenCalled();
     expect(findInstanceById).toHaveBeenCalledWith(INSTANCE_ID);

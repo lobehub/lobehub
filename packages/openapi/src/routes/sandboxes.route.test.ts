@@ -368,12 +368,12 @@ describe('commands', () => {
       stderr: null,
       success: true,
     });
-    // the instance's own directory and snapshot, on the session agent runs use
+    // the instance's own directory on its drive, on the session agent runs use
+    // (a legacy instance runs as a plain folder, without its snapshot)
     expect(holder.createSandboxService).toHaveBeenCalledWith(
       expect.objectContaining({
         sandboxCwd: 'atlas',
-        sandboxInstanceId: sandbox.id,
-        sandboxMode: 'persistent',
+        sandboxMode: 'drive',
         topicId: `openapi-sandbox:${sandbox.id}`,
         userId: OWNER,
       }),

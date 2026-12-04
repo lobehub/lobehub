@@ -319,12 +319,12 @@ describe('/models/{providerId}/{modelId}/reasoning-config', () => {
       reasoningEffort: 'high',
     });
     const merged = await send('PUT', '/models/openai/gpt-5/reasoning-config', WRITE_KEY, {
-      thinkingLevel: 'low',
+      reasoningMode: 'pro',
     });
     expect(merged.status).toBe(200);
     expect((await json(merged)).data.config).toEqual({
       reasoningEffort: 'high',
-      thinkingLevel: 'low',
+      reasoningMode: 'pro',
     });
   });
 

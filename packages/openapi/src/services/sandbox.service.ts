@@ -298,7 +298,9 @@ export class SandboxRestService extends BaseService {
     if (!session.claim) {
       throw new ApiException(403, 'forbidden', 'This account has no persistent sandbox workspace');
     }
-    if (session.mode !== 'persistent' || session.environment !== id) {
+    // A legacy instance runs as a plain folder on its drive (T-14825): the
+    // session must land in this instance's directory, not a fallback.
+    if (session.mode !== 'drive' || session.cwd !== instance.workingDirectory) {
       throw new ApiException(
         409,
         'conflict',
