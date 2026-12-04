@@ -89,6 +89,28 @@ describe('DeviceOptionRow enroller avatar', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  // The avatar column hugs the row's right edge; the picked row's check moves in
+  // front of the avatar rather than pushing it inward.
+  it('ends a picked row with the avatar, the check just before it', () => {
+    renderRow({ active: true, showEnroller: true });
+
+    const avatar = screen.getByTestId('enroller-avatar');
+    const trailing = avatar.parentElement!;
+    const row = trailing.parentElement!;
+    expect(row.lastElementChild).toBe(trailing);
+    expect(trailing.lastElementChild).toBe(avatar);
+    expect(trailing.childElementCount).toBe(2);
+  });
+
+  it('ends a row that is not picked with the avatar and no placeholder after it', () => {
+    renderRow({ showEnroller: true });
+
+    const avatar = screen.getByTestId('enroller-avatar');
+    const trailing = avatar.parentElement!;
+    expect(trailing.parentElement!.lastElementChild).toBe(trailing);
+    expect(trailing.childElementCount).toBe(1);
+  });
+
   it('leaves the avatar off rows that do not ask for it', () => {
     renderRow();
 

@@ -18,9 +18,6 @@ import { sidebarRow } from '@/styles/density.stylex';
  */
 const styles = stylex.create({
   check: { flex: 'none', marginInlineStart: 'auto', color: cssVar.colorPrimary },
-  /* Holds the check's place on rows that are not picked, so a trailing column
-     stays one straight line down the menu. */
-  checkSlot: { flex: 'none', width: '14px', height: '14px' },
   desc: {
     display: 'flex',
     gap: '6px',
@@ -47,9 +44,12 @@ const styles = stylex.create({
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
+  /* Closes the row, so the mark lines up down the menu against the edge; a
+     picked row's check sits just before it rather than after it. */
   trailing: {
     display: 'flex',
     flex: 'none',
+    gap: '8px',
     alignItems: 'center',
     marginInlineStart: 'auto',
   },
@@ -169,7 +169,8 @@ export interface OptionRowProps {
   testId?: string;
   /**
    * A passive mark at the row's end, such as who owns it. Unlike `extra` it is
-   * part of the row: a click on it picks the row, and it dims with it.
+   * part of the row: a click on it picks the row, and it dims with it. It ends
+   * the row, so a picked row shows its check just before it.
    */
   trailing?: ReactNode;
   /** Restyles the row; applied last so it wins over the defaults. */
@@ -254,17 +255,21 @@ const OptionRow = memo<OptionRowProps>(
         </div>
       ) : null}
       {trailing ? (
-        <div {...stylex.props(styles.trailing, disabled && styles.dimmed)}>{trailing}</div>
+        <div data-option-trailing {...stylex.props(styles.trailing, disabled && styles.dimmed)}>
+          {/* The group already dims, so the check does not dim a second time. */}
+          {active && !arrow ? (
+            <Icon className={stylex.props(styles.check).className} icon={CheckIcon} size={14} />
+          ) : null}
+          {trailing}
+        </div>
       ) : null}
       {arrow ? <Icon icon={ChevronRightIcon} size={14} /> : null}
-      {active && !arrow ? (
+      {active && !arrow && !trailing ? (
         <Icon
           className={stylex.props(styles.check, disabled && styles.dimmed).className}
           icon={CheckIcon}
           size={14}
         />
-      ) : trailing && !arrow ? (
-        <span aria-hidden {...stylex.props(styles.checkSlot)} />
       ) : null}
     </div>
   ),
