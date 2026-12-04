@@ -3,15 +3,21 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { chromium, expect } from '@playwright/test';
 
-// Build workbench:build:report and the CLI first. Optional args select a built
-// CLI and an installed Chromium executable; no account or server is needed.
-const cli = path.resolve(
-  process.argv[2] ?? fileURLToPath(new URL('../../cli/dist/index.js', import.meta.url)),
-);
+// Build workbench:build:report first. The CLI is built and published from the LobeHub Cloud
+// repository, so pass a built CLI (`dist/index.js`, or `$LH_CLI_PATH`), e.g. from
+// `npm install @lobehub/cli`; an installed Chromium executable may follow. No account or server
+// is needed.
+const cliArg = process.argv[2] ?? process.env.LH_CLI_PATH;
+if (!cliArg) {
+  throw new Error(
+    'Pass the path to a built @lobehub/cli (dist/index.js) as the first argument or set LH_CLI_PATH.',
+  );
+}
+const cli = path.resolve(cliArg);
 const root = mkdtempSync(path.join(tmpdir(), 'lh-offline-report-'));
 const acceptance = path.join(root, '.acceptances/standalone-offline');
 const round = path.join(acceptance, '20260101-090000-resources');
