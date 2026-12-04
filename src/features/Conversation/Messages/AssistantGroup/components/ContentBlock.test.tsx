@@ -16,6 +16,11 @@ const retryFailedAssistantStepMock = vi.fn();
 const navigateMock = vi.fn();
 let isInReasoningMock = false;
 let persistedFinishTypeMock: string | undefined;
+let compactMock = false;
+
+vi.mock('@/styles/density', () => ({
+  useDensity: () => ({ compact: compactMock }),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -165,6 +170,58 @@ describe('AssistantGroup ContentBlock', () => {
     navigateMock.mockClear();
     isInReasoningMock = false;
     persistedFinishTypeMock = undefined;
+    compactMock = false;
+  });
+
+  it('stacks compact reasoning and tool rows without an extra gap', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('stacks compact step rows flush once the step persists its tool_use finish type', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        metadata={{ finishType: 'tool_use' }}
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('keeps the compact gap between prose and tool rows', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content="Let me look that up"
+        id="step-1"
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('4px');
   });
 
   it('names the finished task above a wake-up step', () => {

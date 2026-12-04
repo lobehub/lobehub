@@ -11,6 +11,7 @@ import {
 const labels = {
   'automations': 'tab.automations',
   'channel': 'tab.integration',
+  'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
   'environment': 'tab.environment',
   'graph': 'agentTab.graph',
@@ -46,6 +47,7 @@ describe('getAgentProfileTab', () => {
     ['/acme/agent/agt_1/statistics/', 'statistics'],
     ['/_dangerous_local_dev_proxy/acme/agent/agt_1/share', 'share'],
     ['/agent/agt_1/self-evolving', 'self-evolving'],
+    ['/acme/agent/agt_1/deliveries', 'deliveries'],
     ['/agent/agt_1/webhook', 'webhook'],
     ['/acme/agent/agt_1/opening', 'opening'],
     ['/agent/agt_1/graph', 'graph'],
@@ -213,6 +215,39 @@ describe('buildAgentProfileTabOptions', () => {
     expect(options.map((option) => option.value)).toEqual(['self-evolving', 'statistics']);
   });
 
+  it('lists deliveries between self-evolving and statistics where supported, regardless of edit access', () => {
+    const options = buildAgentProfileTabOptions({
+      active: 'statistics',
+      canConfigure: false,
+      deliveriesSupported: true,
+      labels,
+      mailSupported: false,
+      selfLearningSupported: true,
+      shareSupported: false,
+      heterogeneous: false,
+    });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'self-evolving',
+      'deliveries',
+      'statistics',
+    ]);
+  });
+
+  it('hides deliveries where the deployment does not record them', () => {
+    const options = buildAgentProfileTabOptions({
+      active: 'statistics',
+      canConfigure: true,
+      labels,
+      mailSupported: false,
+      selfLearningSupported: false,
+      shareSupported: false,
+      heterogeneous: false,
+    });
+
+    expect(options.map((option) => option.value)).not.toContain('deliveries');
+  });
+
   it('drops mail for a member without edit access', () => {
     const options = buildAgentProfileTabOptions({
       active: 'statistics',
@@ -243,6 +278,23 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'engine',
+      'environment',
+      'channel',
+      'statistics',
+    ]);
+  });
+
+  it('lists instruction for a heterogeneous agent its core instruction reaches', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      heterogeneous: true,
+      instructionSupported: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'profile',
+      'instruction',
       'engine',
       'environment',
       'channel',
@@ -303,6 +355,7 @@ describe('groupAgentProfileTabOptions', () => {
           'mail',
           'channel',
           'self-evolving',
+          'deliveries',
           'statistics',
           'share',
         ] as const
@@ -314,7 +367,7 @@ describe('groupAgentProfileTabOptions', () => {
       ['shape', ['instruction', 'knowledge']],
       ['setup', ['engine', 'environment', 'tools', 'skills']],
       ['identity', ['mail', 'channel']],
-      ['growth', ['self-evolving', 'statistics']],
+      ['growth', ['self-evolving', 'deliveries', 'statistics']],
       ['general', ['share']],
     ]);
   });

@@ -1,5 +1,9 @@
 import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
-import { hasCallableMcpEndpoint, isMarketplaceInstallRunnable } from '@lobechat/const';
+import {
+  hasCallableMcpEndpoint,
+  isMarketplaceInstallRunnable,
+  isOptInMcpConnector,
+} from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { FILE_PREVIEW_CHARS, isOversizedFileContent } from '@lobechat/prompts';
 import type { FrozenCredentialFacts } from '@lobechat/types';
@@ -28,6 +32,7 @@ import {
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import type { ExecRunContext } from '../../types';
@@ -69,6 +74,11 @@ export interface ToolReadsContext {
    * scoped connections, and shared agents use their grants.
    */
   optedInExtensionIds?: Set<string>;
+  /**
+   * Every identifier the agent turned on. Default discovery (no allowlist
+   * above) reads a user-defined MCP only when it is listed here.
+   */
+  optedInIds?: Set<string>;
   /** Project the run belongs to (`appContext.projectId`). */
   projectId?: string;
   requestedDeviceId?: string;
@@ -97,19 +107,8 @@ export const readCredentialFacts = async (
 ): Promise<FrozenCredentialFacts | undefined> => {
   try {
     const marketService = await deps.getMarketService();
-    const result = deps.workspaceId
-      ? await marketService.market.organizations.creds({ workspaceId: deps.workspaceId }).list()
-      : await marketService.market.creds.list();
-    const creds = (result as any)?.data ?? [];
     return {
-      credentials: creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
+      credentials: await listCredentialFacts(marketService.market, deps.workspaceId),
       workspaceId: deps.workspaceId,
     };
   } catch (error) {
@@ -311,6 +310,9 @@ const readDiscoverableConnectors = async (
       (c) =>
         !candidates.has(c.identifier) &&
         !ctx.disabledPluginIds?.includes(c.identifier) &&
+        // Default discovery covers the catalog's connections; a user-defined
+        // MCP is off until the agent turns it on.
+        (!!discoverableIds || !isOptInMcpConnector(c) || !!ctx.optedInIds?.has(c.identifier)) &&
         c.isEnabled &&
         c.status === 'connected' &&
         hasCallableMcpEndpoint(c),

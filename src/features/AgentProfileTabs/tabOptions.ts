@@ -3,6 +3,7 @@ import urlJoin from 'url-join';
 export type AgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'deliveries'
   | 'engine'
   | 'environment'
   | 'graph'
@@ -36,7 +37,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -67,7 +68,9 @@ export const buildAgentProfileTabOptions = ({
   active,
   automationsSupported = false,
   canConfigure,
+  deliveriesSupported = false,
   graphSupported = false,
+  instructionSupported,
   labels,
   mailSupported,
   openingSupported = false,
@@ -81,8 +84,15 @@ export const buildAgentProfileTabOptions = ({
   /** Inbound webhooks are switched on for this member (`webhook`). */
   automationsSupported?: boolean;
   canConfigure: boolean;
+  /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
+  deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
   graphSupported?: boolean;
+  /**
+   * The agent's core instruction reaches the model (`instruction`): every LobeHub agent, and a
+   * heterogeneous one that appends it to its own system prompt. Defaults to `!heterogeneous`.
+   */
+  instructionSupported?: boolean;
   labels: Record<AgentProfileTab, string>;
   mailSupported: boolean;
   /** This surface lists the opening page; mobile has its own settings screen. */
@@ -92,8 +102,8 @@ export const buildAgentProfileTabOptions = ({
   selfLearningSupported: boolean;
   shareSupported: boolean;
   /**
-   * Heterogeneous agents (Claude Code, Codex, …) bring their own system prompt, tools and skills,
-   * so the instruction, tools and skills pages have nothing to configure for them.
+   * Heterogeneous agents (Claude Code, Codex, …) bring their own tools and skills, so the tools,
+   * skills and knowledge pages have nothing to configure for them.
    */
   heterogeneous: boolean;
   /** Generic webhooks are switched on for this member (`webhook`). */
@@ -104,7 +114,8 @@ export const buildAgentProfileTabOptions = ({
   // they follow its gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
-  const showInstruction = (canConfigure && !heterogeneous) || active === 'instruction';
+  const showInstruction =
+    (canConfigure && (instructionSupported ?? !heterogeneous)) || active === 'instruction';
   // Where the agent runs and what it needs there. Every agent runs somewhere — a LobeHub agent's
   // tools reach a device just as a heterogeneous agent's CLI does — so every agent has the page.
   const showEnvironment = canConfigure || active === 'environment';
@@ -125,6 +136,8 @@ export const buildAgentProfileTabOptions = ({
   // capability gate (personal, non-builtin agents on deployments that allow it).
   const showShare = (canConfigure && shareSupported) || active === 'share';
   const showSelfLearning = selfLearningSupported || active === 'self-evolving';
+  // Like Statistics, a read-only record: every member who can see the agent may look.
+  const showDeliveries = deliveriesSupported || active === 'deliveries';
   // The page applies the same edit gate and bounces anyone else back with a toast.
   const showPermission = (canConfigure && permissionSupported) || active === 'permission';
 
@@ -143,6 +156,7 @@ export const buildAgentProfileTabOptions = ({
     showWebhook ? { label: labels.webhook, value: 'webhook' as const } : null,
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
+    showDeliveries ? { label: labels.deliveries, value: 'deliveries' as const } : null,
     { label: labels.statistics, value: 'statistics' as const },
     showPermission ? { label: labels.permission, value: 'permission' as const } : null,
     showShare ? { label: labels.share, value: 'share' as const } : null,
@@ -155,7 +169,7 @@ const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfi
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
   { key: 'identity', tabs: ['mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
-  { key: 'growth', tabs: ['self-evolving', 'statistics'] },
+  { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },
   { key: 'general', tabs: ['permission', 'share'] },
 ];
 

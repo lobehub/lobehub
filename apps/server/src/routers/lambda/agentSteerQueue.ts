@@ -32,7 +32,10 @@ const QueuedRequestSchema = ExecAgentFieldsSchema.omit({
   clientOperations: true,
   existingMessageIds: true,
   includeFinalState: true,
+  // A follow-up continues its topic on the topic's model; only a new-topic send picks one.
+  model: true,
   parentMessageId: true,
+  provider: true,
   replacesOperationId: true,
   resumeApproval: true,
   resumeApprovals: true,

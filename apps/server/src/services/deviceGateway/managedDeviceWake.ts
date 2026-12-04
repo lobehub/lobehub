@@ -87,6 +87,13 @@ const isManagedDeviceOnline = async (
 };
 
 /**
+ * Whether this deployment can wake a managed cloud device: it offers managed devices and has a
+ * gateway a woken device could be reached through.
+ */
+export const canWakeManagedDevices = async (): Promise<boolean> =>
+  deviceGateway.isConfigured && (await managedDeviceProvider.isAvailable());
+
+/**
  * The managed cloud devices among `candidateIds` that are offline and can be
  * woken. Feed the ids to `resolveExecutionPlan({ wakeableDeviceIds })`.
  *
@@ -99,8 +106,7 @@ export const findWakeableManagedDevices = async (
   candidateIds: (string | null | undefined)[],
   onlineDeviceIds?: string[],
 ): Promise<ManagedDeviceTarget[]> => {
-  // Without a gateway a woken device could never be reached.
-  if (!deviceGateway.isConfigured || !(await managedDeviceProvider.isAvailable())) return [];
+  if (!(await canWakeManagedDevices())) return [];
 
   const ids = [...new Set(candidateIds.filter((id): id is string => !!id))].filter(
     (id) => !onlineDeviceIds?.includes(id),
@@ -169,6 +175,31 @@ export const wakeManagedDevice = async (
     });
     return false;
   }
+};
+
+/**
+ * Why a provider refused to wake a managed device, when the user can act on it:
+ *
+ * - `quota`: the plan runs no more devices at once.
+ * - `funds`: the owner has no device time left to pay for it.
+ *
+ * A provider reports one by throwing an error whose `wakeRefusal` names it.
+ * Any other error reads as the device failing to wake.
+ */
+export type ManagedDeviceWakeRefusal = 'funds' | 'quota';
+
+/** Message of a refused wake, as the wake procedure answers it; the client localizes each code. */
+export const MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES: Record<ManagedDeviceWakeRefusal, string> = {
+  funds: 'MANAGED_DEVICE_FUNDS_EXHAUSTED',
+  quota: 'MANAGED_DEVICE_QUOTA_EXCEEDED',
+};
+
+/** The refusal a provider's wake error carries, if any. */
+export const getManagedDeviceWakeRefusal = (
+  error: unknown,
+): ManagedDeviceWakeRefusal | undefined => {
+  const refusal = (error as { wakeRefusal?: unknown } | null)?.wakeRefusal;
+  return refusal === 'funds' || refusal === 'quota' ? refusal : undefined;
 };
 
 /**

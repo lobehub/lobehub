@@ -50,3 +50,50 @@ describe('resolveOperationInitSlots — device binding', () => {
     expect(unrouted.activeDeviceId).toBeUndefined();
   });
 });
+
+describe('resolveOperationInitSlots — granted tools', () => {
+  it('records the enabled tools the agent did not configure itself', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({
+        configuredPluginIds: ['lobe-web-browsing'],
+        toolsResult: {
+          enabledToolIds: ['lobe-web-browsing', 'lobe-verify', 'lobe-self-feedback-intent'],
+        },
+      }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify', 'lobe-self-feedback-intent']);
+  });
+});
+
+describe('resolveOperationInitSlots — no enabled tools', () => {
+  it('records no granted tools when discovery reports no enabled list', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({ toolsResult: {} }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual([]);
+  });
+});
+
+describe('resolveOperationInitSlots — configured connector rows', () => {
+  it('does not grant the account rows of a connector the agent configured', async () => {
+    const slots = await resolveOperationInitSlots({
+      discovery: discovery({
+        configuredPluginIds: ['github'],
+        toolManifestMap: {
+          'github-3f9a1c2e': { connector: { identifier: 'github' }, identifier: 'github-3f9a1c2e' },
+        },
+        toolsResult: { enabledToolIds: ['github-3f9a1c2e', 'lobe-verify'] },
+      }),
+      initialContext: undefined as any,
+      prep,
+    });
+
+    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify']);
+  });
+});

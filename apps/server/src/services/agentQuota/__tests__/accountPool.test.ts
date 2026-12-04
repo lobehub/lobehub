@@ -10,8 +10,13 @@ import type { LobeChatDatabase } from '@/database/type';
 import { AgentAccountPoolService } from '../accountPool';
 import { AgentQuotaService } from '../index';
 
-const { queryDeviceList } = vi.hoisted(() => ({ queryDeviceList: vi.fn() }));
-vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: { queryDeviceList } }));
+const { queryDeviceList, readDeviceSystemInfo } = vi.hoisted(() => ({
+  queryDeviceList: vi.fn(),
+  readDeviceSystemInfo: vi.fn(),
+}));
+vi.mock('@/server/services/deviceGateway', () => ({
+  deviceGateway: { queryDeviceList, readDeviceSystemInfo },
+}));
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -47,12 +52,18 @@ const addDevice = async (gatewayId: string, name: string) => {
  */
 const poolAccount = async (
   externalAccountId: string,
-  opts: { deviceRowId?: string; priority?: number; session: number; weekly: number },
+  opts: {
+    deviceRowId?: string;
+    priority?: number;
+    provider?: string;
+    session: number;
+    weekly: number;
+  },
 ) => {
   const account = await quota.ingestSnapshot({
     deviceId: opts.deviceRowId,
     identity: { email: `${externalAccountId}@example.com`, externalAccountId },
-    provider: 'claude-code',
+    provider: opts.provider ?? 'claude-code',
     readings: [
       {
         capturedAt: NOW - HOUR,
@@ -91,6 +102,7 @@ beforeEach(async () => {
   accounts = new AgentProviderAccountModel(serverDB, adminId, workspaceId);
   poolId = (await pools.create({ name: 'Team', provider: 'claude-code' })).id;
   queryDeviceList.mockReset();
+  readDeviceSystemInfo.mockReset();
 });
 
 afterEach(async () => {
@@ -237,6 +249,121 @@ describe('AgentAccountPoolService', () => {
     });
     const status = await service().getStatus(poolId, { now: NOW });
     expect(status?.accounts.map((a) => a.skipReason).sort()).toEqual(['no-device', 'offline']);
+  });
+
+  describe('a Codex pool', () => {
+    /** Each gateway id's `lh connect` advertises these runtimes; absent ids do not answer. */
+    const runtimes = (byDevice: Record<string, string[]>) =>
+      readDeviceSystemInfo.mockImplementation(async (_u: string, deviceId: string) =>
+        byDevice[deviceId]
+          ? { ok: true, systemInfo: { supportedAgentRuntimes: byDevice[deviceId] } }
+          : { ok: false, reason: 'TIMEOUT' },
+      );
+    const codexPool = async () =>
+      (poolId = (await pools.create({ name: 'Codex', provider: 'codex' })).id);
+    const codexAccount = (id: string, deviceRowId: string, used: number) =>
+      poolAccount(id, { deviceRowId, provider: 'codex', session: used, weekly: used });
+
+    it('passes over a device whose client cannot route the account, and pins the run to the client that can', async () => {
+      await codexPool();
+      await codexAccount('fresh', await addDevice('gw-old', 'Old box'), 10);
+      const busy = await codexAccount('busy', await addDevice('gw-new', 'New box'), 60);
+      online('gw-old', 'gw-new');
+      runtimes({ 'gw-new': ['codex-account-routing-v1'], 'gw-old': ['codex-app-server-v1'] });
+
+      expect(await service().schedule(poolId, { now: NOW, provider: 'codex' })).toMatchObject({
+        assignment: { accountId: busy, clientKinds: ['cli'], deviceId: 'gw-new' },
+        ok: true,
+      });
+      const status = await service().getStatus(poolId, { now: NOW });
+      expect(status?.accounts.map((a) => a.skipReason)).toEqual([undefined, 'outdated']);
+      // One read per device, against the agent-run connection first.
+      expect(readDeviceSystemInfo).toHaveBeenCalledWith(memberId, 'gw-new', workspaceId, {
+        clientKinds: ['cli'],
+      });
+    });
+
+    it('says outdated when accounts with quota are only online on old clients', async () => {
+      await codexPool();
+      await codexAccount('fresh', await addDevice('gw-old', 'Old box'), 10);
+      // a login on no device does not hide the reason
+      await poolAccount('nowhere', { provider: 'codex', session: 0, weekly: 0 });
+      online('gw-old');
+      runtimes({ 'gw-old': [] });
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        ok: false,
+        poolId,
+        reason: 'outdated',
+      });
+    });
+
+    it('says outdated, not offline, for a client that answers without supportedAgentRuntimes', async () => {
+      await codexPool();
+      await codexAccount('fresh', await addDevice('gw-legacy', 'Legacy box'), 10);
+      online('gw-legacy');
+      readDeviceSystemInfo.mockResolvedValue({ ok: true, systemInfo: {} });
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        ok: false,
+        poolId,
+        reason: 'outdated',
+      });
+      const status = await service().getStatus(poolId, { now: NOW });
+      expect(status?.accounts.map((a) => a.skipReason)).toEqual(['outdated']);
+    });
+
+    it('waits for a client still running its own native probe before giving up on it', async () => {
+      await codexPool();
+      const box = await addDevice('gw-slow', 'Slow box');
+      const fresh = await codexAccount('fresh', box, 10);
+      online('gw-slow');
+      // A cold desktop answers only after its bundled CLI probe (up to 9 s).
+      readDeviceSystemInfo.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  ok: true,
+                  systemInfo: { supportedAgentRuntimes: ['codex-account-routing-v1'] },
+                }),
+              9000,
+            ),
+          ),
+      );
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = service().schedule(poolId, { now: NOW });
+        await vi.waitFor(() => expect(readDeviceSystemInfo).toHaveBeenCalled());
+        await vi.advanceTimersByTimeAsync(9000);
+        expect(await pending).toMatchObject({ assignment: { accountId: fresh }, ok: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('counts a device that does not answer as offline, not outdated', async () => {
+      await codexPool();
+      await codexAccount('fresh', await addDevice('gw-mute', 'Mute box'), 10);
+      online('gw-mute');
+      runtimes({});
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        ok: false,
+        poolId,
+        reason: 'offline',
+      });
+    });
+
+    it('never reads capabilities for a Claude Code pool', async () => {
+      const box = await addDevice('gw-a', 'Box A');
+      await poolAccount('cc', { deviceRowId: box, session: 10, weekly: 10 });
+      online('gw-a');
+
+      expect(await service().schedule(poolId, { now: NOW })).toMatchObject({ ok: true });
+      expect(readDeviceSystemInfo).not.toHaveBeenCalled();
+    });
   });
 
   it('treats an empty or fully paused pool as empty, and an unknown pool as not found', async () => {

@@ -17,6 +17,7 @@ import {
   parseWslDistroList,
   parseWslProbeOutput,
   toWslPath,
+  WSL_NOTIFY_COMMAND,
 } from './wsl';
 
 vi.mock('node:os', async () => {
@@ -237,7 +238,17 @@ describe('findWslCommandCandidates', () => {
       '-s',
       '--',
     ]);
-    expect(probe.args).toEqual(expect.arrayContaining(['agent', 'dsh', 'cursor-agent']));
+    expect(probe.args).toEqual(
+      expect.arrayContaining([
+        'agent',
+        'dsh',
+        'cursor-agent',
+        'qoder',
+        'openclaw',
+        'hermes',
+        WSL_NOTIFY_COMMAND,
+      ]),
+    );
     expect(probe.input).toContain('-ilc');
     // A plain login shell and the install folders back the interactive shell up.
     expect(probe.input).toContain('sh -lc');

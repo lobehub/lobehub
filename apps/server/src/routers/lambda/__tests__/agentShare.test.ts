@@ -159,6 +159,11 @@ vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: (...args: unknown[]) =>
     mockGetFeatureFlagsState(...args),
 }));
+// The open-source slot has no channels; stand in for an implementation gated by the flag.
+vi.mock('@/business/server/channel/featureGate', () => ({
+  isChannelEnabled: async (userId?: string) =>
+    (await mockGetFeatureFlagsState(userId))?.enableChannels === true,
+}));
 
 const mockGetAgentConfigById = vi.fn();
 vi.mock('@/database/models/agent', () => ({

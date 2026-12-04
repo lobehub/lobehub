@@ -26,7 +26,7 @@ jobs:
           sparse-checkout: .github/scripts
       - uses: actions/setup-node@v6
         with:
-          node-version: '24.11.1'
+          node-version: '24.16.0'
       - name: Validate release intent
         env:
           GH_TOKEN: ${{ github.token }}

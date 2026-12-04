@@ -1,6 +1,10 @@
 'use client';
 
-import type { DeviceListItem } from '@lobechat/types';
+import {
+  type DeviceListItem,
+  isManagedCloudDevice,
+  isWakeableManagedDevice,
+} from '@lobechat/types';
 import { Block, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
@@ -152,6 +156,8 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
 
     const renderDeviceRow = (device: DeviceListItem) => {
       const isActive = device.deviceId === pinnedDeviceId;
+      const isCloud = isManagedCloudDevice(device);
+      const wakeable = isWakeableManagedDevice(device);
       return (
         <TaskPickerOption
           checked={isActive}
@@ -159,7 +165,11 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
           key={device.deviceId}
           onSelect={() => handleSelect(device.deviceId)}
         >
-          <ExecutionTargetIcon devicePlatform={device.platform} target={'device'} />
+          <ExecutionTargetIcon
+            devicePlatform={device.platform}
+            isCloud={isCloud}
+            target={'device'}
+          />
           <Flexbox flex={1} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6}>
               <div className={styles.rowTitle}>{deviceLabel(device, unknownLabel)}</div>
@@ -175,6 +185,8 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
                 offlineLabel={t('heteroAgent.executionTarget.offline')}
                 online={device.online}
                 onlineLabel={t('heteroAgent.executionTarget.online')}
+                sleeping={wakeable}
+                sleepingLabel={t('heteroAgent.executionTarget.wakesWhenUsed')}
                 unknown={device.onlineUnknown}
                 unknownLabel={t('heteroAgent.executionTarget.presenceChecking')}
               />

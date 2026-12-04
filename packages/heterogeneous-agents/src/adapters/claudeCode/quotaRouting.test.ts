@@ -71,7 +71,7 @@ describe('claudeCodeAgentEnvPicksLogin', () => {
 });
 
 describe('isAccountPoolRouted', () => {
-  it('is true only for a Claude Code agent bound to a pool that does not pick its own login', () => {
+  it('is true only for a Claude Code or Codex agent bound to a pool that does not pick its own login', () => {
     const claude = { type: 'claude-code' };
     expect(isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: claude })).toBe(
       true,
@@ -79,7 +79,18 @@ describe('isAccountPoolRouted', () => {
     expect(isAccountPoolRouted({ accountPoolId: null, heterogeneousProvider: claude })).toBe(false);
     expect(
       isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: { type: 'codex' } }),
+    ).toBe(true);
+    expect(
+      isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: { type: 'opencode' } }),
     ).toBe(false);
+    // Codex's own home or API key picks its login, so the pool stays out
+    for (const env of [{ CODEX_HOME: '/x' }, { CODEX_API_KEY: 'k' }, { OPENAI_API_KEY: 'k' }])
+      expect(
+        isAccountPoolRouted({
+          accountPoolId: 'pool-1',
+          heterogeneousProvider: { env, type: 'codex' },
+        }),
+      ).toBe(false);
     // an env that picks the login wins over the pool, as on the dispatcher
     expect(
       isAccountPoolRouted({

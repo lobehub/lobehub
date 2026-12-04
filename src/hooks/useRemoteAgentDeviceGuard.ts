@@ -1,4 +1,4 @@
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { getExternalAgentPreset, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { isWakeableManagedDevice } from '@lobechat/types';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -59,8 +59,10 @@ export const useRemoteAgentDeviceGuard = ({
   // about presence, and a device missing from it may simply be newer than it.
   const isListConfirmed = useDeviceStore(deviceSelectors.isDeviceListConfirmed);
   // Notify-based platforms must also be available on the device.
-  const remoteType =
-    providerType && isRemoteHeterogeneousType(providerType) ? providerType : undefined;
+  const remoteType = providerType && isExternalAgentType(providerType) ? providerType : undefined;
+  // A registered agent is found by the device scan, not this per-type probe; its run reports a
+  // missing registration itself, so only the built-in ones are probed before sending.
+  const probedType = remoteType ? getExternalAgentPreset(remoteType)?.type : undefined;
 
   const listStatus = ((): RemoteAgentDeviceStatus | 'capability' => {
     // Disabled, or the override hasn't loaded yet — `boundDeviceId` may still
@@ -82,7 +84,7 @@ export const useRemoteAgentDeviceGuard = ({
     if (!device.online) {
       return isWakeableManagedDevice(device) && !remoteType ? 'ok' : 'device-offline';
     }
-    return remoteType ? 'capability' : 'ok';
+    return probedType ? 'capability' : 'ok';
   })();
 
   // Platform availability is a live probe of the device, so it stays a request
@@ -92,14 +94,14 @@ export const useRemoteAgentDeviceGuard = ({
   const probe = listStatus === 'capability' ? device : undefined;
   const probeDeviceId = probe?.deviceId;
   const probeScope = probe?.scope;
-  const capabilityKey = probe ? `${probeDeviceId}:${probeScope}:${remoteType}` : '';
+  const capabilityKey = probe ? `${probeDeviceId}:${probeScope}:${probedType}` : '';
 
   useEffect(() => {
-    if (!probeDeviceId || !remoteType) return;
+    if (!probeDeviceId || !probedType) return;
     let cancelled = false;
-    const key = `${probeDeviceId}:${probeScope}:${remoteType}`;
+    const key = `${probeDeviceId}:${probeScope}:${probedType}`;
     deviceService
-      .checkCapability({ deviceId: probeDeviceId, platform: remoteType, scope: probeScope })
+      .checkCapability({ deviceId: probeDeviceId, platform: probedType, scope: probeScope })
       .then(
         (result) => !cancelled && setCapability({ available: result.available, key }),
         // On error, allow sending — don't block the user on network issues.
@@ -108,7 +110,7 @@ export const useRemoteAgentDeviceGuard = ({
     return () => {
       cancelled = true;
     };
-  }, [probeDeviceId, probeScope, remoteType, probeRound]);
+  }, [probeDeviceId, probeScope, probedType, probeRound]);
 
   const refresh = useCallback(() => {
     void refreshDevices();

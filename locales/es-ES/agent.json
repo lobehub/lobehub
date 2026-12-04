@@ -915,7 +915,6 @@
   "webhook.actions.usage": "Cómo llamar",
   "webhook.autoApproveTag": "Aprobación automática",
   "webhook.cancel": "Cancelar",
-  "webhook.channel.readOnly": "Los resultados se publican en este Canal. Lo que ejecuta se cambia con la CLI lh o pidiéndoselo al Agente; aquí puedes cambiarle el nombre o eliminarlo.",
   "webhook.create": "Crear webhook",
   "webhook.created.done": "Listo",
   "webhook.created.title": "Webhook creado",

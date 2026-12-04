@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
 import Transcript from './Transcript';
@@ -98,6 +99,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
   const { t } = useTranslation('eval');
   const updateTestCase = useEvalStore((s) => s.updateTestCase);
   const [saving, setSaving] = useState(false);
+  const { tokens } = useDensity();
 
   const content = testCase.content ?? {};
   const expected = typeof content.expected === 'string' ? content.expected : undefined;
@@ -138,12 +140,12 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
 
   return (
     <Flexbox
-      gap={24}
+      gap={tokens.space3xl}
       style={{
         marginInline: 'auto',
         maxWidth: 880,
-        paddingBlock: 24,
-        paddingInline: 32,
+        paddingBlock: tokens.space3xl,
+        paddingInline: tokens.space4xl,
         width: '100%',
       }}
     >

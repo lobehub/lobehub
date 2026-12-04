@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -36,6 +36,32 @@ const fakeApp = {
 } as unknown as App;
 
 const credentialDir = () => path.join(home.dir, '.lobehub', 'agent-credentials', 'claude-code');
+
+it('exports the original CSV bytes only with a desktop-approved project root', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'desktop-export-'));
+  try {
+    home.dir = dir;
+    const approvedRoot = await realpath(dir);
+    const hasApprovedWorkspaceRoot = vi.fn().mockReturnValue(false);
+    const deps = createDesktopDeviceControlDeps({
+      ...fakeApp,
+      localFileProtocolManager: { hasApprovedWorkspaceRoot },
+    } as unknown as App);
+    const cwd = await mkdtemp(path.join(dir, 'nested-'));
+    const params = { approvedRoot, path: path.join(cwd, 'report.csv'), workingDirectory: cwd };
+    const bytes = Buffer.from([0xff, 0xfe, 65, 0]);
+    await writeFile(params.path, bytes);
+    await expect(executeDeviceRpc('readFileForExport', params, deps)).rejects.toThrow(
+      'outside the approved workspace',
+    );
+    hasApprovedWorkspaceRoot.mockImplementation((p) => p === approvedRoot);
+    expect(await executeDeviceRpc('readFileForExport', params, deps)).toMatchObject({
+      base64: bytes.toString('base64'),
+    });
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
+});
 
 describe('desktop agent credential RPC handlers', () => {
   beforeEach(async () => {

@@ -555,7 +555,7 @@ describe('GatewayHttpClient', () => {
 
       const result = await client.dispatchAgentRun(createAgentRunInput());
 
-      expect(result).toEqual({ error: 'spawn failed', success: false });
+      expect(result).toEqual({ error: 'DEVICE_REJECTED: spawn failed', success: false });
     });
 
     it('should surface success false returned with HTTP 200', async () => {

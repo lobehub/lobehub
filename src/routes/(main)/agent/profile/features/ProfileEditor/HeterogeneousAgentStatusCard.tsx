@@ -11,8 +11,6 @@ import {
   ActionIcon,
   Button,
   CopyButton,
-  createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   Input,
@@ -24,6 +22,8 @@ import {
   Tooltip,
   TooltipGroup,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckCircle2, KeyRound, PencilLine, RefreshCw, XCircle } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,8 +33,8 @@ import HeterogeneousAgentStatusGuide from '@/features/Electron/HeterogeneousAgen
 import { supportsHeterogeneousApiMode } from '@/features/HeterogeneousAgent/apiMode';
 import {
   getHeterogeneousAgentClientConfig,
+  isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
 } from '@/features/HeterogeneousAgent/clientConfig';
 import { useProviderBindingCompatibleProviders } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import {
@@ -48,155 +48,165 @@ import { usePermission } from '@/hooks/usePermission';
 import { binaryService } from '@/services/electron/binary';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/slices/aiProvider/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+
+import { commandFieldMarker } from './markers.stylex';
 
 const COMMAND_LINE_HEIGHT = 28;
 const SERVER_DEFAULT_PROVIDER_VALUE = 'server-default';
 const USER_PROVIDER_VALUE_PREFIX = 'provider:';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    padding-block: ${densityVars.cardPadding} 4px;
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  cardHeader: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: flex-start;
-    justify-content: space-between;
-  `,
-  cardTitleWrap: css`
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 8px;
-
-    min-width: 0;
-  `,
-  cardTitle: css`
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  `,
-  metaRow: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-
-    min-width: 0;
-  `,
-  metaText: css`
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  pathWrap: css`
-    display: flex;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    max-width: 100%;
-  `,
-  detailList: css`
-    margin-block-start: 4px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  detailRow: css`
-    display: flex;
-    gap: ${densityVars.sectionGap};
-    align-items: center;
-
-    min-height: 48px;
-    padding-block: 8px;
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  detailLabel: css`
-    flex-shrink: 0;
-    width: 96px;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  detailContent: css`
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-
-    min-width: 0;
-    height: ${COMMAND_LINE_HEIGHT}px;
-  `,
-  commandField: css`
-    &:hover .command-edit-button {
-      pointer-events: auto;
-      opacity: 1;
-    }
-  `,
-  commandInput: css`
-    width: 100%;
-    height: ${COMMAND_LINE_HEIGHT}px;
-    border-radius: 999px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${densityVars.fontSize};
-  `,
-  commandInputWrap: css`
-    display: flex;
-    align-items: center;
-
-    width: min(320px, 100%);
-    max-width: 100%;
-    height: ${COMMAND_LINE_HEIGHT}px;
-  `,
-  commandDisplay: css`
-    display: inline-flex;
-    align-items: center;
-
-    box-sizing: border-box;
-    max-width: 100%;
-    height: ${COMMAND_LINE_HEIGHT}px;
-    padding-block: 0;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 999px;
-
-    background: ${cssVar.colorFillSecondary};
-  `,
-  commandEditButton: css`
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  `,
-  commandText: css`
-    min-width: 0;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${densityVars.fontSize};
-    line-height: 20px;
-    color: ${cssVar.colorText};
-  `,
-  accountValue: css`
-    font-size: 15px;
-    color: ${cssVar.colorText};
-  `,
-  path: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  unavailableText: css`
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const styles = stylex.create({
+  card: {
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
+    paddingBlockEnd: '4px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardHeader: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  cardTitleWrap: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: '8px',
+    minWidth: 0,
+  },
+  cardTitle: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+  },
+  metaRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '8px',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  metaText: {
+    fontSize: '13px',
+    color: cssVar.colorTextSecondary,
+  },
+  pathWrap: {
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
+    minWidth: 0,
+    maxWidth: '100%',
+  },
+  detailList: {
+    marginBlockStart: '4px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  // Every child of a detail list is a row, so "not the first child" is "a row after a row".
+  detailRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-section-gap'],
+    alignItems: 'center',
+    minHeight: '48px',
+    paddingBlock: '8px',
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
+  },
+  detailRowTop: {
+    alignItems: 'flex-start',
+  },
+  detailLabel: {
+    flexShrink: 0,
+    width: '96px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  detailLabelTop: {
+    paddingBlockStart: '14px',
+  },
+  detailContent: {
+    display: 'flex',
+    flex: '1',
+    flexWrap: 'wrap',
+    gap: '8px',
+    alignItems: 'center',
+    minWidth: 0,
+    height: `${COMMAND_LINE_HEIGHT}px`,
+  },
+  commandInput: {
+    width: '100%',
+    height: `${COMMAND_LINE_HEIGHT}px`,
+    borderRadius: '999px',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: densityTokens['--lobe-density-font-size'],
+  },
+  commandInputWrap: {
+    display: 'flex',
+    alignItems: 'center',
+    width: 'min(320px, 100%)',
+    maxWidth: '100%',
+    height: `${COMMAND_LINE_HEIGHT}px`,
+  },
+  commandDisplay: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    height: `${COMMAND_LINE_HEIGHT}px`,
+    paddingBlock: 0,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '999px',
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  // Hidden until the command row is hovered.
+  commandEditButton: {
+    pointerEvents: {
+      default: 'none',
+      [stylex.when.ancestor(':hover', commandFieldMarker)]: 'auto',
+    },
+    opacity: { default: 0, [stylex.when.ancestor(':hover', commandFieldMarker)]: 1 },
+    transitionProperty: 'opacity',
+    transitionDuration: '0.2s',
+    transitionTimingFunction: 'ease',
+  },
+  commandText: {
+    minWidth: 0,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: '20px',
+    color: cssVar.colorText,
+  },
+  accountValue: {
+    fontSize: '15px',
+    color: cssVar.colorText,
+  },
+  path: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  link: {
+    cursor: 'pointer',
+    textDecoration: 'underline',
+  },
+  unavailableText: {
+    fontSize: '13px',
+    color: cssVar.colorTextSecondary,
+  },
+});
 
 interface ServerDefaultModel {
   model: string;
@@ -233,24 +243,26 @@ const LocalRuntimeStatusCard = memo<{ provider: HeterogeneousProviderConfig }>((
   const AgentIcon = providerConfig?.icon;
 
   return (
-    <Flexbox className={styles.card} gap={12}>
-      <div className={styles.cardHeader}>
-        <div className={styles.cardTitleWrap}>
-          <div className={styles.cardTitle}>
+    <Flexbox {...stylex.props(styles.card)} gap={12}>
+      <div {...stylex.props(styles.cardHeader)}>
+        <div {...stylex.props(styles.cardTitleWrap)}>
+          <div {...stylex.props(styles.cardTitle)}>
             {AgentIcon && <AgentIcon size={16} />}
             <Text strong>{providerConfig?.title || provider.type}</Text>
           </div>
-          <Flexbox horizontal align="center" className={styles.metaRow} gap={8}>
+          <Flexbox horizontal align="center" {...stylex.props(styles.metaRow)} gap={8}>
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               {t('heterogeneousStatus.runtime.bundled')}
             </Tag>
-            <Text className={styles.metaText}>{t('heterogeneousStatus.runtime.description')}</Text>
+            <Text {...stylex.props(styles.metaText)}>
+              {t('heterogeneousStatus.runtime.description')}
+            </Text>
           </Flexbox>
         </div>
       </div>
-      <div className={styles.detailList}>
-        <div className={styles.detailRow}>
-          <Text className={styles.detailLabel}>{t('heterogeneousStatus.auth.label')}</Text>
+      <div {...stylex.props(styles.detailList)}>
+        <div {...stylex.props(styles.detailRow)}>
+          <Text {...stylex.props(styles.detailLabel)}>{t('heterogeneousStatus.auth.label')}</Text>
           <Flexbox horizontal align="center" flex={1} gap={8} justify="space-between">
             <Flexbox horizontal align="center" gap={8}>
               <Icon
@@ -463,7 +475,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
     const detect = useCallback(async () => {
       // Remote platform agents (openclaw, hermes, …) have no local CLI to detect.
-      if (isRemoteHeterogeneousType(provider.type) || !isDesktop || !resolvedCommand) {
+      if (isExternalAgentType(provider.type) || !isDesktop || !resolvedCommand) {
         setDetecting(false);
         return;
       }
@@ -595,7 +607,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
         return (
           <Flexbox horizontal align="center" gap={8}>
             <Spin size="small" style={{ opacity: 0.6 }} />
-            <Text className={styles.metaText}>
+            <Text {...stylex.props(styles.metaText)}>
               {t('heterogeneousStatus.detecting', { name: displayName })}
             </Text>
           </Flexbox>
@@ -606,7 +618,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
         return (
           <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
             <Icon color="var(--lobe-color-error)" icon={XCircle} size={16} />
-            <Text className={styles.unavailableText}>
+            <Text {...stylex.props(styles.unavailableText)}>
               {t('heterogeneousStatus.unavailable', { name: displayName })}
             </Text>
           </Flexbox>
@@ -614,7 +626,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
       }
 
       return (
-        <Flexbox horizontal align="center" className={styles.metaRow} gap={8}>
+        <Flexbox horizontal align="center" {...stylex.props(styles.metaRow)} gap={8}>
           {status.version && (
             <Tag color="processing" style={{ marginInlineEnd: 0 }}>
               {status.version}
@@ -622,8 +634,8 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
           )}
           {status.path && (
             <Tooltip title={status.path}>
-              <Flexbox horizontal align="center" className={styles.pathWrap} gap={4}>
-                <Text ellipsis className={styles.path}>
+              <Flexbox horizontal align="center" {...stylex.props(styles.pathWrap)} gap={4}>
+                <Text ellipsis {...stylex.props(styles.path)}>
                   {status.path}
                 </Text>
                 <CopyButton content={status.path} size="small" />
@@ -636,13 +648,15 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
     const renderCommandEditor = () => {
       return (
-        <div className={`${styles.detailRow} ${styles.commandField}`}>
-          <Text className={styles.detailLabel}>{t('heterogeneousStatus.command.label')}</Text>
-          <div className={styles.detailContent}>
+        <div {...stylex.props(styles.detailRow, commandFieldMarker)}>
+          <Text {...stylex.props(styles.detailLabel)}>
+            {t('heterogeneousStatus.command.label')}
+          </Text>
+          <div {...stylex.props(styles.detailContent)}>
             {isEditingCommand ? (
-              <div className={styles.commandInputWrap}>
+              <div {...stylex.props(styles.commandInputWrap)}>
                 <Input
-                  className={styles.commandInput}
+                  {...stylex.props(styles.commandInput)}
                   disabled={!canEdit || savingCommand}
                   placeholder={t('heterogeneousStatus.command.placeholder')}
                   ref={commandInputRef}
@@ -668,8 +682,8 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                 />
               </div>
             ) : (
-              <div className={styles.commandDisplay}>
-                <Text ellipsis className={styles.commandText}>
+              <div {...stylex.props(styles.commandDisplay)}>
+                <Text ellipsis {...stylex.props(styles.commandText)}>
                   {resolvedCommand}
                 </Text>
               </div>
@@ -678,7 +692,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               <Tooltip title={t('heterogeneousStatus.command.edit')}>
                 <ActionIcon
                   aria-label={t('heterogeneousStatus.command.edit')}
-                  className={`command-edit-button ${styles.commandEditButton}`}
+                  {...stylex.props(styles.commandEditButton)}
                   disabled={!canEdit}
                   icon={PencilLine}
                   size="small"
@@ -700,8 +714,8 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
         (authMode === 'api' && !!providerApiConfig && !localProviderApiAvailable);
 
       return (
-        <div className={styles.detailRow}>
-          <Text className={styles.detailLabel}>{t('heterogeneousStatus.auth.label')}</Text>
+        <div {...stylex.props(styles.detailRow)}>
+          <Text {...stylex.props(styles.detailLabel)}>{t('heterogeneousStatus.auth.label')}</Text>
           <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
             <Segmented
               disabled={!canEdit}
@@ -723,12 +737,14 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               }}
             />
             {!runnableApiAvailable && serverDefaultLoading ? (
-              <Text className={styles.unavailableText}>
+              <Text {...stylex.props(styles.unavailableText)}>
                 {t('heterogeneousStatus.apiMode.serverDefault.checking')}
               </Text>
             ) : !runnableApiAvailable && serverDefaultUnavailableReason ? (
               <>
-                <Text className={styles.unavailableText}>{serverDefaultUnavailableReason}</Text>
+                <Text {...stylex.props(styles.unavailableText)}>
+                  {serverDefaultUnavailableReason}
+                </Text>
                 {onServerDefaultRetry && (
                   <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
                     {t('heterogeneousStatus.apiMode.serverDefault.retry')}
@@ -736,7 +752,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                 )}
               </>
             ) : showLocalProviderUnavailable && !apiModeAvailable ? (
-              <Text className={styles.unavailableText}>
+              <Text {...stylex.props(styles.unavailableText)}>
                 {t(
                   apiModeWorkspaceBlocked
                     ? 'heterogeneousStatus.apiMode.workspaceUnsupported'
@@ -761,21 +777,27 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
       return (
         <>
-          <div className={styles.detailRow}>
-            <Text className={styles.detailLabel}>{t('heterogeneousStatus.account.label')}</Text>
+          <div {...stylex.props(styles.detailRow)}>
+            <Text {...stylex.props(styles.detailLabel)}>
+              {t('heterogeneousStatus.account.label')}
+            </Text>
             <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
               {auth.email && (
-                <Text ellipsis className={styles.accountValue}>
+                <Text ellipsis {...stylex.props(styles.accountValue)}>
                   {auth.email}
                 </Text>
               )}
             </Flexbox>
           </div>
           {auth.subscriptionType && (
-            <div className={styles.detailRow}>
-              <Text className={styles.detailLabel}>{t('heterogeneousStatus.plan.label')}</Text>
+            <div {...stylex.props(styles.detailRow)}>
+              <Text {...stylex.props(styles.detailLabel)}>
+                {t('heterogeneousStatus.plan.label')}
+              </Text>
               <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-                <Text className={styles.accountValue}>{auth.subscriptionType.toUpperCase()}</Text>
+                <Text {...stylex.props(styles.accountValue)}>
+                  {auth.subscriptionType.toUpperCase()}
+                </Text>
               </Flexbox>
             </div>
           )}
@@ -794,8 +816,10 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
       return (
         <>
-          <div className={styles.detailRow}>
-            <Text className={styles.detailLabel}>{t('heterogeneousStatus.apiMode.provider')}</Text>
+          <div {...stylex.props(styles.detailRow)}>
+            <Text {...stylex.props(styles.detailLabel)}>
+              {t('heterogeneousStatus.apiMode.provider')}
+            </Text>
             <TooltipGroup>
               <Select
                 popupMatchSelectWidth
@@ -812,10 +836,12 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
             </TooltipGroup>
           </div>
           {serverDefaultSelected ? (
-            <div className={styles.detailRow}>
-              <Text className={styles.detailLabel}>{t('heterogeneousStatus.apiMode.model')}</Text>
+            <div {...stylex.props(styles.detailRow)}>
+              <Text {...stylex.props(styles.detailLabel)}>
+                {t('heterogeneousStatus.apiMode.model')}
+              </Text>
               {serverDefaultLoading ? (
-                <Text className={styles.unavailableText}>
+                <Text {...stylex.props(styles.unavailableText)}>
                   {t('heterogeneousStatus.apiMode.serverDefault.checking')}
                 </Text>
               ) : selectedServerDefaultModel ? (
@@ -834,7 +860,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                 </TooltipGroup>
               ) : (
                 <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-                  <Text className={styles.unavailableText}>
+                  <Text {...stylex.props(styles.unavailableText)}>
                     {serverDefaultUnavailableReason ||
                       t('heterogeneousStatus.apiMode.serverDefault.noModels')}
                   </Text>
@@ -847,8 +873,10 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               )}
             </div>
           ) : providerApiConfig ? (
-            <div className={styles.detailRow}>
-              <Text className={styles.detailLabel}>{t('heterogeneousStatus.apiMode.model')}</Text>
+            <div {...stylex.props(styles.detailRow)}>
+              <Text {...stylex.props(styles.detailLabel)}>
+                {t('heterogeneousStatus.apiMode.model')}
+              </Text>
               <ModelSelect
                 initialWidth
                 disabled={!canEdit || !apiModeAvailable}
@@ -865,10 +893,12 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
               />
             </div>
           ) : (
-            <div className={styles.detailRow}>
-              <Text className={styles.detailLabel}>{t('heterogeneousStatus.apiMode.model')}</Text>
+            <div {...stylex.props(styles.detailRow)}>
+              <Text {...stylex.props(styles.detailLabel)}>
+                {t('heterogeneousStatus.apiMode.model')}
+              </Text>
               <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-                <Text className={styles.unavailableText}>
+                <Text {...stylex.props(styles.unavailableText)}>
                   {t(
                     provider.type === 'codex'
                       ? 'heterogeneousStatus.apiMode.noResponsesProviders'
@@ -876,8 +906,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                   )}
                 </Text>
                 <Text
-                  className={styles.metaText}
-                  style={{ cursor: 'pointer', textDecoration: 'underline' }}
+                  {...stylex.props(styles.metaText, styles.link)}
                   onClick={() => navigate('/settings/provider')}
                 >
                   {t('heterogeneousStatus.apiMode.configureProvider')}
@@ -886,8 +915,8 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
             </div>
           )}
           {provider.type === 'claude-code' && providerApiConfig && (
-            <div className={styles.detailRow} style={{ alignItems: 'flex-start' }}>
-              <Text className={styles.detailLabel} style={{ paddingBlockStart: 14 }}>
+            <div {...stylex.props(styles.detailRow, styles.detailRowTop)}>
+              <Text {...stylex.props(styles.detailLabel, styles.detailLabelTop)}>
                 {t('heterogeneousStatus.apiMode.smallFastModel')}
               </Text>
               <Flexbox gap={4} style={{ flex: 1, minWidth: 0 }}>
@@ -913,7 +942,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
                     void handleSmallFastModelChange(null);
                   }}
                 />
-                <Text className={styles.metaText}>
+                <Text {...stylex.props(styles.metaText)}>
                   {t('heterogeneousStatus.apiMode.smallFastModelDesc')}
                 </Text>
               </Flexbox>
@@ -924,14 +953,14 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
     };
 
     return (
-      <Flexbox className={styles.card} gap={12}>
-        <div className={styles.cardHeader}>
-          <div className={styles.cardTitleWrap}>
-            <div className={styles.cardTitle}>
+      <Flexbox {...stylex.props(styles.card)} gap={12}>
+        <div {...stylex.props(styles.cardHeader)}>
+          <div {...stylex.props(styles.cardTitleWrap)}>
+            <div {...stylex.props(styles.cardTitle)}>
               {AgentIcon && <AgentIcon size={16} />}
               <Text strong>{`${displayName} CLI`}</Text>
             </div>
-            <div className={styles.metaRow}>
+            <div {...stylex.props(styles.metaRow)}>
               {renderStatusTag()}
               {renderStatusMeta()}
             </div>
@@ -947,7 +976,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
             />
           </Tooltip>
         </div>
-        <div className={styles.detailList}>
+        <div {...stylex.props(styles.detailList)}>
           {renderCommandEditor()}
           {renderAuthMode()}
           {renderSubscriptionAccount()}

@@ -36,8 +36,8 @@ const styles = createStaticStyles(({ css }) => ({
     flex: 1;
 
     min-height: 0;
-    padding-block: 8px 24px;
-    padding-inline: 24px;
+    padding-block: 8px ${densityVars.pagePaddingBlockEnd};
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
 }));
 

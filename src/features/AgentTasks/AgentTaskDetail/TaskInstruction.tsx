@@ -1,7 +1,7 @@
 import { useEditor } from '@lobehub/editor/react';
 import { ActionIcon, Flexbox } from '@lobehub/ui';
 import { AlignLeftIcon, Paperclip } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CollapsibleContent from '@/components/CollapsibleContent';
@@ -13,6 +13,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import { TASK_INSTRUCTION_EDITOR_PROPS } from './taskInstructionPlugins';
 import TaskSectionHeader from './TaskSectionHeader';
@@ -30,6 +31,10 @@ const taskLockClient: EditLockClient = {
 // Roomier than the chat-bubble default: the instruction is the primary content
 // of the page, so the preview should carry a paragraph or two before it clamps.
 const INSTRUCTION_MAX_HEIGHT = 320;
+
+const INSTRUCTION_TEXT_STYLE = {
+  '--common-font-size': densityVars.pageTitleFontSize,
+} as CSSProperties;
 
 const TaskInstruction = memo(() => {
   const { t } = useTranslation('chat');
@@ -148,7 +153,7 @@ const TaskInstruction = memo(() => {
         onCollapsedChange={handleCollapsedChange}
         onOverflowChange={setOverflowing}
       >
-        <div onFocus={handleFocus}>
+        <div style={INSTRUCTION_TEXT_STYLE} onFocus={handleFocus}>
           <EditorCanvas
             {...TASK_INSTRUCTION_EDITOR_PROPS}
             contentRevision={instructionRevision}

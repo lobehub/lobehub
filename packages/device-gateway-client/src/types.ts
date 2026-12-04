@@ -391,10 +391,26 @@ export interface AgentRunRequestMessage {
    */
   claudeCodeEntrypoint?: string;
   /**
+   * Codex subscription account the run is routed to (a pool's pick, always
+   * `pinned`). A device holds one Codex login (`$CODEX_HOME`), so it only
+   * checks that login against the account and rejects the run on a mismatch.
+   * Sent only to a client advertising `codex-account-routing-v1`; omitted
+   * for other agent types and older servers.
+   */
+  codexAccountRouting?: {
+    candidates: Array<{ externalAccountId: string; name?: string }>;
+    mode: 'balanced' | 'pinned';
+  };
+  /**
    * Codex Plan switch, forwarded into the same
    * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
    */
   collaborationMode?: CodexCollaborationMode;
+  /**
+   * One-use reference to the credentials the run's requester allowed. A managed device redeems it
+   * with its own identity; any other device and an older client ignore it.
+   */
+  credentialTicket?: string;
   cwd?: string;
   /**
    * Image attachments from the user message, as URLs the device can fetch
@@ -440,6 +456,13 @@ export interface AgentRunRequestMessage {
    * that don't build a device-specific context.
    */
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only), unlike
+   * `systemContext`, which opens the user's turn: the agent's core
+   * instruction after LobeHub's rules. Optional — an older server sends none
+   * and an older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   type: 'agent_run_request';
   /**

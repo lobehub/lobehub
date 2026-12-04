@@ -19,6 +19,8 @@ import { removeByAgent, removeByTopics } from '@/server/services/inboundWebhook/
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import {
+  handledTrashTypes,
+  hasTrashHandler,
   resolveTrashHandler,
   softDeleteAgent,
   softDeleteMessages,
@@ -271,10 +273,11 @@ export class TrashService {
 
   // ─────────────────────────── list ───────────────────────────
 
-  list = (params?: TrashListParams): Promise<TrashListResult> => this.trashModel.list(params);
+  list = (params?: TrashListParams): Promise<TrashListResult> =>
+    this.trashModel.list({ ...params, resourceTypes: handledTrashTypes() });
 
   countByType = (filter?: Omit<TrashRootFilter, 'resourceType'>): Promise<TrashCountByType> =>
-    this.trashModel.countByType(filter);
+    this.trashModel.countByType({ ...filter, resourceTypes: handledTrashTypes() });
 
   /** Registry ids among `ids` on the private side of the workspace bin. */
   findPrivateIds = (ids: string[]): Promise<Set<string>> => this.trashModel.findPrivateIds(ids);
@@ -309,6 +312,11 @@ export class TrashService {
         if (root.rootId) {
           // Children are restored through their root, never on their own.
           outcome.failed.push({ code: 'parentTrashed', id: root.id });
+          continue;
+        }
+        if (!hasTrashHandler(root.resourceType)) {
+          // A kind this server cannot bring back; keep the row for a server that can.
+          outcome.failed.push({ code: 'notFound', id: root.id });
           continue;
         }
         try {
@@ -358,6 +366,10 @@ export class TrashService {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
     const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
     for (const root of roots) {
+      if (!hasTrashHandler(root.resourceType)) {
+        outcome.blocked.push(root.id);
+        continue;
+      }
       try {
         await this.purgeRoot(root);
         outcome.purged += 1;
@@ -390,6 +402,7 @@ export class TrashService {
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
+      resourceTypes: handledTrashTypes(),
     });
     const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
     // `purged === 0` with rows left means nothing in reach could be purged;
@@ -442,6 +455,7 @@ export class TrashService {
     const roots = await TrashModel.listExpiredRoots(db, {
       limit: options?.limit ?? TRASH_PURGE_BATCH_SIZE,
       now: options?.now,
+      resourceTypes: handledTrashTypes(),
     });
 
     for (const root of roots) {

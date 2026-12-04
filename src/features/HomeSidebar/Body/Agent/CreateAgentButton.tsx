@@ -61,7 +61,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   const {
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
     openCreateAgentModal,
@@ -81,7 +80,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   );
 
   const dropdownItems = useMemo(() => {
-    const connectItem = createConnectAgentMenuItem(menuOptions);
     // Discovery entries stay available for the private bucket too — they only
     // navigate (list / market), so the bucket merely decides which tab the
     // agent-list page opens on.
@@ -89,7 +87,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
     return [
       createAgentMenuItem(menuOptions),
       createGroupChatMenuItem(menuOptions),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       ...(showDiscoveryItems
         ? [
             { type: 'divider' as const },
@@ -101,7 +98,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   }, [
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
     isCustomGroup,
@@ -133,7 +129,7 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
       <Center flex={'none'} height={metrics.iconBox} width={metrics.iconBox}>
         <Icon icon={PlusIcon} size={'small'} />
       </Center>
-      <Text style={{ flex: 1 }} type={'secondary'}>
+      <Text fontSize={metrics.fontSize} style={{ flex: 1 }} type={'secondary'}>
         {t('addAgent')}
       </Text>
       {canCreate && (

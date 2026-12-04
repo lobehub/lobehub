@@ -11,6 +11,7 @@ import {
   executeToolWithRetry,
   previewAgentFileDiscovery,
   selectOperationToolSet,
+  selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
@@ -163,6 +164,10 @@ export class ServerToolTransport implements ToolTransport {
       ...selectOperationToolSet(context.state).enabledToolIds,
       ...(context.state.activatedStepTools ?? []).map((activation) => activation.id),
     ];
+    // Tools the run granted itself and still offers (a share gate may have pruned one since).
+    const grantedToolIds = selectOperationToolSet(context.state).grantedToolIds?.filter((id) =>
+      enabledToolIds.includes(id),
+    );
     const executeToolSpan = agentRuntimeTracer.startSpan(executeToolSpanName(context.toolName), {
       attributes: buildExecuteToolAttributes({
         operationId,
@@ -199,6 +204,7 @@ export class ServerToolTransport implements ToolTransport {
           apiName: chatToolPayload.apiName,
           expectedDeviceId: resolveRunActiveDeviceId(context.state),
           expectedBinding: context.state.binding?.executionBinding,
+          grantedToolIds,
           includeShareVisitor: !!this.ctx.agentShareVisitor,
         });
       let toolCallMocked = false;
@@ -309,6 +315,7 @@ export class ServerToolTransport implements ToolTransport {
               abortSignal: context.abortSignal,
               activatedSkills: context.activatedSkills as any,
               activeDeviceId: resolveRunActiveDeviceId(context.state),
+              executionBinding: context.state.binding?.executionBinding,
               agentFiles: resolveRunAgentFiles(
                 context.state,
                 resolveRunActiveDeviceId(context.state),
@@ -338,6 +345,7 @@ export class ServerToolTransport implements ToolTransport {
                 ? isDeviceCapablePlan(context.state.plan?.execution)
                 : undefined,
               documentId: context.state.origin?.documentId,
+              grantedToolIds,
               editingAgentId: context.state.origin?.editingAgentId,
               editingGroupId: context.state.origin?.editingGroupId,
               execSubAgent: this.ctx.execSubAgent,
@@ -391,6 +399,7 @@ export class ServerToolTransport implements ToolTransport {
               toolResultMaxLength: context.toolResultMaxLength,
               topicId: this.ctx.topicId,
               userId,
+              userInterventionConfig: selectUserInterventionConfig(context.state),
               workingDirectory: context.state.binding?.device?.systemInfo?.workingDirectory,
               workspaceId: context.state.origin?.workspaceId ?? this.ctx.workspaceId,
             }),

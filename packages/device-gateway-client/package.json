@@ -19,6 +19,6 @@
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

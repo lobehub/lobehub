@@ -183,8 +183,8 @@ export class BatchPlanSkillService {
    */
   /**
    * The batch domain bound to exactly this carrier, if it has one. Not the
-   * carrier's inherited list: an agent also sees the owner's domains, and a
-   * rule meant for one agent must not land in a domain every agent inherits.
+   * carrier's resolved list: a project also sees the owner's domains, and a
+   * rule meant for one carrier must not land in a group that belongs to another.
    */
   private findBatchDomain = async (carrier: ExpertiseCarrier) => {
     const binding =

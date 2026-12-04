@@ -59,6 +59,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.getGitBranchDiff', 'query'],
     ['device.readTerminal', 'mutation'],
     ['device.removeDevice', 'mutation'],
+    // Channels open only the caller's own emojis
+    ['channel.list', 'query'],
+    ['channel.sendMessage', 'mutation'],
+    ['channel.toggleReaction', 'mutation'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -73,6 +77,9 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
+    ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
   ] as const)('reaches %s', (path, type) => {
@@ -81,6 +88,8 @@ describe('HETERO_CALLER_SCOPES', () => {
 
   it.each([
     ['botMessage.sendMessage', 'mutation'],
+    ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.favorites', 'query'],
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
@@ -247,6 +256,18 @@ describe('requiredApiKeyScopeForTrpc', () => {
     // that may manage the agent's accounts still cannot write a password.
     expect(requiredApiKeyScopeForTrpc('agentAccount.setCredential', 'mutation')).toEqual({
       scopes: ['agent:write', 'agent:credential:write'],
+    });
+  });
+
+  it('requires agent:transfer on top of agent:write to transfer over tRPC', () => {
+    for (const path of ['agent.transferAgent', 'agent.transferAgents', 'group.transferGroup']) {
+      expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
+        scopes: ['agent:write', 'agent:transfer'],
+      });
+    }
+    // other agent writes stay on plain agent:write
+    expect(requiredApiKeyScopeForTrpc('agent.updateAgentPinned', 'mutation')).toEqual({
+      scopes: ['agent:write'],
     });
   });
 

@@ -21,6 +21,8 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { agentEvalService } from '@/services/agentEval';
 import { runSelectors, testCaseSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import TestCasePreviewPanel from '../../bench/[benchmarkId]/features/DatasetsTab/TestCasePreviewPanel';
 import TestCaseTable from '../../bench/[benchmarkId]/features/DatasetsTab/TestCaseTable';
@@ -75,7 +77,7 @@ const styles = createStaticStyles(({ css }) => ({
   // Summary hero — leads the dataset detail with its headline case count as a
   // large mono figure, mirroring the benchmark/run result heroes.
   heroBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -115,6 +117,7 @@ const DatasetDetail = memo(() => {
   const refreshTestCases = useEvalStore((s) => s.refreshTestCases);
   const refreshDatasetDetail = useEvalStore((s) => s.refreshDatasetDetail);
   const deleteDataset = useEvalStore((s) => s.deleteDataset);
+  const { tokens } = useDensity();
 
   const { data: dataset, error, isLoading, mutate } = useFetchDatasetDetail(datasetId);
   // Nullable: a dataset accumulated from captured cases belongs to no benchmark.
@@ -229,8 +232,13 @@ const DatasetDetail = memo(() => {
         <Flexbox horizontal style={{ flex: 1, minHeight: 0 }}>
           <Flexbox
             flex={1}
-            gap={24}
-            style={{ minWidth: 0, overflow: 'auto', paddingBlock: 24, paddingInline: 32 }}
+            gap={tokens.space3xl}
+            style={{
+              minWidth: 0,
+              overflow: 'auto',
+              paddingBlock: tokens.space3xl,
+              paddingInline: tokens.space4xl,
+            }}
           >
             {/* Back link */}
             <WorkspaceLink

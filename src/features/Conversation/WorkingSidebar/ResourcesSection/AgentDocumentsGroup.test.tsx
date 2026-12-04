@@ -20,6 +20,8 @@ const documentListState = (): {
   mutate?: (...args: unknown[]) => unknown;
 } => documentListMock() ?? {};
 const useProjectSkillsMock = vi.hoisted(() => vi.fn());
+const showContextMenuMock = vi.hoisted(() => vi.fn());
+const removeDocumentViews = vi.hoisted(() => vi.fn());
 const modalConfirm = vi.hoisted(() => vi.fn());
 const messageError = vi.hoisted(() => vi.fn());
 const messageSuccess = vi.hoisted(() => vi.fn());
@@ -157,6 +159,8 @@ vi.mock('@/features/ChatInput/InputEditor/ActionTag/skillDragData', () => ({
   startSkillDrag: () => undefined,
 }));
 
+vi.mock('@/libs/contextMenu', () => ({ showContextMenu: showContextMenuMock }));
+
 vi.mock('@/services/agentDocument', () => ({
   agentDocumentService: {
     getDocuments: vi.fn(),
@@ -173,12 +177,15 @@ vi.mock('@/store/agent', () => ({
 }));
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (
-    selector: (state: {
-      mainInputEditor: { instance: typeof editorMock };
-      openDocument: typeof openDocumentMock;
-    }) => unknown,
-  ) => selector({ mainInputEditor: { instance: editorMock }, openDocument: openDocumentMock }),
+  useChatStore: Object.assign(
+    (
+      selector: (state: {
+        mainInputEditor: { instance: typeof editorMock };
+        openDocument: typeof openDocumentMock;
+      }) => unknown,
+    ) => selector({ mainInputEditor: { instance: editorMock }, openDocument: openDocumentMock }),
+    { getState: () => ({ removeDocumentViews }) },
+  ),
 }));
 
 vi.mock('react-router', async () => {
@@ -304,6 +311,8 @@ describe('AgentDocumentsGroup', () => {
       raw: undefined,
     });
     modalConfirm.mockReset();
+    showContextMenuMock.mockClear();
+    removeDocumentViews.mockClear();
     messageError.mockReset();
     messageSuccess.mockReset();
     navigateMock.mockReset();
@@ -335,6 +344,8 @@ describe('AgentDocumentsGroup', () => {
     userSkillInventory.enabledIds = ['writing'];
     render(<AgentDocumentsGroup />);
 
+    fireEvent.contextMenu(screen.getByText('Writing skill'));
+    expect(showContextMenuMock).not.toHaveBeenCalled();
     const header = screen.getByRole('button', { name: /User skills/ });
     const settings = screen.getByRole('button', { name: 'Manage user skills' });
     expect(header).toHaveAttribute('aria-expanded', 'true');
@@ -374,6 +385,53 @@ describe('AgentDocumentsGroup', () => {
     expect(screen.queryByText('Example')).not.toBeInTheDocument();
   });
 
+  it('deletes the document skill bundle and its files only after confirmation', async () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.contextMenu(screen.getByText(skillBundleRow.title));
+    const [[items]] = showContextMenuMock.mock.calls;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ danger: true, key: 'delete' });
+    expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
+    items[0].onClick();
+    expect(removeDocumentMock).not.toHaveBeenCalled();
+
+    await modalConfirm.mock.calls[0][0].onOk();
+    expect(removeDocumentMock).toHaveBeenCalledExactlyOnceWith({
+      agentId: 'agent-1',
+      documentId: skillBundleRow.documentId,
+      id: skillBundleRow.id,
+      withChildren: true,
+    });
+    expect(removeDocumentViews).toHaveBeenCalledWith(
+      new Set([skillBundleRow.documentId, skillIndexRow.documentId]),
+    );
+    expect(messageSuccess).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failed deletion and keeps the skill file open', async () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    removeDocumentMock.mockRejectedValueOnce(new Error('Could not delete'));
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.contextMenu(screen.getByText(skillBundleRow.title));
+    showContextMenuMock.mock.calls[0][0][0].onClick();
+    await modalConfirm.mock.calls[0][0].onOk();
+    expect(messageError).toHaveBeenCalledWith('Could not delete');
+    expect(messageSuccess).not.toHaveBeenCalled();
+    expect(removeDocumentViews).not.toHaveBeenCalled();
+  });
+
+  it('does not offer skill deletion to a read-only viewer', () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    userSkillInventory.canManage = false;
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.contextMenu(screen.getByText(skillBundleRow.title));
+    expect(showContextMenuMock).not.toHaveBeenCalled();
+  });
+
   it('renders project and device filesystem skills as separate sections', () => {
     const projectItem = {
       id: 'project-skill',
@@ -403,6 +461,9 @@ describe('AgentDocumentsGroup', () => {
     expect(screen.getByTestId('skill-section-Device skills')).toBeInTheDocument();
     expect(screen.getByText('project-writer')).toBeInTheDocument();
     expect(screen.getByText('device-writer')).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByText('device-writer'));
+    fireEvent.contextMenu(screen.getByText('project-writer'));
+    expect(showContextMenuMock).not.toHaveBeenCalled();
   });
 
   it('keeps the filesystem skill scan inert while the pane is disabled', () => {

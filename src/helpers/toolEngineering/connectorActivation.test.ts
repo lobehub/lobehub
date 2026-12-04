@@ -5,13 +5,20 @@ import type { ToolStoreState } from '@/store/tool/initialState';
 import {
   applyAgentConnectorActivation,
   getConnectorIdentifiers,
+  getOptInConnectorIds,
   resolveAgentConnectorActivation,
 } from './connectorActivation';
 
 const toolState = {
   agentConnectors: {
     'agent-1': [
-      { identifier: 'agent-only-mcp', sourceType: 'custom', isEnabled: true, status: 'connected' },
+      {
+        agentId: 'agent-1',
+        identifier: 'agent-only-mcp',
+        isEnabled: true,
+        sourceType: 'custom',
+        status: 'connected',
+      },
     ],
   },
   agentSkillListMap: { all: [{ identifier: 'library-skill' }] },
@@ -41,10 +48,53 @@ describe('getConnectorIdentifiers', () => {
 describe('resolveAgentConnectorActivation', () => {
   it('offers a new connection to ordinary agents without injecting it', () => {
     const { activation, offIds } = resolveAgentConnectorActivation({ plugins: [] }, [], toolState);
-    expect(offIds).toEqual(['agent-only-mcp']);
-    expect(resolveAgentConnectorActivation({ id: 'agent-1' }, [], toolState).offIds).toEqual([]);
+    expect(offIds).toEqual(['custom-mcp', 'agent-only-mcp']);
+    expect(resolveAgentConnectorActivation({ id: 'agent-1' }, [], toolState).offIds).toEqual([
+      'custom-mcp',
+    ]);
     expect(activation.isAllowed('linear')).toBe(true);
     expect(activation.isInjected('linear')).toBe(false);
+  });
+
+  it('keeps a user-defined MCP off until the agent turns it on', () => {
+    const untouched = resolveAgentConnectorActivation({ plugins: [] }, [], toolState);
+    expect(untouched.activation.isAllowed('custom-mcp')).toBe(false);
+    expect(untouched.offIds).toContain('custom-mcp');
+
+    const turnedOn = resolveAgentConnectorActivation(
+      { plugins: [{ identifier: 'custom-mcp', mode: 'auto' }] },
+      [],
+      toolState,
+    );
+    expect(turnedOn.activation.isAllowed('custom-mcp')).toBe(true);
+    expect(turnedOn.offIds).not.toContain('custom-mcp');
+  });
+
+  it('keeps a legacy custom plugin off until the agent turns it on', () => {
+    const state = {
+      ...toolState,
+      installedPlugins: [
+        { identifier: 'community-mcp', type: 'plugin' },
+        { identifier: 'legacy-custom', type: 'customPlugin' },
+      ],
+    } as unknown as ToolStoreState;
+
+    expect(getOptInConnectorIds(state)).toEqual(['custom-mcp', 'legacy-custom']);
+    expect(resolveAgentConnectorActivation({ plugins: [] }, [], state).offIds).toContain(
+      'legacy-custom',
+    );
+    expect(
+      resolveAgentConnectorActivation({ plugins: ['legacy-custom'] }, [], state).offIds,
+    ).not.toContain('legacy-custom');
+  });
+
+  it('leaves the connector an agent owns on by default', () => {
+    expect(getOptInConnectorIds(toolState, 'agent-1')).toEqual(['custom-mcp']);
+    expect(
+      resolveAgentConnectorActivation({ id: 'agent-1' }, [], toolState).activation.isAllowed(
+        'agent-only-mcp',
+      ),
+    ).toBe(true);
   });
 
   it('keeps another agent’s scoped connector out even when mentioned', () => {

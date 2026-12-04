@@ -108,7 +108,7 @@ If the repo already contains useful traces under `.heerogeneous-tracing/`, inspe
 
 ### Claude Code raw NDJSON
 
-Mirror the arguments from `apps/desktop/src/main/modules/heterogeneousAgent/drivers/claudeCode.ts`.
+Mirror the arguments `ClaudeCodeRuntime.buildArgs` in `packages/heterogeneous-agents/src/adapters/claudeCode/runtime.ts` builds.
 
 - `-p`
 - `--input-format stream-json`

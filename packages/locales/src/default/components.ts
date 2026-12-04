@@ -209,8 +209,6 @@ export default {
   'ModelSelect.staleModel.restricted.tag': 'Restricted',
   'ModelSelect.staleModel.restricted.tooltip':
     'This model is above the model tier your workspace admin allows you. Please choose another model.',
-  'ModelSwitchPanel.byModel': 'By Model',
-  'ModelSwitchPanel.byProvider': 'By Provider',
   'ModelSwitchPanel.detail.abilities': 'Abilities',
   'ModelSwitchPanel.detail.abilities.audio': 'Audio',
   'ModelSwitchPanel.detail.abilities.files': 'Files',
@@ -290,10 +288,8 @@ export default {
   'ModelSwitchPanel.detail.rating.modal.table.updatedAt': 'Updated',
   'ModelSwitchPanel.detail.rating.modal.title': 'Model Benchmarks',
   'ModelSwitchPanel.detail.releasedAt': 'Released {{date}}',
-  'ModelSwitchPanel.emptyModel': 'No enabled model. Please go to settings to enable.',
   'ModelSwitchPanel.emptyProvider': 'No enabled providers. Please go to settings to enable one.',
   'ModelSwitchPanel.free': 'Free',
-  'ModelSwitchPanel.goToSettings': 'Go to settings',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':
     'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
@@ -301,6 +297,7 @@ export default {
     '{{dimension}} score {{score}}/100 (relative to the top-rated model)',
   'ModelSwitchPanel.manageProvider': 'Manage Provider',
   'ModelSwitchPanel.provider': 'Provider',
+  'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',

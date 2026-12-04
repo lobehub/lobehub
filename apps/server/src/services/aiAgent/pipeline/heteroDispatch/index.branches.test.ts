@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
   executeToolCall: vi.fn(),
+  mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   planDeviceRouting: vi.fn(),
   poolSchedule: vi.fn(),
@@ -63,6 +64,12 @@ vi.mock('@/server/services/heterogeneousAgent', () => ({
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
   signHeteroOperationJWT: mocks.signHeteroOperationJWT,
   signUserJWT: mocks.signUserJWT,
+}));
+
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    mergeMetadata = mocks.mergeOperationMetadata;
+  },
 }));
 
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
@@ -341,7 +348,7 @@ describe('dispatchHeteroAgent — preparation failures', () => {
   });
 });
 
-describe('dispatchHeteroAgent — remote platform agents', () => {
+describe('dispatchHeteroAgent — external agents', () => {
   const remoteConfig = (extra: Record<string, unknown> = {}) => ({
     executionTarget: 'device',
     heterogeneousProvider: { platformAgentId: 'platform-agent', type: 'openclaw' },
@@ -407,13 +414,13 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
       deps,
       finalizeParams({
         detail: 'No local or connected device is available for this agent.',
-        message: 'No execution device for platform agent',
+        message: 'No execution device for external agent',
       }),
     );
     expect(result).toStrictEqual(
       errorResult({
         error: 'No bound device',
-        message: 'Platform agent requires a local or connected device',
+        message: 'External agent requires a local or connected device',
       }),
     );
   });
@@ -470,13 +477,24 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
     expect(args).toEqual({
       agentId: 'agent-1',
       agentType: 'openclaw',
+      // Older device clients read the agent name from `platformAgentId`.
+      externalAgentId: 'platform-agent',
       operationId: result.operationId,
       platformAgentId: 'platform-agent',
       prompt: 'hello',
+      // The run's own identity on the device, scoped to posting its reply.
+      runToken: 'op-jwt',
       taskId: result.operationId,
       topicId: 'topic-1',
       workspaceId: 'ws-1',
     });
+    expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: ['agent:notify'],
+        deviceId: 'dev-1',
+        operationId: result.operationId,
+      }),
+    );
     expect(topicModel.updateMetadata).toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({
@@ -496,6 +514,55 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
       success: true,
       token: 'user-jwt',
     });
+  });
+});
+
+describe('dispatchHeteroAgent — hosted external agents', () => {
+  const hostedConfig = {
+    heterogeneousProvider: { delivery: 'inbox', externalAgentId: 'dot', type: 'external' },
+  };
+
+  it('queues the run in the agent inbox instead of reaching any device', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(true);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      // No device, and a sender who may not use one: nothing here runs on a device.
+      createCtx(hostedConfig, { canUseDevice: false }),
+      createInput('external'),
+    );
+
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(result.operationId, {
+      externalInbox: {
+        channel: false,
+        prompt: 'hello',
+        queuedAt: expect.any(String),
+        state: 'pending',
+      },
+    });
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
+    expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ heteroType: 'external', status: 'created', success: true });
+  });
+
+  it('fails the run when it cannot be queued', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(false);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx(hostedConfig),
+      createInput('external'),
+    );
+
+    expect(result).toStrictEqual(
+      errorResult({
+        error: 'Agent inbox unavailable',
+        message: 'Hosted external agent queue failed',
+      }),
+    );
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
   });
 });
 
@@ -722,68 +789,6 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
       provider: 'claude-code',
     });
     expect(mocks.dispatchAgentRun.mock.calls[0][0].claudeAccountRouting).toEqual(routing);
-  });
-
-  it('dispatches a pool-bound agent to the scheduled device with only the scheduled account', async () => {
-    mocks.poolSchedule.mockResolvedValueOnce({
-      assignment: {
-        accountId: 'acc-row',
-        deviceId: 'pool-box',
-        poolId: 'pool-1',
-        routed: { externalAccountId: 'ext-1', name: 'Team 20x' },
-      },
-      ok: true,
-    });
-    const { deps } = createDeps();
-
-    await dispatchHeteroAgent(
-      deps,
-      createCtx(
-        {
-          accountPoolId: 'pool-1',
-          boundDeviceId: 'dev-1',
-          executionTarget: 'device',
-          heterogeneousProvider: { type: 'claude-code' },
-        },
-        { deviceAccessReason: 'first-party' },
-      ),
-      createInput('claude-code'),
-    );
-
-    expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
-    const [params] = mocks.dispatchAgentRun.mock.calls[0];
-    expect(params.deviceId).toBe('pool-box');
-    expect(params.claudeAccountRouting).toEqual({
-      candidates: [{ externalAccountId: 'ext-1', name: 'Team 20x' }],
-      mode: 'pinned',
-    });
-  });
-
-  it('fails a pool-bound run with the pool reason when no account can take it', async () => {
-    mocks.poolSchedule.mockResolvedValueOnce({ ok: false, poolId: 'pool-1', reason: 'offline' });
-    const { deps } = createDeps();
-
-    const result = await dispatchHeteroAgent(
-      deps,
-      createCtx(
-        {
-          accountPoolId: 'pool-1',
-          executionTarget: 'device',
-          heterogeneousProvider: { type: 'claude-code' },
-        },
-        { deviceAccessReason: 'first-party' },
-      ),
-      createInput('claude-code'),
-    );
-
-    expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ success: false });
-    // Its own error type and data, so the client shows the pool card.
-    expect(mocks.finalizeHeteroDispatchError.mock.calls[0][1]).toMatchObject({
-      detail: expect.stringContaining('No device signed in'),
-      errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'offline' },
-      errorType: ChatErrorType.AccountPoolUnavailable,
-    });
   });
 
   it('dispatches without account routing when the agent env picks the login or routing fails', async () => {

@@ -40,10 +40,10 @@ import MarketAgentSkillPopoverContent from '@/features/ChatInput/ActionBar/Tools
 import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
 import ToolItemDetailPopover from '@/features/ChatInput/ActionBar/Tools/ToolItemDetailPopover';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
-import { createSkillStoreModal } from '@/features/SkillStore';
 import {
   getConnectedConnectorIds,
   getConnectorIdentifiers,
+  getOptInConnectorIds,
 } from '@/helpers/toolEngineering/connectorActivation';
 import { useFetchInstalledPlugins } from '@/hooks/useFetchInstalledPlugins';
 import { usePermission } from '@/hooks/usePermission';
@@ -173,10 +173,11 @@ const AgentTool = memo<AgentToolProps>(
         : builtinToolSelectors.metaList,
       isEqual,
     );
-    const connectedIds = useToolStore(
-      (s) => getConnectedConnectorIds(s, effectiveAgentId),
-      isEqual,
-    );
+    // A user-defined MCP is left out: it is on only once this agent turns it on.
+    const connectedIds = useToolStore((s) => {
+      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId));
+      return getConnectedConnectorIds(s, effectiveAgentId).filter((id) => !optIn.has(id));
+    }, isEqual);
     const installedBuiltinSkills = useToolStore(
       builtinToolSelectors.installedBuiltinSkills,
       isEqual,
@@ -1043,10 +1044,6 @@ const AgentTool = memo<AgentToolProps>(
               items={pickerItems}
               toolsOnly={kind === 'tools'}
               onClose={() => setDropdownOpen(false)}
-              onOpenStore={() => {
-                setDropdownOpen(false);
-                createSkillStoreModal();
-              }}
             />
           )}
           positionerProps={{

@@ -221,6 +221,70 @@ export class AgentAccountPoolModel {
     return row;
   };
 
+  /**
+   * Set the pool's priority order: the members named in `accountIds` take
+   * priorities 0, 1, 2… in that order, and members left out follow in their
+   * current order. Ids that are not members of the pool are ignored. Returns
+   * the members in their new order, or `undefined` when the pool is outside
+   * this scope.
+   */
+  reorderMembers = async (
+    poolId: string,
+    accountIds: string[],
+  ): Promise<AccountPoolMember[] | undefined> => {
+    const pool = await this.db.query.agentAccountPools.findFirst({
+      where: and(eq(agentAccountPools.id, poolId), this.pools()),
+    });
+    if (!pool) return;
+
+    return this.db.transaction(async (tx) => {
+      // Locking the rows makes a concurrent reorder of the same pool wait for
+      // this one and then read its result, so the later request wins.
+      const members = await tx
+        .select()
+        .from(agentAccountPoolMembers)
+        .where(and(this.members(), eq(agentAccountPoolMembers.poolId, poolId)))
+        .orderBy(asc(agentAccountPoolMembers.priority), asc(agentAccountPoolMembers.createdAt))
+        .for('update');
+      const byAccount = new Map(members.map((m) => [m.accountId, m]));
+      const named = [...new Set(accountIds)].filter((id) => byAccount.has(id));
+      const namedSet = new Set(named);
+      const order = [
+        ...named,
+        ...members.map((m) => m.accountId).filter((id) => !namedSet.has(id)),
+      ];
+      const changed = order
+        .map((accountId, priority) => ({ member: byAccount.get(accountId)!, priority }))
+        .filter(({ member, priority }) => member.priority !== priority)
+        .map(({ member, priority }) => ({ id: member.id, priority }));
+      if (changed.length === 0) return order.map((accountId) => byAccount.get(accountId)!);
+
+      // One set-based statement, however large the pool.
+      const priorityById = sql.join(
+        changed.map(({ id, priority }) => sql`when ${id}::uuid then ${priority}::integer`),
+        sql` `,
+      );
+      const updated = await tx
+        .update(agentAccountPoolMembers)
+        .set({
+          priority: sql`case ${agentAccountPoolMembers.id} ${priorityById} end`,
+          updatedAt: new Date(),
+        })
+        .where(
+          inArray(
+            agentAccountPoolMembers.id,
+            changed.map(({ id }) => id),
+          ),
+        )
+        .returning();
+      const updatedById = new Map(updated.map((row) => [row.id, row]));
+      return order.map((accountId) => {
+        const member = byAccount.get(accountId)!;
+        return updatedById.get(member.id) ?? member;
+      });
+    });
+  };
+
   removeMember = async (poolId: string, accountId: string): Promise<boolean> => {
     const rows = await this.db
       .delete(agentAccountPoolMembers)

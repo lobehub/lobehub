@@ -39,6 +39,7 @@ const pool = {
   list: vi.fn(),
   listBindings: vi.fn(),
   removeMember: vi.fn(),
+  reorderMembers: vi.fn(),
   setMember: vi.fn(),
   update: vi.fn(),
 };
@@ -55,6 +56,11 @@ vi.mock('@/server/services/agentQuota/accountPool', () => ({
   }),
 }));
 
+const runtimeFlags = vi.fn();
+vi.mock('@/server/featureFlags', () => ({
+  getServerFeatureFlagsFromRuntimeConfig: () => runtimeFlags(),
+}));
+
 const { agentQuotaRouter } = await import('../agentQuota');
 
 const POOL_ID = '6f1c1a8e-5b0e-4b7a-9d55-2f0c3c0b2a11';
@@ -69,6 +75,7 @@ const caller = (role?: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  runtimeFlags.mockResolvedValue({});
 });
 
 describe('agentQuota account pools', () => {
@@ -152,5 +159,31 @@ describe('agentQuota account pools', () => {
     await expect(
       admin.setPoolMember({ accountId: ACCOUNT_ID, poolId: POOL_ID }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('opens reordering only to the scopes the feature flags list', async () => {
+    pool.reorderMembers.mockResolvedValue([{ accountId: ACCOUNT_ID, priority: 0 }]);
+    const reorder = (c: ReturnType<typeof caller>) =>
+      c.reorderPoolMembers({ accountIds: [ACCOUNT_ID], poolId: POOL_ID });
+
+    await expect(caller('admin').getPoolFeatures()).resolves.toEqual({ reorder: false });
+    await expect(reorder(caller('admin'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(pool.reorderMembers).not.toHaveBeenCalled();
+
+    runtimeFlags.mockResolvedValue({
+      account_pool_reorder: ['user-1'],
+      account_pool_reorder_workspaces: ['ws-2'],
+    });
+    // Personal scope opens by user id; workspace ws-1 is not listed.
+    await expect(caller().getPoolFeatures()).resolves.toEqual({ reorder: true });
+    await expect(reorder(caller())).resolves.toHaveLength(1);
+    await expect(reorder(caller('admin'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    runtimeFlags.mockResolvedValue({ account_pool_reorder_workspaces: ['ws-1'] });
+    await expect(caller('member').getPoolFeatures()).resolves.toEqual({ reorder: true });
+    await expect(reorder(caller('admin'))).resolves.toHaveLength(1);
+    expect(pool.reorderMembers).toHaveBeenLastCalledWith(POOL_ID, [ACCOUNT_ID]);
+    // Still an admin-only write.
+    await expect(reorder(caller('member'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

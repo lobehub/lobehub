@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} selezionati",
   "management.bulk.unarchive": "Annulla archiviazione",
   "management.card.noPreview": "Anteprima non disponibile",
-  "management.channels.desc": "Canali di cui questo agente è membro. Aprine uno per leggere l'intera conversazione.",
   "management.channels.title": "Canali",
   "management.columns.project": "Progetto",
   "management.columns.status": "Stato",

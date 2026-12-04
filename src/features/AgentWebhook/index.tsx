@@ -10,6 +10,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
+import ExecutionReadinessBanner from '@/features/ExecutionTargetPicker/ExecutionReadinessBanner';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -86,6 +87,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
         <WideScreenContainer>
           <Flexbox gap={16} paddingBlock={16}>
             <Text type={'secondary'}>{t('webhook.desc')}</Text>
+            <ExecutionReadinessBanner agentId={agentId} />
             <AsyncBoundary
               data={data}
               error={error}

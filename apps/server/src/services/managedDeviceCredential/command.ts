@@ -1,0 +1,112 @@
+import type { LobeChatDatabase } from '@lobechat/database';
+import { isManagedCloudDevice } from '@lobechat/types';
+
+import { managedDeviceProvider } from '@/business/server/managedDevice';
+import { getServerDB } from '@/database/core/web-server';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import { DeviceModel } from '@/database/models/device';
+import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
+import type { ManagedDevicePrincipal } from '@/libs/trpc/utils/internalJwt';
+import { deviceGateway } from '@/server/services/deviceGateway';
+import { redisService } from '@/server/services/redis';
+import type { ManagedCredentialCommandInput } from '@/server/services/redis/managedCredentialCommand';
+
+import { findApprovedCredential } from './approval';
+import { resolveManagedCredentialEnv } from './market';
+import { credentialScope } from './policy';
+
+export const findManagedCredentialOperation = async (
+  db: LobeChatDatabase,
+  {
+    deviceId,
+    operationId,
+    topicId,
+    userId,
+    workspaceId,
+  }: Pick<
+    ManagedCredentialCommandInput,
+    'deviceId' | 'operationId' | 'topicId' | 'userId' | 'workspaceId'
+  >,
+) => {
+  if (!(await managedDeviceProvider.isAvailable())) return;
+  const devices = new DeviceModel(db, userId, workspaceId);
+  const [operation, member, device] = await Promise.all([
+    // Visitor runs use the creator's userId but must not use the creator's credentials.
+    new AgentOperationModel(db, userId, workspaceId).findOwnOperationById(operationId),
+    workspaceId ? new WorkspaceMemberModel(db, userId).getMember(workspaceId, userId) : true,
+    // Never fall back to a personal device with the same id in a workspace run.
+    workspaceId
+      ? devices.findWorkspaceDeviceById(deviceId)
+      : devices.findPersonalByDeviceId(deviceId),
+  ]);
+  if (
+    !member ||
+    !operation ||
+    operation.status !== 'running' ||
+    operation.userId !== userId ||
+    operation.workspaceId !== (workspaceId ?? null) ||
+    operation.topicId !== topicId ||
+    !device ||
+    !isManagedCloudDevice(device) ||
+    device.workspaceId !== (workspaceId ?? null)
+  )
+    return;
+  return operation;
+};
+
+/** The run's operation while it may still use this credential on that device. */
+const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
+  const operation = await findManagedCredentialOperation(await getServerDB(), input);
+  if (
+    !operation ||
+    findApprovedCredential(operation.metadata, input)?.credentialId !== input.credentialId
+  )
+    return;
+  const { deviceId, userId, workspaceId } = input;
+  const online = await deviceGateway.queryDeviceList(userId, workspaceId);
+  return online.some((device) => device.deviceId === deviceId && device.online)
+    ? operation
+    : undefined;
+};
+
+/** Only called by the trusted tool executor. Issuance does not decrypt the credential. */
+export const issueManagedCredentialCommand = async (
+  input: ManagedCredentialCommandInput,
+): Promise<string> => {
+  try {
+    if (await authorizedOperation(input)) {
+      const ticket = await redisService.managedCredentialCommand.issue(input);
+      if (ticket) return ticket;
+    }
+  } catch {
+    // Redis/DB errors can include command arguments. Do not propagate their cause.
+  }
+  throw new Error('Managed credential command unavailable');
+};
+
+/** Only called after the device endpoint has verified the managed-device bearer token. */
+export const redeemManagedCredentialCommand = async (
+  ticket: string,
+  principal: ManagedDevicePrincipal,
+) => {
+  try {
+    const grant = await redisService.managedCredentialCommand.consume(ticket, principal);
+    const operation = grant && (await authorizedOperation(grant));
+    if (!grant || !operation) return null;
+    const deadline = Math.min(grant.expiresAt, principal.expiresAt);
+    if (Date.now() >= deadline) return null;
+    const { command, credentialId, cwd, key, sandbox, sandboxNetwork, userId, workspaceId } = grant;
+    const env = await resolveManagedCredentialEnv({
+      ...credentialScope(operation.metadata, key),
+      credentialId,
+      key,
+      userId,
+      workspaceId,
+    });
+    if (!env || !Object.keys(env).length || Date.now() >= deadline) return null;
+    return { command, cwd, env, sandbox, sandboxNetwork };
+  } catch {
+    // Upstream failures can include plaintext. Never log them or put them in a response.
+    return null;
+  }
+};

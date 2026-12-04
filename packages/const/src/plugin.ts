@@ -1,3 +1,5 @@
+import { getOfficialMcpServerById } from './officialMcp';
+
 export const PLUGIN_SCHEMA_SEPARATOR = '____';
 export const PLUGIN_SCHEMA_API_MD5_PREFIX = 'MD5HASH_';
 
@@ -138,6 +140,25 @@ export const hasCallableMcpEndpoint = (connector: {
   !!connector.mcpServerUrl ||
   connector.mcpConnectionType === 'stdio' ||
   connector.mcpConnectionType === 'cloud';
+
+/**
+ * A user-defined MCP in the library: a connector the user wrote the server for.
+ * Unlike the catalog's connections (Composio, LobeHub, marketplace installs, a
+ * vendor's official server), an agent uses one only once it is turned on for
+ * that agent; having no `plugins` entry means off. A legacy custom plugin
+ * (`type: 'customPlugin'`) follows the same rule.
+ *
+ * A row an agent owns (`agentId`) was added to that agent alone, so it keeps
+ * the connector default instead.
+ */
+export const isOptInMcpConnector = (connector: {
+  agentId?: string | null;
+  identifier: string;
+  sourceType?: string | null;
+}): boolean =>
+  connector.sourceType === 'custom' &&
+  !connector.agentId &&
+  !getOfficialMcpServerById(connector.identifier);
 
 /**
  * Whether a connector's tools may run as far as its marketplace install goes.

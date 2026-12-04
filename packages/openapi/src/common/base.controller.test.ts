@@ -16,6 +16,10 @@ class TestController extends BaseController {
   apiKeyIdOf(c: Context) {
     return this.getApiKeyId(c);
   }
+
+  oauthClientIdOf(c: Context) {
+    return this.getOAuthClientId(c);
+  }
 }
 
 const requestThrown = async (error: Error) => {
@@ -119,5 +123,25 @@ describe('BaseController.getApiKeyId', () => {
 
   it('names no key for an OIDC token, whatever its claims carry', async () => {
     expect(await apiKeyIdFor('oidc', { apiKeyId: 'key_1' })).toBeNull();
+  });
+});
+
+describe('BaseController.getOAuthClientId', () => {
+  const clientIdFor = async (authType: string | null, authData: unknown) => {
+    const app = new Hono();
+    app.get('/', (c) => {
+      c.set('authType' as never, authType as never);
+      c.set('authData' as never, authData as never);
+      return c.json({ clientId: new TestController().oauthClientIdOf(c) ?? null });
+    });
+    return (await (await app.request('/')).json()).clientId;
+  };
+
+  it('names the OAuth client an OIDC token was issued to', async () => {
+    expect(await clientIdFor('oidc', { client_id: 'lca_cli', sub: 'user-1' })).toBe('lca_cli');
+  });
+
+  it('names no client for an API key request', async () => {
+    expect(await clientIdFor('apikey', { apiKeyId: 'key_1', client_id: 'lca_cli' })).toBeNull();
   });
 });

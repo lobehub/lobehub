@@ -25,7 +25,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   // Pass rate hero — the run's headline outcome, given the most visual weight.
   hero: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,

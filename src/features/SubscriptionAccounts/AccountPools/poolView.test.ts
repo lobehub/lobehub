@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { QuotaAccount, QuotaPool } from '@/store/agentQuota';
 
-import { addablePoolAccounts, nextPoolPriority, poolAccountIds, poolMemberState } from './poolView';
+import {
+  addablePoolAccounts,
+  nextPoolPriority,
+  poolAccountIds,
+  poolMemberState,
+  poolPriorityOrder,
+} from './poolView';
 
 const account = (id: string, extra: Partial<QuotaAccount> = {}) =>
   ({
@@ -81,5 +87,20 @@ describe('nextPoolPriority', () => {
         ]),
       ),
     ).toBe(5);
+  });
+});
+
+describe('poolPriorityOrder', () => {
+  it('lists members by priority, keeping list order among equal priorities', () => {
+    expect(
+      poolPriorityOrder(
+        pool([
+          { accountId: 'd', priority: 4 },
+          { accountId: 'a', priority: 0 },
+          { accountId: 'c', priority: 1 },
+          { accountId: 'b', priority: 0 },
+        ]),
+      ),
+    ).toEqual(['a', 'b', 'c', 'd']);
   });
 });

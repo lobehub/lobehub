@@ -411,17 +411,6 @@ export interface SystemStatus {
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
   /**
-   * ModelSwitchPanel grouping preference. Only ever written by the user's own
-   * switch; the store must not seed a default here, because
-   * `updateSystemStatus` persists the whole merged status and a seeded value
-   * is indistinguishable from a chosen one.
-   *
-   * Replaces the legacy `modelSwitchPanelGroupMode` key, which was seeded with
-   * `'byProvider'` and therefore sits in existing users' storage without them
-   * having picked it. That key is intentionally never read again.
-   */
-  modelSwitchPanelGroupBy?: 'byModel' | 'byProvider';
-  /**
    * ModelSwitchPanel width
    */
   modelSwitchPanelWidth?: number;
@@ -487,6 +476,11 @@ export interface SystemStatus {
    */
   showAgentBuilderPanel?: boolean;
   showCommandMenu?: boolean;
+  /**
+   * Visibility of the device gateway status icon in the desktop title bar.
+   * Off by default; the icon still appears while the connection is failing.
+   */
+  showDeviceGatewayIndicator?: boolean;
   showFilePanel?: boolean;
   showHomePortrait?: boolean;
   /**
@@ -768,6 +762,7 @@ export const INITIAL_STATUS = {
   readNotificationSlugs: [],
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
+  showDeviceGatewayIndicator: false,
   showFilePanel: true,
   showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,

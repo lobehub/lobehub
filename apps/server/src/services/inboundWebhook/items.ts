@@ -1,10 +1,9 @@
-import type { InboundWebhookItem } from '@lobechat/types';
+import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
 import { genericWebhookIdentifierOf } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
-import pMap from 'p-map';
 
+import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
-import { ChannelRepository } from '@/database/repositories/channel';
 import {
   agents,
   channelMessages,
@@ -54,16 +53,30 @@ async function deliveryChannels(
   rows: InboundWebhookView[],
   actor: InboundWebhookActor,
 ) {
-  const channelIds = [...new Set(rows.flatMap((r) => r.config.delivery?.channelId ?? []))];
-  const threadIds = [...new Set(rows.flatMap((r) => r.config.delivery?.threadId ?? []))];
+  const routeRefs = rows.flatMap((r) => (r.kind === 'generic' ? (r.config.routes ?? []) : []));
+  const channelIds = [
+    ...new Set([
+      ...rows.flatMap((r) => r.config.delivery?.channelId ?? []),
+      ...routeRefs.map((route) => route.channelId),
+    ]),
+  ];
+  const threadIds = [
+    ...new Set([
+      ...rows.flatMap((r) => r.config.delivery?.threadId ?? []),
+      ...routeRefs.flatMap((route) => (route.threadId ? [route.threadId] : [])),
+    ]),
+  ];
   if (!channelIds.length)
     return {
       channels: new Map<string, { projectId: string | null; title: string }>(),
       threads: [],
     };
-  const repository = new ChannelRepository(db, actor.userId, actor.workspaceId ?? undefined);
-  const [visible, threads] = await Promise.all([
-    pMap(channelIds, (id) => repository.findAccess(id), { concurrency: 5 }),
+  const [channels, threads] = await Promise.all([
+    visibleDeliveryChannels(
+      db,
+      { userId: actor.userId, workspaceId: actor.workspaceId ?? undefined },
+      channelIds,
+    ),
     threadIds.length
       ? db
           .select({
@@ -83,18 +96,7 @@ async function deliveryChannels(
       : [],
   ]);
   return {
-    channels: new Map(
-      visible.flatMap((access) =>
-        access && !access.channel.isDeleted
-          ? [
-              [
-                access.channel.id,
-                { projectId: access.channel.projectId, title: access.channel.title },
-              ] as const,
-            ]
-          : [],
-      ),
-    ),
+    channels,
     threads,
   };
 }
@@ -195,6 +197,32 @@ export async function inboundWebhookItems(
       const thread =
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
+      const routes: InboundWebhookRouteItem[] | undefined =
+        agentRow && row.kind === 'generic' && row.config.routes?.length
+          ? row.config.routes
+              .filter((route) => canConfigure || delivery.channels.has(route.channelId))
+              .map((route) => {
+                const routeChannel = delivery.channels.get(route.channelId);
+                const routeThread =
+                  route.threadId &&
+                  delivery.threads.find(
+                    (t) => t.id === route.threadId && t.channelId === route.channelId,
+                  );
+                return {
+                  channelId: route.channelId,
+                  channelTitle: routeChannel ? routeChannel.title : null,
+                  enabled: route.enabled !== false,
+                  id: route.id,
+                  instructions: route.instructions,
+                  projectId: routeChannel ? routeChannel.projectId : null,
+                  threadId: route.threadId ?? null,
+                  threadTitle:
+                    routeChannel && routeThread
+                      ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+                      : null,
+                };
+              })
+          : undefined;
       return [
         {
           agent: agentRow ? toAgentItem(agentRow) : null,
@@ -234,6 +262,7 @@ export async function inboundWebhookItems(
           lastDeliveryAt: row.lastDeliveryAt?.toISOString() ?? null,
           lastError: row.lastError,
           name: row.name,
+          ...(routes?.length ? { routes } : {}),
           source: kind.source(row),
           status: row.status as InboundWebhookItem['status'],
           topic: topicRow ? { id: topicRow.id, title: topicRow.title } : null,

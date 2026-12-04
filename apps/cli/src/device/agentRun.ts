@@ -9,13 +9,21 @@ import {
   resolveClaudeAccountSpawnEnv,
 } from '@lobechat/device-control/claude-code-account-routing';
 import {
+  checkCodexAccountRouting,
+  readDefaultCodexIdentity,
+} from '@lobechat/device-control/codex-account-routing';
+import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
-import type { ClaudeCodeAccountRouting } from '@lobechat/heterogeneous-agents/quota';
+import type {
+  ClaudeCodeAccountRouting,
+  SubscriptionAccountRouting,
+} from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
   AgentRunCredential,
@@ -26,7 +34,13 @@ import type {
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
 import { resolveCompileCacheDir } from '../utils/compileCache';
 import { agentCredentialRootDir } from './agentCredentials';
-import { registerAgentRun } from './agentRunRegistry';
+import {
+  canSettleUnsettledAgentRunExit,
+  isAgentRunStopRequested,
+  notifyUnsettledAgentRunExit,
+  registerAgentRun,
+} from './agentRunRegistry';
+import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
   agentId?: string;
@@ -37,8 +51,12 @@ export interface SpawnHeteroAgentRunParams {
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
   claudeCodeEntrypoint?: string;
+  /** Codex account the server routed this run to (an account pool's pick). */
+  codexAccountRouting?: SubscriptionAccountRouting;
   /** Codex Plan switch, forwarded in the input envelope. */
   collaborationMode?: CodexCollaborationMode;
+  /** Credentials the run's requester allowed; in the child's env only, and masked in its output. */
+  credentials?: Record<string, string>;
   cwd?: string;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
@@ -58,6 +76,11 @@ export interface SpawnHeteroAgentRunParams {
   runCredential?: AgentRunCredential;
   serverUrl: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only): the agent's
+   * core instruction after LobeHub's rules. An older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   /** Topic/run workspace — forwarded as `LOBEHUB_WORKSPACE_ID` for ingest. */
   workspaceId?: string;
@@ -125,6 +148,17 @@ function spawnWithAccountRouting(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
+  if (params.agentType === 'codex' && params.codexAccountRouting) {
+    // One Codex login per device: the routing confirms it or rejects the run.
+    const inheritedEnv = stripInheritedRunIdentity(process.env);
+    return checkCodexAccountRouting(params.codexAccountRouting, {
+      readIdentity: () => readDefaultCodexIdentity(inheritedEnv),
+    }).then((check) => {
+      if (check.kind === 'spawn') return startHeteroAgentRun(params, {}, logger, check.unsetEnv);
+      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${check.reason}`);
+      return { reason: check.reason, status: 'rejected' as const };
+    });
+  }
   if (!params.claudeAccountRouting) return startHeteroAgentRun(params, {}, logger);
 
   // A plain CLI device holds one Claude Code login (the one `claude` uses
@@ -203,6 +237,7 @@ function startHeteroAgentRun(
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt: params.systemPrompt,
   });
 
   // A connector can itself be started inside another agent run. Its ambient
@@ -228,6 +263,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
         [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1',
@@ -283,10 +319,23 @@ function startHeteroAgentRun(
     });
 
     child.on('exit', (code, signal) => {
+      // A wrapper killed outright (OOM, `kill -9`) never reports an end, and one
+      // that caught SIGINT/SIGTERM itself (130/143) reports only `cancelled`,
+      // which the server leaves running for whoever stopped it. Unless the
+      // server asked for this stop, nobody did: keep the entry so the daemon
+      // stops the run on the server like one a previous daemon left behind.
+      // A daemon that cannot reach that path drops the entry as before, and so
+      // does a remote-platform run, whose stop the server never confirms.
+      const unsettled =
+        canSettleUnsettledAgentRunExit() &&
+        isLocalHeterogeneousType(agentType) &&
+        !isAgentRunStopRequested(operationId) &&
+        (signal !== null || code === 130 || code === 143);
       // Only remove the registry entry if the exiting PID still owns this
       // task — a newer run that reused the same operationId must not be
       // cleared by a stale exit event.
-      if (pid !== undefined && getTask(operationId)?.pid === pid) {
+      const ownsEntry = pid !== undefined && getTask(operationId)?.pid === pid;
+      if (pid !== undefined && ownsEntry && !unsettled) {
         // The wrapper can exit before a background tool. Keep its process-group
         // identity until cancellation can confirm all descendants have exited.
         let groupExited = process.platform === 'win32';
@@ -300,6 +349,7 @@ function startHeteroAgentRun(
         if (groupExited) removeTask(operationId);
       }
       logger?.info?.(`hetero exec exited (op=${operationId}) code=${code} signal=${signal}`);
+      if (ownsEntry && unsettled) notifyUnsettledAgentRunExit();
     });
   });
 }

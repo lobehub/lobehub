@@ -1,5 +1,6 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
+import { ToolDispatchRefusedError } from '@lobechat/mecha';
 import { DEFAULT_TOOL_RESULT_MAX_LENGTH, truncateToolResult } from '@lobechat/prompts/toolResult';
 import {
   type ChatToolPayload,
@@ -211,14 +212,31 @@ export class ToolExecutionService {
           topicId: context.topicId,
           identifier,
           apiName,
+          expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
+          grantedToolIds: context.grantedToolIds,
           includeShareVisitor: !!context.agentShareVisitor,
         });
       } catch (error) {
         const message = getThrownErrorText(error);
+        const refusal = error instanceof ToolDispatchRefusedError ? error : undefined;
+        // The compared values, so a refusal can be traced without re-deriving them.
+        if (refusal)
+          log(
+            'Dispatch refused %s:%s (%s) %o',
+            identifier,
+            apiName,
+            refusal.reason,
+            refusal.detail ?? {},
+          );
         return {
           content: message,
-          error: { code: 'TOOL_DISPATCH_REFUSED', kind: 'stop', message },
+          error: {
+            code: 'TOOL_DISPATCH_REFUSED',
+            kind: 'stop',
+            message,
+            ...(refusal && { body: { detail: refusal.detail, reason: refusal.reason } }),
+          },
           executionTime: 0,
           success: false,
         };

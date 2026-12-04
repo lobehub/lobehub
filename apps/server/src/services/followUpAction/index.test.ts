@@ -147,7 +147,6 @@ describe('FollowUpActionService.extract', () => {
     });
     const result = await svc.extract({
       topicId: TEST_TOPIC,
-      hint: { kind: 'onboarding', phase: 'agent_identity' },
       modelConfig: MODEL_CONFIG,
     });
     expect(result.messageId).toBe(FOUND_MSG);
@@ -338,19 +337,5 @@ describe('FollowUpActionService.extract', () => {
     expect(result.chips).toHaveLength(1);
     expect(result.tracingId).toBeUndefined();
     expect(runtimeMock.generateObject.mock.calls[0][1].tracing.tracingId).toBeUndefined();
-  });
-
-  it('appends onboarding addendum to system prompt when hint is onboarding', async () => {
-    queryFindFirstSpy.mockResolvedValue({ id: FOUND_MSG, content: 'q?' });
-    runtimeMock.generateObject.mockResolvedValue({ chips: [] });
-    await svc.extract({
-      topicId: TEST_TOPIC,
-      hint: { kind: 'onboarding', phase: 'discovery' },
-      modelConfig: MODEL_CONFIG,
-    });
-    const passedMessages = runtimeMock.generateObject.mock.calls[0][0].messages;
-    const sysContent = passedMessages.find((m: any) => m.role === 'system').content;
-    expect(sysContent).toContain('Phase: discovery');
-    expect(sysContent).toContain('Phase tip:');
   });
 });

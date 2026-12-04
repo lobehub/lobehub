@@ -36,9 +36,15 @@ export const HETERO_OPERATION_JWT_PURPOSE = 'hetero-operation';
  * credential for a model provider whose real credential stays on the server.
  * Give it only to a token minted for that purpose, never with `caller:act`, so
  * one exported from the run cannot reach anything but the relay.
+ *
+ * `tools:exec` lets the run search and execute its agent's LobeHub tools (the
+ * server-run builtins and connectors a native run of that agent gets) through
+ * the `lobehub_search` / `lobehub_exec` MCP tools, while the operation runs.
  */
 export type HeteroOperationCapability =
   | 'acceptance:evidence'
+  /** Post the run's own reply through `agentNotify.notify` (external agent runs). */
+  | 'agent:notify'
   | 'caller:act'
   | 'channel:message'
   | 'channel:read'
@@ -48,6 +54,7 @@ export type HeteroOperationCapability =
   | 'hetero:intervention:read'
   | 'model:invoke'
   | 'model:relay'
+  | 'tools:exec'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
@@ -259,6 +266,7 @@ export const validateHeteroOperationClaims = (
     !capabilities.every((capability) =>
       [
         'acceptance:evidence',
+        'agent:notify',
         'caller:act',
         'channel:message',
         'channel:read',
@@ -268,6 +276,7 @@ export const validateHeteroOperationClaims = (
         'hetero:ingest',
         'hetero:finish',
         'hetero:intervention:read',
+        'tools:exec',
         'work:write',
       ].includes(capability as string),
     ) ||
@@ -354,6 +363,43 @@ export const signManagedDeviceToken = async (params: {
     .sign(key);
 
   return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
+};
+
+/** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
+export interface ManagedDevicePrincipal {
+  deviceId: string;
+  expiresAt: number;
+  sub: string;
+  workspaceId?: string;
+}
+
+export const validateManagedDeviceJWT = async (
+  token: string,
+): Promise<ManagedDevicePrincipal | null> => {
+  try {
+    const { payload } = await verifyJwt(token, {
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'sub', 'purpose', 'device_id'],
+    });
+    const { device_id: deviceId, exp, sub, workspace_id: workspaceId } = payload;
+    if (
+      payload.purpose !== MANAGED_DEVICE_JWT_PURPOSE ||
+      typeof exp !== 'number' ||
+      !Number.isFinite(exp) ||
+      typeof deviceId !== 'string' ||
+      !deviceId.trim() ||
+      deviceId.length > 64 ||
+      typeof sub !== 'string' ||
+      !sub.trim() ||
+      (workspaceId !== undefined && workspaceId !== sub)
+    )
+      return null;
+
+    return { deviceId, expiresAt: exp * 1000, sub, workspaceId };
+  } catch {
+    // JOSE/configuration errors may contain the received token or key material.
+    return null;
+  }
 };
 
 /**

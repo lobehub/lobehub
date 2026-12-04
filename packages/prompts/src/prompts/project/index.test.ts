@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildProjectContextPrompt } from './index';
+import { buildCoordinatorHandoffPrompt, buildProjectContextPrompt } from './index';
 
 const input = {
   knowledgeBases: [
@@ -196,5 +196,18 @@ describe('buildProjectContextPrompt', () => {
 
     expect(prompt).not.toContain('<runners');
     expect(prompt).not.toContain('<environment');
+  });
+});
+
+describe('buildCoordinatorHandoffPrompt', () => {
+  it('carries only the hand-off rules, scoped to the coordinated project', () => {
+    const prompt = buildCoordinatorHandoffPrompt({ project: { id: 'prj_1', name: 'Lobot' } });
+
+    expect(prompt).toContain('<project id="prj_1"');
+    expect(prompt).toContain('this conversation is not part of it');
+    expect(prompt).toContain("relay it in the project's group Channel");
+    expect(prompt).toContain('Only when no group Channel of this project has that member');
+    expect(prompt).not.toContain('createTask');
+    expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
   });
 });

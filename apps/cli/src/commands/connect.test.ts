@@ -61,6 +61,16 @@ const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined)
 const mintWorkspaceConnectTokenMock = vi.hoisted(() => vi.fn());
 const registerWorkspaceDeviceMock = vi.hoisted(() => vi.fn());
 
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => {
   const actual = await importOriginal<typeof DeviceRegister>();
   return {
@@ -361,6 +371,17 @@ describe('connect command', () => {
 
     expect(connectCalled).toBe(true);
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('LobeHub CLI'));
+  });
+
+  it('refuses managed credential commands on an ordinary CLI connection', async () => {
+    await createProgram().parseAsync(['node', 'test', 'connect']);
+    await clientEventHandlers.rpc_request({
+      method: 'runManagedCredentialCommand',
+      params: { ticket: 'synthetic-ticket' },
+      requestId: 'r1',
+    });
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('This is not a managed device'));
+    expect(JSON.stringify(vi.mocked(log.error).mock.calls)).not.toContain('synthetic-ticket');
   });
 
   describe('device gateway address', () => {

@@ -1,4 +1,10 @@
-import type { ConversationContext, SendMessageParams, UploadFileItem } from '@lobechat/types';
+import type {
+  ContextSelection,
+  ConversationContext,
+  PageSelection,
+  SendMessageParams,
+  UploadFileItem,
+} from '@lobechat/types';
 
 import type { DraftGitSendResult } from '@/features/ChatInput/ControlBar/DraftGit/prepareSend';
 
@@ -26,7 +32,70 @@ interface SendVoiceMessageOptions {
 const getAbortError = (signal: AbortSignal) =>
   signal.reason instanceof Error
     ? signal.reason
-    : new DOMException('Voice message send was cancelled', 'AbortError');
+    : new DOMException('Message send was cancelled', 'AbortError');
+
+export interface UploadedTurn {
+  contextSelections?: ContextSelection[];
+  editorData?: Record<string, any>;
+  files: UploadFileItem[];
+  message: string;
+  pageSelections?: PageSelection[];
+}
+
+/**
+ * Dispatch a turn whose files finished uploading after the message was already shown (a voice
+ * recording, or a composer message sent while its attachments uploaded). Resolves once the
+ * conversation lifecycle owns the turn — persisted, or queued — and rejects otherwise, so the
+ * caller keeps the files and the message stays retryable.
+ */
+export const sendUploadedTurn = (
+  sendMessage: SendMessage,
+  { contextSelections, editorData, files, message, pageSelections }: UploadedTurn,
+  options: Pick<SendVoiceMessageOptions, 'context' | 'optimisticUserMessageId' | 'signal'> & {
+    prepared?: DraftGitSendResult;
+  } = {},
+) => {
+  const { context, optimisticUserMessageId, prepared, signal } = options;
+  if (signal?.aborted) return Promise.reject(getAbortError(signal));
+
+  return new Promise<void>((resolve, reject) => {
+    let accepted = false;
+
+    void sendMessage({
+      ...(contextSelections?.length ? { contextSelections } : {}),
+      ...(editorData ? { editorData } : {}),
+      files,
+      message,
+      onMessageAccepted: () => {
+        accepted = true;
+        resolve();
+      },
+      ...(prepared?.ok
+        ? {
+            firstSendWorktree: prepared.firstSendWorktree,
+            newTopicWorkingDirectory: prepared.newTopicWorkingDirectory,
+            onMessagePersisted: prepared.onMessagePersisted,
+          }
+        : {}),
+      ...(pageSelections?.length ? { pageSelections } : {}),
+      preserveComposer: true,
+      ...(context ? { conversationContext: context } : {}),
+      ...(optimisticUserMessageId ? { optimisticUserMessageId } : {}),
+      ...(signal ? { signal } : {}),
+    }).then(
+      () => {
+        if (accepted) return;
+
+        reject(signal?.aborted ? getAbortError(signal) : new Error('Message was not accepted'));
+      },
+      (error) => {
+        if (accepted) return;
+
+        reject(signal?.aborted ? getAbortError(signal) : error);
+      },
+    );
+  });
+};
 
 /**
  * Dispatch a voice turn (audio-only, or its transcript when `transcribe` is given) and retain the recording until the conversation lifecycle owns it
@@ -51,40 +120,9 @@ export const sendVoiceMessage = async (
     throw new Error('Voice message was not sent: git step did not complete');
   if (signal?.aborted) throw getAbortError(signal);
 
-  return new Promise<void>((resolve, reject) => {
-    let accepted = false;
-
-    void sendMessage({
-      files: [file],
-      message,
-      onMessageAccepted: () => {
-        accepted = true;
-        resolve();
-      },
-      ...(prepared?.ok
-        ? {
-            firstSendWorktree: prepared.firstSendWorktree,
-            newTopicWorkingDirectory: prepared.newTopicWorkingDirectory,
-            onMessagePersisted: prepared.onMessagePersisted,
-          }
-        : {}),
-      preserveComposer: true,
-      ...(context ? { conversationContext: context } : {}),
-      ...(optimisticUserMessageId ? { optimisticUserMessageId } : {}),
-      ...(signal ? { signal } : {}),
-    }).then(
-      () => {
-        if (accepted) return;
-
-        reject(
-          signal?.aborted ? getAbortError(signal) : new Error('Voice message was not accepted'),
-        );
-      },
-      (error) => {
-        if (accepted) return;
-
-        reject(signal?.aborted ? getAbortError(signal) : error);
-      },
-    );
-  });
+  return sendUploadedTurn(
+    sendMessage,
+    { files: [file], message },
+    { context, optimisticUserMessageId, prepared, signal },
+  );
 };

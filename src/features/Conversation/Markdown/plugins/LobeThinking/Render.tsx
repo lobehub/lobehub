@@ -21,6 +21,7 @@ const Render = memo<MarkdownElementProps>(({ children, id }) => {
 
   return (
     <Thinking
+      showLatestLine
       content={children as string}
       style={{ width: isGenerating ? '100%' : undefined }}
       thinking={isGenerating}

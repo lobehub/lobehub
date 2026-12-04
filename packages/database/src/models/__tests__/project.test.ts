@@ -163,6 +163,20 @@ describe('ProjectModel', () => {
     expect((await model.findById(second.id))?.coordinatorAgentId).toBe(shared.id);
   });
 
+  it('lists the projects an agent leads by name, skipping archived and unreadable ones', async () => {
+    const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
+    const active = await createProject(repo, { name: 'Active' });
+    const archived = await createProject(repo, { name: 'Archived' });
+    const other = await createProject(otherRepo, { name: 'Other' });
+    await serverDB
+      .update(projects)
+      .set({ coordinatorAgentId: lead.id })
+      .where(inArray(projects.id, [active.id, archived.id, other.id]));
+    await model.updateStatus(archived.id, 'archived');
+
+    expect(await model.listCoordinatedBy(lead.id)).toEqual([{ id: active.id, name: 'Active' }]);
+  });
+
   it('keeps a shared main agent when one of its projects is deleted', async () => {
     const shared = await new AgentModel(serverDB, userId).create({ title: 'Planner' });
     const first = await createProject(repo, { name: 'First' });

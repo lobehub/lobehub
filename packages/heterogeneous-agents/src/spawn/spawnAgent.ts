@@ -9,7 +9,6 @@ import { isHeteroPermissionMode } from '@lobechat/types';
 import { spawnManaged } from '@lobechat/utils/managedProcess';
 
 import { ClaudeCodeAdapter } from '../adapters/claudeCode/adapter';
-import { CLAUDE_CODE_DISALLOWED_TOOLS } from '../adapters/claudeCode/disallowedTools';
 import {
   type ClaudeCodeControlRequest,
   type ClaudeCodeControlRequestHandle,
@@ -19,18 +18,19 @@ import {
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
-  buildClaudeCodePermissionArgs,
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
 } from '../adapters/claudeCode/permission';
 import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
+import { prepareClaudeCodeSystemPrompt } from '../adapters/claudeCode/systemPrompt';
 import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
 import {
   buildCodexLobeHubContextArgs,
   type CodexJwtFile,
   createCodexJwtFile,
 } from '../adapters/codex/shellEnv';
+import { getHarnessArgsBuilder, getHarnessRuntime } from '../adapters/runtimes';
 import type { AskUserBridge } from '../askUser/AskUserBridge';
 import { resolveHeterogeneousAgentCommand } from '../config';
 import {
@@ -46,7 +46,6 @@ import { AgentStreamPipeline, type UploadHeterogeneousImage } from './agentStrea
 import { resolveCliSpawnPlan } from './cliSpawn';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';
-import { prepareClaudeCodeLobeHubCli } from './lobeHubCliPlugin';
 import { getHeterogeneousAgentSpawnEnv } from './presetEnv';
 import { assertSpawnableWorkingDirectory } from './workingDirectory';
 
@@ -139,6 +138,14 @@ export interface SpawnAgentOptions {
    */
   signal?: AbortSignal;
   /**
+   * (Claude Code only) Text appended to the agent's own system prompt on every
+   * launch, resumed ones included: the LobeHub agent's core instruction and the
+   * platform rules the dispatcher adds to it. Unlike the prompt's system
+   * context it never shows as words the user said. Ignored by a Claude Code
+   * too old to take it; see `prepareClaudeCodeSystemPrompt`.
+   */
+  systemPrompt?: string;
+  /**
    * Runtime uploader for tool_result images (CC `Read` on an image file). The
    * adapter emits the raw base64 on `pluginState.images`; the pipeline calls
    * this to swap each entry for an uploaded `{ fileId, url }` reference before
@@ -221,240 +228,6 @@ export interface SpawnAgentHandle {
   /** The live session accepts uploaded images with their follow-up message. */
   supportsSteerImageAttachments?: true;
 }
-
-/**
- * Invariant Claude Code CLI flags shared by every spawn site (desktop driver,
- * `lh hetero exec`). Permission mode and `--include-partial-messages` vary by
- * caller — the desktop UI wants live deltas + user-mode bypassPermissions, the
- * sandbox CLI may run as root and skip partials — so they're composed on top
- * of this base.
- *
- * See `CLAUDE_CODE_DISALLOWED_TOOLS` for why each built-in tool is disabled.
- */
-export const CLAUDE_CODE_BASE_ARGS = [
-  '-p',
-  '--input-format',
-  'stream-json',
-  '--output-format',
-  'stream-json',
-  '--verbose',
-  '--disallowedTools',
-  CLAUDE_CODE_DISALLOWED_TOOLS.join(','),
-] as const;
-
-/**
- * Headless CodeBuddy stream-json flags shared by desktop and `lh hetero exec`.
- * Interactive questions and background monitoring cannot be serviced reliably
- * by a one-shot print-mode process, so disable both tools.
- */
-const CODEBUDDY_DISALLOWED_TOOLS = ['AskUserQuestion', 'Monitor'] as const;
-
-export const CODEBUDDY_BASE_ARGS = [
-  '-p',
-  '--input-format',
-  'stream-json',
-  '--output-format',
-  'stream-json',
-  '--verbose',
-  '--disallowedTools',
-  CODEBUDDY_DISALLOWED_TOOLS.join(','),
-] as const;
-
-export const CODEX_REQUIRED_ARGS = ['--json', '--skip-git-repo-check'] as const;
-export const CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG = '--dangerously-bypass-approvals-and-sandbox';
-export const CODEX_DEFAULT_EXECUTION_ARGS = [CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG] as const;
-export const CODEX_EXECUTION_MODE_FLAGS = [
-  '--full-auto',
-  CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
-  '--sandbox',
-  '-s',
-] as const;
-
-/**
- * Headless, private AMP execution flags shared by desktop and `lh hetero exec`.
- * AMP's stream-json protocol reports terminal failures as JSON even when the
- * process exits with code 0, so the dedicated adapter owns result validation.
- */
-export const AMP_BASE_ARGS = [
-  '--execute',
-  '--stream-json-thinking',
-  '--stream-json-input',
-  '--visibility',
-  'private',
-  '--no-ide',
-  '--no-notifications',
-  '--no-archive-after-execute',
-] as const;
-
-export const OPENCODE_BASE_ARGS = ['run', '--format', 'json', '--thinking', '--auto'] as const;
-export const KIMI_CODE_BASE_ARGS = ['--output-format', 'stream-json'] as const;
-export const QODER_BASE_ARGS = [
-  '-p',
-  '--input-format',
-  'stream-json',
-  '--output-format',
-  'stream-json',
-  '--include-partial-messages',
-  '--permission-mode',
-  'bypass_permissions',
-] as const;
-
-const hasAnyFlag = (args: string[], flags: readonly string[]) =>
-  args.some((arg) => flags.includes(arg as (typeof flags)[number]));
-
-interface BuildSpawnArgsParams {
-  agentType: string;
-  /** (Codex only) `-c` overrides placed before `extraArgs` so callers can still override them. */
-  configArgs?: string[];
-  /** Extra CLI arguments appended after the agent's preset flags. */
-  extraArgs: string[];
-  /** (Claude Code only) Stream `--include-partial-messages` deltas. */
-  includePartialMessages: boolean;
-  /** Per-agent input args produced by `buildAgentInput` (e.g. Codex `--image`). */
-  inputArgs: string[];
-  /** (Claude Code only) Replay consumed user messages for live input. */
-  liveInput?: boolean;
-  /** (Claude Code only) Lab permission mode the host answers prompts for. */
-  permissionMode?: HeteroPermissionMode;
-  /** (Claude Code only) Someone answers prompts; without, a mode fails closed. */
-  permissionPrompts?: boolean;
-  /** Native session id for resume; undefined for fresh runs. */
-  resumeSessionId: string | undefined;
-}
-
-const buildClaudeCodeArgs = ({
-  extraArgs,
-  includePartialMessages,
-  inputArgs,
-  liveInput,
-  permissionMode,
-  permissionPrompts,
-  resumeSessionId,
-}: BuildSpawnArgsParams) => [
-  ...CLAUDE_CODE_BASE_ARGS,
-  ...(includePartialMessages ? ['--include-partial-messages'] : []),
-  ...(liveInput ? ['--replay-user-messages'] : []),
-  ...buildClaudeCodePermissionArgs({ hostPrompts: permissionPrompts, mode: permissionMode }),
-  ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
-  ...inputArgs,
-  ...extraArgs,
-];
-
-const buildCodeBuddyArgs = ({
-  extraArgs,
-  includePartialMessages,
-  inputArgs,
-  resumeSessionId,
-}: BuildSpawnArgsParams) => [
-  ...CODEBUDDY_BASE_ARGS,
-  ...(includePartialMessages ? ['--include-partial-messages'] : []),
-  '--permission-mode',
-  'bypassPermissions',
-  ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
-  ...inputArgs,
-  ...extraArgs,
-];
-
-const buildCodexArgs = ({
-  configArgs = [],
-  extraArgs,
-  inputArgs,
-  resumeSessionId,
-}: BuildSpawnArgsParams) => {
-  const executionModeArgs = hasAnyFlag(extraArgs, CODEX_EXECUTION_MODE_FLAGS)
-    ? []
-    : [...CODEX_DEFAULT_EXECUTION_ARGS];
-  const optionArgs = [
-    ...CODEX_REQUIRED_ARGS,
-    ...executionModeArgs,
-    ...inputArgs,
-    ...configArgs,
-    ...extraArgs,
-  ];
-
-  return resumeSessionId
-    ? ['exec', 'resume', ...optionArgs, resumeSessionId, '-']
-    : ['exec', ...optionArgs];
-};
-
-const buildAmpArgs = ({ extraArgs, inputArgs, resumeSessionId }: BuildSpawnArgsParams) => {
-  const executionArgs = [...AMP_BASE_ARGS, ...inputArgs, ...extraArgs];
-
-  return resumeSessionId
-    ? ['threads', 'continue', resumeSessionId, ...executionArgs]
-    : executionArgs;
-};
-
-const buildOpenCodeArgs = ({ extraArgs, inputArgs, resumeSessionId }: BuildSpawnArgsParams) => [
-  ...OPENCODE_BASE_ARGS,
-  ...(resumeSessionId ? ['--session', resumeSessionId] : []),
-  ...inputArgs,
-  ...extraArgs,
-];
-
-const buildPiArgs = (_params: BuildSpawnArgsParams): never => {
-  // pi runs exclusively over the RPC transport (PiRpcSession /
-  // createPiRpcAgentHandle). Reaching the legacy json spawn is a bug.
-  throw new Error(
-    'pi runs over the RPC transport only — use PiRpcSession / createPiRpcAgentHandle',
-  );
-};
-
-const buildKimiCodeArgs = ({ extraArgs, inputArgs, resumeSessionId }: BuildSpawnArgsParams) => [
-  ...KIMI_CODE_BASE_ARGS,
-  ...(resumeSessionId ? ['--session', resumeSessionId] : []),
-  ...extraArgs,
-  ...inputArgs,
-];
-
-export interface QoderSpawnArgsOptions {
-  extraArgs?: string[];
-  inputArgs?: string[];
-  resumeSessionId?: string;
-}
-
-export const buildQoderArgs = ({
-  extraArgs = [],
-  inputArgs = [],
-  resumeSessionId,
-}: QoderSpawnArgsOptions): string[] => [
-  ...QODER_BASE_ARGS,
-  ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
-  ...extraArgs,
-  ...inputArgs,
-];
-
-const buildSpawnArgs = (params: BuildSpawnArgsParams): string[] => {
-  switch (params.agentType) {
-    case 'amp': {
-      return buildAmpArgs(params);
-    }
-    case 'claude-code': {
-      return buildClaudeCodeArgs(params);
-    }
-    case 'codebuddy': {
-      return buildCodeBuddyArgs(params);
-    }
-    case 'codex': {
-      return buildCodexArgs(params);
-    }
-    case 'kimi-code': {
-      return buildKimiCodeArgs(params);
-    }
-    case 'opencode': {
-      return buildOpenCodeArgs(params);
-    }
-    case 'pi': {
-      return buildPiArgs(params);
-    }
-    case 'qoder': {
-      return buildQoderArgs(params);
-    }
-    default: {
-      throw new Error(`spawnAgent: unsupported agent type "${params.agentType}"`);
-    }
-  }
-};
 
 const killProcessTree = (proc: ChildProcess, signal: NodeJS.Signals, detached: boolean): void => {
   if (!proc.pid) return;
@@ -596,13 +369,22 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   // `lh` guide as a Claude Code skill rather than in the user's turn. The
   // caller's env, not the inherited one: a standalone run nested inside some
   // other conversation is not answering it.
+  const runtime = getHarnessRuntime(options.agentType);
   const lobeHubCli =
-    options.agentType === 'claude-code' && options.env?.LOBEHUB_TOPIC_ID
-      ? await prepareClaudeCodeLobeHubCli(options.prompt, options.extraArgs, {
+    runtime.prepareConversationInput && options.env?.LOBEHUB_TOPIC_ID
+      ? await runtime.prepareConversationInput(options.prompt, {
+          extraArgs: options.extraArgs ?? [],
           resumed: Boolean(options.resumeSessionId),
           version: options.commandVersion,
         })
       : { args: [], prompt: options.prompt };
+  // Before the image downloads start, so a failed write leaves nothing running.
+  const systemPrompt =
+    options.agentType === 'claude-code'
+      ? await prepareClaudeCodeSystemPrompt(options.systemPrompt, options.extraArgs, {
+          version: options.commandVersion,
+        })
+      : undefined;
   const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
     ...options.inputOptions,
     signal: options.signal ?? options.inputOptions?.signal,
@@ -619,7 +401,10 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
       : await pendingInput;
   // Mark it handled now: it can settle before `spawnCliAgent` awaits it.
   void Promise.resolve(promptPlan.stdin).catch(() => {});
-  const inputPlan = { ...promptPlan, args: [...lobeHubCli.args, ...promptPlan.args] };
+  const inputPlan = {
+    ...promptPlan,
+    args: [...lobeHubCli.args, ...(systemPrompt?.args ?? []), ...promptPlan.args],
+  };
   const childEnv: NodeJS.ProcessEnv = getHeterogeneousAgentSpawnEnv(
     options.agentType,
     options.env,
@@ -629,14 +414,17 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   // not from its own process env, so a user's `inherit = "core"` strips the
   // run context `lh` needs. Forward it as `shell_environment_policy.set.*`
   // overrides; the JWT travels as a 0600 file path, never in argv.
-  const codexJwtFile: CodexJwtFile | undefined =
-    options.agentType === 'codex' && childEnv.LOBEHUB_JWT
-      ? await createCodexJwtFile(childEnv.LOBEHUB_JWT)
-      : undefined;
+  let codexJwtFile: CodexJwtFile | undefined;
   try {
-    return await spawnCliAgent(options, command, cwd, inputPlan, childEnv, codexJwtFile);
+    codexJwtFile =
+      options.agentType === 'codex' && childEnv.LOBEHUB_JWT
+        ? await createCodexJwtFile(childEnv.LOBEHUB_JWT)
+        : undefined;
+    const handle = await spawnCliAgent(options, command, cwd, inputPlan, childEnv, codexJwtFile);
+    if (systemPrompt) void handle.exit.then(systemPrompt.cleanup, systemPrompt.cleanup);
+    return handle;
   } catch (error) {
-    await codexJwtFile?.cleanup();
+    await Promise.all([codexJwtFile?.cleanup(), systemPrompt?.cleanup()]);
     throw error;
   }
 };
@@ -656,13 +444,13 @@ const spawnCliAgent = async (
   childEnv: NodeJS.ProcessEnv,
   codexJwtFile: CodexJwtFile | undefined,
 ): Promise<SpawnAgentHandle> => {
-  const claudeLiveInput = options.agentType === 'claude-code' && options.liveInput === true;
+  const claudeLiveInput =
+    getHarnessRuntime(options.agentType).supportsLiveInput === true && options.liveInput === true;
   // Prompts need someone to answer them: the live stdin and a card bridge.
   // Without, a picked mode still applies and fails closed (never bypass).
   const permissionMode = options.agentType === 'claude-code' ? options.permissionMode : undefined;
   const permissionPrompts = claudeLiveInput && !!options.askUserBridge;
-  const args = buildSpawnArgs({
-    agentType: options.agentType,
+  const args = getHarnessArgsBuilder(options.agentType)({
     configArgs:
       options.agentType === 'codex'
         ? [...buildCodexLobeHubContextArgs(childEnv), ...(codexJwtFile?.args ?? [])]

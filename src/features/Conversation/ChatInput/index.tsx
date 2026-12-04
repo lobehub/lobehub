@@ -57,7 +57,7 @@ import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
 import SendErrorAlert from './SendErrorAlert';
-import { sendVoiceMessage } from './sendVoiceMessage';
+import { sendUploadedTurn, sendVoiceMessage } from './sendVoiceMessage';
 import { transcribeVoiceMessage } from './transcribeVoiceMessage';
 import { useConversationChatInputUiState } from './useConversationChatInputUiState';
 import { useRestoreServerQueue } from './useRestoreServerQueue';
@@ -322,8 +322,8 @@ const ChatInput = memo<ChatInputProps>(
     // Input stays enabled during agent execution — messages are queued.
     // When disableQueue is set (e.g. onboarding), block sending while loading.
     // disableSend hard-blocks regardless of content (host surface is read-only).
-    // Uploads in flight do not block: the send is queued until they settle (see
-    // `queueSendWhileUploading`).
+    // Uploads in flight do not block: the message is sent while they finish, or
+    // queued until they settle (see `shouldQueueSendWhileUploading`).
     const disabled =
       isInputEmpty || isWorktreePending || (!!disableQueue && isInputQueueBlocked) || !!disableSend;
 
@@ -353,6 +353,25 @@ const ChatInput = memo<ChatInputProps>(
         fileChatSelectors.chatContextSelections(liveContextKey)(fileStore).length > 0;
       return !hasText && !hasFiles && !hasContextSelections;
     }, [customDisabled, disableQueue, disableSend, isWorktreePending, storeApi]);
+    /**
+     * Uploads still running at Send: the message normally goes out at once and shows
+     * in the conversation from the local previews while they finish. These sends
+     * keep the composer until the uploads settle instead:
+     * - a scheduled send, which persists the files' ids up front;
+     * - a send with a send-time git step (a branch pick or a new worktree), which
+     *   may ask for confirmation before the composer may be cleared;
+     * - a send while the conversation is busy, which joins the queue tray anyway.
+     */
+    const shouldQueueSendWhileUploading = useCallback(
+      ({ editorData }: { editorData?: Record<string, any> }) => {
+        const { context: liveContext, scheduledSendAt } = storeApi.getState();
+        if (scheduledSendAt) return true;
+        if (needsSendTimeGit(snapshotDraftGit(liveContext, editorData))) return true;
+
+        return operationSelectors.isInputLoadingByContext(liveContext)(useChatStore.getState());
+      },
+      [storeApi],
+    );
     const businessAlerts = useBusinessChatInputAlerts();
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
 
@@ -368,10 +387,6 @@ const ChatInput = memo<ChatInputProps>(
         const uploadList = fileChatSelectors.chatUploadFileList(contextKey)(fileStore);
         const currentIsUploading = fileChatSelectors.isUploadingFiles(contextKey)(fileStore);
         const currentContextList = fileChatSelectors.chatContextSelections(contextKey)(fileStore);
-
-        // The composer queues a send until its uploads settle; reaching here with one
-        // still in flight means the send came from elsewhere, which cannot wait.
-        if (currentIsUploading) return;
 
         // A failed or cancelled upload has no file to attach. It is left out of the
         // message (its [Image #N] is pruned with it, so the numbers still match the
@@ -437,8 +452,44 @@ const ChatInput = memo<ChatInputProps>(
             toast.error(i18next.t('workingDirectory.scheduleGitUnsupported', { ns: 'device' }));
             return;
           }
+          // A scheduled send stores its files' ids now, so it waits for its uploads
+          // (`shouldQueueSendWhileUploading`); one still uploading came from elsewhere.
+          if (currentIsUploading) return;
           const scheduled = await storeApi.getState().commitScheduledSend(message, currentFileList);
           if (scheduled) clearComposer();
+          return;
+        }
+
+        const { contextSelections, pageSelections } =
+          buildMessageContextSelections(currentContextList);
+
+        // Uploads still running: the message shows in the conversation now, from the
+        // local previews, and is sent once they finish. The composer is free at once.
+        if (currentIsUploading) {
+          // A send-time git step waits for its uploads (`shouldQueueSendWhileUploading`):
+          // one that reaches here came from elsewhere and cannot run the step now.
+          if (needsSendTimeGit(snapshotDraftGit(sendContext, editorData))) return;
+
+          const turn = { contextSelections, editorData, message, pageSelections };
+          const messageId = useChatStore.getState().sendComposerUploadMessage({
+            content: message,
+            context: sendContext,
+            contextSelections,
+            editorData,
+            fileIds: currentFileList.map((file) => file.id),
+            pageSelections,
+            send: (files, { context: targetContext, messageId: optimisticId, signal }) =>
+              sendUploadedTurn(
+                sendMessage,
+                { ...turn, files },
+                { context: targetContext, optimisticUserMessageId: optimisticId, signal },
+              ),
+            uploadContextKey: contextKey,
+          });
+          if (!messageId) return;
+
+          clearContent();
+          fileStore.clearChatContextSelections(contextKey);
           return;
         }
 
@@ -456,9 +507,6 @@ const ChatInput = memo<ChatInputProps>(
         });
         if (handoff.clearEditor) clearContent();
         clearSentAttachments(fileStore, contextKey, currentFileList);
-
-        const { contextSelections, pageSelections } =
-          buildMessageContextSelections(currentContextList);
 
         // Fire and forget - send with captured message
         await sendMessage({
@@ -614,7 +662,6 @@ const ChatInput = memo<ChatInputProps>(
 
     return (
       <ChatInputProvider
-        queueSendWhileUploading
         agentId={agentId}
         allowExpand={allowExpand}
         canRecordVoiceMessage={canRecordVoiceMessage}
@@ -625,6 +672,7 @@ const ChatInput = memo<ChatInputProps>(
         getMessages={getMessages}
         leftActions={leftActions}
         mentionItems={mentionItems}
+        queueSendWhileUploading={shouldQueueSendWhileUploading}
         resolveSendBlocked={resolveSendBlocked}
         rightActions={rightActions}
         sendButtonProps={sendButtonProps}

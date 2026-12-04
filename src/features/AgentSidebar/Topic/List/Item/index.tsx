@@ -20,7 +20,7 @@ import {
 } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
-import { MessageSquareDashed, TargetIcon } from 'lucide-react';
+import { MessageSquareDashed, TargetIcon, WebhookIcon } from 'lucide-react';
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,7 @@ import DotsLoading from '@/components/DotsLoading';
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RingLoadingIcon from '@/components/RingLoading';
 import UnreadDot from '@/components/UnreadDot';
+import { TopicTrigger } from '@/const/topic';
 import { isDesktop } from '@/const/version';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { TopicMigrationIndicator } from '@/features/AgentTransferMigration';
@@ -49,7 +50,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
+import { preferenceSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { useTopicHoverPrefetch } from '../../hooks/topicHoverPrefetch/useTopicHoverPrefetch';
 import { markSidebarTopicActivation } from '../../hooks/useScrollActiveTopicIntoView';
@@ -224,6 +225,8 @@ interface TopicItemProps {
    */
   suppressAgentAvatar?: boolean;
   title: string;
+  /** `topic.trigger` — a webhook-started topic marks the row's identity slot. */
+  trigger?: string | null;
   /** Creator of the topic; drives the workspace creator avatar. */
   userId?: string;
 }
@@ -251,6 +254,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     runStartedAt,
     status,
     showWorkingDirectory,
+    trigger,
     userId,
     defaultTopicActive,
     isTopicActive,
@@ -263,6 +267,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const inboxId = useAgentStore(builtinAgentSelectors.inboxAgentId);
     const { t } = useTranslation('topic');
     const { isDarkMode } = useTheme();
+    const showRunningTime = useUserStore(preferenceSelectors.topicShowRunningTime);
     // Rows render by the dozen, so agent-level reads share ONE subscription.
     // Only workspace-shared (`public`) agents get the creator avatar — a
     // workspace-private agent's topics all belong to the viewer.
@@ -551,7 +556,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       return null;
     })();
 
-    // Identity-flavored icons the row owns (goal, PR marker, bot platform) — these
+    // Identity-flavored icons the row owns (goal, PR marker, bot platform, webhook) — these
     // keep the leading slot even in workspace mode, with the creator shrunk to
     // a corner badge.
     const identityIconNode = (() => {
@@ -576,6 +581,20 @@ const TopicItemRow = memo<TopicItemRowProps>(
         if (ProviderIcon) {
           return <ProviderIcon color={cssVar.colorTextDescription} size={16} />;
         }
+      }
+      if (trigger === TopicTrigger.Webhook) {
+        const label = t('management.filters.trigger.webhook');
+        return (
+          <Tooltip title={label}>
+            <span aria-label={label} className={styles.markerIcon}>
+              <Icon
+                icon={WebhookIcon}
+                size={'small'}
+                style={{ color: cssVar.colorTextDescription }}
+              />
+            </span>
+          </Tooltip>
+        );
       }
       return null;
     })();
@@ -647,8 +666,10 @@ const TopicItemRow = memo<TopicItemRowProps>(
                   knows the persisted `running` status, which outlives the answer
                   — it stays set through the post-visible-output tail where the
                   ring is deliberately masked (#16518) and the terminal
-                  bookkeeping can run for tens of seconds. */}
-              {shouldShowRunningIcon && (
+                  bookkeeping can run for tens of seconds. Users who want the
+                  title width back can hide the timer from the topic list "…" menu
+                  (`topicShowRunningTime`); the ring stays. */}
+              {shouldShowRunningIcon && showRunningTime && (
                 <RunningElapsedTime
                   agentId={activeAgentId}
                   runStartedAt={runStartedAt}

@@ -1,3 +1,4 @@
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrpcClient } from '../../api/client';
@@ -12,19 +13,34 @@ const fsState = vi.hoisted(() => ({ content: undefined as string | undefined }))
 const notifyMutateMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const prepareSpawnMock = vi.hoisted(() => vi.fn());
 const resolveRemotePlatformRuntimeMock = vi.hoisted(() => vi.fn());
-const findHeteroExecProcessesMock = vi.hoisted(() => vi.fn());
+const findOperationProcessGroupsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('node:child_process', () => ({
   execFileSync: execFileSyncMock,
   spawn: spawnMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  return {
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
-  findHeteroExecProcesses: findHeteroExecProcessesMock,
+  findOperationProcessGroups: findOperationProcessGroupsMock,
 }));
 
 vi.mock('node:fs', () => ({
@@ -173,6 +189,29 @@ describe.each(['openclaw', 'hermes'] as const)('runHeteroTask (%s) identity', (a
     expect(env.LOBEHUB_ASSISTANT_MESSAGE_ID).toBeUndefined();
     expect(env.LOBEHUB_TASK_ID).toBeUndefined();
   });
+
+  it("signs the agent in with its run's own token, never an inherited one", async () => {
+    vi.stubEnv('LOBEHUB_JWT', 'owner-session-jwt');
+
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-current',
+      prompt: 'hello',
+      runToken: 'run-scoped-jwt',
+      taskId: 'device-task-current',
+      topicId: 'topic-current',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBe('run-scoped-jwt');
+    spawnMock.mockClear();
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-older-server',
+      prompt: 'hello',
+      taskId: 'device-task-older-server',
+      topicId: 'topic-other',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBeUndefined();
+  });
 });
 
 describe('runHeteroTask (openclaw)', () => {
@@ -189,27 +228,35 @@ describe('runHeteroTask (openclaw)', () => {
     vi.restoreAllMocks();
   });
 
-  it('always injects buildNotifyProtocol into the prompt regardless of session history', async () => {
-    const child = makeMockChild();
-    spawnMock.mockReturnValue(child);
+  it.each([undefined, "'/home/agent/app tools/lh'"])(
+    'injects the OpenClaw notify protocol with callback %s',
+    async (notifyCommand) => {
+      const command = notifyCommand ? 'wsl.exe' : 'openclaw';
+      resolveRemotePlatformRuntimeMock.mockResolvedValueOnce({
+        available: true,
+        notifyCommand,
+        prepareSpawn: async (args: string[]) => ({ args, command, env: {} }),
+      });
+      spawnMock.mockReturnValue(makeMockChild());
 
-    await runHeteroTask({
-      agentType: 'openclaw',
-      operationId: 'op-1',
-      prompt: 'what time is it',
-      taskId: 'task-1',
-      topicId: 'topic-1',
-    });
+      await runHeteroTask({
+        agentType: 'openclaw',
+        operationId: 'op-1',
+        prompt: 'what time is it',
+        taskId: 'task-1',
+        topicId: 'topic-1',
+      });
 
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    const [, spawnArgs] = spawnMock.mock.calls[0] as [string, string[]];
-    const msgIdx = spawnArgs.indexOf('--message');
-    const messageArg = spawnArgs[msgIdx + 1];
-
-    expect(messageArg).toContain('what time is it');
-    expect(messageArg).toContain('lh notify');
-    expect(messageArg).toContain('MSG_ID');
-  });
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      const [spawnedCommand, args] = spawnMock.mock.calls[0] as [string, string[]];
+      const message = args[args.indexOf('--message') + 1];
+      expect(spawnedCommand).toBe(command);
+      expect(message).toContain('what time is it');
+      expect(message).toContain(
+        `MSG_ID=$(${notifyCommand ?? '/usr/local/bin/lh'} notify --topic topic-1`,
+      );
+    },
+  );
 
   it.each([
     {
@@ -641,8 +688,9 @@ describe('runHeteroTask (hermes)', () => {
         topicId: 'topic-hermes',
       }),
     );
+    // One map for every external agent that captures its own session id, keyed by agent type.
     expect(JSON.parse(fsState.content!)).toEqual({
-      'topic-hermes': 'session-continuation',
+      'hermes:topic-hermes': 'session-continuation',
     });
   });
 
@@ -797,6 +845,33 @@ describe('cancelHeteroTask (process-group kill)', () => {
     killSpy.mockRestore();
   });
 
+  it.each([
+    ['antigravity', false],
+    ['openclaw', true],
+  ])(
+    'for a %s run already gone, posts the closing notify only for platform agents',
+    async (agentType, notifies) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      });
+      taskStore['op-gone'] = {
+        agentType,
+        operationId: 'op-gone',
+        pid: 4343,
+        startedAt: new Date().toISOString(),
+        taskId: 'op-gone',
+        topicId: 'tpc-gone',
+      };
+
+      const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
+
+      expect(result).toMatchObject({ exited: true, taskId: 'op-gone' });
+      expect(taskStore['op-gone']).toBeUndefined();
+      // A CLI run streams into its own assistant message; a notify would overwrite it.
+      expect(notifyMutateMock).toHaveBeenCalledTimes(notifies ? 1 : 0);
+    },
+  );
+
   it('kills the persisted process tree with taskkill on Windows', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
     let exitHandler: ((code: number) => void) | undefined;
@@ -898,7 +973,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   });
 
   it('confirms the exit when no process for the operation is left on the device', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([]);
+    findOperationProcessGroupsMock.mockResolvedValue([]);
 
     const result = await cancelHeteroTask({
       heteroType: 'claude-code',
@@ -906,7 +981,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
       taskId: 'op-missing',
     });
 
-    expect(findHeteroExecProcessesMock).toHaveBeenCalledWith('op-missing');
+    expect(findOperationProcessGroupsMock).toHaveBeenCalledWith('op-missing');
     expect(result).toEqual({
       exited: true,
       reason: 'not_found',
@@ -916,7 +991,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   });
 
   it('terminates an orphaned wrapper the registries no longer track', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6161 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6161]);
     let groupAlive = true;
     const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
       if (signal === 'SIGINT') groupAlive = false;
@@ -958,7 +1033,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
       });
       // The leader closes cleanly, but its detached tool child keeps the group alive.
       child._emit('close', 0, null);
-      findHeteroExecProcessesMock.mockResolvedValue([]);
+      findOperationProcessGroupsMock.mockResolvedValue([]);
       let groupAlive = true;
       const killSpy = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
         if (signal === 'SIGINT') groupAlive = false;
@@ -998,7 +1073,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
   );
 
   it('does not confirm an orphan it is not permitted to signal', async () => {
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6363 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6363]);
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
     });
@@ -1014,7 +1089,7 @@ describe('cancelHeteroTask (process-group kill)', () => {
 
   it('reports an unconfirmed cancellation when an orphan survives SIGKILL', async () => {
     vi.useFakeTimers();
-    findHeteroExecProcessesMock.mockResolvedValue([{ pid: 6262 }]);
+    findOperationProcessGroupsMock.mockResolvedValue([6262]);
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     try {
@@ -1039,8 +1114,58 @@ describe('cancelHeteroTask (process-group kill)', () => {
     }
   });
 
+  it('kills groups the wrapper detached once the wrapper is gone', async () => {
+    // A live wrapper is matched by argv; the detached Codex app-server only
+    // shows up through its environment after the wrapper exits.
+    findOperationProcessGroupsMock.mockResolvedValueOnce([6001]).mockResolvedValueOnce([7001]);
+    const alive = new Set([6001, 7001]);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      const group = Math.abs(pid);
+      if (signal === 'SIGINT' || signal === 'SIGKILL') alive.delete(group);
+      if (signal === 0 && !alive.has(group)) {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      }
+      return true;
+    });
+
+    const result = await cancelHeteroTask({
+      heteroType: 'codex',
+      signal: 'SIGINT',
+      taskId: 'op-codex',
+    });
+
+    expect(findOperationProcessGroupsMock).toHaveBeenCalledTimes(2);
+    expect(killSpy).toHaveBeenCalledWith(-7001, 'SIGKILL');
+    expect(result).toEqual({
+      exited: true,
+      pids: [6001, 7001],
+      reason: 'orphan_terminated',
+      signal: 'SIGINT',
+      success: true,
+      taskId: 'op-codex',
+    });
+  });
+
+  it('does not confirm the exit when the recheck cannot read the process table', async () => {
+    findOperationProcessGroupsMock
+      .mockResolvedValueOnce([6001])
+      .mockRejectedValueOnce(new Error('ps timed out'));
+    vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 0) throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      return true;
+    });
+
+    const result = await cancelHeteroTask({
+      heteroType: 'codex',
+      signal: 'SIGINT',
+      taskId: 'op-recheck',
+    });
+
+    expect(result).toMatchObject({ exited: false, reason: 'lookup_failed', success: false });
+  });
+
   it('does not confirm the exit when the process table cannot be read', async () => {
-    findHeteroExecProcessesMock.mockRejectedValue(new Error('ps failed'));
+    findOperationProcessGroupsMock.mockRejectedValue(new Error('ps failed'));
 
     const result = await cancelHeteroTask({
       heteroType: 'claude-code',
@@ -1061,11 +1186,11 @@ describe('cancelHeteroTask (process-group kill)', () => {
     { heteroType: 'openclaw', label: 'a platform agent the daemon no longer remembers' },
     { heteroType: undefined, label: 'a run of unknown type (older server)' },
   ])('keeps the unconfirmed answer for $label', async ({ heteroType }) => {
-    findHeteroExecProcessesMock.mockResolvedValue([]);
+    findOperationProcessGroupsMock.mockResolvedValue([]);
 
     const result = await cancelHeteroTask({ heteroType, signal: 'SIGINT', taskId: 'op-direct' });
 
-    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
+    expect(findOperationProcessGroupsMock).not.toHaveBeenCalled();
     expect(result).toEqual({ message: 'No task found with taskId: op-direct', success: false });
   });
 
@@ -1074,36 +1199,10 @@ describe('cancelHeteroTask (process-group kill)', () => {
 
     const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-missing' });
 
-    expect(findHeteroExecProcessesMock).not.toHaveBeenCalled();
+    expect(findOperationProcessGroupsMock).not.toHaveBeenCalled();
     expect(result).toEqual({
       message: 'No task found with taskId: op-missing',
       success: false,
     });
-  });
-
-  it('cleans up the registry and notifies when the process already exited', async () => {
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-      throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
-    });
-    taskStore['op-gone'] = {
-      agentType: 'claude-code',
-      operationId: 'op-gone',
-      pid: 5555,
-      startedAt: new Date().toISOString(),
-      taskId: 'op-gone',
-      topicId: 'tpc-gone',
-    };
-
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
-
-    expect(removeTask).toHaveBeenCalledWith('op-gone');
-    expect(notifyMutateMock).toHaveBeenCalledWith(expect.objectContaining({ topicId: 'tpc-gone' }));
-    expect(result).toEqual({
-      exited: true,
-      pid: 5555,
-      signal: 'SIGINT',
-      taskId: 'op-gone',
-    });
-    killSpy.mockRestore();
   });
 });

@@ -7,6 +7,10 @@ import {
   resolveRunCredentialSpawnEnv,
 } from '@lobechat/device-control/agent-credentials';
 import { resolveClaudeAccountSpawnEnv } from '@lobechat/device-control/claude-code-account-routing';
+import {
+  checkCodexAccountRouting,
+  readDefaultCodexIdentity,
+} from '@lobechat/device-control/codex-account-routing';
 import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
 import { buildClaudeCodeEntrypointEnv } from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
@@ -38,6 +42,8 @@ export interface GatewayAgentRunDeps {
   >;
   /** Gateway-run processes by operationId, so `cancelHeteroTask` can kill them. */
   platformTasks: Map<string, PlatformTaskEntry>;
+  /** The Codex login this desktop spawns with. Defaults to `$CODEX_HOME`, else `~/.codex`; tests inject it. */
+  readCodexIdentity?: () => Promise<{ externalAccountId?: string } | null>;
   /**
    * The provider credential a server installed on this machine, as spawn env.
    * Defaults to the store `lh connect` shares; tests inject it.
@@ -131,7 +137,16 @@ export const executeGatewayAgentRun = async (
     const account =
       credential.kind === 'spawn'
         ? { env: credential.env, kind: 'spawn' as const }
-        : await resolveClaudeAccountEnv(heterogeneousAgentCtr, request);
+        : request.agentType === 'codex'
+          ? await checkCodexAccountRouting(request.codexAccountRouting, {
+              readIdentity:
+                deps.readCodexIdentity ?? (() => readDefaultCodexIdentity({ ...process.env })),
+            }).then((check) =>
+              check.kind === 'spawn'
+                ? { env: {}, kind: 'spawn' as const, unsetEnv: check.unsetEnv }
+                : check,
+            )
+          : await resolveClaudeAccountEnv(heterogeneousAgentCtr, request);
     if (account.kind === 'reject') return { reason: account.reason, status: 'rejected' };
 
     // The embedded CLI handles spawn -> adapt -> BatchIngester ->
@@ -145,7 +160,13 @@ export const executeGatewayAgentRun = async (
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)
           : {}),
       },
-      accountUnsetEnv: credential.kind === 'spawn' ? credential.unsetEnv : undefined,
+      // A credential's own conflicts, or the API keys a pool-routed Codex run must not inherit.
+      accountUnsetEnv:
+        credential.kind === 'spawn'
+          ? credential.unsetEnv
+          : 'unsetEnv' in account
+            ? [...account.unsetEnv]
+            : undefined,
       agentId: request.agentId,
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,
@@ -161,6 +182,7 @@ export const executeGatewayAgentRun = async (
       resumeSessionId: request.resumeSessionId,
       serverUrl,
       systemContext: request.systemContext,
+      systemPrompt: request.systemPrompt,
       topicId: request.topicId,
       workspaceId: request.ingestWorkspaceId ?? request.workspaceId,
       // Register the spawned CLI process so `cancelHeteroTask` (sent by the

@@ -197,6 +197,13 @@ export interface OperationToolSet {
   deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /**
+   * Enabled tools the run granted itself beyond the agent's own plugin choice:
+   * internal injections (`additionalPluginIds`, such as the verifier's verdict
+   * tool), @-mentioned tools and server defaults. The dispatch check accepts
+   * them for this run even when the agent's custom tool set does not list them.
+   */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap: Record<string, ToolSource>;
   tools: UniformTool[];

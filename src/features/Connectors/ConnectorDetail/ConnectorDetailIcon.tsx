@@ -29,7 +29,9 @@ const styles = stylex.create({
 });
 
 interface ConnectorDetailIconProps {
-  connector: Pick<ConnectorWithTools, 'identifier' | 'name' | 'sourceType'>;
+  connector: Pick<ConnectorWithTools, 'identifier' | 'name' | 'sourceType'> & {
+    metadata?: ConnectorWithTools['metadata'];
+  };
   /** `large` heads the detail page; `middle` sits in denser layouts. */
   size?: keyof typeof ICON_SIZE;
 }
@@ -45,6 +47,9 @@ const ConnectorDetailIcon = memo<ConnectorDetailIconProps>(({ connector, size = 
       name={connector.name}
       size={ICON_SIZE[size]}
       sourceType={connector.sourceType}
+      avatar={
+        typeof connector.metadata?.avatar === 'string' ? connector.metadata.avatar : undefined
+      }
     />
   </Center>
 ));

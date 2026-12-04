@@ -10,7 +10,7 @@ const log = debug('lobe-server:sandbox:ephemeral-files');
  * idle teardown. Past it, the session the agent wrote into is gone, and the
  * next call would quietly start an empty one in its place.
  */
-export const EPHEMERAL_SANDBOX_IDLE_MS = 15 * 60 * 1000;
+export const EPHEMERAL_SANDBOX_IDLE_MS = 5 * 60 * 1000;
 
 /**
  * How long the execution plane keeps a sandbox alive past its idle window once

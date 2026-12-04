@@ -626,6 +626,23 @@ export class AgentOperationModel {
     return Boolean(row);
   }
 
+  /**
+   * Append one item to a top-level array in the run's `metadata`. A single
+   * statement, so tool calls of one step that each add an entry cannot drop
+   * each other's the way a read followed by `mergeMetadata` would.
+   */
+  async appendMetadataItem(operationId: string, key: string, item: unknown): Promise<boolean> {
+    const current = sql`coalesce(${agentOperations.metadata}, '{}'::jsonb)`;
+    const [row] = await this.db
+      .update(agentOperations)
+      .set({
+        metadata: sql`${current} || jsonb_build_object(${key}::text, (case when jsonb_typeof(${current} -> ${key}::text) = 'array' then ${current} -> ${key}::text else '[]'::jsonb end) || jsonb_build_array(${JSON.stringify(item)}::jsonb))`,
+      })
+      .where(and(eq(agentOperations.id, operationId), this.ownership()))
+      .returning({ id: agentOperations.id });
+    return Boolean(row);
+  }
+
   /** Refresh the durable liveness lease while an operation owns an execution step. */
   async touchRunning(operationId: string): Promise<boolean> {
     const [row] = await this.db

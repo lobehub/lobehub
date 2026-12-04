@@ -1,6 +1,6 @@
 import {
-  type ClaudeCodeRoutedAccount,
   rankAccounts,
+  type RoutedSubscriptionAccount,
   summarizeAvailability,
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
@@ -9,8 +9,12 @@ import type {
   AccountPoolSkipReason,
   AccountPoolStatus,
   AccountPoolUnavailableReason,
+  DeviceClient,
 } from '@lobechat/types';
+import { CODEX_ACCOUNT_ROUTING_RUNTIME } from '@lobechat/types';
+import { baseDeviceName, labelDevices } from '@lobechat/utils/deviceLabel';
 import debug from 'debug';
+import pMap from 'p-map';
 
 import { AgentAccountPoolModel } from '@/database/models/agentAccountPool';
 import type { SafeAccount } from '@/database/models/agentQuota';
@@ -21,6 +25,7 @@ import {
 import { DeviceModel } from '@/database/models/device';
 import type { LobeChatDatabase } from '@/database/type';
 import { QuotaCredentialMode } from '@/database/types/agentQuota';
+import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { AgentQuotaService } from './index';
@@ -30,11 +35,17 @@ const log = debug('lobe-server:agent-quota');
 /** Where a pool run goes: the account and a device signed in to it. */
 export interface PoolAssignment {
   accountId: string;
+  /**
+   * The client connection the run must go to, when the pool checked that
+   * connection can route the account (a Codex pool); otherwise the gateway's
+   * own order picks it.
+   */
+  clientKinds?: DeviceClient[];
   /** Gateway device id of the device the run is dispatched to. */
   deviceId: string;
   poolId: string;
   /** What the device is told to sign in with. */
-  routed: ClaudeCodeRoutedAccount;
+  routed: RoutedSubscriptionAccount;
 }
 
 export type PoolScheduleResult =
@@ -65,6 +76,33 @@ interface ScheduleRunOptions extends ScheduleOptions {
 }
 
 const accountName = (account: SafeAccount) => account.label || account.email || null;
+
+/**
+ * How long one device's capability read may take before it counts as
+ * unanswered. A client with a cold runtime cache answers only after its own
+ * native Codex probe (`lh connect` up to 6 s, the desktop app's bundled CLI up
+ * to 9 s), so the deadline covers that budget; reads run in parallel.
+ */
+const CAPABILITY_PROBE_TIMEOUT_MS = 12_000;
+/** Capability reads in flight at once: one gateway round-trip per online device. */
+const CAPABILITY_PROBE_CONCURRENCY = 8;
+
+/**
+ * Whether a device can take a pool run, as far as its client is concerned:
+ * `unknown` when it did not answer, which reads as offline; `outdated` when it
+ * answered without the capability (including clients that predate the field).
+ */
+type DeviceRouting =
+  { clientKinds?: DeviceClient[]; kind: 'eligible' } | { kind: 'outdated' } | { kind: 'unknown' };
+
+/**
+ * Providers whose devices hold one login and only check the routed account
+ * against it: a client too old to check would run on whichever account it is
+ * signed in to, so the pool only uses devices advertising the capability.
+ */
+const REQUIRED_RUNTIME: Partial<Record<string, string>> = {
+  codex: CODEX_ACCOUNT_ROUTING_RUNTIME,
+};
 
 /**
  * Schedules runs of agents bound to an account pool. The order is inverted
@@ -105,14 +143,24 @@ export class AgentAccountPoolService {
       if (!pool) return { ok: false, poolId, reason: 'not-found' };
       if (pool.provider !== provider) return { ok: false, poolId, reason: 'provider-mismatch' };
     }
-    const status = await this.getStatus(poolId, options);
-    if (!status) return { ok: false, poolId, reason: 'not-found' };
+    const computed = await this.computeStatus(poolId, options);
+    if (!computed) return { ok: false, poolId, reason: 'not-found' };
+    const { routing, status } = computed;
     if (status.next) {
       const routed = await this.routedOf(status.next.accountId);
-      if (routed) return { assignment: { ...status.next, poolId, routed }, ok: true };
+      const target = routing.get(status.next.deviceId);
+      const clientKinds = target?.kind === 'eligible' ? target.clientKinds : undefined;
+      if (routed)
+        return {
+          assignment: { ...status.next, ...(clientKinds && { clientKinds }), poolId, routed },
+          ok: true,
+        };
     }
 
     const reasons = new Set(status.accounts.map((a) => a.skipReason));
+    // Accounts with quota are only online on clients too old to route them.
+    if (reasons.has('outdated') && !reasons.has('offline'))
+      return { ok: false, poolId, reason: 'outdated' };
     // An account with quota but no machine online to run it on.
     if (reasons.has('offline') || reasons.has('no-device'))
       return { ok: false, poolId, reason: 'offline' };
@@ -133,7 +181,14 @@ export class AgentAccountPoolService {
   getStatus = async (
     poolId: string,
     options: ScheduleOptions = {},
-  ): Promise<AccountPoolStatus | null> => {
+  ): Promise<AccountPoolStatus | null> =>
+    (await this.computeStatus(poolId, options))?.status ?? null;
+
+  /** `getStatus`, plus what each online device's client can route. */
+  private computeStatus = async (
+    poolId: string,
+    options: ScheduleOptions,
+  ): Promise<{ routing: Map<string, DeviceRouting>; status: AccountPoolStatus } | null> => {
     const pool = await this.pools.findById(poolId);
     if (!pool) return null;
     const now = options.now ?? Date.now();
@@ -174,11 +229,26 @@ export class AgentAccountPoolService {
     const rankOf = new Map<string, number>();
     const skipOf = new Map<string, AccountPoolSkipReason>();
     const runnable: { accountId: string; deviceId: string }[] = [];
+    const routing = await this.probeDevices(
+      REQUIRED_RUNTIME[pool.provider],
+      ranked.flatMap((load) => devicesByAccount.get(load.accountId) ?? []),
+    );
+    const usable = (device: AccountPoolDevice) =>
+      device.online &&
+      routing.get(device.deviceId)?.kind !== 'outdated' &&
+      routing.get(device.deviceId)?.kind !== 'unknown';
     for (const load of ranked) {
       const devices = devicesByAccount.get(load.accountId) ?? [];
-      const online = devices.find((d) => d.online);
+      const online = devices.find(usable);
       if (!online) {
-        skipOf.set(load.accountId, devices.length > 0 ? 'offline' : 'no-device');
+        // Online, but only on clients that cannot route the account.
+        const outdated = devices.some(
+          (d) => d.online && routing.get(d.deviceId)?.kind === 'outdated',
+        );
+        skipOf.set(
+          load.accountId,
+          outdated ? 'outdated' : devices.length > 0 ? 'offline' : 'no-device',
+        );
         continue;
       }
       rankOf.set(load.accountId, rank);
@@ -186,7 +256,7 @@ export class AgentAccountPoolService {
       // The conversation's own machine wins while one of its accounts can run.
       const preferred =
         options.preferDeviceId &&
-        devices.find((d) => d.online && d.deviceId === options.preferDeviceId);
+        devices.find((d) => usable(d) && d.deviceId === options.preferDeviceId);
       runnable.push({ accountId: load.accountId, deviceId: (preferred || online).deviceId });
       if (preferred && !next) next = { accountId: load.accountId, deviceId: preferred.deviceId };
     }
@@ -234,7 +304,7 @@ export class AgentAccountPoolService {
       })
       .sort((a, b) => order(a.accountId) - order(b.accountId));
 
-    if (next) return { accounts, next };
+    if (next) return { routing, status: { accounts, next } };
 
     // Nothing runnable: when every account with a device is only benched by
     // its limits, say when the first one comes back.
@@ -242,7 +312,7 @@ export class AgentAccountPoolService {
       withPriority.filter((l) => (devicesByAccount.get(l.accountId) ?? []).length > 0),
       { modelScope: options.modelScope, now },
     );
-    return { accounts, ...(resetsAt !== undefined && { resetsAt }) };
+    return { routing, status: { accounts, ...(resetsAt !== undefined && { resetsAt }) } };
   };
 
   /** The devices each account is signed in on that the caller may dispatch to. */
@@ -276,7 +346,7 @@ export class AgentAccountPoolService {
           return [
             {
               deviceId: device.deviceId,
-              name: device.friendlyName || device.hostname || device.deviceId,
+              name: baseDeviceName(device),
               online: online.has(device.deviceId),
             },
           ];
@@ -287,10 +357,65 @@ export class AgentAccountPoolService {
         ...devices.filter((d) => !d.online),
       ]);
     }
+    // Connections on one host share a hostname: tell them apart across the pool.
+    const labels = labelDevices(
+      [...deviceByRowId.values()].filter((row) =>
+        [...result.values()].some((list) => list.some((d) => d.deviceId === row.deviceId)),
+      ),
+    );
+    for (const list of result.values()) {
+      for (const device of list) device.name = labels.get(device.deviceId) ?? device.name;
+    }
     return result;
   };
 
-  private routedOf = async (accountId: string): Promise<ClaudeCodeRoutedAccount | undefined> => {
+  /**
+   * Read, in parallel and once each, whether the online devices' agent-run
+   * connection (`lh connect` first, then the desktop app — the order the
+   * gateway routes a run) advertises `runtime`. No requirement: every device
+   * is eligible and nothing is read.
+   */
+  private probeDevices = async (
+    runtime: string | undefined,
+    devices: AccountPoolDevice[],
+  ): Promise<Map<string, DeviceRouting>> => {
+    const result = new Map<string, DeviceRouting>();
+    if (!runtime) return result;
+    const ids = [...new Set(devices.filter((d) => d.online).map((d) => d.deviceId))];
+    await pMap(
+      ids,
+      async (deviceId) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<DeviceRouting>((resolve) => {
+          timer = setTimeout(() => resolve({ kind: 'unknown' }), CAPABILITY_PROBE_TIMEOUT_MS);
+        });
+        const read = probeAgentRunRuntimes((clientKinds) =>
+          deviceGateway.readDeviceSystemInfo(this.userId, deviceId, this.workspaceId, {
+            clientKinds,
+          }),
+        ).then(({ clientKinds, runtimes }): DeviceRouting => {
+          // A read that succeeded without `supportedAgentRuntimes` is an older client
+          // (it answered, `clientKinds` is set); only a missing answer is unknown.
+          if (!runtimes) return clientKinds ? { kind: 'outdated' } : { kind: 'unknown' };
+          return runtimes.includes(runtime)
+            ? { clientKinds, kind: 'eligible' }
+            : { kind: 'outdated' };
+        });
+        try {
+          result.set(
+            deviceId,
+            await Promise.race([read.catch((): DeviceRouting => ({ kind: 'unknown' })), timeout]),
+          );
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      { concurrency: CAPABILITY_PROBE_CONCURRENCY },
+    );
+    return result;
+  };
+
+  private routedOf = async (accountId: string): Promise<RoutedSubscriptionAccount | undefined> => {
     const account = await this.accounts.findById(accountId);
     if (!account?.externalAccountId) return;
     const name = accountName(account);

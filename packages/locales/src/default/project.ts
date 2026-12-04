@@ -318,7 +318,7 @@ export default {
   'overview.context.target.noneTooltip':
     'This agent has nowhere to run yet. Switch to the cloud sandbox so it can work on the code.',
   'overview.context.target.sandboxTooltip':
-    'Runs in the cloud sandbox, so none of your devices need to be online.',
+    'Runs in a temporary cloud sandbox without needing your own computer online. For persistent files, add a Cloud Machine.',
   'overview.context.target.switchFailed': "Couldn't change where this agent runs",
   'overview.sendHint': '⌘ ↵ to send',
   'overview.startConversation': 'Start moving',
@@ -397,6 +397,26 @@ export default {
   'review.members.noMatch': 'No matching workspace members',
   'review.members.search': 'Search by name or email',
   'review.members.setRoleError': 'Could not update the project role',
+  'review.members.left': 'Left workspace',
+  'review.members.remove': 'Remove',
+  'review.members.removeConfirmDescription':
+    'They have left the workspace. Removing them clears the project role they still hold here.',
+  'review.members.removeConfirmTitle': 'Remove this former member?',
+  'review.members.removeError': 'Could not remove the member',
+  'review.transfer.confirm': 'Transfer',
+  'review.transfer.creatorHint':
+    'You created this project. Hand it over to another workspace member here; managing member roles needs a project admin.',
+  'review.transfer.creatorFirstDescription':
+    'The creator still owns this project, so they can’t be removed directly. Transfer the project to an active workspace member first; a creator who has left then drops off this list.',
+  'review.transfer.creatorFirstTitle': 'Transfer the project first',
+  'review.transfer.description':
+    'Choose an active workspace member to take over this project. They become its creator; the previous creator keeps their current project role.',
+  'review.transfer.empty': 'No other active workspace members to transfer to',
+  'review.transfer.error': 'Could not transfer the project',
+  'review.transfer.success': 'Transferred to {{name}}',
+  'review.transfer.privateBlocked':
+    'Only a public project whose main agent, agents and knowledge bases are all public can be transferred. Make them public first; anything private would stay with the creator.',
+  'review.transfer.title': 'Transfer project',
   'review.members.inheritRole': 'Follow workspace role',
   'review.members.roleInheritance':
     'Workspace roles apply by default. Set a project role below to override a member’s access, or choose “Follow workspace role” to restore inheritance.',
@@ -721,7 +741,7 @@ export default {
     'What a run needs from a machine. The agent reads these when it picks where to work; nothing enforces them.',
   'settings.environmentNotesPlaceholder': 'For example: running dev needs at least 8 GB of memory',
   'settings.runners': 'Runners',
-  'settings.sandboxRunnerDesc': 'A temporary cloud machine, removed after use',
+  'settings.sandboxRunnerDesc': 'A temporary cloud sandbox, removed after use',
   'settings.envSandboxOnly':
     'These variables are set only in the cloud sandbox, never on your devices. For runs on a device, set the variables you need on that device yourself.',
   'runnerPicker.auto': 'Auto',

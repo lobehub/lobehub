@@ -1439,8 +1439,6 @@
   "heteroAgent.antigravityQuota.error": "Nie udało się odczytać limitu Antigravity. Sprawdź urządzenie i spróbuj ponownie.",
   "heteroAgent.antigravityQuota.fiveHour": "5 godzin",
   "heteroAgent.antigravityQuota.remainingAmount": "Pozostało {{amount}}",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "Osiągnięto czas resetu. Odśwież, aby sprawdzić najnowszy limit.",
-  "heteroAgent.antigravityQuota.stale": "Wyświetlany jest ostatni wynik zapytania. Odśwież, aby potwierdzić aktualny limit.",
   "heteroAgent.antigravityQuota.timeout": "Zapytanie o limit przekroczyło limit czasu. Sprawdź połączenie urządzenia i spróbuj ponownie.",
   "heteroAgent.antigravityQuota.title": "Limit Antigravity",
   "heteroAgent.antigravityQuota.tooltip": "Zobacz limity modeli Antigravity",

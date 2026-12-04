@@ -51,6 +51,7 @@ export interface SkillContextProviderConfig {
    * keeps the readFile route into filesystem skills. Defaults to true.
    */
   canActivateSkill?: boolean;
+  canInstallSkill?: boolean;
   enabled?: boolean;
   enabledSkills?: SkillMeta[];
 }
@@ -124,6 +125,7 @@ export class SkillContextProvider extends BaseSystemRoleProvider {
 
       const availableSkillsContent = skillsPrompts(skills, {
         canActivateSkill: this.config.canActivateSkill,
+        canInstallSkill: this.config.canInstallSkill,
       });
       if (availableSkillsContent) {
         contentParts.push(availableSkillsContent);

@@ -3,6 +3,8 @@ import { homedir, platform } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { getHarnessDefinition } from '../adapters/definitions';
+import type { HarnessCliDetection } from '../adapters/types';
 import type { LocalHeterogeneousAgentType } from '../config';
 import { HETEROGENEOUS_AGENT_CONFIGS } from '../config';
 import { resolveCliSpawnPlan } from './cliSpawn';
@@ -47,16 +49,7 @@ export interface CliCommandStatus {
   version?: string;
 }
 
-interface ValidateOptions {
-  validateFlag?: string;
-  /** Capability-probe argv. Defaults to `--help`. */
-  validateHelpArgs?: string[];
-  /** Additional `--help` markers that must all be present after version validation. */
-  validateHelpKeywords?: string[];
-  validateKeywords?: string[];
-  validatePattern?: RegExp;
-  versionFlag?: string;
-}
+type ValidateOptions = HarnessCliDetection;
 
 interface ResolvedCommand {
   env?: NodeJS.ProcessEnv;
@@ -557,7 +550,7 @@ const detectValidatedCommandInEnvironment = async (
     if (validateHelpKeywords?.length) {
       let helpResult;
       try {
-        helpResult = await execProbe(resolvedPath, validateHelpArgs, env, viaShell);
+        helpResult = await execProbe(resolvedPath, [...validateHelpArgs], env, viaShell);
       } catch {
         return { available: false };
       }
@@ -632,6 +625,19 @@ const isProbeableCommand = (command: string): boolean => {
 };
 
 /**
+ * Where a command the user named themselves runs from, without validating what it is: for an
+ * external agent registered on this machine there is no version banner to recognise, so finding
+ * it on the login-shell PATH is the whole check. Path-like commands are returned as given.
+ */
+export const locateUserCommand = async (
+  command: string,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<{ env?: NodeJS.ProcessEnv; path: string } | undefined> => {
+  const [candidate] = await resolveCommandCandidates(command, probeEnv);
+  return candidate && { env: candidate.env, path: candidate.path };
+};
+
+/**
  * Validate an ordered command chain with candidate precedence above environment
  * precedence: candidate 1 inherited → candidate 1 recovered → candidate 2
  * inherited → candidate 2 recovered. PATH recovery is attempted at most once
@@ -691,82 +697,6 @@ export const detectValidatedCommand = async (
   probeEnv?: NodeJS.ProcessEnv,
 ): Promise<CliCommandStatus> => detectValidatedCommandCandidates([command], options, probeEnv);
 
-const HETEROGENEOUS_CLI_AGENT_OPTIONS = {
-  'antigravity': {
-    // `agy --help` lists the ACP server from 1.5.6, the release that steers a
-    // running turn when another prompt arrives.
-    validateHelpKeywords: ['Agent Client Protocol'],
-    validatePattern:
-      /^(?:(?:agy|antigravity(?: cli)?) (?:version )?)?v?\d+\.\d+\.\d+(?:-[\dA-Z.-]+)?(?:\+[\dA-Z.-]+)?$/i,
-  },
-  'amp': {
-    validateFlag: '--help',
-    validateKeywords: ['Amp CLI'],
-    versionFlag: '--version',
-  },
-  'claude-code': {
-    validateKeywords: ['claude code'],
-  },
-  'codebuddy': {
-    // CodeBuddy prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'codex': {
-    validateKeywords: ['codex'],
-  },
-  'copilot': {
-    validateHelpKeywords: ['--acp'],
-    validateKeywords: ['github copilot cli', 'copilot'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'cursor': {
-    validateFlag: '--help',
-    // Help names the program as it was invoked: `agent` or its `cursor-agent` alias.
-    validatePattern: /^Usage: (?:cursor-)?agent[\s\S]*Cursor Agent/im,
-  },
-  'droid': {
-    validateHelpArgs: ['exec', '--help'],
-    validateHelpKeywords: ['--output-format', 'ACP modes'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'devin': {
-    validateKeywords: ['devin'],
-  },
-  'grok-build': {
-    validateHelpArgs: ['agent', '--help'],
-    validateHelpKeywords: ['agent', 'stdio'],
-    validateKeywords: ['grok'],
-    validatePattern:
-      /^grok\s+v?\d+\.\d+\.\d+(?:[-+][\dA-Z.-]+)?(?:\s+\([^)]+\))?(?:\s+\[[^\]]+\])?$/i,
-  },
-  'kimi-code': {
-    validateHelpKeywords: ['--prompt', '--output-format'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'opencode': {
-    // OpenCode 1.x prints a bare version (`1.18.3`); 2.x prefixes the product
-    // name (`opencode v2.2.6`).
-    validatePattern: /^(?:opencode\s+)?v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/i,
-  },
-  'pi': {
-    // Pi prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'qoder': {
-    // Qoder prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'trae': {
-    // The official binary and the unrelated open-source trajectory runner both
-    // identify themselves as `trae-cli`. Distinguish them by the ACP runtime
-    // LobeHub actually needs rather than by executable name or version banner.
-    validateHelpArgs: ['acp', 'serve', '--help'],
-    validateHelpKeywords: ['Start the ACP server', '--yolo'],
-    validateKeywords: ['trae', 'traecode'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-} as const satisfies Record<HeterogeneousCliAgentType, ValidateOptions>;
-
 // The default (bare) command each agent type is shipped to run. The well-known
 // fallback locations below hold *this* binary, so they may only be probed when
 // the requested command is the default — never for a custom command.
@@ -811,7 +741,12 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
     }
     case 'codebuddy': {
       if (platform() === 'win32') {
-        return [path.join(homedir(), 'AppData', 'Roaming', 'npm', 'codebuddy.cmd')];
+        const localAppData =
+          process.env.LOCALAPPDATA ?? path.win32.join(homedir(), 'AppData', 'Local');
+        return [
+          path.win32.join(localAppData, 'codebuddy', 'bin', 'codebuddy.exe'),
+          path.win32.join(homedir(), 'AppData', 'Roaming', 'npm', 'codebuddy.cmd'),
+        ];
       }
       if (platform() !== 'darwin' && platform() !== 'linux') return [];
 
@@ -984,7 +919,7 @@ export const detectHeterogeneousCliCommand = async (
   command: string,
   probeEnv?: NodeJS.ProcessEnv,
 ): Promise<CliCommandStatus> => {
-  const validator = HETEROGENEOUS_CLI_AGENT_OPTIONS[agentType];
+  const validator = getHarnessDefinition(agentType)?.cliDetection;
   if (!validator) return { available: false };
 
   // The default command missing from PATH may still live at a well-known install
@@ -1010,6 +945,7 @@ export const detectHeterogeneousCliCommand = async (
 // standing when another tool's `agent` comes first on PATH.
 const DEFAULT_COMMAND_ALIASES: Partial<Record<HeterogeneousCliAgentType, string[]>> = {
   cursor: ['cursor-agent'],
+  qoder: ['qoder'],
 };
 
 /** Same-environment copy of `env` with `file`'s folder put first on PATH. */

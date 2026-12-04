@@ -1439,8 +1439,6 @@
   "heteroAgent.antigravityQuota.error": "No se pudo consultar la cuota de Antigravity. Comprueba el dispositivo e inténtalo de nuevo.",
   "heteroAgent.antigravityQuota.fiveHour": "5 horas",
   "heteroAgent.antigravityQuota.remainingAmount": "Quedan {{amount}}",
-  "heteroAgent.antigravityQuota.resetUnconfirmed": "Se alcanzó la hora de restablecimiento. Actualiza para comprobar la cuota más reciente.",
-  "heteroAgent.antigravityQuota.stale": "Mostrando la última consulta. Actualiza para confirmar la cuota actual.",
   "heteroAgent.antigravityQuota.timeout": "La consulta de cuota agotó el tiempo de espera. Comprueba la conexión del dispositivo e inténtalo de nuevo.",
   "heteroAgent.antigravityQuota.title": "Cuota de Antigravity",
   "heteroAgent.antigravityQuota.tooltip": "Ver las cuotas de los modelos de Antigravity",

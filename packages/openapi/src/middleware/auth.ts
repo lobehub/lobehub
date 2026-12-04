@@ -1,3 +1,4 @@
+import { resolveAgentInboxAgentId } from '@lobechat/const/apiKeyScope';
 import debug from 'debug';
 import type { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -12,6 +13,11 @@ import { extractBearerToken } from '@/utils/server/auth';
 
 // Create context logger namespace
 const log = debug('lobe-hono:auth-middleware');
+
+const AGENT_INBOX_PATH = '/api/v1/agent/inbox';
+
+const isAgentInboxPath = (pathname: string) =>
+  pathname === AGENT_INBOX_PATH || pathname.startsWith(`${AGENT_INBOX_PATH}/`);
 
 /**
  * Standard Hono authentication middleware
@@ -43,7 +49,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
   // Try Bearer token authentication - check format first to determine type
   if (bearerToken) {
-    log('Bearer token received: %s...', bearerToken.slice(0, 10));
+    log('Bearer token received: present');
 
     // Check if bearerToken matches API Key format (prefix + 16 alphanumeric chars)
     const isApiKeyFormat = validateApiKeyFormat(bearerToken);
@@ -63,7 +69,14 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
         if (apiKeyRecord?.enabled) {
           const isExpired = apiKeyRecord.expiresAt && new Date() > new Date(apiKeyRecord.expiresAt);
 
-          if (!isExpired) {
+          // An agent inbox key speaks for one hosted agent, on the agent inbox alone.
+          const misusedInboxKey =
+            !!resolveAgentInboxAgentId(apiKeyRecord.scopes) &&
+            !isAgentInboxPath(new URL(c.req.url).pathname);
+
+          if (misusedInboxKey) {
+            log('Agent inbox key used outside the agent inbox');
+          } else if (!isExpired) {
             userId = apiKeyRecord.userId;
             authType = 'apikey';
             authData = { apiKeyId: apiKeyRecord.id, apiKeyName: apiKeyRecord.name };

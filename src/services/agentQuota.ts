@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
   AccountPool,
+  AccountPoolFeatures,
   AccountPoolListItem,
   AccountPoolMember,
   AccountPoolProvider,
@@ -27,6 +28,7 @@ import { lambdaClient } from '@/libs/trpc/client';
  */
 class AgentQuotaService {
   ingestCodexSnapshot = async (params: {
+    deviceId?: string;
     identity: QuotaAccountIdentity;
     readings: QuotaLimitReading[];
   }) => lambdaClient.agentQuota.ingestSnapshot.mutate({ ...params, provider: 'codex' });
@@ -163,6 +165,9 @@ class AgentQuotaService {
 
   listPools = async (): Promise<AccountPoolListItem[]> => lambdaClient.agentQuota.listPools.query();
 
+  getPoolFeatures = async (): Promise<AccountPoolFeatures> =>
+    lambdaClient.agentQuota.getPoolFeatures.query();
+
   getPoolStatus = async (poolId: string): Promise<AccountPoolStatus> =>
     lambdaClient.agentQuota.getPoolStatus.query({ poolId });
 
@@ -186,6 +191,9 @@ class AgentQuotaService {
     poolId: string;
     priority?: number;
   }): Promise<AccountPoolMember> => lambdaClient.agentQuota.setPoolMember.mutate(params);
+
+  reorderPoolMembers = async (poolId: string, accountIds: string[]): Promise<AccountPoolMember[]> =>
+    lambdaClient.agentQuota.reorderPoolMembers.mutate({ accountIds, poolId });
 
   removePoolMember = async (poolId: string, accountId: string) =>
     lambdaClient.agentQuota.removePoolMember.mutate({ accountId, poolId });

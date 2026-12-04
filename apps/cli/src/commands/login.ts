@@ -15,9 +15,13 @@ import { loadSettings, normalizeUrl, saveSettings, settingsForLogin } from '../s
 import { log } from '../utils/logger';
 
 const CLIENT_ID = 'lobehub-cli';
+// How long `--pair` keeps retrying the token exchange through network errors. The code is
+// already approved, so the first answer the server gives settles it either way.
+const PAIR_REDEEM_TIMEOUT_SECONDS = 30;
 const SCOPES = 'openid profile email offline_access';
 
 interface LoginOptions {
+  pair?: string;
   server: string;
 }
 
@@ -60,6 +64,10 @@ export function registerLoginCommand(program: Command) {
       `Log in to ${CLI_PRODUCT_NAME} via browser (Device Code Flow) or configure API key server`,
     )
     .option('--server <url>', `${CLI_PRODUCT_NAME} server URL`, OFFICIAL_SERVER_URL)
+    .option(
+      '--pair <code>',
+      `Log in without a browser using a one-time pairing code generated in ${CLI_PRODUCT_NAME}`,
+    )
     .action(async (options: LoginOptions) => {
       const serverUrl = normalizeUrl(options.server) || OFFICIAL_SERVER_URL;
 
@@ -82,54 +90,68 @@ export function registerLoginCommand(program: Command) {
         }
       }
 
-      // Step 1: Request device code
+      // A pairing code is a device code the user already approved in the web app, so it skips
+      // straight to the token exchange below — no browser, no user code.
+      const pairCode = options.pair?.trim();
       let deviceAuth: DeviceAuthResponse;
-      try {
-        const res = await fetch(`${serverUrl}/oidc/device/auth`, {
-          body: new URLSearchParams({
-            client_id: CLIENT_ID,
-            resource: 'urn:lobehub:chat',
-            scope: SCOPES,
-          }),
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          method: 'POST',
-        });
+      if (pairCode) {
+        deviceAuth = {
+          device_code: pairCode,
+          expires_in: PAIR_REDEEM_TIMEOUT_SECONDS,
+          interval: 0,
+          user_code: '',
+          verification_uri: '',
+        };
+      } else {
+        // Step 1: Request device code
+        try {
+          const res = await fetch(`${serverUrl}/oidc/device/auth`, {
+            body: new URLSearchParams({
+              client_id: CLIENT_ID,
+              resource: 'urn:lobehub:chat',
+              scope: SCOPES,
+            }),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            method: 'POST',
+          });
 
-        if (!res.ok) {
-          const text = await res.text();
-          log.error(`Failed to start device authorization: ${res.status} ${text}`);
+          if (!res.ok) {
+            const text = await res.text();
+            log.error(`Failed to start device authorization: ${res.status} ${text}`);
+            process.exit(1);
+            return;
+          }
+
+          deviceAuth = await parseJsonResponse<DeviceAuthResponse>(res, '/oidc/device/auth');
+        } catch (error: any) {
+          log.error(`Failed to reach server: ${error.message}`);
+          log.error(`Make sure ${serverUrl} is reachable.`);
           process.exit(1);
           return;
         }
 
-        deviceAuth = await parseJsonResponse<DeviceAuthResponse>(res, '/oidc/device/auth');
-      } catch (error: any) {
-        log.error(`Failed to reach server: ${error.message}`);
-        log.error(`Make sure ${serverUrl} is reachable.`);
-        process.exit(1);
-        return;
+        // Step 2: Show user code and open browser
+        const verifyUrl = deviceAuth.verification_uri_complete || deviceAuth.verification_uri;
+
+        log.info('');
+        log.info('  Open this URL in your browser:');
+        log.info(`  ${verifyUrl}`);
+        log.info('');
+        log.info(`  Enter code: ${deviceAuth.user_code}`);
+        log.info('');
+
+        // Try to open browser automatically
+        const opened = await openBrowser(verifyUrl);
+        if (!opened) {
+          log.warn('Could not open browser automatically.');
+        }
+
+        log.info('Waiting for authorization...');
       }
-
-      // Step 2: Show user code and open browser
-      const verifyUrl = deviceAuth.verification_uri_complete || deviceAuth.verification_uri;
-
-      log.info('');
-      log.info('  Open this URL in your browser:');
-      log.info(`  ${verifyUrl}`);
-      log.info('');
-      log.info(`  Enter code: ${deviceAuth.user_code}`);
-      log.info('');
-
-      // Try to open browser automatically
-      const opened = await openBrowser(verifyUrl);
-      if (!opened) {
-        log.warn('Could not open browser automatically.');
-      }
-
-      log.info('Waiting for authorization...');
 
       // Step 3: Poll for token
-      const interval = (deviceAuth.interval || 5) * 1000;
+      // A pairing code is redeemed at once; the 1s interval only paces retries on network errors.
+      const interval = pairCode ? 1000 : (deviceAuth.interval || 5) * 1000;
       const expiresAt = Date.now() + deviceAuth.expires_in * 1000;
 
       let pollInterval = interval;
@@ -154,6 +176,14 @@ export function registerLoginCommand(program: Command) {
           );
 
           // Check body for error field — some proxies may return 200 for error responses
+          if (pairCode && body.error === 'invalid_grant') {
+            log.error(
+              'Pairing code is invalid or already used. Generate a new one and run login again.',
+            );
+            process.exit(1);
+            return;
+          }
+
           if (body.error) {
             switch (body.error) {
               case 'authorization_pending': {
@@ -170,7 +200,11 @@ export function registerLoginCommand(program: Command) {
                 return;
               }
               case 'expired_token': {
-                log.error('Device code expired. Please run login again.');
+                log.error(
+                  pairCode
+                    ? 'Pairing code expired. Generate a new one and run login again.'
+                    : 'Device code expired. Please run login again.',
+                );
                 process.exit(1);
                 return;
               }

@@ -23,6 +23,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors, isIntegrationInConnectorTab } from '@/store/tool/slices/connector';
+import { useDensityTokens } from '@/styles/density';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { catalogStyles } from '../Catalog/styles';
@@ -198,6 +199,7 @@ export default function AppDetail() {
   const navigate = useWorkspaceAwareNavigate();
   const { t } = useTranslation(['discover', 'setting']);
   const summaryOf = useAppSummary();
+  const { heroIconSize, space3xl, titleFontSize } = useDensityTokens();
   const { apps, composioServers, lobehubEnabled, loading, error, retry } = useMarketplaceApps();
   const app = apps.find((entry) => entry.id === appId);
   const tool = app?.tool;
@@ -247,12 +249,12 @@ export default function AppDetail() {
           onRetry={retry}
         >
           {app && (
-            <Flexbox gap={24}>
+            <Flexbox gap={space3xl}>
               <Flexbox horizontal align={'center'} gap={16}>
-                <AppTile app={app} size={56} />
+                <AppTile app={app} size={heroIconSize} />
                 <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                   <Flexbox horizontal align={'center'} gap={8}>
-                    <Text as={'h1'} fontSize={18} style={{ margin: 0 }} weight={600}>
+                    <Text as={'h1'} fontSize={titleFontSize} style={{ margin: 0 }} weight={600}>
                       {app.name}
                     </Text>
                     {hasAppConnection(app) && (

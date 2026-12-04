@@ -276,6 +276,14 @@ export class LocalFileProtocolManager {
     return realRoot;
   }
 
+  hasApprovedWorkspaceRoot(realRoot: string): boolean {
+    const normalized = normalizeAbsolutePath(realRoot);
+    return (
+      !!normalized &&
+      (this.approvedWorkspaceRoots.has(normalized) || this.indexedProjectRoots.has(normalized))
+    );
+  }
+
   async approveWorkspaceRoots(rootPaths: string[] = []): Promise<string[]> {
     const approvedRoots = await Promise.allSettled(
       rootPaths.map((rootPath) => this.approveWorkspaceRoot(rootPath)),
@@ -624,9 +632,7 @@ export class LocalFileProtocolManager {
     const realWorkspaceRoot = normalizeAbsolutePath(await realpath(normalizedWorkspaceRoot));
     if (!realWorkspaceRoot) return null;
 
-    const workspaceRootApproved =
-      this.approvedWorkspaceRoots.has(realWorkspaceRoot) ||
-      this.indexedProjectRoots.has(realWorkspaceRoot);
+    const workspaceRootApproved = this.hasApprovedWorkspaceRoot(realWorkspaceRoot);
     if (workspaceRootApproved && isPathWithinRoot(realFilePath, realWorkspaceRoot)) {
       return realWorkspaceRoot;
     }
@@ -661,9 +667,7 @@ export class LocalFileProtocolManager {
     const normalizedRealWorkspaceRoot = normalizeAbsolutePath(realWorkspaceRoot);
 
     if (!normalizedRealFilePath || !normalizedRealWorkspaceRoot) return null;
-    const workspaceRootApproved =
-      this.approvedWorkspaceRoots.has(normalizedRealWorkspaceRoot) ||
-      this.indexedProjectRoots.has(normalizedRealWorkspaceRoot);
+    const workspaceRootApproved = this.hasApprovedWorkspaceRoot(normalizedRealWorkspaceRoot);
     if (workspaceRootApproved) {
       // Realpath containment: file resolved inside the real workspace root.
       if (isPathWithinRoot(normalizedRealFilePath, normalizedRealWorkspaceRoot)) {

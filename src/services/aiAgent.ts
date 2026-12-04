@@ -101,10 +101,6 @@ export type AgentInterventionSourceAction =
   | { reason?: string; type: 'reject_continue' }
   | { scope: 'operation'; type: 'stop' }
   | { result: Record<string, string | string[]>; type: 'submit_answers' }
-  | {
-      result: { kind: 'agent_marketplace'; selectedTemplateIds: string[] };
-      type: 'submit_custom';
-    }
   | { type: 'skip_interaction' }
   | { type: 'cancel_interaction' };
 
@@ -170,11 +166,15 @@ export interface ExecAgentTaskParams {
    * context so the supervisor run delegates to them instead of answering itself.
    */
   mentionedAgents?: RuntimeMentionedAgent[];
+  /** Model for a send that creates a topic, which pins it; see `pendingNewTopicModel`. */
+  model?: string;
   /** @deprecated Mirror of `userMessage.metadata.pageSelections` for servers that predate it. */
   pageSelections?: PageSelection[];
   /** Parent message ID for regeneration/continue (skip user message creation, branch from this message) */
   parentMessageId?: string;
   prompt: string;
+  /** Provider of {@link ExecAgentTaskParams.model}. */
+  provider?: string;
   /** Existing gateway operation this fresh turn atomically supersedes. */
   replacesOperationId?: string;
   /** Resume a previous op paused on `human_approve_required` instead of starting from a fresh user prompt. */
@@ -215,7 +215,9 @@ export type QueuedFollowUpRequest = Omit<
   | 'clientIds'
   | 'clientOperations'
   | 'existingMessageIds'
+  | 'model'
   | 'parentMessageId'
+  | 'provider'
   | 'replacesOperationId'
   | 'resumeApproval'
   | 'resumeApprovals'

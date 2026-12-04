@@ -4,8 +4,9 @@ import { TRPCError } from '@trpc/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as channelLookup from '@/business/server/channel/deliveryChannels';
+import * as deliveryTargets from '@/business/server/channel/webhookDeliveryTargets';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
-import { ChannelRepository } from '@/database/repositories/channel';
 import { agents, signals, topics, users, workspaceAuditLogs, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type * as AppEnvModule from '@/envs/app';
@@ -138,7 +139,7 @@ describe('generic webhook management', () => {
       status: 'active',
       topic: null,
     });
-    // The URL holds no key: it never changes, and the key travels in a header.
+    // The URL handed out holds no key and never changes; the caller adds it (header or `?key=`).
     expect(item.endpoint).toBe(`https://app.test/api/webhooks/inbound/${item.id}`);
     expect(secret).toMatch(/^[\w-]{43}$/);
     expect((await callWith(item.id, secret)).status).toBe(202);
@@ -158,6 +159,24 @@ describe('generic webhook management', () => {
     expect(renamed).toMatchObject({ identifier: 'ci-alerts', name: '夜间构建' });
     const moved = await caller().update({ autoApprove: true, id: item.id, topicMode: 'reuse' });
     expect(moved.identifier).toBe('ci-alerts');
+  });
+
+  it('returns a retryable CONFLICT without applying any part of a stale settings edit', async () => {
+    const { item } = await caller().create({ agentId });
+    // The outer request has read its row; another editor saves before it finishes authorization.
+    boundary.canEdit.mockImplementationOnce(async () => {
+      await caller().update({ id: item.id, topicMode: 'reuse' });
+    });
+    await expect(
+      caller().update({ autoApprove: true, id: item.id, name: 'Stale' }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringMatching(/reload/i),
+    });
+    expect(await caller().get({ id: item.id })).toMatchObject({
+      name: null,
+      source: { autoApprove: false, topicMode: 'reuse' },
+    });
   });
 
   it("never gives two of an agent's webhooks the same identifier", async () => {
@@ -242,6 +261,14 @@ describe('generic webhook management', () => {
       agentId: `${agentId}-private`,
       instructions: 'Read the payroll sheet',
     });
+    const route = { channelId: 'chn_payroll', id: 'rt_payroll', instructions: 'Only flag raises' };
+    await new InboundWebhookModel(db, creator, workspaceId).update(created.item.id, {
+      config: { autoApprove: true, routes: [route], topicMode: 'new' },
+    });
+    const visible = new Map([[route.channelId, { projectId: null, title: 'Payroll' }]]);
+    const channelAccess = vi
+      .spyOn(channelLookup, 'visibleDeliveryChannels')
+      .mockResolvedValueOnce(visible);
     const [seen] = await inWorkspace(colleague, 'admin').list();
     expect(seen).toMatchObject({
       agent: null,
@@ -249,11 +276,25 @@ describe('generic webhook management', () => {
       id: created.item.id,
       instructions: null,
     });
+    expect(JSON.stringify(seen)).not.toContain(route.instructions);
     const [own] = await inWorkspace(creator).list();
     expect(own).toMatchObject({
       endpoint: created.item.endpoint,
       instructions: 'Read the payroll sheet',
+      routes: [route],
     });
+    expect(own.source).not.toHaveProperty('routes');
+    // Making the agent public does not make the destination Channel public.
+    await db
+      .update(agents)
+      .set({ visibility: 'public' })
+      .where(eq(agents.id, `${agentId}-private`));
+    const shared = await inWorkspace(colleague).get({ id: created.item.id });
+    expect(shared.agent?.id).toBe(`${agentId}-private`);
+    expect(JSON.stringify(shared)).not.toContain(route.instructions);
+    channelAccess.mockResolvedValueOnce(visible);
+    const member = await inWorkspace(colleague).get({ id: created.item.id });
+    expect(member.routes).toMatchObject([{ ...route, channelTitle: 'Payroll' }]);
   });
 
   it("lets an admin pause a private agent's webhook, but not change, test or read it", async () => {
@@ -490,71 +531,51 @@ describe('generic webhook management', () => {
   });
 });
 
-describe('Channel delivery (CLI and agent tools; read-only on the Web)', () => {
-  const directChannel = async () => {
-    const { channel } = await new ChannelRepository(db, creator).create({
-      agentConfig: {},
-      agentId,
-      title: 'Nightly',
+describe('Channel delivery without channels', () => {
+  it('lists no targets when the deployment has no Channels', async () => {
+    await expect(caller().deliveryTargets({ agentId })).resolves.toEqual({
+      available: false,
+      channels: [],
+      directChannel: null,
     });
-    const root = await new ChannelRepository(db, creator).send(channel.id, {
-      content: 'Build status for the nightly run',
-      requestKey: 'root',
-      routing: 'fallback',
-    });
-    const thread = await new ChannelRepository(db, creator).createThread(channel.id, {
-      rootMessageId: root.id,
-    });
-    return { channelId: channel.id, threadId: thread.id };
-  };
+  });
 
-  it('needs auto-approval: nobody can approve a tool call in the Channel', async () => {
-    const { channelId } = await directChannel();
-    await expect(caller().create({ agentId, delivery: { channelId } })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
+  it('defaults new webhooks to the direct Channel and honors explicit opt-out', async () => {
+    const resolver = vi
+      .spyOn(deliveryTargets, 'resolveDefaultChannelDelivery')
+      .mockResolvedValue({ channelId: 'chn_direct' });
+    const { item } = await caller().create({ agentId });
+    expect(item.source).toMatchObject({
+      autoApprove: false,
+      delivery: { channelId: 'chn_direct' },
     });
-    const { item } = await caller().create({
-      agentId,
-      autoApprove: true,
-      delivery: { channelId },
+    const optOut = await caller().create({ agentId, delivery: null });
+    expect(optOut.item.source).not.toHaveProperty('delivery');
+    expect(resolver).toHaveBeenCalledTimes(1);
+
+    const edited = await caller().update({ id: optOut.item.id, autoApprove: false });
+    expect(edited.source).not.toHaveProperty('delivery');
+    expect(resolver).toHaveBeenCalledTimes(1);
+
+    const direct = await caller().update({ id: edited.id, delivery: 'direct' });
+    expect(direct.source).toMatchObject({
+      autoApprove: false,
+      delivery: { channelId: 'chn_direct' },
     });
-    // Turning auto-approval off while it still posts to the Channel is refused too.
-    await expect(caller().update({ autoApprove: false, id: item.id })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
-    const cleared = await caller().update({ autoApprove: false, delivery: null, id: item.id });
-    expect(cleared).toMatchObject({ channel: null, source: { autoApprove: false } });
+  });
+
+  // The slot defaults have no channels, so no delivery target can be checked.
+  it('refuses a webhook that posts to a Channel, and leaves one without a delivery alone', async () => {
+    await expect(
+      caller().create({ agentId, autoApprove: true, delivery: { channelId: 'chn_abcdefghijkl' } }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const { item } = await caller().create({ agentId, autoApprove: true });
+    await expect(
+      caller().update({ delivery: { channelId: 'chn_abcdefghijkl' }, id: item.id }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    const cleared = await caller().update({ delivery: null, id: item.id });
+    expect(cleared).toMatchObject({ channel: null });
     expect(cleared.source).not.toHaveProperty('delivery');
-  });
-
-  it('names the Channel and Thread it posts to for members, and hides them from others', async () => {
-    const { channelId, threadId } = await directChannel();
-    const { item } = await caller().create({
-      agentId,
-      autoApprove: true,
-      delivery: { channelId, threadId },
-    });
-    expect(item.channel).toEqual({
-      id: channelId,
-      projectId: null,
-      threadId,
-      threadTitle: 'Build status for the nightly run',
-      title: 'Nightly',
-    });
-    expect(item.source).toMatchObject({ delivery: { channelId, threadId } });
-  });
-
-  it('refuses a Channel the creator is not in, or a Thread of another Channel', async () => {
-    const { channelId } = await directChannel();
-    await expect(
-      caller(colleague).create({ agentId, autoApprove: true, delivery: { channelId } }),
-    ).rejects.toMatchObject({ code: expect.stringMatching(/BAD_REQUEST|NOT_FOUND|FORBIDDEN/) });
-    await expect(
-      caller().create({
-        agentId,
-        autoApprove: true,
-        delivery: { channelId, threadId: 'cht_elsewhere' },
-      }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Thread not found in that Channel.' });
   });
 });

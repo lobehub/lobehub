@@ -1,7 +1,13 @@
 import type { BuiltinManifestResolver, BuiltinToolResolveContext } from '@lobechat/types';
 
 import { SkillsManifest } from './manifest';
-import { appendExecutionEnvironment, deviceSystemPrompt } from './systemRole';
+import { execScriptDeviceCommandDescription } from './manifest.base';
+import {
+  appendExecutionEnvironment,
+  deviceFileDelivery,
+  deviceSystemPrompt,
+  pageSystemPrompt,
+} from './systemRole';
 import { SkillsApiName } from './types';
 
 /**
@@ -13,19 +19,6 @@ import { SkillsApiName } from './types';
  */
 const EXEC_API_NAMES = new Set<string>([
   SkillsApiName.execScript,
-  SkillsApiName.exportFile,
-  SkillsApiName.runCommand,
-]);
-
-/**
- * APIs hidden when a device is routed — the sandbox-oriented surface makes no
- * sense there. `runCommand` duplicates `lobe-local-system` runCommand on the
- * device, and `exportFile` exists to pull artifacts OUT of the sandbox; device
- * runs leave artifacts on the user's machine, where they already are. This
- * also restores the original desktop manifest shape, which only ever exposed
- * `execScript` (see `manifest.desktop.ts`).
- */
-const DEVICE_HIDDEN_API_NAMES = new Set<string>([
   SkillsApiName.exportFile,
   SkillsApiName.runCommand,
 ]);
@@ -76,7 +69,7 @@ const EXEC_ENV_FACTS: Partial<
   Record<NonNullable<BuiltinToolResolveContext['executionEnv']>, string>
 > = {
   'device':
-    'A local device is routed: `execScript` runs skill scripts on the device (archive auto-extracted, cwd = skill directory); use `lobe-local-system` runCommand for other shell commands. LobeHub-managed credentials are not available on the device.',
+    'A local device is routed: `execScript` runs skill scripts on the device without injecting credentials. Use `lobe-local-system` runCommand for other commands. For a selected managed cloud computer, check credential eligibility with `checkDeviceCredential`.',
   'device-unrouted':
     'No local device is routed; shell commands execute in the cloud sandbox this run.',
 };
@@ -119,14 +112,12 @@ const resolveUnroutedTexts = (
 /**
  * Context-aware manifest for the lobe-skills tool: prefixes the exec-class API
  * descriptions with where they actually run, derived from the resolved
- * execution plan (see `BuiltinToolResolveContext.executionEnv`). Device runs
- * additionally drop the sandbox-only APIs (`runCommand` / `exportFile`).
+ * execution plan (see `BuiltinToolResolveContext.executionEnv`). The remote
+ * device exports through the gateway, not through a sandbox or a CLI login.
  */
 export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
-  // `local` is a routed device too — the user's own desktop, kept distinct
-  // only so local-system can return images (`executionPlanToManifestExecutionEnv`).
-  // The server runtime gets the same `activeDeviceId` and refuses sandbox
-  // runCommand / exportFile, so the manifest must not offer them either.
+  // Desktop-local files need no gateway export. Both device modes use the
+  // local-system shell rather than the sandbox shell.
   const executionEnv = context.executionEnv === 'local' ? 'device' : context.executionEnv;
   const basePreamble = executionEnv && EXEC_ENV_PREAMBLES[executionEnv];
   const isPageScope = context.scope === 'page';
@@ -135,31 +126,60 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
       ? {
           ...SkillsManifest,
           api: SkillsManifest.api.filter((api) => !PAGE_HIDDEN_API_NAMES.has(api.name)),
+          systemRole: pageSystemPrompt,
         }
       : SkillsManifest;
   }
 
   const isDeviceRun = executionEnv === 'device';
   const isHidden = (name: string) =>
-    (isDeviceRun && DEVICE_HIDDEN_API_NAMES.has(name)) ||
+    (isDeviceRun && name === SkillsApiName.runCommand) ||
+    (context.executionEnv === 'local' && name === SkillsApiName.exportFile) ||
     (isPageScope && PAGE_HIDDEN_API_NAMES.has(name));
   const unrouted =
     executionEnv === 'device-unrouted'
       ? resolveUnroutedTexts(context.executionEnvUnroutedReason)
       : {};
   const preamble = unrouted.preamble ?? basePreamble;
-  const fact = unrouted.fact ?? (executionEnv && EXEC_ENV_FACTS[executionEnv]);
-  const baseSystemRole = isDeviceRun ? deviceSystemPrompt : SkillsManifest.systemRole;
+  const fact =
+    context.executionEnv === 'device'
+      ? `${EXEC_ENV_FACTS.device} ${deviceFileDelivery}`
+      : (unrouted.fact ?? (executionEnv && EXEC_ENV_FACTS[executionEnv]));
+  const baseSystemRole = isDeviceRun
+    ? deviceSystemPrompt
+    : isPageScope
+      ? pageSystemPrompt
+      : SkillsManifest.systemRole;
 
   return {
     ...SkillsManifest,
     api: SkillsManifest.api
       .filter((api) => !isHidden(api.name))
-      .map((api) =>
-        EXEC_API_NAMES.has(api.name)
-          ? { ...api, description: `${preamble} ${api.description}` }
-          : api,
-      ),
+      .map((api) => {
+        if (context.executionEnv === 'device' && api.name === SkillsApiName.exportFile)
+          return {
+            ...api,
+            description:
+              'Upload a finished file (up to 20 MiB) inside the selected device working directory. Returns a chat download URL; no device-side login is needed.',
+            humanIntervention: 'required' as const,
+          };
+        if (!EXEC_API_NAMES.has(api.name)) return api;
+        const described = { ...api, description: `${preamble} ${api.description}` };
+        if (!isDeviceRun || api.name !== SkillsApiName.execScript) return described;
+        // A device run's execScript goes through Local System on the device, so
+        // `command` must not carry the sandbox's `/bin/sh` default.
+        const { properties } = api.parameters;
+        return {
+          ...described,
+          parameters: {
+            ...api.parameters,
+            properties: {
+              ...properties,
+              command: { ...properties.command, description: execScriptDeviceCommandDescription },
+            },
+          },
+        };
+      }),
     systemRole: fact ? appendExecutionEnvironment(baseSystemRole, fact) : baseSystemRole,
   };
 };

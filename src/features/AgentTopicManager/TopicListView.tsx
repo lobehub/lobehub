@@ -44,7 +44,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 6px;
     align-items: baseline;
 
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -69,7 +69,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: ${densityVars.contentGap};
     align-items: center;
 
-    padding-block: 10px;
+    padding-block: ${densityVars.spaceMd};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -101,7 +101,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: ${densityVars.contentGap};
     align-items: center;
 
-    padding-block: 10px;
+    padding-block: ${densityVars.spaceMd};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 

@@ -14,10 +14,12 @@ import { registerCompletionCommand } from './commands/completion';
 import { registerConfigCommand } from './commands/config';
 import { registerConnectCommand } from './commands/connect';
 import { registerConnectorCommand } from './commands/connector';
+import { registerCredCommand } from './commands/cred';
 import { registerDashboardCommand } from './commands/dashboard';
 import { registerDeviceCommand } from './commands/device';
 import { registerDocCommand } from './commands/doc';
 import { registerDoctorCommand } from './commands/doctor';
+import { registerEmojiCommand } from './commands/emoji';
 import { registerEvalCommand } from './commands/eval';
 import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
@@ -105,6 +107,7 @@ export function createProgram() {
   registerArtboardCommand(program);
   registerChannelCommand(program);
   registerCardCommand(program);
+  registerEmojiCommand(program);
   registerGenerateCommand(program);
   registerGoalCommand(program);
   registerFileCommand(program);
@@ -127,6 +130,7 @@ export function createProgram() {
   registerWidgetCommand(program);
   registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
+  registerCredCommand(program);
   registerWebhookCommand(program);
   registerAutomationCommand(program);
   registerWorkspaceCommand(program);

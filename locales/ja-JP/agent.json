@@ -915,7 +915,6 @@
   "webhook.actions.usage": "呼び出し方法",
   "webhook.autoApproveTag": "自動承認",
   "webhook.cancel": "キャンセル",
-  "webhook.channel.readOnly": "結果はこのチャンネルに投稿されます。実行内容はlh CLIまたはエージェントへの依頼で変更できます。ここでは名前の変更や削除が可能です。",
   "webhook.create": "Webhookを作成",
   "webhook.created.done": "完了",
   "webhook.created.title": "Webhookを作成しました",

@@ -341,10 +341,13 @@ export class GatewayHttpClient {
     args?: string[];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
+    codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
     /** Codex Plan switch; see `AgentRunRequestMessage.collaborationMode`. */
     collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by a managed device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
     deviceId?: string;
     /** Image attachments forwarded into the `agent_run_request` message. */
@@ -362,6 +365,8 @@ export class GatewayHttpClient {
      */
     runCredential?: AgentRunCredential;
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     timeout?: number;
     topicId: string;
     userId: string;
@@ -391,8 +396,14 @@ export class GatewayHttpClient {
     }
     const data = await res.json().catch(() => null);
     if (data && (data.success === false || data.status === 'rejected')) {
+      // A device's own refusal (`status: 'rejected'` + free-text reason) is tagged
+      // so callers can show its reason; a gateway code in `error` stays verbatim.
+      const rejection =
+        data.status === 'rejected' && typeof data.reason === 'string' && data.reason.trim()
+          ? `DEVICE_REJECTED: ${data.reason.trim()}`
+          : undefined;
       return {
-        error: data.error ?? data.reason ?? 'DEVICE_REJECTED',
+        error: rejection ?? data.error ?? data.reason ?? 'DEVICE_REJECTED',
         success: false,
       };
     }

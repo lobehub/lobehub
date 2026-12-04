@@ -1,73 +1,106 @@
 'use client';
 
-import { cssVar, Grid, Text } from '@lobehub/ui';
+import { formatUsd } from '@lobechat/utils';
+import { Flexbox, Grid, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentStatCardsSkeleton } from '@/components/Skeleton/AgentStatistics';
 import StatisticCard from '@/components/StatisticCard';
-import { type AgentUsageStats } from '@/types/usage/usageRecord';
+import type { AgentUsageStats } from '@/types/usage/usageRecord';
 import { formatNumber, formatUsageValue } from '@/utils/format';
 
+import { getStatCardUsage, type UsageTokenSummary } from './statCardUsage';
+
 interface StatCardsProps {
+  isHeterogeneous?: boolean;
   isLoading?: boolean;
   rangeLabel: string;
-  summary: AgentUsageStats['summary'];
+  sources?: AgentUsageStats['sources'];
+  summary: UsageTokenSummary;
 }
 
-const desc = (text: string) => (
-  <Text fontSize={12} type={'secondary'}>
-    {text}
-  </Text>
+const StatCards = memo<StatCardsProps>(
+  ({ summary, sources, isHeterogeneous, isLoading, rangeLabel }) => {
+    const { t } = useTranslation('spend');
+
+    if (isLoading) return <AgentStatCardsSkeleton />;
+
+    const { costs, tokensNotReported } = getStatCardUsage(summary, sources, isHeterogeneous);
+    const rangeSuffix = ` · ${rangeLabel}`;
+
+    return (
+      <Grid gap={8} maxItemWidth={240} rows={costs.length + 1}>
+        {costs.map(({ billing, cacheSavings, costNotReported, totalCost, unpricedRequests }) => {
+          const isSystem = billing === 'system';
+          const notes = [
+            !isSystem && t('usageStats.cards.notCharged'),
+            cacheSavings > 0 &&
+              t('usageStats.cards.cacheSaved', {
+                amount: isSystem ? `$${formatNumber(cacheSavings, 2)}` : formatUsd(cacheSavings),
+              }),
+            unpricedRequests > 0 &&
+              t(
+                isSystem
+                  ? 'usageStats.cards.unpricedSystem'
+                  : 'usageStats.cards.unpricedSubscription',
+                { count: unpricedRequests },
+              ),
+          ].filter((note) => note !== false);
+
+          return (
+            <StatisticCard
+              key={billing}
+              statistic={{
+                description: notes.length > 0 && (
+                  <Flexbox gap={4}>
+                    {notes.map((note) => (
+                      <Text fontSize={12} key={note} type={'secondary'}>
+                        {note}
+                      </Text>
+                    ))}
+                  </Flexbox>
+                ),
+                value: costNotReported
+                  ? t('usageStats.notReported')
+                  : isSystem
+                    ? `$${formatNumber(totalCost, 2)}`
+                    : formatUsd(totalCost),
+              }}
+              title={
+                t(isSystem ? 'usageStats.cards.systemCost' : 'usageStats.cards.subscriptionCost') +
+                rangeSuffix
+              }
+            />
+          );
+        })}
+        <StatisticCard
+          title={t('usageStats.cards.token') + rangeSuffix}
+          statistic={{
+            description: !tokensNotReported && (
+              <Flexbox gap={4}>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('usageStats.cards.tokenDesc', {
+                    input: formatUsageValue(summary.inputTokens),
+                    output: formatUsageValue(summary.outputTokens),
+                  })}
+                </Text>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('usageStats.cards.cacheDesc', {
+                    rate: String(Math.round(summary.cacheHitRate * 100)),
+                    read: formatUsageValue(summary.cacheReadTokens),
+                  })}
+                </Text>
+              </Flexbox>
+            ),
+            value: tokensNotReported
+              ? t('usageStats.notReported')
+              : formatUsageValue(summary.totalTokens),
+          }}
+        />
+      </Grid>
+    );
+  },
 );
-
-const StatCards = memo<StatCardsProps>(({ summary, isLoading, rangeLabel }) => {
-  const { t } = useTranslation('spend');
-  const suffix = ` · ${rangeLabel}`;
-
-  // Same shape as the route skeleton, so the route → data wait hands over
-  // without the cards flashing `$0.00` behind a spinner.
-  if (isLoading) return <AgentStatCardsSkeleton />;
-
-  return (
-    <Grid gap={8} maxItemWidth={240} rows={3}>
-      <StatisticCard
-        title={t('usageStats.cards.cost') + suffix}
-        statistic={{
-          precision: 2,
-          prefix: '$',
-          value: formatNumber(summary.totalCost, 2),
-        }}
-      />
-      <StatisticCard
-        title={t('usageStats.cards.cacheSavings') + suffix}
-        statistic={{
-          description: desc(
-            t('usageStats.cards.cacheDesc', {
-              rate: String(Math.round(summary.cacheHitRate * 100)),
-              read: formatUsageValue(summary.cacheReadTokens),
-            }),
-          ),
-          precision: 2,
-          prefix: '$',
-          value: formatNumber(summary.cacheSavings, 2),
-          valueStyle: { color: cssVar.colorSuccess },
-        }}
-      />
-      <StatisticCard
-        title={t('usageStats.cards.token') + suffix}
-        statistic={{
-          description: desc(
-            t('usageStats.cards.tokenDesc', {
-              input: formatUsageValue(summary.inputTokens),
-              output: formatUsageValue(summary.outputTokens),
-            }),
-          ),
-          value: formatUsageValue(summary.totalTokens),
-        }}
-      />
-    </Grid>
-  );
-});
 
 export default StatCards;

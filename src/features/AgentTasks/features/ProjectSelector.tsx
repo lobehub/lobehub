@@ -15,13 +15,16 @@ import { type ProjectListItem, useCurrentProjectList, useProjectStore } from '@/
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 import { filterProjectsByName } from './projectSelectorModel';
 
 const styles = stylex.create({
   searchInput: {
     'width': '100%',
-    'paddingBlock': 6,
+    'paddingBlock': densityTokens['--lobe-density-space-xs'],
     'paddingInline': 10,
     'borderWidth': 0,
     'borderBlockEndWidth': 1,
@@ -77,6 +80,7 @@ interface ProjectSelectorProps {
 const ProjectSelector = memo<ProjectSelectorProps>(
   ({ children, disabledReason, fullWidth, onChange, subtaskCount = 0, taskIdentifier, value }) => {
     const { t } = useTranslation('chat');
+    const tokens = useDensityTokens();
     const enabled = useUserStore(labPreferSelectors.enableProjects);
     const { allowed: canEdit, reason } = usePermission('create_content');
     const updateTask = useTaskStore((s) => s.updateTask);
@@ -205,7 +209,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
                 avatar={option.project.avatar}
                 id={option.project.id}
                 name={option.project.name}
-                size={18}
+                size={tokens.iconSize}
               />
             ) : (
               <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={16} />
@@ -239,8 +243,8 @@ const ProjectSelector = memo<ProjectSelectorProps>(
         <>
           {options.length > 0 && (
             <Flexbox
-              gap={4}
-              padding={8}
+              gap={densityVars.space2xs}
+              padding={densityVars.spaceSm}
               ref={listRef}
               style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
             >

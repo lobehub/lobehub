@@ -4,7 +4,14 @@ import type { AccountPoolUnavailableErrorData } from '@lobechat/types';
 import { Button, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import dayjs from 'dayjs';
-import { CircleOffIcon, HourglassIcon, LayersIcon, RotateCw, ServerOffIcon } from 'lucide-react';
+import {
+  CircleArrowUpIcon,
+  CircleOffIcon,
+  HourglassIcon,
+  LayersIcon,
+  RotateCw,
+  ServerOffIcon,
+} from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +26,7 @@ const ICONS: Record<AccountPoolUnavailableErrorData['reason'], typeof LayersIcon
   'exhausted': HourglassIcon,
   'not-found': LayersIcon,
   'offline': ServerOffIcon,
+  'outdated': CircleArrowUpIcon,
   'provider-mismatch': LayersIcon,
 };
 
@@ -57,7 +65,7 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(({ data
             {t('heteroAgent.accountPool.error.viewPool')}
           </Button>
           {onRetry && (
-            <Button icon={<Icon icon={RotateCw} />} type={'primary'} onClick={onRetry}>
+            <Button icon={<Icon icon={RotateCw} />} variant={'primary'} onClick={onRetry}>
               {t('heteroAgent.accountPool.error.retry')}
             </Button>
           )}

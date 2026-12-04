@@ -49,6 +49,7 @@ app.post('/v1/messages', requireHeteroModelInvocation('anthropic-messages'), asy
     const { response } = await invokeServerDefaultModel({
       agentType,
       model: claims.model,
+      operationId: claims.operation_id,
       payload: normalizeAnthropicRequest(request, SERVER_DEFAULT_MODEL_ALIAS, {
         unwrapSystemReminders,
       }),

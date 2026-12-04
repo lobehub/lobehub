@@ -90,3 +90,42 @@ describe('folding a turn with an MCP App view', () => {
     expect(blockIds(finalSegments)).toEqual(['step-4']);
   });
 });
+
+describe('folding a turn with an A2UI card', () => {
+  const card = (id: string, state?: Record<string, unknown>) =>
+    ({
+      apiName: 'renderUI',
+      id,
+      identifier: 'lobe-a2ui',
+      result: { content: 'ok', id: `${id}-r`, state },
+    }) as any;
+  const drawn = { surface: { operations: [], surfaceId: 'profile' } };
+
+  const cardBlocks = [
+    { content: '', id: 'step-1', tools: [tool('t1', 'search_city')] },
+    {
+      content: '',
+      id: 'step-2',
+      tools: [card('c-failed'), card('c-ok', drawn)],
+    },
+    { content: 'Here is your card.', id: 'step-3' },
+  ] as AssistantContentBlock[];
+
+  it('lifts the drawn card out of the fold with the mcp_apps flag off, and folds the failed draw', () => {
+    const chain = view(cardBlocks, false);
+    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments, {
+      enableMcpApps: false,
+    });
+
+    const toolIds = (segments: GroupRenderSegment[]) =>
+      segments.flatMap((segment) =>
+        segment.kind === 'workflow'
+          ? segment.blocks.flatMap((block) => block.tools?.map((t) => t.id) ?? [])
+          : [],
+      );
+
+    expect(toolIds(liftedSegments)).toEqual(['c-ok']);
+    expect(toolIds(processSegments)).toEqual(['t1', 'c-failed']);
+    expect(blockIds(finalSegments)).toEqual(['step-3']);
+  });
+});

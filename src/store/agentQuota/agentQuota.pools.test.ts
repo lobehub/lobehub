@@ -98,4 +98,91 @@ describe('account pools', () => {
       useAgentQuotaStore.getState().setQuotaPoolMember({ accountId: 'acc-1', poolId: 'p1' }),
     ).rejects.toThrow('FORBIDDEN');
   });
+
+  it('moves a dragged account at once, then re-reads the pool and its status', async () => {
+    const member = (accountId: string, priority: number) => ({
+      accountId,
+      paused: false,
+      priority,
+    });
+    const before = pool('p1', {
+      members: [member('a', 0), member('b', 1), member('c', 2)] as never,
+    });
+    const listPools = vi
+      .spyOn(agentQuotaService, 'listPools')
+      .mockResolvedValueOnce([before] as never);
+    vi.spyOn(agentQuotaService, 'createPool').mockResolvedValue({} as never);
+    await act(() => useAgentQuotaStore.getState().createQuotaPool({ name: 'seed' }));
+    const getPoolStatus = vi
+      .spyOn(agentQuotaService, 'getPoolStatus')
+      .mockResolvedValue({ accounts: [] } as never);
+
+    let settle!: () => void;
+    const reorder = vi
+      .spyOn(agentQuotaService, 'reorderPoolMembers')
+      .mockReturnValue(new Promise((resolve) => (settle = () => resolve([] as never))));
+    listPools.mockResolvedValueOnce([
+      pool('p1', { members: [member('c', 0), member('a', 1), member('b', 2)] as never }),
+    ] as never);
+
+    let saving!: Promise<void>;
+    act(() => {
+      saving = useAgentQuotaStore.getState().reorderQuotaPoolMembers('p1', ['c', 'a', 'b']);
+    });
+    await vi.waitFor(() =>
+      expect(pools()?.[0].members.map((m) => [m.accountId, m.priority])).toEqual([
+        ['c', 0],
+        ['a', 1],
+        ['b', 2],
+      ]),
+    );
+
+    settle();
+    await act(() => saving);
+    expect(reorder).toHaveBeenCalledWith('p1', ['c', 'a', 'b']);
+    expect(getPoolStatus).toHaveBeenCalledWith('p1');
+    expect(pools()?.[0].members.map((m) => m.accountId)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('saves overlapping reorders of a pool one after another', async () => {
+    const member = (accountId: string, priority: number) => ({
+      accountId,
+      paused: false,
+      priority,
+    });
+    const listPools = vi
+      .spyOn(agentQuotaService, 'listPools')
+      .mockResolvedValue([
+        pool('p1', { members: [member('a', 0), member('b', 1)] as never }),
+      ] as never);
+    vi.spyOn(agentQuotaService, 'createPool').mockResolvedValue({} as never);
+    await act(() => useAgentQuotaStore.getState().createQuotaPool({ name: 'seed' }));
+    vi.spyOn(agentQuotaService, 'getPoolStatus').mockResolvedValue({ accounts: [] } as never);
+
+    const calls: string[][] = [];
+    let settleFirst!: () => void;
+    vi.spyOn(agentQuotaService, 'reorderPoolMembers').mockImplementation(
+      async (_poolId, accountIds) => {
+        calls.push(accountIds);
+        if (calls.length === 1) await new Promise<void>((resolve) => (settleFirst = resolve));
+        return [] as never;
+      },
+    );
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = useAgentQuotaStore.getState().reorderQuotaPoolMembers('p1', ['b', 'a']);
+      second = useAgentQuotaStore.getState().reorderQuotaPoolMembers('p1', ['a', 'b']);
+    });
+    await vi.waitFor(() => expect(calls).toEqual([['b', 'a']]));
+
+    settleFirst();
+    await act(() => Promise.all([first, second]));
+    expect(calls).toEqual([
+      ['b', 'a'],
+      ['a', 'b'],
+    ]);
+    expect(listPools).toHaveBeenCalled();
+  });
 });

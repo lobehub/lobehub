@@ -2,6 +2,8 @@
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
+import { CUSTOM_EXTERNAL_AGENT_TYPE, isExternalAgentType } from '@lobechat/heterogeneous-agents';
+import { resolveExternalAgentId } from '@lobechat/types';
 import { confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,15 +12,18 @@ import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ProductLogo } from '@/components/Branding';
 import { CONNECTABLE_PROVIDERS, getConnectableProvider } from '@/features/ConnectAgent/providers';
+import { ExternalAgentIcon } from '@/features/HeterogeneousAgent/clientConfig';
 import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
 
+import { type ExternalAgentPick, openExternalAgentPicker } from './ExternalAgentPicker';
 import {
   type DriverTarget,
   planDriverSwitch,
+  planDriverSwitchPromptNote,
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
@@ -27,7 +32,7 @@ const HARNESS = 'lobehub';
 
 interface AgentDriverSelectProps {
   agentId: string;
-  /** False when something else owns the choice, e.g. an agent bound to a device. */
+  /** False when the viewer may not edit this agent. */
   canEdit: boolean;
 }
 
@@ -74,18 +79,22 @@ DriverTile.displayName = 'DriverTile';
 
 /**
  * Which engine runs this agent: LobeHub Harness, where the model, tools and instruction are
- * all chosen on this agent, or a heterogeneous agent (Claude Code, Codex, …) that brings its
- * own runtime. It is one field whose value is the current driver — choosing another asks
- * first, because what can be configured below changes with it.
+ * all chosen on this agent, a heterogeneous agent CLI (Claude Code, Codex, …) that brings its
+ * own runtime, or an external agent — one with its own runtime, identity and memory (OpenClaw,
+ * Hermes, or any agent registered on a device). It is one field whose value is the current
+ * driver — choosing another asks first, because what can be configured below changes with it.
  *
- * Remote platform drivers (OpenClaw, Hermes) are listed but cannot be picked here: they only
- * exist bound to a device, and picking the device is part of creating them.
+ * An external agent lives on one device, so choosing one first opens a picker for the device
+ * and the agent found on it.
  */
 const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) => {
   const { t } = useTranslation('setting');
-  const heterogeneousProvider = useAgentStore(
-    (s) => agentSelectors.getAgentConfigById(agentId)(s)?.agencyConfig?.heterogeneousProvider,
+  const agencyConfig = useAgentStore(
+    (s) => agentSelectors.getAgentConfigById(agentId)(s)?.agencyConfig,
   );
+  const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
+  const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
+  const isPrivateAgent = useAgentStore((s) => s.agentMap[agentId]?.visibility === 'private');
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const defaults = useUserStore(settingsSelectors.defaultAgentConfig);
   const { isShared } = useAgentShareSupported(agentId);
@@ -95,6 +104,11 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
   const current = heterogeneousProvider?.type ?? HARNESS;
 
   const switchTo = (target: DriverTarget, name: string) => {
+    const promptNote = planDriverSwitchPromptNote({
+      currentType: heterogeneousProvider?.type,
+      target,
+    });
+
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
       okText: t('settingAgent.driver.switchOk'),
@@ -102,10 +116,18 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
       content: (
         <Flexbox gap={8}>
           <Text>{t('settingAgent.driver.switchKeepTopics', { name })}</Text>
-          {!heterogeneousProvider && target.kind === 'hetero' && (
+          {promptNote === 'loses' && (
             <Text type={'warning'}>{t('settingAgent.driver.switchLosesPrompt', { name })}</Text>
           )}
-          {target.kind === 'harness' && <Text>{t('settingAgent.driver.switchBackHarness')}</Text>}
+          {promptNote === 'adds' && (
+            <Text>{t('settingAgent.driver.switchAddsPrompt', { name })}</Text>
+          )}
+          {promptNote === 'backHarness' && (
+            <Text>{t('settingAgent.driver.switchBackHarness')}</Text>
+          )}
+          {promptNote === 'backHarnessTools' && (
+            <Text>{t('settingAgent.driver.switchBackHarnessTools')}</Text>
+          )}
         </Flexbox>
       ),
       onOk: async () => {
@@ -142,13 +164,33 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
     });
   };
 
+  const pickExternal = (preferredType: string) =>
+    openExternalAgentPicker({
+      current: {
+        deviceId: agencyConfig?.boundDeviceId,
+        externalAgentId: resolveExternalAgentId(heterogeneousProvider ?? undefined),
+        type: heterogeneousProvider?.type,
+      },
+      isPrivateAgent,
+      isWorkspaceAgent,
+      onConfirm: ({ deviceId, externalAgentId, title, type }: ExternalAgentPick) =>
+        switchTo({ deviceId, externalAgentId, kind: 'external', type }, title),
+      preferredType,
+    });
+
   const choose = (value: string) => {
+    if (value === HARNESS) {
+      if (value !== current) switchTo({ kind: 'harness' }, harnessName);
+      return;
+    }
+
+    // An external agent is picked together with its device — also to move the current one to
+    // another device or another agent there.
+    if (isExternalAgentType(value)) return pickExternal(value);
+
     if (value === current) return;
-
-    if (value === HARNESS) return switchTo({ kind: 'harness' }, harnessName);
-
     const provider = getConnectableProvider(value as never);
-    if (!provider || provider.kind === 'platform') return;
+    if (!provider) return;
     switchTo({ command: provider.command, kind: 'hetero', type: provider.type }, provider.title);
   };
 
@@ -167,7 +209,7 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
 
   const providerTile = (provider: (typeof CONNECTABLE_PROVIDERS)[number]) => (
     <DriverTile
-      disabled={!canEdit || (provider.kind === 'platform' && provider.type !== current)}
+      disabled={!canEdit}
       icon={<provider.brand.Avatar size={20} />}
       key={provider.type}
       label={provider.title}
@@ -203,13 +245,22 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
       {group(
         t('settingAgent.driver.groupCli'),
         grid(
-          CONNECTABLE_PROVIDERS.filter((p) => p.kind !== 'platform').map((p) => providerTile(p)),
+          CONNECTABLE_PROVIDERS.filter((p) => p.kind !== 'external').map((p) => providerTile(p)),
         ),
       )}
       {group(
-        t('settingAgent.driver.groupRemote'),
+        t('settingAgent.driver.groupExternal'),
         grid(
-          CONNECTABLE_PROVIDERS.filter((p) => p.kind === 'platform').map((p) => providerTile(p)),
+          <>
+            {CONNECTABLE_PROVIDERS.filter((p) => p.kind === 'external').map((p) => providerTile(p))}
+            <DriverTile
+              disabled={!canEdit}
+              icon={<ExternalAgentIcon.Avatar size={20} />}
+              label={t('settingAgent.driver.externalCustom')}
+              selected={current === CUSTOM_EXTERNAL_AGENT_TYPE}
+              onChoose={() => choose(CUSTOM_EXTERNAL_AGENT_TYPE)}
+            />
+          </>,
         ),
       )}
     </Flexbox>

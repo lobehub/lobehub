@@ -38,7 +38,9 @@ export interface HeteroExecImageRef {
  * `permissionMode` (Claude Code) rides the same
  * envelope for the same reason: an `lh` that predates it unwraps `content` and
  * keeps allowing everything, rather than failing on an unknown flag. The
- * Codex Plan switch (`collaborationMode`) rides it for the same reason.
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before.
  */
 export const buildHeteroExecStdinPayload = (params: {
   collaborationMode?: CodexCollaborationMode;
@@ -48,6 +50,11 @@ export const buildHeteroExecStdinPayload = (params: {
   prompt: string;
   resumeFallbackSystemContext?: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
   const {
     collaborationMode,
@@ -57,10 +64,16 @@ export const buildHeteroExecStdinPayload = (params: {
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt,
   } = params;
   const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
 
-  if (resumeFallbackSystemContext !== undefined || permissionMode || collaborationMode) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt
+  ) {
     return JSON.stringify({
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
@@ -74,6 +87,7 @@ export const buildHeteroExecStdinPayload = (params: {
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

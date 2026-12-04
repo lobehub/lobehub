@@ -1,3 +1,4 @@
+import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import { dateTimeSchema } from './common.type';
@@ -64,6 +65,11 @@ export type RunToolCall = z.infer<typeof RunToolCallSchema>;
 
 export const RunUsageSchema = z
   .object({
+    /**
+     * Part of `inputTokens` the provider read from its prompt cache; `null`
+     * when the provider did not report it or the run's state is no longer kept.
+     */
+    cachedInputTokens: z.number().int().nullable(),
     inputTokens: z.number().int(),
     llmCalls: z.number().int(),
     outputTokens: z.number().int(),
@@ -227,6 +233,22 @@ export const CreateRunRequestSchema = z
     groupId: z.string().min(1).optional(),
     /** The user message that starts the run. */
     input: z.string().min(1),
+    /** Run on this model instead of the agent's own; give `provider` with it. */
+    model: z.string().min(1).optional(),
+    /** The provider of `model`, e.g. `lobehub` or `openai`. */
+    provider: z.string().min(1).optional(),
+    reasoningEffort: ReasoningEffortLevelSchema.optional().meta({
+      description:
+        "Reasoning effort for every model call of this run, one of the levels the run's model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. The run's model is `model` when given, else the one the conversation is pinned to, else the agent's. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to keep the model's reasoning settings.",
+    }),
+    /**
+     * `none` sends the model only the agent's system role, the conversation,
+     * `contexts` and `tools`: no built-in LobeHub tools, and none of the
+     * runtime context LobeHub adds (agent identity, model info, date,
+     * workspace links, memory, skills, agent management). The prompt prefix
+     * then changes only when your own input does. Default `default`.
+     */
+    runtimePrompt: z.enum(['default', 'none']).optional(),
     /**
      * Start later instead of now (UTC ISO-8601, in the future). Nothing runs
      * until then: the response has status `scheduled` and no run id yet.
@@ -241,6 +263,16 @@ export const CreateRunRequestSchema = z
      * run parks as `waiting_for_tool_results` until you post the results.
      */
     tools: z.array(RunFunctionToolSchema).max(64).optional(),
+    toolChoice: z
+      .union([
+        z.enum(['auto', 'none', 'required']),
+        z.object({ name: z.string().min(1), type: z.literal('function') }).strict(),
+      ])
+      .optional()
+      .meta({
+        description:
+          'Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible.',
+      }),
     /** Continue an existing conversation instead of starting a new one. */
     topicId: z.string().min(1).optional(),
   })
@@ -264,6 +296,32 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.groupId || !data.approvalMode, {
     message: 'approvalMode is not supported on group runs',
     path: ['approvalMode'],
+  })
+  .refine((data) => Boolean(data.model) === Boolean(data.provider), {
+    message: 'Give `model` and `provider` together',
+    path: ['model'],
+  })
+  .refine((data) => !data.groupId || !data.model, {
+    message: 'A model override is not supported on group runs',
+    path: ['model'],
+  })
+  .refine(
+    (data) =>
+      typeof data.toolChoice !== 'object' ||
+      !!data.tools?.some((tool) => tool.name === (data.toolChoice as { name: string }).name),
+    { message: "toolChoice must name one of the run's tools", path: ['toolChoice'] },
+  )
+  .refine((data) => !data.toolChoice || (!data.groupId && !data.scheduledAt), {
+    message: 'toolChoice is not supported on group or scheduled runs',
+    path: ['toolChoice'],
+  })
+  .refine((data) => !data.reasoningEffort || (!data.groupId && !data.scheduledAt), {
+    message: 'reasoningEffort is not supported on group or scheduled runs',
+    path: ['reasoningEffort'],
+  })
+  .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
+    message: 'runtimePrompt is not supported on group or scheduled runs',
+    path: ['runtimePrompt'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
@@ -378,6 +436,11 @@ export const SubmitRunToolResultsRequestSchema = z
           .object({
             /** The tool call id from `pendingToolCalls` / `tool_results.required`. */
             callId: z.string().min(1),
+            /**
+             * Already-uploaded images that belong to this result, such as a
+             * screenshot the tool took. A vision model sees them with the output.
+             */
+            fileIds: z.array(z.string().min(1)).max(8).optional(),
             /** The tool's output, as the model will read it. */
             output: z.string(),
           })

@@ -14,6 +14,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
 
 type GenerationMediaMode = 'image' | 'music' | 'video';
 
@@ -36,7 +37,7 @@ const styles = createStaticStyles(({ css }) => ({
     line-height: 1.2;
   `,
   heroText: css`
-    font-size: 24px;
+    font-size: ${densityVars.headingFontSize};
     font-weight: 600;
     line-height: 1.2;
   `,
@@ -44,6 +45,11 @@ const styles = createStaticStyles(({ css }) => ({
     width: 30px;
     height: 30px;
     padding-inline: 0;
+
+    html[data-density='compact'] & {
+      width: 26px;
+      height: 26px;
+    }
   `,
   toolbarLabel: css`
     display: none;

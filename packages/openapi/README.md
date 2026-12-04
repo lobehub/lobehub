@@ -4,6 +4,8 @@ LobeHub's public REST API (`/api/v1`), built with Hono + zod. `openapi.yml` is g
 
 This file documents the conventions every route follows. The same text ships in the spec's `info.description`.
 
+The running app serves the spec three ways, all built from the same routes: `GET /api/v1/openapi.json`, the Scalar reference at `GET /api/v1/docs`, and an [llms.txt](https://llmstxt.org) pair for AI agents rendered by `src/llms.ts`: `GET /api/v1/llms.txt` (caller rules, guide links, one line per operation) and `GET /api/v1/llms-full.txt` (every operation's parameters, request body and response payload as TypeScript types, plus the shared types they reference).
+
 ## Errors
 
 Every error answers with the shared `ApiError` body:

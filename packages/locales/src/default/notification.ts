@@ -138,6 +138,21 @@ export default {
   'inbox.title': 'Notifications',
   'inbox.unread': 'Unread',
   'inbox.viewDetail': 'View details',
+  'managed_device_funds_exhausted':
+    'Your cloud device time is used up, so {{suspended}} running cloud device(s) were paused. Their disks are kept. Upgrade your plan or add balance to keep using them.',
+  'managed_device_funds_exhausted_action': 'View usage',
+  'managed_device_funds_exhausted_title': 'Cloud device time used up',
+  'oauth_app_alert_device_approval_drop':
+    'Fewer than 30% of device sign-ins to {{app}} were completed in the last 24 hours, down from the past week. Users may be stuck on the confirmation page.',
+  'oauth_app_alert_device_approval_drop_title': '{{app}}: Device sign-ins are failing',
+  'oauth_app_alert_error_spike':
+    'At least a quarter of the API calls made by {{app}} failed in the last hour, more than twice the rate of the hours before.',
+  'oauth_app_alert_error_spike_title': '{{app}}: Error rate spiked',
+  'oauth_app_alert_idle_30d':
+    '{{app}} has not been used for 30 days. Disable it if it is no longer needed, so its credentials cannot be misused.',
+  'oauth_app_alert_idle_30d_title': '{{app}}: App unused for 30 days',
+  'oauth_app_alert_server_errors': '{{app}} received 10 or more server errors in the last hour.',
+  'oauth_app_alert_server_errors_title': '{{app}}: Server errors increased',
   'promotion_gift_granted': '${{credits}} in bonus balance has been added to your account.',
   'promotion_gift_granted_card_binding':
     'Thanks for adding a payment method — ${{credits}} in bonus balance has been added to your account.',
@@ -163,31 +178,40 @@ export default {
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
   'channel_mentioned_title': 'You were mentioned in a channel',
+  'channel_opening_budget_exhausted_agent':
+    'The Agent\'s budget is used up, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_member':
+    'Your member budget is used up, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_personal':
+    'Your account is out of usage, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Top up or upgrade your plan to restore it.',
+  'channel_opening_budget_exhausted_title': "Agents can't acknowledge your requests",
+  'channel_opening_budget_exhausted_workspace':
+    'The workspace is out of balance, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Top up the workspace to restore it.',
   'document_mentioned': '{{actorLabel}} mentioned you in "{{documentTitle}}".',
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
   'subscription_one_time_expired_detail':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} to get your benefits back.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} to get your benefits back, including its monthly cloud machine runtime.',
   'subscription_one_time_expired_discontinued':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; see the plans page for the plans on sale.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits. {{plan}} is no longer offered; see the plans page for the plans on sale, which include cloud machine runtime every month.',
   'subscription_one_time_expired_discontinued_action': 'View plans',
   'subscription_one_time_expired_discontinued_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring_discontinued':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, see the plans page for the plans on sale.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits. {{plan}} is no longer offered; once it ends, see the plans page for the plans on sale, which include cloud machine runtime every month.',
   'subscription_one_time_expired_legacy':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; {{successor}} is the plan that replaces it.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits. {{plan}} is no longer offered; {{successor}} is the plan that replaces it, with cloud machine runtime included every month.',
   'subscription_one_time_expired_legacy_action': 'View {{successor}}',
   'subscription_one_time_expired_legacy_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expired_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} on the plans page once it ends to get these benefits back.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} on the plans page once it ends to get these benefits back, including its monthly cloud machine runtime.',
   'subscription_one_time_expiring_action': 'View plans',
   'subscription_one_time_expiring_final_action': 'View plans',
   'subscription_one_time_expiring_final_title': 'Your {{plan}} plan ends within 24 hours',
   'subscription_one_time_expiring_legacy':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, {{successor}} is the plan that replaces it.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits. {{plan}} is no longer offered; once it ends, {{successor}} is the plan that replaces it, with cloud machine runtime included every month.',
   'subscription_one_time_expiring_title': 'Your {{plan}} plan ends in {{days}} days',
   'subscription_payment_failed':
     'Your subscription renewal payment failed. Please update your payment method to keep your subscription active.',

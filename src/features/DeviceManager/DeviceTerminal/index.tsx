@@ -5,7 +5,6 @@ import { Button, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
-  CloudIcon,
   CloudOffIcon,
   LoaderCircleIcon,
   MonitorOffIcon,
@@ -107,7 +106,7 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
           <TerminalState
             spin
             description={t('devices.terminal.wakingDesc')}
-            icon={CloudIcon}
+            icon={LoaderCircleIcon}
             title={t('devices.terminal.waking')}
           />
         );

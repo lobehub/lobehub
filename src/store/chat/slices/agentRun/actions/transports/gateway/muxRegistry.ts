@@ -1,6 +1,5 @@
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
 
-import { aiAgentService } from '@/services/aiAgent';
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
 import { shareChatService } from '@/services/shareChat';
 
@@ -40,7 +39,11 @@ const buildGetToken =
   async () => {
     const { token } = agentShareId
       ? await shareChatService.issueGatewayUserToken(agentShareId)
-      : await aiAgentService.issueGatewayUserToken();
+      : await // Lazy: the agent service pulls the model-bank catalog and the relay
+        // through this module, which every realtime-aware page imports.
+        (
+          await import('@/services/aiAgent')
+        ).aiAgentService.issueGatewayUserToken();
     return token;
   };
 
@@ -100,4 +103,18 @@ export const resetGatewayMuxRegistry = (): void => {
   // A new user-data context is a new deployment as far as this page knows
   // (the desktop app switching remote servers), so the v2 verdict starts over.
   unavailableIdentities.clear();
+  for (const listener of resetListeners) listener();
+};
+
+const resetListeners = new Set<() => void>();
+
+/**
+ * Hear `resetGatewayMuxRegistry`, so a long-lived holder of a mux (the realtime hub) drops the
+ * disconnected client and attaches to the new one instead of falling back to polling for good.
+ */
+export const onGatewayMuxRegistryReset = (listener: () => void): (() => void) => {
+  resetListeners.add(listener);
+  return () => {
+    resetListeners.delete(listener);
+  };
 };
