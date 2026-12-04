@@ -54,8 +54,6 @@ export default {
   'back': 'Back',
   'batchDelete': 'Batch Delete',
   'blog': 'Product Blog',
-  'messengerBanner.dismiss': 'Dismiss',
-  'messengerBanner.title': 'Talk to Lobe AI on your favorite messaging apps',
   'branching': 'Create Subtopic',
   'branchingRequiresSavedTopic':
     'Current topic is not saved, please save it first to use subtopic feature',

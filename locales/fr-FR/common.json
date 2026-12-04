@@ -356,8 +356,6 @@
   "makePrivate.error": "Échec de la mise en privé",
   "makePrivate.success": "Rendu privé",
   "manageOnlyCreator": "Seul le créateur ou un propriétaire de l'espace de travail peut effectuer cette action",
-  "messengerBanner.dismiss": "Fermer",
-  "messengerBanner.title": "Discutez avec Lobe AI sur vos applications de messagerie préférées",
   "more": "Plus",
   "navPanel.agent": "Agent",
   "navPanel.browseAllAgents": "Tous les agents",

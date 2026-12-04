@@ -360,8 +360,6 @@
   "makePrivate.error": "改为私有失败",
   "makePrivate.success": "已改为私有",
   "manageOnlyCreator": "仅创建者或工作区 Owner 可操作",
-  "messengerBanner.dismiss": "关闭",
-  "messengerBanner.title": "在你喜爱的聊天应用中，与 Lobe AI 畅聊",
   "more": "更多",
   "navPanel.agent": "助理",
   "navPanel.browseAllAgents": "全部助理",
