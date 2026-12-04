@@ -3,7 +3,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { ApiKeyModel } from '@/database/models/apiKey';
 import { agentOperations, agents } from '@/database/schemas';
@@ -129,17 +129,21 @@ export class AgentInboxService {
       const takenAt = new Date().toISOString();
       // Reading a run is the agent showing up for it: refresh the run's lease too, so a hosted
       // agent that answers slowly is not retired as silent while it works.
-      await Promise.all(
-        fresh.map((run) =>
-          this.db
-            .update(agentOperations)
-            .set({
-              metadata: sql`jsonb_set(${agentOperations.metadata}, ${`{${EXTERNAL_INBOX_METADATA_KEY}}`}::text[], (${agentOperations.metadata} -> ${EXTERNAL_INBOX_METADATA_KEY}::text) || ${JSON.stringify({ state: 'taken', takenAt })}::jsonb)`,
-              updatedAt: new Date(),
-            })
-            .where(and(eq(agentOperations.id, run.id), eq(agentOperations.status, 'running'))),
-        ),
-      );
+      await this.db
+        .update(agentOperations)
+        .set({
+          metadata: sql`jsonb_set(${agentOperations.metadata}, ${`{${EXTERNAL_INBOX_METADATA_KEY}}`}::text[], (${agentOperations.metadata} -> ${EXTERNAL_INBOX_METADATA_KEY}::text) || ${JSON.stringify({ state: 'taken', takenAt })}::jsonb)`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            inArray(
+              agentOperations.id,
+              fresh.map((run) => run.id),
+            ),
+            eq(agentOperations.status, 'running'),
+          ),
+        );
     }
 
     return runs;
