@@ -329,7 +329,13 @@ export class AgentSliceActionImpl {
           : randomAgentName(locale, await getSidebarAgentNames())),
     };
 
-    const result = await agentService.createAgent({ ...params, config });
+    // On web a new agent runs in the cloud sandbox when the user can use one;
+    // desktop leaves the target unset, so the agent runs on this machine.
+    const result = await agentService.createAgent({
+      ...params,
+      config,
+      defaultToSandbox: !isDesktop,
+    });
     this.#get().invalidateAvailableAgents();
     // The server opened the creator's direct Channel to the new Agent alongside it.
     refreshChannelListIfEnabled();
