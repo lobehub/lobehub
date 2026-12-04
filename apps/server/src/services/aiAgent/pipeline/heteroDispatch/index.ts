@@ -372,6 +372,7 @@ const dispatchHeteroAgentImpl = async (
       dispatchToPlatformDevice(deps, run, {
         agentConfig,
         canUseDevice,
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
         deviceAccessReason,
         heteroType,
         persistOperationMetadata: async () => {

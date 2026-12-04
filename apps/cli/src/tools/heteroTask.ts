@@ -103,6 +103,12 @@ export interface RunHeteroTaskParams {
   /** @deprecated Sent by older servers; read as `externalAgentId`. */
   platformAgentId?: string;
   prompt: string;
+  /**
+   * The run's own credential, minted by the server for this operation only. The agent process
+   * signs in with it (`LOBEHUB_JWT`), so its `lh` calls act as this run — posting its own reply,
+   * reading its Channel — not as this device's owner. Absent from older servers.
+   */
+  runToken?: string;
   taskId: string;
   topicId: string;
   /**
@@ -269,6 +275,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     parentOperationId,
     platformAgentId,
     prompt,
+    runToken,
     taskId,
     topicId,
     workspaceId,
@@ -278,6 +285,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
   const inheritedEnv = { ...process.env };
   for (const key of [
     'LOBEHUB_AGENT_ID',
+    'LOBEHUB_JWT',
     'LOBEHUB_ASSISTANT_MESSAGE_ID',
     'LOBEHUB_TASK_ID',
     'LOBEHUB_WORKSPACE_ID',
@@ -290,6 +298,7 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
   const childEnv: NodeJS.ProcessEnv = {
     ...inheritedEnv,
     ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
+    ...(runToken && { LOBEHUB_JWT: runToken }),
     LOBEHUB_OPERATION_ID: operationId,
     LOBEHUB_TOPIC_ID: topicId,
     ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
