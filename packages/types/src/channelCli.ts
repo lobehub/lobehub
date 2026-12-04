@@ -1,4 +1,6 @@
 import type {
+  ChannelCreatedThread,
+  ChannelCreateThreadParams,
   ChannelDirectoryPage,
   ChannelHistoryMessageDetail,
   ChannelHistoryPage,
@@ -40,6 +42,7 @@ interface WithRequestKey {
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
+  createThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
   react: Mutation<ChannelReactParams & { remove?: boolean }, ChannelReacted>;
