@@ -10,6 +10,8 @@ import { memo } from 'react';
 import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
+import { portalResourceTriggerMarker } from './markers.stylex';
+
 const FOCUS_RING = {
   outlineWidth: { 'default': null, ':focus-visible': '2px' },
   outlineStyle: { 'default': null, ':focus-visible': 'solid' },
@@ -33,6 +35,8 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
   },
+  // The card's main action: lobe-ui's primary Button tokens (fill, border, label on colorBgLayout).
+  // It stays a non-interactive label because the whole trigger row already opens the resource.
   openLabel: {
     display: 'flex',
     alignItems: 'center',
@@ -40,30 +44,49 @@ const styles = stylex.create({
     paddingInline: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
+    borderColor: {
+      default: cssVar.colorPrimary,
+      [stylex.when.ancestor(':hover', portalResourceTriggerMarker)]: cssVar.colorPrimaryHover,
+    },
     borderRadius: '6px',
     fontSize: '13px',
+    fontWeight: 500,
     lineHeight: 1,
-    color: cssVar.colorText,
+    color: cssVar.colorBgLayout,
     whiteSpace: 'nowrap',
-    backgroundColor: cssVar.colorBgContainer,
+    backgroundColor: {
+      default: cssVar.colorPrimary,
+      [stylex.when.ancestor(':hover', portalResourceTriggerMarker)]: cssVar.colorPrimaryHover,
+    },
     backgroundImage: 'none',
   },
+  // Secondary actions (e.g. Undo) sit a level below Open: a text button with no surface.
   actionButton: {
     cursor: 'pointer',
     height: '28px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
+    paddingInline: '8px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
+    borderColor: 'transparent',
     borderRadius: '6px',
     fontSize: '13px',
     lineHeight: 1,
-    color: cssVar.colorText,
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     whiteSpace: 'nowrap',
-    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
-    backgroundImage: { 'default': 'none', ':hover': 'none' },
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillSecondary },
+    backgroundImage: 'none',
     ...FOCUS_RING,
+  },
+  // A settled or in-flight secondary state (Undone, Rolling back, Conflict) is status, not a control.
+  statusLabel: {
+    display: 'flex',
+    alignItems: 'center',
+    height: '28px',
+    paddingInline: '8px',
+    fontSize: '13px',
+    lineHeight: 1,
+    color: cssVar.colorTextTertiary,
+    whiteSpace: 'nowrap',
   },
   container: {
     overflow: 'hidden',
@@ -127,7 +150,11 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
         <Flexbox
           horizontal
           align={'center'}
-          {...stylex.props(styles.trigger, onOpen && styles.actionable)}
+          {...stylex.props(
+            styles.trigger,
+            onOpen && styles.actionable,
+            portalResourceTriggerMarker,
+          )}
           flex={1}
           role={onOpen ? 'button' : undefined}
           tabIndex={onOpen ? 0 : undefined}
@@ -156,7 +183,7 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
           )}
         </Flexbox>
         {(secondaryAction || secondaryActionLabel) && (
-          <Flexbox flex={'none'} style={{ paddingInlineEnd: 10 }}>
+          <Flexbox flex={'none'} style={{ paddingInlineEnd: 6 }}>
             {secondaryAction ?? (
               <>
                 {onSecondaryAction ? (
@@ -168,9 +195,7 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
                     {secondaryActionLabel}
                   </button>
                 ) : (
-                  <div aria-hidden {...stylex.props(styles.openLabel)}>
-                    {secondaryActionLabel}
-                  </div>
+                  <div {...stylex.props(styles.statusLabel)}>{secondaryActionLabel}</div>
                 )}
               </>
             )}
