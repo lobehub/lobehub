@@ -3,6 +3,8 @@ import type { ComponentType } from 'react';
 
 import type { UserStore } from '@/store/user';
 
+import type { WhatsNewSlug } from './slugs';
+
 export interface WhatsNewCopy {
   description: string;
   settingHint?: string;
@@ -18,7 +20,7 @@ export interface WhatsNewToggle {
 export interface WhatsNewItem {
   isRelevant: (state: UserStore) => boolean;
   Motion: ComponentType<{ progress: MotionValue<number> }>;
-  slug: string;
+  slug: WhatsNewSlug;
   useCopy: () => WhatsNewCopy;
   useToggle?: () => WhatsNewToggle;
 }
