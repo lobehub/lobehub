@@ -4259,6 +4259,7 @@ table push_tokens {
   expo_token text [not null]
   device_id text [not null]
   platform text [not null]
+  app text [not null, default: 'lobehub']
   apns_environment text
   app_version text
   locale text
