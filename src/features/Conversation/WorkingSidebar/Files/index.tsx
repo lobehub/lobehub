@@ -18,6 +18,7 @@ import * as stylex from '@stylexjs/stylex';
 import {
   BoxIcon,
   CloudIcon,
+  CloudOffIcon,
   EllipsisIcon,
   FileIcon,
   FilePlusIcon,
@@ -26,6 +27,8 @@ import {
   FolderTreeIcon,
   FoldVerticalIcon,
   GitCompareArrowsIcon,
+  LoaderCircleIcon,
+  MonitorOffIcon,
   RotateCwIcon,
   SearchIcon,
   TimerOffIcon,
@@ -40,16 +43,20 @@ import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
 import type { ExplorerTreeHandle } from '@/features/ExplorerTree/types';
+import { useManagedDeviceActivity } from '@/features/WorkingDirectory/sources/useManagedDeviceActivity';
+import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useClientDataSWR } from '@/libs/swr';
 import { projectFileService } from '@/services/projectFile';
 import { useAgentStore } from '@/store/agent';
+import { useDeviceList } from '@/store/device/useDeviceList';
 import { useGlobalStore } from '@/store/global';
 import { isPersistedPartialIndex } from '@/store/projectFile';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { filterProjectFileEntries, mergeMissingDeletedEntries } from './fileFilter';
+import { resolveFilesEmptyState, resolveFilesFooterNotice } from './filesDeviceState';
 import { FILE_TREE_UNSAFE_CSS } from './fileTreeStyle';
 import { isExcludedProjectFileEntry } from './fileVisibility';
 import { getAncestorIds, getParentRelativePath, PROJECT_ROOT_NODE_ID } from './treePaths';
@@ -128,6 +135,35 @@ const styles = stylex.create({
     borderBlockStartColor: cssVar.colorBorderSecondary,
     fontSize: '11px',
     color: cssVar.colorTextTertiary,
+  },
+  statusBar: {
+    display: 'flex',
+    flexShrink: 0,
+    gap: '8px',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: '6px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+  statusLabel: {
+    overflow: 'hidden',
+    display: 'flex',
+    flex: '1',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: '0',
+  },
+  statusLabelText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
 });
 
@@ -255,6 +291,23 @@ const SandboxExpiredCloudAction = () => {
   );
 };
 
+const CloudWakeUpgradeAction = ({
+  size = 'small',
+  variant = 'primary',
+}: {
+  size?: 'small';
+  variant?: 'outline' | 'primary';
+}) => {
+  const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
+
+  return (
+    <Button size={size} variant={variant} onClick={() => navigate('/settings/usage')}>
+      {t('heteroAgent.executionTarget.wakeUpgradeAction')}
+    </Button>
+  );
+};
+
 const Files = memo<FilesProps>(
   ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
@@ -264,13 +317,29 @@ const Files = memo<FilesProps>(
     // to reveal in a file manager.
     const isSandbox = !!sandboxTopicId || !!sandboxInstanceId;
     const {
-      git: { data: gitFiles, error: gitError },
-      project: { data, error, isLoading, isValidating },
+      git: { data: gitFiles, error: gitError, mutate: revalidateGit },
+      project: { data, error, isLoading, isValidating, mutate: revalidateProject },
     } = useFilesTreeSources(deviceId, workingDirectory, {
       ephemeral: sandboxEphemeral,
       instanceId: sandboxInstanceId,
       topicId: sandboxTopicId,
     });
+    const { data: devices, isConfirmed: deviceConfirmed } = useDeviceList();
+    const device = deviceId ? devices?.find((item) => item.deviceId === deviceId) : undefined;
+    const wake = useManagedDeviceWake(deviceId && !isSandbox ? deviceId : '', { autoWake: false });
+    const { reportActivity } = useManagedDeviceActivity(
+      deviceId && !isSandbox ? deviceId : undefined,
+    );
+    const wasDeviceOnlineRef = useRef<boolean | undefined>(device?.online);
+
+    useEffect(() => {
+      const wasOnline = wasDeviceOnlineRef.current;
+      wasDeviceOnlineRef.current = device?.online;
+      if (wasOnline === false && device?.online === true) {
+        void revalidateProject();
+        void revalidateGit();
+      }
+    }, [device?.online, revalidateGit, revalidateProject]);
     const density = useDensityTokens();
     const projectSource = data?.source;
     const projectRoot = data?.root ?? workingDirectory;
@@ -526,11 +595,17 @@ const Files = memo<FilesProps>(
             ]
           : []),
         {
-          disabled: actions.refreshing,
+          disabled: actions.refreshing || wake.status === 'waking',
           icon: <RotateCwIcon size={14} />,
           key: 'refresh',
           label: t('workingPanel.files.actions.refresh'),
-          onClick: () => void actions.refresh(),
+          onClick: () => {
+            if (wake.sleeping || wake.status === 'failed' || wake.status === 'starting') {
+              wake.retry();
+              return;
+            }
+            void actions.refresh();
+          },
         },
         { key: 'divider-filters', type: 'divider' as const },
         {
@@ -541,7 +616,7 @@ const Files = memo<FilesProps>(
           type: 'checkbox' as const,
         },
       ],
-      [actions, hideIgnored, t],
+      [actions, hideIgnored, t, wake],
     );
 
     const isEmpty = displayEntries.length === 0;
@@ -550,9 +625,34 @@ const Files = memo<FilesProps>(
     // (it failed, or has not been retried) is the partial tree worth flagging.
     const showsPartialIndex = isPersistedPartialIndex(data) && !isValidating;
     // A restored tree / overlay is painted before the host answers again. When
-    // that refresh fails the saved view stays on screen, so it must say that it
-    // could not be revalidated instead of reading as the current directory.
-    const showsRefreshFailure = !!data && !!(error || gitError);
+    // that refresh fails (or `getProjectFileIndex` returns null while offline)
+    // the saved view stays on screen, so it must say that it could not be
+    // revalidated instead of reading as the current directory.
+    const showsRefreshFailure =
+      !!data &&
+      Boolean(
+        error ||
+        gitError ||
+        (deviceId && !isSandbox && deviceConfirmed && device && !device.online),
+      );
+    const emptyStateKind = resolveFilesEmptyState({
+      device,
+      deviceConfirmed,
+      deviceId: isSandbox ? undefined : deviceId,
+      hasDisplayFilter,
+      hasError: Boolean(error),
+      wake,
+    });
+    const footerNoticeKind = resolveFilesFooterNotice({
+      dataTruncated: Boolean(data?.truncated),
+      device,
+      deviceConfirmed,
+      deviceId: isSandbox ? undefined : deviceId,
+      folderTruncatedCount: truncatedCount,
+      showsPartialIndex,
+      showsRefreshFailure,
+      wake,
+    });
 
     if (!data && isLoading) {
       return <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={8} />;
@@ -583,7 +683,13 @@ const Files = memo<FilesProps>(
     }
 
     return (
-      <Flexbox height={'100%'} style={{ overflow: 'hidden' }} width={'100%'}>
+      <Flexbox
+        height={'100%'}
+        style={{ overflow: 'hidden' }}
+        width={'100%'}
+        onKeyDownCapture={reportActivity}
+        onPointerDownCapture={reportActivity}
+      >
         <div {...stylex.props(styles.subheader)}>
           {searchExpanded ? (
             <div {...stylex.props(styles.search)}>
@@ -642,22 +748,91 @@ const Files = memo<FilesProps>(
         {isEmpty && isFiltering && isSearching ? (
           <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={4} />
         ) : isEmpty && !actions.pendingCreate ? (
-          <Center flex={1} paddingBlock={24}>
-            {/* A failed read and an empty directory look identical once the tree
-              is empty, and they are not the same thing to act on: one is
-              "nothing here yet", the other is "we could not find out". Saying
-              the workspace is empty when the listing failed is the worse of the
-              two lies — it invites the user to conclude their files are gone. */}
-            <Empty
-              icon={error ? FileWarningIcon : FileIcon}
-              description={t(
-                error
-                  ? 'workingPanel.files.unreadable'
-                  : hasDisplayFilter
-                    ? 'workingPanel.files.noSearchResults'
-                    : 'workingPanel.files.empty',
-              )}
-            />
+          <Center flex={1} paddingBlock={24} paddingInline={16}>
+            {emptyStateKind === 'cloud-waking' ? (
+              <Empty
+                description={t('workingPanel.files.cloudSleeping.wakingDesc')}
+                image={<Icon spin icon={LoaderCircleIcon} size={28} />}
+                title={
+                  wake.deviceName
+                    ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: wake.deviceName })
+                    : t('workingPanel.localFile.cloudWaking.title')
+                }
+              />
+            ) : emptyStateKind === 'cloud-sleeping' ? (
+              <Empty
+                description={t('workingPanel.files.cloudSleeping.emptyDesc')}
+                icon={CloudIcon}
+                action={
+                  <Button
+                    icon={<Icon icon={CloudIcon} size={14} />}
+                    size={'small'}
+                    variant={'primary'}
+                    onClick={wake.retry}
+                  >
+                    {t('workingPanel.files.cloudSleeping.wakeAction')}
+                  </Button>
+                }
+                title={
+                  wake.deviceName
+                    ? t('workingPanel.files.cloudSleeping.emptyTitleNamed', {
+                        name: wake.deviceName,
+                      })
+                    : t('workingPanel.files.cloudSleeping.emptyTitle')
+                }
+              />
+            ) : emptyStateKind === 'cloud-wake-refused-funds' ||
+              emptyStateKind === 'cloud-wake-refused-quota' ? (
+              <Empty
+                action={inRouter ? <CloudWakeUpgradeAction /> : undefined}
+                icon={CloudOffIcon}
+                title={t(
+                  emptyStateKind === 'cloud-wake-refused-funds'
+                    ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+                    : 'heteroAgent.executionTarget.wakeRunningLimit',
+                )}
+              />
+            ) : emptyStateKind === 'cloud-wake-slow' || emptyStateKind === 'cloud-wake-failed' ? (
+              <Empty
+                icon={CloudOffIcon}
+                action={
+                  <Button
+                    icon={<Icon icon={RotateCwIcon} size={14} />}
+                    size={'small'}
+                    onClick={wake.retry}
+                  >
+                    {t('workingPanel.localFile.cloudWakeRetry')}
+                  </Button>
+                }
+                title={t(
+                  emptyStateKind === 'cloud-wake-slow'
+                    ? 'workingPanel.localFile.cloudWakeSlow.title'
+                    : 'workingPanel.localFile.cloudWakeFailed.title',
+                )}
+              />
+            ) : emptyStateKind === 'device-offline' ? (
+              <Empty
+                description={t('workingPanel.localFile.deviceOffline.desc')}
+                icon={MonitorOffIcon}
+                title={t('workingPanel.localFile.deviceOffline.title')}
+              />
+            ) : (
+              /* A failed read and an empty directory look identical once the tree
+                is empty, and they are not the same thing to act on: one is
+                "nothing here yet", the other is "we could not find out". Saying
+                the workspace is empty when the listing failed is the worse of the
+                two lies — it invites the user to conclude their files are gone. */
+              <Empty
+                icon={emptyStateKind === 'unreadable' ? FileWarningIcon : FileIcon}
+                description={t(
+                  emptyStateKind === 'unreadable'
+                    ? 'workingPanel.files.unreadable'
+                    : emptyStateKind === 'no-search-results'
+                      ? 'workingPanel.files.noSearchResults'
+                      : 'workingPanel.files.empty',
+                )}
+              />
+            )}
           </Center>
         ) : (
           <div className={stylex.props(styles.tree).className} style={treeStyleVars}>
@@ -687,20 +862,87 @@ const Files = memo<FilesProps>(
             />
           </div>
         )}
-        {showsRefreshFailure ? (
-          <div {...stylex.props(styles.truncated)}>{t('workingPanel.files.refreshFailed')}</div>
-        ) : showsPartialIndex ? (
+        {footerNoticeKind === 'cloud-waking' ? (
+          <div {...stylex.props(styles.statusBar)}>
+            <div {...stylex.props(styles.statusLabel)}>
+              <Icon spin icon={LoaderCircleIcon} size={13} />
+              <span {...stylex.props(styles.statusLabelText)}>
+                {t('workingPanel.files.cloudSleeping.wakingNotice')}
+              </span>
+            </div>
+          </div>
+        ) : footerNoticeKind === 'cloud-wake-refused-funds' ||
+          footerNoticeKind === 'cloud-wake-refused-quota' ? (
+          <div {...stylex.props(styles.statusBar)}>
+            <div {...stylex.props(styles.statusLabel)}>
+              <Icon icon={CloudOffIcon} size={13} />
+              <span {...stylex.props(styles.statusLabelText)}>
+                {t(
+                  footerNoticeKind === 'cloud-wake-refused-funds'
+                    ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+                    : 'heteroAgent.executionTarget.wakeRunningLimit',
+                )}
+              </span>
+            </div>
+            {inRouter && <CloudWakeUpgradeAction variant={'outline'} />}
+          </div>
+        ) : footerNoticeKind === 'cloud-sleeping' ||
+          footerNoticeKind === 'cloud-wake-slow' ||
+          footerNoticeKind === 'cloud-wake-failed' ? (
+          <div {...stylex.props(styles.statusBar)}>
+            <div {...stylex.props(styles.statusLabel)}>
+              <Icon
+                icon={footerNoticeKind === 'cloud-sleeping' ? CloudIcon : CloudOffIcon}
+                size={13}
+              />
+              <span {...stylex.props(styles.statusLabelText)}>
+                {t(
+                  footerNoticeKind === 'cloud-sleeping'
+                    ? 'workingPanel.files.cloudSleeping.cachedNotice'
+                    : footerNoticeKind === 'cloud-wake-slow'
+                      ? 'workingPanel.localFile.cloudWakeSlow.title'
+                      : 'workingPanel.localFile.cloudWakeFailed.title',
+                )}
+              </span>
+            </div>
+            <Button size={'small'} variant={'outline'} onClick={wake.retry}>
+              {t('workingPanel.files.cloudSleeping.wakeAction')}
+            </Button>
+          </div>
+        ) : footerNoticeKind === 'device-offline' ? (
+          <div {...stylex.props(styles.statusBar)}>
+            <div {...stylex.props(styles.statusLabel)}>
+              <Icon icon={MonitorOffIcon} size={13} />
+              <span {...stylex.props(styles.statusLabelText)}>
+                {t('workingPanel.files.deviceOfflineNotice')}
+              </span>
+            </div>
+          </div>
+        ) : footerNoticeKind === 'refresh-failed' ? (
+          <div {...stylex.props(styles.statusBar)}>
+            <div {...stylex.props(styles.statusLabel)}>
+              <span {...stylex.props(styles.statusLabelText)}>
+                {t('workingPanel.files.listRefreshFailed')}
+              </span>
+            </div>
+            <ActionIcon
+              icon={RotateCwIcon}
+              loading={actions.refreshing}
+              size={12}
+              title={t('workingPanel.files.actions.refresh')}
+              onClick={() => void actions.refresh()}
+            />
+          </div>
+        ) : footerNoticeKind === 'partial-index' ? (
           <div {...stylex.props(styles.truncated)}>
             {t('workingPanel.files.partialIndexNotice')}
           </div>
-        ) : data?.truncated ? (
-          // The host stopped at its entry cap: what is past it cannot be
-          // found in this tree, so the tree must not read as complete.
+        ) : footerNoticeKind === 'index-truncated' ? (
           <div {...stylex.props(styles.truncated)}>
             {t('workingPanel.files.indexTruncatedNotice')}
           </div>
         ) : (
-          truncatedCount > 0 && (
+          footerNoticeKind === 'folder-truncated' && (
             <div {...stylex.props(styles.truncated)}>{t('workingPanel.files.truncatedNotice')}</div>
           )
         )}

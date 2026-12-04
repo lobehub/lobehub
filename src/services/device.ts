@@ -54,6 +54,11 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Forward throttled human interaction so an online cloud machine stays awake while in use. */
+  touchDeviceActivity({ deviceId, scope }: { deviceId: string; scope?: DeviceScope }) {
+    return terminalClient(scope).device.touchDeviceActivity.mutate({ deviceId });
+  }
+
   /** Update user-editable fields of a workspace-enrolled device (workspace-scoped write). */
   updateWorkspaceDevice(input: Parameters<DeviceClient['updateWorkspaceDevice']['mutate']>[0]) {
     return lambdaClient.device.updateWorkspaceDevice.mutate(input);

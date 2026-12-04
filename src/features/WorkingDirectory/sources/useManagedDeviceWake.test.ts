@@ -68,4 +68,30 @@ describe('useManagedDeviceWake', () => {
     await waitFor(() => expect(result.current.status).toBe('failed'));
     expect(result.current.refusal).toBe('funds');
   });
+
+  it('observes a sleeping cloud machine passively when autoWake is false until retry or another wake starts', async () => {
+    const passive = renderHook(() => useManagedDeviceWake('cloud-1', { autoWake: false }));
+
+    expect(passive.result.current.sleeping).toBe(true);
+    expect(passive.result.current.status).toBe('ready');
+    expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
+
+    // Another surface starting a wake transitions the passive observer into waking in lockstep.
+    const active = renderHook(() => useManagedDeviceWake('cloud-1'));
+    await waitFor(() => expect(active.result.current.status).toBe('waking'));
+    await waitFor(() => expect(passive.result.current.status).toBe('waking'));
+    expect(passive.result.current.sleeping).toBe(false);
+    expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts waking when retry is called on a passive sleeping hook', async () => {
+    const { result } = renderHook(() => useManagedDeviceWake('cloud-1', { autoWake: false }));
+    expect(result.current.sleeping).toBe(true);
+
+    result.current.retry();
+
+    await waitFor(() => expect(result.current.status).toBe('waking'));
+    expect(result.current.sleeping).toBe(false);
+    expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1);
+  });
 });

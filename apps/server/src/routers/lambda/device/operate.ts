@@ -332,6 +332,22 @@ export const operateRouter = router({
       return { success: true };
     }),
   /**
+   * Forward human presence on a conversation or file surface to the device's
+   * activity reporter so a managed cloud machine does not suspend mid-review or
+   * mid-edit. Best-effort: answers `{ active: false }` once the device sleeps.
+   */
+  touchDeviceActivity: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'use this device');
+      const active = await deviceGateway.touchDeviceActivity({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { active, success: true };
+    }),
+  /**
    * Ask a managed cloud device to start, for the device picker's wake
    * control. Resolves when the provider accepts the request, not when the
    * device is online: the caller watches the device list for that. Not gated

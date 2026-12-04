@@ -4,11 +4,13 @@ import { memo, useMemo } from 'react';
 
 import { type ActionKeys } from '@/features/ChatInput';
 import { ChatInput } from '@/features/Conversation';
+import { useWakeManagedDeviceOnTyping } from '@/features/Conversation/hooks/useConversationManagedDevice';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useModelSupportImageOutput } from '@/hooks/useModelSupportImageOutput';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import AgentConfigError from './AgentConfigError';
 
@@ -31,6 +33,13 @@ const sendButtonProps = { shape: 'round' } as const;
  */
 const MainChatInput = memo(() => {
   const agentId = useConversationStore(contextSelectors.agentId);
+  const [topicId, inputMessage, context] = useConversationStore((s) => [
+    s.context.topicId ?? null,
+    s.inputMessage,
+    s.context,
+  ]);
+  const contextKey = useMemo(() => messageMapKey(context), [context]);
+  useWakeManagedDeviceOnTyping({ agentId, contextKey, inputMessage, topicId });
   const model = useAgentStore(agentByIdSelectors.getAgentModelById(agentId));
   const provider = useAgentStore(agentByIdSelectors.getAgentModelProviderById(agentId));
   const isAgentConfigLoading = useAgentStore(agentByIdSelectors.isAgentConfigLoadingById(agentId));

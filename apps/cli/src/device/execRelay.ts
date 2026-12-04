@@ -212,7 +212,15 @@ export function handleExecSessionOpen(
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
   roots: string[] = [os.homedir()],
+  onSettled?: () => void,
 ) {
+  let settled = false;
+  const finishActivity = () => {
+    if (settled) return;
+    settled = true;
+    onSettled?.();
+  };
+
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
 
@@ -241,6 +249,8 @@ export function handleExecSessionOpen(
     logger.info(`Exec relay connected: session=${msg.sessionId}`);
     session = server.session(makeWebSocketTransport(ws));
   });
+  ws.once('close', finishActivity);
+  ws.once('error', finishActivity);
 
   attachWebSocketSession(
     ws,

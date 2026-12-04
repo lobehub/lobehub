@@ -89,6 +89,8 @@ interface TerminalSession {
   exitedAt?: number;
   id: string;
   lastActiveAt: number;
+  /** Last real shell I/O (spawn, user input/resize, or PTY output), excluding passive read polls. */
+  lastIoAt: number;
   pid: number;
   pty?: TerminalPty;
   shell: string;
@@ -155,13 +157,15 @@ export class TerminalSessionManager {
       rows,
     });
 
+    const now = Date.now();
     const session: TerminalSession = {
       baseOffset: 0,
       buffer: '',
       cwd,
       exited: false,
       id,
-      lastActiveAt: Date.now(),
+      lastActiveAt: now,
+      lastIoAt: now,
       pid: pty.pid,
       pty,
       shell,
@@ -169,7 +173,9 @@ export class TerminalSessionManager {
     this.sessions.set(id, session);
 
     pty.onData((data) => {
-      session.lastActiveAt = Date.now();
+      const dataAt = Date.now();
+      session.lastActiveAt = dataAt;
+      session.lastIoAt = dataAt;
       this.append(session, data);
     });
     pty.onExit(({ exitCode }) => {
@@ -185,7 +191,9 @@ export class TerminalSessionManager {
   write(params: WriteTerminalParams): void {
     const session = this.require(params.id);
     if (!session.pty) throw new Error(`Terminal session ${params.id} has exited`);
-    session.lastActiveAt = Date.now();
+    const now = Date.now();
+    session.lastActiveAt = now;
+    session.lastIoAt = now;
     // Decoded back to bytes so the PTY receives exactly what the caller sent —
     // a keystroke and a partial UTF-8 sequence are both just bytes here.
     session.pty.write(Buffer.from(params.data, 'base64'));
@@ -225,7 +233,9 @@ export class TerminalSessionManager {
     if (params.cols <= 0 || params.rows <= 0) return;
     const session = this.sessions.get(params.id);
     if (!session?.pty) return;
-    session.lastActiveAt = Date.now();
+    const now = Date.now();
+    session.lastActiveAt = now;
+    session.lastIoAt = now;
     session.pty.resize(params.cols, params.rows);
   }
 
@@ -241,6 +251,16 @@ export class TerminalSessionManager {
       }
     }
     return { closed: true };
+  }
+
+  /** Live shells with real I/O within `maxIdleMs` (excludes exited shells and passive pollers). */
+  getActiveSessionCount(maxIdleMs = IDLE_TIMEOUT_MS): number {
+    const now = Date.now();
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (!session.exited && now - session.lastIoAt <= maxIdleMs) count += 1;
+    }
+    return count;
   }
 
   /** Kill every live shell and stop sweeping. Called on daemon shutdown. */

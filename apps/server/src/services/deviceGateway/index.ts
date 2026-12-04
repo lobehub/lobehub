@@ -565,6 +565,39 @@ export class DeviceGateway {
     return agentCredentials.checkAgentCredential(this.clientGetter, ...args);
   }
 
+  /**
+   * Nudge a connected managed cloud device's activity reporter while a person
+   * is actively reading, editing or typing against it. Best-effort: an offline
+   * device or unconfigured gateway resolves `false` without throwing.
+   */
+  async touchDeviceActivity(address: {
+    deviceId: string;
+    userId: string;
+    workspaceId?: string;
+  }): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+
+    try {
+      const response = await client.invokeRpc<{ ok: boolean }>(
+        { ...address, channel: 'cli', timeout: 5000 },
+        { method: 'touchActivity', params: {} },
+      );
+      if (!response?.success) {
+        log(
+          'touchDeviceActivity unsuccessful for deviceId=%s: %s',
+          address.deviceId,
+          response?.error ?? 'no response',
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      log('touchDeviceActivity failed for deviceId=%s: %O', address.deviceId, error);
+      return false;
+    }
+  }
+
   private getClient(): GatewayHttpClient | null {
     const url = gatewayEnv.DEVICE_GATEWAY_URL;
     const token = gatewayEnv.DEVICE_GATEWAY_SERVICE_TOKEN;

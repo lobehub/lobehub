@@ -1,32 +1,60 @@
 import { isDesktop } from '@lobechat/const';
 import type { MarkdownProps } from '@lobehub/ui';
 import {
+  Button,
   Center,
   createStaticStyles,
   cssVar,
   Empty,
   Flexbox,
+  Icon,
   Image,
   Markdown,
   Text,
+  toast,
   ToggleGroup,
 } from '@lobehub/ui';
-import { CodeIcon, ExternalLinkIcon, EyeIcon, RefreshCwIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CloudIcon,
+  CloudOffIcon,
+  CodeIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  LoaderCircleIcon,
+  MonitorOffIcon,
+  RefreshCwIcon,
+} from 'lucide-react';
+import {
+  lazy,
+  memo,
+  type MutableRefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
+import { useInRouterContext } from 'react-router';
 
 import CodeEditorPane from '@/components/CodeEditorPane';
 import { applyHtmlPreviewBaseUrl, InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
 import Loading from '@/components/Loading/CircleLoading';
+import { showManagedDeviceWakeError } from '@/features/ChatInput/ControlBar/showManagedDeviceWakeError';
 import {
   PublishHtmlArtifactLiveBar,
   PublishHtmlArtifactProvider,
   PublishHtmlArtifactTrigger,
 } from '@/features/Portal/LocalFile/PublishHtmlArtifactButton';
+import { useManagedDeviceActivity } from '@/features/WorkingDirectory/sources/useManagedDeviceActivity';
+import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { localFileService } from '@/services/electron/localFileService';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { createLocalFileTabId } from '@/store/chat/slices/portal/helpers';
+import { useDeviceList } from '@/store/device/useDeviceList';
 import { useLocalFilePreview, useLocalFilePreviewStore } from '@/store/localFilePreview';
 import { densityVars } from '@/styles/densityVars';
 import {
@@ -36,6 +64,8 @@ import {
 } from '@/utils/skillMarkdown';
 
 import { getFileExtension } from './Body.helpers';
+import { useExplicitLocalFileOpen } from './explicitOpenTracker';
+import { resolveLocalFileUnavailableReason } from './localFileDeviceState';
 import MarkdownImage from './MarkdownImage';
 import PreviewToolbar, { ToolbarActionButton } from './PreviewToolbar';
 import UnsupportedPreview from './UnsupportedPreview';
@@ -148,6 +178,8 @@ interface TextPreviewPaneProps {
   ext: string;
   filePath: string;
   onReload?: () => Promise<unknown> | void;
+  /** Ensure a sleeping cloud machine is online before saving a cached file. */
+  onRequestDeviceOnline?: (afterOnline: () => Promise<void>) => boolean;
   /** Called when a save starts; returns the commit for the saved body. */
   onSaveStart?: () => (savedContent: string) => void;
   readOnly?: boolean;
@@ -155,6 +187,7 @@ interface TextPreviewPaneProps {
   resourceBaseUrl?: string;
   sandboxTopicId?: string;
   topicId?: string;
+  wakingForAction?: boolean;
   workingDirectory: string;
 }
 
@@ -167,12 +200,14 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
     ext,
     filePath,
     onReload,
+    onRequestDeviceOnline,
     onSaveStart,
     readOnly = false,
     reloading = false,
     resourceBaseUrl,
     sandboxTopicId,
     topicId,
+    wakingForAction = false,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
@@ -207,7 +242,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
       [content, tabId, readOnly, setLocalFileBuffer],
     );
 
-    const handleSave = useCallback(async () => {
+    const performSave = useCallback(async () => {
       if (readOnly) return;
 
       try {
@@ -232,6 +267,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
       tabId,
       workingDirectory,
     ]);
+
+    const handleSave = useCallback(async () => {
+      if (readOnly) return;
+      if (onRequestDeviceOnline?.(performSave)) return;
+      await performSave();
+    }, [onRequestDeviceOnline, performSave, readOnly]);
 
     const { body, frontmatter } = useMemo(
       () => (isMarkdown ? parseSkillMarkdownFrontmatter(editingValue) : { body: editingValue }),
@@ -305,6 +346,25 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
       >
         <Flexbox flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
           <PublishHtmlArtifactLiveBar />
+          {wakingForAction && (
+            <Flexbox
+              horizontal
+              align={'center'}
+              gap={6}
+              paddingBlock={6}
+              paddingInline={12}
+              style={{
+                background: cssVar.colorFillQuaternary,
+                borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
+                color: cssVar.colorTextSecondary,
+                flexShrink: 0,
+                fontSize: 12,
+              }}
+            >
+              <Icon spin icon={LoaderCircleIcon} size={13} />
+              <span>{t('workingPanel.localFile.cloudWaking.savingNotice')}</span>
+            </Flexbox>
+          )}
           <PreviewToolbar
             deviceId={deviceId}
             path={filePath}
@@ -396,11 +456,35 @@ TextPreviewPane.displayName = 'TextPreviewPane';
 
 // ============== ActiveFileView ==============
 
+const RouterNavigateSync = memo<{ onNavigateRef: MutableRefObject<(path: string) => void> }>(
+  ({ onNavigateRef }) => {
+    const navigate = useWorkspaceAwareNavigate();
+    onNavigateRef.current = (path: string) => navigate(path);
+    return null;
+  },
+);
+
+RouterNavigateSync.displayName = 'LocalFileRouterNavigateSync';
+
+const CloudWakeUpgradeAction = memo(() => {
+  const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
+
+  return (
+    <Button variant={'primary'} onClick={() => navigate('/settings/usage')}>
+      {t('heteroAgent.executionTarget.wakeUpgradeAction')}
+    </Button>
+  );
+});
+
+CloudWakeUpgradeAction.displayName = 'LocalFileCloudWakeUpgradeAction';
+
 interface ActiveFileViewProps {
   activeTopicId?: string | null;
   allowExternalFilePreview?: boolean;
   deviceId?: string;
   filePath: string;
+  onNavigate: (path: string) => void;
   /** Read the file live from the topic's cloud sandbox instead of a filesystem. */
   sandboxTopicId?: string;
   topicId?: string;
@@ -413,14 +497,20 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     allowExternalFilePreview,
     deviceId,
     filePath,
+    onNavigate,
     sandboxTopicId,
     topicId,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
+    const inRouter = useInRouterContext();
 
     const filename = filePath.split('/').at(-1) ?? '';
     const enabled = sandboxTopicId ? true : Boolean(workingDirectory) && (!!deviceId || isDesktop);
+    const tabId = useMemo(
+      () => createLocalFileTabId({ deviceId, filePath, sandboxTopicId, workingDirectory }),
+      [deviceId, filePath, sandboxTopicId, workingDirectory],
+    );
     const target = useMemo(
       () => ({
         allowExternalFile: allowExternalFilePreview,
@@ -440,13 +530,91 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     const { error, isHydrated, isLoading, isValidating } = useFetchPreview(target, enabled);
     const preview = useLocalFilePreview(enabled ? target : undefined);
 
+    const { data: devices, isConfirmed: deviceConfirmed } = useDeviceList();
+    const device = deviceId ? devices?.find((item) => item.deviceId === deviceId) : undefined;
+    const explicitlyOpened = useExplicitLocalFileOpen(tabId);
+    const [actionWakeTabId, setActionWakeTabId] = useState<string>();
+    const needsFreshRead = !preview || (Boolean(error) && preview.type !== 'text');
+    const autoWake =
+      Boolean(deviceId) &&
+      !sandboxTopicId &&
+      ((isHydrated && needsFreshRead && explicitlyOpened) || actionWakeTabId === tabId);
+    const wake = useManagedDeviceWake(deviceId && !sandboxTopicId ? deviceId : '', { autoWake });
+    const pendingOnlineActionRef = useRef<'reload' | (() => Promise<void>) | null>(null);
+    const wasDeviceOnlineRef = useRef<boolean | undefined>(device?.online);
+
+    useEffect(() => {
+      pendingOnlineActionRef.current = null;
+      setActionWakeTabId(undefined);
+    }, [tabId]);
+
+    useEffect(() => {
+      if (actionWakeTabId !== tabId) return;
+      if (wake.status !== 'failed' && wake.status !== 'starting') return;
+
+      pendingOnlineActionRef.current = null;
+      setActionWakeTabId(undefined);
+
+      if (wake.status === 'starting') {
+        toast.warning(t('workingPanel.localFile.cloudWakeSlow.title'));
+        return;
+      }
+
+      const cause = new Error(
+        wake.refusal === 'funds'
+          ? 'MANAGED_DEVICE_FUNDS_EXHAUSTED'
+          : wake.refusal === 'quota'
+            ? 'MANAGED_DEVICE_QUOTA_EXCEEDED'
+            : 'MANAGED_DEVICE_WAKE_FAILED',
+      );
+      showManagedDeviceWakeError(cause, t, onNavigate);
+    }, [actionWakeTabId, onNavigate, t, tabId, wake.refusal, wake.status]);
+
+    useEffect(() => {
+      const wasOnline = wasDeviceOnlineRef.current;
+      wasDeviceOnlineRef.current = device?.online;
+      if (wasOnline === false && device?.online === true) {
+        setActionWakeTabId(undefined);
+        const pending = pendingOnlineActionRef.current;
+        pendingOnlineActionRef.current = null;
+        if (typeof pending === 'function') {
+          void pending();
+        } else if (pending === 'reload' || !preview || error) {
+          void refreshPreview(target);
+        }
+      }
+    }, [device?.online, error, preview, refreshPreview, target]);
+
     const handleSaveStart = useCallback(() => beginSave(target), [beginSave, target]);
 
-    const handleReload = useCallback(() => refreshPreview(target), [refreshPreview, target]);
+    const requestDeviceOnline = useCallback(
+      (afterOnline: 'reload' | (() => Promise<void>)): boolean => {
+        if (!deviceId || sandboxTopicId) return false;
+        if (wake.status === 'waking') {
+          pendingOnlineActionRef.current = afterOnline;
+          return true;
+        }
+        if (wake.sleeping || wake.status === 'starting' || wake.status === 'failed') {
+          pendingOnlineActionRef.current = afterOnline;
+          setActionWakeTabId(tabId);
+          wake.retry();
+          return true;
+        }
+        return false;
+      },
+      [deviceId, sandboxTopicId, tabId, wake],
+    );
+
+    const handleReload = useCallback(() => {
+      if (requestDeviceOnline('reload')) return Promise.resolve();
+      return refreshPreview(target);
+    }, [refreshPreview, requestDeviceOnline, target]);
 
     // The persisted preview is still being read: paint nothing rather than a
     // spinner that the cached text replaces a few frames later.
-    if (isLoading) return isHydrated ? <Loading /> : null;
+    if (isLoading && wake.status !== 'waking' && !wake.sleeping) {
+      return isHydrated ? <Loading /> : null;
+    }
 
     // Text previews are persisted (stale-while-revalidate): a transiently failed
     // background refresh keeps the cached text, while a deleted / denied file
@@ -454,6 +622,105 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     // (a deleted file / disconnected device), and so does a sandbox — a recycled
     // sandbox has no file left to show.
     if (!preview || (error && (sandboxTopicId || preview.type !== 'text'))) {
+      const reason = resolveLocalFileUnavailableReason({
+        device,
+        deviceConfirmed,
+        deviceId,
+        sandboxTopicId,
+        wake,
+      });
+
+      if (reason === 'checking') return <Loading />;
+
+      if (reason === 'cloud-waking') {
+        return (
+          <Center height={'100%'} padding={24} width={'100%'}>
+            <Empty
+              description={t('workingPanel.localFile.cloudWaking.desc')}
+              image={<Icon spin icon={LoaderCircleIcon} size={32} />}
+              title={
+                wake.deviceName
+                  ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: wake.deviceName })
+                  : t('workingPanel.localFile.cloudWaking.title')
+              }
+            />
+          </Center>
+        );
+      }
+
+      if (reason === 'cloud-sleeping') {
+        return (
+          <Center height={'100%'} padding={24} width={'100%'}>
+            <Empty
+              description={t('workingPanel.localFile.cloudSleeping.desc')}
+              icon={CloudIcon}
+              action={
+                <Button
+                  icon={<Icon icon={CloudIcon} size={14} />}
+                  variant={'primary'}
+                  onClick={wake.retry}
+                >
+                  {t('workingPanel.localFile.cloudSleeping.wakeAction')}
+                </Button>
+              }
+              title={
+                wake.deviceName
+                  ? t('workingPanel.localFile.cloudSleeping.titleNamed', { name: wake.deviceName })
+                  : t('workingPanel.localFile.cloudSleeping.title')
+              }
+            />
+          </Center>
+        );
+      }
+
+      if (reason === 'cloud-wake-refused-funds' || reason === 'cloud-wake-refused-quota') {
+        return (
+          <Center height={'100%'} padding={24} width={'100%'}>
+            <Empty
+              action={inRouter ? <CloudWakeUpgradeAction /> : undefined}
+              icon={CloudOffIcon}
+              title={t(
+                reason === 'cloud-wake-refused-funds'
+                  ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+                  : 'heteroAgent.executionTarget.wakeRunningLimit',
+              )}
+            />
+          </Center>
+        );
+      }
+
+      if (reason === 'cloud-wake-slow' || reason === 'cloud-wake-failed') {
+        return (
+          <Center height={'100%'} padding={24} width={'100%'}>
+            <Empty
+              icon={CloudOffIcon}
+              action={
+                <Button icon={<Icon icon={RefreshCwIcon} size={14} />} onClick={wake.retry}>
+                  {t('workingPanel.localFile.cloudWakeRetry')}
+                </Button>
+              }
+              title={t(
+                reason === 'cloud-wake-slow'
+                  ? 'workingPanel.localFile.cloudWakeSlow.title'
+                  : 'workingPanel.localFile.cloudWakeFailed.title',
+              )}
+            />
+          </Center>
+        );
+      }
+
+      if (reason === 'device-offline') {
+        return (
+          <Center height={'100%'} padding={24} width={'100%'}>
+            <Empty
+              description={t('workingPanel.localFile.deviceOffline.desc')}
+              icon={MonitorOffIcon}
+              title={t('workingPanel.localFile.deviceOffline.title')}
+            />
+          </Center>
+        );
+      }
+
       return (
         <Center height={'100%'} width={'100%'}>
           <Empty
@@ -525,12 +792,14 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         // device over RPC (writeProjectFile) just as local files go through IPC.
         // Sandbox files stay read-only — there is no write-back transport.
         readOnly={!!sandboxTopicId}
-        reloading={isValidating}
+        reloading={isValidating || wake.status === 'waking'}
         resourceBaseUrl={preview.resourceBaseUrl}
         sandboxTopicId={sandboxTopicId}
         topicId={topicId}
+        wakingForAction={actionWakeTabId === tabId && wake.status === 'waking'}
         workingDirectory={workingDirectory}
         onReload={handleReload}
+        onRequestDeviceOnline={requestDeviceOnline}
         onSaveStart={handleSaveStart}
       />
     );
@@ -542,6 +811,11 @@ ActiveFileView.displayName = 'ActiveFileView';
 // ============== Body ==============
 
 const Body = memo(() => {
+  const inRouter = useInRouterContext();
+  const navigateRef = useRef<(path: string) => void>((path) => {
+    window.location.assign(path);
+  });
+  const handleNavigate = useCallback((path: string) => navigateRef.current(path), []);
   const openLocalFiles = useChatStore(chatPortalSelectors.openLocalFiles);
   const activeFile = useChatStore(chatPortalSelectors.currentLocalFile);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
@@ -553,11 +827,21 @@ const Body = memo(() => {
     clearPortalStack();
   }, [activeFile, clearPortalStack, openLocalFiles.length]);
 
+  const { reportActivity } = useManagedDeviceActivity(activeFile?.deviceId);
+
   if (openLocalFiles.length === 0) return null;
   if (!activeFile) return null;
 
   return (
-    <Flexbox flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
+    <Flexbox
+      flex={1}
+      height={'100%'}
+      style={{ minHeight: 0, overflow: 'hidden' }}
+      onKeyDownCapture={reportActivity}
+      onPointerDownCapture={reportActivity}
+      onWheelCapture={reportActivity}
+    >
+      {inRouter && <RouterNavigateSync onNavigateRef={navigateRef} />}
       <ActiveFileView
         activeTopicId={activeTopicId}
         allowExternalFilePreview={activeFile.allowExternalFilePreview}
@@ -566,6 +850,7 @@ const Body = memo(() => {
         sandboxTopicId={activeFile.sandboxTopicId}
         topicId={activeFile.topicId}
         workingDirectory={activeFile.workingDirectory}
+        onNavigate={handleNavigate}
       />
     </Flexbox>
   );

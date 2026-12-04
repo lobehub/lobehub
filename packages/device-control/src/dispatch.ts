@@ -731,6 +731,10 @@ export const executeDeviceRpc = async (
       }
     }
 
+    case 'touchActivity': {
+      return { ok: true };
+    }
+
     default: {
       throw new Error(`Unknown device RPC method: ${method}`);
     }
