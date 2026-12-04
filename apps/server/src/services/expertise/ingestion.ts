@@ -620,6 +620,9 @@ export class ExpertiseIngestionService {
 
     let bound = await listDomains();
     if (bound.length === 0) {
+      // Only a project opens its own group. Without one, the group would be bound to the
+      // reviewer, which every Agent reads as always-on — so nothing is mounted by default.
+      if (!acceptance.projectId) return { ingested: 0, reason: 'no-domains' } as const;
       await this.createDeliveryStandardsDomain(acceptance.projectId, rendered);
       bound = await listDomains();
       if (bound.length === 0) return { ingested: 0, reason: 'no-domains' } as const;
@@ -810,23 +813,19 @@ export class ExpertiseIngestionService {
    * The domain a project's rejections land in before anyone has authored one.
    *
    * Owned by the user (never by the project — a project mounts standards, it does not own them),
-   * so the same domain can later be mounted by a sibling project without being copied.
+   * so the same domain can later be mounted by a sibling project without being copied. Mounted on
+   * the project only: an owner-level mount would reach every Agent.
    */
-  private createDeliveryStandardsDomain = async (
-    projectId: null | string,
-    rejectionText: string,
-  ) => {
-    const [project] = projectId
-      ? await this.db
-          .select({ name: projects.name })
-          .from(projects)
-          .where(eq(projects.id, projectId))
-          .limit(1)
-      : [];
+  private createDeliveryStandardsDomain = async (projectId: string, rejectionText: string) => {
+    const [project] = await this.db
+      .select({ name: projects.name })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
 
     return new ExpertiseModel(this.db, this.userId, this.workspaceId).createDomain({
       ...deliveryStandardsDomainCopy(project?.name ?? null, rejectionText),
-      carrier: projectId ? { id: projectId, type: 'project' } : { type: 'user' },
+      carrier: { id: projectId, type: 'project' },
     });
   };
 

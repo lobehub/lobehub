@@ -13,6 +13,9 @@ const generateObject = vi.fn();
 const dueForConsolidation = vi.fn();
 const consolidate = vi.fn();
 const listDomainsForAgent = vi.fn();
+const listDomainsForOwner = vi.fn();
+const listDomainsForProject = vi.fn();
+const createDomain = vi.fn();
 const listLessons = vi.fn();
 const listTopicActivity = vi.fn();
 
@@ -24,7 +27,10 @@ vi.mock('@/database/models/agentSignal/reviewContext', () => ({
 
 vi.mock('@/database/models/expertise', () => ({
   ExpertiseModel: class {
+    createDomain = createDomain;
     listDomainsForAgent = listDomainsForAgent;
+    listDomainsForOwner = listDomainsForOwner;
+    listDomainsForProject = listDomainsForProject;
     listLessons = listLessons;
   },
 }));
@@ -590,5 +596,62 @@ describe('ExpertiseIngestionService.consolidateTouched', () => {
 
     await expect(service['consolidateTouched']('domain_1', [])).resolves.toEqual([]);
     expect(dueForConsolidation).not.toHaveBeenCalled();
+  });
+});
+
+/** A query builder whose `select` chains end in `limit` / `orderBy` with the next queued rows. */
+const queuedDb = (...results: unknown[][]) => {
+  const next = async () => results.shift() ?? [];
+  const chain = {
+    from: () => chain,
+    limit: next,
+    orderBy: next,
+    select: () => chain,
+    where: () => chain,
+  };
+  return chain;
+};
+
+describe('ExpertiseIngestionService.ingestAcceptanceRound', () => {
+  const rejection = { detail: { comment: '列表要能排序' }, id: 'check_1', title: '列表' };
+
+  const ingest = (projectId: string | null, ...rest: unknown[][]) => {
+    const service = new ExpertiseIngestionService(
+      queuedDb(
+        [{ id: 'acc_1', projectId, subjectId: 'task_1', subjectType: 'task' }],
+        [rejection],
+        ...rest,
+      ) as never,
+      'user_1',
+    );
+    vi.spyOn(service as any, 'resolveRejectionFrames').mockResolvedValue({ visuals: [] });
+    return service.ingestAcceptanceRound({ acceptanceId: 'acc_1', verifyRunId: 'run_1' });
+  };
+
+  afterEach(() => {
+    createDomain.mockReset();
+    listDomainsForOwner.mockReset();
+    listDomainsForProject.mockReset();
+  });
+
+  it('mounts nothing on the reviewer when an acceptance outside a project has no group', async () => {
+    listDomainsForOwner.mockResolvedValue([]);
+
+    await expect(ingest(null)).resolves.toEqual({ ingested: 0, reason: 'no-domains' });
+    expect(createDomain).not.toHaveBeenCalled();
+  });
+
+  it("opens a project's first group on the project, never on the reviewer", async () => {
+    listDomainsForProject.mockResolvedValue([]);
+
+    await ingest('proj_1', [{ name: '官网' }]);
+
+    expect(createDomain).toHaveBeenCalledTimes(1);
+    expect(createDomain).toHaveBeenCalledWith(
+      expect.objectContaining({
+        carrier: { id: 'proj_1', type: 'project' },
+        title: '官网 交付规矩',
+      }),
+    );
   });
 });
