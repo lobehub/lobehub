@@ -48,7 +48,9 @@ import {
  * public share link and the comment threads on them.
  *
  * Every gate checks the caller's workspace RBAC for the document action and
- * narrows API keys to the `document:read` / `document:write` scopes. Which rows
+ * narrows API keys to the `document:read` / `document:write` scopes. Keys
+ * issued before those scopes existed reached `/documents` with
+ * `knowledge:read` / `knowledge:write`, and still do. Which rows
  * a caller sees (private pages, restricted libraries, other workspaces) is
  * decided by the shared document service, and anything not visible is a 404.
  */
@@ -64,6 +66,7 @@ const documentGate = (
     getAllScopePermissions(action),
     action === 'DOCUMENT_READ' ? 'document:read' : 'document:write',
     message,
+    { legacyApiKeyScopes: [action === 'DOCUMENT_READ' ? 'knowledge:read' : 'knowledge:write'] },
   );
 
 const documentRead = documentGate('DOCUMENT_READ', 'You do not have permission to view documents');
@@ -142,8 +145,8 @@ DocumentRoutes.post(
   routeDoc({
     data: DocumentSchema,
     description:
-      'Creates a page (or a folder with `fileType: custom/folder`). Send the body as Markdown in `content`; the editor state is built from it unless `editorData` is given.',
-    // A `parentId` or `knowledgeBaseId` the caller cannot see.
+      'Creates a page from Markdown `content` or Lexical `editorData` (or a folder with `fileType: custom/folder`); the editor state is built from the Markdown unless `editorData` is given.',
+    // A `parentId` (id or slug) or `knowledgeBaseId` the caller cannot see.
     errors: [404],
     operationId: 'documents.create',
     requestExample: example(CreateDocumentRequestSchema, {
@@ -222,8 +225,8 @@ DocumentRoutes.patch(
   routeDoc({
     data: DocumentSchema,
     description:
-      'Updates the title, metadata or body. A Markdown `content` replaces the body; pass `expectedUpdatedAt` to fail with 409 instead of overwriting a newer save. While members are editing the page live, the body is merged into their session instead, and `expectedUpdatedAt` does not apply.',
-    // 409: `expectedUpdatedAt` is stale, or another member holds the page's edit lock.
+      'Replaces the title, metadata and/or the whole body, sent as Markdown `content` or Lexical `editorData`. A page open in the editor receives the write through its live room. Send `ifUpdatedAt` to get 409 instead of overwriting an edit made since the client last read the page; a page someone else is editing also answers 409.',
+    // 409: `ifUpdatedAt` is stale, or another member holds the page's edit lock.
     errors: [404, 409],
     operationId: 'documents.update',
     summary: 'Update a document',
