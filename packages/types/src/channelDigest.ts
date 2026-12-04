@@ -1,5 +1,3 @@
-import type { ChannelMessageMetadata } from './channel';
-
 /** The messages one entry of a digest was written from, as the reader's client links them. */
 export interface ChannelDigestSource {
   /** Channel member ids of the people and Agents behind the entry, most relevant first. */
@@ -33,12 +31,3 @@ export interface ChannelDigest {
   items: ChannelDigestItem[];
   topics: ChannelDigestTopic[];
 }
-
-export const channelMessageDigest = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelDigest | undefined => {
-  const digest = metadata?.digest as Partial<ChannelDigest> | undefined;
-  return Array.isArray(digest?.items) && Array.isArray(digest.topics)
-    ? (digest as ChannelDigest)
-    : undefined;
-};
