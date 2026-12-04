@@ -423,6 +423,13 @@ export class AgentProviderAccountLoginModel {
       ),
     );
 
+  /** Logins on a device that are still being reported (see `AGENT_LOGIN_STALE_MS`). */
+  listFreshByDevice = async (deviceId: string, now = Date.now()) =>
+    this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(and(this.mine(), eq(agentProviderAccountLogins.deviceId, deviceId), this.fresh(now)));
+
   /** Every login recorded for the account, reporting or not (to hand over state, not to route). */
   listAllByAccount = async (accountId: string) =>
     this.db
