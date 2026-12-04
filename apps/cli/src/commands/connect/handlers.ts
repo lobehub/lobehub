@@ -20,6 +20,7 @@ import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
+import { redeemRunCredentials } from '../../device/runCredentials';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
@@ -280,6 +281,10 @@ export function bindGatewayClientHandlers(
       return;
     }
     try {
+      const { serverUrl, token } = getAuth();
+      const credentials = request.credentialTicket
+        ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
+        : undefined;
       const ack = await maintenance.run(() =>
         spawnHeteroAgentRun(
           {
@@ -291,6 +296,7 @@ export function bindGatewayClientHandlers(
             claudeCodeEntrypoint: request.claudeCodeEntrypoint,
             codexAccountRouting: request.codexAccountRouting,
             collaborationMode: request.collaborationMode,
+            credentials,
             cwd: request.cwd,
             imageList: request.imageList,
             jwt: request.jwt,
@@ -300,7 +306,7 @@ export function bindGatewayClientHandlers(
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
             runCredential: request.runCredential,
-            serverUrl: getAuth().serverUrl,
+            serverUrl,
             systemContext: request.systemContext,
             systemPrompt: request.systemPrompt,
             topicId: request.topicId,

@@ -69,6 +69,23 @@ export interface ChannelRequestConnectorParams {
   url?: string;
 }
 
+/**
+ * A saved credential the running Agent asks its requester for (`lobe-channel.requestCredential`,
+ * `lh cred request`). The person saves or allows it on the card; the Agent only names it.
+ */
+export interface ChannelRequestCredentialParams {
+  /** The environment variable the Agent needs it in, e.g. `GITHUB_TOKEN`. */
+  key: string;
+  /** One sentence on what the Agent will do with it, shown on the card. */
+  reason?: string;
+}
+
+/** The card a credential request posted; the person answers it there. */
+export interface ChannelCredentialRequestResult {
+  key: string;
+  messageId: string;
+}
+
 /** The card a connector request posted; the person connects from it. */
 export interface ChannelConnectorRequestResult {
   messageId: string;

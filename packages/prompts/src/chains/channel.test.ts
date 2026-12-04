@@ -358,6 +358,11 @@ describe('Channel request prompt', () => {
     expect(prompt(true)).toContain('<channel_credentials boundary="b0">');
     expect(prompt(true)).toContain('injectCredsToSandbox');
     expect(prompt(false)).toContain('cannot use saved credentials');
+    const external = buildChannelPrompt(manifest, [request], {
+      credentials: { env: true, keys: ['GITHUB_TOKEN'], usable: true },
+    });
+    expect(external).toContain('in your environment');
+    expect(external).not.toContain('injectCredsToSandbox');
     expect(buildChannelPrompt(manifest, [request])).not.toContain('channel_credentials');
   });
 

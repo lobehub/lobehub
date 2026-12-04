@@ -10,7 +10,7 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { credentialReference, findApprovedCredential } from './approval';
 import { findManagedCredentialOperation, issueManagedCredentialCommand } from './command';
 import { lookupManagedCredential } from './market';
-import { coveredByApprovalPolicy } from './policy';
+import { coveredByApprovalPolicy, credentialScope } from './policy';
 
 const fail = (message: string) => ({
   content: message,
@@ -67,7 +67,12 @@ export async function checkDeviceCredential(ctx: ToolExecutionContext, args: { k
     const selected = await target(ctx);
     if (!selected) return fail(unsupported);
     const { deviceId, userId, workspaceId } = selected.address;
-    const cred = await lookupManagedCredential(userId, workspaceId, args.key);
+    const cred = await lookupManagedCredential(
+      userId,
+      workspaceId,
+      args.key,
+      credentialScope(selected.operation.metadata, args.key),
+    );
     if (!cred) return fail('No eligible environment credential was found in this space.');
     const ref = {
       credentialId: cred.id,
@@ -117,7 +122,12 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       // the selected computer and space right now.
       if (ref.deviceId !== address.deviceId || ref.workspaceId !== (address.workspaceId ?? null))
         return fail(denied);
-      const cred = await lookupManagedCredential(address.userId, address.workspaceId, ref.key);
+      const cred = await lookupManagedCredential(
+        address.userId,
+        address.workspaceId,
+        ref.key,
+        credentialScope(operation.metadata, ref.key),
+      );
       if (cred?.id !== ref.credentialId) return fail(denied);
       const recorded = await new AgentOperationModel(
         db,

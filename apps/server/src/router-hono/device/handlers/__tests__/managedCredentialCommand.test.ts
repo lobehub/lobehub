@@ -20,6 +20,7 @@ import { signManagedDeviceToken, signUserJWT } from '@/libs/trpc/utils/internalJ
 import { IoRedisRedisProvider } from '@/server/modules/Redis/redis';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import { issueManagedCredentialCommand } from '@/server/services/managedDeviceCredential/command';
+import { issueRunCredentialTicket } from '@/server/services/managedDeviceCredential/run';
 import {
   authorizeDeviceCredential,
   checkDeviceCredential,
@@ -54,8 +55,8 @@ vi.mock('@/database/core/web-server', async (importOriginal) => ({
   getServerDB: async () => db,
 }));
 
-const post = (token: string | null, body: unknown) =>
-  app.request('/api/device/managed/credential-command', {
+const post = (token: string | null, body: unknown, path = 'credential-command') =>
+  app.request(`/api/device/managed/${path}`, {
     body: JSON.stringify(body),
     headers: token === null ? {} : { authorization: `Bearer ${token}` },
     method: 'POST',
@@ -169,6 +170,57 @@ describe('managed credential command exchange', () => {
   });
   afterAll(async () => {
     await realRedis?.disconnect();
+  });
+
+  it('gives an external run what its requester allowed, once, and only on its managed device', async () => {
+    const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+    const issue = (device: { workspaceId?: string } = { workspaceId }) =>
+      issueRunCredentialTicket(db, { ...run, ...device });
+    const record = (metadata: Record<string, unknown>) =>
+      db.update(agentOperations).set({ metadata }).where(eq(agentOperations.id, input.operationId));
+    const allowed = {
+      ...channelRunMetadata({ requesterAuthored: true }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+    };
+    mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+    const redeem = (token: string, ticket?: string) => post(token, { ticket }, 'run-credentials');
+
+    // Nothing allowed, or a request the requester did not type.
+    expect(await issue()).toBeUndefined();
+    await record({ ...allowed, ...channelRunMetadata({ requesterAuthored: false }) });
+    expect(await issue()).toBeUndefined();
+    await record({ attachedCredentials: ['GITHUB_TOKEN'] });
+    expect(await issue()).toBeUndefined();
+
+    await record(allowed);
+    expect(await issue({ workspaceId: randomUUID() })).toBeUndefined();
+    const ticket = await issue();
+    expect(mock.env).not.toHaveBeenCalled();
+    // Another device cannot use the ticket, nor spend it.
+    const other = await deviceToken(workspaceId, workspaceId, 'other-device');
+    expect((await redeem(other, ticket)).status).toBe(403);
+    const response = await redeem(await deviceToken(), ticket);
+    expect(await response.json()).toEqual({ env: fixtureEnv });
+    expect(mock.lookup).toHaveBeenCalledWith(userId, workspaceId, 'GITHUB_TOKEN', {
+      includePrivate: true,
+    });
+    expect((await redeem(await deviceToken(), ticket)).status).toBe(403);
+
+    // The requester's own cloud computer serves their workspace run too.
+    const personal = await issue({});
+    expect((await redeem(await deviceToken(userId, null), personal)).status).toBe(200);
+
+    // Someone else's text joined the run after the ticket was issued.
+    const stale = await issue();
+    await record({ ...allowed, ...channelRunMetadata({ requesterAuthored: false }) });
+    expect((await redeem(await deviceToken(), stale)).status).toBe(403);
+
+    await record(allowed);
+    await db
+      .update(devices)
+      .set({ identitySource: 'machine-id' })
+      .where(eq(devices.deviceId, deviceId));
+    expect(await issue()).toBeUndefined();
   });
 
   it('keeps lookup read-only and requires an exact human-approved reference before shell dispatch', async () => {

@@ -240,7 +240,8 @@ export const RedisKeys = {
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
-    managedCredentialCommand: (digest: string): string => `managed_credential_command:v1:${digest}`,
+    managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
+    managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     contextReplay: (userId: string, messageId: string): string =>
       `context_replay:v1:${userId}:${messageId}`,
     /**

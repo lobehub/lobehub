@@ -188,6 +188,8 @@ export async function dispatchAgentRun(
     clientKinds?: DeviceClient[];
     /** Codex Plan switch, forwarded into the `lh hetero exec` envelope. */
     collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by a managed device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
     deviceId?: string;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */

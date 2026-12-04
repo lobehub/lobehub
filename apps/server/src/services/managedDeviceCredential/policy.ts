@@ -10,19 +10,39 @@ import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/f
 import { readTaskRun } from '@/server/services/taskRunner/runProvenance';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
+/** Which variables a managed device accepts; a credential under any other name never reaches it. */
+export { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
+
 const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
 
 /**
  * Operation metadata field listing the keys of saved credentials the requester attached to the
- * message this run answers. The Channel dispatcher is the only writer, from a reference the person
- * picked in the composer: never from the message's text, which can be pasted or written by others.
+ * message this run answers, or allowed for its Agent on a credential card. The Channel dispatcher
+ * is the only writer, from a reference the person picked: never from the message's text, which can be pasted or written by others.
  */
 export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
 
-const isAttached = (metadata: Record<string, unknown> | null | undefined, key: string) => {
+export const attachedCredentialKeys = (
+  metadata: Record<string, unknown> | null | undefined,
+): string[] => {
   const keys = metadata?.[ATTACHED_CREDENTIALS_FIELD];
-  return Array.isArray(keys) && keys.includes(key);
+  return Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : [];
 };
+
+const isAttached = (metadata: Record<string, unknown> | null | undefined, key: string) =>
+  attachedCredentialKeys(metadata).includes(key);
+
+/**
+ * The credentials a key may resolve to for this run. The requester's own private one counts only
+ * when they picked it for a run answering nothing but their own words.
+ */
+export const credentialScope = (
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+): { includePrivate?: true } =>
+  isAttached(metadata, key) && readChannelRun(metadata)?.requesterAuthored
+    ? { includePrivate: true }
+    : {};
 
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>

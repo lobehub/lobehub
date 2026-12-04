@@ -21,6 +21,7 @@ import {
   wakeManagedDevice,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
+import { issueRunCredentialTicket } from '@/server/services/managedDeviceCredential/run';
 import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeCleanup';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -382,18 +383,31 @@ export const dispatchToCliDevice = async (
   // A credential the deployment supplies for this run travels with the
   // request, so the device never has to store it. Resolved last, right before
   // the dispatch, so it is never fetched for a run that does not go out.
-  const runCredential = authorizationError
-    ? undefined
-    : await traceHeteroStage('device run_credential', () =>
-        resolveDeviceAgentRunCredential({
-          agentId: resolvedAgentId,
-          agentType: deviceHeteroParams.agentType,
-          deviceId: dispatchDeviceId,
-          operationId,
-          userId: deps.userId,
-          ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
-        }),
-      );
+  // What the requester allowed the agent to use is only referenced: the device redeems the ticket
+  // with its own identity, so a device that is not a managed cloud computer gets nothing.
+  const [runCredential, credentialTicket] = authorizationError
+    ? []
+    : await Promise.all([
+        traceHeteroStage('device run_credential', () =>
+          resolveDeviceAgentRunCredential({
+            agentId: resolvedAgentId,
+            agentType: deviceHeteroParams.agentType,
+            deviceId: dispatchDeviceId,
+            operationId,
+            userId: deps.userId,
+            ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
+          }),
+        ),
+        traceHeteroStage('device credential_ticket', () =>
+          issueRunCredentialTicket(deps.db, {
+            deviceId: dispatchDeviceId,
+            operationId,
+            userId: deps.userId,
+            ...(deps.workspaceId && { runWorkspaceId: deps.workspaceId }),
+            ...(dispatchWorkspaceId && { workspaceId: dispatchWorkspaceId }),
+          }),
+        ),
+      ]);
 
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
@@ -412,6 +426,7 @@ export const dispatchToCliDevice = async (
             nativeCodex?.clientKinds ??
             (codexAccountRouting ? poolAssignment?.clientKinds : undefined),
           collaborationMode,
+          ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,
           deviceId: dispatchDeviceId,
           resumeFallbackSystemContext: deviceResumeFallbackSystemContext,
