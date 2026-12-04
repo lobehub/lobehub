@@ -1666,6 +1666,13 @@
       "when": 1796380002788,
       "tag": "0237_push_tokens_app",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796382978071,
+      "tag": "0238_task_type",
+      "breakpoints": true
     }
   ],
   "version": "6"

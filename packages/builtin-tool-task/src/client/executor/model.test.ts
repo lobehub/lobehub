@@ -48,6 +48,17 @@ describe('TaskExecutor — task model', () => {
   });
 
   describe('createTask', () => {
+    it('keeps the task type and drops one that does not exist', async () => {
+      const base = { instruction: 'Run', name: 'Run' };
+      await taskExecutor.createTask({ ...base, type: 'fix' }, {} as any);
+      await taskExecutor.createTask({ ...base, type: 'chore' as any }, {} as any);
+
+      expect(mocks.createTask.mock.calls.map(([params]) => params.type)).toEqual([
+        'fix',
+        undefined,
+      ]);
+    });
+
     it('writes an explicit model and provider into config', async () => {
       await taskExecutor.createTask(
         { instruction: 'Run', model: 'deepseek-chat', name: 'Run', provider: 'lobehub' },

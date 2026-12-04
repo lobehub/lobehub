@@ -108,6 +108,7 @@ const taskRow = {
   startedAt: null,
   status: 'backlog',
   totalTopics: 0,
+  type: null,
   updatedAt: now,
   visibility: 'public',
   workspaceId: null,

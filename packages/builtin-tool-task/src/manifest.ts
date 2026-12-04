@@ -1,4 +1,4 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import { type BuiltinToolManifest, TASK_TYPES } from '@lobechat/types';
 
 import { TASK_STATUSES, UNFINISHED_TASK_STATUSES } from './constants';
 import { DEFAULT_LIST_TASK_LIMIT } from './listTasks';
@@ -63,6 +63,12 @@ export const TaskManifest: BuiltinToolManifest = {
             description:
               'Sort order within parent task. Lower values appear first. Use to control display order (e.g. chapter 1=0, chapter 2=1, etc.).',
             type: 'number',
+          },
+          type: {
+            description:
+              'What kind of work this is. Always pick the closest one; leave it out only when none fits.',
+            enum: [...TASK_TYPES],
+            type: 'string',
           },
         },
         required: ['name', 'instruction'],
@@ -132,6 +138,12 @@ export const TaskManifest: BuiltinToolManifest = {
                   description:
                     'Sort order within parent task. Lower values appear first. Use to control display order.',
                   type: 'number',
+                },
+                type: {
+                  description:
+                    'What kind of work this is. Always pick the closest one; leave it out only when none fits.',
+                  enum: [...TASK_TYPES],
+                  type: 'string',
                 },
               },
               required: ['name', 'instruction'],
@@ -343,6 +355,11 @@ export const TaskManifest: BuiltinToolManifest = {
           priority: {
             description: 'Updated priority level: 0=none, 1=urgent, 2=high, 3=normal, 4=low.',
             type: 'number',
+          },
+          type: {
+            description: 'Updated kind of work.',
+            enum: [...TASK_TYPES],
+            type: 'string',
           },
           provider: {
             description:

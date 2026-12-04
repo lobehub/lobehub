@@ -2,12 +2,14 @@ import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
 import type { TaskLabelRef } from './label';
+import type { TaskType } from './type';
 
 export * from './archive';
 export * from './delivery';
 export * from './execution';
 export * from './label';
 export * from './listFilter';
+export * from './type';
 
 // ── Task type aliases ──
 
@@ -414,6 +416,8 @@ export interface TaskItem {
   totalRunCost?: number | null;
   totalRunDuration?: number | null;
   totalTopics: number | null;
+  /** What kind of work it is, set by whoever created it. */
+  type: TaskType | null;
   updatedAt: Date;
   // 'private' tasks are only visible to their creator in workspace mode.
   // 'public' (default) tasks are visible to every workspace member.
@@ -514,6 +518,7 @@ export interface NewTask {
   startedAt?: Date | null;
   status?: string;
   totalTopics?: number | null;
+  type?: TaskType | null;
   updatedAt?: Date;
   visibility?: 'private' | 'public';
   workspaceId?: string | null;
@@ -780,6 +785,8 @@ export interface TaskDetailData {
   status: string;
   subtasks?: TaskDetailSubtask[];
   topicCount?: number;
+  /** What kind of work it is; null when nobody set it. */
+  type?: TaskType | null;
   updatedAt?: string;
   userId?: string | null;
   /** Task Acceptance policy, exposed in the legacy TaskVerifyConfig API shape. */

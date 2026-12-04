@@ -1,4 +1,9 @@
-import type { ListWorkspaceMembersParams, ToolLabelResolution } from '@lobechat/builtin-tool-task';
+import type {
+  CreateTaskParams,
+  EditTaskParams,
+  ListWorkspaceMembersParams,
+  ToolLabelResolution,
+} from '@lobechat/builtin-tool-task';
 import {
   describeTaskModelChange,
   MISSING_TASK_NAME_ERROR,
@@ -26,8 +31,13 @@ import {
   formatWorkspaceMembers,
   priorityLabel,
 } from '@lobechat/prompts';
-import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
-import { invertTaskLabelChange } from '@lobechat/types';
+import type {
+  TaskAutomationMode,
+  TaskChannelDeliveryInput,
+  TaskStatus,
+  TaskType,
+} from '@lobechat/types';
+import { invertTaskLabelChange, toTaskType } from '@lobechat/types';
 import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
 import pMap from 'p-map';
 
@@ -126,10 +136,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
   const { notifyMemberAssigned, resolveAssigneeAgent, resolveMemberLabel } =
     createTaskAssigneeHelpers(deps);
 
-  type CreateTaskArgs = {
-    instruction: string;
-    assigneeAgentId?: string;
-    assigneeUserId?: string;
+  type CreateTaskArgs = CreateTaskParams & {
     // Bind a goal entity to the created task (see TaskService.createTask).
     goal?: {
       maxRounds?: number | null;
@@ -137,13 +144,6 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       requirement?: string | null;
       title?: string;
     };
-    labels?: string[];
-    model?: string;
-    name: string;
-    parentIdentifier?: string;
-    priority?: number;
-    provider?: string;
-    sortOrder?: number;
   };
 
   const createTaskImpl = async (
@@ -221,6 +221,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         priority: args.priority,
         projectId: parentTaskId ? undefined : projectId,
         sortOrder: args.sortOrder,
+        type: toTaskType(args.type),
       });
     } catch (error) {
       // Drizzle's message is only `Failed query: insert … params: …`, where
@@ -403,22 +404,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       }
     },
 
-    editTask: async (args: {
-      addDependencies?: string[];
-      addLabels?: string[];
-      assigneeAgentId?: string | null;
-      assigneeUserId?: string | null;
-      description?: string;
-      identifier: string;
-      instruction?: string;
-      model?: string | null;
-      name?: string;
-      parentIdentifier?: string | null;
-      priority?: number;
-      provider?: string | null;
-      removeDependencies?: string[];
-      removeLabels?: string[];
-    }) => {
+    editTask: async (args: EditTaskParams) => {
       const task = await taskModel().resolve(args.identifier);
       if (!task) return { content: `Task not found: ${args.identifier}`, success: false };
       const addLabels = await resolveLabels(args.addLabels);
@@ -468,6 +454,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
             name?: string;
             parentTaskId?: string | null;
             priority?: number;
+            type?: TaskType;
           } = {};
           const changes: string[] = [];
           const ops: Promise<unknown>[] = [];
@@ -515,6 +502,10 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
           if (args.priority !== undefined) {
             updateData.priority = args.priority;
             changes.push(`priority → ${priorityLabel(args.priority)}`);
+          }
+          if (args.type) {
+            updateData.type = args.type;
+            changes.push(`type → ${args.type}`);
           }
 
           // Deep-merged into `config` so checkpoint / review / execution keys survive.

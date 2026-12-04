@@ -17,9 +17,10 @@ import type {
   BuiltinToolResult,
   TaskAutomationMode,
   TaskStatus,
+  TaskType,
   ToolAfterCallContext,
 } from '@lobechat/types';
-import { BaseExecutor } from '@lobechat/types';
+import { BaseExecutor, toTaskType } from '@lobechat/types';
 import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
 import debug from 'debug';
 
@@ -49,6 +50,7 @@ import type {
   CreateTaskParams,
   CreateTasksItemResult,
   DeleteTaskCommentParams,
+  EditTaskParams,
   ListWorkspaceMembersParams,
   RunTasksItemResult,
   SetTaskScheduleParams,
@@ -207,18 +209,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
    * (`invokeExecutor`), not here.
    */
   #createTask = async (
-    params: {
-      instruction: string;
-      assigneeAgentId?: string;
-      assigneeUserId?: string;
-      labels?: string[];
-      model?: string;
-      name: string;
-      parentIdentifier?: string;
-      priority?: number;
-      provider?: string;
-      sortOrder?: number;
-    },
+    params: CreateTaskParams,
     ctx?: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
     try {
@@ -251,6 +242,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
         name: params.name,
         parentTaskId: parent?.id,
         priority: params.priority,
+        type: toTaskType(params.type),
       });
 
       if (!task) {
@@ -305,17 +297,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
   };
 
   createTask = async (
-    params: {
-      instruction: string;
-      assigneeAgentId?: string;
-      assigneeUserId?: string;
-      model?: string;
-      name: string;
-      parentIdentifier?: string;
-      priority?: number;
-      provider?: string;
-      sortOrder?: number;
-    },
+    params: CreateTaskParams,
     ctx?: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => this.#createTask(params, ctx);
 
@@ -423,22 +405,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
   };
 
   editTask = async (
-    params: {
-      addDependencies?: string[];
-      addLabels?: string[];
-      assigneeAgentId?: string | null;
-      assigneeUserId?: string | null;
-      description?: string;
-      identifier: string;
-      instruction?: string;
-      model?: string | null;
-      name?: string;
-      parentIdentifier?: string | null;
-      priority?: number;
-      provider?: string | null;
-      removeDependencies?: string[];
-      removeLabels?: string[];
-    },
+    params: EditTaskParams,
     ctx?: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
     let undoLabels: (() => Promise<void>) | undefined;
@@ -469,6 +436,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
         name?: string;
         parentTaskId?: string | null;
         priority?: number;
+        type?: TaskType;
       } = {};
       if (params.name !== undefined) {
         updateData.name = params.name;
@@ -510,6 +478,10 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
       if (params.priority !== undefined) {
         updateData.priority = params.priority;
         changes.push(`priority → ${priorityLabel(params.priority)}`);
+      }
+      if (params.type) {
+        updateData.type = params.type;
+        changes.push(`type → ${params.type}`);
       }
 
       if (Object.keys(updateData).length > 0) {

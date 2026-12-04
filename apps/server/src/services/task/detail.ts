@@ -540,6 +540,7 @@ export class TaskDetailService {
       projectId: task.projectId,
       startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : undefined,
       status: task.status,
+      type: task.type,
       userId: task.assigneeUserId,
       verify: acceptance
         ? { ...acceptance.config, requirement: acceptance.requirement }

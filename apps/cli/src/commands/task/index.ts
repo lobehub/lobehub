@@ -1,4 +1,4 @@
-import { invertTaskLabelChange, TASK_LIST_FILTER_NONE } from '@lobechat/types';
+import { invertTaskLabelChange, TASK_LIST_FILTER_NONE, type TaskType } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -34,6 +34,7 @@ import { formatTaskModel, toCreateModelConfig, toModelConfigPatch } from './mode
 import { type TaskOriginInput, toCreateOrigin } from './origin';
 import { registerReviewCommands } from './review';
 import { registerTopicCommands } from './topic';
+import { parseTaskTypeOption, TYPE_OPTION_DESCRIPTION } from './type';
 import { resolveAppUrl, resolveAppUrlBuilder, taskPath } from './url';
 import {
   describeVisibilityError,
@@ -586,6 +587,7 @@ export function registerTaskCommand(program: Command) {
     .option('--user <idOrEmail>', 'Assign to a workspace member (user id, email or username)')
     .option('--parent <id>', 'Parent task ID')
     .option('--priority <n>', 'Priority (0=none, 1=urgent, 2=high, 3=normal, 4=low)', '0')
+    .option('--type <type>', TYPE_OPTION_DESCRIPTION)
     .option(
       '--visibility <visibility>',
       `${VISIBILITY_OPTION_DESCRIPTION}. Default: inherited from --parent, private for a private --agent, otherwise public`,
@@ -625,12 +627,15 @@ export function registerTaskCommand(program: Command) {
         parent?: string;
         priority?: string;
         provider?: string;
+        type?: string;
         user?: string;
         visibility?: string;
       }) => {
         let origin: TaskOriginInput | undefined;
+        let type: TaskType | undefined;
         let visibility: TaskVisibility | undefined;
         try {
+          type = parseTaskTypeOption(options.type);
           origin = toCreateOrigin(options);
           visibility = parseVisibility(options.visibility);
         } catch (error) {
@@ -658,6 +663,7 @@ export function registerTaskCommand(program: Command) {
         const modelConfig = toCreateModelConfig(options);
         if (modelConfig) input.config = modelConfig;
         if (origin) input.context = { origin };
+        if (type) input.type = type;
         if (visibility) input.visibility = visibility;
 
         const result = await client.task.create.mutate(input).catch((error: unknown) => {
@@ -686,6 +692,7 @@ export function registerTaskCommand(program: Command) {
     .option('--agent <id>', 'Assign to agent')
     .option('--user <idOrEmail>', 'Assign to a workspace member (user id, email or username)')
     .option('--priority <n>', 'Priority (0-4)')
+    .option('--type <type>', TYPE_OPTION_DESCRIPTION)
     .option(
       '--visibility <visibility>',
       `${VISIBILITY_OPTION_DESCRIPTION}. Only the task creator can make a task private`,
@@ -729,12 +736,15 @@ export function registerTaskCommand(program: Command) {
           provider?: string;
           removeLabel?: string[];
           status?: string;
+          type?: string;
           user?: string;
           visibility?: string;
         },
       ) => {
+        let type: TaskType | undefined;
         let visibility: TaskVisibility | undefined;
         try {
+          type = parseTaskTypeOption(options.type);
           visibility = parseVisibility(options.visibility);
         } catch (error) {
           log.error((error as Error).message);
@@ -758,6 +768,7 @@ export function registerTaskCommand(program: Command) {
         if (options.agent) input.assigneeAgentId = options.agent;
         if (assigneeUserId) input.assigneeUserId = assigneeUserId;
         if (options.priority) input.priority = Number.parseInt(options.priority, 10);
+        if (type) input.type = type;
         if (options.project !== undefined)
           input.projectId = options.project === 'null' ? null : options.project;
         if (options.heartbeatInterval)

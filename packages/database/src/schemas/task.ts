@@ -3,6 +3,7 @@ import type {
   BriefMetadata,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskType,
 } from '@lobechat/types';
 import { isNotNull, isNull } from 'drizzle-orm';
 import {
@@ -70,6 +71,7 @@ export const tasks = pgTable(
     // Lifecycle (same state machine for user and agent)
     // 'backlog' | 'running' | 'paused' | 'completed' | 'failed' | 'canceled'
     status: text('status').notNull().default('backlog'),
+    type: text('type').$type<TaskType>(), // kind of work (fix, feature, …); null = not set
     priority: integer('priority').default(0), // 'no' | 'urgent' | 'high' | 'normal' | 'low'
     sortOrder: integer('sort_order').default(0), // manual sort within parent, lower = higher
 

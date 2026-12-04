@@ -1,4 +1,9 @@
-import type { TaskDetailActivity, TaskDetailActivityAuthor, TaskDetailData } from '@lobechat/types';
+import type {
+  TaskDetailActivity,
+  TaskDetailActivityAuthor,
+  TaskDetailData,
+  TaskType,
+} from '@lobechat/types';
 import {
   clearTaskReposSelection,
   readTaskExecutionConfig,
@@ -56,6 +61,7 @@ export interface TaskUpdatePayload {
   priority?: number;
   /** `null` takes the task out of its project. */
   projectId?: string | null;
+  type?: TaskType | null;
 }
 
 export interface TaskUpdateOptions {
@@ -570,6 +576,7 @@ export class TaskDetailSliceActionImpl {
     projectId?: string;
     schedulePattern?: string;
     scheduleTimezone?: string;
+    type?: TaskType;
     visibility?: 'private' | 'public';
   }): Promise<CreatedTask | null> => {
     this.#set({ isCreatingTask: true }, false, 'createTask/start');

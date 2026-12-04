@@ -1,4 +1,5 @@
 import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
+import { TASK_TYPES } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -53,6 +54,7 @@ const createSchema = z.object({
   projectId: z.string().optional(),
   schedulePattern: schedulePatternSchema.optional(),
   scheduleTimezone: scheduleTimezoneSchema.optional(),
+  type: z.enum(TASK_TYPES).optional(),
   // When omitted, the server derives visibility from the parent task or the
   // assignee agent's visibility (private agent → private task). UI surfaces
   // such as the top-level "Tasks" create form pass it explicitly.

@@ -11265,6 +11265,18 @@ components:
               minimum: -9007199254740991
               maximum: 9007199254740991
             - type: "null"
+        type:
+          anyOf:
+            - type: string
+              enum:
+                - fix
+                - feature
+                - design
+                - improvement
+                - research
+                - writing
+                - testing
+            - type: "null"
         updatedAt:
           type: string
           format: date-time
@@ -11332,6 +11344,7 @@ components:
         - startedAt
         - status
         - totalTopics
+        - type
         - updatedAt
         - visibility
         - workspaceId
@@ -11718,6 +11731,18 @@ components:
               minimum: -9007199254740991
               maximum: 9007199254740991
             - type: "null"
+        type:
+          anyOf:
+            - type: string
+              enum:
+                - fix
+                - feature
+                - design
+                - improvement
+                - research
+                - writing
+                - testing
+            - type: "null"
         updatedAt:
           type: string
           format: date-time
@@ -11766,6 +11791,7 @@ components:
         - startedAt
         - status
         - totalTopics
+        - type
         - updatedAt
         - visibility
         - workspaceId
@@ -12073,6 +12099,18 @@ components:
           type: integer
           minimum: -9007199254740991
           maximum: 9007199254740991
+        type:
+          anyOf:
+            - type: string
+              enum:
+                - fix
+                - feature
+                - design
+                - improvement
+                - research
+                - writing
+                - testing
+            - type: "null"
         updatedAt:
           type: string
           format: date-time
@@ -57134,6 +57172,16 @@ paths:
                   type: string
                 scheduleTimezone:
                   type: string
+                type:
+                  type: string
+                  enum:
+                    - fix
+                    - feature
+                    - design
+                    - improvement
+                    - research
+                    - writing
+                    - testing
                 visibility:
                   type: string
                   enum:
@@ -57514,6 +57562,18 @@ paths:
                   type:
                     - string
                     - "null"
+                type:
+                  anyOf:
+                    - type: string
+                      enum:
+                        - fix
+                        - feature
+                        - design
+                        - improvement
+                        - research
+                        - writing
+                        - testing
+                    - type: "null"
               additionalProperties: false
       description: "**API key scopes:** `agent:write`."
     delete:
@@ -58540,6 +58600,16 @@ paths:
                   type: string
                 scheduleTimezone:
                   type: string
+                type:
+                  type: string
+                  enum:
+                    - fix
+                    - feature
+                    - design
+                    - improvement
+                    - research
+                    - writing
+                    - testing
                 visibility:
                   type: string
                   enum:

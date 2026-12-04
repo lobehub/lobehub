@@ -1,4 +1,5 @@
 import { TASK_STATUSES } from '@lobechat/builtin-tool-task';
+import { TASK_TYPES } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -59,6 +60,7 @@ const updateSchema = z.object({
   schedulePattern: schedulePatternSchema.nullish(),
   scheduleTimezone: scheduleTimezoneSchema.nullish(),
   status: z.enum(TASK_STATUSES).optional(),
+  type: z.enum(TASK_TYPES).nullish(),
 });
 
 /**

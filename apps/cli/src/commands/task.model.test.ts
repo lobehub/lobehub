@@ -73,6 +73,18 @@ describe('task model flags', () => {
     expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('config');
   });
 
+  it('sends --type on create and edit, and refuses an unknown one', async () => {
+    await run('create', '-i', 'Run', '--type', 'fix');
+    await run('edit', 'T-1', '--type', 'research');
+
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix' }));
+    expect(mocks.update).toHaveBeenCalledWith({ id: 'T-1', type: 'research' });
+
+    await run('create', '-i', 'Run', '--type', 'chore');
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    process.exitCode = 0;
+  });
+
   it('edits the model through a merged config patch', async () => {
     await run('edit', 'T-1', '--model', 'deepseek-flash', '--provider', 'lobehub');
 

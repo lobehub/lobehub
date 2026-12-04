@@ -5024,6 +5024,7 @@ table tasks {
   instruction text [not null]
   editor_data jsonb
   status text [not null, default: 'backlog']
+  type text
   priority integer [default: 0]
   sort_order integer [default: 0]
   automation_mode text

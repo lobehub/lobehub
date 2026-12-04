@@ -220,6 +220,7 @@ export const copyToWorkspace = async (
           // Reset lifecycle: copy starts fresh, not mid-run.
           status: 'backlog',
           totalTopics: 0,
+          type: original.type,
           workspaceId: targetWorkspaceId,
           ...visibilityOverride,
         } as NewTask)

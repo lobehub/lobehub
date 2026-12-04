@@ -8,11 +8,12 @@
   - `--label`: Tasks carrying any of these labels (repeatable / comma-separated; a label group name matches any label in it)
   - `--tree`: Display as tree structure
 - `lh task view <id>` - View task details (instruction, documents, activities)
-- `lh task create -i <instruction> [-n <name>] [--agent <id>] [--user <idOrEmail>] [--parent <id>] [--priority <0-4>] [--label <name>] [--visibility <private|public>] [--origin-agent <id> --origin-topic <id>]` - Create task
+- `lh task create -i <instruction> [-n <name>] [--agent <id>] [--user <idOrEmail>] [--parent <id>] [--priority <0-4>] [--type <type>] [--label <name>] [--visibility <private|public>] [--origin-agent <id> --origin-topic <id>]` - Create task
   - Priority: 0=none, 1=urgent, 2=high, 3=normal, 4=low
+  - `--type`: what kind of work it is: fix, feature, design, improvement, research, writing or testing. Always pick the closest one; leave it out only when none fits, or when the installed `lh` does not know the option.
   - `--visibility`: `private` (only you) or `public` (whole workspace). Default: inherited from `--parent`, private for a private `--agent`, otherwise public. A public task cannot be assigned to a private agent.
   - `--origin-agent` / `--origin-topic` (optional): the conversation to report back to when the task finishes (a result card is posted there and that agent continues). Pass both together; to be notified in your current conversation, use `$LOBEHUB_AGENT_ID` and `$LOBEHUB_TOPIC_ID`. The topic must be your own conversation.
-- `lh task edit <id> [-n <name>] [-i <instruction>] [--status <status>] [--priority <0-4>] [--agent <id>] [--user <idOrEmail>] [--label <name>] [--remove-label <name>] [--visibility <private|public>]` - Update task
+- `lh task edit <id> [-n <name>] [-i <instruction>] [--status <status>] [--priority <0-4>] [--type <type>] [--agent <id>] [--user <idOrEmail>] [--label <name>] [--remove-label <name>] [--visibility <private|public>]` - Update task
   - `--visibility`: only the task creator can make a task private. To give a public task to a private agent, pass `--visibility private` with `--agent` (or make it private first).
 - `lh task delete <id> [--yes]` - Delete task
 - `lh task clear [--yes]` - Delete all tasks

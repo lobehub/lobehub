@@ -6,6 +6,7 @@ import type {
   TaskIntentAnalysis,
   TaskListFilter,
   TaskStatus,
+  TaskType,
 } from '@lobechat/types';
 
 import { createWorkspaceLambdaClient, lambdaClient, withLlmRelay } from '@/libs/trpc/client';
@@ -151,6 +152,7 @@ class TaskService {
     projectId?: string;
     schedulePattern?: string;
     scheduleTimezone?: string;
+    type?: TaskType;
     visibility?: 'private' | 'public';
   }) => lambdaClient.task.create.mutate(params);
 
@@ -197,6 +199,7 @@ class TaskService {
       schedulePattern?: string | null;
       // scheduleTimezone: IANA timezone for the cron expression (e.g. 'Asia/Shanghai')
       scheduleTimezone?: string | null;
+      type?: TaskType | null;
     },
   ) => lambdaClient.task.update.mutate({ id, ...data });
 

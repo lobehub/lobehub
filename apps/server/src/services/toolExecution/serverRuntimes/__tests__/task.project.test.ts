@@ -67,6 +67,22 @@ const setup = (
   return { runtime, taskModel, taskService };
 };
 
+describe('task type', () => {
+  it('stores the type the agent picked and ignores one that does not exist', async () => {
+    const { runtime, taskService } = setup({}, null);
+    const base = { instruction: 'Run', name: 'Run' };
+
+    await runtime.createTask({ ...base, type: 'fix' });
+    const unknown = await runtime.createTask({ ...base, type: 'chore' as any });
+
+    expect(unknown.success).toBe(true);
+    expect(taskService.createTask.mock.calls.map(([input]) => input.type)).toEqual([
+      'fix',
+      undefined,
+    ]);
+  });
+});
+
 describe('task runtime inside a project', () => {
   beforeEach(() => {
     vi.clearAllMocks();

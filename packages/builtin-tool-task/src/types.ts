@@ -1,4 +1,9 @@
-import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
+import type {
+  TaskAutomationMode,
+  TaskChannelDeliveryInput,
+  TaskStatus,
+  TaskType,
+} from '@lobechat/types';
 
 export const TaskApiName = {
   /** Add a comment to a task */
@@ -69,6 +74,8 @@ export interface CreateTaskParams {
   /** Provider for `model`; omitted is resolved from the assignee agent. */
   provider?: string;
   sortOrder?: number;
+  /** What kind of work it is; an unknown value is ignored. */
+  type?: TaskType;
 }
 
 export interface CreateTaskState {
@@ -245,6 +252,7 @@ export interface EditTaskParams {
   provider?: string | null;
   removeDependencies?: string[];
   removeLabels?: string[];
+  type?: TaskType;
 }
 
 export interface EditTaskState {

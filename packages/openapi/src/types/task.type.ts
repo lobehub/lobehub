@@ -16,6 +16,7 @@ import type {
   TaskRunVerifySummary,
   TaskVerifyConfig,
 } from '@lobechat/types';
+import { TASK_TYPES } from '@lobechat/types';
 import { z } from 'zod';
 
 import {
@@ -72,6 +73,8 @@ export const CreateTaskRequestSchema = z.object({
   // schedule the dispatcher cannot evaluate is refused instead of stored.
   schedulePattern: schedulePatternSchema.optional(),
   scheduleTimezone: scheduleTimezoneSchema.optional(),
+  /** What kind of work the task is. */
+  type: z.enum(TASK_TYPES).optional(),
   visibility: z.enum(['private', 'public']).optional(),
 });
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
@@ -100,6 +103,7 @@ export const UpdateTaskRequestSchema = z
     projectId: z.string().nullish(),
     schedulePattern: schedulePatternSchema.nullish(),
     scheduleTimezone: scheduleTimezoneSchema.nullish(),
+    type: z.enum(TASK_TYPES).nullish(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
@@ -313,6 +317,7 @@ const taskRowShape = {
   startedAt: dateTimeSchema.nullable(),
   status: z.enum(TASK_STATUSES),
   totalTopics: z.number().int().nullable(),
+  type: z.enum(TASK_TYPES).nullable(),
   updatedAt: dateTimeSchema,
   visibility: TaskVisibilitySchema,
   workspaceId: z.string().nullable(),
@@ -659,6 +664,7 @@ export const TaskDetailSchema = z
     status: z.string(),
     subtasks: z.array(TaskDetailSubtaskSchema).optional(),
     topicCount: z.number().int().optional(),
+    type: z.enum(TASK_TYPES).nullable().optional(),
     updatedAt: dateTimeSchema.optional(),
     userId: z.string().nullable().optional(),
     verify: TaskVerifyConfigSchema.nullable().optional(),

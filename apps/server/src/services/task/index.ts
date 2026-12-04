@@ -1,5 +1,5 @@
 import { TASK_ASSIGNEE_PERMISSION_CODES } from '@lobechat/const/rbac';
-import type { TaskContext, TaskDetailData, TaskItem, TaskStatus } from '@lobechat/types';
+import type { TaskContext, TaskDetailData, TaskItem, TaskStatus, TaskType } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
@@ -81,6 +81,7 @@ export interface CreateTaskInput {
   schedulePattern?: string;
   scheduleTimezone?: string;
   sortOrder?: number;
+  type?: TaskType;
   // Explicit visibility for the new task. When omitted, the service derives it
   // from `parentTaskId` (if present) or `assigneeAgentId`'s visibility, and
   // finally falls back to the schema default ('public').

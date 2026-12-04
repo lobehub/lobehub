@@ -32,6 +32,8 @@ export { resolveTaskOpenTarget, taskResultState } from './taskRef';
 export type {
   CreateGoalParams,
   CreateGoalState,
+  CreateTaskParams,
+  EditTaskParams,
   GoalCriterionDraft,
   ListWorkspaceMembersParams,
   ListWorkspaceMembersState,
