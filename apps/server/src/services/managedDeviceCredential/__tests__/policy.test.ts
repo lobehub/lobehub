@@ -10,7 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { taskRunMetadata } from '@/server/services/taskRunner/runProvenance';
 
-import { coveredByApprovalPolicy } from '../policy';
+import { ATTACHED_CREDENTIALS_FIELD, coveredByApprovalPolicy } from '../policy';
 
 const TOOL_KEY = 'lobe-creds/authorizeDeviceCredential';
 const headless = { approvalMode: 'headless' } as const;
@@ -35,6 +35,7 @@ const covered = (
 ) =>
   coveredByApprovalPolicy(ctx, {
     db,
+    key: 'staging-db',
     metadata: trigger ? taskRunMetadata(taskId, trigger) : {},
     userId,
   });
@@ -68,6 +69,24 @@ describe('coveredByApprovalPolicy', () => {
     expect(await chat({ approvalMode: 'manual' })).toBe(false);
     expect(await chat({ allowList: ['other/tool'], approvalMode: 'allow-list' })).toBe(false);
     expect(await chat(undefined)).toBe(false);
+  });
+
+  it('covers only the credentials the requester attached to the message', async () => {
+    const attached = (
+      key: string,
+      ctx: Partial<Parameters<typeof coveredByApprovalPolicy>[0]> = {},
+    ) =>
+      coveredByApprovalPolicy(
+        { userInterventionConfig: headless, ...ctx },
+        { db, key, metadata: { [ATTACHED_CREDENTIALS_FIELD]: ['staging-db'] }, userId },
+      );
+
+    expect(await attached('staging-db')).toBe(true);
+    expect(await attached('production-db')).toBe(false);
+    expect(await attached('staging-db', { isSubAgent: true })).toBe(false);
+    expect(await attached('staging-db', { botContext: { platform: 'discord' } as any })).toBe(
+      false,
+    );
   });
 
   it('covers the owner scheduled or heartbeat Task only when their saved setting would', async () => {

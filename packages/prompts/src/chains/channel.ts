@@ -47,6 +47,14 @@ const peersHint = (names: string[]) =>
 const mergedHint = (count: number) =>
   `The ${count} \`channel_request\` blocks are requests the same person sent in a row while you were busy, oldest first. Answer them together in one reply. Where a later one corrects, narrows or replaces an earlier one, follow the later one.`;
 
+/** Tells the run which saved credentials the request attached, and whether it can use them. */
+const credentialsHint = ({ keys, usable }: { keys: string[]; usable: boolean }) =>
+  `The person attached saved credentials to this request, named in its text as inline code: ${keys.join(', ')}. You only ever see their names. ${
+    usable
+      ? 'Attaching them allows you to use them for this request, so do not ask again. In the cloud sandbox, pass the keys to lobe-creds.injectCredsToSandbox. On a cloud computer, use lobe-creds.checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey. If this run has neither, say it needs one of them. Never print, encode or write out their values.'
+      : 'This runtime cannot use saved credentials. Say so, and never ask the person to paste the value in the chat.'
+  }`;
+
 /** Longest context excerpt in the request; the history tools return the rest. */
 const CONTEXT_EXCERPT_LENGTH = 2000;
 const QUOTE_EXCERPT_LENGTH = 6000;
@@ -122,6 +130,8 @@ export const buildChannelPrompt = (
   options: {
     boundary?: string;
     context?: ChannelContextMessage[];
+    /** Saved credentials the requester attached, by key; `usable` is whether this run may use them. */
+    credentials?: { keys: string[]; usable: boolean };
     /** Unseen messages older than `context` that the prompt leaves out. */
     omitted?: number;
     /** The acknowledgement this member already posted before the run, to continue from. */
@@ -211,6 +221,9 @@ export const buildChannelPrompt = (
       boundary,
       request?.content ?? '',
     ),
+    ...(options.credentials?.keys.length
+      ? [block('channel_credentials', {}, boundary, credentialsHint(options.credentials))]
+      : []),
     ...(requests.length > 1
       ? [block('channel_merged', {}, boundary, mergedHint(requests.length))]
       : []),
