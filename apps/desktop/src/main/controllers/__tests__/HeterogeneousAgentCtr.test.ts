@@ -107,6 +107,8 @@ const mockMissingDir = (missing: string) =>
     .mockImplementation((candidate) => (candidate === missing ? undefined : asDirectory) as never);
 
 const FAKE_DESKTOP_PATH = '/Users/fake/Desktop';
+// Dev mode: the published `@lobehub/cli` in the desktop app's node_modules.
+const EMBEDDED_CLI_SCRIPT = path.join('/fake/appPath', 'node_modules', '@lobehub', 'cli', 'dist', 'index.js');
 
 describe('redactPromptArgs', () => {
   it('redacts separated and inline Kimi prompt values without changing unrelated arguments', () => {
@@ -4611,7 +4613,7 @@ describe('HeterogeneousAgentCtr', () => {
       const [spawnCall] = spawnCalls;
       expect(spawnCall.command).toBe(process.execPath);
       expect(spawnCall.args.slice(0, 7)).toEqual([
-        path.normalize('/fake/cli/dist/index.js'),
+        EMBEDDED_CLI_SCRIPT,
         'hetero',
         'exec',
         '--type',
@@ -4755,12 +4757,12 @@ describe('HeterogeneousAgentCtr', () => {
 
     it('rejects before spawn when the embedded CLI is missing', async () => {
       vi.mocked(existsSync).mockImplementation(
-        (candidate) => candidate !== '/fake/cli/dist/index.js',
+        (candidate) => candidate !== EMBEDDED_CLI_SCRIPT,
       );
       const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
 
       await expect(ctr.spawnLhHeteroExec(params)).resolves.toEqual({
-        reason: `Embedded CLI not found at ${path.normalize('/fake/cli/dist/index.js')}`,
+        reason: `Embedded CLI not found at ${EMBEDDED_CLI_SCRIPT}`,
         status: 'rejected',
       });
       expect(spawnCalls).toHaveLength(0);
