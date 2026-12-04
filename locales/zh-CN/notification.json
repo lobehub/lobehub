@@ -62,6 +62,7 @@
   "category.schedule": "定时任务",
   "category.system": "系统消息",
   "category.workspace": "工作区动态",
+  "channel_agent_message_title": "Agent 消息",
   "channel_direct_message": "{{actorLabel}} 给你发了一条消息。",
   "channel_direct_message_title": "新消息",
   "channel_mentioned": "{{actorLabel}} 在频道「{{channelTitle}}」中提到了你。",
