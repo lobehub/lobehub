@@ -44,6 +44,7 @@ import { buildEnabledImageProviderModels } from './defaultModel';
 import {
   applyLookupPricingParamDefaults,
   findUnsupportedImageParams,
+  findUnsupportedLookupPricingParam,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -282,6 +283,20 @@ export const imageRouter = router({
         resolvedModelId,
         provider,
       );
+
+      // Reject lookup-priced values the price table has no entry for (e.g. `resolution: "1k"`
+      // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
+      // Only where precharge computes a price: without business features nothing is priced, and
+      // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
+      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+        ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
+        : undefined;
+      if (unsupportedLookup) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Unsupported ${unsupportedLookup.param} "${unsupportedLookup.value}" for ${model}. Supported values: ${unsupportedLookup.supported.join(', ')}`,
+        });
+      }
 
       const generationTopic = await generationTopicModel.findById(generationTopicId);
       if (!generationTopic) {

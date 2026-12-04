@@ -104,3 +104,87 @@ export const findUnsupportedImageParams = (
         key !== 'prompt' && value !== undefined && value !== null && !(key in parametersSchema),
     )
     .map(([key]) => key);
+
+/**
+ * A lookup-priced parameter whose value has no entry in the model's price table.
+ */
+export interface UnsupportedLookupPricingParam {
+  /** Parameter name, or the joined names (`quality + resolution`) when only the combination is unpriced. */
+  param: string;
+  /** Values the price table accepts for this parameter (or the priced combinations). */
+  supported: string[];
+  /** Value received from the caller, as a string (`a, b` for a combination). */
+  value: string;
+}
+
+/**
+ * Find a lookup-priced parameter whose value cannot be priced.
+ *
+ * `computeImageCost` joins the `pricingParams` values into a key and reads it from the lookup
+ * `prices` table by exact (case-sensitive) match; a miss makes the precharge fail with an opaque
+ * `Unable to compute cost for model`. Checking here lets callers get a precise, actionable error
+ * before anything is queued or charged. Wrong input is rejected, never normalized (`"1k"` is not
+ * rewritten to `"1K"`) and never replaced by the card default.
+ *
+ * The supported values come from the `prices` keys, not the card's parameter `enum`: the price
+ * table is the thing that decides whether precharge succeeds, while the enum is only the UI list
+ * and can drift from it (custom cards, case differences, a value added to one but not the other).
+ * Parameters that are missing are left alone: `applyLookupPricingParamDefaults` backfills them
+ * and `CostService` reports the ones it cannot.
+ *
+ * Returns `undefined` for non-lookup pricing, unresolvable pricing, or fully priced params.
+ */
+export const findUnsupportedLookupPricingParam = async (
+  params: Record<string, unknown>,
+  model: string,
+  provider: string,
+): Promise<UnsupportedLookupPricingParam | undefined> => {
+  let pricingParams: string[] | undefined;
+  let prices: Record<string, unknown> | undefined;
+
+  try {
+    const pricing = await getModelPricing(model, provider);
+    const lookupUnit = pricing?.units.find(
+      (unit) => unit.name === 'imageGeneration' && unit.strategy === 'lookup',
+    );
+    if (lookupUnit && lookupUnit.strategy === 'lookup') {
+      pricingParams = lookupUnit.lookup?.pricingParams;
+      prices = lookupUnit.lookup?.prices;
+    }
+  } catch {
+    // Best-effort, same as `applyLookupPricingParamDefaults`.
+    return undefined;
+  }
+
+  if (!pricingParams || pricingParams.length === 0 || !prices) return undefined;
+
+  const values = pricingParams.map((name) => params[name]);
+  if (values.some((value) => value === undefined || value === null)) return undefined;
+
+  const stringValues = values.map(String);
+  const priceKeys = Object.keys(prices);
+  if (priceKeys.includes(stringValues.join('_'))) return undefined;
+
+  // Keys are the param values joined by `_`; split them back per parameter when unambiguous.
+  const splitKeys = priceKeys.map((key) => key.split('_'));
+  const canSplit =
+    pricingParams.length === 1 || splitKeys.every((parts) => parts.length === pricingParams.length);
+
+  if (canSplit) {
+    for (const [index, name] of pricingParams.entries()) {
+      const supported = [
+        ...new Set(pricingParams.length === 1 ? priceKeys : splitKeys.map((parts) => parts[index])),
+      ];
+      if (!supported.includes(stringValues[index])) {
+        return { param: name, supported, value: stringValues[index] };
+      }
+    }
+  }
+
+  // Every value is individually priced but not together, or the keys cannot be split.
+  return {
+    param: pricingParams.join(' + '),
+    supported: priceKeys,
+    value: stringValues.join(', '),
+  };
+};
