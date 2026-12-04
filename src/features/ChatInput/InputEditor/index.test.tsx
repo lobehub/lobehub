@@ -50,6 +50,8 @@ const mocks = vi.hoisted(() => {
       syncEnabled: [] as boolean[],
     },
     recordTracingFeedback: vi.fn(),
+    /** What the editor's `getRootElement()` returns once it is mounted. */
+    rootElement: null as HTMLElement | null,
   };
 });
 
@@ -223,6 +225,7 @@ vi.mock('../hooks/useLargeFileLocalPath', () => ({
 vi.mock('../store', () => {
   const editor = {
     dispatchCommand: vi.fn(),
+    getRootElement: () => mocks.rootElement,
   };
   const state = {
     disableMention: true,
@@ -306,6 +309,7 @@ describe('ChatInput InputEditor', () => {
     mocks.inputCompletionConfig.provider = 'openai';
     mocks.chatInputState.inputCompletionError = undefined;
     mocks.chatInputState.inputCompletionErrorDismissed = false;
+    mocks.rootElement = null;
     mocks.chainInputCompletion.mockReturnValue({
       messages: [],
       schema: {
@@ -319,6 +323,21 @@ describe('ChatInput InputEditor', () => {
     render(<InputEditor />);
 
     expect(screen.getByTestId('mock-editor')).toHaveAttribute('data-editable', 'false');
+  });
+
+  it('focuses the editor on mount without scrolling the page to it', async () => {
+    // A scrolled Home page jumped back to the top when this editor replaced the
+    // loading placeholder: the editor's `autoFocus` scrolls the input into view.
+    const root = document.createElement('div');
+    const focus = vi.spyOn(root, 'focus');
+    mocks.rootElement = root;
+
+    const { rerender } = render(<InputEditor />);
+    rerender(<InputEditor />);
+
+    expect((await getEditorProps()).autoFocus).toBeUndefined();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('initializes the editor with content captured by a fallback input', () => {
