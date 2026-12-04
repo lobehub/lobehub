@@ -82,7 +82,6 @@ const SubscriptionSummary = memo<SubscriptionSummaryProps>(({ detailed, subscrip
                 subscription.topic.title?.trim() ||
                 t('builtins.lobe-mcp-events.render.untitledTopic'),
             }),
-          // Made in a Channel: each event's result is posted back there, not left in a topic.
           subscription.deliversTo &&
             t(
               subscription.deliversTo === 'thread'

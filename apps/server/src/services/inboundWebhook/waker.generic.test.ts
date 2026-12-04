@@ -21,6 +21,7 @@ import { buildWebhookRoutesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } 
 const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
   channelDeliveryAvailable: vi.fn(() => false),
+  reportHook: vi.fn<typeof RunDelivery.createWebhookChannelReportHook>(),
   enabled: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
@@ -32,6 +33,8 @@ vi.mock('@/business/server/channel/runDelivery', async (importOriginal) => {
   const original = await importOriginal<typeof RunDelivery>();
   return {
     ...original,
+    CHANNEL_DELIVERY_INSTRUCTION: 'Post final answer to the Channel',
+    createWebhookChannelReportHook: boundary.reportHook,
     isChannelDeliveryAvailable: () => boundary.channelDeliveryAvailable(),
   };
 });
@@ -119,6 +122,7 @@ beforeEach(async () => {
   boundary.enabled.mockResolvedValue(true);
   boundary.canUse.mockResolvedValue(true);
   boundary.channelDeliveryAvailable.mockReturnValue(false);
+  boundary.reportHook.mockReset();
   boundary.visibleChannels.mockResolvedValue(new Map());
   vi.spyOn(console, 'error').mockImplementation(() => {});
   intervention.mockResolvedValue({ allowList: ['safe-read'], approvalMode: 'manual' });
@@ -479,7 +483,7 @@ describe('generic webhook wakes', () => {
       ]),
     );
     await seedWebhook({
-      autoApprove: true,
+      delivery: { channelId: 'chn_refund' },
       routes: [
         { channelId: 'chn_refund', id: 'rt_refund', instructions: 'Only refund emails' },
         { channelId: 'chn_bug', id: 'rt_bug', instructions: 'Bug reports', threadId: 'cht_bug' },
@@ -498,8 +502,14 @@ describe('generic webhook wakes', () => {
 
     const [params] = execute.mock.calls[0];
     expect(params.hooks).toBeUndefined();
+    expect(boundary.reportHook).not.toHaveBeenCalled();
+    expect(params.instructions).not.toContain('Post final answer');
     expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'lobe-webhook-delivery']);
-    expect(params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
+    expect(params.userInterventionConfig).toEqual({
+      allowList: ['safe-read'],
+      approvalMode: 'manual',
+      unattended: true,
+    });
     expect(params[webhookRouteGrantKey]).toEqual({
       agentId,
       userId,
@@ -526,6 +536,60 @@ describe('generic webhook wakes', () => {
     expect(params.instructions).toContain('threadId="cht_bug"');
     expect(params.instructions).not.toContain('rt_paused');
   });
+
+  it.each([false, true])(
+    'falls back to the single target after routes are disabled (autoApprove=%s)',
+    async (autoApprove) => {
+      const hook = { id: 'report', type: 'onComplete' as const };
+      boundary.reportHook.mockReturnValue(hook);
+      await seedWebhook({
+        autoApprove,
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+      });
+      await seedSignal();
+
+      expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+      const [params] = execute.mock.calls[0];
+      expect(params.hooks).toEqual([hook]);
+      expect(params.additionalPluginIds).toEqual(['lobe-a2ui']);
+      expect(params.instructions).toBe('Post final answer to the Channel');
+      expect(params[webhookRouteGrantKey]).toBeUndefined();
+      expect(params.userInterventionConfig).toEqual({
+        allowList: ['safe-read'],
+        approvalMode: autoApprove ? 'auto-run' : 'manual',
+        unattended: true,
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'whitelists only the injected delivery tools (routes=%s)',
+    async (route) => {
+      boundary.channelDeliveryAvailable.mockReturnValue(true);
+      boundary.reportHook.mockReturnValue({ id: 'report', type: 'onComplete' });
+      intervention.mockResolvedValue({ allowList: ['safe-read'], approvalMode: 'allow-list' });
+      await seedWebhook({
+        delivery: { channelId: 'chn_direct' },
+        ...(route && {
+          routes: [{ channelId: 'chn_direct', id: 'rt_1', instructions: 'Refunds' }],
+        }),
+      });
+      await seedSignal();
+
+      expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+      expect(execute.mock.calls[0][0].userInterventionConfig).toEqual({
+        allowList: [
+          'safe-read',
+          'lobe-a2ui/renderUI',
+          'lobe-a2ui/readCardDocs',
+          ...(route ? ['lobe-webhook-delivery/deliverToRoute'] : []),
+        ],
+        approvalMode: 'allow-list',
+        unattended: true,
+      });
+    },
+  );
 
   it('escapes XML special characters in buildWebhookRoutesInstruction', () => {
     const text = buildWebhookRoutesInstruction([

@@ -12,6 +12,7 @@ import {
   describeError,
   detailLine as line,
   lastDeliveryOf,
+  singleChannelTargetOf,
   statusText,
   targetOf,
 } from './shared';
@@ -80,8 +81,9 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
   if (source.topicMode === 'reuse')
     line('Shared topic', item.topic?.title || source.topicId || '(made on the first call)');
   line('Auto-approve', source.autoApprove ? 'on: tools run without waiting for approval' : 'off');
-  if (source.delivery) {
-    line('Posts to', targetOf(item));
+  const delivery = singleChannelTargetOf(item);
+  if (delivery) {
+    line(item.routes?.some((route) => route.enabled) ? 'Fallback' : 'Posts to', delivery);
     if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
   }
   if (item.routes?.length) {

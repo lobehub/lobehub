@@ -115,7 +115,7 @@ export const activeWebhookRoutes = (config: {
 
 export interface McpEventsWebhookConfig {
   arguments: Record<string, unknown>;
-  /** Set when the subscription was made in a Channel: where each event's result is posted. */
+  /** The Channel or Thread where each event’s result is posted. */
   delivery?: InboundWebhookChannelDelivery;
   eventName: string;
   /**
@@ -195,13 +195,9 @@ export const genericWebhookIdentifierOf = (row: {
 export const GENERIC_WEBHOOK_THREAD_KEY_MAX = 200;
 
 export interface GenericWebhookConfig {
-  /** Runs this webhook starts approve tools as auto-run; tools marked `always` still wait. */
+  /** Approve required tools as in auto-run. Tools marked `always` still require intervention. */
   autoApprove: boolean;
-  /**
-   * Post each run's answer to this Channel or Thread. Nobody can approve a tool there, so such
-   * runs never wait for approval (`headless`), and setting it requires `autoApprove`.
-   * Configured from the CLI and agent tools; the Web shows it read-only.
-   */
+  /** Post the run's answer here when there are no active routes. */
   delivery?: InboundWebhookChannelDelivery;
   /**
    * How the Agent knows this webhook (`<webhookEvent identifier=…>`), made from the name when it
@@ -212,8 +208,8 @@ export interface GenericWebhookConfig {
   identifier?: string;
   /**
    * Layer 2 Channel delivery routes: fan out one webhook source to multiple Channels or Threads,
-   * each with its own screening and formatting instructions. Like `delivery`, requires
-   * `autoApprove` so background routed runs never stall on tool approval.
+   * each with its own screening and formatting instructions. Active routes take precedence
+   * over the single delivery target.
    */
   routes?: InboundWebhookChannelRoute[];
   /**
@@ -251,6 +247,20 @@ export type InboundWebhookSource = McpEventsWebhookSource | GenericWebhookSource
  * A generic webhook with its key, as `create` and `rotateToken` return it: the only time the key
  * is shown. It is stored encrypted and no other call returns it.
  */
+/** An explicit choice of the default direct Channel, an exact target, or Topic only. */
+export type InboundWebhookDeliverySelection = 'direct' | InboundWebhookChannelDelivery | null;
+
+export interface InboundWebhookDeliveryTargets {
+  available: boolean;
+  channels: Array<{
+    channelId: string;
+    threads: Array<{ threadId: string; title: string | null }>;
+    title: string;
+  }>;
+  /** Missing when unavailable; a null id represents a direct Channel that can be opened on save. */
+  directChannel: { channelId: string | null; title: string | null } | null;
+}
+
 export interface InboundWebhookItemWithSecret {
   item: InboundWebhookItem;
   secret: string;
@@ -276,7 +286,7 @@ export interface InboundWebhookItem {
   /**
    * The Channel (and Thread) run results are posted to, for a row with `delivery`. Null when the
    * row has none, or the caller cannot see that Channel (then only `source.delivery` says one is
-   * set). Such rows are read-only on the Web; the CLI and agent tools change them.
+   * set).
    */
   channel: {
     id: string;

@@ -64,8 +64,10 @@ const idInput = z.object({ id: z.string().uuid() });
 
 const genericSettings = {
   autoApprove: z.boolean().optional(),
-  /** Post each run's answer to a Channel or Thread; null stops posting. Not offered on the Web. */
-  delivery: InboundWebhookChannelDeliverySchema.nullable().optional(),
+  delivery: z
+    .union([InboundWebhookChannelDeliverySchema, z.literal('direct')])
+    .nullable()
+    .optional(),
   instructions: z.string().max(4000).nullable().optional(),
   name: z.string().max(100).nullable().optional(),
   topicId: z.string().min(1).nullable().optional(),
@@ -91,6 +93,10 @@ export const inboundWebhookRouter = router({
     .mutation(({ ctx, input }): Promise<{ success: true }> =>
       run(() => ctx.webhooks.delete(input.id)),
     ),
+  deliveryTargets: writeProcedure
+    .use(withScopedPermission('agent:update'))
+    .input(z.object({ agentId: z.string().min(1) }))
+    .query(({ ctx, input }) => run(() => ctx.webhooks.deliveryTargets(input.agentId))),
   get: procedure
     .input(idInput)
     .query(({ ctx, input }): Promise<InboundWebhookItem> => run(() => ctx.webhooks.get(input.id))),

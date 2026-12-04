@@ -14,7 +14,7 @@ const RemoveWebhookRouteIntervention = ({
 }: BuiltinInterventionProps<RemoveWebhookRouteArgs>) => {
   const { t } = useTranslation('plugin');
   const { t: tAgent } = useTranslation('agent');
-  const destination = useDestinationLabel();
+  const destination = useDestinationLabel(false);
   const { data: target } = useWebhookTarget(args?.webhookId);
 
   return (

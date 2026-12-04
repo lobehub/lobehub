@@ -1,8 +1,9 @@
 import type {
   GenericWebhookTopicMode,
-  InboundWebhookChannelDelivery,
   InboundWebhookChannelRouteInput,
   InboundWebhookDeliveryPage,
+  InboundWebhookDeliverySelection,
+  InboundWebhookDeliveryTargets,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
   InboundWebhookKind,
@@ -10,6 +11,7 @@ import type {
 } from '@lobechat/types';
 
 import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
+import { listAgentDeliveryTargets } from '@/business/server/channel/webhookDeliveryTargets';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import {
   InboundWebhookConfigConflictError,
@@ -65,7 +67,7 @@ export interface InboundWebhookManageScope {
 export interface GenericWebhookChanges {
   autoApprove?: boolean;
   /** Post each run's answer to a Channel or Thread; null stops posting. */
-  delivery?: InboundWebhookChannelDelivery | null;
+  delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
   topicId?: string | null;
@@ -212,6 +214,14 @@ export class InboundWebhookManager {
     });
   }
 
+  deliveryTargets(agentId: string): Promise<InboundWebhookDeliveryTargets> {
+    return guard(async () => {
+      await this.assertEnabled();
+      await this.assertAgentAccess(agentId, 'edit');
+      return listAgentDeliveryTargets(this.db, this.ownScope, agentId);
+    });
+  }
+
   /** A custom webhook for an agent the caller may edit, with its key: the only time it is shown. */
   create(
     input: GenericWebhookChanges & { agentId: string },
@@ -219,10 +229,7 @@ export class InboundWebhookManager {
     return guard(async () => {
       await this.assertEnabled();
       await this.assertAgentAccess(input.agentId, 'edit');
-      const { row, secret } = await createGenericWebhook(this.db, this.ownScope, {
-        ...input,
-        delivery: input.delivery ?? undefined,
-      });
+      const { row, secret } = await createGenericWebhook(this.db, this.ownScope, input);
       await this.audit('webhook.created', row, {
         autoApprove: row.config.autoApprove,
         ...(row.config.delivery && { channelId: row.config.delivery.channelId }),
@@ -251,7 +258,9 @@ export class InboundWebhookManager {
       const updated = await updateGenericWebhook(this.db, row, input);
       await this.audit('webhook.updated', updated, {
         ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
-        ...(input.delivery !== undefined && { channelId: input.delivery?.channelId ?? null }),
+        ...(input.delivery !== undefined && {
+          channelId: updated.config.delivery?.channelId ?? null,
+        }),
         ...(paused !== undefined && { paused }),
       });
       return this.item(updated);

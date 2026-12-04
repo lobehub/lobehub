@@ -57,7 +57,7 @@ const item = {
   lastDeliveryAt: null,
   lastError: null,
   name: null,
-  source: { autoApprove: true, kind: 'generic', topicMode: 'new' },
+  source: { autoApprove: false, kind: 'generic', topicMode: 'new' },
   status: 'active',
   topic: null,
 };
@@ -92,7 +92,7 @@ describe('webhook tool server runtime', () => {
     expect(mocks.construct).not.toHaveBeenCalled();
   });
 
-  it('manages as the user without workspace admin powers, delivering to the run’s Channel', async () => {
+  it('manages as the user and delivers to the run’s Channel without enabling auto-approval', async () => {
     mocks.channelOriginOfRun.mockResolvedValue({ channelId: 'ch', threadId: 'cht' });
     mocks.create.mockResolvedValue({ item, secret: 'whk_secret' });
 
@@ -106,7 +106,6 @@ describe('webhook tool server runtime', () => {
     expect(mocks.channelOriginOfRun).toHaveBeenCalledWith(context.serverDB, 'op-1');
     expect(mocks.create).toHaveBeenCalledWith({
       agentId: 'agent',
-      autoApprove: true,
       delivery: { channelId: 'ch', threadId: 'cht' },
       instructions: 'Triage',
     });
@@ -114,10 +113,22 @@ describe('webhook tool server runtime', () => {
     expect(JSON.stringify(result)).not.toContain('whk_secret');
   });
 
-  it('has no Channel origin without an operation', async () => {
+  it('lets the manager resolve the default Channel without a Channel operation', async () => {
     mocks.create.mockResolvedValue({ item, secret: 'whk_secret' });
     const runtime = webhookRuntime.factory({ ...context, operationId: undefined });
+
     const result = await runtime.createWebhook({ deliverTo: 'channel' });
+
+    expect(result.success).toBe(true);
+    expect(mocks.channelOriginOfRun).not.toHaveBeenCalled();
+    expect(mocks.create).toHaveBeenCalledWith({ agentId: 'agent', delivery: 'direct' });
+  });
+
+  it('rejects explicit Thread delivery without a Channel operation', async () => {
+    const runtime = webhookRuntime.factory({ ...context, operationId: undefined });
+
+    const result = await runtime.createWebhook({ deliverTo: 'thread' });
+
     expect(result.state.error.code).toBe('not_in_channel');
     expect(mocks.channelOriginOfRun).not.toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();

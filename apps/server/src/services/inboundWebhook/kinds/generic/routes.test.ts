@@ -8,6 +8,7 @@ import { agents, users } from '@/database/schemas';
 import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
 import {
+  createGenericWebhook,
   removeGenericWebhookRoute,
   updateGenericWebhook,
   upsertGenericWebhookRoute,
@@ -15,6 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   assertChannelDelivery: vi.fn(),
+  resolveDefaultChannelDelivery: vi.fn(),
   gateKeeper: {
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
     encrypt: async (value: string) => `cipher:${value}`,
@@ -23,6 +25,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/business/server/channel/runDelivery', () => ({
   assertChannelDelivery: mocks.assertChannelDelivery,
+}));
+vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
+  resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
 }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => mocks.gateKeeper },
@@ -50,12 +55,35 @@ const seedWebhook = async (autoApprove = true) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.resolveDefaultChannelDelivery.mockReset();
   mocks.assertChannelDelivery.mockImplementation(
     async (_db, _scope, _agentId, delivery) => delivery,
   );
   await db.delete(users).where(eq(users.id, userId));
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
+});
+
+describe('generic webhook delivery settings', () => {
+  it('falls back to Topic only for an implicit default when the direct Channel is unavailable', async () => {
+    const result = await createGenericWebhook(db, { userId }, { agentId });
+    expect(result.row.config.delivery).toBeUndefined();
+
+    await expect(
+      createGenericWebhook(db, { userId }, { agentId, delivery: 'direct' }),
+    ).rejects.toBeInstanceOf(ChannelDeliveryError);
+  });
+
+  it('preserves the entire saved configuration when the explicit direct target is unavailable', async () => {
+    const original = await updateGenericWebhook(db, await seedWebhook(), {
+      delivery: { channelId: 'chn_support', threadId: 'cht_incidents' },
+    });
+
+    await expect(
+      updateGenericWebhook(db, original, { autoApprove: false, delivery: 'direct' }),
+    ).rejects.toBeInstanceOf(ChannelDeliveryError);
+    expect((await model.findById(original.id))?.config).toEqual(original.config);
+  });
 });
 
 describe('Layer 2 generic webhook Channel routes', () => {
@@ -86,27 +114,17 @@ describe('Layer 2 generic webhook Channel routes', () => {
     expect(r1Updated.row.config.routes?.[0].instructions).toBe('Refund requests with order id');
   });
 
-  it('requires autoApprove for active routes and blocks turning autoApprove off while routes are active', async () => {
-    const off = await seedWebhook(false);
-    await expect(
-      upsertGenericWebhookRoute(db, off, {
-        channelId: 'chn_refund',
-        instructions: 'Refunds',
-      }),
-    ).rejects.toThrow('auto-approval');
-
-    // Explicit autoApprove: true turns it on atomically with the route
-    const enabled = await upsertGenericWebhookRoute(db, off, {
+  it('allows active routes without auto-approval and applies explicit approval changes', async () => {
+    const target = { channelId: 'chn_refund', instructions: 'Refunds' };
+    const created = await upsertGenericWebhookRoute(db, await seedWebhook(false), target);
+    expect(created.row.config).toMatchObject({ autoApprove: false, routes: [created.route] });
+    const approved = await upsertGenericWebhookRoute(db, created.row, {
+      ...target,
       autoApprove: true,
-      channelId: 'chn_refund',
-      instructions: 'Refunds',
     });
-    expect(enabled.row.config.autoApprove).toBe(true);
-
-    // Turning autoApprove off while route is active is rejected
-    await expect(updateGenericWebhook(db, enabled.row, { autoApprove: false })).rejects.toThrow(
-      'auto-approval',
-    );
+    expect(approved.row.config.autoApprove).toBe(true);
+    const updated = await updateGenericWebhook(db, approved.row, { autoApprove: false });
+    expect(updated.config).toMatchObject({ autoApprove: false, routes: [approved.route] });
   });
 
   it('preserves Layer 2 routes during normal Layer 1 webhook updates', async () => {
@@ -124,36 +142,12 @@ describe('Layer 2 generic webhook Channel routes', () => {
     expect(renamed.config.routes?.[0].channelId).toBe('chn_refund');
   });
 
-  it.each(['another active route', 'a legacy delivery'])(
-    'cannot disable auto-approval via a disabled route while %s remains',
-    async (other) => {
-      const initial = await seedWebhook();
-      const target = { channelId: 'chn_other' };
-      const row =
-        other === 'another active route'
-          ? (await upsertGenericWebhookRoute(db, initial, { ...target, instructions: 'Bugs' })).row
-          : await updateGenericWebhook(db, initial, { delivery: target });
-      await expect(
-        upsertGenericWebhookRoute(db, row, {
-          autoApprove: false,
-          channelId: 'chn_paused',
-          enabled: false,
-          instructions: 'Paused',
-        }),
-      ).rejects.toThrow('auto-approval');
-      expect((await model.findById(row.id))?.config).toEqual(row.config);
-    },
-  );
-
-  it('can turn off auto-approval when the same settings update clears the last delivery', async () => {
-    const legacy = await updateGenericWebhook(db, await seedWebhook(), {
-      delivery: { channelId: 'chn_support' },
-    });
-    await expect(updateGenericWebhook(db, legacy, { autoApprove: false })).rejects.toThrow(
-      'auto-approval',
-    );
-    const cleared = await updateGenericWebhook(db, legacy, { autoApprove: false, delivery: null });
-    expect(cleared.config.autoApprove).toBe(false);
+  it('can turn off auto-approval and later clear the single delivery target', async () => {
+    const delivery = { channelId: 'chn_support' };
+    const legacy = await updateGenericWebhook(db, await seedWebhook(), { delivery });
+    const retained = await updateGenericWebhook(db, legacy, { autoApprove: false });
+    expect(retained.config).toMatchObject({ autoApprove: false, delivery });
+    const cleared = await updateGenericWebhook(db, retained, { delivery: null });
     expect(cleared.config.delivery).toBeUndefined();
   });
 
@@ -171,27 +165,18 @@ describe('Layer 2 generic webhook Channel routes', () => {
   });
 
   it.each([undefined, 'thread-A'])(
-    'rejects overlapping delivery and route in either order (thread: %s)',
+    'allows the delivery and a route to share a target (thread: %s)',
     async (threadId) => {
-      const target = { channelId: 'chn_support', threadId };
-      const legacy = await updateGenericWebhook(db, await seedWebhook(), { delivery: target });
-      await expect(
-        upsertGenericWebhookRoute(db, legacy, { ...target, instructions: 'Refunds' }),
-      ).rejects.toThrow(/clear.*delivery/i);
-      expect((await model.findById(legacy.id))?.config).toEqual(legacy.config);
-
-      const { row } = await upsertGenericWebhookRoute(db, await seedWebhook(), {
-        ...target,
+      const delivery = { channelId: 'chn_support', ...(threadId && { threadId }) };
+      const initial = await updateGenericWebhook(db, await seedWebhook(false), { delivery });
+      const { row, route } = await upsertGenericWebhookRoute(db, initial, {
+        ...delivery,
         instructions: 'Refunds',
       });
-      await expect(updateGenericWebhook(db, row, { delivery: target })).rejects.toThrow(
-        /remove.*route/i,
-      );
-      const mixed = await updateGenericWebhook(db, row, {
-        delivery: { ...target, threadId: 'thread-B' },
-      });
-      expect(mixed.config.routes).toEqual(row.config.routes);
-      expect(mixed.config.delivery).toEqual({ channelId: target.channelId, threadId: 'thread-B' });
+      expect(row.config).toMatchObject({ autoApprove: false, delivery, routes: [route] });
+      const removed = await removeGenericWebhookRoute(db, row, { routeId: route.id });
+      expect(removed.config.delivery).toEqual(delivery);
+      expect(removed.config.routes).toBeUndefined();
     },
   );
 

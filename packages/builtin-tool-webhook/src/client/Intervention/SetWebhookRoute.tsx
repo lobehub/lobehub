@@ -6,13 +6,13 @@ import { useTranslation } from 'react-i18next';
 
 import type { SetWebhookRouteArgs } from '../../types';
 import { useWebhookTarget } from '../components/useWebhookTarget';
-import { NoApprovalWarning, Row, useDestinationLabel } from './shared';
+import { Row, useDestinationLabel } from './shared';
 
 /** Approval card for attaching or updating a Layer 2 Channel route on an existing webhook. */
 const SetWebhookRouteIntervention = ({ args }: BuiltinInterventionProps<SetWebhookRouteArgs>) => {
   const { t } = useTranslation('plugin');
   const { t: tAgent } = useTranslation('agent');
-  const destination = useDestinationLabel();
+  const destination = useDestinationLabel(false);
   const { data: target } = useWebhookTarget(args?.webhookId);
   const enabled = args?.enabled ?? true;
 
@@ -36,7 +36,6 @@ const SetWebhookRouteIntervention = ({ args }: BuiltinInterventionProps<SetWebho
           )}
         </Row>
       )}
-      {enabled && <NoApprovalWarning channel />}
     </Flexbox>
   );
 };

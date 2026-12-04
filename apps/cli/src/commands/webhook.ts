@@ -55,11 +55,8 @@ function addSettingsOptions(command: Command) {
       'new: each run starts a new topic; reuse: every call continues one shared topic',
     )
     .option('--topic <topicId>', 'The shared topic to continue (one of yours; implies reuse)')
-    .option('--auto-approve', 'Run tools without waiting for approval')
-    .option(
-      '--channel <channelId>',
-      "Post each run's answer to this Channel (chn_...); needs --auto-approve",
-    )
+    .option('--auto-approve', 'Automatically approve tools that normally require approval')
+    .option('--channel <channelId>', "Post each run's answer to this Channel (chn_...)")
     .option('--thread <threadId>', 'Post to this Thread (cht_...) of the Channel instead');
 }
 
@@ -119,6 +116,7 @@ export function registerWebhookCommand(program: Command) {
       .description('Create a custom webhook for an agent and print its key (shown once)')
       .requiredOption('--agent <agentId>', 'Agent the webhook wakes'),
   )
+    .option('--no-channel', 'Keep results in the run topic')
     .option('--json [fields]', 'Output JSON (includes the key as "secret")')
     .action(
       guarded(async (options: WebhookSettingsOptions & JsonOption & { agent: string }) => {
@@ -157,7 +155,7 @@ export function registerWebhookCommand(program: Command) {
     .option('--no-name', 'Clear the name (the webhook then shows its identifier)')
     .option('--no-instructions', 'Clear the instructions')
     .option('--no-topic', 'Forget the picked shared topic (the webhook uses its own)')
-    .option('--no-auto-approve', 'Wait for approval as your tool settings say')
+    .option('--no-auto-approve', 'Use your tool approval settings')
     .option('--no-channel', 'Stop posting to a Channel')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
