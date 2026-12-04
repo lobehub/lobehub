@@ -13,7 +13,7 @@ import { WorkspaceModel } from '@/database/models/workspace';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { AGENT_INBOX_KEY_MAX_DAYS, createAgentInboxKey } from '@/server/services/agentInbox';
+import { AGENT_INBOX_KEY_MAX_DAYS, createAgentInboxKey } from '@/server/services/agentInbox/key';
 
 const apiKeyScopesSchema = z
   .array(z.string().refine(isValidApiKeyScope, { message: 'Unknown API key scope' }))
