@@ -178,6 +178,15 @@ export default {
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
   'channel_mentioned_title': 'You were mentioned in a channel',
+  'channel_opening_budget_exhausted_agent':
+    'The Agent\'s budget is used up, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_member':
+    'Your member budget is used up, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_personal':
+    'Your account is out of usage, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Top up or upgrade your plan to restore it.',
+  'channel_opening_budget_exhausted_title': "Agents can't acknowledge your requests",
+  'channel_opening_budget_exhausted_workspace':
+    'The workspace is out of balance, so Agents in "{{channelTitle}}" can\'t acknowledge your requests or open Threads for them. They still answer where you asked. Top up the workspace to restore it.',
   'document_mentioned': '{{actorLabel}} mentioned you in "{{documentTitle}}".',
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
