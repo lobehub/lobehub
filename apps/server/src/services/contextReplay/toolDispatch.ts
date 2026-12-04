@@ -112,7 +112,6 @@ export const createToolDispatchFilter = async (
         chatConfig: policy.chatConfig,
         conversationMode: topic?.metadata?.conversationMode,
         currentBinding,
-        currentDeviceId: topic?.metadata?.boundDeviceId ?? policy.agencyConfig?.boundDeviceId,
         executionTarget: policy.agencyConfig?.executionTarget,
         grantedToolIds: input.grantedToolIds,
         plugins,
