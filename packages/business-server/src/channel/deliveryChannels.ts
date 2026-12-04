@@ -1,5 +1,4 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { InboundWebhookDeliveryTargets } from '@lobechat/types';
 
 export interface DeliveryChannelScope {
   userId: string;
@@ -21,14 +20,3 @@ export const visibleDeliveryChannels = async (
   _scope: DeliveryChannelScope,
   _channelIds: string[],
 ): Promise<Map<string, DeliveryChannelSummary>> => new Map();
-
-/** The caller's available delivery targets for this Agent. */
-export const listAgentDeliveryTargets = async (
-  _db: LobeChatDatabase,
-  _scope: DeliveryChannelScope,
-  _agentId: string,
-): Promise<InboundWebhookDeliveryTargets> => ({
-  available: false,
-  channels: [],
-  directChannel: null,
-});

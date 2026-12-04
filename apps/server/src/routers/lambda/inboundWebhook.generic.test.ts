@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as channelLookup from '@/business/server/channel/deliveryChannels';
-import * as runDelivery from '@/business/server/channel/runDelivery';
+import * as deliveryTargets from '@/business/server/channel/webhookDeliveryTargets';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agents, signals, topics, users, workspaceAuditLogs, workspaces } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -542,7 +542,7 @@ describe('Channel delivery without channels', () => {
 
   it('defaults new webhooks to the direct Channel and honors explicit opt-out', async () => {
     const resolver = vi
-      .spyOn(runDelivery, 'resolveDefaultChannelDelivery')
+      .spyOn(deliveryTargets, 'resolveDefaultChannelDelivery')
       .mockResolvedValue({ channelId: 'chn_direct' });
     const { item } = await caller().create({ agentId });
     expect(item.source).toMatchObject({

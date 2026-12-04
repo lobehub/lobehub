@@ -126,6 +126,8 @@ vi.mock('@/server/services/mcp', () => ({
 vi.mock('../../lifecycle', () => ({ removeInboundWebhook: mocks.remove }));
 vi.mock('@/business/server/channel/runDelivery', () => ({
   channelOriginOfRun: mocks.channelOrigin,
+}));
+vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
   resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
 }));
 

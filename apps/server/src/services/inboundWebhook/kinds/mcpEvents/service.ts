@@ -14,10 +14,8 @@ import { isPlainRecord } from '@lobechat/utils/object';
 import Ajv from 'ajv';
 import pMap from 'p-map';
 
-import {
-  channelOriginOfRun,
-  resolveDefaultChannelDelivery,
-} from '@/business/server/channel/runDelivery';
+import { channelOriginOfRun } from '@/business/server/channel/runDelivery';
+import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
 import { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import { ConnectorModel } from '@/database/models/connector';

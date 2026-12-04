@@ -17,10 +17,8 @@ import {
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
-import {
-  assertChannelDelivery,
-  resolveDefaultChannelDelivery,
-} from '@/business/server/channel/runDelivery';
+import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
+import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';

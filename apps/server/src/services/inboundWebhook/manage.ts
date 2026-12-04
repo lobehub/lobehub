@@ -10,8 +10,8 @@ import type {
   InboundWebhookRouteItem,
 } from '@lobechat/types';
 
-import { listAgentDeliveryTargets } from '@/business/server/channel/deliveryChannels';
 import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
+import { listAgentDeliveryTargets } from '@/business/server/channel/webhookDeliveryTargets';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import {
   InboundWebhookConfigConflictError,
