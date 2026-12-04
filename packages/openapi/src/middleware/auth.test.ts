@@ -88,6 +88,7 @@ const createApp = () => {
   });
 
   app.use('*', userAuthMiddleware);
+  app.get('/api/v1/agent-inbox/runs', requireAuth, (c) => c.json({ userId: c.get('userId') }));
   app.get('/protected', requireAuth, (c) =>
     c.json({
       apiKeyWorkspaceId: c.get('apiKeyWorkspaceId') ?? null,
@@ -252,6 +253,29 @@ describe('OpenAPI auth middleware', () => {
       ).status,
     ).toBe(401);
     expect(mockApiKeyFindByKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts an agent inbox key on the agent inbox only', async () => {
+    mockExtractBearerToken.mockReturnValue(`${API_KEY_PREFIX}inboxkey00001`);
+    mockValidateApiKeyFormat.mockReturnValue(true);
+    mockApiKeyFindByKey.mockResolvedValue({
+      enabled: true,
+      expiresAt: null,
+      id: 'api-key-inbox',
+      name: 'Dot inbox',
+      scopes: ['agent-inbox:agt_dot'],
+      userId: 'user-1',
+      workspaceId: null,
+    });
+    const app = createApp();
+    const headers = { Authorization: `Bearer ${API_KEY_PREFIX}inboxkey00001` };
+
+    const inbox = await app.request('/api/v1/agent-inbox/runs', { headers });
+    expect(inbox.status).toBe(200);
+    expect(await inbox.json()).toEqual({ userId: 'user-1' });
+
+    expect((await app.request('/protected', { headers })).status).toBe(401);
+    expect((await app.request('/api/v1/agent-inboxes', { headers })).status).toBe(404);
   });
 
   it('should not log API Key fragments', async () => {
