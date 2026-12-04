@@ -79,6 +79,33 @@ export type DeletedResource = {
     id: string;
 };
 
+export type AgentInboxList = {
+    runs: Array<AgentInboxRun>;
+};
+
+export type AgentInboxRun = {
+    /**
+     * The run id. Post its reply to `/agent/inbox/runs/{id}/reply`.
+     */
+    id: string;
+    /**
+     * Everything needed to answer, as one text: the Channel instructions, recent messages and the request.
+     */
+    prompt: string;
+    /**
+     * When the run was queued (ISO 8601).
+     */
+    queuedAt: string;
+    /**
+     * `pending` until first read; `taken` after. The run stays open until its reply.
+     */
+    state: 'pending' | 'taken';
+};
+
+export type AgentInboxReplyResult = {
+    messageId?: string;
+};
+
 export type AgentLabelList = {
     items: Array<AgentLabel>;
     hasMore: PageHasMore;
@@ -4995,6 +5022,132 @@ export type PatchApiV1AgentGroupsByIdResponses = {
 };
 
 export type PatchApiV1AgentGroupsByIdResponse = PatchApiV1AgentGroupsByIdResponses[keyof PatchApiV1AgentGroupsByIdResponses];
+
+export type GetApiV1AgentInboxRunsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/inbox/runs';
+};
+
+export type GetApiV1AgentInboxRunsErrors = {
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentInboxRunsError = GetApiV1AgentInboxRunsErrors[keyof GetApiV1AgentInboxRunsErrors];
+
+export type GetApiV1AgentInboxRunsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentInboxRunsResponse = GetApiV1AgentInboxRunsResponses[keyof GetApiV1AgentInboxRunsResponses];
+
+export type PostApiV1AgentInboxRunsByIdReplyData = {
+    body: {
+        /**
+         * The reply, in Markdown. It is posted as the agent.
+         */
+        content?: string;
+        /**
+         * Fail the run with this reason instead of answering.
+         */
+        error?: {
+            message: string;
+            type?: string;
+        };
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent/inbox/runs/{id}/reply';
+};
+
+export type PostApiV1AgentInboxRunsByIdReplyErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentInboxRunsByIdReplyError = PostApiV1AgentInboxRunsByIdReplyErrors[keyof PostApiV1AgentInboxRunsByIdReplyErrors];
+
+export type PostApiV1AgentInboxRunsByIdReplyResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxReplyResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentInboxRunsByIdReplyResponse = PostApiV1AgentInboxRunsByIdReplyResponses[keyof PostApiV1AgentInboxRunsByIdReplyResponses];
 
 export type GetApiV1AgentLabelsData = {
     body?: never;

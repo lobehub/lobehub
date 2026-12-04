@@ -15562,7 +15562,7 @@ paths:
       description: "**API key scopes:** `agent:write`."
   /api/v1/agent/inbox/runs:
     get:
-      operationId: agentInbox.listRuns
+      operationId: agent.listInboxRuns
       description: >-
         The open runs queued for the hosted agent this inbox key belongs to,
         oldest first (at most 20). A run is a message someone sent the agent, in
@@ -15680,7 +15680,7 @@ paths:
       x-required-scopes: []
   /api/v1/agent/inbox/runs/{id}/reply:
     post:
-      operationId: agentInbox.reply
+      operationId: agent.replyInboxRun
       description: >-
         Post the reply to one run and close it. `content` is posted as the agent
         where the message was sent; `error` closes the run as failed with that
