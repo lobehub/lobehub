@@ -61,6 +61,35 @@ describe('defaultGetProjectFileIndex', () => {
     expect(result).not.toHaveProperty('totalCount');
   });
 
+  it('indexes nested directories when the scope mixes separator styles', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'dc-index-mixed-sep-'));
+    cleanup.push(dir);
+    execFileSync('git', ['-c', 'init.defaultBranch=main', 'init'], { cwd: dir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: dir });
+    await mkdir(path.join(dir, 'src', 'nested'), { recursive: true });
+    await writeFile(path.join(dir, 'src', 'nested', 'example.ts'), 'export const x = 1;\n');
+    await writeFile(path.join(dir, 'top.ts'), '1\n');
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    // Git for Windows reports its toplevel in MSYS style (D:/repo). A caller
+    // that echoes that back as the scope mixes separator styles, and the
+    // containment checks must still attach nested parents instead of
+    // flattening every file to the root. On POSIX this is the no-op form.
+    const forwardSlashed = dir.split(path.sep).join('/');
+    const result = await defaultGetProjectFileIndex({ scope: forwardSlashed });
+
+    expect(result.source).toBe('git');
+    const rels = result.entries.map((entry) => entry.relativePath);
+    expect(rels).toContain('src/nested/example.ts');
+    expect(result.entries.find((entry) => entry.relativePath === 'src/')?.isDirectory).toBe(true);
+    expect(result.entries.find((entry) => entry.relativePath === 'src/nested/')?.isDirectory).toBe(
+      true,
+    );
+  });
+
   it('keeps ignored directories unique when git also lists their descendants', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'dc-index-ignored-parents-'));
     cleanup.push(dir);

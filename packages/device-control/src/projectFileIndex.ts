@@ -312,7 +312,7 @@ export const defaultListProjectDirectory = async ({
 export const defaultGetProjectFileIndex = async (
   params: ProjectFileIndexParams = {},
 ): Promise<ProjectFileIndexResult> => {
-  const requestedScope = params.scope || process.cwd();
+  const requestedScope = path.resolve(params.scope || process.cwd());
 
   try {
     const rootResult = await execFileAsync(
@@ -321,8 +321,14 @@ export const defaultGetProjectFileIndex = async (
       { timeout: 5000 },
     ).catch((error) => error);
     const exitCode = rootResult?.code ?? rootResult?.exitCode;
+    // Normalize through path.resolve so Windows callers see canonical
+    // backslash separators even when git for Windows emits MSYS-style paths
+    // (`D:/repo`). Everything below builds on Node `path`, and mixed-separator
+    // prefixes break the containment checks, flattening the tree to root.
     const root =
-      rootResult?.stdout && !exitCode ? rootResult.stdout.trim() || requestedScope : requestedScope;
+      rootResult?.stdout && !exitCode
+        ? path.resolve(rootResult.stdout.trim()) || requestedScope
+        : requestedScope;
 
     if (rootResult?.stdout && !exitCode) {
       const [trackedResult, untrackedResult, ignoredResult, untrackedDirectoryResult] =
@@ -476,8 +482,12 @@ export const defaultSearchProjectFiles = async (
       { timeout: 5000 },
     ).catch((error) => error);
     const exitCode = rootResult?.code ?? rootResult?.exitCode;
+    // Same normalization as the index: a MSYS-style toplevel would mix
+    // separators with the Node `path` checks below and lose nested parents.
     const root =
-      rootResult?.stdout && !exitCode ? rootResult.stdout.trim() || requestedScope : requestedScope;
+      rootResult?.stdout && !exitCode
+        ? path.resolve(rootResult.stdout.trim()) || path.resolve(requestedScope)
+        : path.resolve(requestedScope);
 
     if (rootResult?.stdout && !exitCode) {
       const includePaths = params.changedOnly
