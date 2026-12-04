@@ -148,6 +148,18 @@ describe('execAgent', () => {
       expect(createdTopics[0].title).toBe('Hello, how are you?');
     });
 
+    it('should refresh the agent updatedAt when it creates a new topic', async () => {
+      const stale = new Date('2020-01-01T00:00:00Z');
+      await serverDB.update(agents).set({ updatedAt: stale }).where(eq(agents.id, testAgentId));
+
+      const caller = aiAgentRouter.createCaller(createTestContext());
+      const result = await caller.execAgent({ agentId: testAgentId, prompt: 'Hello' });
+      expect(result.success).toBe(true);
+
+      const [agent] = await serverDB.select().from(agents).where(eq(agents.id, testAgentId));
+      expect(agent.updatedAt.getTime()).toBeGreaterThan(stale.getTime());
+    });
+
     it('should truncate long prompt for topic title', async () => {
       const caller = aiAgentRouter.createCaller(createTestContext());
       const longPrompt =
