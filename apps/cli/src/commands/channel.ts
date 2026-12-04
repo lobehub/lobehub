@@ -245,7 +245,7 @@ export const registerChannelCommand = (program: Command) => {
         if (!hasOperationToken()) throw new Error(NO_RUN_THREAD);
         const channel = await getChannelApi();
         outputJson(
-          await channel.createThread.mutate({
+          await channel.startThread.mutate({
             agentId: options.agent,
             content: options.content,
             requestKey: options.requestKey ?? randomUUID(),

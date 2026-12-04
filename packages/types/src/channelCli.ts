@@ -42,7 +42,6 @@ interface WithRequestKey {
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
-  createThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
   react: Mutation<ChannelReactParams & { remove?: boolean }, ChannelReacted>;
@@ -54,4 +53,9 @@ export interface ChannelCliApi {
     ChannelConnectorRequestResult
   >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
+  /**
+   * Opens a Thread with a request the Agent answers there in a run of its own. Not
+   * `createThread`, the person's procedure that opens an empty Thread under a typed name.
+   */
+  startThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
 }
