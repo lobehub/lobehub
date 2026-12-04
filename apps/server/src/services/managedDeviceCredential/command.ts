@@ -13,6 +13,7 @@ import type { ManagedCredentialCommandInput } from '@/server/services/redis/mana
 
 import { findApprovedCredential } from './approval';
 import { resolveManagedCredentialEnv } from './market';
+import { credentialScope } from './policy';
 
 export const findManagedCredentialOperation = async (
   db: LobeChatDatabase,
@@ -53,16 +54,19 @@ export const findManagedCredentialOperation = async (
   return operation;
 };
 
-const isAuthorized = async (input: ManagedCredentialCommandInput) => {
+/** The run's operation while it may still use this credential on that device. */
+const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
   const operation = await findManagedCredentialOperation(await getServerDB(), input);
   if (
     !operation ||
     findApprovedCredential(operation.metadata, input)?.credentialId !== input.credentialId
   )
-    return false;
+    return;
   const { deviceId, userId, workspaceId } = input;
   const online = await deviceGateway.queryDeviceList(userId, workspaceId);
-  return online.some((device) => device.deviceId === deviceId && device.online);
+  return online.some((device) => device.deviceId === deviceId && device.online)
+    ? operation
+    : undefined;
 };
 
 /** Only called by the trusted tool executor. Issuance does not decrypt the credential. */
@@ -70,7 +74,7 @@ export const issueManagedCredentialCommand = async (
   input: ManagedCredentialCommandInput,
 ): Promise<string> => {
   try {
-    if (await isAuthorized(input)) {
+    if (await authorizedOperation(input)) {
       const ticket = await redisService.managedCredentialCommand.issue(input);
       if (ticket) return ticket;
     }
@@ -87,11 +91,18 @@ export const redeemManagedCredentialCommand = async (
 ) => {
   try {
     const grant = await redisService.managedCredentialCommand.consume(ticket, principal);
-    if (!grant || !(await isAuthorized(grant))) return null;
+    const operation = grant && (await authorizedOperation(grant));
+    if (!grant || !operation) return null;
     const deadline = Math.min(grant.expiresAt, principal.expiresAt);
     if (Date.now() >= deadline) return null;
     const { command, credentialId, cwd, key, sandbox, sandboxNetwork, userId, workspaceId } = grant;
-    const env = await resolveManagedCredentialEnv({ credentialId, key, userId, workspaceId });
+    const env = await resolveManagedCredentialEnv({
+      ...credentialScope(operation.metadata, key),
+      credentialId,
+      key,
+      userId,
+      workspaceId,
+    });
     if (!env || !Object.keys(env).length || Date.now() >= deadline) return null;
     return { command, cwd, env, sandbox, sandboxNetwork };
   } catch {

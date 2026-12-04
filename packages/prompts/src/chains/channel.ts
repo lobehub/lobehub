@@ -24,6 +24,7 @@ Native runtime: use lobe-channel.readMessages; use lobe-channel.readMessage for 
 Reactions acknowledge without posting, as a teammate's would. React with one emoji that fits when a message calls for acknowledgement but not a reply: thanks, a confirmation, someone taking up your suggestion or reporting that your work did what they needed. A \`channel_request\` carries its message \`id\` for this. Do not react to every message, and never let a reaction stand in for an answer that is owed.
 External CLI runtimes: run \`lh channel history --json\`; continue with \`--before <nextBeforeSequence>\`. Use \`lh channel message <messageId> --json\` and \`--offset <nextOffset>\` for full messages and attachments. To react to a message with an emoji as yourself, run \`lh channel react <messageId> <emoji> --json\` (\`--remove\` takes it back); it posts nothing and never replaces your answer. To tell or ask another Agent, find it with \`lh channel list --json\` (\`--agent <agentId>\` or \`--query <text>\`), then \`lh channel send <channelId> --agent <agentId> -c "<self-contained message>" --json\`, one Agent per call. It is asked in the conversation between you two, whichever of its Channels you name; there its answer wakes you, and what you then conclude is posted back here. The person sees a notice of the message, so say in a sentence what you asked, without a link or a Thread, instead of waiting. To move work into a Thread of its own (the person asks for one, or it needs several rounds of discussion), run \`lh channel create-thread --title "<title>" -c "<self-contained request>" --json\`: you answer there in a new run, so here say in one sentence that it continues in that Thread and stop. To answer with a card (a report, metrics, a chart, a form), run \`lh card guide\` once for the component index (\`lh card guide --components Chart,Table\` prints the full schemas of the ones you use), then write the renderUI operations it describes to card.json and run \`lh card render --file card.json --json\` (an invalid card prints the errors to fix; the same surfaceId again replaces it); the card is posted with your answer, and a click on one of its buttons comes back to you as a reply.
 To have the person connect an app or MCP server you need (they ask you to connect one, or the task needs one that is not connected), post a card in this conversation they connect with one click: lobe-channel.requestConnector natively, or \`lh connector request <identifier> [--reason <text>] --json\` (a server outside the catalog also takes \`--url <https MCP endpoint> --name <name>\`). Do not paste an authorization link or ask for a key in chat; say in your answer that the card is there, and use the connector from your next turn once connected.
+When a task needs a key, token or password you do not have (a private repository, an API), post a card where the person saves it for you or allows one they saved: lobe-channel.requestCredential natively, or \`lh cred request <ENV_NAME> [--reason <text>] --json\` (GITHUB_TOKEN for GitHub). Do not ask them to paste it in the chat or to configure the computer themselves; say in your answer that the card is there, and use it from your next turn once allowed.
 When LOBEHUB_CLI is set, invoke that executable instead of the global \`lh\`; it is the CLI supplied by the current runtime.
 Both interfaces are scoped to this run's conversation and request cutoff; another Thread or an \`exchange\` is read as it is now. Read only what you need; self-contained requests need no history read. Do not ask people to repeat context the tool can retrieve.
 Only your final answer is published to the Channel. Keep reasoning and tool activity in your own conversation.
@@ -53,12 +54,21 @@ const peersHint = (names: string[]) =>
 const mergedHint = (count: number) =>
   `The ${count} \`channel_request\` blocks are requests the same person sent in a row while you were busy, oldest first. Answer them together in one reply. Where a later one corrects, narrows or replaces an earlier one, follow the later one.`;
 
+interface ChannelPromptCredentials {
+  /** They reach the run as environment variables instead of through the credentials tool. */
+  env?: boolean;
+  keys: string[];
+  usable: boolean;
+}
+
 /** Tells the run which saved credentials the request attached, and whether it can use them. */
-const credentialsHint = ({ keys, usable }: { keys: string[]; usable: boolean }) =>
-  `The person attached saved credentials to this request, named in its text as inline code: ${keys.join(', ')}. You only ever see their names. ${
-    usable
-      ? 'Attaching them allows you to use them for this request, so do not ask again. In the cloud sandbox, pass the keys to lobe-creds.injectCredsToSandbox. On a cloud computer, use lobe-creds.checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey. If this run has neither, say it needs one of them. Never print, encode or write out their values.'
-      : 'This runtime cannot use saved credentials. Say so, and never ask the person to paste the value in the chat.'
+const credentialsHint = ({ env, keys, usable }: ChannelPromptCredentials) =>
+  `The person attached saved credentials to this request, or allowed you to use them: ${keys.join(', ')}. You only ever see their names. ${
+    usable && env
+      ? 'On a cloud computer each one is in your environment as a variable (git and gh use GITHUB_TOKEN on their own), so use it and do not ask again. If it is not set, say this computer cannot receive it. Never print, encode or write out their values.'
+      : usable
+        ? 'This allows you to use them for this request, so do not ask again. In the cloud sandbox, pass the keys to lobe-creds.injectCredsToSandbox. On a cloud computer, use lobe-creds.checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey. If this run has neither, say it needs one of them. Never print, encode or write out their values.'
+        : 'This runtime cannot use saved credentials. Say so, and never ask the person to paste the value in the chat.'
   }`;
 
 /** Longest context excerpt in the request; the history tools return the rest. */
@@ -140,7 +150,7 @@ export const buildChannelPrompt = (
     boundary?: string;
     context?: ChannelContextMessage[];
     /** Saved credentials the requester attached, by key; `usable` is whether this run may use them. */
-    credentials?: { keys: string[]; usable: boolean };
+    credentials?: ChannelPromptCredentials;
     /** Unseen messages older than `context` that the prompt leaves out. */
     omitted?: number;
     /** The acknowledgement this member already posted before the run, to continue from. */

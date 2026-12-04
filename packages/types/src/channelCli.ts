@@ -14,7 +14,9 @@ import type {
 } from './channel';
 import type {
   ChannelConnectorRequestResult,
+  ChannelCredentialRequestResult,
   ChannelRequestConnectorParams,
+  ChannelRequestCredentialParams,
 } from './channelMessageCard';
 import type { ChannelReacted, ChannelReactParams } from './channelReaction';
 
@@ -37,7 +39,7 @@ interface WithRequestKey {
 }
 
 /**
- * The `channel.*` procedures the CLI's `channel`, `card` and `connector` commands call. A server
+ * The `channel.*` procedures the CLI's `channel`, `card`, `connector` and `cred` commands call. A server
  * without channels has none of them.
  */
 export interface ChannelCliApi {
@@ -51,6 +53,11 @@ export interface ChannelCliApi {
   requestConnector: Mutation<
     ChannelRequestConnectorParams & WithRequestKey,
     ChannelConnectorRequestResult
+  >;
+  /** Absent on a server that predates it. */
+  requestCredential?: Mutation<
+    ChannelRequestCredentialParams & WithRequestKey,
+    ChannelCredentialRequestResult
   >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
   /**
