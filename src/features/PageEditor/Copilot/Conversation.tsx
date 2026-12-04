@@ -16,8 +16,8 @@ import {
   conversationSelectors,
   useConversationStore,
 } from '@/features/Conversation';
+import { useEffectiveConversationModelConfig } from '@/features/Conversation/store/utils/effectiveModel';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import { usePageLockedByOther } from '../usePageLockedByOther';
 import AgentSelectorAction from './AgentSelector/AgentSelectorAction';
@@ -39,9 +39,9 @@ const Conversation = memo(() => {
 
   useFetchAgentConfig(true, currentAgentId);
 
-  const model = useAgentStore((s) => agentByIdSelectors.getAgentModelById(currentAgentId)(s));
-  const provider = useAgentStore((s) =>
-    agentByIdSelectors.getAgentModelProviderById(currentAgentId)(s),
+  // Files are gated on the model the conversation runs on, as the selector shows it.
+  const { model, provider } = useEffectiveConversationModelConfig(
+    useConversationStore((s) => s.context),
   );
   const composerKey = useConversationStore(conversationSelectors.composerKey);
   const { handleUploadFiles } = useUploadFiles({
