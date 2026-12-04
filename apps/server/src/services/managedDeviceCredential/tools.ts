@@ -91,7 +91,7 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
     const ref = credentialReference.parse(args);
     const selected = await target(ctx);
     if (!selected) return fail(unsupported);
-    const { address, db, operation, operationId } = selected;
+    const { address, db, operation, operationId, topicId } = selected;
     const grant = findApprovedCredential(operation.metadata, { ...address, key: ref.key });
     const denied = 'This run has no matching approval.';
     if (grant) {
@@ -102,7 +102,15 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       )
         return fail(denied);
     } else {
-      const run = { ...address, db, key: ref.key, metadata: operation.metadata };
+      const run = {
+        ...address,
+        db,
+        key: ref.key,
+        metadata: operation.metadata,
+        parentOperationId: operation.parentOperationId,
+        topicId,
+        trigger: operation.trigger,
+      };
       if (!(await coveredByApprovalPolicy(ctx, run))) return fail(denied);
       // Nobody reviewed this reference on a card, so it is only the model's
       // arguments: grant it only if it is exactly what the lookup resolves for

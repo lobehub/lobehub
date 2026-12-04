@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   drain: vi.fn(),
   isRunAlive: vi.fn(),
+  mergeMetadata: vi.fn(),
   resolveParentId: vi.fn(),
   restore: vi.fn(),
   settle: vi.fn(),
@@ -27,6 +28,11 @@ vi.mock('@/server/services/redis', () => ({
   },
 }));
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn().mockImplementation(function () {
+    return { mergeMetadata: mocks.mergeMetadata };
+  }),
+}));
 vi.mock('@/database/models/message', () => ({
   MessageModel: vi.fn().mockImplementation(function () {
     return { create: mocks.create };
@@ -155,6 +161,7 @@ describe('injectQueuedFollowUp', () => {
     mocks.settle.mockResolvedValue(undefined);
     mocks.boundOperations.mockResolvedValue({ operationIds: ['op-1'], total: 1 });
     mocks.isRunAlive.mockResolvedValue(true);
+    mocks.mergeMetadata.mockResolvedValue(true);
     mocks.resolveParentId.mockResolvedValue('msg-assistant');
     mocks.create.mockResolvedValue({ id: 'msg-steer' });
     mocks.assertCanUseWorkspaceAgent.mockResolvedValue(undefined);
@@ -226,6 +233,12 @@ describe('injectQueuedFollowUp', () => {
     await expect(inject()).resolves.toEqual({ messageId: 'msg-steer' });
 
     // One message, one author: the person's text must not read as the agent's.
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+      channelRun: { requesterAuthored: false },
+    });
+    expect(mocks.mergeMetadata.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.create.mock.invocationCallOrder[0],
+    );
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'one\n\ntwo',
@@ -233,6 +246,17 @@ describe('injectQueuedFollowUp', () => {
       }),
     );
     expect(mocks.settle).toHaveBeenCalledWith(scope, expect.any(String), [typed.id]);
+  });
+
+  it('returns an agent follow-up when the live operation can no longer be updated', async () => {
+    const writer = { agentId: 'agt-writer', hop: 1, topicId: 'tpc-writer' };
+    mocks.drain.mockResolvedValue([{ ...followUp('one', 1), agentSender: writer }]);
+    mocks.mergeMetadata.mockResolvedValue(false);
+
+    await expect(inject()).resolves.toBeUndefined();
+
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.settle).toHaveBeenCalledWith(scope, expect.any(String), ['one']);
   });
 
   it('joins nothing when the first follow-up needs a turn of its own', async () => {

@@ -7,11 +7,12 @@ import {
   devices,
   topics,
   users,
+  userSettings,
   workspaceMembers,
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { channelRunMetadata, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -326,6 +327,74 @@ describe('managed credential command exchange', () => {
       expect((await authorize(config)).success).toBe(true);
       expect(await grants()).toEqual([approved]);
     }
+
+    // A top-level Channel run (`approvalMode: 'headless'`) follows the requester's saved setting
+    // once its dispatcher recorded that the requester typed the request.
+    const stamp = (requesterAuthored: boolean) =>
+      db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            ...channelRunMetadata({ requesterAuthored }),
+            managedCredentialApprovals: [],
+          },
+        })
+        .where(eq(agentOperations.id, input.operationId));
+    await stamp(true);
+    await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, input.topicId));
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    const headless = { approvalMode: 'headless' } as const;
+    expect((await authorize(headless)).success).toBe(false);
+
+    await db
+      .insert(userSettings)
+      .values({ id: userId, tool: { humanIntervention: { approvalMode: 'auto-run' } } });
+    // The trigger alone does not say who wrote the request: another Agent's question or a relay
+    // runs as the same requester in the same topic.
+    await reset();
+    expect((await authorize(headless)).success).toBe(false);
+    await stamp(false);
+    expect((await authorize(headless)).success).toBe(false);
+    expect(await grants()).toEqual([]);
+
+    await stamp(true);
+    expect((await authorize(headless)).success).toBe(true);
+    expect(await grants()).toEqual([approved]);
+
+    // If an Agent steers the live run (`requesterAuthored: false`), an already-recorded grant is
+    // revoked immediately without needing to rewrite `managedCredentialApprovals`.
+    await db
+      .update(agentOperations)
+      .set({
+        metadata: {
+          ...channelRunMetadata({ requesterAuthored: false }),
+          managedCredentialApprovals: [approved],
+        },
+      })
+      .where(eq(agentOperations.id, input.operationId));
+    expect(
+      (await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' })).success,
+    ).toBe(false);
+    await expect(issueManagedCredentialCommand(input)).rejects.toThrow(
+      'Managed credential command unavailable',
+    );
+    expect((await authorize(headless)).success).toBe(false);
+
+    // Webhook wake or child operation inside the Channel topic stays closed.
+    await stamp(true);
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'webhook' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
+    await db
+      .update(agentOperations)
+      .set({ parentOperationId: 'op-parent', trigger: 'channel' })
+      .where(eq(agentOperations.id, input.operationId));
+    expect((await authorize(headless)).success).toBe(false);
   });
 
   it('redeems only once across concurrent requests with the bound device and pool', async () => {
