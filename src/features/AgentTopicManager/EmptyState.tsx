@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useDensityTokens } from '@/styles/density';
 
 interface EmptyStateProps {
   agentId: string;
@@ -17,12 +18,23 @@ interface EmptyStateProps {
 const EmptyState = memo<EmptyStateProps>(({ agentId, hasFilters, onClearFilters }) => {
   const { t } = useTranslation('topic');
   const navigate = useWorkspaceAwareNavigate();
+  const tokens = useDensityTokens();
 
   return (
-    <Flexbox align={'center'} flex={1} gap={16} justify={'center'} paddingBlock={64}>
-      <Icon icon={MessagesSquare} size={48} style={{ color: cssVar.colorTextQuaternary }} />
+    <Flexbox
+      align={'center'}
+      flex={1}
+      gap={tokens.spaceXl}
+      justify={'center'}
+      paddingBlock={tokens.space5xl}
+    >
+      <Icon
+        icon={MessagesSquare}
+        size={tokens.cardIconSize}
+        style={{ color: cssVar.colorTextQuaternary }}
+      />
       <Flexbox align={'center'} gap={4}>
-        <Text fontSize={16} weight={600}>
+        <Text fontSize={tokens.pageTitleFontSize} weight={600}>
           {hasFilters ? t('management.empty.filtered.title') : t('management.empty.noTopics.title')}
         </Text>
         <Text fontSize={13} type={'secondary'}>

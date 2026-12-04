@@ -8,6 +8,9 @@ import type { RefObject } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+
 import type { TocHeading } from './headings';
 import { collectHeadings, findActiveIndex, findBodyRoot, isSameOutline } from './headings';
 
@@ -46,7 +49,7 @@ const styles = stylex.create({
     fontSize: 13,
     lineHeight: 1.4,
     overflow: 'hidden',
-    paddingBlock: 4,
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
     paddingInlineEnd: 8,
     textOverflow: 'ellipsis',
     transition: 'background-color 0.15s',
@@ -88,18 +91,22 @@ const styles = stylex.create({
     insetInlineEnd: 0,
     maxHeight: 'min(480px, 60vh)',
     overflowY: 'auto',
-    padding: 6,
+    padding: densityTokens['--lobe-density-space-xs'],
     position: 'absolute',
     // The rail's center, so scaling reads as the panel unfolding from it. The
     // vertical centering is a motion `y`, which composes with the scale.
     transformOrigin: { 'default': 'right center', ':dir(rtl)': 'left center' },
     width: 240,
   },
+  panelCompact: {
+    borderRadius: 8,
+    width: 220,
+  },
   title: {
     color: cssVar.colorTextTertiary,
     fontSize: 12,
-    paddingBlockStart: '4px',
-    paddingBlockEnd: '6px',
+    paddingBlockStart: densityTokens['--lobe-density-space2xs'],
+    paddingBlockEnd: densityTokens['--lobe-density-space-xs'],
     paddingInline: 8,
   },
 });
@@ -121,6 +128,7 @@ interface TableOfContentsProps {
 
 const TableOfContents = memo<TableOfContentsProps>(({ contentRef, onVisibleChange, scrollRef }) => {
   const { t } = useTranslation('file');
+  const { compact } = useDensity();
   const [headings, setHeadings] = useState<TocHeading[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [expanded, setExpanded] = useState(false);
@@ -295,7 +303,7 @@ const TableOfContents = memo<TableOfContentsProps>(({ contentRef, onVisibleChang
             // `y` centers the panel on the rail; no target animates it.
             initial={{ opacity: 0, scale: collapsedScale, y: '-50%' }}
             transition={PANEL_SPRING}
-            {...stylex.props(styles.panel)}
+            {...stylex.props(styles.panel, compact && styles.panelCompact)}
           >
             <div {...stylex.props(styles.title)}>{t('pageEditor.toc.title')}</div>
             {headings.map((heading, index) => (

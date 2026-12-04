@@ -24,7 +24,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 76px;
     max-width: 128px;
-    height: 36px;
+    height: ${densityVars.rowHeight};
 
     white-space: nowrap;
   `,

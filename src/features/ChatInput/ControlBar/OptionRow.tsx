@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
-import { sidebarRow } from '@/styles/density.stylex';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 /**
  * One choice in a composer menu: framed icon, title over a description, and a
@@ -35,9 +35,9 @@ const styles = stylex.create({
   option: {
     cursor: 'pointer',
     display: 'flex',
-    gap: '10px',
+    gap: densityTokens['--lobe-density-space-md'],
     alignItems: 'center',
-    paddingBlock: '6px',
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     paddingInline: '8px',
     borderRadius: sidebarRow.radius,
     transition: 'background-color 0.2s',
@@ -66,7 +66,7 @@ const styles = stylex.create({
     backgroundColor: { 'default': null, ':hover': 'transparent' },
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
-  optionCompact: { gap: '8px', paddingBlock: '6px' },
+  optionCompact: { gap: '8px', paddingBlock: densityTokens['--lobe-density-space-xs'] },
   /* A dense row keeps a plain-text description to one line; the full text
      stays on hover. A composed description (status plus an action) keeps
      its own flex layout. */

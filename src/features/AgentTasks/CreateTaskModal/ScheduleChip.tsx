@@ -10,6 +10,7 @@ import {
   formatTimezoneName,
 } from '../AgentTaskDetail/scheduler/helpers';
 import SchedulerForm from '../AgentTaskDetail/scheduler/SchedulerForm';
+import { useTaskChipMetrics } from '../features/taskDensity';
 import type { ScheduleDraft } from './scheduleDraft';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -32,6 +33,7 @@ interface ScheduleChipProps {
  */
 const ScheduleChip = memo<ScheduleChipProps>(({ disabled, onChange, value }) => {
   const { t, i18n } = useTranslation('chat');
+  const taskChip = useTaskChipMetrics();
 
   const summary = useMemo(() => formatScheduleDescription(value.pattern, t), [value.pattern, t]);
   const timezoneName = useMemo(
@@ -61,10 +63,7 @@ const ScheduleChip = memo<ScheduleChipProps>(({ disabled, onChange, value }) => 
         clickable
         horizontal
         align="center"
-        gap={6}
-        height={24}
-        paddingBlock={3}
-        paddingInline={8}
+        {...taskChip.chip}
         title={`${summary} · ${timezoneName}`}
         variant={'borderless'}
       >

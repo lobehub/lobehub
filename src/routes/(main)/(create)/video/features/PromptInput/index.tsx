@@ -32,6 +32,7 @@ import {
   GenerationPromptInput,
   GenerationVisibilitySelector,
   InlineVideoFrames,
+  useGenerationModelAction,
   useVideoGenerationModelNotice,
 } from '@/routes/(main)/(create)/features/GenerationInput';
 import { AspectRatioSelect } from '@/routes/(main)/(create)/image/features/ConfigPanel';
@@ -49,6 +50,7 @@ import {
 } from '@/store/video/selectors';
 import { useVideoGenerationConfigParam } from '@/store/video/slices/generationConfig/hooks';
 import type { VideoImageInputMode } from '@/store/video/slices/generationConfig/imageInputMode';
+import { useDensityTokens } from '@/styles/density';
 import type { VideoGenerationAsset } from '@/types/generation';
 import { generateUniqueSeeds } from '@/utils/number';
 
@@ -378,6 +380,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const { value: duration } = useVideoGenerationConfigParam('duration');
   const { handleUploadFiles, uploadingPreviews } = useVideoReferenceUpload();
   const versionMap = useVideoVersionMap();
+  const { modelAction, modelIconSize } = useGenerationModelAction();
+  const { space4xl } = useDensityTokens();
   const inputWrapperRef = useRef<HTMLDivElement>(null);
   useFetchAiVideoConfig();
 
@@ -576,7 +580,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   );
 
   return (
-    <Flexbox gap={32} width={'100%'}>
+    <Flexbox gap={space4xl} width={'100%'}>
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'video'} />
       <Flexbox gap={8}>
@@ -670,12 +674,9 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
                 {editingGenerationId ? (
                   <ActionIcon
                     disabled
-                    icon={<ModelIcon model={currentModel ?? ''} size={22} />}
+                    icon={<ModelIcon model={currentModel ?? ''} size={modelIconSize} />}
+                    size={modelAction}
                     title={t('generation.editing.modelLocked')}
-                    size={{
-                      blockSize: 36,
-                      size: 20,
-                    }}
                   />
                 ) : (
                   <ModelSwitchPanel
@@ -693,11 +694,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
                     }}
                   >
                     <ActionIcon
-                      icon={<ModelIcon model={currentModel ?? ''} size={22} />}
-                      size={{
-                        blockSize: 36,
-                        size: 20,
-                      }}
+                      icon={<ModelIcon model={currentModel ?? ''} size={modelIconSize} />}
+                      size={modelAction}
                     />
                   </ModelSwitchPanel>
                 )}

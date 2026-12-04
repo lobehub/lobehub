@@ -12,6 +12,9 @@ import urlJoin from 'url-join';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 import type { DiscoverAssistantDetail } from '@/types/discover';
 
 import { catalogStyles } from '../Catalog/styles';
@@ -54,15 +57,15 @@ const styles = stylex.create({
     cursor: 'pointer',
   },
   list: {
-    margin: -16,
+    margin: `calc(${densityTokens['--lobe-density-card-padding']} * -1)`,
   },
   skill: {
     display: 'flex',
     alignItems: 'center',
     gap: 12,
     minWidth: 0,
-    paddingBlock: 12,
-    paddingInline: 16,
+    paddingBlock: densityTokens['--lobe-density-space-base'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockStartWidth: {
       'default': 1,
       ':first-child': 0,
@@ -101,7 +104,7 @@ const styles = stylex.create({
   },
   title: {
     marginBlock: 0,
-    fontSize: 18,
+    fontSize: densityTokens['--lobe-density-title-font-size'],
     fontWeight: 600,
     lineHeight: 1.4,
   },
@@ -200,6 +203,7 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
     const identifier = detail.identifier ?? '';
     const title = detail.title || identifier;
     const { add, added, canCreate, localId, pending } = useMarketAgentInstall(identifier, title);
+    const { heroIconSize } = useDensityTokens();
 
     const verified = !!detail.isValidated;
     // `user.*` are the author's private plugins: nothing anyone else can open or install.
@@ -221,13 +225,13 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
         )}
         data-testid={'assistant-detail-content'}
       >
-        <Flexbox gap={24}>
+        <Flexbox gap={densityVars.space3xl}>
           <Flexbox horizontal align={'flex-start'} gap={16} wrap={'wrap'}>
             <MarketAgentAvatar
               followPointer
               avatar={detail.avatar}
               identifier={identifier}
-              size={56}
+              size={heroIconSize}
               title={title}
             />
             <Flexbox flex={1} gap={4} style={{ minWidth: 200 }}>

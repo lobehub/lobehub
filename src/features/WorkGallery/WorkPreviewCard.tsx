@@ -58,7 +58,7 @@ const styles = createStaticStyles(({ css }) => ({
       box-shadow ${cssVar.motionDurationFast};
   `,
   cardInfo: css`
-    padding-block: 8px 12px;
+    padding-block: 8px ${densityVars.spaceBase};
     padding-inline: ${densityVars.contentGap};
   `,
   clickable: css`

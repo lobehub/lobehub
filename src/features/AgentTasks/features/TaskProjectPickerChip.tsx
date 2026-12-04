@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ProjectSelector from './ProjectSelector';
+import { useTaskChipMetrics } from './taskDensity';
 import TaskProjectValue from './TaskProjectValue';
 
 interface TaskProjectPickerChipProps {
@@ -15,19 +16,11 @@ const CHIP_TEXT_STYLE = { maxWidth: 160 };
 /** The task composers' project chip. */
 const TaskProjectPickerChip = memo<TaskProjectPickerChipProps>(({ onChange, value }) => {
   const { t } = useTranslation('chat');
+  const taskChip = useTaskChipMetrics();
 
   return (
     <ProjectSelector value={value} onChange={onChange}>
-      <Block
-        clickable
-        horizontal
-        align="center"
-        gap={6}
-        height={24}
-        paddingBlock={3}
-        paddingInline={8}
-        variant={'borderless'}
-      >
+      <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
         <TaskProjectValue
           emptyLabel={t('taskProject.label')}
           fontSize={12}
