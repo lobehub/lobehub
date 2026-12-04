@@ -8,12 +8,20 @@ import {
   cssVar,
   Empty,
   Flexbox,
+  Icon,
   ScrollShadow,
   SearchBar,
   Segmented,
   Text,
 } from '@lobehub/ui';
-import { LayoutGridIcon, ListIcon, PlusIcon, RefreshCwIcon, SearchXIcon } from 'lucide-react';
+import {
+  LayoutGridIcon,
+  ListIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchXIcon,
+} from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -395,6 +403,10 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                     {t('goalPage.listTitle')}
                   </Text>
                   <span className={styles.countBadge}>{visibleGoalCount}</span>
+                  {/* Persisted rows paint first; this shows the tab is still re-reading so stale rows are not mistaken for current ones. */}
+                  {tabSync.isValidating && !isTabPending && (
+                    <Icon spin color={cssVar.colorTextTertiary} icon={LoaderCircleIcon} size={14} />
+                  )}
                 </Flexbox>
                 {/* On a phone the filters can outgrow the row; the edge fade shows it scrolls. */}
                 <ScrollShadow
