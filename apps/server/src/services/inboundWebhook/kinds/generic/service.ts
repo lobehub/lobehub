@@ -27,6 +27,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { receiveInboundWebhook } from '../../receiver';
+import { ChannelDeliveryError } from '../../reportRun';
 import { generateWebhookToken } from './token';
 
 export interface GenericWebhookSettings {
@@ -72,6 +73,21 @@ const pinnedTopic = async (
 const sameTarget = (a: InboundWebhookChannelDelivery, b: InboundWebhookChannelDelivery) =>
   a.channelId === b.channelId && a.threadId === b.threadId;
 
+const resolveDelivery = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  target: InboundWebhookDeliverySelection | undefined,
+): Promise<InboundWebhookChannelDelivery | undefined> => {
+  if (target === null) return undefined;
+  if (target && target !== 'direct') return assertChannelDelivery(db, scope, agentId, target);
+
+  const delivery = await resolveDefaultChannelDelivery(db, scope, agentId);
+  if (target === 'direct' && !delivery)
+    throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
+  return delivery;
+};
+
 /** Model scoped to the row's creator, with a gatekeeper: secrets are read and written as theirs. */
 const ownerModel = async (db: LobeChatDatabase, row: InboundWebhookView) =>
   new InboundWebhookModel(
@@ -109,11 +125,7 @@ export async function createGenericWebhook(
   const topicMode = input.topicMode ?? 'new';
   const topicId = await pinnedTopic(db, scope, input.agentId, topicMode, input.topicId);
   const autoApprove = input.autoApprove ?? false;
-  const target = input.delivery;
-  const delivery =
-    target === undefined || target === 'direct'
-      ? await resolveDefaultChannelDelivery(db, scope, input.agentId)
-      : target && (await assertChannelDelivery(db, scope, input.agentId, target));
+  const delivery = await resolveDelivery(db, scope, input.agentId, input.delivery);
   const row = await model.createWithLimits(
     {
       agentId: input.agentId,
@@ -192,11 +204,10 @@ export async function updateGenericWebhook(
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
     const routes = row.config.routes;
-    const target = input.delivery;
-    let delivery = row.config.delivery;
-    if (target === 'direct') delivery = await resolveDefaultChannelDelivery(db, scope, row.agentId);
-    else if (target !== undefined)
-      delivery = target ? await assertChannelDelivery(db, scope, row.agentId, target) : undefined;
+    const delivery =
+      input.delivery === undefined
+        ? row.config.delivery
+        : await resolveDelivery(db, scope, row.agentId, input.delivery);
     config = {
       autoApprove,
       ...(delivery && { delivery }),

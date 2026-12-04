@@ -135,7 +135,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
     try {
       const settings = {
         autoApprove,
-        delivery: !item && delivery === 'direct' ? undefined : delivery,
+        delivery,
         instructions,
         name,
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,

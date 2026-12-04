@@ -1209,6 +1209,7 @@
   "webhook.routes.active": "路由已启用",
   "webhook.routes.inactive": "路由已停用",
   "webhook.routes.remove": "移除路由",
+  "webhook.routes.removeContent": "如果移除后没有活跃路由，Webhook 将使用已设置的回退目标，后续投递不再按路由规则筛选。",
   "webhook.routes.removeTitle": "移除此投递路由？",
   "webhook.test.failed": "测试发送失败，请重试",
   "webhook.test.paused": "请先启用 Webhook 再发送测试",

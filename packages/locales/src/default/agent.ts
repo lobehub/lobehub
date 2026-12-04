@@ -1499,6 +1499,8 @@ export default {
   'webhook.routes.active': 'Active route',
   'webhook.routes.inactive': 'Disabled route',
   'webhook.routes.remove': 'Remove route',
+  'webhook.routes.removeContent':
+    'If no active routes remain, the webhook uses any configured fallback destination without route filtering.',
   'webhook.routes.removeTitle': 'Remove this delivery route?',
   'webhook.create': 'Create webhook',
   'webhook.created.done': 'Done',

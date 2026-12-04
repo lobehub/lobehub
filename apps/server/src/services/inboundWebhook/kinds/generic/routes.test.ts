@@ -8,6 +8,7 @@ import { agents, users } from '@/database/schemas';
 import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
 import {
+  createGenericWebhook,
   removeGenericWebhookRoute,
   updateGenericWebhook,
   upsertGenericWebhookRoute,
@@ -15,6 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   assertChannelDelivery: vi.fn(),
+  resolveDefaultChannelDelivery: vi.fn(),
   gateKeeper: {
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
     encrypt: async (value: string) => `cipher:${value}`,
@@ -23,6 +25,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/business/server/channel/runDelivery', () => ({
   assertChannelDelivery: mocks.assertChannelDelivery,
+}));
+vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
+  resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
 }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => mocks.gateKeeper },
@@ -50,12 +55,35 @@ const seedWebhook = async (autoApprove = true) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.resolveDefaultChannelDelivery.mockReset();
   mocks.assertChannelDelivery.mockImplementation(
     async (_db, _scope, _agentId, delivery) => delivery,
   );
   await db.delete(users).where(eq(users.id, userId));
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
+});
+
+describe('generic webhook delivery settings', () => {
+  it('falls back to Topic only for an implicit default when the direct Channel is unavailable', async () => {
+    const result = await createGenericWebhook(db, { userId }, { agentId });
+    expect(result.row.config.delivery).toBeUndefined();
+
+    await expect(
+      createGenericWebhook(db, { userId }, { agentId, delivery: 'direct' }),
+    ).rejects.toBeInstanceOf(ChannelDeliveryError);
+  });
+
+  it('preserves the entire saved configuration when the explicit direct target is unavailable', async () => {
+    const original = await updateGenericWebhook(db, await seedWebhook(), {
+      delivery: { channelId: 'chn_support', threadId: 'cht_incidents' },
+    });
+
+    await expect(
+      updateGenericWebhook(db, original, { autoApprove: false, delivery: 'direct' }),
+    ).rejects.toBeInstanceOf(ChannelDeliveryError);
+    expect((await model.findById(original.id))?.config).toEqual(original.config);
+  });
 });
 
 describe('Layer 2 generic webhook Channel routes', () => {

@@ -121,7 +121,7 @@ describe('webhook tool server runtime', () => {
 
     expect(result.success).toBe(true);
     expect(mocks.channelOriginOfRun).not.toHaveBeenCalled();
-    expect(mocks.create).toHaveBeenCalledWith({ agentId: 'agent' });
+    expect(mocks.create).toHaveBeenCalledWith({ agentId: 'agent', delivery: 'direct' });
   });
 
   it('rejects explicit Thread delivery without a Channel operation', async () => {

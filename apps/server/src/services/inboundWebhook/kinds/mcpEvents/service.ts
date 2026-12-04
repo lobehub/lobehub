@@ -274,6 +274,11 @@ export class McpEventsService {
                 input.deliverTo !== 'channel' && { threadId: channel.threadId }),
             }
           : await resolveDefaultChannelDelivery(this.db, scope, input.agentId);
+    if (input.deliverTo === 'channel' && !delivery)
+      throw new McpEventsServiceError(
+        'channel_unsupported',
+        "This Agent's direct Channel is unavailable.",
+      );
     const dedupeKey = identityOf(delivery);
     const existing = previous ?? findSubscription(dedupeKey);
     if (existing) {

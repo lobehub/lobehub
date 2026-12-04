@@ -929,7 +929,6 @@
   "webhook.actions.usage": "كيفية الاستدعاء",
   "webhook.autoApproveTag": "موافقة تلقائية",
   "webhook.cancel": "إلغاء",
-  "webhook.channel.readOnly": "تُنشر النتائج في هذه القناة. يتم تغيير ما يُشغَّل عبر lh CLI أو بطلب من الوكيل؛ هنا يمكنك إعادة تسميته أو حذفه.",
   "webhook.create": "إنشاء ويب هوك",
   "webhook.created.done": "تم",
   "webhook.created.title": "تم إنشاء الويب هوك",

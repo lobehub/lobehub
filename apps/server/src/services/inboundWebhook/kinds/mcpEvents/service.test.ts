@@ -347,6 +347,20 @@ describe('MCP event subscription service scope', () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
+  it('rejects an explicit Channel when unavailable, even with a matching Topic-only subscription', async () => {
+    const eventService = service();
+    const { subscription } = await eventService.subscribeEvent(args);
+    expect(mocks.rows.get(subscription.id)?.config).not.toHaveProperty('delivery');
+
+    await expect(
+      eventService.subscribeEvent({ ...args, deliverTo: 'channel' }),
+    ).rejects.toMatchObject({
+      code: 'channel_unsupported',
+    });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.subscribe).toHaveBeenCalledOnce();
+  });
+
   it('names the subscription as the user asked, or after its event', async () => {
     const titled = await service().subscribeEvent({ ...args, title: '  Web bugs  ' });
     expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Web bugs' }));

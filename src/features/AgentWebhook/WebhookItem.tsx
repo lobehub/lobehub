@@ -193,6 +193,7 @@ const WebhookItem = memo<WebhookItemProps>(
     const removeRoute = (routeId: string) =>
       confirmModal({
         cancelText: t('webhook.cancel'),
+        content: t('webhook.routes.removeContent'),
         okButtonProps: { danger: true },
         okText: t('webhook.routes.remove'),
         onOk: async () => {

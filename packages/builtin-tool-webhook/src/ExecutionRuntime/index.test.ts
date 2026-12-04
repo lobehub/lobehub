@@ -241,13 +241,23 @@ describe('webhook tool: Channel delivery', () => {
   it('uses the default direct Channel outside a Channel run and refuses a Thread', async () => {
     const { runtime, service } = setup(undefined);
     await runtime.createWebhook({ autoApprove: false, deliverTo: 'channel' });
-    expect(service.create).toHaveBeenLastCalledWith({ agentId: AGENT, autoApprove: false });
+    expect(service.create).toHaveBeenLastCalledWith({
+      agentId: AGENT,
+      autoApprove: false,
+      delivery: 'direct',
+    });
     await runtime.updateWebhook({ deliverTo: 'channel', webhookId: ID });
     expect(service.update).toHaveBeenLastCalledWith(ID, { delivery: 'direct' });
     expect((await runtime.createWebhook({ deliverTo: 'thread' })).state.error.code).toBe(
       'not_in_channel',
     );
     expect(service.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an omitted destination to the manager outside a Channel run', async () => {
+    const { runtime, service } = setup(undefined);
+    await runtime.createWebhook({});
+    expect(service.create).toHaveBeenCalledWith({ agentId: AGENT });
   });
 
   it('accepts a Channel destination with auto-approve explicitly off', async () => {

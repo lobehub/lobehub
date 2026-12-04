@@ -229,7 +229,7 @@ export class WebhookExecutionRuntime {
     if (!origin) {
       if (deliverTo === 'thread')
         throw new WebhookToolError('not_in_channel', 'This conversation is not in a Thread.');
-      return mode === 'create' ? undefined : 'direct';
+      return deliverTo === 'channel' ? 'direct' : undefined;
     }
     if (deliverTo === 'channel') return { channelId: origin.channelId };
     if (deliverTo === 'thread' && !origin.threadId)

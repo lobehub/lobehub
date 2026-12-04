@@ -539,7 +539,6 @@
   "builtins.lobe-mcp-events.intervention.unsubscribeDesc": "Il est aussi supprimé sur son serveur MCP, et ses événements cessent d’exécuter l’agent. Pour les retrouver, demandez à l’agent de s’abonner.",
   "builtins.lobe-mcp-events.intervention.unsubscribeTitle": "Mettre fin à cet abonnement ?",
   "builtins.lobe-mcp-events.render.connectorError": "Impossible de lire les événements de {{connector}}",
-  "builtins.lobe-mcp-events.render.deliversToChannel": "Les résultats sont publiés dans la chronologie principale du canal",
   "builtins.lobe-mcp-events.render.deliversToThread": "Les résultats sont publiés dans ce fil",
   "builtins.lobe-mcp-events.render.eventTypesEmpty": "Aucun des connecteurs de cet agent ne propose d’événements.",
   "builtins.lobe-mcp-events.render.expiresAt": "Valide jusqu’à {{time}}, renouvelé automatiquement",
