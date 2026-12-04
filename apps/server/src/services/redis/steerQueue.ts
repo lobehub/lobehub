@@ -221,7 +221,8 @@ export type SteerQueueEntryState = 'absent' | 'delivering' | 'queued' | 'removed
 
 /**
  * Entries a run would take: queued ones it owns, plus any in a lapsed batch
- * (they go back unbound on the next drain).
+ * (they go back unbound on the next drain; a join-only one counts only for
+ * the run that holds it).
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id; ARGV[2] = now ms
  */
@@ -232,7 +233,13 @@ for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
 end
 for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   local expiry, items = splitBatch(batch)
-  if expiry <= tonumber(ARGV[2]) then count = count + #items end
+  if expiry <= tonumber(ARGV[2]) then
+    for _, item in ipairs(items) do
+      -- Back unbound, so anyone's; a join-only entry only its own run's.
+      local _, behind = header(item)
+      if not held(behind) or takes(item, ARGV[1]) then count = count + 1 end
+    end
+  end
 end
 return count
 `;

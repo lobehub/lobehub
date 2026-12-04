@@ -125,6 +125,22 @@ describe.skipIf(!url)('steerQueue join-only entries (real Redis)', () => {
     expect(await ids()).toEqual([]);
   });
 
+  it('counts a lapsed batch’s join-only entry only for the run that holds it', async () => {
+    await queue.append(scope, steer, 'op-1');
+    await queue.append(scope, typed, 'op-1');
+    await queue.drain(scope, 'op-1', [], 'inject');
+    const drainedKey = `${prefix}:agentSteer:follow_ups_drained:v1:user-1:tpc-1:main`;
+    const batch = (await raw.hget(drainedKey, 'inject'))!;
+    const sep = String.fromCharCode(30);
+    await raw.hset(drainedKey, 'inject', `0${batch.slice(batch.indexOf(sep))}`);
+
+    // The ordinary entry goes back unbound (anyone's); the join-only one only op-1's.
+    expect(await queue.length(scope, 'op-2')).toBe(1);
+    expect(await queue.length(scope, 'op-1')).toBe(2);
+    expect(await queue.drain(scope, 'op-2', [], 'next')).toEqual([typed]);
+    expect(await ids()).toEqual(['steer']);
+  });
+
   it('goes back held when its batch is settled with the rest returned unbound', async () => {
     await queue.append(scope, steer, 'op-1');
     await queue.append(scope, typed, 'op-1');

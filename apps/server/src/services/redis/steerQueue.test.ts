@@ -108,7 +108,8 @@ const createFakeRedis = () => {
       const [op, now] = args;
       const lapsed = [...batchesOf(keys[1]).values()]
         .filter((batch) => batch.expiry <= Number(now))
-        .reduce((n, batch) => n + batch.items.length, 0);
+        .flatMap((batch) => batch.items)
+        .filter((item) => !held(item) || takes(item, op)).length;
       return list.filter((item) => takes(item, op)).length + lapsed;
     }
     if (script.includes('return inFlight(KEYS[1])')) return inFlight(key);
@@ -294,6 +295,17 @@ describe('redisService.steerQueue', () => {
     await expect(q.drain(scope, 'op-1', [], 'd3')).resolves.toEqual([
       { ...entry('steer'), joinOnly: true },
     ]);
+  });
+
+  it('counts a lapsed join-only entry only for the run that holds it', async () => {
+    vi.useFakeTimers({ now: 0 });
+    await q.append(scope, { ...entry('steer'), joinOnly: true }, 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+    vi.setSystemTime(10 * 60 * 1000);
+
+    // No other run may read it as waiting for it: it would stop to take nothing.
+    await expect(q.length(scope, 'op-2')).resolves.toBe(0);
+    await expect(q.length(scope, 'op-1')).resolves.toBe(1);
   });
 
   it('keeps a returned join-only entry held by its run, for its writer to take out', async () => {
