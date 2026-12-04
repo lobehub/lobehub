@@ -256,6 +256,7 @@
   "ModelSwitchPanel.meta.price.credits": "Относительная цена {{multiplier}}× (1× = $1 за 1М входных токенов)",
   "ModelSwitchPanel.meta.rating": "Оценка {{dimension}} {{score}}/100 (относительно модели с наивысшей оценкой)",
   "ModelSwitchPanel.provider": "Провайдер",
+  "ModelSwitchPanel.providerRail": "Поставщики моделей",
   "ModelSwitchPanel.searchPlaceholder": "Поиск моделей...",
   "ModelSwitchPanel.title": "Модель",
   "ModelSwitchPanel.useModelFrom": "Использовать эту модель от:",
