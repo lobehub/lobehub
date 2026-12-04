@@ -77,11 +77,19 @@ const ChannelGroup = ({
               <NavItem
                 titleMarquee
                 active={topic.id === activeTopicId}
-                description={topic.thread?.title ? `› ${topic.thread.title}` : undefined}
                 href={buildWorkspaceAwarePath(path, workspaceSlug)}
                 key={topic.id}
                 title={title}
                 titleColor={cssVar.colorText}
+                description={
+                  topic.thread?.title ? (
+                    <Flexbox style={{ overflow: 'hidden' }}>
+                      <Text ellipsis fontSize={12} style={{ color: cssVar.colorTextDescription }}>
+                        {`› ${topic.thread.title}`}
+                      </Text>
+                    </Flexbox>
+                  ) : undefined
+                }
                 icon={
                   <RequesterAvatar name={requesterName} requester={topic.requester} size={16} />
                 }
