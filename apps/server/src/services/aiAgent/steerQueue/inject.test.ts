@@ -177,7 +177,10 @@ describe('injectQueuedFollowUp', () => {
 
     await expect(inject()).resolves.toEqual({ messageId: 'msg-steer' });
 
-    expect(mocks.drain).toHaveBeenCalledWith(scope, 'op-1', [], expect.any(String));
+    // A running turn also takes the join-only follow-ups it holds.
+    expect(mocks.drain).toHaveBeenCalledWith(scope, 'op-1', [], expect.any(String), {
+      joinOnly: true,
+    });
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agt-1',

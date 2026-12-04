@@ -212,6 +212,8 @@ describe('startQueuedFollowUp', () => {
       // Only the run confirmed ended; the live one and the finishing run itself are not orphans.
       ['op-ended'],
       expect.any(String),
+      // A join-only follow-up it never took is not started: it stays for whoever queued it.
+      { joinOnly: false },
     );
     expect(isRunAlive).not.toHaveBeenCalledWith(expect.anything(), 'user-1', 'op-1');
     expect(startComposerRun).toHaveBeenCalledWith(
