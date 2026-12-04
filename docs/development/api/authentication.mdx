@@ -70,7 +70,7 @@ Which client you can use:
 
 - **LobeHub's own apps** use built-in public clients (`lobehub-desktop`, `lobehub-mobile`, and others). A public client has no secret, so the token request below sends only `client_id`.
 - **Your own app on LobeHub Cloud** registers a web OAuth app in Settings (see [OAuth Apps](#oauth-apps)). It is a confidential client: add `client_secret` to the token request, and use an `https` or loopback `http` redirect URI. Custom URL schemes such as `myapp://` are not accepted for self-registered apps today.
-- **Public clients for third-party native apps** become possible with dynamic client registration (`token_endpoint_auth_method: none`), which is coming soon in [#23322](https://github.com/lobehub/lobehub/pull/23322).
+- **Public clients for third-party native apps** come from dynamic client registration (`token_endpoint_auth_method: none`) on deployments that turn it on with `OIDC_ENABLE_DYNAMIC_REGISTRATION`.
 
 ### Authorization Code Flow
 
@@ -122,14 +122,15 @@ To let other people authorize your application, register it in **Settings → OA
 - A device app is a public client that uses the device flow.
 - Redirect URIs must use `https`, or `http` on a loopback address. Wildcards are not allowed, and an app can have at most 20.
 
-Today an OAuth access token is a full user token: it reaches the same API as its user, without scope narrowing.
+By default an OAuth access token is a full user token: it reaches the same API as its user, without scope narrowing.
 
 <Callout type="info">
-  **Coming soon** ([#23322](https://github.com/lobehub/lobehub/pull/23322)): fine-grained API scopes
-  for OAuth tokens (the same names as API key scopes, shown on the consent page), dynamic client
-  registration at `POST /oidc/reg` with a single-use registration token, and the
-  `client_credentials` grant for server-to-server apps. Each is turned on per deployment with an
-  environment variable.
+  Three capabilities are off by default and turned on per deployment: `OIDC_ENABLE_API_SCOPES` makes
+  the API key scopes (same names, described on the consent page) OAuth scopes, and narrows a token
+  that carries any to them; `OIDC_ENABLE_DYNAMIC_REGISTRATION` opens registration at
+  `POST /oidc/reg` with a single-use registration token the app owner mints on the OAuth Apps page;
+  `OIDC_ENABLE_CLIENT_CREDENTIALS` (with API scopes) adds the `client_credentials` grant for
+  server-to-server apps, accepted by the public REST API only.
 </Callout>
 
 ## Workspace Selection
@@ -156,7 +157,7 @@ Scopes are defined in [`packages/const/src/apiKeyScope.ts`](https://github.com/l
 
 | Scope                                  | Grants                                                                                                                                                                                                                                                                                 |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `*`                                    | Full access: everything the creator can do, except the explicit-only scopes listed below once they ship                                                                                                                                                                                |
+| `*`                                    | Full access: everything the creator can do, except the explicit `device:operate`                                                                                                                                                                                                       |
 | `agent:read` / `agent:write`           | Agents, Agent groups, tasks, goals, plugins, skills                                                                                                                                                                                                                                    |
 | `agent:credential:write`               | Setting a password, token, or signing key on an Agent account (needs `agent:write` as well)                                                                                                                                                                                            |
 | `agent:transfer`                       | Moving an Agent to another Workspace or member (needs `agent:write` as well)                                                                                                                                                                                                           |
@@ -173,6 +174,19 @@ Scopes are defined in [`packages/const/src/apiKeyScope.ts`](https://github.com/l
 | `usage:read`                           | Usage and credit quota                                                                                                                                                                                                                                                                 |
 | `workspace:read` / `workspace:write`   | Workspace details, members, audit log                                                                                                                                                                                                                                                  |
 | `user:read` / `user:write`             | The user profile, settings, Memory, notifications                                                                                                                                                                                                                                      |
+| `document:read` / `document:write`     | Documents (Pages), their versions, comments and share settings, topic notebooks (`/documents`, `/notebooks`). `/documents` also accepts keys issued with `knowledge:*`                                                                                                                 |
+| `share:read` / `share:write`           | Public share links of topics, pages, Agents and artifacts                                                                                                                                                                                                                              |
+| `project:read` / `project:write`       | Projects, their member Agents, knowledge bases, works and completion review                                                                                                                                                                                                            |
+| `widget:read` / `widget:write`         | Widgets and their drafts                                                                                                                                                                                                                                                               |
+| `widget:publish`                       | Running and publishing a widget script with the owner's connector credentials (needs `widget:read` as well)                                                                                                                                                                            |
+| `dashboard:read` / `dashboard:write`   | Dashboards and their widget layout                                                                                                                                                                                                                                                     |
+| `artifact:publish`                     | Publishing an HTML artifact to a public URL (`POST /artifacts`)                                                                                                                                                                                                                        |
+| `oauth_app:read` / `oauth_app:write`   | OAuth apps (`/oauth-apps`)                                                                                                                                                                                                                                                             |
+| `trash:read` / `trash:write`           | The recycle bin: list, restore, purge (`/trash`)                                                                                                                                                                                                                                       |
+| `webhook:read` / `webhook:write`       | Developer webhook endpoints and their delivery log (`/webhooks`)                                                                                                                                                                                                                       |
+| `bot:read` / `bot:write`               | Bots, their channels and messages (`/bots`)                                                                                                                                                                                                                                            |
+| `device:read`                          | Devices and cloud sandboxes: list, status, project files and git state                                                                                                                                                                                                                 |
+| `device:operate`                       | Running commands, writing files and changing git state on those devices and sandboxes. An **explicit** scope: full access does not include it, and it must be ticked by name                                                                                                           |
 
 Some operations need several scopes. For example `POST /responses` needs `model:invoke`, `chat:write`, and `agent:write`, because it runs an Agent and writes the conversation. Starting a run (`POST /runs`), resolving an intervention, submitting tool results, and queueing a message need `model:invoke` next to `run:write`, so a key with only the `run:*` scopes can watch and steer runs without spending. Transcribing a stored file by `fileId` also needs `file:read`.
 
@@ -181,19 +195,3 @@ Text and JSON object generation (`/text`, `/objects`) and speech (`POST /audio/s
 Restricted keys can never reach API key management, roles and RBAC administration, or billing, whatever scopes they hold.
 
 A scope check failure returns `403` `insufficient_scope`; see [Error Codes](/docs/development/api/conventions#error-codes). Each operation in the OpenAPI spec lists the scopes it needs under `x-required-scopes`, and the TypeScript SDK shows them in each method's documentation.
-
-### Coming Soon Scopes
-
-These scopes are added by open pull requests together with the endpoints that need them:
-
-| Scope                                                                                                                                         | Endpoints                                                   | Pull request                                            |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
-| `webhook:read` / `webhook:write`                                                                                                              | `/webhooks`                                                 | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
-| `document:read` / `document:write`                                                                                                            | `/documents`, `/notebooks`                                  | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
-| `share:read` / `share:write`                                                                                                                  | Public share links                                          | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
-| `project:read` / `project:write`, `widget:read` / `widget:write` / `widget:publish`, `dashboard:read` / `dashboard:write`, `artifact:publish` | `/projects`, `/widgets`, `/dashboards`, artifact publishing | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
-| `oauth_app:read` / `oauth_app:write`, `trash:read` / `trash:write`                                                                            | `/oauth-apps`, `/trash`                                     | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
-| `device:read` / `device:operate`                                                                                                              | `/devices`, sandboxes                                       | [#23316](https://github.com/lobehub/lobehub/pull/23316) |
-| `bot:read` / `bot:write`                                                                                                                      | `/bots`                                                     | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
-
-`device:operate` is planned as an **explicit** scope: full access does not include it, and it must be ticked by name when the key is created.

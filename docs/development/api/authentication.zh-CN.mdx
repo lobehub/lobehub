@@ -72,7 +72,7 @@ LobeHub 在 `<origin>/oidc` 运行 OpenID Connect 提供方。
 
 - **LobeHub 自己的应用**使用内置的公开客户端（`lobehub-desktop`、`lobehub-mobile` 等）。公开客户端没有密钥，因此下面的令牌请求只发送 `client_id`。
 - **你在 LobeHub Cloud 上的应用**需要在设置中注册 Web OAuth 应用（见 [OAuth 应用](#oauth-apps)）。它是机密客户端：令牌请求需要附加 `client_secret`，重定向 URI 使用 `https` 或回环地址上的 `http`。自行注册的应用目前不支持 `myapp://` 这类自定义 URL scheme。
-- **第三方原生应用的公开客户端**将随动态客户端注册（`token_endpoint_auth_method: none`）提供，即将推出，见 [#23322](https://github.com/lobehub/lobehub/pull/23322)。
+- **第三方原生应用的公开客户端**来自动态客户端注册（`token_endpoint_auth_method: none`），需要部署通过 `OIDC_ENABLE_DYNAMIC_REGISTRATION` 开启。
 
 ### 授权码流程
 
@@ -126,12 +126,13 @@ TypeScript SDK 将上述步骤实现为 `createPkcePair`、`createAuthorizationU
 - 设备应用是使用设备流程的公开客户端。
 - 重定向 URI 必须使用 `https`，或在回环地址上使用 `http`。不允许使用通配符，每个应用最多 20 个。
 
-目前 OAuth 访问令牌是完整的用户令牌：它能访问的 API 与其用户相同，不做 scope 收窄。
+默认情况下 OAuth 访问令牌是完整的用户令牌：它能访问的 API 与其用户相同，不做 scope 收窄。
 
 <Callout type="info">
-  **即将推出**（[#23322](https://github.com/lobehub/lobehub/pull/23322)）：OAuth 令牌的细粒度 API
-  scope（名称与 API Key scope 相同，并显示在授权同意页上）、在 `POST /oidc/reg` 使用一次性注册令牌进行动态客户端注册，以及面向服务端到服务端应用的
-  `client_credentials` 授权类型。每项能力都按部署通过环境变量开启。
+  以下三项能力默认关闭，按部署开启：`OIDC_ENABLE_API_SCOPES` 让 API Key 的 scope（名称相同，并在授权同意页上说明）成为 OAuth
+  scope，携带了 scope 的令牌只能访问对应范围；`OIDC_ENABLE_DYNAMIC_REGISTRATION` 开放 `POST /oidc/reg` 动态注册，使用应用所有者在 OAuth
+  应用页签发的一次性注册令牌；`OIDC_ENABLE_CLIENT_CREDENTIALS`（需同时开启 API scope）增加面向服务端到服务端应用的
+  `client_credentials` 授权类型，只有公开 REST API 接受这类令牌。
 </Callout>
 
 <a id="workspace-selection" />
@@ -162,7 +163,7 @@ scope 定义在 [`packages/const/src/apiKeyScope.ts`](https://github.com/lobehub
 
 | Scope                                  | 授予                                                                                                                                                             |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `*`                                    | 完全访问：创建者能做的一切，但不包括下文所列、上线后仅可显式授予的 scope                                                                                                                        |
+| `*`                                    | 完全访问：创建者能做的一切，但不包括必须显式授予的 `device:operate`                                                                                                                     |
 | `agent:read` / `agent:write`           | Agent、Agent 群组、任务、目标、插件、技能                                                                                                                                     |
 | `agent:credential:write`               | 为 Agent 账户设置密码、令牌或签名密钥（还需要 `agent:write`）                                                                                                                      |
 | `agent:transfer`                       | 将 Agent 转移到其他工作区或成员（还需要 `agent:write`）                                                                                                                         |
@@ -179,6 +180,19 @@ scope 定义在 [`packages/const/src/apiKeyScope.ts`](https://github.com/lobehub
 | `usage:read`                           | 用量与额度配额                                                                                                                                                        |
 | `workspace:read` / `workspace:write`   | 工作区详情、成员、审计日志                                                                                                                                                  |
 | `user:read` / `user:write`             | 用户资料、设置、记忆、通知                                                                                                                                                  |
+| `document:read` / `document:write`     | 文档（Page）及其版本、评论和分享设置，话题笔记本（`/documents`、`/notebooks`）。`/documents` 也接受以 `knowledge:*` 签发的 Key                                                                  |
+| `share:read` / `share:write`           | 话题、文档、Agent 和 Artifact 的公开分享链接                                                                                                                                 |
+| `project:read` / `project:write`       | 项目及其成员 Agent、知识库、产出和完成评审                                                                                                                                       |
+| `widget:read` / `widget:write`         | Widget 及其草稿                                                                                                                                                    |
+| `widget:publish`                       | 用所有者的连接器凭证运行和发布 Widget 脚本（还需要 `widget:read`）                                                                                                                   |
+| `dashboard:read` / `dashboard:write`   | 仪表盘及其 Widget 布局                                                                                                                                                |
+| `artifact:publish`                     | 把 HTML Artifact 发布到公开链接（`POST /artifacts`）                                                                                                                     |
+| `oauth_app:read` / `oauth_app:write`   | OAuth 应用（`/oauth-apps`）                                                                                                                                        |
+| `trash:read` / `trash:write`           | 回收站：列出、恢复、彻底删除（`/trash`）                                                                                                                                       |
+| `webhook:read` / `webhook:write`       | 开发者 Webhook 端点及其投递记录（`/webhooks`）                                                                                                                              |
+| `bot:read` / `bot:write`               | Bot 及其渠道和消息（`/bots`）                                                                                                                                           |
+| `device:read`                          | 设备和云端沙箱：列表、状态、项目文件和 git 状态                                                                                                                                     |
+| `device:operate`                       | 在这些设备和沙箱上运行命令、写文件、改动 git 状态。这是**显式** scope：完全访问不包含它，必须单独勾选                                                                                                     |
 
 部分操作需要多个 scope。例如 `POST /responses` 需要 `model:invoke`、`chat:write` 和 `agent:write`，因为它会运行 Agent 并写入对话。启动运行（`POST /runs`）、处理介入、提交工具结果和追加排队消息，除 `run:write` 外还需要 `model:invoke`；因此只持有 `run:*` scope 的 Key 可以查看和引导运行，但不会产生消耗。通过 `fileId` 转写已存储的文件时，还需要 `file:read`。
 
@@ -187,19 +201,3 @@ scope 定义在 [`packages/const/src/apiKeyScope.ts`](https://github.com/lobehub
 受限 Key 无论持有哪些 scope，都无法访问 API Key 管理、角色与 RBAC 管理或计费。
 
 scope 校验失败时返回 `403` `insufficient_scope`；见[错误码](/zh/docs/development/api/conventions#error-codes)。OpenAPI 规范中的每个操作都在 `x-required-scopes` 下列出所需 scope，TypeScript SDK 也在每个方法的文档中展示这些 scope。
-
-### 即将推出的 scope
-
-以下 scope 由尚未合并的 Pull Request 与所需端点一同添加：
-
-| Scope                                                                                                                                      | 端点                                               | Pull Request                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------- |
-| `webhook:read` / `webhook:write`                                                                                                           | `/webhooks`                                      | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
-| `document:read` / `document:write`                                                                                                         | `/documents`、`/notebooks`                        | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
-| `share:read` / `share:write`                                                                                                               | 公开分享链接                                           | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
-| `project:read` / `project:write`、`widget:read` / `widget:write` / `widget:publish`、`dashboard:read` / `dashboard:write`、`artifact:publish` | `/projects`、`/widgets`、`/dashboards`、Artifact 发布 | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
-| `oauth_app:read` / `oauth_app:write`、`trash:read` / `trash:write`                                                                          | `/oauth-apps`、`/trash`                           | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
-| `device:read` / `device:operate`                                                                                                           | `/devices`、沙箱                                    | [#23316](https://github.com/lobehub/lobehub/pull/23316) |
-| `bot:read` / `bot:write`                                                                                                                   | `/bots`                                          | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
-
-`device:operate` 计划作为**显式** scope：完全访问不包含它，创建 Key 时必须单独勾选。

@@ -101,11 +101,19 @@ describe('HETERO_CALLER_SCOPES', () => {
 
   it.each([
     ['botMessage.sendMessage', 'mutation'],
-    ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);
+  });
+
+  // `device:read` is issuable since the public devices API: a key holding it
+  // lists devices over tRPC as it does over `GET /api/v1/devices`, and still
+  // reaches nothing else in the device namespace.
+  it('lets an issued device:read key list devices and nothing more', () => {
+    expect(reaches(['device:read'], 'device.listDevices', 'query')).toBe(true);
+    expect(reaches(['device:read'], 'device.browseDirectory', 'query')).toBe(false);
+    expect(reaches(['device:read'], 'device.readTerminal', 'mutation')).toBe(false);
   });
 });
 
