@@ -68,7 +68,7 @@ const UserMessageContent = memo<UIChatMessage>(
           <AudioFileListViewer items={audioList} messageId={id} />
         )}
         {fileList && fileList?.length > 0 && <FileListViewer items={fileList} />}
-        <PendingUploadActions messageId={id} />
+        <PendingUploadActions imageList={imageList} messageId={id} />
       </Flexbox>
     );
   },

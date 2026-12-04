@@ -48,6 +48,11 @@ vi.mock('./shareVisitorUpload', async (importOriginal) => ({
   uploadShareVisitorFile: mockUploadShareVisitorFile,
 }));
 
+const { mockGetImageDimensions } = vi.hoisted(() => ({
+  mockGetImageDimensions: vi.fn(),
+}));
+vi.mock('@/utils/client/imageDimensions', () => ({ getImageDimensions: mockGetImageDimensions }));
+
 vi.mock('@/services/shareChat', () => ({
   shareChatService: {
     removeFile: vi.fn().mockResolvedValue(undefined),
@@ -537,6 +542,30 @@ describe('useFileStore:chat', () => {
 
     expect(toast.error).not.toHaveBeenCalled();
     expect(uploadWithProgress).toHaveBeenCalledTimes(1);
+  });
+
+  // A message sent mid-upload lays its images out by ratio; without it a blank strip shows.
+  it('gives an image chip its dimensions before the upload finishes', async () => {
+    mockAgentMode({ enableAgentMode: false, heterogeneous: false });
+    const dimensions = { height: 100, ratio: 2, width: 200 };
+    mockGetImageDimensions.mockResolvedValueOnce(dimensions);
+
+    const { result } = renderHook(() => useStore());
+    let atUploadStart: unknown;
+    vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(async () => {
+      atUploadStart = uploadList()?.[0]?.dimensions;
+      return undefined;
+    });
+
+    await act(async () => {
+      await result.current.uploadChatFiles(
+        CONTEXT_KEY,
+        [new File(['gif'], 'wide.gif', { type: 'image/gif' })],
+        AGENT_ID,
+      );
+    });
+
+    expect(atUploadStart).toEqual(dimensions);
   });
 
   it('keeps a permission-denied upload in place with a retryable error', async () => {

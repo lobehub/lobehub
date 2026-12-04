@@ -216,6 +216,7 @@ const ImageItem = memo<ImageItemProps>(
               overlay.ringPercent !== undefined && (
                 <ProgressRing
                   percent={overlay.ringPercent}
+                  showPercent={uploadProgress !== undefined}
                   label={
                     uploadProgress === undefined
                       ? t('messageImage.loading')

@@ -24,6 +24,7 @@ import { uploadFileListReducer } from '@/store/file/reducers/uploadFileList';
 import { type StoreSetter } from '@/store/types';
 import { type FileListItem } from '@/types/files';
 import { type UploadFileItem } from '@/types/files/upload';
+import { getImageDimensions } from '@/utils/client/imageDimensions';
 import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { sleep } from '@/utils/sleep';
 import { setNamespace } from '@/utils/storeDebug';
@@ -624,6 +625,8 @@ export class FileActionImpl {
       prepared.map(async ({ contentHash, file }) => {
         let previewUrl: string | undefined = undefined;
         let base64Url: string | undefined = undefined;
+        // Known before the upload ends, so a message sent meanwhile lays its images out by ratio.
+        const dimensions = await getImageDimensions(file);
 
         // only image and video can be previewed, we create a previewUrl and base64Url for them
         if (file.type.startsWith('image') || file.type.startsWith('video')) {
@@ -639,6 +642,7 @@ export class FileActionImpl {
           agentId,
           base64Url,
           contentHash,
+          ...(dimensions && { dimensions }),
           file,
           id: createPendingUploadId(file),
           previewUrl,
