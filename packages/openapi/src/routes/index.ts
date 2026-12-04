@@ -13,7 +13,6 @@ import DocumentsRoutes from './documents.route';
 import CollaboratorRoutes from './collaborators.route';
 import DashboardsRoutes from './dashboards.route';
 import DeviceRoutes from './devices.route';
-import DocumentsRoutes from './documents.route';
 import EvalRoutes from './eval.route';
 import ExportsRoutes from './exports.route';
 import FileRoutes from './files.route';
@@ -121,7 +120,6 @@ export default {
   'artifacts': ArtifactsRoutes,
   'devices': DeviceRoutes,
   'sandboxes': SandboxRoutes,
-  'documents': DocumentsRoutes,
   'notebooks': NotebooksRoutes,
   'webhooks': WebhooksRoutes,
   'bots': BotsRoutes,
