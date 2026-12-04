@@ -188,3 +188,33 @@ export const pickConfigurableConnectors = <
     context,
   ),
 ];
+
+/** What a configuration check reads off a connector: no endpoint, no credentials. */
+export interface ConfigurableConnector {
+  /** Set on a row the agent owns; a library row has none. */
+  agentId: string | null;
+  id: string;
+  identifier: string;
+  isEnabled: boolean;
+  sourceType: string;
+  status: string;
+}
+
+/** {@link pickConfigurableConnectors}, cut down to {@link ConfigurableConnector}. */
+export const listConfigurableConnectors = <
+  T extends ConfigurableConnector &
+    RankedRow & { mcpConnectionType?: string | null; mcpServerUrl?: string | null },
+>(
+  rows: T[],
+  context: { agentId?: string; workspaceId?: string | null },
+): ConfigurableConnector[] =>
+  pickConfigurableConnectors(rows, context).map(
+    ({ agentId, id, identifier, isEnabled, sourceType, status }) => ({
+      agentId,
+      id,
+      identifier,
+      isEnabled,
+      sourceType,
+      status,
+    }),
+  );

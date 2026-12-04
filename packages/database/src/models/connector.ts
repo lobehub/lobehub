@@ -32,7 +32,8 @@ import {
   type ConnectorRunTarget,
 } from './connectorScope';
 import {
-  pickConfigurableConnectors,
+  type ConfigurableConnector,
+  listConfigurableConnectors,
   pickConnectorByPriority,
   selectConnectorToolSets,
 } from './connectorToolSets';
@@ -684,9 +685,7 @@ export class ConnectorModel {
    * can enable their private connector on their private agent. Use it to
    * validate a configuration, never to run a tool.
    */
-  queryAvailableForAgent = async (
-    agentId?: string,
-  ): Promise<Pick<UserConnectorItem, 'id' | 'identifier' | 'isEnabled' | 'status'>[]> => {
+  queryAvailableForAgent = async (agentId?: string): Promise<ConfigurableConnector[]> => {
     const base = this.evaluationDatasetId
       ? this.ownership()
       : connectorAgentConfigScope(
@@ -700,15 +699,10 @@ export class ConnectorModel {
       .where(this.agentNarrowing(base, agentId))
       .orderBy(...this.resolutionOrder());
 
-    return pickConfigurableConnectors(rows, {
+    return listConfigurableConnectors(rows, {
       agentId,
       workspaceId: normalizeWorkspaceId(this.workspaceId),
-    }).map(({ id, identifier, isEnabled, status }) => ({
-      id,
-      identifier,
-      isEnabled,
-      status,
-    }));
+    });
   };
 
   /**

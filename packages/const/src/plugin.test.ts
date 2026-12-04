@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { OFFICIAL_MCP_SERVERS } from './officialMcp';
 import {
   ARTIFACT_TAG_REGEX,
   hasMandatoryApproval,
   humanInterventionMayResolveTo,
   isMarketplaceInstallRunnable,
+  isOptInMcpConnector,
   keepsDesktopStdioExecution,
   marketplaceToolIntervention,
   marketplaceToolPoliciesOf,
@@ -239,5 +241,27 @@ describe('marketplace tool policies', () => {
     // A connector without stored policies (any install but an agent's HTTP one)
     expect(marketplaceToolIntervention(undefined, 'anything', 'required')).toBe('required');
     expect(marketplaceToolIntervention(undefined, 'anything', undefined)).toBeUndefined();
+  });
+});
+
+describe('isOptInMcpConnector', () => {
+  it('requires an agent to turn on a user-defined MCP from the library', () => {
+    expect(isOptInMcpConnector({ identifier: 'my-server', sourceType: 'custom' })).toBe(true);
+  });
+
+  it('leaves catalog connections on by default', () => {
+    expect(isOptInMcpConnector({ identifier: 'gmail', sourceType: 'marketplace' })).toBe(false);
+    expect(isOptInMcpConnector({ identifier: 'linear', sourceType: 'builtin' })).toBe(false);
+  });
+
+  it("treats a vendor's official server as a catalog connection", () => {
+    const official = OFFICIAL_MCP_SERVERS[0].identifier;
+    expect(isOptInMcpConnector({ identifier: official, sourceType: 'custom' })).toBe(false);
+  });
+
+  it('leaves a connector an agent owns to the connector default', () => {
+    expect(
+      isOptInMcpConnector({ agentId: 'agt_1', identifier: 'my-server', sourceType: 'custom' }),
+    ).toBe(false);
   });
 });
