@@ -102,7 +102,7 @@ describe('executeToolCall', () => {
       expect(result.content).toContain('upload unavailable');
       // A managed device never has tool credentials: name that, so the model
       // stops re-reading the same image.
-      expect(result.content).toContain('this device cannot upload files for tools');
+      expect(result.content).toContain('this device cannot upload image previews');
       expect(result.content).toContain('Retrying will not help');
     });
   });

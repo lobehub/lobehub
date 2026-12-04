@@ -29,10 +29,11 @@ export type ImageUploader = (filePath: string) => Promise<UploadedImageRecord | 
 /**
  * Placeholder reason when this process has no credentials tools may upload
  * with. That is always the case on a LobeHub-managed device, which never
- * hands its token to a general-purpose tool, so a retry cannot succeed.
+ * hands its token to a general-purpose tool, so a retry cannot succeed. Only
+ * the preview is ruled out: exportFile uploads through the server instead.
  */
 const NO_IMAGE_UPLOADER_MESSAGE =
-  'this device cannot upload files for tools, so the model cannot view this image. Retrying will not help';
+  'this device cannot upload image previews, so the model cannot view this image. Retrying will not help';
 
 /**
  * `readFile` for a connected device. Images are uploaded to file storage, as
