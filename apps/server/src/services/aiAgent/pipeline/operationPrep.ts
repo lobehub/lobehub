@@ -50,7 +50,7 @@ import { buildArtboardCommentsPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
-import { buildRunProjectContextPrompt } from './projectContext';
+import { buildCoordinatorHandoffContext, buildRunProjectContextPrompt } from './projectContext';
 import type { ToolDiscoveryResult } from './toolDiscovery';
 import type { RunAttachments } from './turnSetup';
 import { buildViewedGoalOverview } from './viewedGoalContext';
@@ -775,10 +775,15 @@ export const prepareOperation = async (
   const [taskManagerPrompt, goalOverview, projectOverview, artboardComments] = await Promise.all([
     buildViewedTaskContextPrompt(deps, appContext, input.taskId),
     buildViewedGoalOverview(deps, appContext),
-    buildRunProjectContextPrompt(deps, appContext?.projectId, resolvedAgentId, {
-      channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
-      coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
-    }),
+    appContext?.projectId
+      ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
+          channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
+          coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
+        })
+      : // A coordinator in a Channel outside its project still relays hand-offs there.
+        toolsResult.enabledToolIds?.includes(ChannelIdentifier)
+        ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+        : undefined,
     toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
       ? buildArtboardCommentsPrompt(deps, appContext?.projectId, topicId)
       : undefined,
