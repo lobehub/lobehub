@@ -16,6 +16,7 @@ const historyMessage = {
 
 const {
   archiveThread,
+  startThread,
   detail,
   hasOperationToken,
   list,
@@ -29,6 +30,7 @@ const {
   output,
 } = vi.hoisted(() => ({
   archiveThread: vi.fn(),
+  startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
   list: vi.fn(),
@@ -46,6 +48,7 @@ vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
       archiveThread: { mutate: archiveThread },
+      startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
       unarchiveThread: { mutate: unarchiveThread },
@@ -207,8 +210,50 @@ describe('Channel CLI', () => {
     expect(sendMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('opens a Thread for one piece of work, answered by the run’s Agent unless --agent names another', async () => {
+    const created = { messageId: 'msg-1', threadId: 'cht-1', title: 'Coding plan regions' };
+    startThread.mockResolvedValue(created);
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Coding plan regions',
+      '-c',
+      'Show each device’s region on the coding plan pages',
+      '--request-key',
+      'retry-1',
+    ]);
+    expect(startThread).toHaveBeenCalledWith({
+      agentId: undefined,
+      content: 'Show each device’s region on the coding plan pages',
+      requestKey: 'retry-1',
+      title: 'Coding plan regions',
+    });
+    expect(output).toHaveBeenCalledWith(created);
+
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Review',
+      '-c',
+      'Review it',
+      '--agent',
+      'agt-2',
+    ]);
+    expect(startThread.mock.calls[1][0]).toMatchObject({ agentId: 'agt-2' });
+    expect(startThread.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
   describe('with your own login', () => {
     beforeEach(() => hasOperationToken.mockReturnValue(false));
+
+    it('opens no Thread outside an Agent run', async () => {
+      await expect(
+        run(['channel', 'create-thread', '--title', 'Work', '-c', 'Do it']),
+      ).rejects.toThrow('running Agent conversation');
+      expect(startThread).not.toHaveBeenCalled();
+    });
 
     const channelView = {
       attachments: [

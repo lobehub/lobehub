@@ -20,6 +20,9 @@ const numberOption = (value: string) => {
   return result;
 };
 
+const NO_RUN_THREAD =
+  'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -221,6 +224,36 @@ export const registerChannelCommand = (program: Command) => {
         outputJson({ archived, channelId: options.channel, threadId });
       });
   }
+  channel
+    .command('create-thread')
+    .description(
+      'Open a new Thread in this Channel for one piece of work: the title is posted as its root, the request as its first message, and the Agent (you by default) answers there in a run of its own',
+    )
+    .requiredOption(
+      '--title <title>',
+      'Short title of the work, in the requester’s language (at most 200 characters)',
+    )
+    .requiredOption(
+      '-c, --content <text>',
+      'The request, self-contained: the run in the Thread sees the Thread and the Channel up to its root, not your conversation',
+    )
+    .option('--agent <agentId>', 'An Agent member of this Channel to answer; defaults to you')
+    .option('--request-key <key>', 'Reuse to retry without opening the Thread twice')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (options: { agent?: string; content: string; requestKey?: string; title: string }) => {
+        if (!hasOperationToken()) throw new Error(NO_RUN_THREAD);
+        const channel = await getChannelApi();
+        outputJson(
+          await channel.startThread.mutate({
+            agentId: options.agent,
+            content: options.content,
+            requestKey: options.requestKey ?? randomUUID(),
+            title: options.title,
+          }),
+        );
+      },
+    );
   channel
     .command('send <channelId>')
     .description(
