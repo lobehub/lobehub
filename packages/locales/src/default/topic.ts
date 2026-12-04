@@ -70,10 +70,13 @@ export default {
   'actions.removeUnstarred': 'Delete Unstarred Topics',
   'actions.removeUnstarredOwn': 'Delete My Unstarred Topics',
   'actions.removeUnpinnedWorkspace': 'Delete All Unpinned Topics',
+  'channelRunTopics.backToTopics': 'Back to Topics',
+  'channelRunTopics.empty': 'No Channel conversations yet',
   'channelRunTopics.openChannel': 'Open in Channel',
   'channelRunTopics.readOnly': 'Read-only',
   'channelRunTopics.readOnlyHint':
     'What the agent did for a Channel request. You can read it, but not reply or change it; follow up in the Channel.',
+  'channelRunTopics.sidebarTitle': 'Channel conversations',
   'channelRunTopics.unavailable': 'This topic is no longer available',
   'channelRunTopics.unknownRequester': 'Former member',
   'channelRunTopics.untitled': 'Untitled topic',
