@@ -303,6 +303,21 @@ describe('buildConnectorPayloadFromLegacy', () => {
   });
 
   describe('Metadata + display name', () => {
+    it('prefers customParams.name when edited during migration', () => {
+      const r = buildConnectorPayloadFromLegacy(
+        plugin({
+          customParams: {
+            mcp: { type: 'http', url: 'https://mcp.example.com' },
+            name: ' Renamed During Migration ',
+          },
+          identifier: 'mymcp',
+          manifest: { meta: { title: 'Old Title' } } as any,
+        }),
+      );
+      if (!r.ok) throw new Error('expected ok');
+      expect(r.payload.name).toBe('Renamed During Migration');
+    });
+
     it('uses manifest.meta.title when available', () => {
       const r = buildConnectorPayloadFromLegacy(
         plugin({
