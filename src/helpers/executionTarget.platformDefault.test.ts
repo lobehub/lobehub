@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   applySoleOwnDeviceDefault,
   applyTopicDeviceBinding,
-  applyWebNewAgentExecutionTarget,
   resolveExecutionPlan,
   resolveExecutionTarget,
   resolveSoleOwnDeviceId,
@@ -154,29 +153,5 @@ describe('unset execution target takes the platform default', () => {
           .agencyConfig,
       ).toBe(auto);
     });
-  });
-});
-
-describe('applyWebNewAgentExecutionTarget', () => {
-  it('sets the cloud sandbox on a plain agent with no target', () => {
-    expect(applyWebNewAgentExecutionTarget(undefined, false)).toEqual({
-      executionTarget: 'sandbox',
-    });
-    expect(applyWebNewAgentExecutionTarget(null, false)).toEqual({ executionTarget: 'sandbox' });
-    expect(applyWebNewAgentExecutionTarget(cfg({ enableGraphMode: true }), false)).toEqual({
-      enableGraphMode: true,
-      executionTarget: 'sandbox',
-    });
-  });
-
-  it('keeps an explicit target, a device binding and heterogeneous agents as given', () => {
-    const explicit = cfg({ executionTarget: 'auto' });
-    const bound = cfg({ boundDeviceId: 'dev-1' });
-    const hetero = cfg({ heterogeneousProvider: { type: 'claude-code' } });
-
-    expect(applyWebNewAgentExecutionTarget(explicit, false)).toBe(explicit);
-    expect(applyWebNewAgentExecutionTarget(bound, false)).toBe(bound);
-    expect(applyWebNewAgentExecutionTarget(hetero, false)).toBe(hetero);
-    expect(applyWebNewAgentExecutionTarget(undefined, true)).toBeUndefined();
   });
 });

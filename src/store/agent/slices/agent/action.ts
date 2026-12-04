@@ -1,4 +1,4 @@
-import { isDesktop, isHeterogeneousAgentModelId, randomAgentName } from '@lobechat/const';
+import { isDesktop, randomAgentName } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
@@ -15,7 +15,6 @@ import type { PartialDeep } from 'type-fest';
 import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { MESSAGE_CANCEL_FLAT } from '@/const/message';
-import { applyWebNewAgentExecutionTarget } from '@/helpers/executionTarget';
 import { analyticsClient } from '@/libs/analytics/client';
 import {
   cacheScope,
@@ -317,17 +316,8 @@ export class AgentSliceActionImpl {
     // agent adds the creator so members can distinguish identical tools.
     const heteroProvider = params.config?.agencyConfig?.heterogeneousProvider;
     const locale = globalGeneralSelectors.currentLanguage(useGlobalStore.getState());
-    // On web a new plain agent is created in the cloud sandbox. Desktop leaves
-    // the target unset, so the agent runs on this machine.
-    const agencyConfig = isDesktop
-      ? params.config?.agencyConfig
-      : applyWebNewAgentExecutionTarget(
-          params.config?.agencyConfig,
-          isHeterogeneousAgentModelId(params.config?.model),
-        );
     const config = {
       ...params.config,
-      ...(agencyConfig ? { agencyConfig } : {}),
       name:
         params.config?.name ||
         (heteroProvider
@@ -339,7 +329,13 @@ export class AgentSliceActionImpl {
           : randomAgentName(locale, await getSidebarAgentNames())),
     };
 
-    const result = await agentService.createAgent({ ...params, config });
+    // On web a new agent runs in the cloud sandbox when the user can use one;
+    // desktop leaves the target unset, so the agent runs on this machine.
+    const result = await agentService.createAgent({
+      ...params,
+      config,
+      defaultToSandbox: !isDesktop,
+    });
     this.#get().invalidateAvailableAgents();
     // The server opened the creator's direct Channel to the new Agent alongside it.
     refreshChannelListIfEnabled();

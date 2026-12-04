@@ -126,11 +126,6 @@ export const isHeterogeneousSandboxExecutionAvailable = (type: string | undefine
   type !== 'qoder' &&
   type !== 'trae';
 
-type PlatformDefaultTargetFields = Pick<
-  LobeAgentAgencyConfig,
-  'boundDeviceId' | 'executionTarget'
-> & { heterogeneousProvider?: unknown };
-
 /**
  * Whether a plain agent has no stored `executionTarget` and no leftover
  * `boundDeviceId`, so it takes the platform default: this machine (`local`)
@@ -139,7 +134,7 @@ type PlatformDefaultTargetFields = Pick<
  * routing to that device.
  */
 export const takesPlatformDefaultTarget = (
-  agencyConfig: PlatformDefaultTargetFields | null | undefined,
+  agencyConfig: LobeAgentAgencyConfig | undefined,
   isHetero: boolean | undefined,
 ): boolean =>
   agencyConfig?.executionTarget === undefined &&
@@ -176,19 +171,6 @@ export const applySoleOwnDeviceDefault = (
 ): LobeAgentAgencyConfig | undefined =>
   soleOwnDeviceId && takesPlatformDefaultTarget(agencyConfig, isHetero)
     ? { ...agencyConfig, boundDeviceId: soleOwnDeviceId, executionTarget: 'device' }
-    : agencyConfig;
-
-/**
- * The agency config a new plain agent is created with on web: its execution
- * target is the cloud sandbox. An explicit target, a device binding or a
- * heterogeneous agent stays as given.
- */
-export const applyWebNewAgentExecutionTarget = <T extends PlatformDefaultTargetFields>(
-  agencyConfig: T | null | undefined,
-  isHetero: boolean | undefined,
-): T | null | undefined =>
-  takesPlatformDefaultTarget(agencyConfig, isHetero)
-    ? ({ ...agencyConfig, executionTarget: 'sandbox' } as T)
     : agencyConfig;
 
 /**

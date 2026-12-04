@@ -5,7 +5,6 @@ import * as activeWorkspaceModule from '@/business/client/hooks/useActiveWorkspa
 import { createReplicaState } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr';
 import * as cacheScopeModule from '@/libs/swr/useCacheScope';
-import type { CreateAgentParams } from '@/services/agent';
 import { agentService } from '@/services/agent';
 import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
@@ -243,13 +242,13 @@ describe('AgentSlice Actions', () => {
       expect(vi.mocked(agentService.createAgent).mock.calls[0][0].config?.name).toBe('Ada');
     });
 
-    describe('execution target', () => {
-      const createWith = async (config: CreateAgentParams['config']) => {
+    describe('sandbox default', () => {
+      const createAgent = async () => {
         const { result } = renderHook(() => useAgentStore());
         await act(async () => {
-          await result.current.createAgent({ config });
+          await result.current.createAgent({ config: { title: 'New Agent' } });
         });
-        return vi.mocked(agentService.createAgent).mock.calls[0][0].config?.agencyConfig;
+        return vi.mocked(agentService.createAgent).mock.calls[0][0];
       };
 
       beforeEach(() => {
@@ -257,43 +256,14 @@ describe('AgentSlice Actions', () => {
         vi.mocked(agentService.createAgent).mockResolvedValue({ agentId: 'agent-2' });
       });
 
-      it('creates a plain agent in the cloud sandbox on web', async () => {
-        expect(await createWith({ title: 'New Agent' })).toEqual({ executionTarget: 'sandbox' });
+      it('asks for the cloud sandbox on web', async () => {
+        expect((await createAgent()).defaultToSandbox).toBe(true);
       });
 
-      it('keeps the other agency fields it is given', async () => {
-        expect(await createWith({ agencyConfig: { enableGraphMode: true } })).toEqual({
-          enableGraphMode: true,
-          executionTarget: 'sandbox',
-        });
-      });
-
-      it('keeps an explicit target', async () => {
-        expect(await createWith({ agencyConfig: { executionTarget: 'auto' } })).toEqual({
-          executionTarget: 'auto',
-        });
-      });
-
-      it('keeps a device binding', async () => {
-        expect(await createWith({ agencyConfig: { boundDeviceId: 'dev-1' } })).toEqual({
-          boundDeviceId: 'dev-1',
-        });
-      });
-
-      it('leaves a heterogeneous agent to its own runtime', async () => {
-        expect(
-          await createWith({ agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } }),
-        ).toEqual({ heterogeneousProvider: { type: 'claude-code' } });
-      });
-
-      it('leaves an agent identified as heterogeneous only by its model to its own runtime', async () => {
-        expect(await createWith({ model: 'claude-code' })).toBeUndefined();
-      });
-
-      it('leaves the target unset on desktop', async () => {
+      it('does not ask for it on desktop', async () => {
         constState.isDesktop = true;
 
-        expect(await createWith({ title: 'New Agent' })).toBeUndefined();
+        expect((await createAgent()).defaultToSandbox).toBe(false);
       });
     });
   });
