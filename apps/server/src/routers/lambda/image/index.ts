@@ -286,11 +286,11 @@ export const imageRouter = router({
 
       // Reject lookup-priced values the price table has no entry for (e.g. `resolution: "1k"`
       // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
-      const unsupportedLookup = await findUnsupportedLookupPricingParam(
-        generationParams,
-        resolvedModelId,
-        provider,
-      );
+      // Only where precharge computes a price: without business features nothing is priced, and
+      // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
+      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+        ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
+        : undefined;
       if (unsupportedLookup) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
