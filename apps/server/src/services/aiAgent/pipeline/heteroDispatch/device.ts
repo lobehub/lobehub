@@ -427,6 +427,11 @@ export const dispatchToCliDevice = async (
         }),
       );
   if (!result.success) {
+    const errorType = resolveHeteroDispatchErrorType(result.error);
+    // A share visitor only sees the error types written for visitors. Any other
+    // type reaches them as an unexplained failure.
+    const isVisitorDeviceOffline =
+      !!deps.includeShareVisitor && errorType === ChatErrorType.DeviceGatewayNotConfigured;
     const finalize = {
       detail: result.error ?? 'Device dispatch failed',
       deviceRoute: {
@@ -435,8 +440,10 @@ export const dispatchToCliDevice = async (
         ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
       },
       errorData: result.errorData,
-      errorType: resolveHeteroDispatchErrorType(result.error),
-      message: humanizeHeteroDispatchError(result.error),
+      errorType: isVisitorDeviceOffline ? ChatErrorType.ShareHeteroDeviceUnavailable : errorType,
+      message: isVisitorDeviceOffline
+        ? ChatErrorType.ShareHeteroDeviceUnavailable
+        : humanizeHeteroDispatchError(result.error),
     };
     const failure = {
       error: result.error,

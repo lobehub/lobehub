@@ -201,6 +201,25 @@ describe('dispatchToWakingCliDevice', () => {
     );
   });
 
+  it.each([
+    [true, 'ShareHeteroDeviceUnavailable'],
+    [undefined, 'DeviceGatewayNotConfigured'],
+  ])(
+    'reports a device that did not wake (share visitor: %s) as %s',
+    async (includeShareVisitor, errorType) => {
+      mocks.wakeManagedDevice.mockResolvedValue(false);
+      mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_OFFLINE', success: false });
+      const deps = { ...createDeps().deps, includeShareVisitor };
+
+      await dispatch(deps);
+
+      expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+        deps,
+        expect.objectContaining({ errorType }),
+      );
+    },
+  );
+
   it('does not dispatch a run that was stopped while the device woke', async () => {
     mocks.isRunningOnTopic.mockResolvedValue(false);
     const { deps } = createDeps();
