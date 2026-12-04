@@ -1019,29 +1019,27 @@ export class AgentShareModel {
         sql`${agentShareGrants.source} ->> 'type' = 'request'`,
         sql`${agentShareGrants.source} ->> 'grantId' = ${grantId}`,
       );
+      // Locked, and written only while it still rests on `grantId`: an approval landing meanwhile
+      // (`grantByRequest`) must not be overwritten with what was derived from the older source.
       const [live] = await tx
         .select({ id: agentShareGrants.id, source: agentShareGrants.source })
         .from(agentShareGrants)
         .where(onThisRequest)
-        .limit(1);
+        .limit(1)
+        .for('update');
       if (!live) return false;
       const after = grantSourceAfterRevoke(
         live.source,
         options.handOverTo && (await options.handOverTo(tx)),
       );
+      const [written] = await tx
+        .update(agentShareGrants)
+        .set(after.outcome === 'withdrawn' ? { revokedAt: new Date() } : { source: after.source })
+        .where(and(eq(agentShareGrants.id, live.id), onThisRequest))
+        .returning({ id: agentShareGrants.id });
+      if (!written) return false;
+      if (after.outcome === 'handed_over') return after.outcome;
       const person = { shareId: share.id, userId };
-      if (after.outcome === 'withdrawn') {
-        await tx
-          .update(agentShareGrants)
-          .set({ revokedAt: new Date() })
-          .where(eq(agentShareGrants.id, live.id));
-      } else {
-        await tx
-          .update(agentShareGrants)
-          .set({ source: after.source })
-          .where(eq(agentShareGrants.id, live.id));
-        if (after.outcome === 'handed_over') return after.outcome;
-      }
       // Withdrawn, or back to a card, which unlike a request grant does not admit them to the
       // device outside the address book: either narrows what they reach.
       await AgentShareModel.reportPersonGrant(tx, this.onAuthorizationChange, {

@@ -301,6 +301,32 @@ describe('AgentShareModel authorization changes', () => {
     ]);
   });
 
+  // Codex review on #24419: the final write once matched the row by id alone, so an approval that
+  // landed between the read and the write was overwritten with the older derivation.
+  it('leaves a grant that a newer approval took over before the revoke wrote', async () => {
+    const share = await ownerShares.create(agentId, 'card');
+    await approve(share.id, 'grant-1');
+
+    await expect(
+      ownerShares.revokeRequestGrant(agentId, visitorId, 'grant-1', {
+        // Stands in for a newer approval committing between the read and the write.
+        handOverTo: async (tx) => {
+          await tx
+            .update(agentShareGrants)
+            .set({ source: { channelId: 'chn_test', grantId: 'grant-2', type: 'request' } })
+            .where(eq(agentShareGrants.shareId, share.id));
+          return undefined;
+        },
+      }),
+    ).resolves.toBe(false);
+
+    const [grant] = await serverDB
+      .select()
+      .from(agentShareGrants)
+      .where(eq(agentShareGrants.shareId, share.id));
+    expect(grant).toMatchObject({ revokedAt: null, source: { grantId: 'grant-2' } });
+  });
+
   it('withdraws a grant that came from the revoked approval alone', async () => {
     const share = await ownerShares.create(agentId, 'card');
     await approve(share.id, 'grant-1');
