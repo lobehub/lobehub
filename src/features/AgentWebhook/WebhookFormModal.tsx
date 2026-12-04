@@ -28,7 +28,7 @@ import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
 import { createReplica } from 'local-replica/react';
 import { CheckCircle2 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -37,7 +37,9 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 import { defineReplica, replicaSWRDriver } from '@/libs/replica';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
+import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
+import { activeRouteCount } from './routeTarget';
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
 
@@ -57,22 +59,6 @@ const styles = stylex.create({
   successIcon: { color: cssVar.colorSuccess },
   warning: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorWarning },
 });
-
-const Field = ({
-  children,
-  hint,
-  label,
-}: {
-  children: ReactNode;
-  hint?: ReactNode;
-  label: string;
-}) => (
-  <Flexbox gap={6}>
-    <Text weight={500}>{label}</Text>
-    {children}
-    {hint && <span {...stylex.props(styles.hint)}>{hint}</span>}
-  </Flexbox>
-);
 
 interface WebhookFormProps {
   agentId: string;
@@ -123,6 +109,9 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>(
     source?.topicId && item?.topic ? item.topic : undefined,
   );
+  // Posting to a Channel needs auto-approval, so the switch stays on while a route is active.
+  const autoApproveLocked = !!item && autoApprove && activeRouteCount(item) > 0;
+  const lockedHintId = useId();
   const [saving, setSaving] = useState(false);
   /** Save/create failure, shown above the submit button: the modal stays open with the user's input. */
   const [error, setError] = useState<InlineErrorState | null>(null);
@@ -181,15 +170,15 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
 
   return (
     <Flexbox gap={20}>
-      <Field label={t('webhook.form.name.label')}>
+      <FormField label={t('webhook.form.name.label')}>
         <Input
           maxLength={100}
           placeholder={t('webhook.form.name.placeholder')}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-      </Field>
-      <Field
+      </FormField>
+      <FormField
         hint={t('webhook.form.instructions.hint')}
         label={t('webhook.form.instructions.label')}
       >
@@ -200,8 +189,8 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
         />
-      </Field>
-      <Field
+      </FormField>
+      <FormField
         label={t('webhook.form.topicMode.label')}
         hint={t(
           topicMode === 'reuse'
@@ -218,11 +207,11 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           ]}
           onChange={(value) => setTopicMode(value as GenericWebhookTopicMode)}
         />
-      </Field>
+      </FormField>
       {topicMode === 'reuse' && (
-        <Field hint={t('webhook.topic.hint')} label={t('webhook.topic.label')}>
+        <FormField hint={t('webhook.topic.hint')} label={t('webhook.topic.label')}>
           <TopicPicker agentId={agentId} value={topic} onChange={setTopic} />
-        </Field>
+        </FormField>
       )}
       {!targets.data &&
         (targets.error ? (
@@ -249,7 +238,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           <Skeleton height={32} width={'100%'} />
         ))}
       {targets.data?.available && (
-        <Field
+        <FormField
           hint={hasRoutes ? t('webhook.delivery.routesTakeOver') : undefined}
           label={t('webhook.delivery.label')}
         >
@@ -290,12 +279,17 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
               }}
             />
           )}
-        </Field>
+        </FormField>
       )}
       <Flexbox gap={6}>
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
           <Text weight={500}>{t('webhook.form.autoApprove.label')}</Text>
-          <Switch checked={autoApprove} onChange={setAutoApprove} />
+          <Switch
+            aria-describedby={autoApproveLocked ? lockedHintId : undefined}
+            checked={autoApprove}
+            disabled={autoApproveLocked}
+            onChange={setAutoApprove}
+          />
         </Flexbox>
         <span {...stylex.props(autoApprove ? styles.warning : styles.hint)}>
           {autoApprove
@@ -310,6 +304,12 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
                   : 'webhook.form.autoApprove.offHint',
               )}
         </span>
+        {/* Why the switch does not move, in words: a disabled control alone says nothing. */}
+        {autoApproveLocked && (
+          <span id={lockedHintId} {...stylex.props(styles.hint)}>
+            {t('webhook.form.autoApprove.lockedHint')}
+          </span>
+        )}
       </Flexbox>
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button

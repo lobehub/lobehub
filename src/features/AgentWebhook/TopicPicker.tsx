@@ -1,58 +1,14 @@
 'use client';
 
 import { Flexbox, Icon, Input, Popover, Spin, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { CheckIcon, ChevronDownIcon, SearchIcon } from 'lucide-react';
 import { memo, type UIEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityTokens } from '@/styles/density.stylex';
-
+import { pickerStyles as styles } from './pickerStyles';
 import { useWebhookTopics, type WebhookTopicOption } from './useWebhookTopics';
-
-const styles = stylex.create({
-  item: {
-    alignItems: 'center',
-    display: 'flex',
-    gap: '8px',
-    inlineSize: '100%',
-    minInlineSize: 0,
-    paddingBlock: '6px',
-    paddingInline: '8px',
-    borderWidth: 0,
-    borderStyle: 'none',
-    borderRadius: cssVar.borderRadiusSM,
-    font: 'inherit',
-    color: cssVar.colorText,
-    textAlign: 'start',
-    cursor: 'pointer',
-    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
-    backgroundImage: 'none',
-  },
-  itemText: { flex: '1', minInlineSize: 0 },
-  list: { overflowY: 'auto', maxBlockSize: '280px' },
-  muted: { fontSize: '12px', color: cssVar.colorTextTertiary },
-  trigger: {
-    alignItems: 'center',
-    display: 'flex',
-    gap: '8px',
-    inlineSize: '100%',
-    paddingBlock: '6px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
-    borderRadius: cssVar.borderRadius,
-    font: 'inherit',
-    color: cssVar.colorText,
-    textAlign: 'start',
-    cursor: 'pointer',
-    backgroundColor: cssVar.colorBgContainer,
-    backgroundImage: 'none',
-  },
-});
 
 /** Scrolling within this distance of the end loads the next page. */
 const LOAD_MORE_THRESHOLD = 48;
@@ -111,7 +67,7 @@ const TopicPicker = memo<TopicPickerProps>(({ agentId, onChange, value }) => {
   };
 
   const content = (
-    <Flexbox gap={8} style={{ inlineSize: 'min(80vw, 420px)' }}>
+    <Flexbox gap={8} {...stylex.props(styles.popup)}>
       <Input
         allowClear
         placeholder={t('webhook.topic.searchPlaceholder')}
