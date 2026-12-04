@@ -32,7 +32,7 @@ const HARNESS = 'lobehub';
 
 interface AgentDriverSelectProps {
   agentId: string;
-  /** False when something else owns the choice, e.g. a workspace agent. */
+  /** False when the viewer may not edit this agent. */
   canEdit: boolean;
 }
 

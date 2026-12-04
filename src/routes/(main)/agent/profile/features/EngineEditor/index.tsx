@@ -70,7 +70,7 @@ const EngineEditor = memo(() => {
           )}
         </Text>
       </Flexbox>
-      <AgentDriverSelect agentId={agentId} canEdit={canEdit && !isWorkspaceAgent} />
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
     </Flexbox>
   );
 
@@ -161,7 +161,7 @@ const EngineEditor = memo(() => {
         </Text>
         <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
       </Flexbox>
-      {!isWorkspaceAgent ? driverForm : null}
+      {driverForm}
       {isHeterogeneous ? null : isWorkspaceAgent ? (
         <>
           {configHeading}
