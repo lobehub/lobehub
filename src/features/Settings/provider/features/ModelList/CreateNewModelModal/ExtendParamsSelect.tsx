@@ -3,6 +3,7 @@ import { type ExtendParamsType } from 'model-bank';
 import { memo, type ReactNode, type SyntheticEvent, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import CacheTTLSegmented from '@/features/ModelSwitchPanel/components/ControlsForm/CacheTTLSegmented';
 import ImageAspectRatio2Select from '@/features/ModelSwitchPanel/components/ControlsForm/ImageAspectRatio2Select';
 import ImageAspectRatioSelect from '@/features/ModelSwitchPanel/components/ControlsForm/ImageAspectRatioSelect';
 import ImageResolution2Slider from '@/features/ModelSwitchPanel/components/ControlsForm/ImageResolution2Slider';
@@ -24,6 +25,10 @@ const EXTEND_PARAMS_OPTIONS: ExtendParamsOption[] = [
   {
     hintKey: 'providerModels.item.modelConfig.extendParams.options.disableContextCaching.hint',
     key: 'disableContextCaching',
+  },
+  {
+    hintKey: 'providerModels.item.modelConfig.extendParams.options.contextCachingTTL.hint',
+    key: 'contextCachingTTL',
   },
   {
     hintKey: 'providerModels.item.modelConfig.extendParams.options.enableReasoning.hint',
@@ -104,6 +109,7 @@ type PreviewMeta = {
 };
 
 const PREVIEW_META: Partial<Record<ExtendParamsType, PreviewMeta>> = {
+  contextCachingTTL: { labelSuffix: ' (Claude)', previewWidth: 300, tag: 'cache_control.ttl' },
   disableContextCaching: { labelSuffix: ' (Claude)', previewWidth: 400 },
   enableAdaptiveThinking: {
     labelSuffix: ' (Opus 4.6)',
@@ -246,6 +252,7 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) =
   // Preview controls are read-only examples; the form only stores supported parameter keys.
   const previewControls = useMemo<Partial<Record<ExtendParamsType, ReactNode>>>(
     () => ({
+      contextCachingTTL: <CacheTTLSegmented disabled value="1h" />,
       disableContextCaching: <Switch checked disabled />,
       enableAdaptiveThinking: <Switch checked disabled />,
       enableReasoning: <Switch checked disabled />,

@@ -10,7 +10,12 @@ import { systemPromptText as joinSystemPrompts } from '../../../utils/systemProm
 import { forcedToolChoiceInstruction, isForcedToolChoice } from '../../../utils/toolChoice';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
 import { type ComputeChatCostOptions } from '../../usageConverters/utils/computeChatCost';
-import { buildAnthropicMessages, buildAnthropicTools, buildSearchTool } from './messages';
+import {
+  buildAnthropicMessages,
+  buildAnthropicTools,
+  buildCacheControl,
+  buildSearchTool,
+} from './messages';
 import { resolveCacheTTL } from './resolveCacheTTL';
 import { resolveMaxTokens } from './resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from './resolveThinkingConfig';
@@ -38,10 +43,12 @@ export const buildDefaultAnthropicPayload = async (
     tool_choice,
     thinking,
     effort,
+    contextCachingTTL,
     enabledContextCaching = true,
     enabledSearch,
   } = payload;
 
+  const cacheTTL = enabledContextCaching ? contextCachingTTL : undefined;
   const { anthropic: anthropicModels } = await import('model-bank');
 
   const resolvedMaxTokens = await resolveMaxTokens({
@@ -80,7 +87,7 @@ export const buildDefaultAnthropicPayload = async (
   const systemPrompts = systemPromptText
     ? ([
         {
-          cache_control: enabledContextCaching ? { type: 'ephemeral' } : undefined,
+          cache_control: enabledContextCaching ? buildCacheControl(cacheTTL) : undefined,
           text: systemPromptText,
           type: 'text',
         },
@@ -89,10 +96,10 @@ export const buildDefaultAnthropicPayload = async (
 
   const postMessages = stripUnsupportedClaudeAssistantPrefill(
     model,
-    await buildAnthropicMessages(userMessages, { enabledContextCaching }),
+    await buildAnthropicMessages(userMessages, { cacheTTL, enabledContextCaching }),
   );
 
-  let postTools = buildAnthropicTools(tools, { enabledContextCaching }) as
+  let postTools = buildAnthropicTools(tools, { cacheTTL, enabledContextCaching }) as
     AnthropicTools[] | undefined;
 
   if (enabledSearch) {
@@ -165,12 +172,7 @@ export const resolveDefaultAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
 ): ComputeChatCostOptions | undefined =>
-  toPricingOptions(
-    resolveCacheTTL(requestPayload, {
-      messages: anthropicPayload.messages,
-      system: anthropicPayload.system,
-    }),
-  );
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload));
 
 /**
  * Pricing options for Anthropic's own cache, where a `cache_control` block without a TTL lives
@@ -180,10 +182,4 @@ export const resolveAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
 ): ComputeChatCostOptions | undefined =>
-  toPricingOptions(
-    resolveCacheTTL(
-      requestPayload,
-      { messages: anthropicPayload.messages, system: anthropicPayload.system },
-      { anthropicCache: true },
-    ),
-  );
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload, { anthropicCache: true }));

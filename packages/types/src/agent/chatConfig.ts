@@ -31,6 +31,11 @@ export interface AgentSelfIterationChatConfig {
 
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
   /**
+   * Prompt-cache TTL for providers that support it (currently Anthropic).
+   * Unset = provider default (5m).
+   */
+  contextCachingTTL?: '5m' | '1h';
+  /**
    * Disable context caching
    */
   disableContextCaching?: boolean;
@@ -206,6 +211,7 @@ export const SelfIterationChatConfigSchema = z.object({
 
 export const AgentChatConfigSchema = z
   .object({
+    contextCachingTTL: z.enum(['5m', '1h']).optional(),
     disableContextCaching: z.boolean().optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
