@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   taskResolve: vi.fn(),
   taskWithdrawCompletionRequest: vi.fn(),
   taskServiceUpdateStatus: vi.fn(),
-  taskTopicFindByTaskId: vi.fn(),
+  taskTopicFindRunningByTaskIds: vi.fn(),
   taskUpdateStatusIfCurrent: vi.fn(),
   updatePolicyStatus: vi.fn(),
   updateStatus: vi.fn(),
@@ -65,7 +65,7 @@ vi.mock('@/database/models/task', () => ({
 }));
 vi.mock('@/database/models/taskTopic', () => ({
   TaskTopicModel: vi.fn(function () {
-    return { findByTaskId: mocks.taskTopicFindByTaskId };
+    return { findRunningByTaskIds: mocks.taskTopicFindRunningByTaskIds };
   }),
 }));
 vi.mock('@/database/models/goal', () => ({
@@ -119,7 +119,7 @@ describe('AcceptanceService task lifecycle', () => {
     mocks.taskFindById.mockResolvedValue({ id: 'task_1', status: 'completed' });
     mocks.taskServiceUpdateStatus.mockResolvedValue({});
     // No run of the task is going unless a test says so.
-    mocks.taskTopicFindByTaskId.mockResolvedValue([]);
+    mocks.taskTopicFindRunningByTaskIds.mockResolvedValue([]);
     mocks.taskWithdrawCompletionRequest.mockResolvedValue(true);
   });
 
@@ -176,8 +176,7 @@ describe('AcceptanceService task lifecycle', () => {
       // then interrupted the task's run mid-publish: the agent read a refused
       // command, stopped, and published the same round again.
       beforeEach(() => {
-        mocks.taskTopicFindByTaskId.mockResolvedValue([
-          { operationId: 'op-earlier', status: 'completed', topicId: 'tpc-earlier' },
+        mocks.taskTopicFindRunningByTaskIds.mockResolvedValue([
           { operationId: 'op-task', status: 'running', topicId: 'tpc-task' },
         ]);
         mocks.taskServiceUpdateStatus.mockResolvedValue({ completionDeferred: true });

@@ -76,12 +76,12 @@ const deliveryCompletionOperation = async (
 ): Promise<string | undefined> => {
   if (task.status !== 'running') return callerOperationId;
 
-  const topics = await new TaskTopicModel(deps.db, deps.userId, deps.workspaceId).findByTaskId(
-    task.id,
-  );
-  const running = topics.flatMap((topic) =>
-    topic.status === 'running' && topic.operationId ? [topic.operationId] : [],
-  );
+  const topics = await new TaskTopicModel(
+    deps.db,
+    deps.userId,
+    deps.workspaceId,
+  ).findRunningByTaskIds([task.id]);
+  const running = topics.flatMap((topic) => (topic.operationId ? [topic.operationId] : []));
   if (callerOperationId && running.includes(callerOperationId)) return callerOperationId;
   return running[0] ?? callerOperationId;
 };
