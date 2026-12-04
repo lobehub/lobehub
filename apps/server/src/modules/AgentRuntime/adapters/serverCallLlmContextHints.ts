@@ -111,6 +111,7 @@ export const resolveServerCallLlmContextHints = async ({
       agent: {
         chatConfig: agentConfig?.chatConfig,
         id: agentConfig?.id,
+        params: agentConfig?.params,
         subAgentChatConfigOverride: agentConfig?.subAgentChatConfigOverride,
       },
       // Tool discovery is fixed for the operation; keep native inputs on the

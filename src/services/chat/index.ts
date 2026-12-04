@@ -230,6 +230,7 @@ class ChatService {
       chatConfig,
       groupId,
       model: payload.model,
+      params: agentConfig.params,
       provider: payload.provider!,
       searchDecision: searchConfig,
       subAgentChatConfigOverride: resolvedAgentConfig.subAgentChatConfigOverride,

@@ -354,9 +354,15 @@ export const resolveModelParams = async (
   const { searchDecision } = request;
   const enabledSearch =
     searchDecision?.enabledSearch && searchDecision.useModelSearch ? true : undefined;
+  const maxTokens =
+    chatConfig?.enableMaxTokens === true ? request.agent.params?.max_tokens : undefined;
   const resolvedExtendParams =
-    resolvedModelExtendParams || enabledSearch
-      ? { ...resolvedModelExtendParams, ...(enabledSearch && { enabledSearch }) }
+    resolvedModelExtendParams || enabledSearch || typeof maxTokens === 'number'
+      ? {
+          ...resolvedModelExtendParams,
+          ...(enabledSearch && { enabledSearch }),
+          ...(typeof maxTokens === 'number' && { max_tokens: maxTokens }),
+        }
       : undefined;
 
   const cards = providers.listModelCards();

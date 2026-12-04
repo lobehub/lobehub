@@ -75,6 +75,17 @@ describe('createBrowserModelParamsProviders', () => {
     ).resolves.toEqual({ reasoningEffort: 'low' });
   });
 
+  it('passes the enabled agent response limit to model parameters', async () => {
+    const resolved = await resolveBrowserModelParams({
+      chatConfig: { enableMaxTokens: true },
+      model: 'gpt-4',
+      params: { max_tokens: 64_000 },
+      provider: 'openai',
+    });
+
+    expect(resolved.resolvedExtendParams).toMatchObject({ max_tokens: 64_000 });
+  });
+
   it('returns the topic pin with its ownership so a group pin is scoped to its agent', async () => {
     useChatStore.setState({
       topicDataMap: {
