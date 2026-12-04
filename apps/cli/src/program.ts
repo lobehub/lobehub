@@ -18,6 +18,7 @@ import { registerDashboardCommand } from './commands/dashboard';
 import { registerDeviceCommand } from './commands/device';
 import { registerDocCommand } from './commands/doc';
 import { registerDoctorCommand } from './commands/doctor';
+import { registerEmojiCommand } from './commands/emoji';
 import { registerEvalCommand } from './commands/eval';
 import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
@@ -105,6 +106,7 @@ export function createProgram() {
   registerArtboardCommand(program);
   registerChannelCommand(program);
   registerCardCommand(program);
+  registerEmojiCommand(program);
   registerGenerateCommand(program);
   registerGoalCommand(program);
   registerFileCommand(program);
