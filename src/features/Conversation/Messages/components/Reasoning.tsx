@@ -34,11 +34,20 @@ interface ReasoningProps {
   duration?: number;
   id: string;
   isMultimodal?: boolean;
+  showLatestLine?: boolean;
   tempDisplayContent?: MessageContentPart[];
 }
 
 const Reasoning = memo<ReasoningProps>(
-  ({ content = '', contentOmitted, duration, id, isMultimodal, tempDisplayContent }) => {
+  ({
+    content = '',
+    contentOmitted,
+    duration,
+    id,
+    isMultimodal,
+    showLatestLine,
+    tempDisplayContent,
+  }) => {
     const isReasoning = useConversationStore(messageStateSelectors.isMessageInReasoning(id));
     const transitionMode = useUserStore(userGeneralSettingsSelectors.transitionMode);
 
@@ -154,6 +163,7 @@ const Reasoning = memo<ReasoningProps>(
         duration={duration ?? loadedReasoning?.duration}
         error={hasError}
         loading={loading}
+        showLatestLine={showLatestLine}
         thinking={isReasoning}
         thinkingAnimated={transitionMode === 'fadeIn' && isReasoning}
         onOpenChange={handleOpenChange}

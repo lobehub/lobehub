@@ -247,6 +247,24 @@ export class FileActionImpl {
     );
   };
 
+  setChatReplySelection = ({
+    contextKey,
+    selection,
+  }: {
+    contextKey: string;
+    selection: ChatContextContent;
+  }): void => {
+    const currentMap = this.#get().chatContextSelectionsByContext;
+    const current = currentMap[contextKey] ?? [];
+    const next = [selection, ...current.filter((item) => item.source !== 'message')];
+
+    this.#set(
+      { chatContextSelectionsByContext: { ...currentMap, [contextKey]: next } },
+      false,
+      n('setChatReplySelection'),
+    );
+  };
+
   clearChatContextSelections = (contextKey: string): void => {
     const currentMap = this.#get().chatContextSelectionsByContext;
     if (!(contextKey in currentMap)) return;

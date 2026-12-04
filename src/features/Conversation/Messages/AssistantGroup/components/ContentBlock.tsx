@@ -21,6 +21,7 @@ import type { RenderableAssistantContentBlock } from './types';
 interface ContentBlockProps extends RenderableAssistantContentBlock {
   assistantId: string;
   disableEditing?: boolean;
+  showLatestReasoningLine?: boolean;
 }
 const ContentBlock = memo<ContentBlockProps>(
   ({
@@ -35,6 +36,7 @@ const ContentBlock = memo<ContentBlockProps>(
     assistantId,
     disableEditing,
     disableMarkdownStreaming,
+    showLatestReasoningLine,
     hasToolsOverride,
     metadata,
     projectionKey,
@@ -142,7 +144,7 @@ const ContentBlock = memo<ContentBlockProps>(
 
         {showReasoning && (
           <SafeBoundary>
-            <Reasoning {...reasoning} id={id} />
+            <Reasoning {...reasoning} id={id} showLatestLine={showLatestReasoningLine} />
           </SafeBoundary>
         )}
 

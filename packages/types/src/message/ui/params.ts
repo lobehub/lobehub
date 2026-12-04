@@ -92,9 +92,12 @@ export interface ChatContextContent extends ContextSelectionBase {
   filePath?: string;
   language?: string;
   lineRange?: ContextSelectionLineRange;
+  messageId?: string;
   pageId?: string;
+  senderName?: string;
   side?: 'additions' | 'context' | 'deletions';
   source?: ContextSelection['source'];
+  surrounding?: string;
   type: 'text';
   workingDirectory?: string;
   xml?: string;

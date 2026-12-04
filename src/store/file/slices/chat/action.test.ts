@@ -156,6 +156,35 @@ describe('useFileStore:chat', () => {
     expect(result.current.chatContextSelectionsByContext).toEqual({});
   });
 
+  it('keeps one reply per composer, replacing the earlier reply but no other chip', () => {
+    const { result } = renderHook(() => useStore());
+    const code: ChatContextContent = {
+      content: 'const a = 1',
+      filePath: 'a.ts',
+      id: 'code-1',
+      source: 'code',
+      type: 'text',
+    };
+    const firstReply: ChatContextContent = {
+      content: 'first quote',
+      id: 'reply-1',
+      messageId: 'msg_1',
+      senderName: 'Sienna',
+      source: 'message',
+      type: 'text',
+    };
+    const secondReply: ChatContextContent = { ...firstReply, content: 'second', id: 'reply-2' };
+
+    act(() => {
+      useStore.setState({ chatContextSelectionsByContext: {} });
+      result.current.addChatContextSelection({ contextKey: 'topic-a', selection: code });
+      result.current.setChatReplySelection({ contextKey: 'topic-a', selection: firstReply });
+      result.current.setChatReplySelection({ contextKey: 'topic-a', selection: secondReply });
+    });
+
+    expect(result.current.chatContextSelectionsByContext['topic-a']).toEqual([secondReply, code]);
+  });
+
   it('moves context selections to a new conversation key without overwriting the target', () => {
     const { result } = renderHook(() => useStore());
     const sourceSelection: ChatContextContent = {
