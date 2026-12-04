@@ -54,10 +54,12 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
   // Hovering the open target tints the whole card, including the actions column beside it.
+  // The translucent fill is layered over colorBgContainer (as a gradient) instead of replacing
+  // it, so the hover stays a step lighter than the resting card in dark mode too.
   containerOpenable: {
-    backgroundColor: {
-      'default': cssVar.colorBgContainer,
-      ':has([data-portal-resource-trigger]:hover)': cssVar.colorFillQuaternary,
+    backgroundImage: {
+      'default': 'none',
+      ':has([data-portal-resource-trigger]:hover)': `linear-gradient(${cssVar.colorFillQuaternary}, ${cssVar.colorFillQuaternary})`,
     },
   },
   content: { overflow: 'hidden', minWidth: 0 },
