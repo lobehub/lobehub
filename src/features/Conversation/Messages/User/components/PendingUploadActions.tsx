@@ -1,23 +1,29 @@
 import { type ChatImageItem } from '@lobechat/types';
-import { Button, Flexbox, Text } from '@lobehub/ui';
+import { ActionIconGroup, Flexbox, Icon, Progress, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { CircleAlert, RotateCcw, Trash, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 
-import { shouldShowPendingUploadStatus } from './pendingUploadStatus';
+import { revealStyles } from '../../../ChatItem/revealStyles';
+import { getPendingUploadIndicator } from './pendingUploadStatus';
+
+/** Height of the action bar a sent message has in the same place. */
+const ACTION_ROW_HEIGHT = 28;
 
 interface PendingUploadActionsProps {
-  /** The message's images, which each show their own upload progress. */
   imageList?: ChatImageItem[];
   messageId: string;
 }
 
 /**
- * Status and actions of a message sent while its attachments were still uploading. A failed
- * upload (or send) leaves it to retry or discard. While uploading, images show their progress on
- * themselves, so this appears only for attachments that cannot (e.g. documents). Voice messages
- * show the same state in their player instead.
+ * Actions of a message sent while its attachments were still uploading: cancel while they
+ * upload, retry or discard once something failed. They take the place the message's action bar
+ * has after it is sent, so no state changes the height of the bubble or of the row. Voice
+ * messages show the same actions in their player instead.
  */
 const PendingUploadActions = memo<PendingUploadActionsProps>(({ imageList, messageId }) => {
   const { t } = useTranslation('chat');
@@ -27,29 +33,60 @@ const PendingUploadActions = memo<PendingUploadActionsProps>(({ imageList, messa
     s.retryVoiceMessage,
   ]);
 
-  if (!uploadState || !shouldShowPendingUploadStatus(uploadState, imageList)) return null;
+  if (uploadState?.kind !== 'attachments') return null;
 
-  const failed = uploadState.status === 'failed';
+  const indicator = getPendingUploadIndicator(uploadState, imageList);
+  const failedLabel = t(
+    uploadState.error === 'upload'
+      ? 'pendingUpload.status.uploadFailed'
+      : 'pendingUpload.status.sendFailed',
+  );
+  const uploadingLabel = t('pendingUpload.status.uploading', { progress: uploadState.progress });
 
   return (
-    <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'} wrap={'wrap'}>
-      <Text fontSize={12} type={failed ? 'danger' : 'secondary'}>
-        {failed
-          ? t(
-              uploadState.error === 'upload'
-                ? 'pendingUpload.status.uploadFailed'
-                : 'pendingUpload.status.sendFailed',
-            )
-          : t('pendingUpload.status.uploading', { progress: uploadState.progress })}
-      </Text>
-      {failed && (
-        <Button size={'small'} onClick={() => retry(messageId)}>
-          {t('pendingUpload.retry')}
-        </Button>
+    <Flexbox horizontal align={'center'} gap={4} height={ACTION_ROW_HEIGHT}>
+      {indicator === 'failed' && (
+        <Tooltip title={failedLabel}>
+          <Icon
+            aria-label={failedLabel}
+            color={cssVar.colorError}
+            icon={CircleAlert}
+            role={'img'}
+            size={16}
+          />
+        </Tooltip>
       )}
-      <Button size={'small'} type={'text'} onClick={() => void cancel(messageId)}>
-        {t(failed ? 'pendingUpload.discard' : 'pendingUpload.cancel')}
-      </Button>
+      {uploadState.status === 'uploading' && (
+        <div {...stylex.props(revealStyles.menubar)}>
+          <ActionIconGroup
+            items={[{ icon: X, key: 'cancel', label: t('pendingUpload.cancel') }]}
+            onActionClick={() => void cancel(messageId)}
+          />
+        </div>
+      )}
+      {indicator === 'uploading' && (
+        <Tooltip title={uploadingLabel}>
+          <Progress
+            aria-label={uploadingLabel}
+            percent={uploadState.progress}
+            showInfo={false}
+            size={16}
+            type={'circle'}
+          />
+        </Tooltip>
+      )}
+      {uploadState.status === 'failed' && (
+        <ActionIconGroup
+          items={[
+            { icon: RotateCcw, key: 'retry', label: t('pendingUpload.retry') },
+            { icon: Trash, key: 'discard', label: t('pendingUpload.discard') },
+          ]}
+          onActionClick={({ key }) => {
+            if (key === 'retry') retry(messageId);
+            else void cancel(messageId);
+          }}
+        />
+      )}
     </Flexbox>
   );
 });

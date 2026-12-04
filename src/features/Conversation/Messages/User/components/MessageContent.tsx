@@ -17,7 +17,6 @@ import ChannelPromptContent from './ChannelPromptContent';
 import FileListViewer from './FileListViewer';
 import ImageFileListViewer from './ImageFileListViewer';
 import PageSelections from './PageSelections';
-import PendingUploadActions from './PendingUploadActions';
 import ReferencedMessage from './ReferencedMessage';
 import RichTextMessage from './RichTextMessage';
 import VideoFileListViewer from './VideoFileListViewer';
@@ -68,7 +67,6 @@ const UserMessageContent = memo<UIChatMessage>(
           <AudioFileListViewer items={audioList} messageId={id} />
         )}
         {fileList && fileList?.length > 0 && <FileListViewer items={fileList} />}
-        <PendingUploadActions imageList={imageList} messageId={id} />
       </Flexbox>
     );
   },
