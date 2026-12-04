@@ -1,5 +1,8 @@
 import type { DeviceScope } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
+import debug from 'debug';
+
+const log = debug('lobe-client:managed-device-activity');
 
 /**
  * Managed cloud machines suspend after 5 minutes of inactivity. Forwarding
@@ -46,11 +49,10 @@ const deviceKey = (device: Pick<ManagedDeviceActivityCandidate, 'deviceId' | 'sc
 const defaultIsDocumentVisible = () =>
   typeof document === 'undefined' || document.visibilityState === 'visible';
 
+/** A tRPC error whose code says this session may never touch the device (or the server predates the RPC). */
 const isPermanentPermissionError = (error: unknown): boolean => {
   const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
-  if (code === 'FORBIDDEN' || code === 'NOT_FOUND') return true;
-  const message = error instanceof Error ? error.message : String(error ?? '');
-  return /FORBIDDEN|NOT_FOUND|cannot use this device/i.test(message);
+  return code === 'FORBIDDEN' || code === 'NOT_FOUND';
 };
 
 /** Record that the user interacted with an active surface at `timestamp`. */
@@ -107,8 +109,11 @@ export const touchManagedDeviceActivity = (
     // suppress further touches in this session instead of spamming 403s.
     // Transient errors keep the 60s timestamp so failures never amplify traffic.
     if (isPermanentPermissionError(err)) {
+      log('suppressing keep-alive for %s: %O', key, err);
       suppressedDevices.add(key);
+      return;
     }
+    log('keep-alive touch failed for %s: %O', key, err);
   });
 
   return true;

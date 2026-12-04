@@ -4661,7 +4661,6 @@ export default {
     'Workspace files will load automatically once it connects.',
   'workingPanel.files.cloudSleeping.wakingNotice': 'Waking cloud machine…',
   'workingPanel.files.deviceOfflineNotice': 'Device offline — showing cached file list',
-  'workingPanel.files.listRefreshFailed': "Couldn't refresh file list — showing cached list",
   'workingPanel.files.refreshFailed': "Couldn't refresh this view — showing the last saved files",
   'workingPanel.files.search': 'Search Files',
   'workingPanel.files.searchPlaceholder': 'Filter files...',

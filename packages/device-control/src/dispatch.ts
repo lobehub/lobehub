@@ -179,6 +179,10 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Human-presence keep-alive for managed cloud machines: the daemon's
+  // `rpc_request` activity hook renews the idle window for every RPC, so this
+  // one only needs to arrive.
+  'touchActivity',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -732,6 +736,9 @@ export const executeDeviceRpc = async (
     }
 
     case 'touchActivity': {
+      // Nothing to do here: arriving as an `rpc_request` is the whole effect
+      // (`apps/cli/src/commands/connect/handlers.ts` wraps each RPC in
+      // `activity.begin()`), so the answer only confirms the device heard it.
       return { ok: true };
     }
 

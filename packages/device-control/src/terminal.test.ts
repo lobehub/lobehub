@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { executeDeviceRpc } from './dispatch';
 import { TerminalSessionManager } from './terminal';
 
 interface FakePty {
@@ -226,11 +225,5 @@ describe('TerminalSessionManager', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('answers touchActivity RPCs so human-presence pings trigger daemon activity hooks', async () => {
-    await expect(executeDeviceRpc('touchActivity', {}, {} as never)).resolves.toEqual({
-      ok: true,
-    });
   });
 });

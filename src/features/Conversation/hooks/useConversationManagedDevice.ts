@@ -5,6 +5,7 @@ import { useManagedDeviceActivity } from '@/features/WorkingDirectory/sources/us
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
+import { useAnalytics } from '@/libs/analytics/client';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -44,8 +45,15 @@ export const resolveConversationTargetDeviceId = ({
 
 export interface ComposerIntentSnapshot {
   contextKey: string;
+  hasAttachments: boolean;
   initialDraft: string;
-  triggered: boolean;
+  /**
+   * Counts fresh typing / attachment gestures across every conversation this
+   * composer has shown. Each step is one request to pre-warm; nothing is latched,
+   * so a machine that falls asleep again is only woken by the next gesture.
+   */
+  intent: number;
+  lastText: string;
 }
 
 /**
@@ -60,24 +68,37 @@ export const nextComposerWakeIntent = (
   if (!prev || prev.contextKey !== current.contextKey) {
     return {
       contextKey: current.contextKey,
+      hasAttachments: current.hasAttachments,
       initialDraft: trimmed,
-      triggered: current.hasAttachments,
+      intent: (prev?.intent ?? 0) + (current.hasAttachments ? 1 : 0),
+      lastText: trimmed,
     };
   }
 
-  if (prev.triggered) return prev;
-
-  const typedNewText = trimmed.length > 0 && trimmed !== prev.initialDraft;
-  if (typedNewText || current.hasAttachments) {
-    return { ...prev, triggered: true };
-  }
-
+  const typedNewText =
+    trimmed !== prev.lastText && trimmed.length > 0 && trimmed !== prev.initialDraft;
+  const attached = current.hasAttachments && !prev.hasAttachments;
   // If the user cleared an old hydrated draft, any subsequent text is fresh typing.
-  if (trimmed.length === 0 && prev.initialDraft.length > 0) {
-    return { ...prev, initialDraft: '' };
+  const initialDraft =
+    trimmed.length === 0 && prev.initialDraft.length > 0 ? '' : prev.initialDraft;
+  const intent = prev.intent + (typedNewText || attached ? 1 : 0);
+
+  if (
+    intent === prev.intent &&
+    initialDraft === prev.initialDraft &&
+    trimmed === prev.lastText &&
+    current.hasAttachments === prev.hasAttachments
+  ) {
+    return prev;
   }
 
-  return prev;
+  return {
+    ...prev,
+    hasAttachments: current.hasAttachments,
+    initialDraft,
+    intent,
+    lastText: trimmed,
+  };
 };
 
 /** Resolve the target device id for `agentId` + `topicId`, plus whether preferences settled. */
@@ -107,6 +128,10 @@ export const useConversationTargetDevice = (
  * Pre-warm a sleeping managed cloud machine as soon as the user starts typing a
  * message or attaches context in `contextKey`, hiding cold-start latency behind
  * composition time without waking machines when merely browsing history.
+ *
+ * The composer observes the machine passively and asks for one wake per fresh
+ * gesture: a tab left open after typing never re-wakes a machine that went back
+ * to sleep, only the next keystroke does.
  */
 export const useWakeManagedDeviceOnTyping = ({
   agentId,
@@ -125,9 +150,10 @@ export const useWakeManagedDeviceOnTyping = ({
     (s) => fileChatSelectors.chatContextSelections(contextKey)(s).length,
   );
   const hasAttachments = fileCount > 0 || contextCount > 0;
+  const { analytics } = useAnalytics();
 
   const snapshotRef = useRef<ComposerIntentSnapshot | undefined>(undefined);
-  const [intentTriggered, setIntentTriggered] = useState(false);
+  const [intent, setIntent] = useState(0);
 
   useEffect(() => {
     const next = nextComposerWakeIntent(snapshotRef.current, {
@@ -136,11 +162,30 @@ export const useWakeManagedDeviceOnTyping = ({
       inputMessage,
     });
     snapshotRef.current = next;
-    setIntentTriggered(next.triggered);
+    setIntent(next.intent);
   }, [contextKey, hasAttachments, inputMessage]);
 
-  const shouldPrewarm = !isPreferenceLoading && intentTriggered && Boolean(deviceId);
-  return useManagedDeviceWake(shouldPrewarm ? deviceId! : '');
+  const wake = useManagedDeviceWake(deviceId ?? '', { autoWake: false });
+  const { retry: wakeDevice, sleeping: deviceSleeping, status: wakeStatus } = wake;
+  const servedIntentRef = useRef(0);
+
+  useEffect(() => {
+    if (intent === 0 || intent === servedIntentRef.current) return;
+    // Waking has a cost: wait until the member's device preference and the
+    // server's view of the machine are both known before deciding.
+    if (isPreferenceLoading || !deviceId || wakeStatus === 'checking') return;
+
+    servedIntentRef.current = intent;
+    if (!deviceSleeping) return;
+
+    wakeDevice();
+    analytics?.track({
+      name: 'managed_device_prewarm_on_typing',
+      properties: { deviceId, spm: 'chat.composer.prewarm' },
+    });
+  }, [analytics, deviceId, deviceSleeping, intent, isPreferenceLoading, wakeDevice, wakeStatus]);
+
+  return wake;
 };
 
 /**

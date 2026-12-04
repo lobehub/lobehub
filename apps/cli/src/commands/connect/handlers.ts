@@ -268,6 +268,13 @@ export function bindGatewayClientHandlers(
   client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
     recordRequest();
     const endActivity = activity?.begin();
-    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info }, undefined, endActivity);
+    handleExecSessionOpen(
+      client.getGatewayUrl(),
+      request,
+      { error, info },
+      {
+        onSettled: endActivity,
+      },
+    );
   });
 }

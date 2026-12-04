@@ -1,54 +1,22 @@
-import { isManagedCloudDevice } from '@lobechat/types';
-
-import type { ManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/reconnectDevice';
-import type { DeviceWakeStatus } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
+import {
+  type ManagedDeviceWakeStateInput,
+  type ManagedDeviceWakeStateKind,
+  resolveManagedDeviceWakeState,
+} from '@/features/WorkingDirectory/sources/managedDeviceWakeState';
 
 export type FilesEmptyStateKind =
-  | 'cloud-sleeping'
-  | 'cloud-wake-failed'
-  | 'cloud-wake-refused-funds'
-  | 'cloud-wake-refused-quota'
-  | 'cloud-wake-slow'
-  | 'cloud-waking'
-  | 'device-offline'
-  | 'empty'
-  | 'no-search-results'
-  | 'unreadable';
+  ManagedDeviceWakeStateKind | 'empty' | 'no-search-results' | 'unreadable';
 
 export type FilesFooterNoticeKind =
-  | 'cloud-sleeping'
-  | 'cloud-wake-failed'
-  | 'cloud-wake-refused-funds'
-  | 'cloud-wake-refused-quota'
-  | 'cloud-wake-slow'
-  | 'cloud-waking'
-  | 'device-offline'
+  | ManagedDeviceWakeStateKind
   | 'folder-truncated'
   | 'index-truncated'
   | 'partial-index'
   | 'refresh-failed';
 
-export interface FilesDeviceContext {
-  device?: {
-    identitySource?: string | null;
-    online: boolean;
-  };
-  deviceConfirmed: boolean;
+export interface FilesDeviceContext extends ManagedDeviceWakeStateInput {
   deviceId?: string;
-  wake: {
-    refusal?: ManagedDeviceWakeRefusal;
-    sleeping?: boolean;
-    status: DeviceWakeStatus;
-  };
 }
-
-const resolveWakeFailureKind = (
-  refusal?: ManagedDeviceWakeRefusal,
-): 'cloud-wake-failed' | 'cloud-wake-refused-funds' | 'cloud-wake-refused-quota' => {
-  if (refusal === 'funds') return 'cloud-wake-refused-funds';
-  if (refusal === 'quota') return 'cloud-wake-refused-quota';
-  return 'cloud-wake-failed';
-};
 
 /**
  * Empty-state reason when the Files tree has zero entries to render.
@@ -65,13 +33,8 @@ export const resolveFilesEmptyState = ({
   hasError: boolean;
 }): FilesEmptyStateKind => {
   if (deviceId) {
-    if (wake.status === 'waking') return 'cloud-waking';
-    if (wake.sleeping) return 'cloud-sleeping';
-    if (wake.status === 'starting') return 'cloud-wake-slow';
-    if (wake.status === 'failed') return resolveWakeFailureKind(wake.refusal);
-    if (deviceConfirmed && device && !device.online && !isManagedCloudDevice(device)) {
-      return 'device-offline';
-    }
+    const deviceState = resolveManagedDeviceWakeState({ device, deviceConfirmed, wake });
+    if (deviceState) return deviceState;
   }
 
   if (hasError) return 'unreadable';
@@ -84,7 +47,8 @@ export const resolveFilesEmptyState = ({
  *
  * Cloud-machine sleep/wake states outrank generic refresh failure so a
  * suspended cloud machine never masquerades as a broken directory read or a
- * per-file save error.
+ * per-file save error. An offline personal device only matters once a refresh
+ * actually failed against it.
  */
 export const resolveFilesFooterNotice = ({
   dataTruncated,
@@ -102,18 +66,9 @@ export const resolveFilesFooterNotice = ({
   showsRefreshFailure: boolean;
 }): FilesFooterNoticeKind | null => {
   if (deviceId) {
-    if (wake.status === 'waking') return 'cloud-waking';
-    if (wake.sleeping) return 'cloud-sleeping';
-    if (wake.status === 'starting') return 'cloud-wake-slow';
-    if (wake.status === 'failed') return resolveWakeFailureKind(wake.refusal);
-    if (
-      showsRefreshFailure &&
-      deviceConfirmed &&
-      device &&
-      !device.online &&
-      !isManagedCloudDevice(device)
-    ) {
-      return 'device-offline';
+    const deviceState = resolveManagedDeviceWakeState({ device, deviceConfirmed, wake });
+    if (deviceState && (deviceState !== 'device-offline' || showsRefreshFailure)) {
+      return deviceState;
     }
   }
 

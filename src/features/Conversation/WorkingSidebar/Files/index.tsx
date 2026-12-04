@@ -43,6 +43,11 @@ import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
 import type { ExplorerTreeHandle } from '@/features/ExplorerTree/types';
+import {
+  CloudWakeUpgradeAction,
+  ManagedDeviceWakeEmptyState,
+} from '@/features/WorkingDirectory/sources/ManagedDeviceWakeEmptyState';
+import { isManagedDeviceWakeStateKind } from '@/features/WorkingDirectory/sources/managedDeviceWakeState';
 import { useManagedDeviceActivity } from '@/features/WorkingDirectory/sources/useManagedDeviceActivity';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -291,23 +296,6 @@ const SandboxExpiredCloudAction = () => {
   );
 };
 
-const CloudWakeUpgradeAction = ({
-  size = 'small',
-  variant = 'primary',
-}: {
-  size?: 'small';
-  variant?: 'outline' | 'primary';
-}) => {
-  const { t } = useTranslation('chat');
-  const navigate = useWorkspaceAwareNavigate();
-
-  return (
-    <Button size={size} variant={variant} onClick={() => navigate('/settings/usage')}>
-      {t('heteroAgent.executionTarget.wakeUpgradeAction')}
-    </Button>
-  );
-};
-
 const Files = memo<FilesProps>(
   ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
@@ -327,6 +315,7 @@ const Files = memo<FilesProps>(
     const { data: devices, isConfirmed: deviceConfirmed } = useDeviceList();
     const device = deviceId ? devices?.find((item) => item.deviceId === deviceId) : undefined;
     const wake = useManagedDeviceWake(deviceId && !isSandbox ? deviceId : '', { autoWake: false });
+    const { retry: wakeDevice, sleeping: deviceSleeping, status: wakeStatus } = wake;
     const { reportActivity } = useManagedDeviceActivity(
       deviceId && !isSandbox ? deviceId : undefined,
     );
@@ -594,19 +583,26 @@ const Files = memo<FilesProps>(
               { key: 'divider-refresh', type: 'divider' as const },
             ]
           : []),
-        {
-          disabled: actions.refreshing || wake.status === 'waking',
-          icon: <RotateCwIcon size={14} />,
-          key: 'refresh',
-          label: t('workingPanel.files.actions.refresh'),
-          onClick: () => {
-            if (wake.sleeping || wake.status === 'failed' || wake.status === 'starting') {
-              wake.retry();
-              return;
-            }
-            void actions.refresh();
-          },
-        },
+        // Refreshing a sleeping machine's tree means waking it, which costs device
+        // time: the item says so instead of waking behind a "Refresh" label.
+        ...(deviceSleeping || wakeStatus === 'failed' || wakeStatus === 'starting'
+          ? [
+              {
+                icon: <CloudIcon size={14} />,
+                key: 'refresh',
+                label: t('workingPanel.files.cloudSleeping.wakeAction'),
+                onClick: () => wakeDevice(),
+              },
+            ]
+          : [
+              {
+                disabled: actions.refreshing || wakeStatus === 'waking',
+                icon: <RotateCwIcon size={14} />,
+                key: 'refresh',
+                label: t('workingPanel.files.actions.refresh'),
+                onClick: () => void actions.refresh(),
+              },
+            ]),
         { key: 'divider-filters', type: 'divider' as const },
         {
           checked: hideIgnored,
@@ -616,7 +612,7 @@ const Files = memo<FilesProps>(
           type: 'checkbox' as const,
         },
       ],
-      [actions, hideIgnored, t, wake],
+      [actions, deviceSleeping, hideIgnored, t, wakeDevice, wakeStatus],
     );
 
     const isEmpty = displayEntries.length === 0;
@@ -749,72 +745,12 @@ const Files = memo<FilesProps>(
           <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={4} />
         ) : isEmpty && !actions.pendingCreate ? (
           <Center flex={1} paddingBlock={24} paddingInline={16}>
-            {emptyStateKind === 'cloud-waking' ? (
-              <Empty
-                description={t('workingPanel.files.cloudSleeping.wakingDesc')}
-                image={<Icon spin icon={LoaderCircleIcon} size={28} />}
-                title={
-                  wake.deviceName
-                    ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: wake.deviceName })
-                    : t('workingPanel.localFile.cloudWaking.title')
-                }
-              />
-            ) : emptyStateKind === 'cloud-sleeping' ? (
-              <Empty
-                description={t('workingPanel.files.cloudSleeping.emptyDesc')}
-                icon={CloudIcon}
-                action={
-                  <Button
-                    icon={<Icon icon={CloudIcon} size={14} />}
-                    size={'small'}
-                    variant={'primary'}
-                    onClick={wake.retry}
-                  >
-                    {t('workingPanel.files.cloudSleeping.wakeAction')}
-                  </Button>
-                }
-                title={
-                  wake.deviceName
-                    ? t('workingPanel.files.cloudSleeping.emptyTitleNamed', {
-                        name: wake.deviceName,
-                      })
-                    : t('workingPanel.files.cloudSleeping.emptyTitle')
-                }
-              />
-            ) : emptyStateKind === 'cloud-wake-refused-funds' ||
-              emptyStateKind === 'cloud-wake-refused-quota' ? (
-              <Empty
-                action={inRouter ? <CloudWakeUpgradeAction /> : undefined}
-                icon={CloudOffIcon}
-                title={t(
-                  emptyStateKind === 'cloud-wake-refused-funds'
-                    ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
-                    : 'heteroAgent.executionTarget.wakeRunningLimit',
-                )}
-              />
-            ) : emptyStateKind === 'cloud-wake-slow' || emptyStateKind === 'cloud-wake-failed' ? (
-              <Empty
-                icon={CloudOffIcon}
-                action={
-                  <Button
-                    icon={<Icon icon={RotateCwIcon} size={14} />}
-                    size={'small'}
-                    onClick={wake.retry}
-                  >
-                    {t('workingPanel.localFile.cloudWakeRetry')}
-                  </Button>
-                }
-                title={t(
-                  emptyStateKind === 'cloud-wake-slow'
-                    ? 'workingPanel.localFile.cloudWakeSlow.title'
-                    : 'workingPanel.localFile.cloudWakeFailed.title',
-                )}
-              />
-            ) : emptyStateKind === 'device-offline' ? (
-              <Empty
-                description={t('workingPanel.localFile.deviceOffline.desc')}
-                icon={MonitorOffIcon}
-                title={t('workingPanel.localFile.deviceOffline.title')}
+            {isManagedDeviceWakeStateKind(emptyStateKind) ? (
+              <ManagedDeviceWakeEmptyState
+                deviceName={wake.deviceName}
+                kind={emptyStateKind}
+                surface={'files'}
+                onRetry={wakeDevice}
               />
             ) : (
               /* A failed read and an empty directory look identical once the tree
@@ -884,7 +820,7 @@ const Files = memo<FilesProps>(
                 )}
               </span>
             </div>
-            {inRouter && <CloudWakeUpgradeAction variant={'outline'} />}
+            {inRouter && <CloudWakeUpgradeAction size={'small'} variant={'outline'} />}
           </div>
         ) : footerNoticeKind === 'cloud-sleeping' ||
           footerNoticeKind === 'cloud-wake-slow' ||
@@ -905,7 +841,7 @@ const Files = memo<FilesProps>(
                 )}
               </span>
             </div>
-            <Button size={'small'} variant={'outline'} onClick={wake.retry}>
+            <Button size={'small'} variant={'outline'} onClick={wakeDevice}>
               {t('workingPanel.files.cloudSleeping.wakeAction')}
             </Button>
           </div>
@@ -922,7 +858,7 @@ const Files = memo<FilesProps>(
           <div {...stylex.props(styles.statusBar)}>
             <div {...stylex.props(styles.statusLabel)}>
               <span {...stylex.props(styles.statusLabelText)}>
-                {t('workingPanel.files.listRefreshFailed')}
+                {t('workingPanel.files.refreshFailed')}
               </span>
             </div>
             <ActionIcon

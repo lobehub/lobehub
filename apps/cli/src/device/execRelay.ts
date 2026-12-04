@@ -207,12 +207,17 @@ export interface ExecRelayServerLogger {
  * gateway by opening a dedicated binary WebSocket to the per-session
  * `ExecRelayDO` and serving one RBEP session on it.
  */
+export interface HandleExecSessionOpenOptions {
+  /** Called once when the relayed session is over (closed, errored, or never opened). */
+  onSettled?: () => void;
+  roots?: string[];
+}
+
 export function handleExecSessionOpen(
   gatewayUrl: string,
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
-  roots: string[] = [os.homedir()],
-  onSettled?: () => void,
+  { onSettled, roots = [os.homedir()] }: HandleExecSessionOpenOptions = {},
 ) {
   let settled = false;
   const finishActivity = () => {

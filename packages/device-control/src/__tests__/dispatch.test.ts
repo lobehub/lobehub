@@ -1000,6 +1000,11 @@ describe('deviceRpcClients', () => {
     expect(deviceRpcClients(method)).toEqual(['cli']);
   });
 
+  it('publishes the human-presence keep-alive and answers it without any host handler', async () => {
+    expect(DEVICE_RPC_METHODS).toContain('touchActivity');
+    await expect(executeDeviceRpc('touchActivity', {}, makeDeps())).resolves.toEqual({ ok: true });
+  });
+
   // Both clients run MCP servers; the server pins the one it picked per device
   it('leaves MCP tool listing to the client the server pins', () => {
     expect(deviceRpcClients('listMcpTools')).toBeUndefined();

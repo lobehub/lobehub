@@ -63,9 +63,10 @@ export const useExplicitLocalFileOpen = (tabId: string): boolean => {
     () => explicitOpens.get(tabId)?.epoch ?? 0,
     () => 0,
   );
-  const [explicitTabId, setExplicitTabId] = useState<string | undefined>(() =>
-    consumeLocalFileExplicitOpen(tabId) ? tabId : undefined,
-  );
+  // The mark is consumed in an effect, never during render: consuming it there
+  // would notify other subscribers mid-render, and a double-invoked initializer
+  // would find the mark already gone.
+  const [explicitTabId, setExplicitTabId] = useState<string>();
 
   useEffect(() => {
     if (consumeLocalFileExplicitOpen(tabId)) {
