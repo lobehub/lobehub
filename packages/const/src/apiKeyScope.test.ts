@@ -59,6 +59,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.getGitBranchDiff', 'query'],
     ['device.readTerminal', 'mutation'],
     ['device.removeDevice', 'mutation'],
+    // Channels open only the caller's own emojis
+    ['channel.list', 'query'],
+    ['channel.sendMessage', 'mutation'],
+    ['channel.toggleReaction', 'mutation'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -73,6 +77,9 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
+    ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
   ] as const)('reaches %s', (path, type) => {
@@ -81,6 +88,8 @@ describe('HETERO_CALLER_SCOPES', () => {
 
   it.each([
     ['botMessage.sendMessage', 'mutation'],
+    ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.favorites', 'query'],
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
