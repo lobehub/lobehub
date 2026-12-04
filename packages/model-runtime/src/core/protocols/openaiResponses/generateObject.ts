@@ -79,21 +79,44 @@ export const generateObjectViaResponses = async (
     } as any,
     model,
   );
-  const res = await runtime.client!.responses.create(
-    preparedRequest.payload as OpenAI.Responses.ResponseCreateParamsNonStreaming,
-    {
-      headers: preparedRequest.headers
-        ? { ...options?.headers, ...preparedRequest.headers }
-        : options?.headers,
-      signal: options?.signal,
-    },
-  );
+  const requestOptions = {
+    headers: preparedRequest.headers
+      ? { ...options?.headers, ...preparedRequest.headers }
+      : options?.headers,
+    signal: options?.signal,
+  };
+  let text: string | undefined;
+  let usage: OpenAI.Responses.ResponseUsage | undefined;
 
-  if (res.usage) {
-    await options?.onUsage?.(convertOpenAIResponseUsage(res.usage, usagePayload));
+  if (factory.generateObject?.useResponseStreaming) {
+    const stream = await runtime.client!.responses.create(
+      {
+        ...preparedRequest.payload,
+        stream: true,
+      } as OpenAI.Responses.ResponseCreateParamsStreaming,
+      requestOptions,
+    );
+
+    for await (const event of stream as AsyncIterable<OpenAI.Responses.ResponseStreamEvent>) {
+      if (event.type === 'response.output_text.delta') {
+        text = (text ?? '') + event.delta;
+      } else if (event.type === 'response.completed') {
+        usage = event.response.usage;
+      }
+    }
+  } else {
+    const res = await runtime.client!.responses.create(
+      preparedRequest.payload as OpenAI.Responses.ResponseCreateParamsNonStreaming,
+      requestOptions,
+    );
+    text = res.output_text;
+    usage = res.usage;
   }
 
-  const text = res.output_text;
+  if (usage) {
+    await options?.onUsage?.(convertOpenAIResponseUsage(usage, usagePayload));
+  }
+
   log('received structured output from Responses API, length: %d', text?.length || 0);
   return parseStructuredOutputText(text);
 };

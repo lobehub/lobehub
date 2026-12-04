@@ -72,6 +72,9 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
     chatCompletion: () => process.env.DEBUG_CHATGPT_CHAT_COMPLETION === '1',
     responses: () => process.env.DEBUG_CHATGPT_RESPONSES === '1',
   },
+  generateObject: {
+    useResponseStreaming: true,
+  },
   provider: ModelProvider.ChatGPT,
   responses: {
     handlePayload: (payload) => {
@@ -87,7 +90,8 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
       };
     },
     prepareRequest: (payload) => {
-      const { safety_identifier: _safetyIdentifier, ...subscriptionPayload } = payload;
+      const { safety_identifier: _safetyIdentifier, ...payloadWithoutSafety } = payload;
+      const subscriptionPayload = { ...payloadWithoutSafety, store: false };
 
       // Final capability gate for `reasoning.mode`: strip the field for models
       // the Codex backend rejects it on (see supportsReasoningMode). This runs

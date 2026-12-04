@@ -156,9 +156,11 @@ describe('LobeChatGPTAI', () => {
   );
 
   it('uses the Responses Lite contract for structured output', async () => {
-    (instance['client'].responses.create as Mock).mockResolvedValue({
-      output_text: '{"city":"Hangzhou"}',
-    });
+    (instance['client'].responses.create as Mock).mockResolvedValue(
+      (async function* () {
+        yield { delta: '{"city":"Hangzhou"}', type: 'response.output_text.delta' };
+      })() as never,
+    );
 
     const result = await instance.generateObject(
       {
@@ -205,6 +207,48 @@ describe('LobeChatGPTAI', () => {
       'x-openai-internal-codex-responses-lite': 'true',
       'x-request-id': 'request-id',
     });
+  });
+
+  it('aggregates streamed JSON schema output for Codex structured generation', async () => {
+    const stream = (async function* () {
+      yield { delta: '{"city":', type: 'response.output_text.delta' };
+      yield { delta: '"Hangzhou"}', type: 'response.output_text.delta' };
+      yield {
+        response: {
+          usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 },
+        },
+        type: 'response.completed',
+      };
+    })();
+    (instance['client'].responses.create as Mock).mockResolvedValue(stream as never);
+    const onUsage = vi.fn();
+
+    const result = await instance.generateObject(
+      {
+        messages: [{ content: 'Extract the city', role: 'user' }],
+        model: 'gpt-6.1-terra',
+        schema: {
+          name: 'location',
+          schema: {
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+            type: 'object',
+          },
+        },
+      },
+      { onUsage },
+    );
+
+    const [request] = (instance['client'].responses.create as Mock).mock.calls[0];
+    expect(request).toMatchObject({ store: false, stream: true });
+    expect(result).toEqual({ city: 'Hangzhou' });
+    expect(onUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        totalInputTokens: 11,
+        totalOutputTokens: 7,
+        totalTokens: 18,
+      }),
+    );
   });
 
   it('uses Responses Lite tools while preserving required tool choice', async () => {
