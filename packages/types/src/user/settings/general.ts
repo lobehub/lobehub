@@ -17,6 +17,13 @@ export type FollowUpBehavior = 'queue' | 'steer';
 export const DEFAULT_FOLLOW_UP_BEHAVIOR: FollowUpBehavior = 'steer';
 
 export interface UserGeneralConfig {
+  /**
+   * Whether the composer's context-window indicator shows at any usage. Off
+   * hides it until the conversation fills more than half the model's window.
+   * Unset falls back to the retired `isDevMode` switch, which used to show it.
+   * @default false
+   */
+  alwaysShowContextWindow?: boolean;
   animationMode?: AnimationMode;
   costEstimateWarningThreshold?: number;
   /**

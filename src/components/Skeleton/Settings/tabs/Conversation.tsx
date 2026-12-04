@@ -164,6 +164,12 @@ export const DisplaySectionSkeleton = () => {
               label: text('settingChatAppearance.showMessageUsage.title', 120, 14),
               minWidth: undefined,
             },
+            {
+              control: SWITCH_CONTROL,
+              desc: text('settingChatAppearance.alwaysShowContextWindow.desc', 320, 12),
+              label: text('settingChatAppearance.alwaysShowContextWindow.title', 120, 14),
+              minWidth: undefined,
+            },
           ],
           title: text('settingConversation.display.title', 72),
         },

@@ -1814,6 +1814,9 @@ export default {
   'settingChat.inputTemplate.title': 'User Input Preprocessing',
   'settingChat.submit': 'Update Chat Preferences',
   'settingChat.title': 'Chat Settings',
+  'settingChatAppearance.alwaysShowContextWindow.desc':
+    "Show context window usage in the chat input at all times. When off, it appears only after the conversation uses more than half of the model's context window.",
+  'settingChatAppearance.alwaysShowContextWindow.title': 'Always show context window usage',
   'settingChatAppearance.autoScrollOnStreaming.desc':
     'Automatically scroll to bottom when AI is generating response',
   'settingChatAppearance.autoScrollOnStreaming.title': 'Auto-scroll During AI Response',
