@@ -518,7 +518,7 @@
   "creds.orgSetupRequired": "社区资料尚未设置，请先完成工作区的社区资料设置，再管理凭证。",
   "creds.owner.fromPersonal": "来自个人账号",
   "creds.owner.sharedBy": "由 {{name}} 共享",
-  "creds.searchPlaceholder": "搜索保险库",
+  "creds.searchPlaceholder": "搜索密码库",
   "creds.share.alreadyShared": "已共享",
   "creds.share.badge": "已共享到 {{count}} 个工作区",
   "creds.share.confirm": "共享",
