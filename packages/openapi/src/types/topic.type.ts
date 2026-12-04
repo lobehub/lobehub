@@ -333,7 +333,13 @@ const STORED_MESSAGE_ROLES = [
 /** One message of an export: the lossless `version: '2.0'` format the importer reads. */
 export const ExportedTopicMessageSchema = z
   .object({
-    content: z.string(),
+    content: z
+      .string()
+      .default('')
+      .describe(
+        'Message body. The UI export (`generateFullExport`) drops empty strings, so a message ' +
+          'with no content (a pending tool call) arrives without it and imports as empty.',
+      ),
     createdAt: dateTimeSchema,
     error: jsonObjectSchema.optional(),
     id: z.string(),

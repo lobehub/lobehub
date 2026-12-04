@@ -26,6 +26,7 @@ export type ApiError = {
 /**
  * Stable machine-readable error code. Codes are only ever added.
  *
+ * - `approval_required`: The tool needs a human to approve each call, which an API call cannot give. Change its permission or call it from a conversation.
  * - `bad_request`: The request was understood but cannot be processed as sent.
  * - `conflict`: The request conflicts with the current state of the resource.
  * - `forbidden`: The caller is authenticated but may not perform this operation.
@@ -44,7 +45,7 @@ export type ApiError = {
  * - `validation_error`: The request failed schema validation; `details` lists each failing field.
  * - `workspace_mismatch`: The `X-Workspace-Id` header does not match the API key, or the caller is not a member of that workspace.
  */
-export type ApiErrorCode = 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+export type ApiErrorCode = 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
 
 export type AgentGroup = {
     createdAt: string;
@@ -76,6 +77,24 @@ export type CreatedAgentGroup = {
 export type DeletedResource = {
     deleted: true;
     id: string;
+};
+
+export type AgentLabelList = {
+    items: Array<AgentLabel>;
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    total: PageTotal;
+};
+
+export type AgentLabel = {
+    archived: boolean;
+    color: string | null;
+    createdAt: string;
+    description: string | null;
+    id: string;
+    name: string;
+    updatedAt: string;
+    usageCount: number;
 };
 
 export type AgentList = {
@@ -219,6 +238,39 @@ export type AgentAccountCapabilities = {
     sign?: boolean;
 };
 
+export type AgentKnowledge = {
+    files: Array<AgentFile>;
+    knowledgeBases: Array<AgentKnowledgeBase>;
+};
+
+export type AgentPinState = {
+    id: string;
+    pinned: boolean;
+};
+
+export type AgentLabelSet = {
+    items: Array<AgentLabel>;
+};
+
+export type AgentVisibilityState = {
+    /**
+     * What workspace members may do with a public agent: `view`, `use` or `edit`.
+     */
+    accessLevel: 'view' | 'use' | 'edit';
+    canManage: boolean;
+    creatorId: string;
+    generalAccess: 'editor' | 'viewer';
+    visibility: 'private' | 'public';
+};
+
+export type ResourceTransferResult = {
+    id: string;
+    requestId: string | null;
+    slug: string | null;
+    status: 'pending' | 'transferred';
+    transferJobId: string | null;
+};
+
 export type ApiKey = {
     createdAt: string;
     enabled: boolean | null;
@@ -226,7 +278,7 @@ export type ApiKey = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
+    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'agent:transfer' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'tool:invoke' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     updatedAt: string;
 };
 
@@ -237,7 +289,7 @@ export type CreatedApiKey = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
+    scopes: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'agent:transfer' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'tool:invoke' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     updatedAt: string;
     key: string;
 };
@@ -293,6 +345,11 @@ export type ChatGroupMember = {
     enabled: boolean | null;
     order: number | null;
     role: 'supervisor' | 'participant' | 'assistant' | null;
+};
+
+export type CreatedChatGroupAgents = {
+    agentIds: Array<string>;
+    chatGroup: ChatGroup;
 };
 
 export type DocumentSummary = {
@@ -1027,9 +1084,7 @@ export type Goal = {
     agentId: string | null;
     archivedAt: string | null;
     completedAt: string | null;
-    config: {
-        [key: string]: unknown;
-    } | null;
+    config: GoalConfig | null;
     createdAt: string;
     deletedAt: string | null;
     id: string;
@@ -1047,6 +1102,119 @@ export type Goal = {
     userId: string;
     visibility: 'private' | 'public';
     workspaceId: string | null;
+};
+
+export type GoalConfig = {
+    acceptance?: {
+        criteriaIds?: Array<string>;
+        metrics?: Array<{
+            key: string;
+            op?: 'gte' | 'lte' | 'gt' | 'lt' | 'eq';
+            target: number;
+            title?: string;
+            [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+    };
+    /**
+     * The owner's latest request for changes.
+     */
+    changeRequest?: {
+        comment?: string;
+        requestedAt: string;
+        taskId: string;
+        [key: string]: unknown;
+    };
+    exploration?: {
+        /**
+         * Coordinator-owned exploration lease.
+         */
+        checkpoint?: {
+            [key: string]: unknown;
+        };
+        instruction: string;
+        maxExperiments: number;
+        [key: string]: unknown;
+    };
+    manager?: {
+        instruction?: string;
+        maxTurns?: number;
+        openedForHandoff?: string;
+        [key: string]: unknown;
+    };
+    /**
+     * Coordinator-owned main Agent turn state.
+     */
+    managerState?: {
+        [key: string]: unknown;
+    };
+    maxConcurrentTasks?: number | null;
+    model?: string;
+    /**
+     * The score this goal optimises.
+     */
+    objective?: {
+        [key: string]: unknown;
+    };
+    pausedBy?: 'measured_acceptance' | 'exploration_limit' | 'exploration_revision_limit' | 'pattern_break' | 'release_review' | 'user';
+    /**
+     * Coordinator-owned decomposition lease.
+     */
+    planningCheckpoint?: {
+        [key: string]: unknown;
+    };
+    planningProtocol?: 'lease-v1';
+    provider?: string;
+    quotaRetryWakeAt?: string;
+    recovery?: {
+        maxAttemptsPerTask?: number;
+        maxStepsPerRun?: number | null;
+        operationLeaseTimeoutMs?: number;
+        [key: string]: unknown;
+    };
+    /**
+     * Coordinator-owned wrap-up report receipt.
+     */
+    report?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Batch rollout policy of a repeated-mould goal.
+     */
+    rollout?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Coordinator-owned batch progress.
+     */
+    rolloutState?: {
+        [key: string]: unknown;
+    };
+    schedule?: {
+        deadline?: string | null;
+        [key: string]: unknown;
+    };
+    supervision?: {
+        enabled: boolean;
+        maxIncidents?: number;
+        [key: string]: unknown;
+    };
+    /**
+     * Supervisor topic and incident ledger; read it typed from `GET /goals/{id}/supervision`.
+     */
+    supervisorState?: {
+        [key: string]: unknown;
+    };
+    taskAgentId?: string;
+    taskModel?: string;
+    taskProvider?: string;
+    /**
+     * Coordinator-owned decomposition notes.
+     */
+    understanding?: {
+        [key: string]: unknown;
+    };
+    [key: string]: unknown;
 };
 
 export type GoalGraphSnapshot = {
@@ -1310,6 +1478,47 @@ export type GoalRestartResult = {
     restartedTaskIds: Array<string>;
 };
 
+export type GoalConfigUpdateResult = {
+    graph: GoalGraph;
+    reassignedTaskIds: Array<string>;
+};
+
+export type GoalRetiredNodes = {
+    retiredNodeIds: Array<string>;
+};
+
+export type GoalRemovedEdges = {
+    edgeIds: Array<string>;
+};
+
+export type GoalEventList = {
+    events: Array<GoalGraphEvent>;
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+};
+
+export type GoalMetricState = {
+    allMet: boolean;
+    criteria: Array<{
+        key: string;
+        met: boolean;
+        observedAt?: number;
+        op: string;
+        target: number;
+        title?: string;
+        value: number | null;
+    }>;
+};
+
+export type GoalObservation = {
+    advanced: boolean;
+    key: string;
+    metricId: string;
+    observedAt: string;
+    pointId: string;
+    value: number;
+};
+
 export type ImSendResult = {
     accepted: boolean;
     /**
@@ -1470,6 +1679,48 @@ export type McpServerSyncResult = {
     id: string;
     status: 'connected';
     toolCount: number;
+};
+
+export type McpServerLiveTool = {
+    description: string | null;
+    inputSchema: {
+        [key: string]: unknown;
+    } | null;
+    name: string;
+};
+
+export type ToolCallResult = {
+    /**
+     * The tool result as text (as a model would read it). Media the tool returns is stored as files and linked.
+     */
+    content: string;
+    /**
+     * Set when the tool ran and reported a failure.
+     */
+    error: ToolCallError | null;
+    success: boolean;
+};
+
+export type ToolCallError = {
+    message: string;
+    type: string;
+};
+
+export type McpServerResource = {
+    description: string | null;
+    mimeType: string | null;
+    name: string;
+    uri: string;
+};
+
+export type McpServerPrompt = {
+    arguments: Array<{
+        description: string | null;
+        name: string;
+        required: boolean;
+    }>;
+    description: string | null;
+    name: string;
 };
 
 export type MemoryPersona = {
@@ -3059,6 +3310,31 @@ export type RemoveRunQueuedMessageResult = {
     state: 'removed' | 'delivering' | 'taken' | 'absent' | 'queued';
 };
 
+export type SessionGroupList = {
+    items: Array<SessionGroup>;
+    hasMore: PageHasMore;
+    nextCursor: PageNextCursor;
+    total: PageTotal;
+};
+
+export type SessionGroup = {
+    createdAt: string;
+    id: string;
+    name: string;
+    sort: number | null;
+    updatedAt: string;
+    visibility: 'private' | 'public';
+};
+
+export type ReorderedSessionGroups = {
+    items: Array<SessionGroup>;
+};
+
+export type SessionGroupAgentMove = {
+    agentIds: Array<string>;
+    sessionGroupId: string | null;
+};
+
 export type AgentSignalEmission = {
     accepted: boolean;
     scopeKey: string;
@@ -3228,12 +3504,8 @@ export type TaskListItem = {
     assigneeUserId: string | null;
     automationMode: 'heartbeat' | 'schedule' | null;
     completedAt: string | null;
-    config: {
-        [key: string]: unknown;
-    } | null;
-    context: {
-        [key: string]: unknown;
-    } | null;
+    config: TaskConfig | null;
+    context: TaskContext | null;
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
@@ -3271,6 +3543,100 @@ export type TaskListItem = {
     };
 };
 
+export type TaskConfig = {
+    checkpoint?: {
+        onAgentRequest?: boolean;
+        tasks?: {
+            afterIds?: Array<string>;
+            afterTasks?: Array<{
+                id: string;
+                identifier: string;
+            }>;
+            beforeIds?: Array<string>;
+            beforeTasks?: Array<{
+                id: string;
+                identifier: string;
+            }>;
+        };
+        topic?: {
+            after?: boolean;
+            before?: boolean;
+        };
+    };
+    execution?: {
+        boundDeviceId?: string;
+        repos?: Array<string>;
+        workingDirectory?: string;
+        workingDirectoryConfig?: {
+            path: string;
+            repoType?: string;
+        };
+    };
+    model?: string;
+    provider?: string;
+    review?: TaskReviewConfig;
+    verify?: {
+        enabled?: boolean;
+        maxIterations?: number;
+        requirement?: string;
+        verifierAgentId?: string;
+        verifyCriteriaIds?: Array<string>;
+        verifyRubricId?: string;
+    };
+    [key: string]: unknown;
+};
+
+export type TaskReviewConfig = {
+    autoRetry?: boolean;
+    enabled?: boolean;
+    judge?: {
+        model?: string;
+        provider?: string;
+        [key: string]: unknown;
+    };
+    maxIterations?: number;
+    rubrics?: Array<{
+        config: {
+            [key: string]: unknown;
+        };
+        extractor?: {
+            [key: string]: unknown;
+        };
+        id: string;
+        name: string;
+        threshold?: number;
+        type: string;
+        weight?: number;
+        [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+};
+
+export type TaskContext = {
+    completion?: {
+        requestedByOperationId?: string;
+    };
+    /**
+     * Lifecycle audit of the latest runs.
+     */
+    lifecycle?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Where the task was created from.
+     */
+    origin?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Schedule and heartbeat bookkeeping.
+     */
+    scheduler?: {
+        [key: string]: unknown;
+    };
+    [key: string]: unknown;
+};
+
 export type TaskLabelRef = {
     color?: string | null;
     id: string;
@@ -3285,12 +3651,8 @@ export type Task = {
     assigneeUserId: string | null;
     automationMode: 'heartbeat' | 'schedule' | null;
     completedAt: string | null;
-    config: {
-        [key: string]: unknown;
-    } | null;
-    context: {
-        [key: string]: unknown;
-    } | null;
+    config: TaskConfig | null;
+    context: TaskContext | null;
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
@@ -3356,9 +3718,7 @@ export type TaskDetail = {
             before?: boolean;
         };
     };
-    config?: {
-        [key: string]: unknown;
-    };
+    config?: TaskConfig;
     createdAt?: string;
     createdByUserId?: string | null;
     dependencies?: Array<{
@@ -3668,6 +4028,116 @@ export type TaskRun = {
     trigger: 'manual' | 'schedule' | 'heartbeat' | 'goal' | null;
 };
 
+export type SubtaskOrder = {
+    id: string;
+    identifier: string;
+    sortOrder: number;
+};
+
+export type TaskDependency = {
+    /**
+     * Reserved for conditional dependencies.
+     */
+    condition: unknown;
+    createdAt: string;
+    dependsOnId: string;
+    dependsOnIdentifier: string | null;
+    id: string;
+    taskId: string;
+    /**
+     * `blocks` holds the task in backlog until the upstream task completes.
+     */
+    type: 'blocks' | 'relates';
+    userId: string;
+    visibility: 'private' | 'public';
+    workspaceId: string | null;
+};
+
+export type TaskComment = {
+    accessedAt: string;
+    authorAgentId: string | null;
+    authorUserId: string | null;
+    briefId: string | null;
+    content: string;
+    createdAt: string;
+    editorData: unknown;
+    id: string;
+    taskId: string;
+    topicId: string | null;
+    updatedAt: string;
+    userId: string;
+    visibility: 'private' | 'public';
+    workspaceId: string | null;
+};
+
+export type TaskPinnedDocument = {
+    createdAt: string;
+    documentId: string;
+    id: string;
+    pinnedBy: string;
+    taskId: string;
+    userId: string;
+    visibility: 'private' | 'public';
+    workspaceId: string | null;
+};
+
+export type TaskCheckpoint = {
+    onAgentRequest?: boolean;
+    tasks?: {
+        afterIds?: Array<string>;
+        afterTasks?: Array<{
+            id: string;
+            identifier: string;
+        }>;
+        beforeIds?: Array<string>;
+        beforeTasks?: Array<{
+            id: string;
+            identifier: string;
+        }>;
+    };
+    topic?: {
+        after?: boolean;
+        before?: boolean;
+    };
+    afterTasks?: Array<{
+        id?: string;
+        identifier: string;
+    }>;
+    beforeTasks?: Array<{
+        id?: string;
+        identifier: string;
+    }>;
+};
+
+export type TaskCheckpointConfig = {
+    onAgentRequest?: boolean;
+    tasks?: {
+        afterIds?: Array<string>;
+        afterTasks?: Array<{
+            id: string;
+            identifier: string;
+        }>;
+        beforeIds?: Array<string>;
+        beforeTasks?: Array<{
+            id: string;
+            identifier: string;
+        }>;
+    };
+    topic?: {
+        after?: boolean;
+        before?: boolean;
+    };
+};
+
+export type TaskVerifyConfig = {
+    enabled?: boolean;
+    maxIterations?: number;
+    requirement?: string;
+    verifierAgentId?: string;
+    verifyCriteriaIds?: Array<string>;
+    verifyRubricId?: string;
+};
+
 export type Topic = {
     agentId: string | null;
     completedAt: string | null;
@@ -3716,7 +4186,10 @@ export type Topic = {
 };
 
 export type ExportedTopicMessage = {
-    content: string;
+    /**
+     * Message body. The UI export (`generateFullExport`) drops empty strings, so a message with no content (a pending tool call) arrives without it and imports as empty.
+     */
+    content?: string;
     createdAt: string;
     error?: {
         [key: string]: unknown;
@@ -3737,6 +4210,12 @@ export type ExportedTopicMessage = {
         type: string | null;
     };
     pluginError?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Set on a `tool` message: the intervention payload the chat UI persists and exports. The UI export (`generateFullExport`) writes it, so import has to accept it.
+     */
+    pluginIntervention?: {
         [key: string]: unknown;
     };
     pluginState?: {
@@ -3964,6 +4443,217 @@ export type GenerationError = {
      * Error type, for example `ServerError` or `Timeout`.
      */
     name: string;
+};
+
+export type TaskTemplate = {
+    category: 'content-creation' | 'engineering' | 'design' | 'learning-research' | 'business' | 'marketing' | 'product' | 'sales-customer' | 'operations' | 'hr' | 'finance-legal' | 'creator' | 'investing' | 'parenting' | 'health' | 'hobbies' | 'personal-life';
+    connectors: Array<{
+        identifier: string;
+        required: boolean;
+        source: 'composio' | 'lobehub';
+    }>;
+    cronPattern: string;
+    description: string;
+    icon?: 'github';
+    id: number;
+    identifier: string;
+    instruction: string;
+    interests: Array<'writing' | 'coding' | 'design' | 'education' | 'business' | 'marketing' | 'product' | 'sales' | 'operations' | 'hr' | 'finance-legal' | 'creator' | 'investing' | 'parenting' | 'health' | 'hobbies' | 'personal'>;
+    title: string;
+};
+
+export type Connector = {
+    /**
+     * The agent that owns this connector; `null` for a workspace / personal one.
+     */
+    agentId: string | null;
+    avatar: string | null;
+    connectionType: 'http' | 'stdio' | null;
+    createdAt: string;
+    description: string | null;
+    /**
+     * Whether credentials (OAuth tokens, a key) are stored.
+     */
+    hasCredentials: boolean;
+    id: string;
+    /**
+     * Stable identifier, as `identifier` in `POST /tools/call`.
+     */
+    identifier: string;
+    isEnabled: boolean;
+    /**
+     * The agent this workspace / personal connector is mounted on, if any.
+     */
+    mountedByAgentId: string | null;
+    name: string;
+    /**
+     * Remote MCP endpoint, for HTTP connectors.
+     */
+    serverUrl: string | null;
+    /**
+     * `custom` for an MCP server you added, `marketplace` for an installed integration, `builtin` for a LobeHub tool.
+     */
+    sourceType: 'builtin' | 'custom' | 'marketplace';
+    status: 'connected' | 'disconnected' | 'error';
+    tools: Array<ConnectorTool>;
+    updatedAt: string;
+};
+
+export type ConnectorTool = {
+    description: string | null;
+    id: string;
+    /**
+     * JSON Schema of the tool arguments.
+     */
+    inputSchema: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Tool name, as `toolName` in `POST /tools/call`.
+     */
+    name: string;
+    permission: ConnectorToolPermission;
+    /**
+     * Whether a human must approve each call: `permission` is `needs_approval`, or the server marks the tool for mandatory approval.
+     */
+    requiresApproval: boolean;
+};
+
+/**
+ * `auto` runs without confirmation, `needs_approval` asks a human before every call (and is refused by `POST /tools/call`), `disabled` never runs.
+ */
+export type ConnectorToolPermission = 'auto' | 'disabled' | 'needs_approval';
+
+export type ConnectorAuthorization = {
+    /**
+     * Open in a browser for the user to sign in to the service and grant access.
+     */
+    authorizationUrl: string;
+    /**
+     * Identifies this authorization attempt.
+     */
+    flowId: string;
+};
+
+export type ConnectorSyncResult = {
+    id: string;
+    toolCount: number;
+};
+
+export type SkillSummary = {
+    createdAt: string;
+    description: string | null;
+    id: string;
+    /**
+     * Stable identifier an agent enables the skill by.
+     */
+    identifier: string;
+    manifest: SkillManifest;
+    name: string;
+    /**
+     * `builtin` ships with LobeHub, `market` came from the marketplace, `user` was written or imported by a user.
+     */
+    source: 'builtin' | 'market' | 'user';
+    updatedAt: string;
+};
+
+export type SkillManifest = {
+    /**
+     * A name, or a `{ name, url }` object (marketplace skills).
+     */
+    author?: string | {
+        name: string;
+        url?: string;
+    };
+    description: string;
+    license?: string;
+    name: string;
+    permissions?: Array<string>;
+    repository?: string;
+    sourceUrl?: string;
+    version?: string;
+};
+
+export type Skill = {
+    createdAt: string;
+    description: string | null;
+    id: string;
+    /**
+     * Stable identifier an agent enables the skill by.
+     */
+    identifier: string;
+    manifest: SkillManifest;
+    name: string;
+    /**
+     * `builtin` ships with LobeHub, `market` came from the marketplace, `user` was written or imported by a user.
+     */
+    source: 'builtin' | 'market' | 'user';
+    updatedAt: string;
+    /**
+     * The SKILL.md body (Markdown).
+     */
+    content: string | null;
+    resources: Array<SkillResource>;
+};
+
+export type SkillResource = {
+    /**
+     * Virtual path inside the skill package, e.g. `scripts/run.py`.
+     */
+    path: string;
+    /**
+     * Size in bytes.
+     */
+    size: number;
+};
+
+export type SkillImportResult = {
+    skill: Skill;
+    /**
+     * `updated` / `unchanged` when a skill with the same identifier was already installed.
+     */
+    status: 'created' | 'updated' | 'unchanged';
+};
+
+export type ImportSkillRequest = {
+    branch?: string;
+    /**
+     * GitHub repository or tree URL of the skill directory.
+     */
+    gitUrl: string;
+    source: 'github';
+} | {
+    source: 'url';
+    /**
+     * URL of a SKILL.md file or a skill ZIP package.
+     */
+    url: string;
+} | {
+    source: 'zip';
+    /**
+     * Id of a ZIP file uploaded with `POST /files`.
+     */
+    zipFileId: string;
+} | {
+    /**
+     * Marketplace skill identifier.
+     */
+    identifier: string;
+    source: 'market';
+};
+
+export type SkillResourceContent = {
+    /**
+     * The file content: text as-is, binary files base64-encoded.
+     */
+    content: string;
+    encoding: 'utf8' | 'base64';
+    /**
+     * MIME type inferred from the path.
+     */
+    fileType: string;
+    path: string;
+    size: number;
 };
 
 /**
@@ -4295,6 +4985,314 @@ export type PatchApiV1AgentGroupsByIdResponses = {
 };
 
 export type PatchApiV1AgentGroupsByIdResponse = PatchApiV1AgentGroupsByIdResponses[keyof PatchApiV1AgentGroupsByIdResponses];
+
+export type GetApiV1AgentLabelsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Opaque cursor from the previous page's `nextCursor`. Omit for the first page.
+         */
+        cursor?: string;
+        /**
+         * Page size, 1–100. Defaults to 20.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/agent-labels';
+};
+
+export type GetApiV1AgentLabelsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentLabelsError = GetApiV1AgentLabelsErrors[keyof GetApiV1AgentLabelsErrors];
+
+export type GetApiV1AgentLabelsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabelList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentLabelsResponse = GetApiV1AgentLabelsResponses[keyof GetApiV1AgentLabelsResponses];
+
+export type PostApiV1AgentLabelsData = {
+    body: {
+        color?: string;
+        description?: string;
+        name: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent-labels';
+};
+
+export type PostApiV1AgentLabelsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentLabelsError = PostApiV1AgentLabelsErrors[keyof PostApiV1AgentLabelsErrors];
+
+export type PostApiV1AgentLabelsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: AgentLabel;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentLabelsResponse = PostApiV1AgentLabelsResponses[keyof PostApiV1AgentLabelsResponses];
+
+export type DeleteApiV1AgentLabelsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-labels/{id}';
+};
+
+export type DeleteApiV1AgentLabelsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1AgentLabelsByIdError = DeleteApiV1AgentLabelsByIdErrors[keyof DeleteApiV1AgentLabelsByIdErrors];
+
+export type DeleteApiV1AgentLabelsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1AgentLabelsByIdResponse = DeleteApiV1AgentLabelsByIdResponses[keyof DeleteApiV1AgentLabelsByIdResponses];
+
+export type GetApiV1AgentLabelsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-labels/{id}';
+};
+
+export type GetApiV1AgentLabelsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentLabelsByIdError = GetApiV1AgentLabelsByIdErrors[keyof GetApiV1AgentLabelsByIdErrors];
+
+export type GetApiV1AgentLabelsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabel;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentLabelsByIdResponse = GetApiV1AgentLabelsByIdResponses[keyof GetApiV1AgentLabelsByIdResponses];
+
+export type PatchApiV1AgentLabelsByIdData = {
+    body: {
+        archived?: boolean;
+        color?: string | null;
+        description?: string | null;
+        name?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-labels/{id}';
+};
+
+export type PatchApiV1AgentLabelsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1AgentLabelsByIdError = PatchApiV1AgentLabelsByIdErrors[keyof PatchApiV1AgentLabelsByIdErrors];
+
+export type PatchApiV1AgentLabelsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabel;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1AgentLabelsByIdResponse = PatchApiV1AgentLabelsByIdResponses[keyof PatchApiV1AgentLabelsByIdResponses];
 
 export type GetApiV1AgentsData = {
     body?: never;
@@ -5226,6 +6224,934 @@ export type PutApiV1AgentsByIdAccountsByAccountIdCredentialResponses = {
 
 export type PutApiV1AgentsByIdAccountsByAccountIdCredentialResponse = PutApiV1AgentsByIdAccountsByAccountIdCredentialResponses[keyof PutApiV1AgentsByIdAccountsByAccountIdCredentialResponses];
 
+export type GetApiV1AgentsBySlugBySlugData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/by-slug/{slug}';
+};
+
+export type GetApiV1AgentsBySlugBySlugErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentsBySlugBySlugError = GetApiV1AgentsBySlugBySlugErrors[keyof GetApiV1AgentsBySlugBySlugErrors];
+
+export type GetApiV1AgentsBySlugBySlugResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentDetail;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentsBySlugBySlugResponse = GetApiV1AgentsBySlugBySlugResponses[keyof GetApiV1AgentsBySlugBySlugResponses];
+
+export type GetApiV1AgentsByIdKnowledgeData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge';
+};
+
+export type GetApiV1AgentsByIdKnowledgeErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentsByIdKnowledgeError = GetApiV1AgentsByIdKnowledgeErrors[keyof GetApiV1AgentsByIdKnowledgeErrors];
+
+export type GetApiV1AgentsByIdKnowledgeResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentsByIdKnowledgeResponse = GetApiV1AgentsByIdKnowledgeResponses[keyof GetApiV1AgentsByIdKnowledgeResponses];
+
+export type PostApiV1AgentsByIdKnowledgeFilesData = {
+    body: {
+        enabled?: boolean;
+        fileIds: Array<string>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/files';
+};
+
+export type PostApiV1AgentsByIdKnowledgeFilesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentsByIdKnowledgeFilesError = PostApiV1AgentsByIdKnowledgeFilesErrors[keyof PostApiV1AgentsByIdKnowledgeFilesErrors];
+
+export type PostApiV1AgentsByIdKnowledgeFilesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentsByIdKnowledgeFilesResponse = PostApiV1AgentsByIdKnowledgeFilesResponses[keyof PostApiV1AgentsByIdKnowledgeFilesResponses];
+
+export type DeleteApiV1AgentsByIdKnowledgeFilesByFileIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        fileId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/files/{fileId}';
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeFilesByFileIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeFilesByFileIdError = DeleteApiV1AgentsByIdKnowledgeFilesByFileIdErrors[keyof DeleteApiV1AgentsByIdKnowledgeFilesByFileIdErrors];
+
+export type DeleteApiV1AgentsByIdKnowledgeFilesByFileIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeFilesByFileIdResponse = DeleteApiV1AgentsByIdKnowledgeFilesByFileIdResponses[keyof DeleteApiV1AgentsByIdKnowledgeFilesByFileIdResponses];
+
+export type PatchApiV1AgentsByIdKnowledgeFilesByFileIdData = {
+    body: {
+        enabled: boolean;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        fileId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/files/{fileId}';
+};
+
+export type PatchApiV1AgentsByIdKnowledgeFilesByFileIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1AgentsByIdKnowledgeFilesByFileIdError = PatchApiV1AgentsByIdKnowledgeFilesByFileIdErrors[keyof PatchApiV1AgentsByIdKnowledgeFilesByFileIdErrors];
+
+export type PatchApiV1AgentsByIdKnowledgeFilesByFileIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1AgentsByIdKnowledgeFilesByFileIdResponse = PatchApiV1AgentsByIdKnowledgeFilesByFileIdResponses[keyof PatchApiV1AgentsByIdKnowledgeFilesByFileIdResponses];
+
+export type PostApiV1AgentsByIdKnowledgeKnowledgeBasesData = {
+    body: {
+        enabled?: boolean;
+        knowledgeBaseId: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/knowledge-bases';
+};
+
+export type PostApiV1AgentsByIdKnowledgeKnowledgeBasesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentsByIdKnowledgeKnowledgeBasesError = PostApiV1AgentsByIdKnowledgeKnowledgeBasesErrors[keyof PostApiV1AgentsByIdKnowledgeKnowledgeBasesErrors];
+
+export type PostApiV1AgentsByIdKnowledgeKnowledgeBasesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentsByIdKnowledgeKnowledgeBasesResponse = PostApiV1AgentsByIdKnowledgeKnowledgeBasesResponses[keyof PostApiV1AgentsByIdKnowledgeKnowledgeBasesResponses];
+
+export type DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        knowledgeBaseId: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/knowledge-bases/{knowledgeBaseId}';
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdError = DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors[keyof DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors];
+
+export type DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponse = DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses[keyof DeleteApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses];
+
+export type PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdData = {
+    body: {
+        enabled: boolean;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        knowledgeBaseId: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/knowledge/knowledge-bases/{knowledgeBaseId}';
+};
+
+export type PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdError = PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors[keyof PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdErrors];
+
+export type PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentKnowledge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponse = PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses[keyof PatchApiV1AgentsByIdKnowledgeKnowledgeBasesByKnowledgeBaseIdResponses];
+
+export type PostApiV1AgentsByIdPinData = {
+    body: {
+        pinned?: boolean;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/pin';
+};
+
+export type PostApiV1AgentsByIdPinErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentsByIdPinError = PostApiV1AgentsByIdPinErrors[keyof PostApiV1AgentsByIdPinErrors];
+
+export type PostApiV1AgentsByIdPinResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentPinState;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentsByIdPinResponse = PostApiV1AgentsByIdPinResponses[keyof PostApiV1AgentsByIdPinResponses];
+
+export type GetApiV1AgentsByIdLabelsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/labels';
+};
+
+export type GetApiV1AgentsByIdLabelsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentsByIdLabelsError = GetApiV1AgentsByIdLabelsErrors[keyof GetApiV1AgentsByIdLabelsErrors];
+
+export type GetApiV1AgentsByIdLabelsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabelSet;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentsByIdLabelsResponse = GetApiV1AgentsByIdLabelsResponses[keyof GetApiV1AgentsByIdLabelsResponses];
+
+export type PutApiV1AgentsByIdLabelsData = {
+    body: {
+        labelIds: Array<string>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/labels';
+};
+
+export type PutApiV1AgentsByIdLabelsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1AgentsByIdLabelsError = PutApiV1AgentsByIdLabelsErrors[keyof PutApiV1AgentsByIdLabelsErrors];
+
+export type PutApiV1AgentsByIdLabelsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabelSet;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1AgentsByIdLabelsResponse = PutApiV1AgentsByIdLabelsResponses[keyof PutApiV1AgentsByIdLabelsResponses];
+
+export type DeleteApiV1AgentsByIdLabelsByLabelIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        labelId: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/labels/{labelId}';
+};
+
+export type DeleteApiV1AgentsByIdLabelsByLabelIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1AgentsByIdLabelsByLabelIdError = DeleteApiV1AgentsByIdLabelsByLabelIdErrors[keyof DeleteApiV1AgentsByIdLabelsByLabelIdErrors];
+
+export type DeleteApiV1AgentsByIdLabelsByLabelIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabelSet;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1AgentsByIdLabelsByLabelIdResponse = DeleteApiV1AgentsByIdLabelsByLabelIdResponses[keyof DeleteApiV1AgentsByIdLabelsByLabelIdResponses];
+
+export type PutApiV1AgentsByIdLabelsByLabelIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        labelId: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/labels/{labelId}';
+};
+
+export type PutApiV1AgentsByIdLabelsByLabelIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1AgentsByIdLabelsByLabelIdError = PutApiV1AgentsByIdLabelsByLabelIdErrors[keyof PutApiV1AgentsByIdLabelsByLabelIdErrors];
+
+export type PutApiV1AgentsByIdLabelsByLabelIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentLabelSet;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1AgentsByIdLabelsByLabelIdResponse = PutApiV1AgentsByIdLabelsByLabelIdResponses[keyof PutApiV1AgentsByIdLabelsByLabelIdResponses];
+
+export type PatchApiV1AgentsByIdVisibilityData = {
+    body: {
+        /**
+         * What workspace members may do with a public agent: `view`, `use` or `edit`.
+         */
+        accessLevel?: 'view' | 'use' | 'edit';
+        visibility: 'private' | 'public';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/visibility';
+};
+
+export type PatchApiV1AgentsByIdVisibilityErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1AgentsByIdVisibilityError = PatchApiV1AgentsByIdVisibilityErrors[keyof PatchApiV1AgentsByIdVisibilityErrors];
+
+export type PatchApiV1AgentsByIdVisibilityResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentVisibilityState;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1AgentsByIdVisibilityResponse = PatchApiV1AgentsByIdVisibilityResponses[keyof PatchApiV1AgentsByIdVisibilityResponses];
+
+export type PostApiV1AgentsByIdTransferData = {
+    body: {
+        /**
+         * What workspace members may do with a public agent: `view`, `use` or `edit`.
+         */
+        targetAccessLevel?: 'view' | 'use' | 'edit';
+        targetMemberId?: string;
+        targetVisibility?: 'private' | 'public';
+        targetWorkspaceId?: string | null;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agents/{id}/transfer';
+};
+
+export type PostApiV1AgentsByIdTransferErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentsByIdTransferError = PostApiV1AgentsByIdTransferErrors[keyof PostApiV1AgentsByIdTransferErrors];
+
+export type PostApiV1AgentsByIdTransferResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ResourceTransferResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentsByIdTransferResponse = PostApiV1AgentsByIdTransferResponses[keyof PostApiV1AgentsByIdTransferResponses];
+
 export type GetApiV1ApiKeysData = {
     body?: never;
     headers?: {
@@ -5302,7 +7228,7 @@ export type PostApiV1ApiKeysData = {
     body: {
         expiresAt?: string | null;
         name: string;
-        scopes?: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
+        scopes?: Array<'*' | 'agent:read' | 'agent:write' | 'agent:credential:write' | 'agent:transfer' | 'eval:read' | 'eval:write' | 'chat:read' | 'chat:write' | 'model:invoke' | 'model:read' | 'model:write' | 'file:read' | 'file:write' | 'knowledge:read' | 'knowledge:write' | 'generation:read' | 'generation:write' | 'mcp:read' | 'mcp:write' | 'tool:invoke' | 'usage:read' | 'workspace:read' | 'workspace:write' | 'user:read' | 'user:write' | 'run:read' | 'run:write'> | null;
     };
     headers?: {
         /**
@@ -6409,6 +8335,206 @@ export type PostApiV1ChatGroupsByIdMembersResponses = {
 };
 
 export type PostApiV1ChatGroupsByIdMembersResponse = PostApiV1ChatGroupsByIdMembersResponses[keyof PostApiV1ChatGroupsByIdMembersResponses];
+
+export type PostApiV1ChatGroupsByIdDuplicateData = {
+    body: {
+        title?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chat-groups/{id}/duplicate';
+};
+
+export type PostApiV1ChatGroupsByIdDuplicateErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1ChatGroupsByIdDuplicateError = PostApiV1ChatGroupsByIdDuplicateErrors[keyof PostApiV1ChatGroupsByIdDuplicateErrors];
+
+export type PostApiV1ChatGroupsByIdDuplicateResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: ChatGroup;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1ChatGroupsByIdDuplicateResponse = PostApiV1ChatGroupsByIdDuplicateResponses[keyof PostApiV1ChatGroupsByIdDuplicateResponses];
+
+export type PostApiV1ChatGroupsByIdAgentsData = {
+    body: {
+        agents: Array<{
+            avatar?: string;
+            backgroundColor?: string;
+            description?: string;
+            model?: string;
+            provider?: string;
+            systemRole?: string;
+            tags?: Array<string>;
+            title: string;
+        }>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chat-groups/{id}/agents';
+};
+
+export type PostApiV1ChatGroupsByIdAgentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1ChatGroupsByIdAgentsError = PostApiV1ChatGroupsByIdAgentsErrors[keyof PostApiV1ChatGroupsByIdAgentsErrors];
+
+export type PostApiV1ChatGroupsByIdAgentsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: CreatedChatGroupAgents;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1ChatGroupsByIdAgentsResponse = PostApiV1ChatGroupsByIdAgentsResponses[keyof PostApiV1ChatGroupsByIdAgentsResponses];
+
+export type PatchApiV1ChatGroupsByIdMembersByAgentIdData = {
+    body: {
+        enabled?: boolean;
+        order?: number;
+        role?: 'participant' | 'assistant';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        agentId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chat-groups/{id}/members/{agentId}';
+};
+
+export type PatchApiV1ChatGroupsByIdMembersByAgentIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1ChatGroupsByIdMembersByAgentIdError = PatchApiV1ChatGroupsByIdMembersByAgentIdErrors[keyof PatchApiV1ChatGroupsByIdMembersByAgentIdErrors];
+
+export type PatchApiV1ChatGroupsByIdMembersByAgentIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ChatGroup;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1ChatGroupsByIdMembersByAgentIdResponse = PatchApiV1ChatGroupsByIdMembersByAgentIdResponses[keyof PatchApiV1ChatGroupsByIdMembersByAgentIdResponses];
 
 export type GetApiV1DocumentsData = {
     body?: never;
@@ -8805,6 +10931,219 @@ export type GetApiV1PluginsResponses = {
 
 export type GetApiV1PluginsResponse = GetApiV1PluginsResponses[keyof GetApiV1PluginsResponses];
 
+export type PostApiV1PluginsData = {
+    body: {
+        /**
+         * Connection parameters of a custom plugin (e.g. its MCP endpoint).
+         */
+        customParams?: {
+            [key: string]: unknown;
+        };
+        /**
+         * Plugin identifier; must match `manifest.identifier`.
+         */
+        identifier: string;
+        /**
+         * The plugin manifest (LobeHub plugin manifest format).
+         */
+        manifest: {
+            [key: string]: unknown;
+        };
+        /**
+         * Initial plugin settings.
+         */
+        settings?: {
+            [key: string]: unknown;
+        };
+        /**
+         * `plugin` for a marketplace plugin, `customPlugin` for a self-hosted one.
+         */
+        type: 'plugin' | 'customPlugin';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/plugins';
+};
+
+export type PostApiV1PluginsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1PluginsError = PostApiV1PluginsErrors[keyof PostApiV1PluginsErrors];
+
+export type PostApiV1PluginsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: InstalledPlugin;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1PluginsResponse = PostApiV1PluginsResponses[keyof PostApiV1PluginsResponses];
+
+export type DeleteApiV1PluginsByIdentifierData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        identifier: string;
+    };
+    query?: never;
+    url: '/api/v1/plugins/{identifier}';
+};
+
+export type DeleteApiV1PluginsByIdentifierErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1PluginsByIdentifierError = DeleteApiV1PluginsByIdentifierErrors[keyof DeleteApiV1PluginsByIdentifierErrors];
+
+export type DeleteApiV1PluginsByIdentifierResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1PluginsByIdentifierResponse = DeleteApiV1PluginsByIdentifierResponses[keyof DeleteApiV1PluginsByIdentifierResponses];
+
+export type PatchApiV1PluginsByIdentifierData = {
+    body: {
+        customParams?: {
+            [key: string]: unknown;
+        };
+        manifest?: {
+            [key: string]: unknown;
+        };
+        settings?: {
+            [key: string]: unknown;
+        };
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        identifier: string;
+    };
+    query?: never;
+    url: '/api/v1/plugins/{identifier}';
+};
+
+export type PatchApiV1PluginsByIdentifierErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1PluginsByIdentifierError = PatchApiV1PluginsByIdentifierErrors[keyof PatchApiV1PluginsByIdentifierErrors];
+
+export type PatchApiV1PluginsByIdentifierResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: InstalledPlugin;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1PluginsByIdentifierResponse = PatchApiV1PluginsByIdentifierResponses[keyof PatchApiV1PluginsByIdentifierResponses];
+
 export type GetApiV1FilesData = {
     body?: never;
     headers?: {
@@ -10346,6 +12685,1059 @@ export type PostApiV1GoalsByIdRestartResponses = {
 
 export type PostApiV1GoalsByIdRestartResponse = PostApiV1GoalsByIdRestartResponses[keyof PostApiV1GoalsByIdRestartResponses];
 
+export type PatchApiV1GoalsByIdConfigData = {
+    body: {
+        agent?: {
+            agentId: string;
+            goalOnly?: boolean;
+        };
+        budget?: {
+            deadline?: string | null;
+            maxAttemptsPerTask?: number;
+            maxConcurrentTasks?: number | null;
+            maxExperiments?: number;
+            maxManagerTurns?: number;
+            maxRounds?: number | null;
+            maxStepsPerRun?: number | null;
+            maxTotalCost?: number | null;
+        };
+        model?: {
+            model: string;
+            provider: string;
+        } | null;
+        requirement?: string;
+        taskAgent?: {
+            agentId: string | null;
+            goalOnly?: boolean;
+        };
+        taskModel?: {
+            model: string;
+            provider: string;
+        } | null;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/config';
+};
+
+export type PatchApiV1GoalsByIdConfigErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1GoalsByIdConfigError = PatchApiV1GoalsByIdConfigErrors[keyof PatchApiV1GoalsByIdConfigErrors];
+
+export type PatchApiV1GoalsByIdConfigResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalConfigUpdateResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1GoalsByIdConfigResponse = PatchApiV1GoalsByIdConfigResponses[keyof PatchApiV1GoalsByIdConfigResponses];
+
+export type GetApiV1GoalsByIdGraphData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Comma-separated graph features the client renders (`batch`, `marks`). Node kinds a client does not declare are sent as the kind it already draws.
+         */
+        capabilities?: string;
+    };
+    url: '/api/v1/goals/{id}/graph';
+};
+
+export type GetApiV1GoalsByIdGraphErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1GoalsByIdGraphError = GetApiV1GoalsByIdGraphErrors[keyof GetApiV1GoalsByIdGraphErrors];
+
+export type GetApiV1GoalsByIdGraphResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalGraph;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1GoalsByIdGraphResponse = GetApiV1GoalsByIdGraphResponses[keyof GetApiV1GoalsByIdGraphResponses];
+
+export type PostApiV1GoalsByIdNodesData = {
+    body: {
+        description?: string;
+        kind: 'problem' | 'experiment' | 'task' | 'finding' | 'decision';
+        priority?: number;
+        questionId?: string;
+        scopeId?: string;
+        status?: 'proposed' | 'active' | 'waiting' | 'resolved' | 'rejected' | 'retired';
+        title: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/nodes';
+};
+
+export type PostApiV1GoalsByIdNodesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdNodesError = PostApiV1GoalsByIdNodesErrors[keyof PostApiV1GoalsByIdNodesErrors];
+
+export type PostApiV1GoalsByIdNodesResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: GoalGraphNode;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdNodesResponse = PostApiV1GoalsByIdNodesResponses[keyof PostApiV1GoalsByIdNodesResponses];
+
+export type PostApiV1GoalsByIdNodesRetireData = {
+    body: {
+        nodeIds: Array<string>;
+        reason?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/nodes/retire';
+};
+
+export type PostApiV1GoalsByIdNodesRetireErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdNodesRetireError = PostApiV1GoalsByIdNodesRetireErrors[keyof PostApiV1GoalsByIdNodesRetireErrors];
+
+export type PostApiV1GoalsByIdNodesRetireResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalRetiredNodes;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdNodesRetireResponse = PostApiV1GoalsByIdNodesRetireResponses[keyof PostApiV1GoalsByIdNodesRetireResponses];
+
+export type DeleteApiV1GoalsByIdEdgesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * Omit to remove every edge from source to target.
+         */
+        kind?: 'contains' | 'answers' | 'decomposes' | 'depends_on' | 'derived_from' | 'investigates' | 'produces' | 'supports' | 'contradicts' | 'leads_to';
+        reason?: string;
+        sourceNodeId: string;
+        targetNodeId: string;
+    };
+    url: '/api/v1/goals/{id}/edges';
+};
+
+export type DeleteApiV1GoalsByIdEdgesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1GoalsByIdEdgesError = DeleteApiV1GoalsByIdEdgesErrors[keyof DeleteApiV1GoalsByIdEdgesErrors];
+
+export type DeleteApiV1GoalsByIdEdgesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalRemovedEdges;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1GoalsByIdEdgesResponse = DeleteApiV1GoalsByIdEdgesResponses[keyof DeleteApiV1GoalsByIdEdgesResponses];
+
+export type PostApiV1GoalsByIdEdgesData = {
+    body: {
+        kind: 'contains' | 'answers' | 'decomposes' | 'depends_on' | 'derived_from' | 'investigates' | 'produces' | 'supports' | 'contradicts' | 'leads_to';
+        sourceNodeId: string;
+        targetNodeId: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/edges';
+};
+
+export type PostApiV1GoalsByIdEdgesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdEdgesError = PostApiV1GoalsByIdEdgesErrors[keyof PostApiV1GoalsByIdEdgesErrors];
+
+export type PostApiV1GoalsByIdEdgesResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: GoalGraphEdge;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdEdgesResponse = PostApiV1GoalsByIdEdgesResponses[keyof PostApiV1GoalsByIdEdgesResponses];
+
+export type GetApiV1GoalsByIdEventsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Opaque cursor from the previous page's `nextCursor`. Omit for the first page.
+         */
+        cursor?: string;
+        entityType?: 'goal' | 'node' | 'edge' | 'decision' | 'task';
+        eventType?: 'created' | 'updated' | 'activated' | 'resolved' | 'rejected' | 'retired' | 'linked' | 'unlinked';
+        /**
+         * Page size, 1–200. Defaults to 50.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/goals/{id}/events';
+};
+
+export type GetApiV1GoalsByIdEventsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1GoalsByIdEventsError = GetApiV1GoalsByIdEventsErrors[keyof GetApiV1GoalsByIdEventsErrors];
+
+export type GetApiV1GoalsByIdEventsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalEventList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1GoalsByIdEventsResponse = GetApiV1GoalsByIdEventsResponses[keyof GetApiV1GoalsByIdEventsResponses];
+
+export type GetApiV1GoalsByIdDecisionsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Only decisions in this state; `pending` lists the gates waiting on a person.
+         */
+        status?: 'pending' | 'resolved' | 'canceled';
+    };
+    url: '/api/v1/goals/{id}/decisions';
+};
+
+export type GetApiV1GoalsByIdDecisionsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1GoalsByIdDecisionsError = GetApiV1GoalsByIdDecisionsErrors[keyof GetApiV1GoalsByIdDecisionsErrors];
+
+export type GetApiV1GoalsByIdDecisionsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<GoalGraphDecision>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1GoalsByIdDecisionsResponse = GetApiV1GoalsByIdDecisionsResponses[keyof GetApiV1GoalsByIdDecisionsResponses];
+
+export type PostApiV1GoalsByIdDecisionsByDecisionIdData = {
+    body: {
+        optionId: string;
+        resolution?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        decisionId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/decisions/{decisionId}';
+};
+
+export type PostApiV1GoalsByIdDecisionsByDecisionIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdDecisionsByDecisionIdError = PostApiV1GoalsByIdDecisionsByDecisionIdErrors[keyof PostApiV1GoalsByIdDecisionsByDecisionIdErrors];
+
+export type PostApiV1GoalsByIdDecisionsByDecisionIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalGraphDecision;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdDecisionsByDecisionIdResponse = PostApiV1GoalsByIdDecisionsByDecisionIdResponses[keyof PostApiV1GoalsByIdDecisionsByDecisionIdResponses];
+
+export type PostApiV1GoalsByIdClarificationsData = {
+    body: {
+        answers: Array<{
+            decisionId: string;
+            optionId: string;
+            resolution?: string;
+        }>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/clarifications';
+};
+
+export type PostApiV1GoalsByIdClarificationsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdClarificationsError = PostApiV1GoalsByIdClarificationsErrors[keyof PostApiV1GoalsByIdClarificationsErrors];
+
+export type PostApiV1GoalsByIdClarificationsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalGraph;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdClarificationsResponse = PostApiV1GoalsByIdClarificationsResponses[keyof PostApiV1GoalsByIdClarificationsResponses];
+
+export type DeleteApiV1GoalsByIdMetricsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * Comma-separated clause keys to drop.
+         */
+        keys: string;
+    };
+    url: '/api/v1/goals/{id}/metrics';
+};
+
+export type DeleteApiV1GoalsByIdMetricsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1GoalsByIdMetricsError = DeleteApiV1GoalsByIdMetricsErrors[keyof DeleteApiV1GoalsByIdMetricsErrors];
+
+export type DeleteApiV1GoalsByIdMetricsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalGraph;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1GoalsByIdMetricsResponse = DeleteApiV1GoalsByIdMetricsResponses[keyof DeleteApiV1GoalsByIdMetricsResponses];
+
+export type GetApiV1GoalsByIdMetricsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/metrics';
+};
+
+export type GetApiV1GoalsByIdMetricsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1GoalsByIdMetricsError = GetApiV1GoalsByIdMetricsErrors[keyof GetApiV1GoalsByIdMetricsErrors];
+
+export type GetApiV1GoalsByIdMetricsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalMetricState;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1GoalsByIdMetricsResponse = GetApiV1GoalsByIdMetricsResponses[keyof GetApiV1GoalsByIdMetricsResponses];
+
+export type PutApiV1GoalsByIdMetricsData = {
+    body: {
+        metrics: Array<{
+            key: string;
+            /**
+             * Defaults to `gte`.
+             */
+            op?: 'gte' | 'lte' | 'gt' | 'lt' | 'eq';
+            target: number;
+            title?: string;
+        }>;
+        mode?: 'merge' | 'replace';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/metrics';
+};
+
+export type PutApiV1GoalsByIdMetricsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1GoalsByIdMetricsError = PutApiV1GoalsByIdMetricsErrors[keyof PutApiV1GoalsByIdMetricsErrors];
+
+export type PutApiV1GoalsByIdMetricsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: GoalGraph;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1GoalsByIdMetricsResponse = PutApiV1GoalsByIdMetricsResponses[keyof PutApiV1GoalsByIdMetricsResponses];
+
+export type PostApiV1GoalsByIdMetricsObservationsData = {
+    body: {
+        key: string;
+        kind?: 'gauge' | 'counter';
+        observedAt?: string;
+        title?: string;
+        unit?: string;
+        value: number;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/metrics/observations';
+};
+
+export type PostApiV1GoalsByIdMetricsObservationsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdMetricsObservationsError = PostApiV1GoalsByIdMetricsObservationsErrors[keyof PostApiV1GoalsByIdMetricsObservationsErrors];
+
+export type PostApiV1GoalsByIdMetricsObservationsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: GoalObservation;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdMetricsObservationsResponse = PostApiV1GoalsByIdMetricsObservationsResponses[keyof PostApiV1GoalsByIdMetricsObservationsResponses];
+
+export type PostApiV1GoalsByIdCloseData = {
+    body: {
+        status: 'achieved' | 'canceled';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/goals/{id}/close';
+};
+
+export type PostApiV1GoalsByIdCloseErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1GoalsByIdCloseError = PostApiV1GoalsByIdCloseErrors[keyof PostApiV1GoalsByIdCloseErrors];
+
+export type PostApiV1GoalsByIdCloseResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Goal;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1GoalsByIdCloseResponse = PostApiV1GoalsByIdCloseResponses[keyof PostApiV1GoalsByIdCloseResponses];
+
 export type PostApiV1ImMessagesData = {
     body: {
         agentId: string;
@@ -11601,6 +14993,295 @@ export type PostApiV1McpServersByIdSyncResponses = {
 };
 
 export type PostApiV1McpServersByIdSyncResponse = PostApiV1McpServersByIdSyncResponses[keyof PostApiV1McpServersByIdSyncResponses];
+
+export type GetApiV1McpServersByIdToolsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mcp-servers/{id}/tools';
+};
+
+export type GetApiV1McpServersByIdToolsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type GetApiV1McpServersByIdToolsError = GetApiV1McpServersByIdToolsErrors[keyof GetApiV1McpServersByIdToolsErrors];
+
+export type GetApiV1McpServersByIdToolsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<McpServerLiveTool>;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1McpServersByIdToolsResponse = GetApiV1McpServersByIdToolsResponses[keyof GetApiV1McpServersByIdToolsResponses];
+
+export type PostApiV1McpServersByIdToolsCallData = {
+    body: {
+        /**
+         * Tool arguments, matching the tool's `inputSchema`.
+         */
+        arguments?: {
+            [key: string]: unknown;
+        };
+        /**
+         * The tool `name`, as listed on the connector.
+         */
+        toolName: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mcp-servers/{id}/tools/call';
+};
+
+export type PostApiV1McpServersByIdToolsCallErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type PostApiV1McpServersByIdToolsCallError = PostApiV1McpServersByIdToolsCallErrors[keyof PostApiV1McpServersByIdToolsCallErrors];
+
+export type PostApiV1McpServersByIdToolsCallResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ToolCallResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1McpServersByIdToolsCallResponse = PostApiV1McpServersByIdToolsCallResponses[keyof PostApiV1McpServersByIdToolsCallResponses];
+
+export type GetApiV1McpServersByIdResourcesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mcp-servers/{id}/resources';
+};
+
+export type GetApiV1McpServersByIdResourcesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type GetApiV1McpServersByIdResourcesError = GetApiV1McpServersByIdResourcesErrors[keyof GetApiV1McpServersByIdResourcesErrors];
+
+export type GetApiV1McpServersByIdResourcesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<McpServerResource>;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1McpServersByIdResourcesResponse = GetApiV1McpServersByIdResourcesResponses[keyof GetApiV1McpServersByIdResourcesResponses];
+
+export type GetApiV1McpServersByIdPromptsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mcp-servers/{id}/prompts';
+};
+
+export type GetApiV1McpServersByIdPromptsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type GetApiV1McpServersByIdPromptsError = GetApiV1McpServersByIdPromptsErrors[keyof GetApiV1McpServersByIdPromptsErrors];
+
+export type GetApiV1McpServersByIdPromptsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<McpServerPrompt>;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1McpServersByIdPromptsResponse = GetApiV1McpServersByIdPromptsResponses[keyof GetApiV1McpServersByIdPromptsResponses];
 
 export type GetApiV1MemoriesPersonaData = {
     body?: never;
@@ -15381,7 +19062,7 @@ export type PostApiV1ResponsesErrors = {
      */
     400: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -15393,7 +19074,7 @@ export type PostApiV1ResponsesErrors = {
      */
     401: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -15405,7 +19086,7 @@ export type PostApiV1ResponsesErrors = {
      */
     403: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -15417,7 +19098,7 @@ export type PostApiV1ResponsesErrors = {
      */
     404: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -15429,7 +19110,7 @@ export type PostApiV1ResponsesErrors = {
      */
     429: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -15441,7 +19122,7 @@ export type PostApiV1ResponsesErrors = {
      */
     500: {
         error: {
-            code: 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -16714,6 +20395,436 @@ export type DeleteApiV1RunsByIdMessagesByMessageIdResponses = {
 
 export type DeleteApiV1RunsByIdMessagesByMessageIdResponse = DeleteApiV1RunsByIdMessagesByMessageIdResponses[keyof DeleteApiV1RunsByIdMessagesByMessageIdResponses];
 
+export type GetApiV1SessionGroupsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Opaque cursor from the previous page's `nextCursor`. Omit for the first page.
+         */
+        cursor?: string;
+        /**
+         * Page size, 1–100. Defaults to 20.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/session-groups';
+};
+
+export type GetApiV1SessionGroupsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SessionGroupsError = GetApiV1SessionGroupsErrors[keyof GetApiV1SessionGroupsErrors];
+
+export type GetApiV1SessionGroupsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SessionGroupList;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SessionGroupsResponse = GetApiV1SessionGroupsResponses[keyof GetApiV1SessionGroupsResponses];
+
+export type PostApiV1SessionGroupsData = {
+    body: {
+        name: string;
+        sort?: number;
+        visibility?: 'private' | 'public';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/session-groups';
+};
+
+export type PostApiV1SessionGroupsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1SessionGroupsError = PostApiV1SessionGroupsErrors[keyof PostApiV1SessionGroupsErrors];
+
+export type PostApiV1SessionGroupsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: SessionGroup;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1SessionGroupsResponse = PostApiV1SessionGroupsResponses[keyof PostApiV1SessionGroupsResponses];
+
+export type PostApiV1SessionGroupsReorderData = {
+    body: {
+        items: Array<{
+            id: string;
+            sort: number;
+        }>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/session-groups/reorder';
+};
+
+export type PostApiV1SessionGroupsReorderErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1SessionGroupsReorderError = PostApiV1SessionGroupsReorderErrors[keyof PostApiV1SessionGroupsReorderErrors];
+
+export type PostApiV1SessionGroupsReorderResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ReorderedSessionGroups;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1SessionGroupsReorderResponse = PostApiV1SessionGroupsReorderResponses[keyof PostApiV1SessionGroupsReorderResponses];
+
+export type PostApiV1SessionGroupsMoveAgentsData = {
+    body: {
+        agentIds: Array<string>;
+        sessionGroupId: string | null;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/session-groups/move-agents';
+};
+
+export type PostApiV1SessionGroupsMoveAgentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1SessionGroupsMoveAgentsError = PostApiV1SessionGroupsMoveAgentsErrors[keyof PostApiV1SessionGroupsMoveAgentsErrors];
+
+export type PostApiV1SessionGroupsMoveAgentsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SessionGroupAgentMove;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1SessionGroupsMoveAgentsResponse = PostApiV1SessionGroupsMoveAgentsResponses[keyof PostApiV1SessionGroupsMoveAgentsResponses];
+
+export type DeleteApiV1SessionGroupsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/session-groups/{id}';
+};
+
+export type DeleteApiV1SessionGroupsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1SessionGroupsByIdError = DeleteApiV1SessionGroupsByIdErrors[keyof DeleteApiV1SessionGroupsByIdErrors];
+
+export type DeleteApiV1SessionGroupsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1SessionGroupsByIdResponse = DeleteApiV1SessionGroupsByIdResponses[keyof DeleteApiV1SessionGroupsByIdResponses];
+
+export type GetApiV1SessionGroupsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/session-groups/{id}';
+};
+
+export type GetApiV1SessionGroupsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SessionGroupsByIdError = GetApiV1SessionGroupsByIdErrors[keyof GetApiV1SessionGroupsByIdErrors];
+
+export type GetApiV1SessionGroupsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SessionGroup;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SessionGroupsByIdResponse = GetApiV1SessionGroupsByIdResponses[keyof GetApiV1SessionGroupsByIdResponses];
+
+export type PatchApiV1SessionGroupsByIdData = {
+    body: {
+        name?: string;
+        sort?: number | null;
+        /**
+         * Publish a private folder into the workspace. One-way.
+         */
+        visibility?: 'public';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/session-groups/{id}';
+};
+
+export type PatchApiV1SessionGroupsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1SessionGroupsByIdError = PatchApiV1SessionGroupsByIdErrors[keyof PatchApiV1SessionGroupsByIdErrors];
+
+export type PatchApiV1SessionGroupsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SessionGroup;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1SessionGroupsByIdResponse = PatchApiV1SessionGroupsByIdResponses[keyof PatchApiV1SessionGroupsByIdResponses];
+
 export type PostApiV1SignalsSourceEventsData = {
     body: {
         payload: {
@@ -17459,6 +21570,1341 @@ export type PostApiV1TasksByIdRunsResponses = {
 };
 
 export type PostApiV1TasksByIdRunsResponse = PostApiV1TasksByIdRunsResponses[keyof PostApiV1TasksByIdRunsResponses];
+
+export type GetApiV1TasksByIdSubtasksData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Return every descendant instead of only direct children. Each row carries `parentTaskId`, so the tree can be rebuilt.
+         */
+        recursive?: 'true' | 'false';
+    };
+    url: '/api/v1/tasks/{id}/subtasks';
+};
+
+export type GetApiV1TasksByIdSubtasksErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdSubtasksError = GetApiV1TasksByIdSubtasksErrors[keyof GetApiV1TasksByIdSubtasksErrors];
+
+export type GetApiV1TasksByIdSubtasksResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<Task>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdSubtasksResponse = GetApiV1TasksByIdSubtasksResponses[keyof GetApiV1TasksByIdSubtasksResponses];
+
+export type PostApiV1TasksByIdSubtasksData = {
+    body: {
+        assigneeAgentId?: string;
+        assigneeUserId?: string;
+        automationMode?: 'heartbeat' | 'schedule';
+        config?: {
+            [key: string]: unknown;
+        };
+        createdByAgentId?: string;
+        description?: string;
+        instruction: string;
+        name?: string;
+        priority?: number;
+        projectId?: string;
+        schedulePattern?: string;
+        scheduleTimezone?: string;
+        visibility?: 'private' | 'public';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/subtasks';
+};
+
+export type PostApiV1TasksByIdSubtasksErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdSubtasksError = PostApiV1TasksByIdSubtasksErrors[keyof PostApiV1TasksByIdSubtasksErrors];
+
+export type PostApiV1TasksByIdSubtasksResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: Task;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdSubtasksResponse = PostApiV1TasksByIdSubtasksResponses[keyof PostApiV1TasksByIdSubtasksResponses];
+
+export type PutApiV1TasksByIdSubtasksOrderData = {
+    body: {
+        order: Array<string>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/subtasks/order';
+};
+
+export type PutApiV1TasksByIdSubtasksOrderErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1TasksByIdSubtasksOrderError = PutApiV1TasksByIdSubtasksOrderErrors[keyof PutApiV1TasksByIdSubtasksOrderErrors];
+
+export type PutApiV1TasksByIdSubtasksOrderResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<SubtaskOrder>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1TasksByIdSubtasksOrderResponse = PutApiV1TasksByIdSubtasksOrderResponses[keyof PutApiV1TasksByIdSubtasksOrderResponses];
+
+export type GetApiV1TasksByIdDependenciesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/dependencies';
+};
+
+export type GetApiV1TasksByIdDependenciesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdDependenciesError = GetApiV1TasksByIdDependenciesErrors[keyof GetApiV1TasksByIdDependenciesErrors];
+
+export type GetApiV1TasksByIdDependenciesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<TaskDependency>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdDependenciesResponse = GetApiV1TasksByIdDependenciesResponses[keyof GetApiV1TasksByIdDependenciesResponses];
+
+export type PostApiV1TasksByIdDependenciesData = {
+    body: {
+        dependsOnId: string;
+        /**
+         * `blocks` holds the task in backlog until the upstream task completes.
+         */
+        type?: 'blocks' | 'relates';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/dependencies';
+};
+
+export type PostApiV1TasksByIdDependenciesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdDependenciesError = PostApiV1TasksByIdDependenciesErrors[keyof PostApiV1TasksByIdDependenciesErrors];
+
+export type PostApiV1TasksByIdDependenciesResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: TaskDependency;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdDependenciesResponse = PostApiV1TasksByIdDependenciesResponses[keyof PostApiV1TasksByIdDependenciesResponses];
+
+export type DeleteApiV1TasksByIdDependenciesByDependsOnIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        /**
+         * Id or identifier (`T-12`) of the upstream task.
+         */
+        dependsOnId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/dependencies/{dependsOnId}';
+};
+
+export type DeleteApiV1TasksByIdDependenciesByDependsOnIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1TasksByIdDependenciesByDependsOnIdError = DeleteApiV1TasksByIdDependenciesByDependsOnIdErrors[keyof DeleteApiV1TasksByIdDependenciesByDependsOnIdErrors];
+
+export type DeleteApiV1TasksByIdDependenciesByDependsOnIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1TasksByIdDependenciesByDependsOnIdResponse = DeleteApiV1TasksByIdDependenciesByDependsOnIdResponses[keyof DeleteApiV1TasksByIdDependenciesByDependsOnIdResponses];
+
+export type GetApiV1TasksByIdCommentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/comments';
+};
+
+export type GetApiV1TasksByIdCommentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdCommentsError = GetApiV1TasksByIdCommentsErrors[keyof GetApiV1TasksByIdCommentsErrors];
+
+export type GetApiV1TasksByIdCommentsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<TaskComment>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdCommentsResponse = GetApiV1TasksByIdCommentsResponses[keyof GetApiV1TasksByIdCommentsResponses];
+
+export type PostApiV1TasksByIdCommentsData = {
+    body: {
+        authorAgentId?: string;
+        briefId?: string;
+        content: string;
+        editorData?: {
+            [key: string]: unknown;
+        };
+        topicId?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/comments';
+};
+
+export type PostApiV1TasksByIdCommentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdCommentsError = PostApiV1TasksByIdCommentsErrors[keyof PostApiV1TasksByIdCommentsErrors];
+
+export type PostApiV1TasksByIdCommentsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: TaskComment;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdCommentsResponse = PostApiV1TasksByIdCommentsResponses[keyof PostApiV1TasksByIdCommentsResponses];
+
+export type DeleteApiV1TasksByIdCommentsByCommentIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        commentId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/comments/{commentId}';
+};
+
+export type DeleteApiV1TasksByIdCommentsByCommentIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1TasksByIdCommentsByCommentIdError = DeleteApiV1TasksByIdCommentsByCommentIdErrors[keyof DeleteApiV1TasksByIdCommentsByCommentIdErrors];
+
+export type DeleteApiV1TasksByIdCommentsByCommentIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1TasksByIdCommentsByCommentIdResponse = DeleteApiV1TasksByIdCommentsByCommentIdResponses[keyof DeleteApiV1TasksByIdCommentsByCommentIdResponses];
+
+export type PatchApiV1TasksByIdCommentsByCommentIdData = {
+    body: {
+        content: string;
+        editorData?: {
+            [key: string]: unknown;
+        };
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        commentId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/comments/{commentId}';
+};
+
+export type PatchApiV1TasksByIdCommentsByCommentIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1TasksByIdCommentsByCommentIdError = PatchApiV1TasksByIdCommentsByCommentIdErrors[keyof PatchApiV1TasksByIdCommentsByCommentIdErrors];
+
+export type PatchApiV1TasksByIdCommentsByCommentIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskComment;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1TasksByIdCommentsByCommentIdResponse = PatchApiV1TasksByIdCommentsByCommentIdResponses[keyof PatchApiV1TasksByIdCommentsByCommentIdResponses];
+
+export type GetApiV1TasksByIdDocumentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/documents';
+};
+
+export type GetApiV1TasksByIdDocumentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdDocumentsError = GetApiV1TasksByIdDocumentsErrors[keyof GetApiV1TasksByIdDocumentsErrors];
+
+export type GetApiV1TasksByIdDocumentsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<TaskPinnedDocument>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdDocumentsResponse = GetApiV1TasksByIdDocumentsResponses[keyof GetApiV1TasksByIdDocumentsResponses];
+
+export type PostApiV1TasksByIdDocumentsData = {
+    body: {
+        documentId: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/documents';
+};
+
+export type PostApiV1TasksByIdDocumentsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdDocumentsError = PostApiV1TasksByIdDocumentsErrors[keyof PostApiV1TasksByIdDocumentsErrors];
+
+export type PostApiV1TasksByIdDocumentsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: TaskPinnedDocument;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdDocumentsResponse = PostApiV1TasksByIdDocumentsResponses[keyof PostApiV1TasksByIdDocumentsResponses];
+
+export type DeleteApiV1TasksByIdDocumentsByDocumentIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        documentId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/documents/{documentId}';
+};
+
+export type DeleteApiV1TasksByIdDocumentsByDocumentIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1TasksByIdDocumentsByDocumentIdError = DeleteApiV1TasksByIdDocumentsByDocumentIdErrors[keyof DeleteApiV1TasksByIdDocumentsByDocumentIdErrors];
+
+export type DeleteApiV1TasksByIdDocumentsByDocumentIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1TasksByIdDocumentsByDocumentIdResponse = DeleteApiV1TasksByIdDocumentsByDocumentIdResponses[keyof DeleteApiV1TasksByIdDocumentsByDocumentIdResponses];
+
+export type GetApiV1TasksByIdCheckpointsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/checkpoints';
+};
+
+export type GetApiV1TasksByIdCheckpointsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdCheckpointsError = GetApiV1TasksByIdCheckpointsErrors[keyof GetApiV1TasksByIdCheckpointsErrors];
+
+export type GetApiV1TasksByIdCheckpointsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskCheckpoint;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdCheckpointsResponse = GetApiV1TasksByIdCheckpointsResponses[keyof GetApiV1TasksByIdCheckpointsResponses];
+
+export type PutApiV1TasksByIdCheckpointsData = {
+    body: {
+        onAgentRequest?: boolean;
+        tasks?: {
+            afterIds?: Array<string>;
+            beforeIds?: Array<string>;
+        };
+        topic?: {
+            after?: boolean;
+            before?: boolean;
+        };
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/checkpoints';
+};
+
+export type PutApiV1TasksByIdCheckpointsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1TasksByIdCheckpointsError = PutApiV1TasksByIdCheckpointsErrors[keyof PutApiV1TasksByIdCheckpointsErrors];
+
+export type PutApiV1TasksByIdCheckpointsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskCheckpointConfig;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1TasksByIdCheckpointsResponse = PutApiV1TasksByIdCheckpointsResponses[keyof PutApiV1TasksByIdCheckpointsResponses];
+
+export type GetApiV1TasksByIdReviewData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/review';
+};
+
+export type GetApiV1TasksByIdReviewErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdReviewError = GetApiV1TasksByIdReviewErrors[keyof GetApiV1TasksByIdReviewErrors];
+
+export type GetApiV1TasksByIdReviewResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskReviewConfig | null;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdReviewResponse = GetApiV1TasksByIdReviewResponses[keyof GetApiV1TasksByIdReviewResponses];
+
+export type PutApiV1TasksByIdReviewData = {
+    body: {
+        autoRetry?: boolean;
+        enabled: boolean;
+        judge?: {
+            model?: string;
+            provider?: string;
+        };
+        maxIterations?: number;
+        rubrics: Array<{
+            config: {
+                [key: string]: unknown;
+            };
+            extractor?: {
+                [key: string]: unknown;
+            };
+            id: string;
+            name: string;
+            threshold?: number;
+            type: string;
+            weight?: number;
+        }>;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/review';
+};
+
+export type PutApiV1TasksByIdReviewErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1TasksByIdReviewError = PutApiV1TasksByIdReviewErrors[keyof PutApiV1TasksByIdReviewErrors];
+
+export type PutApiV1TasksByIdReviewResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskReviewConfig;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1TasksByIdReviewResponse = PutApiV1TasksByIdReviewResponses[keyof PutApiV1TasksByIdReviewResponses];
+
+export type GetApiV1TasksByIdVerifyData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/verify';
+};
+
+export type GetApiV1TasksByIdVerifyErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TasksByIdVerifyError = GetApiV1TasksByIdVerifyErrors[keyof GetApiV1TasksByIdVerifyErrors];
+
+export type GetApiV1TasksByIdVerifyResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskVerifyConfig | null;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TasksByIdVerifyResponse = GetApiV1TasksByIdVerifyResponses[keyof GetApiV1TasksByIdVerifyResponses];
+
+export type PatchApiV1TasksByIdVerifyData = {
+    body: {
+        enabled?: boolean | null;
+        maxIterations?: number | null;
+        requirement?: string | null;
+        verifierAgentId?: string | null;
+        verifyCriteriaIds?: Array<string> | null;
+        verifyRubricId?: string | null;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/verify';
+};
+
+export type PatchApiV1TasksByIdVerifyErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1TasksByIdVerifyError = PatchApiV1TasksByIdVerifyErrors[keyof PatchApiV1TasksByIdVerifyErrors];
+
+export type PatchApiV1TasksByIdVerifyResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: TaskVerifyConfig;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1TasksByIdVerifyResponse = PatchApiV1TasksByIdVerifyResponses[keyof PatchApiV1TasksByIdVerifyResponses];
+
+export type PostApiV1TasksByIdArchiveData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/archive';
+};
+
+export type PostApiV1TasksByIdArchiveErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdArchiveError = PostApiV1TasksByIdArchiveErrors[keyof PostApiV1TasksByIdArchiveErrors];
+
+export type PostApiV1TasksByIdArchiveResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Task;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdArchiveResponse = PostApiV1TasksByIdArchiveResponses[keyof PostApiV1TasksByIdArchiveResponses];
+
+export type PostApiV1TasksByIdUnarchiveData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tasks/{id}/unarchive';
+};
+
+export type PostApiV1TasksByIdUnarchiveErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1TasksByIdUnarchiveError = PostApiV1TasksByIdUnarchiveErrors[keyof PostApiV1TasksByIdUnarchiveErrors];
+
+export type PostApiV1TasksByIdUnarchiveResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Task;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1TasksByIdUnarchiveResponse = PostApiV1TasksByIdUnarchiveResponses[keyof PostApiV1TasksByIdUnarchiveResponses];
 
 export type GetApiV1TopicsData = {
     body?: never;
@@ -20179,3 +25625,1272 @@ export type PostApiV1ObjectsGenerationsResponses = {
 };
 
 export type PostApiV1ObjectsGenerationsResponse = PostApiV1ObjectsGenerationsResponses[keyof PostApiV1ObjectsGenerationsResponses];
+
+export type GetApiV1TaskTemplatesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * How many templates to recommend, 1–10.
+         */
+        count?: number;
+        /**
+         * Comma-separated interest areas to match, e.g. `engineering,marketing`.
+         */
+        interestKeys?: string;
+        /**
+         * Locale of the template copy, e.g. `zh-CN`.
+         */
+        locale?: string;
+        /**
+         * Change it to draw a different set for the same day.
+         */
+        refreshSeed?: string;
+    };
+    url: '/api/v1/task-templates';
+};
+
+export type GetApiV1TaskTemplatesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1TaskTemplatesError = GetApiV1TaskTemplatesErrors[keyof GetApiV1TaskTemplatesErrors];
+
+export type GetApiV1TaskTemplatesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<TaskTemplate>;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1TaskTemplatesResponse = GetApiV1TaskTemplatesResponses[keyof GetApiV1TaskTemplatesResponses];
+
+export type GetApiV1ConnectorsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Opaque cursor from the previous page's `nextCursor`. Omit for the first page.
+         */
+        cursor?: string;
+        /**
+         * Page size, 1–100. Defaults to 20.
+         */
+        limit?: number;
+        /**
+         * List the agent's connectors (owned by or mounted on it) instead of the workspace / personal ones.
+         */
+        agentId?: string;
+    };
+    url: '/api/v1/connectors';
+};
+
+export type GetApiV1ConnectorsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1ConnectorsError = GetApiV1ConnectorsErrors[keyof GetApiV1ConnectorsErrors];
+
+export type GetApiV1ConnectorsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<Connector>;
+            hasMore: PageHasMore;
+            nextCursor: PageNextCursor;
+            total: PageTotal;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1ConnectorsResponse = GetApiV1ConnectorsResponses[keyof GetApiV1ConnectorsResponses];
+
+export type DeleteApiV1ConnectorsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}';
+};
+
+export type DeleteApiV1ConnectorsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1ConnectorsByIdError = DeleteApiV1ConnectorsByIdErrors[keyof DeleteApiV1ConnectorsByIdErrors];
+
+export type DeleteApiV1ConnectorsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1ConnectorsByIdResponse = DeleteApiV1ConnectorsByIdResponses[keyof DeleteApiV1ConnectorsByIdResponses];
+
+export type GetApiV1ConnectorsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}';
+};
+
+export type GetApiV1ConnectorsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1ConnectorsByIdError = GetApiV1ConnectorsByIdErrors[keyof GetApiV1ConnectorsByIdErrors];
+
+export type GetApiV1ConnectorsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Connector;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1ConnectorsByIdResponse = GetApiV1ConnectorsByIdResponses[keyof GetApiV1ConnectorsByIdResponses];
+
+export type PostApiV1ConnectorsByIdAuthorizeData = {
+    body: {
+        /**
+         * In-app path the browser returns to after authorization.
+         */
+        returnTo?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/authorize';
+};
+
+export type PostApiV1ConnectorsByIdAuthorizeErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1ConnectorsByIdAuthorizeError = PostApiV1ConnectorsByIdAuthorizeErrors[keyof PostApiV1ConnectorsByIdAuthorizeErrors];
+
+export type PostApiV1ConnectorsByIdAuthorizeResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ConnectorAuthorization;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1ConnectorsByIdAuthorizeResponse = PostApiV1ConnectorsByIdAuthorizeResponses[keyof PostApiV1ConnectorsByIdAuthorizeResponses];
+
+export type PostApiV1ConnectorsByIdSyncData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/sync';
+};
+
+export type PostApiV1ConnectorsByIdSyncErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1ConnectorsByIdSyncError = PostApiV1ConnectorsByIdSyncErrors[keyof PostApiV1ConnectorsByIdSyncErrors];
+
+export type PostApiV1ConnectorsByIdSyncResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ConnectorSyncResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1ConnectorsByIdSyncResponse = PostApiV1ConnectorsByIdSyncResponses[keyof PostApiV1ConnectorsByIdSyncResponses];
+
+export type DeleteApiV1ConnectorsByIdAgentData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/agent';
+};
+
+export type DeleteApiV1ConnectorsByIdAgentErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1ConnectorsByIdAgentError = DeleteApiV1ConnectorsByIdAgentErrors[keyof DeleteApiV1ConnectorsByIdAgentErrors];
+
+export type DeleteApiV1ConnectorsByIdAgentResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Connector;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1ConnectorsByIdAgentResponse = DeleteApiV1ConnectorsByIdAgentResponses[keyof DeleteApiV1ConnectorsByIdAgentResponses];
+
+export type PutApiV1ConnectorsByIdAgentData = {
+    body: {
+        agentId: string;
+        /**
+         * `bind` moves the connector into the agent (only that agent uses it); `mount` keeps it shared but reserves it for the agent.
+         */
+        mode?: 'bind' | 'mount';
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/agent';
+};
+
+export type PutApiV1ConnectorsByIdAgentErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1ConnectorsByIdAgentError = PutApiV1ConnectorsByIdAgentErrors[keyof PutApiV1ConnectorsByIdAgentErrors];
+
+export type PutApiV1ConnectorsByIdAgentResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Connector;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1ConnectorsByIdAgentResponse = PutApiV1ConnectorsByIdAgentResponses[keyof PutApiV1ConnectorsByIdAgentResponses];
+
+export type GetApiV1ConnectorsByIdToolsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/tools';
+};
+
+export type GetApiV1ConnectorsByIdToolsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1ConnectorsByIdToolsError = GetApiV1ConnectorsByIdToolsErrors[keyof GetApiV1ConnectorsByIdToolsErrors];
+
+export type GetApiV1ConnectorsByIdToolsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<ConnectorTool>;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1ConnectorsByIdToolsResponse = GetApiV1ConnectorsByIdToolsResponses[keyof GetApiV1ConnectorsByIdToolsResponses];
+
+export type PatchApiV1ConnectorsByIdToolsByToolIdData = {
+    body: {
+        permission: ConnectorToolPermission;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+        toolId: string;
+    };
+    query?: never;
+    url: '/api/v1/connectors/{id}/tools/{toolId}';
+};
+
+export type PatchApiV1ConnectorsByIdToolsByToolIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1ConnectorsByIdToolsByToolIdError = PatchApiV1ConnectorsByIdToolsByToolIdErrors[keyof PatchApiV1ConnectorsByIdToolsByToolIdErrors];
+
+export type PatchApiV1ConnectorsByIdToolsByToolIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ConnectorTool;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1ConnectorsByIdToolsByToolIdResponse = PatchApiV1ConnectorsByIdToolsByToolIdResponses[keyof PatchApiV1ConnectorsByIdToolsByToolIdResponses];
+
+export type GetApiV1SkillsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Opaque cursor from the previous page's `nextCursor`. Omit for the first page.
+         */
+        cursor?: string;
+        /**
+         * Page size, 1–100. Defaults to 20.
+         */
+        limit?: number;
+        /**
+         * Case-insensitive match on the skill name or description.
+         */
+        q?: string;
+        /**
+         * `builtin` ships with LobeHub, `market` came from the marketplace, `user` was written or imported by a user.
+         */
+        source?: 'builtin' | 'market' | 'user';
+    };
+    url: '/api/v1/skills';
+};
+
+export type GetApiV1SkillsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SkillsError = GetApiV1SkillsErrors[keyof GetApiV1SkillsErrors];
+
+export type GetApiV1SkillsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<SkillSummary>;
+            hasMore: PageHasMore;
+            nextCursor: PageNextCursor;
+            total: PageTotal;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SkillsResponse = GetApiV1SkillsResponses[keyof GetApiV1SkillsResponses];
+
+export type PostApiV1SkillsData = {
+    body: {
+        /**
+         * The SKILL.md body (Markdown).
+         */
+        content: string;
+        description: string;
+        /**
+         * Defaults to one derived from `name`.
+         */
+        identifier?: string;
+        name: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/skills';
+};
+
+export type PostApiV1SkillsErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1SkillsError = PostApiV1SkillsErrors[keyof PostApiV1SkillsErrors];
+
+export type PostApiV1SkillsResponses = {
+    /**
+     * Successful response
+     */
+    201: {
+        data: Skill;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1SkillsResponse = PostApiV1SkillsResponses[keyof PostApiV1SkillsResponses];
+
+export type PostApiV1SkillsImportData = {
+    body: ImportSkillRequest;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/skills/import';
+};
+
+export type PostApiV1SkillsImportErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+};
+
+export type PostApiV1SkillsImportError = PostApiV1SkillsImportErrors[keyof PostApiV1SkillsImportErrors];
+
+export type PostApiV1SkillsImportResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SkillImportResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1SkillsImportResponse = PostApiV1SkillsImportResponses[keyof PostApiV1SkillsImportResponses];
+
+export type DeleteApiV1SkillsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/skills/{id}';
+};
+
+export type DeleteApiV1SkillsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1SkillsByIdError = DeleteApiV1SkillsByIdErrors[keyof DeleteApiV1SkillsByIdErrors];
+
+export type DeleteApiV1SkillsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: DeletedResource;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1SkillsByIdResponse = DeleteApiV1SkillsByIdResponses[keyof DeleteApiV1SkillsByIdResponses];
+
+export type GetApiV1SkillsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/skills/{id}';
+};
+
+export type GetApiV1SkillsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SkillsByIdError = GetApiV1SkillsByIdErrors[keyof GetApiV1SkillsByIdErrors];
+
+export type GetApiV1SkillsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Skill;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SkillsByIdResponse = GetApiV1SkillsByIdResponses[keyof GetApiV1SkillsByIdResponses];
+
+export type PatchApiV1SkillsByIdData = {
+    body: {
+        content?: string;
+        /**
+         * Fields to change; `name` and `description` also rename the skill.
+         */
+        manifest?: {
+            /**
+             * A name, or a `{ name, url }` object (marketplace skills).
+             */
+            author?: string | {
+                name: string;
+                url?: string;
+            };
+            description?: string;
+            license?: string;
+            name?: string;
+            permissions?: Array<string>;
+            repository?: string;
+            sourceUrl?: string;
+            version?: string;
+        };
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/skills/{id}';
+};
+
+export type PatchApiV1SkillsByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PatchApiV1SkillsByIdError = PatchApiV1SkillsByIdErrors[keyof PatchApiV1SkillsByIdErrors];
+
+export type PatchApiV1SkillsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Skill;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PatchApiV1SkillsByIdResponse = PatchApiV1SkillsByIdResponses[keyof PatchApiV1SkillsByIdResponses];
+
+export type GetApiV1SkillsByIdResourcesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/skills/{id}/resources';
+};
+
+export type GetApiV1SkillsByIdResourcesErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SkillsByIdResourcesError = GetApiV1SkillsByIdResourcesErrors[keyof GetApiV1SkillsByIdResourcesErrors];
+
+export type GetApiV1SkillsByIdResourcesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: {
+            items: Array<SkillResource>;
+        };
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SkillsByIdResourcesResponse = GetApiV1SkillsByIdResourcesResponses[keyof GetApiV1SkillsByIdResourcesResponses];
+
+export type GetApiV1SkillsByIdResourceData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * Resource path as listed in `resources`.
+         */
+        path: string;
+    };
+    url: '/api/v1/skills/{id}/resource';
+};
+
+export type GetApiV1SkillsByIdResourceErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1SkillsByIdResourceError = GetApiV1SkillsByIdResourceErrors[keyof GetApiV1SkillsByIdResourceErrors];
+
+export type GetApiV1SkillsByIdResourceResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: SkillResourceContent;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1SkillsByIdResourceResponse = GetApiV1SkillsByIdResourceResponses[keyof GetApiV1SkillsByIdResourceResponses];
+
+export type PostApiV1ToolsCallData = {
+    body: {
+        /**
+         * Resolve `identifier` the way this agent's runs do (its own connector first). Omit for the workspace / personal connector.
+         */
+        agentId?: string;
+        /**
+         * Tool arguments, matching the tool's `inputSchema`.
+         */
+        arguments?: {
+            [key: string]: unknown;
+        };
+        /**
+         * The connector `identifier`.
+         */
+        identifier: string;
+        /**
+         * The account to call as, for a connector connected to several accounts.
+         */
+        linkId?: string;
+        /**
+         * The tool `name`, as listed on the connector.
+         */
+        toolName: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/tools/call';
+};
+
+export type PostApiV1ToolsCallErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Precondition failed
+     */
+    412: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Upstream error
+     */
+    502: ApiError;
+    /**
+     * Service unavailable
+     */
+    503: ApiError;
+};
+
+export type PostApiV1ToolsCallError = PostApiV1ToolsCallErrors[keyof PostApiV1ToolsCallErrors];
+
+export type PostApiV1ToolsCallResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: ToolCallResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1ToolsCallResponse = PostApiV1ToolsCallResponses[keyof PostApiV1ToolsCallResponses];
