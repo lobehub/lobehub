@@ -364,6 +364,25 @@ describe('managed credential command exchange', () => {
     expect((await authorize(headless)).success).toBe(true);
     expect(await grants()).toEqual([approved]);
 
+    // If an Agent steers the live run (`requesterAuthored: false`), an already-recorded grant is
+    // revoked immediately without needing to rewrite `managedCredentialApprovals`.
+    await db
+      .update(agentOperations)
+      .set({
+        metadata: {
+          ...channelRunMetadata({ requesterAuthored: false }),
+          managedCredentialApprovals: [approved],
+        },
+      })
+      .where(eq(agentOperations.id, input.operationId));
+    expect(
+      (await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' })).success,
+    ).toBe(false);
+    await expect(issueManagedCredentialCommand(input)).rejects.toThrow(
+      'Managed credential command unavailable',
+    );
+    expect((await authorize(headless)).success).toBe(false);
+
     // Webhook wake or child operation inside the Channel topic stays closed.
     await stamp(true);
     await db

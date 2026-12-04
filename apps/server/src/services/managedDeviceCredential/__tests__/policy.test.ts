@@ -84,16 +84,25 @@ describe('coveredByApprovalPolicy', () => {
     const attached = (
       key: string,
       ctx: Partial<Parameters<typeof coveredByApprovalPolicy>[0]> = {},
+      extraMetadata: Record<string, unknown> = {},
     ) =>
       coveredByApprovalPolicy(
         { userInterventionConfig: headless, ...ctx },
-        { db, key, metadata: { [ATTACHED_CREDENTIALS_FIELD]: ['staging-db'] }, userId },
+        {
+          db,
+          key,
+          metadata: { [ATTACHED_CREDENTIALS_FIELD]: ['staging-db'], ...extraMetadata },
+          userId,
+        },
       );
 
     expect(await attached('staging-db')).toBe(true);
     expect(await attached('production-db')).toBe(false);
     expect(await attached('staging-db', { isSubAgent: true })).toBe(false);
     expect(await attached('staging-db', { botContext: { platform: 'discord' } as any })).toBe(
+      false,
+    );
+    expect(await attached('staging-db', {}, channelRunMetadata({ requesterAuthored: false }))).toBe(
       false,
     );
   });

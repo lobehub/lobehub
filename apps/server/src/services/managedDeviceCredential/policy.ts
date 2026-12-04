@@ -136,6 +136,7 @@ export const coveredByApprovalPolicy = async (
   >,
   run: ManagedCredentialPolicyRun,
 ) => {
+  if (readChannelRun(run.metadata)?.requesterAuthored === false) return false;
   if (!ctx.botContext && !ctx.isSubAgent && isAttached(run.metadata, run.key)) return true;
   const config = ctx.userInterventionConfig;
   if (config?.approvalMode !== 'headless') return ownerOptedIn(config);
