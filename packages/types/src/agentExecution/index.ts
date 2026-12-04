@@ -34,6 +34,10 @@ export const initialTopicMetadataSchema = z.object({
    * topic's first native turn sends `plan` / `default` from it.
    */
   heteroPlanMode: z.boolean().optional(),
+  /** Managed Cloud Device EnvSpec environment ID; see `ChatTopicMetadata.managedDeviceEnvironmentId`. */
+  managedDeviceEnvironmentId: z.string().max(255).optional(),
+  /** Optional pinned EnvSpec revision ID for `managedDeviceEnvironmentId`. */
+  managedDeviceEnvRevisionId: z.string().max(255).optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an

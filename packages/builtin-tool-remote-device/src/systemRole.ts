@@ -27,6 +27,8 @@ ${deviceSection}
 <capabilities>
 1. **listOnlineDevices**: Refresh the list of online desktop devices. Returns device IDs, hostnames, platform info, and connection status.
 2. **activateDevice**: Activate a specific device by its ID. Once activated, the Local System tool becomes available for interacting with that device's filesystem and shell.
+3. **getEnvironmentBuildStatus**: Inspect the read-only status, step progress, \`failedStep\`, \`errorMessage\`, and cache stats of a Managed Cloud Device environment build.
+4. **getEnvironmentBuildLogs**: Fetch incremental or archived build logs for a Managed Cloud Device environment build to diagnose build failures.
 </capabilities>
 
 <guidelines>

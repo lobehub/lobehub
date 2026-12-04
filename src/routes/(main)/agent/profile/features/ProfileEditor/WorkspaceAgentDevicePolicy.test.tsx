@@ -1,5 +1,5 @@
 import type * as BaseUI from '@lobehub/ui';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -270,5 +270,55 @@ describe('WorkspaceAgentDevicePolicy with a private workspace device', () => {
     const { value } = selectPropsSpy.mock.lastCall?.[0] as { value?: string };
     expect(value).toContain('private-device');
     expect(value).toBe(deviceOption()?.value);
+  });
+});
+
+describe('WorkspaceAgentDevicePolicy managed cloud device environment binding', () => {
+  const managedCloudDevice = {
+    channels: [],
+    deviceId: 'mcd-1',
+    friendlyName: 'Cloud Dev Box',
+    identitySource: 'managed-cloud-device',
+    online: true,
+    scope: 'workspace',
+    visibility: 'public',
+  };
+
+  beforeEach(() => {
+    testState.agent.updateAgentConfigById.mockReset();
+    testState.deviceList = {
+      data: [managedCloudDevice],
+      isConfirmed: true,
+      isLoading: false,
+    };
+  });
+
+  it('renders and persists managedDeviceEnvironmentId when bound to a managed cloud device', () => {
+    testState.agent.agentMap['agent-1'].agencyConfig = {
+      boundDeviceId: 'mcd-1',
+      executionTarget: 'device',
+      executionTargetSelectionPolicy: 'member',
+    };
+
+    render(<WorkspaceAgentDevicePolicy agentId="agent-1" />);
+
+    const input = screen.getByLabelText('Managed Cloud Device Environment ID');
+    fireEvent.change(input, { target: { value: '  env_01abc  ' } });
+    fireEvent.blur(input);
+
+    expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith('agent-1', {
+      agencyConfig: { managedDeviceEnvironmentId: 'env_01abc' },
+    });
+  });
+
+  it('does not render the managed device environment field for non-managed targets', () => {
+    testState.agent.agentMap['agent-1'].agencyConfig = {
+      executionTarget: 'sandbox',
+      executionTargetSelectionPolicy: 'member',
+    };
+
+    render(<WorkspaceAgentDevicePolicy agentId="agent-1" />);
+
+    expect(screen.queryByLabelText('Managed Cloud Device Environment ID')).toBeNull();
   });
 });

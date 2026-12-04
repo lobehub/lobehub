@@ -7,6 +7,14 @@ import type { InternalExecAgentParams } from '../types';
 import { pickSandboxPlacement } from './sandboxPlacement';
 
 export interface NewTopicMetadataInput {
+  /**
+   * Default Managed Cloud Device EnvSpec environment ID from the agent's
+   * `agencyConfig.managedDeviceEnvironmentId`. Propagated when the new topic is
+   * bound to a device and no explicit topic-level override was provided.
+   */
+  agentManagedDeviceEnvironmentId?: string;
+  /** Optional pinned EnvSpec revision ID from `agencyConfig.managedDeviceEnvRevisionId`. */
+  agentManagedDeviceEnvRevisionId?: string;
   appContext?: InternalExecAgentParams['appContext'];
   botContext?: InternalExecAgentParams['botContext'];
   cronJobId?: string;
@@ -48,6 +56,8 @@ const preparedProjectWorktree = (
  * not declare, so the caller merges the result into `ChatTopicMetadata`.
  */
 export const buildNewTopicMetadata = ({
+  agentManagedDeviceEnvironmentId,
+  agentManagedDeviceEnvRevisionId,
   appContext,
   botContext,
   cronJobId,
@@ -74,6 +84,14 @@ export const buildNewTopicMetadata = ({
           : { path: projectDirectory.path },
       }
     : appContext?.initialTopicMetadata;
+  // A binding the session sent wins; the agent's default applies only to a
+  // topic bound to a device.
+  const managedDeviceEnvironmentId =
+    initialTopicMeta?.managedDeviceEnvironmentId ??
+    (topicBoundDeviceId ? agentManagedDeviceEnvironmentId : undefined);
+  const managedDeviceEnvRevisionId =
+    initialTopicMeta?.managedDeviceEnvRevisionId ??
+    (topicBoundDeviceId ? agentManagedDeviceEnvRevisionId : undefined);
   // Builder conversations are owned by a builtin builder agent and get no
   // `groupId` / `sessionId` (those columns mark the target's own chat), so
   // without this the row keeps no trace of what it was configuring. The
@@ -87,6 +105,8 @@ export const buildNewTopicMetadata = ({
     !botContext &&
     !topicBoundDeviceId &&
     !initialTopicMeta &&
+    !managedDeviceEnvironmentId &&
+    !managedDeviceEnvRevisionId &&
     !editingGroupId &&
     !editingAgentId &&
     !openedBy &&
@@ -101,6 +121,8 @@ export const buildNewTopicMetadata = ({
     ...(deviceBindingPinned && { deviceBindingPinned }),
     ...(editingAgentId && { editingAgentId }),
     ...(editingGroupId && { editingGroupId }),
+    ...(managedDeviceEnvironmentId && { managedDeviceEnvironmentId }),
+    ...(managedDeviceEnvRevisionId && { managedDeviceEnvRevisionId }),
     ...(openedBy && { openedBy }),
     taskId,
     ...(webhookThread && { webhook: webhookThread }),

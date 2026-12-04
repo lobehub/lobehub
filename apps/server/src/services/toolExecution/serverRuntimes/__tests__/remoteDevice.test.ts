@@ -12,6 +12,13 @@ vi.mock('@/server/services/deviceGateway', () => ({
   },
 }));
 
+const mockGetEnvironmentBuildStatus = vi.fn();
+const mockGetEnvironmentBuildLogs = vi.fn();
+vi.mock('@/business/server/managedDevice', () => ({
+  getEnvironmentBuildLogs: (...args: any[]) => mockGetEnvironmentBuildLogs(...args),
+  getEnvironmentBuildStatus: (...args: any[]) => mockGetEnvironmentBuildStatus(...args),
+}));
+
 // Mock the DeviceModel so the runtime's DB-backed lookups are observable.
 const mockQueryPersonal = vi.fn();
 const mockQueryWorkspaceDevices = vi.fn();
@@ -43,6 +50,8 @@ const makeServerDB = (workspaceId: string | null) =>
 
 beforeEach(() => {
   mockQueryDeviceList.mockReset();
+  mockGetEnvironmentBuildStatus.mockReset();
+  mockGetEnvironmentBuildLogs.mockReset();
   mockQueryPersonal.mockReset();
   mockQueryPersonal.mockResolvedValue([]);
   mockQueryWorkspaceDevices.mockReset();
@@ -293,6 +302,63 @@ describe('remoteDeviceRuntime', () => {
 
       expect(result.state).toEqual({ devices: [] });
       expect(result.content).toContain('No online devices found');
+    });
+  });
+
+  describe('environment build diagnostics', () => {
+    it('scopes getEnvironmentBuildStatus to the authenticated workspace principal', async () => {
+      mockGetEnvironmentBuildStatus.mockResolvedValue({
+        failedStep: 'userSpace.setup',
+        id: 'build-ws-1',
+        phase: 'ENV_BUILD_PHASE_FAILED',
+        steps: [{ name: 'userSpace.setup', status: 'failed' }],
+      });
+
+      const runtime = remoteDeviceRuntime.factory(
+        workspaceExecutionContext(),
+      ) as RemoteDeviceExecutionRuntime;
+      const result = await runtime.getEnvironmentBuildStatus({ buildId: 'build-ws-1' });
+
+      expect(mockGetEnvironmentBuildStatus).toHaveBeenCalledWith(
+        { userId: 'user-1', workspaceId: 'ws-1' },
+        'build-ws-1',
+      );
+      expect(result.success).toBe(true);
+      expect(JSON.parse(result.content)).toMatchObject({
+        failedStep: 'userSpace.setup',
+        id: 'build-ws-1',
+      });
+    });
+
+    it('scopes getEnvironmentBuildLogs to the personal principal when no workspace is active', async () => {
+      mockGetEnvironmentBuildLogs.mockResolvedValue({
+        archived: true,
+        content: 'error: exit code 1\n',
+        eof: true,
+        nextOffset: '19',
+      });
+
+      const runtime = remoteDeviceRuntime.factory({
+        toolManifestMap: {},
+        userId: 'user-personal',
+      }) as RemoteDeviceExecutionRuntime;
+      const result = await runtime.getEnvironmentBuildLogs({
+        buildId: 'build-p-1',
+        limitBytes: 4096,
+        logOffset: '0',
+      });
+
+      expect(mockGetEnvironmentBuildLogs).toHaveBeenCalledWith(
+        { userId: 'user-personal' },
+        'build-p-1',
+        { limitBytes: 4096, logOffset: '0' },
+      );
+      expect(result.success).toBe(true);
+      expect(JSON.parse(result.content)).toMatchObject({
+        buildId: 'build-p-1',
+        content: 'error: exit code 1\n',
+        eof: true,
+      });
     });
   });
 });

@@ -141,4 +141,111 @@ describe('RemoteDeviceExecutionRuntime', () => {
       expect(result.content).toContain('listOnlineDevices');
     });
   });
+
+  describe('getEnvironmentBuildStatus', () => {
+    it('returns sanitized build status and strips any unexpected secret fields', async () => {
+      const getEnvironmentBuildStatus = vi.fn().mockResolvedValue({
+        cacheStats: { hits: 2, misses: 1 },
+        envId: 'env-1',
+        envRevisionId: 'rev-1',
+        errorMessage: 'apt-get failed',
+        failedStep: 'bake.packages',
+        id: 'build-1',
+        phase: 'ENV_BUILD_PHASE_FAILED',
+        secrets: { TOKEN: 'should-never-leak' },
+        steps: [
+          { cached: true, durationMs: '120', name: 'base', status: 'succeeded' },
+          {
+            durationMs: '4500',
+            errorMessage: 'package not found',
+            name: 'bake.packages',
+            status: 'failed',
+          },
+        ],
+      });
+
+      const runtime = new RemoteDeviceExecutionRuntime({
+        getEnvironmentBuildStatus,
+        queryDeviceList: async () => [],
+      });
+
+      const result = await runtime.getEnvironmentBuildStatus({ buildId: 'build-1' });
+
+      expect(getEnvironmentBuildStatus).toHaveBeenCalledWith('build-1');
+      expect(result.success).toBe(true);
+      expect(result.content).not.toContain('should-never-leak');
+      const parsed = JSON.parse(result.content);
+      expect(parsed).toMatchObject({
+        failedStep: 'bake.packages',
+        id: 'build-1',
+        phase: 'ENV_BUILD_PHASE_FAILED',
+      });
+      expect(parsed).not.toHaveProperty('secrets');
+    });
+
+    it('rejects an empty buildId', async () => {
+      const runtime = makeRuntime([]);
+      const result = await runtime.getEnvironmentBuildStatus({ buildId: '   ' });
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('buildId');
+    });
+
+    it('reports unavailable when the host does not wire build diagnostics', async () => {
+      const runtime = makeRuntime([]);
+      const result = await runtime.getEnvironmentBuildStatus({ buildId: 'build-1' });
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('not available');
+    });
+  });
+
+  describe('getEnvironmentBuildLogs', () => {
+    it('returns sanitized incremental logs with offset and limitBytes', async () => {
+      const getEnvironmentBuildLogs = vi.fn().mockResolvedValue({
+        archived: false,
+        content: 'Step 1/2: installing packages\n',
+        eof: false,
+        nextOffset: '29',
+        secretHeader: 'must-not-leak',
+      });
+
+      const runtime = new RemoteDeviceExecutionRuntime({
+        getEnvironmentBuildLogs,
+        queryDeviceList: async () => [],
+      });
+
+      const result = await runtime.getEnvironmentBuildLogs({
+        buildId: 'build-1',
+        limitBytes: 8192,
+        logOffset: '0',
+      });
+
+      expect(getEnvironmentBuildLogs).toHaveBeenCalledWith('build-1', {
+        limitBytes: 8192,
+        logOffset: '0',
+      });
+      expect(result.success).toBe(true);
+      expect(result.content).not.toContain('must-not-leak');
+      expect(JSON.parse(result.content)).toEqual({
+        archived: false,
+        buildId: 'build-1',
+        content: 'Step 1/2: installing packages\n',
+        eof: false,
+        nextOffset: '29',
+      });
+    });
+
+    it('surfaces authorization errors from the host service', async () => {
+      const runtime = new RemoteDeviceExecutionRuntime({
+        getEnvironmentBuildLogs: vi
+          .fn()
+          .mockRejectedValue(new Error('build does not belong to this scope')),
+        queryDeviceList: async () => [],
+      });
+
+      const result = await runtime.getEnvironmentBuildLogs({ buildId: 'build-other' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('does not belong to this scope');
+    });
+  });
 });
