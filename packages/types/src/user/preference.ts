@@ -202,6 +202,8 @@ export const UserGuideSchema = z.object({
    * tell user that uploaded files can be found in knowledge base
    */
   uploadFileInKnowledgeBase: z.boolean().optional(),
+
+  whatsNew: z.array(z.string()).optional(),
 });
 
 export type UserGuide = z.infer<typeof UserGuideSchema>;
