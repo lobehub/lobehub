@@ -169,11 +169,11 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
- * - `device:read` — listing the user's devices, to pick one for a run
  * - `emoji:write` — the user's own custom emojis
  * - `trace:read` — reading agent run traces
  *
- * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`).
+ * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`),
+ * which also carries the issuable `device:read` to pick a device for a run.
  */
 export const INTERNAL_API_KEY_SCOPES = [
   'acceptance:read',
@@ -181,7 +181,6 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
-  'device:read',
   'emoji:write',
   'trace:read',
 ] as const;
@@ -843,7 +842,7 @@ export const requiredApiKeyScopeForTrpc = (
  * names what it needs, and the user sees each capability on the consent page.
  */
 export const OAUTH_API_SCOPES = API_KEY_SCOPES.filter(
-  (scope): scope is Exclude<ApiKeyScope, typeof API_KEY_FULL_ACCESS_SCOPE> =>
+  (scope): scope is Exclude<(typeof API_KEY_SCOPES)[number], typeof API_KEY_FULL_ACCESS_SCOPE> =>
     scope !== API_KEY_FULL_ACCESS_SCOPE,
 );
 

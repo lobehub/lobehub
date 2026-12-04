@@ -21,7 +21,6 @@ import { useTranslation } from 'react-i18next';
 
 import { API_KEY_FULL_ACCESS_SCOPE, type ApiKeyScope } from '@/const/apiKeyScope';
 import { densityTokens } from '@/styles/density.stylex';
-import { type ApiKeyScope } from '@/const/apiKeyScope';
 import { type CreateApiKeyParams } from '@/types/apiKey';
 
 import ApiKeyDatePicker from '../ApiKeyDatePicker';

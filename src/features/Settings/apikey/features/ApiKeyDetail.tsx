@@ -13,7 +13,6 @@ import {
   isFullAccessApiKey,
 } from '@/const/apiKeyScope';
 import { densityTokens } from '@/styles/density.stylex';
-import { type ApiKeyScope } from '@/const/apiKeyScope';
 import { type ApiKeyItem, type UpdateApiKeyParams } from '@/types/apiKey';
 
 import ScopeSelector, {

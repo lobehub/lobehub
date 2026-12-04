@@ -4,6 +4,7 @@ import type { OpenApiUsageSummary } from '@/business/server/openapiUsage';
 import type {
   AgentUsageBucket,
   AgentUsageModelRow,
+  AgentUsageSourceStats,
   AgentUsageStats,
 } from '@/types/usage/usageRecord';
 
@@ -99,8 +100,12 @@ const AgentUsageBucketSchema = z
   } satisfies ShapeOf<AgentUsageBucket>)
   .strict();
 
+/** How a request was paid for: `system` is a real platform charge, `subscription` a list-price estimate. */
+const AgentUsageBillingSchema = z.enum(['subscription', 'system']);
+
 const AgentUsageModelRowSchema = z
   .object({
+    billing: AgentUsageBillingSchema,
     cost: z.number(),
     /** `provider/model`. */
     id: z.string(),
@@ -108,7 +113,23 @@ const AgentUsageModelRowSchema = z
     provider: z.string(),
     requests: z.number().int(),
     totalTokens: z.number(),
+    /** Tokens with no known amount: they add 0 to `cost`. */
+    unpriced: z.boolean().optional(),
   } satisfies ShapeOf<AgentUsageModelRow>)
+  .strict();
+
+const AgentUsageSourceStatsSchema = z
+  .object({
+    buckets: z.array(AgentUsageBucketSchema),
+    /** USD saved by cache reads. */
+    cacheSavings: z.number(),
+    /** USD: real charge for `system`, list-price estimate for `subscription`. */
+    totalCost: z.number(),
+    totalRequests: z.number().int(),
+    totalTokens: z.number(),
+    /** Requests whose amount is unknown; they add 0 to `totalCost`. */
+    unpricedRequests: z.number().int(),
+  } satisfies ShapeOf<AgentUsageSourceStats>)
   .strict();
 
 /**
@@ -119,6 +140,13 @@ export const AgentUsageStatsSchema = z
   .object({
     buckets: z.array(AgentUsageBucketSchema),
     byModel: z.array(AgentUsageModelRowSchema),
+    sources: z
+      .object({
+        subscription: AgentUsageSourceStatsSchema.optional(),
+        system: AgentUsageSourceStatsSchema.optional(),
+      })
+      .strict()
+      .describe('Per billing source; only sources with a request in range are present.'),
     summary: z
       .object({
         /** Cached share of input tokens, `0..1`. */
