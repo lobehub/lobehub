@@ -246,9 +246,9 @@ const SelfLearning = memo(() => {
           activeAgentId ? (
             <AgentBreadcrumb
               agentId={activeAgentId}
-              // Whenever the portrait is about one direction — drilled in, or the only one
-              // there is — say so in the trail; otherwise the headline reads like a page title.
-              extraItems={current ? [current.title] : undefined}
+              // Only a drilled-in direction gets its own crumb. The overview stops at
+              // Self-evolving even when it has one direction; the headline names it.
+              extraItems={domainId && current ? [current.title] : undefined}
               title={
                 domainId && current ? (
                   <Link to={urlJoin('/agent', activeAgentId, 'self-evolving')}>{t('title')}</Link>
