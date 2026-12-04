@@ -37,6 +37,29 @@ describe('dropTextlessAutocaptureClick', () => {
     expect(dropTextlessAutocaptureClick(e)).toBeNull();
   });
 
+  it('treats an empty or whitespace-only chain text as no text', () => {
+    const empty = event('$autocapture', {
+      $elements_chain: 'button:nth-child="1"nth-of-type="1"text=""',
+      $event_type: 'click',
+    });
+    const blank = event('$autocapture', {
+      $elements_chain: 'button:nth-child="1"nth-of-type="1"text="  "',
+      $event_type: 'click',
+    });
+
+    expect(dropTextlessAutocaptureClick(empty)).toBeNull();
+    expect(dropTextlessAutocaptureClick(blank)).toBeNull();
+  });
+
+  it('keeps a click whose chain text starts with an escaped quote', () => {
+    const e = event('$autocapture', {
+      $elements_chain: 'button:nth-child="1"nth-of-type="1"text=" \\"Save\\""',
+      $event_type: 'click',
+    });
+
+    expect(dropTextlessAutocaptureClick(e)).toBe(e);
+  });
+
   it('keeps a click when any ancestor in `$elements` has text', () => {
     const e = event('$autocapture', {
       $elements: [{ tag_name: 'svg' }, { $el_text: 'Save', tag_name: 'button' }],

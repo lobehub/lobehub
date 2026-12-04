@@ -11,9 +11,11 @@ type CaptureResult = Parameters<BeforeSendFn>[0];
  * string, e.g. `button.btn:nth-child="1"text="Save"`. posthog-js writes the
  * attributes of each element sorted and back to back after `:`, and escapes
  * quotes inside values as `\"`, so a real `text` key always follows `:` or the
- * closing `"` of the previous value, and is never followed by `\"`.
+ * closing `"` of the previous value, and is never followed by `\"`. The
+ * lookahead rejects an empty or whitespace-only value (`text=""`, `text="  "`),
+ * matching how `$el_text` is treated.
  */
-const CHAIN_TEXT_PATTERN = /[:"]text="/;
+const CHAIN_TEXT_PATTERN = /[:"]text="(?!\s*")/;
 
 const hasText = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 
@@ -44,6 +46,11 @@ const autocaptureHasText = (properties: Record<string, any>) => {
  * analysis, while every one of them is a billed PostHog event. Clicks with text,
  * `submit` / `change` autocapture, `$rageclick`, `$heatmap`, `$dead_click` and
  * custom events pass through untouched.
+ *
+ * Relies on posthog-js `mask_all_text` staying off (the default). With
+ * `mask_all_text: true`, posthog-js collects no `$el_text` at all, so every
+ * autocapture click would look textless and be dropped; remove this filter
+ * before turning that option on.
  *
  * @see https://posthog.com/docs/libraries/js/usage#amending-or-sampling-events
  */
