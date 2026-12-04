@@ -219,6 +219,14 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
       /** Options the runtime was constructed with, including per-channel overrides. */
       options: ConstructorOptions<T>;
     }) => ResponsesToolAnchoringMode | undefined;
+    /**
+     * Structured-output requests (`generateObject` / forced tool calls) on the
+     * Responses API must be sent as `store: false` + `stream: true` and their
+     * final response reassembled from the event stream. Subscription backends
+     * that reject non-streaming responses (ChatGPT Codex, #23891) set this;
+     * every other provider keeps the non-streaming round trip.
+     */
+    structuredOutputStreaming?: boolean;
   };
   videoGenerationCapabilities?:
     VideoGenerationCapabilities | ((model: string) => VideoGenerationCapabilities);

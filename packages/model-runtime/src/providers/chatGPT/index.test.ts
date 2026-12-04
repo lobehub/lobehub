@@ -133,10 +133,36 @@ describe('LobeChatGPTAI', () => {
     },
   );
 
+  const completedResponse = (overrides: Record<string, unknown> = {}) => ({
+    id: 'resp_1',
+    object: 'response',
+    created_at: 1,
+    status: 'completed',
+    model: 'gpt-5.6-sol',
+    output_text: '',
+    output: [],
+    usage: undefined,
+    error: null,
+    incomplete_details: null,
+    ...overrides,
+  });
+
+  const asResponseStream = (response: Record<string, unknown>) => {
+    const events = [
+      { type: 'response.created', response: { id: 'resp_1' } },
+      { type: 'response.completed', response },
+    ];
+    return {
+      [Symbol.asyncIterator]() {
+        return events[Symbol.iterator]();
+      },
+    } as never;
+  };
+
   it('uses the Responses Lite contract for structured output', async () => {
-    (instance['client'].responses.create as Mock).mockResolvedValue({
-      output_text: '{"city":"Hangzhou"}',
-    });
+    (instance['client'].responses.create as Mock).mockResolvedValue(
+      asResponseStream({ ...completedResponse(), output_text: '{"city":"Hangzhou"}' }),
+    );
 
     const result = await instance.generateObject(
       {
@@ -164,6 +190,8 @@ describe('LobeChatGPTAI', () => {
       ],
       model: 'gpt-5.6-sol',
       reasoning: { context: 'all_turns' },
+      store: false,
+      stream: true,
       text: {
         format: {
           name: 'location',
@@ -186,15 +214,18 @@ describe('LobeChatGPTAI', () => {
   });
 
   it('uses Responses Lite tools while preserving required tool choice', async () => {
-    (instance['client'].responses.create as Mock).mockResolvedValue({
-      output: [
-        {
-          arguments: '{"city":"Hangzhou"}',
-          name: 'extract_location',
-          type: 'function_call',
-        },
-      ],
-    });
+    (instance['client'].responses.create as Mock).mockResolvedValue(
+      asResponseStream({
+        ...completedResponse(),
+        output: [
+          {
+            arguments: '{"city":"Hangzhou"}',
+            name: 'extract_location',
+            type: 'function_call',
+          },
+        ],
+      }),
+    );
 
     const result = await instance.generateObject(
       {
@@ -241,6 +272,8 @@ describe('LobeChatGPTAI', () => {
       ],
       parallel_tool_calls: false,
       reasoning: { context: 'all_turns' },
+      store: false,
+      stream: true,
       tool_choice: 'required',
     });
     expect(request.safety_identifier).toBeUndefined();

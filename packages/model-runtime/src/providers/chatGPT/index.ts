@@ -68,6 +68,9 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
   },
   provider: ModelProvider.ChatGPT,
   responses: {
+    // The Codex backend requires structured-output requests to be stored-off and
+    // streamed; non-streaming ones fail with `400 Store must be set to false` (#23891).
+    structuredOutputStreaming: true,
     handlePayload: (payload) => {
       const handledPayload = openAIParams.responses?.handlePayload?.(payload) || payload;
       const { service_tier: _serviceTier, ...rest } = handledPayload;
