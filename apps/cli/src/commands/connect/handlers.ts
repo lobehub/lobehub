@@ -267,6 +267,14 @@ export function bindGatewayClientHandlers(
   // and serves one RBEP session on it.
   client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
     recordRequest();
-    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    const endActivity = activity?.begin();
+    handleExecSessionOpen(
+      client.getGatewayUrl(),
+      request,
+      { error, info },
+      {
+        onSettled: endActivity,
+      },
+    );
   });
 }

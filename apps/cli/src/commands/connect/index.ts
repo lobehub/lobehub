@@ -634,11 +634,16 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const nativeRuntimes = createRuntimeProbeCache(probeNativeRuntimes);
 
   // Tool calls and RPCs report themselves through `begin()`; agent runs (which
-  // outlive their dispatch), background shells and tunnels are polled.
+  // outlive their dispatch), background shells, tunnels and interactive
+  // terminals (with recent shell I/O) are polled.
+  const TERMINAL_ACTIVITY_IDLE_MS = 15 * 60 * 1000;
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => countActiveTasks() > 0 || client.activeTunnelCount > 0,
+        isBusy: () =>
+          countActiveTasks() > 0 ||
+          client.activeTunnelCount > 0 ||
+          terminals.getActiveSessionCount(TERMINAL_ACTIVITY_IDLE_MS) > 0,
         logger: { debug },
       })
     : undefined;
