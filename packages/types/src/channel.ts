@@ -466,6 +466,8 @@ export type ChannelJobBlockCode =
   | 'device_required'
   | 'directory_locked'
   | 'member_busy'
+  | 'topic_awaiting_human'
+  | 'topic_busy'
   | 'unavailable'
   | 'workspace_changed';
 
