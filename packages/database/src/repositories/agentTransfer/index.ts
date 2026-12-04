@@ -13,6 +13,9 @@ import {
   rewriteMessageScopeForTopics,
   rewriteResidualMessageScope,
 } from '../../models/agentTransferJob';
+import { remapCheckpointConfig } from '../../models/task/checkpoint';
+import { nextSeqIn } from '../../models/task/transfer';
+import { DEFAULT_TASK_IDENTIFIER_PREFIX } from '../../models/task/utils';
 import {
   hasForeignTopicComments,
   syncTopicCommentsOnTopicTransfer,
@@ -431,19 +434,70 @@ const transferAgents = async (
     // personal rows keep the schema default (`visibility='public'`) but ignore
     // it, whereas workspace rows honor it — without this cascade a `private`
     // transfer would silently downgrade to workspace-public.
-    const movedTasks = await trx
-      .update(tasks)
-      .set({
-        createdByUserId: targetUserId,
-        updatedAt: tasks.updatedAt,
-        workspaceId: targetWorkspaceId,
-        ...visibilityUpdate,
-      })
-      .where(
-        or(inArray(tasks.assigneeAgentId, agentIds), inArray(tasks.createdByAgentId, agentIds)),
-      )
-      .returning({ id: tasks.id });
-    const movedTaskIds = movedTasks.map((task) => task.id);
+    const taskFilter = or(
+      inArray(tasks.assigneeAgentId, agentIds),
+      inArray(tasks.createdByAgentId, agentIds),
+    );
+    const sameTaskScope = targetWorkspaceId
+      ? targetWorkspaceId === ctx.workspaceId
+      : !ctx.workspaceId && targetUserId === ctx.userId;
+
+    let movedTaskIds: string[];
+    if (sameTaskScope) {
+      const movedTasks = await trx
+        .update(tasks)
+        .set({
+          createdByUserId: targetUserId,
+          updatedAt: tasks.updatedAt,
+          workspaceId: targetWorkspaceId,
+          ...visibilityUpdate,
+        })
+        .where(taskFilter)
+        .returning({ id: tasks.id });
+      movedTaskIds = movedTasks.map((task) => task.id);
+    } else {
+      const tasksToMove = await trx
+        .select({
+          config: tasks.config,
+          id: tasks.id,
+          identifier: tasks.identifier,
+          seq: tasks.seq,
+        })
+        .from(tasks)
+        .where(taskFilter)
+        .orderBy(asc(tasks.seq), asc(tasks.createdAt), asc(tasks.id));
+
+      movedTaskIds = tasksToMove.map((task) => task.id);
+      if (tasksToMove.length > 0) {
+        // Reallocate seq + identifier in the target scope so moving tasks across
+        // scopes does not collide with `tasks_identifier_workspace_id_unique` or
+        // `tasks_identifier_idx`.
+        const baseSeq = await nextSeqIn(trx as LobeChatDatabase, targetWorkspaceId, targetUserId);
+        const relocations = tasksToMove.map((task, index) => ({
+          source: task,
+          target: {
+            id: task.id,
+            identifier: `${DEFAULT_TASK_IDENTIFIER_PREFIX}-${baseSeq + index}`,
+          },
+        }));
+        for (const [index, task] of tasksToMove.entries()) {
+          const seq = baseSeq + index;
+          const identifier = `${DEFAULT_TASK_IDENTIFIER_PREFIX}-${seq}`;
+          await trx
+            .update(tasks)
+            .set({
+              config: remapCheckpointConfig(task.config, relocations),
+              createdByUserId: targetUserId,
+              identifier,
+              seq,
+              updatedAt: tasks.updatedAt,
+              workspaceId: targetWorkspaceId,
+              ...visibilityUpdate,
+            })
+            .where(eq(tasks.id, task.id));
+        }
+      }
+    }
 
     if (movedTaskIds.length > 0) {
       await trx
