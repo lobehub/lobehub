@@ -91,6 +91,7 @@ import { printConnectStatus } from '../connectStatus';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
+import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
 
 /** Longest a clean stop waits to push pending device health samples. */
@@ -187,6 +188,7 @@ export function registerConnectCommand(program: Command) {
 
   // Subcommands
   registerConnectExternalCommand(connectCmd);
+  registerConnectHostedCommand(connectCmd);
 
   connectCmd.command('stop').description('Stop the background daemon process').action(handleStop);
 

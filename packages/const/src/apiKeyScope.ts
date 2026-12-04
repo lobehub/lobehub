@@ -149,6 +149,23 @@ export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
   API_KEY_SCOPE_SET.has(scope);
 
 /**
+ * An agent inbox key: what a hosted External Agent (one that runs on its own platform, with no
+ * machine of ours to run on) holds to take the runs queued for it and post their replies, as that
+ * one agent. Its only scope is `agent-inbox:<agentId>`, which `isValidApiKeyScope` rejects, so it
+ * is minted only by `agent.createInboxKey`. Both API key entry points accept it on the agent
+ * inbox endpoints alone (`/api/v1/agent/inbox`); tRPC refuses it outright.
+ */
+export const AGENT_INBOX_SCOPE_PREFIX = 'agent-inbox:';
+
+export const agentInboxScope = (agentId: string) => `${AGENT_INBOX_SCOPE_PREFIX}${agentId}`;
+
+/** The agent an inbox key speaks for, or `undefined` for every other key. */
+export const resolveAgentInboxAgentId = (scopes?: string[] | null): string | undefined => {
+  const scope = scopes?.find((s) => s.startsWith(AGENT_INBOX_SCOPE_PREFIX));
+  return scope ? scope.slice(AGENT_INBOX_SCOPE_PREFIX.length) || undefined : undefined;
+};
+
+/**
  * `NULL` (legacy key) and `['*']` both mean full access.
  */
 export const isFullAccessApiKey = (scopes?: string[] | null): boolean =>
