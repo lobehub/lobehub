@@ -44,6 +44,15 @@ const styles = stylex.create({
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
+  /* Closes the row, so the mark lines up down the menu against the edge; a
+     picked row's check sits just before it rather than after it. */
+  trailing: {
+    display: 'flex',
+    flex: 'none',
+    gap: '8px',
+    alignItems: 'center',
+    marginInlineStart: 'auto',
+  },
   optionActive: {
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
     backgroundImage: 'none',
@@ -158,6 +167,12 @@ export interface OptionRowProps {
   /** Several tags, each in its own pill rather than one pill holding them all. */
   tags?: ReactNode[];
   testId?: string;
+  /**
+   * A passive mark at the row's end, such as who owns it. Unlike `extra` it is
+   * part of the row: a click on it picks the row, and it dims with it. It ends
+   * the row, so a picked row shows its check just before it.
+   */
+  trailing?: ReactNode;
   /** Restyles the row; applied last so it wins over the defaults. */
   xstyle?: stylex.StyleXStyles;
 }
@@ -178,6 +193,7 @@ const OptionRow = memo<OptionRowProps>(
     tag,
     tags,
     testId,
+    trailing,
     xstyle,
   }) => (
     <div
@@ -238,8 +254,17 @@ const OptionRow = memo<OptionRowProps>(
           {extra}
         </div>
       ) : null}
+      {trailing ? (
+        <div data-option-trailing {...stylex.props(styles.trailing, disabled && styles.dimmed)}>
+          {/* The group already dims, so the check does not dim a second time. */}
+          {active && !arrow ? (
+            <Icon className={stylex.props(styles.check).className} icon={CheckIcon} size={14} />
+          ) : null}
+          {trailing}
+        </div>
+      ) : null}
       {arrow ? <Icon icon={ChevronRightIcon} size={14} /> : null}
-      {active && !arrow ? (
+      {active && !arrow && !trailing ? (
         <Icon
           className={stylex.props(styles.check, disabled && styles.dimmed).className}
           icon={CheckIcon}
