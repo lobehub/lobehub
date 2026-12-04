@@ -210,7 +210,11 @@ describe('connect native agent runtimes', () => {
     /** @example Only a successful native handshake is advertised in machine-readable output. */
     expect(output).toHaveBeenCalledWith(
       JSON.stringify({
-        supportedAgentRuntimes: ['codex-app-server-v1', 'codex-collaboration-mode-v1'],
+        supportedAgentRuntimes: [
+          'codex-app-server-v1',
+          'codex-collaboration-mode-v1',
+          'codex-account-routing-v1',
+        ],
       }),
     );
     /** @example Capability discovery does not consume a user login or gateway connection. */
@@ -242,6 +246,7 @@ describe('connect native agent runtimes', () => {
     expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
       'codex-app-server-v1',
       'codex-collaboration-mode-v1',
+      'codex-account-routing-v1',
     ]);
   });
 
@@ -259,7 +264,9 @@ describe('connect native agent runtimes', () => {
       type: 'system_info_request',
     });
     /** @example A later unsupported binary revokes the previous capability. */
-    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([]);
+    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
+      'codex-account-routing-v1',
+    ]);
     expect(codexProbe.connect).toHaveBeenCalledTimes(2);
   });
 });

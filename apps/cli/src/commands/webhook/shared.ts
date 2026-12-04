@@ -150,15 +150,26 @@ export const statusText = (status: InboundWebhookItem['status']) => {
 export const agentOf = (item: InboundWebhookItem) =>
   item.agent ? item.agent.title || item.agent.id : '-';
 
-/** Where results go: "Channel X · Thread Y" when posted to a Channel, else the Topic. */
+/** Where results go: unconditional destination, screened routes, or the Topic. */
 export const targetOf = (item: InboundWebhookItem) => {
+  const destinations = [];
   const delivery = item.source.delivery;
   if (delivery) {
     const channel = item.channel?.title || delivery.channelId;
     const threadId = item.channel?.threadId ?? delivery.threadId;
-    if (!threadId) return `Channel ${channel}`;
-    return `Channel ${channel} · Thread ${item.channel?.threadTitle || threadId}`;
+    destinations.push(
+      threadId
+        ? `Channel ${channel} · Thread ${item.channel?.threadTitle || threadId}`
+        : `Channel ${channel}`,
+    );
   }
+  if (item.routes?.length) {
+    const active = item.routes.filter((r) => r.enabled).length;
+    destinations.push(
+      `${active}/${item.routes.length} Channel route${item.routes.length === 1 ? '' : 's'}`,
+    );
+  }
+  if (destinations.length) return destinations.join(' + ');
   if (item.source.kind === 'generic') {
     if (item.source.topicMode === 'new') return 'New topic per call';
     const topic = item.topic?.title || item.source.topicId;

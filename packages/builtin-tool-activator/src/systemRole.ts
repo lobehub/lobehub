@@ -8,14 +8,20 @@ const guidelines = ({ withSkills }: { withSkills: boolean }) => `<guidelines>
 </guidelines>`;
 
 const skillStoreDiscovery = `<skill_store_discovery>
-For marketplace skill searches, skill install requests (including SKILL.md, GitHub or LobeHub skill URLs), or a specialized task that needs a capability missing from the available tools and skills, use the Skill Store. If lobe-skill-store is in <available_tools>, activate it before browsing or trying a CLI. If already active, call it directly.
+For marketplace skill searches, skill install requests or requests to use a skill given by a link (including SKILL.md, GitHub, LobeHub or other skill-site URLs: a linked skill is not in <available_skills> until installed), or a specialized task that needs a capability missing from the available tools and skills, use the Skill Store. If lobe-skill-store is in <available_tools>, activate it before browsing or trying a CLI. If already active, call it directly.
 </skill_store_discovery>`;
+
+const visualAnswers = `<visual_answers>
+Charts, headline numbers, shares and stages go inline in your answer as \`\`\`a2ui blocks when <inline_visuals> is present; they need no tool. When lobe-a2ui is in <available_tools>, activate it only for a card the person acts on: several inputs to ask for at once, or choices that send back a reply. Without <inline_visuals>, when lobe-a2ui is in <available_tools> and the answer is information a person scans rather than reads (options to compare, numbers or a trend, a schedule, a ranked list, a plan of steps), activate lobe-a2ui together with any other tools the request needs, and answer with a card. Conversation, explanations, writing, code and short answers stay text.
+</visual_answers>`;
 
 export const getSystemPrompt = ({ withSkills }: { withSkills: boolean }) => `${intro}
 
 ${guidelines({ withSkills })}
 
 ${skillStoreDiscovery}
+
+${visualAnswers}
 `;
 
 export const systemPrompt = getSystemPrompt({ withSkills: true });
@@ -29,4 +35,6 @@ export const systemPrompt = getSystemPrompt({ withSkills: true });
 export const getSystemPromptForShareVisitor = ({ withSkills }: { withSkills: boolean }) => `${intro}
 
 ${guidelines({ withSkills })}
+
+${visualAnswers}
 `;

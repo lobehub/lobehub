@@ -7,6 +7,7 @@ const REASONS = new Set<AccountPoolUnavailableErrorData['reason']>([
   'exhausted',
   'not-found',
   'offline',
+  'outdated',
   'provider-mismatch',
 ]);
 

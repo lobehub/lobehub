@@ -1,4 +1,4 @@
-import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
+import type { AgentRunLlmExecutor, AgentRunToolChoice } from '@lobechat/agent-runtime';
 import type { BotPlatformContext } from '@lobechat/context-engine';
 import type {
   AgentSenderMetadata,
@@ -22,6 +22,10 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { ClientRunSnapshot } from '@/server/services/agentRuntime/foregroundOperation';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import type { EvalRuntimeContext } from '@/server/services/agentRuntime/types';
+import type {
+  WebhookRouteGrant,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
@@ -396,6 +400,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * When undefined, falls back to prompt.slice(0, 50).
    */
   title?: string;
+  toolChoice?: AgentRunToolChoice;
   /**
    * Force the effective `chatConfig.toolMode` for this run. Set by IM bot
    * conversations where the user explicitly switched mode via `/mode` —
@@ -417,6 +422,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval
    */
   userInterventionConfig?: UserInterventionConfig;
+  [webhookRouteGrantKey]?: WebhookRouteGrant;
   /**
    * Server-only: the generic webhook thread a run starts for. Written to a
    * Topic the run creates as `metadata.webhook`, which is how later deliveries

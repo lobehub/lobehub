@@ -3,6 +3,7 @@ import debug from 'debug';
 import type { OpenAIChatMessage } from '@/types/index';
 
 import { ContextEngine } from '../../pipeline';
+import { isModelPromptFeatureEnabled } from '../../policies/modelPromptPolicy';
 import {
   ActivationResultTrimProcessor,
   AgentCouncilFlattenProcessor,
@@ -34,6 +35,7 @@ import {
   VerifyMessageProcessor,
 } from '../../processors';
 import {
+  A2UI_TOOL_ID,
   ActiveTopicDocumentContextInjector,
   AgentAccountContextInjector,
   AgentBuilderContextInjector,
@@ -57,16 +59,15 @@ import {
   GroupAgentBuilderContextInjector,
   GroupContextInjector,
   HistorySummaryProvider,
+  InlineVisualsProvider,
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
-  OnboardingActionHintInjector,
-  OnboardingContextInjector,
-  OnboardingSyntheticStateInjector,
   PlanInjector,
   ProjectContextInjector,
   ProjectInstructionsInjector,
   RuntimeAdditionalContextProvider,
+  SandboxChangesInjector,
   selectActivatedSkills,
   SelectedSkillInjector,
   selectToolPromptManifests,
@@ -214,12 +215,12 @@ export class MessagesEngine {
       messages,
       agentBuilderContext,
       botPlatformContext,
+      inlineVisuals,
       workspaceContext,
       discordContext,
       connectorOwnershipNote,
       evalContext,
       projectInstructions,
-      onboardingContext,
       agentManagementContext,
       groupAgentBuilderContext,
       additionalContexts,
@@ -227,6 +228,7 @@ export class MessagesEngine {
       agentDocuments,
       agentDocumentChanges,
       skillChanges,
+      sandboxChanges,
       revokedDocumentReads,
       planTodo,
       userMemory,
@@ -331,6 +333,9 @@ export class MessagesEngine {
     const isSkillStoreReachable =
       (toolsConfig?.manifests ?? []).some((m) => m.identifier === SKILL_STORE_TOOL_ID) ||
       (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === SKILL_STORE_TOOL_ID);
+    const isA2uiReachable =
+      (toolsConfig?.manifests ?? []).some((m) => m.identifier === A2UI_TOOL_ID) ||
+      (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === A2UI_TOOL_ID);
 
     // Shared config for all agent document injectors
     const agentDocConfig = {
@@ -418,11 +423,23 @@ export class MessagesEngine {
         context: workspaceContext,
         enabled: !!workspaceContext,
       }),
+      // Charts and headline numbers drawn inline as ```a2ui fences. Only where the card tool is
+      // reachable (the client renders A2UI), never on bot platforms, which show the raw fence,
+      // never when the run's host reads its reply somewhere that cannot draw fences, and only for
+      // models evaluated to write valid cards.
+      new InlineVisualsProvider({
+        enabled:
+          inlineVisuals !== false &&
+          isA2uiReachable &&
+          !botPlatformContext &&
+          isModelPromptFeatureEnabled('inlineVisuals', model),
+      }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM
       // sees neither the manifests nor the discovery prompt.
       new SkillContextProvider({
         canActivateSkill,
+        canInstallSkill: isSkillStoreReachable,
         enabled:
           isAgentMode && !!(skillsConfig?.enabledSkills && skillsConfig.enabledSkills.length > 0),
         enabledSkills: skillsConfig?.enabledSkills,
@@ -498,11 +515,6 @@ export class MessagesEngine {
         enabled: isGroupAgentBuilderEnabled,
         groupContext: groupAgentBuilderContext,
       }),
-      // Onboarding context (phase guidance + document contents — stable, cacheable)
-      new OnboardingContextInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
 
       // =============================================
       // Phase 4: User Message Augmentation
@@ -529,6 +541,10 @@ export class MessagesEngine {
         changes: skillChanges,
         enabled: isAgentMode && !!skillChanges,
       }),
+      // Cloud-sandbox change notes → the user message each belongs to (the
+      // sandbox workspace / uploaded-files blocks render a snapshot; these say
+      // what changed since).
+      new SandboxChangesInjector({ changes: sandboxChanges, enabled: !!sandboxChanges }),
       // Active topic document → last user message, for continuing document work outside page scope
       new ActiveTopicDocumentContextInjector({
         activeTopicDocument: initialContext?.activeTopicDocument,
@@ -581,16 +597,6 @@ export class MessagesEngine {
       new GoalContextSyntheticInjector({
         enabled: !!initialContext?.goalOverview,
         overview: initialContext?.goalOverview,
-      }),
-      // Onboarding synthetic state (fake getOnboardingState tool call pair to drive action loop)
-      new OnboardingSyntheticStateInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
-      // Onboarding action hints (phase-specific tool call reminders)
-      new OnboardingActionHintInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
       }),
       // Todo list (standalone virtual tail message)
       new TodoInjector({

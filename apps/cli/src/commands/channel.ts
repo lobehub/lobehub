@@ -3,8 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { projectChannelHistory } from '@lobechat/prompts/channel';
 import type { Command } from 'commander';
 
-import { getTrpcClient } from '../api/client';
+import { getChannelApi } from '../api/channel';
+import {
+  getChannelUserApi,
+  listOwnChannels,
+  listOwnThreads,
+  readOwnHistory,
+} from '../api/channelUser';
 import { outputJson } from '../utils/format';
+import { hasOperationToken } from './goal/reads';
 
 const numberOption = (value: string) => {
   const result = Number(value);
@@ -13,16 +20,22 @@ const numberOption = (value: string) => {
   return result;
 };
 
+const NO_RUN_CHANNEL =
+  'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
+
 /**
- * Operation-scoped: reads stay in the run's Channel (its own conversation, or another Thread of
- * it by `--thread`), and an Agent it asks is asked as the run's Agent. Never falls back to the device
- * owner's account.
+ * Two credentials, never mixed:
+ * - A run's operation token: reads stay in the run's Channel (its own conversation, or another
+ *   Thread of it by `--thread`), and an Agent it asks is asked as the run's Agent.
+ * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
+ *   caller is a member of, checked like the app checks it, and Threads can be archived.
+ * An operation-token run never falls back to the device owner's account.
  */
 export const registerChannelCommand = (program: Command) => {
   const channel = program
     .command('channel')
     .description(
-      'Read the current Agent run’s Channel conversation, and ask Agents in other Channels',
+      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read and archive Threads of your Channels',
     );
   channel
     .command('history')
@@ -31,39 +44,72 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Messages per page (1–20, default 10)', numberOption)
     .option(
       '--thread <threadId>',
-      'Read another Thread of this Channel (from `channel threads`) live, instead of your own conversation',
+      'Read another Thread of this Channel (from `channel threads`), or of --exchange, live',
     )
+    .option(
+      '--exchange <channelId>',
+      'Read, within this run, your conversation with another Agent (the `exchange` of your report)',
+    )
+    .option('--channel <channelId>', 'Read this Channel as yourself, with your own login')
     .option('--json', 'Print structured JSON')
-    .action(async (options: { before?: number; limit?: number; thread?: string }) => {
-      const client = await getTrpcClient();
-      outputJson(
-        projectChannelHistory(
-          await client.channel.readMessages.query({
-            beforeSequence: options.before,
-            limit: options.limit,
-            threadId: options.thread,
-          }),
-        ),
-      );
-    });
+    .action(
+      async (options: {
+        before?: number;
+        channel?: string;
+        exchange?: string;
+        limit?: number;
+        thread?: string;
+      }) => {
+        if (options.channel) {
+          outputJson(
+            await readOwnHistory(await getChannelUserApi(), {
+              before: options.before,
+              channelId: options.channel,
+              limit: options.limit,
+              threadId: options.thread,
+            }),
+          );
+          return;
+        }
+        if (!hasOperationToken()) throw new Error(NO_RUN_CHANNEL);
+        const channel = await getChannelApi();
+        outputJson(
+          projectChannelHistory(
+            await channel.readMessages.query({
+              beforeSequence: options.before,
+              channelId: options.exchange,
+              limit: options.limit,
+              threadId: options.thread,
+            }),
+          ),
+        );
+      },
+    );
   channel
     .command('message <id>')
     .description('Read a full public message and its attachment links')
     .option('--offset <characters>', 'Continue at nextOffset', numberOption)
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
+    .option('--exchange <channelId>', 'The conversation `history --exchange` returned it from')
     .option('--json', 'Print structured JSON')
-    .action(async (messageId: string, options: { offset?: number; thread?: string }) => {
-      const client = await getTrpcClient();
-      outputJson(
-        projectChannelHistory(
-          await client.channel.readMessage.query({
-            messageId,
-            offset: options.offset,
-            threadId: options.thread,
-          }),
-        ),
-      );
-    });
+    .action(
+      async (
+        messageId: string,
+        options: { exchange?: string; offset?: number; thread?: string },
+      ) => {
+        const channel = await getChannelApi();
+        outputJson(
+          projectChannelHistory(
+            await channel.readMessage.query({
+              channelId: options.exchange,
+              messageId,
+              offset: options.offset,
+              threadId: options.thread,
+            }),
+          ),
+        );
+      },
+    );
   channel
     .command('react <messageId> <emoji>')
     .description(
@@ -74,9 +120,9 @@ export const registerChannelCommand = (program: Command) => {
     .option('--json', 'Print structured JSON')
     .action(
       async (messageId: string, emoji: string, options: { remove?: boolean; thread?: string }) => {
-        const client = await getTrpcClient();
+        const channel = await getChannelApi();
         outputJson(
-          await client.channel.react.mutate({
+          await channel.react.mutate({
             emoji,
             messageId,
             remove: options.remove,
@@ -91,36 +137,90 @@ export const registerChannelCommand = (program: Command) => {
     .option('--active', 'Only Threads where you have a queued or running reply')
     .option('--before <threadId>', 'Exclusive cursor: nextBefore of the previous page')
     .option('--limit <count>', 'Threads per page (1–20, default 10)', numberOption)
+    .option('--channel <channelId>', 'List every Thread of this Channel as yourself')
+    .option('--status <status>', 'With --channel: only `active` or `archived` Threads', (value) => {
+      if (value !== 'active' && value !== 'archived')
+        throw new Error('Expected `active` or `archived`');
+      return value as 'active' | 'archived';
+    })
     .option('--json', 'Print structured JSON')
-    .action(async (options: { active?: boolean; before?: string; limit?: number }) => {
-      const client = await getTrpcClient();
-      outputJson(
-        await client.channel.listThreads.query({
-          activeOnly: options.active,
-          before: options.before,
-          limit: options.limit,
-        }),
-      );
-    });
+    .action(
+      async (options: {
+        active?: boolean;
+        before?: string;
+        channel?: string;
+        limit?: number;
+        status?: 'active' | 'archived';
+      }) => {
+        if (options.channel) {
+          outputJson(
+            await listOwnThreads(await getChannelUserApi(), {
+              channelId: options.channel,
+              status: options.status,
+            }),
+          );
+          return;
+        }
+        if (!hasOperationToken()) throw new Error(NO_RUN_CHANNEL);
+        const channel = await getChannelApi();
+        outputJson(
+          await channel.listThreads.query({
+            activeOnly: options.active,
+            before: options.before,
+            limit: options.limit,
+          }),
+        );
+      },
+    );
   channel
     .command('list')
     .description(
-      'List the Channels your requester belongs to and the Agents in each, to find where to reach an Agent',
+      'List the Channels your requester (or, with your own login, you) belong to and the Agents in each',
     )
     .option('--agent <agentId>', 'Only Channels this Agent is a member of')
     .option('--query <text>', 'Match the Channel title or an Agent name')
     .option('--limit <count>', 'Channels to return (1–20, default 10)', numberOption)
     .option('--json', 'Print structured JSON')
     .action(async (options: { agent?: string; limit?: number; query?: string }) => {
-      const client = await getTrpcClient();
+      if (!hasOperationToken()) {
+        outputJson(
+          await listOwnChannels(await getChannelUserApi(), {
+            agentId: options.agent,
+            limit: options.limit,
+            query: options.query,
+          }),
+        );
+        return;
+      }
+      const channel = await getChannelApi();
       outputJson(
-        await client.channel.listChannels.query({
+        await channel.listChannels.query({
           agentId: options.agent,
           limit: options.limit,
           query: options.query,
         }),
       );
     });
+  for (const [name, archived] of [
+    ['archive-thread', true],
+    ['unarchive-thread', false],
+  ] as const) {
+    channel
+      .command(`${name} <threadId>`)
+      .description(
+        archived
+          ? 'Archive a Thread as yourself, like archiving it in the app'
+          : 'Bring an archived Thread back, as yourself',
+      )
+      .requiredOption('--channel <channelId>', 'The Channel the Thread belongs to')
+      .option('--json', 'Print structured JSON')
+      .action(async (threadId: string, options: { channel: string }) => {
+        const api = await getChannelUserApi();
+        const input = { channelId: options.channel, threadId };
+        await (archived ? api.archiveThread.mutate(input) : api.unarchiveThread.mutate(input));
+        outputJson({ archived, channelId: options.channel, threadId });
+      });
+  }
   channel
     .command('send <channelId>')
     .description(
@@ -135,9 +235,9 @@ export const registerChannelCommand = (program: Command) => {
         channelId: string,
         options: { agent: string; content: string; requestKey?: string },
       ) => {
-        const client = await getTrpcClient();
+        const channel = await getChannelApi();
         outputJson(
-          await client.channel.sendMessage.mutate({
+          await channel.sendMessage.mutate({
             agentIds: [options.agent],
             channelId,
             content: options.content,

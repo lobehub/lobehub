@@ -32,7 +32,7 @@ const styles = createStaticStyles(({ css }) => ({
     overflow: hidden;
 
     font-size: 12px;
-    line-height: 1.2;
+    line-height: 1.3;
     color: ${cssVar.colorTextTertiary};
     text-overflow: ellipsis;
     white-space: nowrap;

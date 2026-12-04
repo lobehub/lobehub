@@ -1,5 +1,6 @@
 import type { TrashCountByType, TrashItem } from '@lobechat/types';
 
+import { forgetThreadRemovals } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   cacheScope,
@@ -10,7 +11,6 @@ import {
 } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { type TrashCountFilter, trashService, type TrashViewFilter } from '@/services/trash';
-import { channelActions } from '@/store/channel';
 import type { StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -222,7 +222,7 @@ export class TrashActionImpl {
       .filter((item) => item.resourceType === 'channelThread')
       .map((item) => item.resourceId);
     // The Channel store keeps hiding deleted threads; a restored one keeps its ID.
-    if (threadIds.length > 0) channelActions.forgetThreadRemovals(threadIds);
+    if (threadIds.length > 0) forgetThreadRemovals(threadIds);
     if (outcome.restored.length > 0) void this.revalidateRestoredScopes();
     return outcome;
   };

@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { createAgentShareAuthorizationObserver } from '@/business/server/agent-share/authorizationObserver';
 import { getAgentShareMonthlySpend } from '@/business/server/agent-share/spendGate';
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { getAddressBook } from '@/business/server/contact/addressBook';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
@@ -25,7 +26,6 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentService } from '@/server/services/agent';
 import { listShareGrantableSkills } from '@/server/services/agentShare/grantableSkills';
 import { buildSharedAgentData } from '@/server/services/agentShare/sharedAgentData';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
 import { assertAgentShareCreationEnabled } from './_helpers/agentShareFeatureGate';

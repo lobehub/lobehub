@@ -10,6 +10,8 @@
 import { LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
 
+import { businessServerRuntimes } from '@/business/server/tool-runtimes';
+
 import type { ToolExecutionContext } from '../types';
 import { a2uiRuntime } from './a2ui';
 import { acceptanceEvidenceRuntime } from './acceptanceEvidence';
@@ -29,7 +31,6 @@ import { briefRuntime } from './brief';
 import { browserRuntime } from './browser';
 import { calculatorRuntime } from './calculator';
 import { canvasRuntime } from './canvas';
-import { channelRuntime } from './channel';
 import { cloudSandboxRuntime } from './cloudSandbox';
 import { credsRuntime } from './creds';
 import { dashboardRuntime } from './dashboard';
@@ -60,7 +61,7 @@ import { verifyResultRuntime } from './verifyResult';
 import { videoGenerationRuntime } from './videoGeneration';
 import { webBrowsingRuntime } from './webBrowsing';
 import { webhookRuntime } from './webhook';
-import { webOnboardingRuntime } from './webOnboarding';
+import { webhookDeliveryRuntime } from './webhookDelivery';
 import { workRuntime } from './work';
 
 /**
@@ -81,8 +82,8 @@ const registerRuntimes = (runtimes: ServerRuntimeRegistration[]) => {
 registerRuntimes([
   mcpEventsRuntime,
   webhookRuntime,
+  webhookDeliveryRuntime,
   workRuntime,
-  channelRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,
   agentAccountRuntime,
@@ -120,7 +121,6 @@ registerRuntimes([
   videoGenerationRuntime,
   knowledgeBaseRuntime,
   attachmentsRuntime,
-  webOnboardingRuntime,
   lobeAgentRuntime,
   selfFeedbackIntentRuntime,
   agentSignalSkillManagementRuntime,
@@ -130,6 +130,9 @@ registerRuntimes([
   pageAgentRuntime,
   verifyResultRuntime,
 ]);
+
+// Builtin tools that ship outside the core set.
+registerRuntimes(businessServerRuntimes);
 
 // Goal calls approved after the rename still name the tool `lobe-goal`.
 serverRuntimeFactories.set(LegacyGoalIdentifier, goalRuntime.factory);

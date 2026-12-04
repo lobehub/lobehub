@@ -18,7 +18,7 @@ export const SkillsManifest: BuiltinToolManifest = {
     runCommandApi,
     {
       description:
-        "Execute a shell command or script specified in a skill's instructions. Use this when a skill's content instructs you to run CLI commands (e.g., npx, npm, pip). The system automatically uses the current skill context from the most recent activateSkill call. Returns the command output.",
+        'Execute a command that needs resources bundled with the activated skill (its scripts, packages or config files). The system automatically uses the current skill context from the most recent activateSkill call. Run other commands, including generic CLI commands a skill mentions, with the general shell tool. Returns the command output.',
       humanIntervention: 'required',
       name: SkillsApiName.execScript,
       parameters: {

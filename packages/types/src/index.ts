@@ -20,10 +20,13 @@ export * from './auth';
 export * from './brief';
 export * from './channel';
 export * from './channelAsk';
+export * from './channelCli';
 export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
 export * from './channelReaction';
+export * from './channelReport';
+export * from './channelVoice';
 export * from './chunk';
 export * from './contact';
 export * from './conversation';
@@ -124,6 +127,12 @@ export * from './ownedWorktree';
 export * from './subscription';
 export * from './trace';
 export * from './understanding';
+export type {
+  AgentUsageBilling,
+  AgentUsageSourceStats,
+  AgentUsageStats,
+  ServerDefaultRelayUsage,
+} from './usage/usageRecord';
 export * from './userMemory';
 export * from './util';
 export * from './worktreeMode';

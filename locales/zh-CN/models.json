@@ -552,6 +552,7 @@
   "gemini-3.8-flash.description": "Gemini 3.8 Flash 是 Google 最聪明的 Flash 模型，专为长程软件工程、自主智能体和复杂企业工作流打造。",
   "gemini-4-argon.description": "Gemini 4 Argon 是 Google 的旗舰推理模型，专为复杂软件工程、深度数学与科学、自主多步智能体以及最高 100 万 token 的长解码而构建。",
   "gemini-4-carbon.description": "Gemini 4 Carbon 是 Google 最强的模型，具备最先进的网络安全能力与长程执行能力，可胜任持续的智能体编码、多模态知识工作和科学推理。",
+  "gemini-4-hydrogen.description": "Gemini 4 Hydrogen 是 Gemini 4 系列中速度最快、价格最低的模型，以 Flash 级速度胜任日常编码、智能体与大规模多模态任务。",
   "gemini-4-neon.description": "Gemini 4 Neon 定位介于 Hydrogen 与 Carbon 之间，以更快的速度和更低的成本，为复杂软件工程、知识工作和科学工作流带来接近 Carbon 的质量。",
   "gemini-flash-latest.description": "指向 gemini-3.8-flash",
   "gemini-flash-lite-latest.description": "指向 gemini-3.5-flash-lite",

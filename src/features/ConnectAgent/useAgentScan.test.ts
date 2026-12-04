@@ -1,4 +1,5 @@
 import type { DeviceListItem } from '@lobechat/types';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement } from 'react';
@@ -9,15 +10,20 @@ import { deviceService } from '@/services/device';
 
 import {
   buildConnectAgentConfig,
-  buildPlatformAgencyConfig,
+  buildExternalAgencyConfig,
   getConnectableProvider,
 } from './providers';
 import { scanLocal, useAgentScan } from './useAgentScan';
 
 const detectHeterogeneousAgentCommand = vi.hoisted(() => vi.fn());
+const refreshDevices = vi.hoisted(() => vi.fn());
+
+vi.mock('@/store/device/useDeviceList', () => ({
+  useDeviceList: () => ({ mutate: refreshDevices }),
+}));
 
 vi.mock('@/services/device', () => ({
-  deviceService: { scanAgents: vi.fn() },
+  deviceService: { scanAgents: vi.fn(), wakeManagedDevice: vi.fn() },
 }));
 
 vi.mock('@/services/electron/binary', () => ({
@@ -95,20 +101,30 @@ describe('scanLocal', () => {
   });
 });
 
-describe('buildPlatformAgencyConfig', () => {
+describe('buildExternalAgencyConfig', () => {
   it('uses the default local target without binding a device for this computer', () => {
-    expect(buildPlatformAgencyConfig('openclaw', { kind: 'local' })).toEqual({
+    expect(buildExternalAgencyConfig('openclaw', { kind: 'local' })).toEqual({
       heterogeneousProvider: { type: 'openclaw' },
     });
   });
 
   it('binds a selected remote device explicitly', () => {
     expect(
-      buildPlatformAgencyConfig('hermes', { deviceId: 'remote-device', kind: 'device' }),
+      buildExternalAgencyConfig('hermes', { deviceId: 'remote-device', kind: 'device' }),
     ).toEqual({
       boundDeviceId: 'remote-device',
       executionTarget: 'device',
       heterogeneousProvider: { type: 'hermes' },
+    });
+  });
+
+  it('names a registered external agent by its registry id, never by a command', () => {
+    expect(
+      buildExternalAgencyConfig('external', { deviceId: 'remote-device', kind: 'device' }, 'dot'),
+    ).toEqual({
+      boundDeviceId: 'remote-device',
+      executionTarget: 'device',
+      heterogeneousProvider: { externalAgentId: 'dot', type: 'external' },
     });
   });
 });
@@ -170,6 +186,35 @@ describe('useAgentScan', () => {
 
   beforeEach(() => {
     scanAgents.mockReset();
+  });
+
+  it('waits for gateway presence after waking a sleeping machine before scanning it', async () => {
+    const sleeping = {
+      ...device,
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      managedPhase: 'suspended' as const,
+      online: false,
+      scope: 'personal' as const,
+    };
+    const online = Promise.withResolvers<DeviceListItem[]>();
+    refreshDevices.mockReturnValueOnce(online.promise);
+    scanAgents.mockResolvedValue({ agents: {} });
+
+    const { result } = renderHook(() => useAgentScan({ device: sleeping, kind: 'device' }), {
+      wrapper,
+    });
+
+    await waitFor(() =>
+      expect(deviceService.wakeManagedDevice).toHaveBeenCalledWith({
+        deviceId: device.deviceId,
+        scope: 'personal',
+      }),
+    );
+    expect(result.current.state.status).toBe('scanning');
+    expect(scanAgents).not.toHaveBeenCalled();
+    online.resolve([{ ...sleeping, online: true }]);
+    await waitFor(() => expect(result.current.state).toEqual({ agents: {}, status: 'success' }));
+    expect(scanAgents).toHaveBeenCalledWith({ deviceId: device.deviceId });
   });
 
   it('stays idle without a target', () => {

@@ -37,6 +37,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { showContextMenu } from '@/libs/contextMenu';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
@@ -483,6 +484,58 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        const view = skillBundleViews.find(({ bundle }) => bundle.documentId === item.id);
+        if (!agentId || !view) return;
+        event.preventDefault();
+        const { bundle, pathToDocumentId } = view;
+        const deleteSkill = async () => {
+          try {
+            const { deleted } = await agentDocumentService.removeDocument({
+              agentId,
+              documentId: bundle.documentId,
+              id: bundle.id,
+              withChildren: true,
+            });
+            if (!deleted) {
+              toast.error(t('workingPanel.skills.delete.error'));
+              return;
+            }
+            useChatStore
+              .getState()
+              .removeDocumentViews(new Set([bundle.documentId, ...pathToDocumentId.values()]));
+            toast.success(t('workingPanel.skills.delete.success'));
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : t('workingPanel.skills.delete.error'),
+            );
+          }
+        };
+
+        showContextMenu([
+          {
+            danger: true,
+            icon: <Trash2Icon size={14} />,
+            key: 'delete',
+            label: t('delete', { ns: 'common' }),
+            onClick: () => {
+              confirmModal({
+                cancelText: t('cancel', { ns: 'common' }),
+                content: t('workingPanel.skills.delete.content'),
+                okButtonProps: { danger: true },
+                okText: t('delete', { ns: 'common' }),
+                onOk: deleteSkill,
+                title: t('workingPanel.skills.delete.title', { name: item.name }),
+              });
+            },
+            sfSymbol: 'trash',
+          },
+        ]);
+      },
+      [agentId, skillBundleViews, t],
+    );
+
     const getAgentSkillIdentifier = useCallback(
       (item: SkillListItem) => {
         const filename = skillBundleViews.find((view) => view.bundle.documentId === item.id)?.bundle
@@ -557,6 +610,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         onOpenFile={openAgentSkillFile}
         onOpenSkill={openAgentSkill}
         onSelectSkill={isDocumentMode ? undefined : selectAgentSkill}
+        onSkillContextMenu={canManageUserSkills ? handleAgentSkillContextMenu : undefined}
         onSkillDragStart={handleAgentSkillDragStart}
       />
     );

@@ -76,10 +76,9 @@ const TaskModelConfig = memo(() => {
   return (
     <div className={styles.propertyControl}>
       <ModelSelect
-        initialWidth
         disabled={!canEditTask}
         popupWidth={400}
-        style={{ maxWidth: '100%', minWidth: 0 }}
+        style={{ maxWidth: '100%', minWidth: 0, width: '100%' }}
         value={{ model, provider }}
         variant={'borderless'}
         onChange={handleChange}

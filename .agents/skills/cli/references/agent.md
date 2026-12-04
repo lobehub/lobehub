@@ -61,7 +61,7 @@ The workspace comes from the current scope (`LOBEHUB_WORKSPACE_ID` or `lh worksp
 
 ## `lh agent connect [types...]`
 
-Connect external agent CLIs (Claude Code, Codex, Antigravity, OpenClaw, …) as agents bound to a device: the CLI form of the Web "Connect agent" wizard, creating the same agent config.
+Connect agent CLIs (Claude Code, Codex, Antigravity, …) and external agents (OpenClaw, Hermes, or any agent via `--exec`) as agents bound to a device: the CLI form of the Web "Connect agent" wizard, creating the same agent config.
 
 ```bash
 lh agent connect [types...] [--device <deviceId>] [--visibility <private|public>] [-n <name>] [-d <desc>] [--yes] [--json [fields]]
@@ -78,6 +78,16 @@ lh agent connect [types...] [--device <deviceId>] [--visibility <private|public>
 | `--json [fields]`           | Print `{ created: [{ id, title, type, url, version? }], deviceId, skipped: [{ id, title, type }] }` |
 
 The device defaults to this machine in the current scope's pool: its workspace device inside a workspace (only workspace devices qualify there), else its personal device. It must be connected (`lh connect`, or `lh connect --workspace <id>` for a workspace) and online. The device is scanned through the server, so a named type that is not installed there fails with the scan's reason. Types you already have an agent for on the device are skipped (teammates' agents on a shared workspace device do not count), so rerunning connects only what is missing. The scan checks the binary only: an agent CLI that needs sign-in (Antigravity, Codex, …) must be signed in on the device before its first run.
+
+### Any other agent: `--exec`
+
+```bash
+lh agent connect --exec "<command>" -n <name> [--reply <stdout|notify>] [--id <id>] [--avatar <url>] [-d <desc>] [--register-only]
+```
+
+Connects any agent with a command line as an **external agent** — it keeps its own runtime, identity and memory, and LobeHub runs one turn of it per message. `{prompt}` and `{sessionId}` in the command are filled in per turn (without `{prompt}` the prompt goes to stdin); the command is split like shell words but never run through a shell. With `--reply stdout` (default) its output is the reply; with `notify` it reports back through `lh notify` itself.
+
+The command is written only to this machine's registry (`~/.lobehub/external-agents/<id>.json`); the agent row names it by `externalAgentId`, so the server never stores a command for a device to run. It therefore always binds to this machine (`--device` is refused). `--register-only` skips creating an agent: the registered agent can then be picked as an agent's driver under **External agent**. A later `lh agent connect` without types also connects registered agents found on the device.
 
 ---
 

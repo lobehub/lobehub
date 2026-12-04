@@ -1,8 +1,8 @@
 import {
   getHeterogeneousAgentConfig,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
 } from '@lobechat/heterogeneous-agents';
 import { getHeterogeneousAgentAvatar } from '@lobechat/heterogeneous-agents/connectAgent';
@@ -26,8 +26,15 @@ import {
 } from '@lobehub/icons';
 
 import { DROID_AVATAR_URL, DroidIcon } from './DroidIcon';
+import { ExternalAgentIcon } from './ExternalAgentIcon';
 
-export { DROID_AVATAR_URL, DroidIcon, isLocalRuntimeHeterogeneousType, isRemoteHeterogeneousType };
+export {
+  DROID_AVATAR_URL,
+  DroidIcon,
+  ExternalAgentIcon,
+  isExternalAgentType,
+  isLocalRuntimeHeterogeneousType,
+};
 
 export type HeterogeneousAgentClientConfig = (typeof HETEROGENEOUS_AGENT_CONFIGS)[number] & {
   avatar: string;

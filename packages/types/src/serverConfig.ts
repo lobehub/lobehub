@@ -18,7 +18,6 @@ import type {
  * existing `as Record<string, unknown>` conversions keep compiling.
  */
 export type IFeatureFlagsState = {
-  enableAgentOnboarding: boolean | undefined;
   /**
    * Agent Share capability: may this user publish an Agent as a shared link AND
    * open/chat on an already-live shared agent. One allowlist gates both sides.

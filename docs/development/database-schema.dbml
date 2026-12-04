@@ -1789,6 +1789,7 @@ table channel_members {
   role text
   last_read_sequence integer
   section_id uuid
+  section_sort integer
   pinned boolean [not null, default: false]
   hidden boolean [not null, default: false]
   pinned_at "timestamp with time zone"
@@ -1921,7 +1922,9 @@ table channels {
   agent_id text
   peer_user_id text
   agent_pair_key text
+  agent_pair_origin_id text
   title text [not null]
+  avatar text
   sequence integer [not null, default: 0]
   status text [not null, default: 'active']
   visibility text [not null, default: 'private']

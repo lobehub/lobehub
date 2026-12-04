@@ -1,0 +1,125 @@
+// @vitest-environment node
+import { randomUUID } from 'node:crypto';
+
+import type { LobeChatDatabase } from '@lobechat/database';
+import { agents, tasks, topics, users, userSettings } from '@lobechat/database/schemas';
+import { getTestDB } from '@lobechat/database/test-utils';
+import type { TaskRunTrigger } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { taskRunMetadata } from '@/server/services/taskRunner/runProvenance';
+
+import { coveredByApprovalPolicy } from '../policy';
+
+const TOOL_KEY = 'lobe-creds/authorizeDeviceCredential';
+const headless = { approvalMode: 'headless' } as const;
+
+let db: LobeChatDatabase;
+const userId = randomUUID();
+const otherUserId = randomUUID();
+const agentId = randomUUID();
+const taskId = randomUUID();
+const chatTopicId = randomUUID();
+
+const saveSetting = (humanIntervention: object) =>
+  db
+    .insert(userSettings)
+    .values({ id: userId, tool: { humanIntervention } })
+    .onConflictDoUpdate({ set: { tool: { humanIntervention } }, target: userSettings.id });
+const updateTask = (patch: Partial<typeof tasks.$inferInsert>) =>
+  db.update(tasks).set(patch).where(eq(tasks.id, taskId));
+const covered = (
+  ctx: Parameters<typeof coveredByApprovalPolicy>[0],
+  trigger: TaskRunTrigger | null = 'schedule',
+) =>
+  coveredByApprovalPolicy(ctx, {
+    db,
+    metadata: trigger ? taskRunMetadata(taskId, trigger) : {},
+    userId,
+  });
+const scheduled = { taskId, userInterventionConfig: headless };
+
+describe('coveredByApprovalPolicy', () => {
+  beforeAll(async () => {
+    db = await getTestDB();
+  });
+  beforeEach(async () => {
+    await db.insert(users).values([{ id: userId }, { id: otherUserId }]);
+    await db.insert(agents).values({ id: agentId, userId });
+    await db.insert(topics).values({ id: chatTopicId, userId });
+    await db
+      .insert(tasks)
+      .values({ createdByUserId: userId, id: taskId, identifier: 'T-1', instruction: 'x', seq: 1 });
+    await saveSetting({ approvalMode: 'auto-run' });
+  });
+  afterEach(async () => {
+    await db.delete(users).where(eq(users.id, userId));
+    await db.delete(users).where(eq(users.id, otherUserId));
+  });
+
+  it('follows the mode a conversation carries', async () => {
+    const chat = (
+      userInterventionConfig: Parameters<typeof covered>[0]['userInterventionConfig'],
+    ) => covered({ userInterventionConfig }, null);
+    expect(await chat({ approvalMode: 'auto-run' })).toBe(true);
+    expect(await chat({ allowList: [TOOL_KEY], approvalMode: 'allow-list' })).toBe(true);
+    expect(await chat({ allowList: [TOOL_KEY], approvalMode: 'manual' })).toBe(true);
+    expect(await chat({ approvalMode: 'manual' })).toBe(false);
+    expect(await chat({ allowList: ['other/tool'], approvalMode: 'allow-list' })).toBe(false);
+    expect(await chat(undefined)).toBe(false);
+  });
+
+  it('covers the owner scheduled or heartbeat Task only when their saved setting would', async () => {
+    expect(await covered(scheduled)).toBe(true);
+    expect(await covered(scheduled, 'heartbeat')).toBe(true);
+
+    await saveSetting({ approvalMode: 'manual' });
+    expect(await covered(scheduled)).toBe(false);
+    await saveSetting({ allowList: [TOOL_KEY], approvalMode: 'allow-list' });
+    expect(await covered(scheduled)).toBe(true);
+    await db.delete(userSettings).where(eq(userSettings.id, userId));
+    expect(await covered(scheduled)).toBe(false);
+  });
+
+  it('refuses every unattended run that is not shown to be the owner automation', async () => {
+    // Bot channel, sub-agent, webhook and inbox runs: headless, but no Task tick.
+    expect(await covered({ userInterventionConfig: headless }, null)).toBe(false);
+    expect(await covered({ ...scheduled, botContext: { platform: 'discord' } as any })).toBe(false);
+    expect(await covered({ ...scheduled, isSubAgent: true })).toBe(false);
+    // A run someone started by hand or a goal started may carry an extra prompt.
+    expect(await covered(scheduled, 'manual')).toBe(false);
+    expect(await covered(scheduled, 'goal')).toBe(false);
+    // The stamp names another Task than the one the run says it is.
+    expect(await covered({ ...scheduled, taskId: 'another-task' })).toBe(false);
+    expect(await covered({ userInterventionConfig: headless })).toBe(false);
+
+    await updateTask({ createdByUserId: otherUserId });
+    expect(await covered(scheduled)).toBe(false);
+  });
+
+  it('accepts a Task an agent wrote only from an ordinary chat of the owner', async () => {
+    const fromTopic = (topicId: string) =>
+      updateTask({ context: { origin: { topicId } }, createdByAgentId: agentId });
+
+    await fromTopic(chatTopicId);
+    expect(await covered(scheduled)).toBe(true);
+
+    await db
+      .update(topics)
+      .set({ metadata: { bot: { platform: 'discord' } } as any })
+      .where(eq(topics.id, chatTopicId));
+    expect(await covered(scheduled)).toBe(false);
+    await db
+      .update(topics)
+      .set({ metadata: null, trigger: 'webhook' })
+      .where(eq(topics.id, chatTopicId));
+    expect(await covered(scheduled)).toBe(false);
+
+    // The conversation is gone, or the Task names none: nothing shows who asked.
+    await fromTopic(randomUUID());
+    expect(await covered(scheduled)).toBe(false);
+    await updateTask({ context: {}, createdByAgentId: agentId });
+    expect(await covered(scheduled)).toBe(false);
+  });
+});

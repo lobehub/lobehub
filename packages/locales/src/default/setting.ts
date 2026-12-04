@@ -19,7 +19,7 @@ export default {
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
   'devices.managed.create.fundsExhausted':
-    'No cloud device time left. Upgrade your plan or add balance to create a cloud device.',
+    'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
   'systemAgent.channelRouting.modelDesc':
     'Choose which Agents reply to messages without @mentions. When off, all eligible Agents reply.',
@@ -53,6 +53,9 @@ export default {
     'Prevent automatic sleep while this computer is connected as a device, so it stays reachable. The display can still turn off; closing a laptop lid without an external display still puts it to sleep.',
   'devices.keepAwake.title': 'Keep Awake While Connected',
   'devices.thisComputer': 'This Computer',
+  'devices.titleBarIndicator.desc':
+    "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
+  'devices.titleBarIndicator.title': 'Show Device Gateway in Title Bar',
   'marketSubmission.entry': 'Publish',
   'marketSubmission.title': 'Publish to Market',
   'marketSubmission.submit': 'Publish',
@@ -753,20 +756,20 @@ export default {
     'Applies only to you. Other members keep the Agent default.',
 
   // Connected agent profile config panel (openclaw / hermes)
-  'platformAgentConfig.title': 'Connection',
-  'platformAgentConfig.platform.label': 'Connected to',
-  'platformAgentConfig.device.label': 'Bound Device',
-  'platformAgentConfig.device.none': 'None',
-  'platformAgentConfig.device.online': 'Online',
-  'platformAgentConfig.device.offline': 'Offline',
-  'platformAgentConfig.availability.label': 'Availability',
-  'platformAgentConfig.availability.checking': 'Checking...',
-  'platformAgentConfig.availability.available': 'Available',
-  'platformAgentConfig.availability.notInstalled': 'Not installed',
-  'platformAgentConfig.availability.noDevice': 'No device bound',
-  'platformAgentConfig.changeDevice': 'Change Device',
-  'platformAgentConfig.redetect': 'Re-detect',
-  'platformAgentConfig.selectDevice': 'Select a device',
+  'externalAgentConfig.title': 'Connection',
+  'externalAgentConfig.platform.label': 'Connected to',
+  'externalAgentConfig.device.label': 'Bound Device',
+  'externalAgentConfig.device.none': 'None',
+  'externalAgentConfig.device.online': 'Online',
+  'externalAgentConfig.device.offline': 'Offline',
+  'externalAgentConfig.availability.label': 'Availability',
+  'externalAgentConfig.availability.checking': 'Checking...',
+  'externalAgentConfig.availability.available': 'Available',
+  'externalAgentConfig.availability.notInstalled': 'Not installed',
+  'externalAgentConfig.availability.noDevice': 'No device bound',
+  'externalAgentConfig.changeDevice': 'Change Device',
+  'externalAgentConfig.redetect': 'Re-detect',
+  'externalAgentConfig.selectDevice': 'Select a device',
 
   'checking': 'Checking...',
 
@@ -957,10 +960,11 @@ export default {
   'devices.capabilities.commands.desc': 'Safely execute terminal commands in your environment.',
   'devices.capabilities.commands.title': 'Run commands',
   'devices.capabilities.files.desc':
-    'Let agents directly access and organize the files on your computer.',
-  'devices.capabilities.files.title': 'Read & write local files',
-  'devices.capabilities.title': 'What you can do once connected',
-  'devices.capabilities.tools.desc': 'Connect local tools to extend what agents can do.',
+    'Let agents read, write, and organize files directly on your device.',
+  'devices.capabilities.files.title': 'Read & write files',
+  'devices.capabilities.title': 'What agents can do on your device',
+  'devices.capabilities.tools.desc':
+    'Use installed tools and runtimes to extend what agents can do.',
   'devices.capabilities.tools.title': 'Call system tools',
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
@@ -973,14 +977,20 @@ export default {
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
   'devices.connectWizard.cli.installTitle': 'Install the CLI',
+  'devices.connectWizard.cli.loginDesc':
+    'Opens a browser to confirm. On a machine without one, or to sign in an agent from a single prompt, use a one-time pairing code instead.',
   'devices.connectWizard.cli.loginTitle': 'Sign in',
+  'devices.connectWizard.cli.pairButton': 'Generate pairing code',
+  'devices.connectWizard.cli.pairDesc':
+    'Single use, expires in {{minutes}} minutes. Whoever runs it signs in as you, so only hand it to machines and agents you trust.',
+  'devices.connectWizard.cli.pairError': 'Could not generate a pairing code. Please try again.',
   'devices.connectWizard.desktop.downloadLink': 'Download LobeHub Desktop',
   'devices.connectWizard.desktop.step1': 'Download the desktop app',
   'devices.connectWizard.desktop.step1Desc':
     'Visit the LobeHub downloads page and get the app for your operating system.',
-  'devices.connectWizard.desktop.step2': 'Sign in and open the device gateway',
+  'devices.connectWizard.desktop.step2': 'Sign in',
   'devices.connectWizard.desktop.step2Desc':
-    "After signing in, click the device gateway icon in the top-right corner and confirm it's turned on.",
+    'After you sign in, the desktop app connects to the device gateway automatically. To see its status or turn it off, enable Show Device Gateway in Title Bar under Settings → Devices.',
   'devices.connectWizard.desktop.step3': 'Your device appears automatically',
   'devices.connectWizard.desktop.step3Desc':
     "The desktop app registers itself as a device on launch — you'll see it in the list once connected.",
@@ -999,6 +1009,7 @@ export default {
   'devices.empty.methodDesktop.desc':
     'Download the desktop app, sign in, and your device connects automatically.',
   'devices.empty.methodDesktop.title': 'Connect via Desktop',
+  'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
@@ -1031,29 +1042,30 @@ export default {
   'devices.lastSeen': 'Last connected {{time}}',
   'devices.managed.badge': 'Cloud',
   'devices.managed.badgeTooltip':
-    'A cloud device that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.button': 'Create in cloud',
+    'A cloud machine that LobeHub runs for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.button': 'Create cloud machine',
   'devices.managed.create.class.label': 'Size',
   'devices.managed.create.class.notIncluded': 'Not in your plan',
   'devices.managed.create.class.placeholder': 'Choose a size',
   'devices.managed.create.desc':
-    'LobeHub runs this device in the cloud for you. It sleeps when idle and wakes when an agent needs it.',
-  'devices.managed.create.failed': 'Could not create the cloud device. Try again.',
+    'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
+  'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
-    'Only workspace members who can add devices can create a cloud device.',
-  'devices.managed.create.loadFailed': 'Could not load the cloud device options. Try again.',
+    'Only workspace members who can add devices can create a cloud machine.',
+  'devices.managed.create.loadFailed': 'Could not load cloud machine options. Try again.',
   'devices.managed.create.name.label': 'Name',
-  'devices.managed.create.name.placeholder': 'My cloud device',
-  'devices.managed.create.noClass': 'Your plan includes no cloud device size.',
-  'devices.managed.create.notIncluded': 'Your plan does not include cloud devices.',
-  'devices.managed.create.quota': '{{count}} of {{limit}} cloud devices used',
+  'devices.managed.create.name.placeholder': 'My cloud machine',
+  'devices.managed.create.noClass': 'Your plan includes no cloud machine size.',
+  'devices.managed.create.notIncluded': 'Your plan does not include cloud machines.',
+  'devices.managed.create.quota': '{{count}} of {{limit}} cloud machines used',
   'devices.managed.create.quotaExceeded':
-    'You already have {{count}} of {{limit}} cloud devices. Remove one to create another.',
-  'devices.managed.create.quotaRefused': 'Your plan does not allow another cloud device right now.',
+    'You already have {{count}} of {{limit}} cloud machines. Upgrade your plan or remove one to create another.',
+  'devices.managed.create.quotaRefused':
+    'Your plan does not allow another cloud machine right now.',
   'devices.managed.create.submit': 'Create',
-  'devices.managed.create.success': 'Cloud device created. It starts in about a minute.',
-  'devices.managed.create.title': 'Create a cloud device',
-  'devices.managed.remove.confirmDesc': 'This deletes the cloud device. You cannot undo this.',
+  'devices.managed.create.success': 'Cloud machine created. It starts in about a minute.',
+  'devices.managed.create.title': 'Create a cloud machine',
+  'devices.managed.remove.confirmDesc': 'This deletes the cloud machine. You cannot undo this.',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
   'devices.managed.status.sleeping': 'Sleeping',
@@ -1068,6 +1080,9 @@ export default {
   'devices.search.clear': 'Clear search',
   'devices.search.empty': 'No devices match "{{keyword}}"',
   'devices.search.placeholder': 'Search name or hostname',
+  'devices.sections.cloud': 'Cloud machines',
+  'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.own': 'Your devices',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1441,6 +1456,10 @@ export default {
   'settingAgent.identity.createFailed': 'Could not create the agent, please try again',
   'settingAgent.identity.done': 'Done',
   'settingAgent.identity.edit': 'Edit identity',
+  'settingAgent.identity.externalRuntime': 'Use a third-party agent',
+  'settingAgent.identity.externalRuntimeDesc':
+    'Runs with an agent already installed on your own device.',
+  'settingAgent.identity.externalRuntimeEntry': 'Use Claude Code, Codex, and more',
   'settingAgent.identity.saved': 'Saved',
   'settingAgent.identity.saveFailed': 'Could not save the identity, please try again',
   'settingAgent.identity.untitled': 'Unnamed agent',
@@ -1524,7 +1543,22 @@ export default {
   'settingAgent.tools.type.skill': 'Skill',
   'settingAgent.driver.groupCli': 'Heterogeneous agent · local CLI',
   'settingAgent.driver.groupHarness': 'Built-in',
-  'settingAgent.driver.groupRemote': 'Heterogeneous agent · remote platform',
+  'settingAgent.driver.groupExternal': 'External agent',
+  'settingAgent.driver.externalCustom': 'Other external agent',
+  'settingAgent.driver.externalPicker.confirm': 'Use this agent',
+  'settingAgent.driver.externalPicker.device': 'Runs on',
+  'settingAgent.driver.externalPicker.devicePlaceholder': 'Select an online device',
+  'settingAgent.driver.externalPicker.notAvailable': 'Not available on this device',
+  'settingAgent.driver.externalPicker.openclawAgent': 'OpenClaw agent',
+  'settingAgent.driver.externalPicker.registerHint':
+    'To connect any other agent, register it on that device, then rescan:',
+  'settingAgent.driver.externalPicker.registered': 'Registered on this device · {{id}}',
+  'settingAgent.driver.externalPicker.rescan': 'Rescan',
+  'settingAgent.driver.externalPicker.scanFailed':
+    "Couldn't scan this device for external agents. Rescan to try again.",
+  'settingAgent.driver.externalPicker.scanFailedDetails': 'Details',
+  'settingAgent.driver.externalPicker.scanning': 'Looking for external agents on this device…',
+  'settingAgent.driver.externalPicker.title': 'Choose an external agent',
   'settingAgent.driver.harness': 'LobeHub',
   'settingAgent.driver.brings.harness': 'You choose the model, tools, and instruction.',
   'settingAgent.driver.brings.hetero':
@@ -1551,6 +1585,45 @@ export default {
   'settingAgent.engine.title': 'Engine',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
+  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
+  'settingAgent.envPage.modes.cloud.title': 'Cloud Machine',
+  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
+  'settingAgent.envPage.modes.cloud.desc':
+    'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
+  'settingAgent.envPage.modes.sandbox.title': 'Cloud Sandbox',
+  'settingAgent.envPage.modes.sandbox.badge': 'Free for now',
+  'settingAgent.envPage.modes.sandbox.desc':
+    'Temporary cloud workspace. Files clear when the session ends.',
+  'settingAgent.envPage.modes.device.title': 'My Devices',
+  'settingAgent.envPage.modes.device.desc':
+    'Runs on your own computer. Pauses when offline or asleep.',
+  'settingAgent.envPage.modes.none.title': 'Chat Only',
+  'settingAgent.envPage.modes.none.desc': 'Text conversation only. No file access or commands.',
+  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
+  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
+  'settingAgent.envPage.cloud.createAction': 'Create Cloud Machine',
+  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated Cloud Machine',
+  'settingAgent.envPage.cloud.emptyDesc':
+    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
+  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
+  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
+  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
+  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
+  'settingAgent.envPage.cloud.manageDetail': 'Manage',
+  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
+  'settingAgent.envPage.cloud.sleepingNote':
+    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
+  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.fixedNotice':
+    'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
+  'settingAgent.readiness.localDesc':
+    'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a Cloud Machine for 24/7 availability.',
+  'settingAgent.readiness.sandboxTitle': 'Running in temporary Cloud Sandbox',
+  'settingAgent.readiness.sandboxDesc':
+    'Files are discarded after each session. Switch to a Cloud Machine to keep files and workspace state across triggers.',
+  'settingAgent.readiness.switchToCloud': 'Switch to Cloud Machine',
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
@@ -1593,8 +1666,6 @@ export default {
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',
-  'settingAgent.device.hint':
-    'Where this agent reads files and runs commands. You can change it later on its profile.',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
     'Keeps its files, keeps running while you are away, sleeps when idle.',
@@ -2561,10 +2632,21 @@ When I am ___, I need ___
   'workspace.billingPage.billing.banner.cancelledTitle': 'Subscription pending cancellation',
   'workspace.billingPage.billing.banner.expiredDesc':
     'Your subscription has ended. Re-subscribe to restore Pro features, or downgrade to Free.',
+  'workspace.billingPage.billing.banner.expiredPlanDesc':
+    'Your subscription has ended. Resubscribe to restore {{plan}}, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredPlanSeatsDesc_one':
+    'Your subscription has ended. Resubscribe to restore {{plan}} and its {{count}} extra seat, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredPlanSeatsDesc_other':
+    'Your subscription has ended. Resubscribe to restore {{plan}} and its {{count}} extra seats, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredSeatsDesc_one':
+    'Your seat subscription has ended. Resubscribe to restore {{count}} extra seat, or stay on Free.',
+  'workspace.billingPage.billing.banner.expiredSeatsDesc_other':
+    'Your seat subscription has ended. Resubscribe to restore {{count}} extra seats, or stay on Free.',
   'workspace.billingPage.billing.banner.expiredTitle': 'Subscription cancelled',
   'workspace.billingPage.billing.banner.inactiveDesc':
     'Subscription is inactive — usage will not refresh until you re-subscribe.',
   'workspace.billingPage.billing.banner.inactiveTitle': 'Subscription inactive',
+  'workspace.billingPage.billing.banner.resubscribeCta': 'Resubscribe',
   'workspace.billingPage.billing.banner.resumeCta': 'Resume',
   'workspace.billingPage.billing.banner.subscribeCta': 'Subscribe',
   'workspace.billingPage.billing.paymentFailed.desc':
@@ -2581,8 +2663,6 @@ When I am ___, I need ___
   'workspace.billingPage.billing.breakdown.platform': 'Platform fee',
   'workspace.billingPage.billing.breakdown.product': 'Product',
   'workspace.billingPage.billing.breakdown.quantity': 'Quantity',
-  'workspace.billingPage.billing.breakdown.seatCount_one': '{{count}} seat',
-  'workspace.billingPage.billing.breakdown.seatCount_other': '{{count}} seats',
   'workspace.billingPage.billing.breakdown.totalCost': 'Total cost',
   'workspace.billingPage.billing.breakdown.unitPrice': 'Price',
   'workspace.billingPage.billing.cancelConfirm':
@@ -2672,6 +2752,8 @@ When I am ___, I need ___
   'workspace.billingPage.billing.change.title': 'Adjust plan',
   'workspace.billingPage.billing.changeFailed': 'Failed to update subscription.',
   'workspace.billingPage.billing.changeSuccess': 'Subscription update saved.',
+  'workspace.billingPage.billing.charges.monthly': 'Monthly charges',
+  'workspace.billingPage.billing.charges.yearly': 'Yearly charges',
   'workspace.billingPage.billing.upgradePlanModal.calculating': 'Calculating…',
   'workspace.billingPage.billing.upgradePlanModal.cancelCta': 'Cancel',
   'workspace.billingPage.billing.upgradePlanModal.checkoutCharge':
@@ -2755,8 +2837,31 @@ When I am ___, I need ___
     'Basic workspace · shared monthly pool · no paid seats',
   'workspace.billingPage.billing.basic.title': 'Basic workspace',
   'workspace.billingPage.billing.basic.upgradeCta': 'Upgrade to Pro',
+  'workspace.billingPage.billing.cancelPlanModal.keepSeatsCta': 'Keep seats',
+  'workspace.billingPage.billing.cancelPlanModal.limitDescWithSeats':
+    'Free does not include monthly workspace credits. With the extra seats you keep, the workspace has up to {{maxSeats}} seats.',
+  'workspace.billingPage.billing.cancelPlanModal.overLimitSeatsDesc':
+    'This workspace currently has {{currentSeats}} billable members, and without extra seats it has {{maxSeats}} seats. Remove members or change them to {{viewerRole}} before removing all extra seats.',
+  'workspace.billingPage.billing.cancelPlanModal.periodEnd': 'the end of this billing period',
+  'workspace.billingPage.billing.cancelPlanModal.planCta': 'Cancel plan',
+  'workspace.billingPage.billing.cancelPlanModal.planEndsSubscriptionBody':
+    'Your {{plan}} plan stays active until {{date}}. This workspace has no extra seats, so the subscription then ends and the workspace moves to Free.',
+  'workspace.billingPage.billing.cancelPlanModal.planKeepsSeatsBody_one':
+    'Your {{plan}} plan stays active until {{date}}. The workspace then moves to Free and keeps its {{count}} extra seat, which keeps renewing on the same subscription.',
+  'workspace.billingPage.billing.cancelPlanModal.planKeepsSeatsBody_other':
+    'Your {{plan}} plan stays active until {{date}}. The workspace then moves to Free and keeps its {{count}} extra seats, which keep renewing on the same subscription.',
+  'workspace.billingPage.billing.cancelPlanModal.planTitle': 'Cancel the {{plan}} plan?',
+  'workspace.billingPage.billing.cancelPlanModal.seatsBody_one':
+    'Your {{count}} extra seat stays available until {{date}}. The subscription then ends, and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.billing.cancelPlanModal.seatsBody_other':
+    'Your {{count}} extra seats stay available until {{date}}. The subscription then ends, and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.billing.cancelPlanModal.seatsCta': 'Remove all extra seats',
+  'workspace.billingPage.billing.cancelPlanModal.seatsTitle': 'Remove all extra seats?',
+  'workspace.billingPage.billing.cancelPlanSuccess':
+    'Plan cancellation scheduled. Your extra seats are kept.',
   'workspace.billingPage.billing.free.subtitle':
     'Free workspace · shared monthly pool · no paid seats',
+  'workspace.billingPage.billing.free.subtitleUnified': 'Free workspace · {{included}} free seats',
   'workspace.billingPage.billing.free.title': 'Free workspace',
   'workspace.billingPage.billing.free.upgradeCta': 'Upgrade to Pro',
   'workspace.billingPage.billing.invoice.empty':
@@ -3016,6 +3121,98 @@ When I am ___, I need ___
   'workspace.billingPage.plans.upgradeBusinessCta': 'Upgrade',
   'workspace.billingPage.plans.upgradeCta': 'Upgrade',
   'workspace.billingPage.plans.upgradeFailed': 'Failed to start checkout',
+  'workspace.billingPage.unifiedPlans.blocked.cancelScheduled':
+    'This subscription is set to cancel. Resume it on the Billing tab to change plans or seats.',
+  'workspace.billingPage.unifiedPlans.blocked.notOwner':
+    'Only the workspace billing owner can change the plan or seats.',
+  'workspace.billingPage.unifiedPlans.confirm.action.addSeats': 'Add seats',
+  'workspace.billingPage.unifiedPlans.confirm.action.changePlan': 'Change plan',
+  'workspace.billingPage.unifiedPlans.confirm.action.payOnce': 'Continue to checkout',
+  'workspace.billingPage.unifiedPlans.confirm.action.removeSeats': 'Reduce seats',
+  'workspace.billingPage.unifiedPlans.confirm.addSeats_one':
+    'Add {{count}} extra seat now. You pay a prorated amount for the rest of this billing period.',
+  'workspace.billingPage.unifiedPlans.confirm.addSeats_other':
+    'Add {{count}} extra seats now. You pay a prorated amount for the rest of this billing period.',
+  'workspace.billingPage.unifiedPlans.confirm.cancel': 'Cancel',
+  'workspace.billingPage.unifiedPlans.confirm.downgrade':
+    'Switch to {{plan}} at the end of this billing period. Until then the current plan stays active.',
+  'workspace.billingPage.unifiedPlans.confirm.dueNow': 'Due now',
+  'workspace.billingPage.unifiedPlans.confirm.payOnceUpgrade':
+    'Buy {{plan}} for the selected term. The unused value of your current package is credited.',
+  'workspace.billingPage.unifiedPlans.confirm.removeSeats_one':
+    'Keep {{count}} extra seat from the next billing period. Seats stay available until then.',
+  'workspace.billingPage.unifiedPlans.confirm.removeSeats_other':
+    'Keep {{count}} extra seats from the next billing period. Seats stay available until then.',
+  'workspace.billingPage.unifiedPlans.confirm.scheduled':
+    'Takes effect on {{date}}. Nothing is charged now.',
+  'workspace.billingPage.unifiedPlans.confirm.seatsTitle': 'Confirm seat change',
+  'workspace.billingPage.unifiedPlans.confirm.switchMonthly':
+    'Switch {{plan}} to monthly billing at the end of this billing period.',
+  'workspace.billingPage.unifiedPlans.confirm.switchYearly':
+    'Switch {{plan}} to yearly billing now. The unused part of this month is credited.',
+  'workspace.billingPage.unifiedPlans.confirm.title': 'Confirm plan change',
+  'workspace.billingPage.unifiedPlans.confirm.upgrade':
+    'Upgrade to {{plan}} now. The unused part of your current plan is credited.',
+  'workspace.billingPage.unifiedPlans.cta.renewalTarget': 'Starts at renewal',
+  'workspace.billingPage.unifiedPlans.legacy.early':
+    'You can upgrade now from the cards below. A lower plan or a monthly cycle starts at renewal.',
+  'workspace.billingPage.unifiedPlans.legacy.ends':
+    'It stays active until {{date}} and does not renew. Pick a plan below to keep a paid plan after that.',
+  'workspace.billingPage.unifiedPlans.legacy.pricePerMonth': '{{price}}/month',
+  'workspace.billingPage.unifiedPlans.legacy.pricePerYear': '{{price}}/year',
+  'workspace.billingPage.unifiedPlans.legacy.renews':
+    'It keeps its current price until it renews on {{date}}, then switches to {{target}} at {{price}}.',
+  'workspace.billingPage.unifiedPlans.legacy.renewsNoTarget':
+    'It keeps its current price until it renews on {{date}}.',
+  'workspace.billingPage.unifiedPlans.legacy.title': 'Current plan: Workspace {{plan}} (legacy)',
+  'workspace.billingPage.unifiedPlans.seats.addHint_one':
+    'Adds {{count}} seat now, with a prorated charge for this billing period.',
+  'workspace.billingPage.unifiedPlans.seats.addHint_other':
+    'Adds {{count}} seats now, with a prorated charge for this billing period.',
+  'workspace.billingPage.unifiedPlans.seats.apply': 'Update seats',
+  'workspace.billingPage.unifiedPlans.seats.buyOnly': 'Buy seats',
+  'workspace.billingPage.unifiedPlans.seats.costMonthly_one':
+    '{{count}} extra seat: {{price}}/month',
+  'workspace.billingPage.unifiedPlans.seats.costMonthly_other':
+    '{{count}} extra seats: {{price}}/month',
+  'workspace.billingPage.unifiedPlans.seats.costOnce_one':
+    '{{count}} extra seat: {{price}} for the selected term',
+  'workspace.billingPage.unifiedPlans.seats.costOnce_other':
+    '{{count}} extra seats: {{price}} for the selected term',
+  'workspace.billingPage.unifiedPlans.seats.costYearly_one': '{{count}} extra seat: {{price}}/year',
+  'workspace.billingPage.unifiedPlans.seats.costYearly_other':
+    '{{count}} extra seats: {{price}}/year',
+  'workspace.billingPage.unifiedPlans.seats.extra': 'Extra seats',
+  'workspace.billingPage.unifiedPlans.seats.legacyHint':
+    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Billing tab.',
+  'workspace.billingPage.unifiedPlans.seats.members': 'Billable members',
+  'workspace.billingPage.unifiedPlans.seats.payOnceNoRemove':
+    'A one-time payment can add seats but not remove them.',
+  'workspace.billingPage.unifiedPlans.seats.pendingInvites': 'Pending invitations',
+  'workspace.billingPage.unifiedPlans.seats.purchased': 'Purchased seats',
+  'workspace.billingPage.unifiedPlans.seats.removeHint_one':
+    'Keeps {{count}} extra seat from the next billing period.',
+  'workspace.billingPage.unifiedPlans.seats.removeHint_other':
+    'Keeps {{count}} extra seats from the next billing period.',
+  'workspace.billingPage.unifiedPlans.seats.scheduled':
+    'The seat change takes effect next billing period.',
+  'workspace.billingPage.unifiedPlans.seats.summary':
+    'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
+  'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
+  'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
+  'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
+  'workspace.billingPage.unifiedPlans.seatsNote.checkout_one':
+    'Checkout adds {{count}} extra seat for your current members and pending invitations.',
+  'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
+    'Checkout adds {{count}} extra seats for your current members and pending invitations.',
+  'workspace.billingPage.unifiedPlans.seatsNote.included':
+    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
+  'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
+  'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
+  'workspace.billingPage.unifiedPlans.wizard.loadFailed':
+    "Couldn't load the plans. Check your connection and try again.",
+  'workspace.billingPage.unifiedPlans.wizard.select': 'Select',
+  'workspace.billingPage.unifiedPlans.wizard.selected': 'Selected',
   'workspace.billingPage.summary.cancelling': 'Cancelling',
   'workspace.billingPage.summary.upgradeCta': 'See plans',
   'workspace.billingPage.summary.viewFullCta': 'View full billing',
@@ -4365,6 +4562,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.enrollTitle': 'Add a device',
   'workspaceSetting.devices.heroDesc': 'Connect to a device which you can dispatch from anywhere.',
   'workspaceSetting.devices.heroTitle': 'No device connected',
+  'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
+  'workspaceSetting.devices.sections.own': 'Self-hosted devices',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
@@ -4601,9 +4800,6 @@ When I am ___, I need ___
   'tools.builtins.lobe-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-video-generation.title': 'Video Generation',
-  'tools.builtins.lobe-web-onboarding.description':
-    'Drive the web onboarding flow with a controlled agent runtime',
-  'tools.builtins.lobe-web-onboarding.title': 'Web Onboarding',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
@@ -5428,7 +5624,7 @@ When I am ___, I need ___
   'subscriptionAccounts.pools.edit': 'Edit',
   'subscriptionAccounts.pools.form.createTitle': 'New account pool',
   'subscriptionAccounts.pools.form.editTitle': 'Edit account pool',
-  'subscriptionAccounts.pools.form.namePlaceholder': 'Pool name, e.g. Shared Claude Max',
+  'subscriptionAccounts.pools.form.namePlaceholder': 'Pool name, e.g. Team subscriptions',
   'subscriptionAccounts.pools.form.descriptionPlaceholder': 'Description (optional)',
   'subscriptionAccounts.pools.saveFailed': "Couldn't save the pool. Try again.",
   'subscriptionAccounts.pools.loadFailed': "Couldn't load account pools",
@@ -5458,6 +5654,7 @@ When I am ___, I need ___
   'subscriptionAccounts.pools.skip.disabled': 'Out of rotation',
   'subscriptionAccounts.pools.skip.exhausted': 'Used up',
   'subscriptionAccounts.pools.skip.offline': 'Device offline',
+  'subscriptionAccounts.pools.skip.outdated': 'Device needs update',
   'subscriptionAccounts.pools.skip.no-device': 'No device',
   'subscriptionAccounts.pools.noDevice': 'Not signed in on a shared device',
   'subscriptionAccounts.pools.resets': 'Resets {{time}}',
@@ -5657,11 +5854,44 @@ When I am ___, I need ___
     "Couldn't open the billing portal. Check your network and try again.",
   'workspace.billingPage.billing.changeFailedRetry':
     "Couldn't update the subscription. Check your connection and try again.",
+  'workspace.billingPage.billing.keepPlanSuccess':
+    'Plan cancellation undone. Your plan will renew normally.',
+  'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',
+  'workspace.billingPage.billing.manage.keepPlanItem': 'Keep {{plan}}',
+  'workspace.billingPage.billing.pending.planEndDesc_one':
+    '{{plan}} ends on {{date}}. The workspace then moves to Free and keeps its {{count}} extra seat.',
+  'workspace.billingPage.billing.pending.planEndDesc_other':
+    '{{plan}} ends on {{date}}. The workspace then moves to Free and keeps its {{count}} extra seats.',
+  'workspace.billingPage.billing.pending.planEndTitle': '{{plan}} cancellation scheduled',
+  'workspace.billingPage.billing.removeSeatsSuccess':
+    'Seat removal scheduled. The subscription ends at the end of this billing period.',
   'workspace.billingPage.credits.autoTopUp.saveFailed':
     "Couldn't save auto top-up settings. Check your connection and try again.",
   'workspace.billingPage.credits.autoTopUp.toggleFailed': "Couldn't change auto top-up. Try again.",
   'workspace.billingPage.credits.topUp.purchaseFailed':
     "Couldn't complete the top-up. Check your connection and try again.",
+  'workspace.billingPage.unifiedPlans.confirm.action.cancelPlan': 'Cancel plan',
+  'workspace.billingPage.unifiedPlans.confirm.action.removeAllSeats': 'Remove all extra seats',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanEndSubscription':
+    'Your {{plan}} plan ends at the end of this billing period. With no extra seats, the subscription ends too and the workspace moves to Free.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanKeepSeats_one':
+    'Your {{plan}} plan ends at the end of this billing period and the workspace moves to Free. Its {{count}} extra seat is kept and keeps renewing.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanKeepSeats_other':
+    'Your {{plan}} plan ends at the end of this billing period and the workspace moves to Free. Its {{count}} extra seats are kept and keep renewing.',
+  'workspace.billingPage.unifiedPlans.confirm.cancelPlanTitle': 'Cancel the {{plan}} plan?',
+  'workspace.billingPage.unifiedPlans.confirm.endSeatsSubscription_one':
+    'Remove your {{count}} extra seat at the end of this billing period. With no plan, the subscription then ends and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.unifiedPlans.confirm.endSeatsSubscription_other':
+    'Remove your {{count}} extra seats at the end of this billing period. With no plan, the subscription then ends and the workspace keeps the {{included}} seats included in Free.',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeatsTitle': 'Remove all extra seats?',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeats_one':
+    'Remove your {{count}} extra seat from the next billing period. Your plan continues with its {{included}} included seats.',
+  'workspace.billingPage.unifiedPlans.confirm.removeAllSeats_other':
+    'Remove your {{count}} extra seats from the next billing period. Your plan continues with its {{included}} included seats.',
+  'workspace.billingPage.unifiedPlans.seats.endHint':
+    'Removing every extra seat ends this seats-only subscription at the end of the billing period.',
+  'workspace.billingPage.unifiedPlans.seats.removeAllHint':
+    'Removes every extra seat from the next billing period. Your plan continues.',
   'workspace.upgradeModal.payFailedRetry':
     "Couldn't start checkout. Check your connection and try again.",
   'workspace.wizard.step2.createFailedRetry':

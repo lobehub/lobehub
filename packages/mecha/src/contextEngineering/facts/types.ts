@@ -5,7 +5,6 @@ import type {
   AgentManagementContext,
   AvailablePluginInfo,
   AvailableProviderInfo,
-  OnboardingContext,
   RevokedDocumentReads,
 } from '@lobechat/context-engine';
 import type {
@@ -157,8 +156,6 @@ export interface ContextFactProviders {
   /** The agent row the builder or group builder is editing. */
   getAgentDefinition?: (agentId: string) => Promise<AgentDefinitionFacts | null | undefined>;
   getGroup?: (groupId: string) => Promise<GroupFacts | null | undefined>;
-  /** Persona / SOUL / initial user info for the onboarding agent. */
-  getOnboardingContext?: () => Promise<OnboardingContext | null | undefined>;
   /** The topic's plan document, when one exists. */
   getPlanDocument?: (topicId: string) => Promise<PlanDocumentFacts | null | undefined>;
   /**

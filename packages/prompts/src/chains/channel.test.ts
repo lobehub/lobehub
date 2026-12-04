@@ -111,6 +111,35 @@ describe('Channel request prompt', () => {
     expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
   });
 
+  it('names the conversation with another Agent behind its own report, to read it by', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const receipt = {
+      agent: { agentId: 'agent-other', name: 'Reviewer' },
+      channelId: 'chn_pair',
+      channelTitle: 'Codex · Reviewer',
+      messageId: 'answer',
+    };
+    const report = { ...message('mine', 'Reviewer says: three drafts', self), receipt };
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Where are they?', caller)], {
+      boundary: 'b0',
+      context: [report, { ...message('theirs', 'Relayed', coder), receipt }],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" exchange="chn_pair" boundary="b0">',
+    );
+    // Another Agent's report names a conversation this one is not in.
+    expect(prompt).toContain('<channel_message from="Coder" type="agent" boundary="b0">');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`--exchange`');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...report, contentLength: 27, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ exchange: 'chn_pair' });
+  });
+
   it('tells a follow-up wake why it woke and that it may stay silent', () => {
     const request = [message('current', 'Anyone around?', caller)];
     const wake = {
@@ -245,6 +274,30 @@ describe('Channel request prompt', () => {
         nextBeforeSequence: null,
       }).messages[0],
     ).toMatchObject({ via: 'Project Agent' });
+  });
+
+  it('marks a voice request as spoken, with its length, in the prompt and the history', () => {
+    const spoken = message('current', 'Check the deploy logs', caller, {
+      fileIds: ['audio'],
+      voice: { durationMs: 12_400 },
+    });
+    expect(buildChannelPrompt(manifest, [spoken], { boundary: 'b0' })).toContain(
+      '<channel_request from="Mia" type="user" voice="12s" id="current" attachments="1" to="Codex" boundary="b0">\nCheck the deploy logs\n',
+    );
+    // A recording under half a second still reads as one, not as nothing.
+    expect(
+      buildChannelPrompt(manifest, [{ ...spoken, voice: { durationMs: 300 } }], { boundary: 'b0' }),
+    ).toContain('voice="1s"');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`voice` marks a voice message');
+    // Its one attachment is the recording, which the transcript already stands in for.
+    expect(CHANNEL_INSTRUCTIONS).toContain('the transcript already stands in for it');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...spoken, contentLength: 21, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ voice: '12s' });
   });
 
   it('points at the full message only when the excerpt is not enough', () => {

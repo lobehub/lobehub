@@ -7,6 +7,12 @@ import { describe, expect, it, vi } from 'vitest';
 import ContentBlocksScroll from './ContentBlocksScroll';
 import type { RenderableAssistantContentBlock } from './types';
 
+let compactMock = false;
+
+vi.mock('@/styles/density', () => ({
+  useDensity: () => ({ compact: compactMock }),
+}));
+
 vi.mock('./ContentBlock', () => ({
   default: ({ disableMarkdownStreaming, id }: RenderableAssistantContentBlock) => (
     <div
@@ -65,5 +71,24 @@ describe('ContentBlocksScroll', () => {
 
     const [firstBlock] = screen.getAllByTestId('content-block');
     expect(firstBlock.parentElement!.style.getPropertyValue('--lobe-flex-gap')).toBe('8px');
+  });
+
+  it('keeps compact workflow blocks on the same row rhythm as tools inside a block', () => {
+    compactMock = true;
+    render(
+      <ContentBlocksScroll
+        assistantId="assistant-1"
+        scroll={false}
+        variant="workflow"
+        blocks={[
+          { content: 'first workflow block', id: 'block-1' },
+          { content: 'second workflow block', id: 'block-2' },
+        ]}
+      />,
+    );
+    compactMock = false;
+
+    const [firstBlock] = screen.getAllByTestId('content-block');
+    expect(firstBlock.parentElement!.style.getPropertyValue('--lobe-flex-gap')).toBe('0px');
   });
 });

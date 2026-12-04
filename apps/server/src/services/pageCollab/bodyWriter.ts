@@ -220,7 +220,13 @@ export const updateDocumentThroughRoom = async (
 
   // An editor outside the room carries its lock session. The room's members share
   // the page lock, so this save must not merge over their edits while they hold it.
-  if (params.lockOwnerId) await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  // Only the body is locked: a title-only save passes, like `updateDocument`'s own
+  // guard. The editor acquires the lease on its first body edit, so a rename of an
+  // untouched page carries an ownerId that holds no lease and would always be refused.
+  const writesBody = params.content !== undefined || params.editorData !== undefined;
+  if (writesBody && params.lockOwnerId) {
+    await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  }
 
   const routed = await writePageBodyThroughRoom(
     db,

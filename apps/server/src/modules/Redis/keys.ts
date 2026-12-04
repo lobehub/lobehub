@@ -388,6 +388,12 @@ export const RedisKeys = {
     skillIndex: (topicId: string, threadId: string | undefined, agentId: string): string =>
       `skill_index:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
     /**
+     * The cloud-sandbox facts (placement, uploaded files) one conversation's system prompt renders from, and their change notes.
+     * Full key: lobechat:sandbox_context:v1:{topicId}:{threadId|main}:{agentId}
+     */
+    sandboxContext: (topicId: string, threadId: string | undefined, agentId: string): string =>
+      `sandbox_context:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
+    /**
      * Digest of the body the last projection of a page's collaboration room wrote.
      * Full key: lobechat:page_projection:v1:{documentId}
      */

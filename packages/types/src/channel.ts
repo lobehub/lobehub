@@ -1,7 +1,7 @@
 import type { LobeAgentAgencyConfig, LobeAgentConfig } from './agent';
 import {
+  EXTERNAL_AGENT_TYPES,
   LocalExecutionHeterogeneousAgentTypeSchema,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
@@ -12,8 +12,10 @@ import type {
   ChannelMessageSurface,
 } from './channelMessageCard';
 import type { ChannelReplyError } from './channelReplyError';
+import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import { getWorkingDirEffectivePath } from './device';
+import type { UIChatMessage } from './message/ui/chat';
 import type { BotWakeKind } from './signal';
 import type { WorkSummaryItem } from './work';
 
@@ -25,20 +27,20 @@ import type { WorkSummaryItem } from './work';
  */
 
 /**
- * Remote-task runtimes (`openclaw`, `hermes`) run on their own host, so a Channel seats them
- * without a device or working directory; the run routes to that host as an ordinary one does.
+ * External agents (`openclaw`, `hermes`, `external`) run on their own host, so a Channel seats
+ * them without a device or working directory; the run routes to that host as an ordinary one does.
  */
-const REMOTE_RUNTIMES = REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type);
+const EXTERNAL_RUNTIMES = EXTERNAL_AGENT_TYPES;
 
 /**
  * Runtimes a Channel can seat: every runtime an Agent can have, derived rather than listed.
  * LobeHub's own `native` loop, every heterogeneous runtime that executes on its user's machine
- * and every remote-task runtime. A new runtime joins Channels when it joins the registry.
+ * and every external agent. A new runtime joins Channels when it joins the registry.
  */
 export const CHANNEL_RUNTIMES = [
   'native',
   ...LocalExecutionHeterogeneousAgentTypeSchema.options,
-  ...REMOTE_RUNTIMES,
+  ...EXTERNAL_RUNTIMES,
 ] as const;
 export type ChannelRuntime = (typeof CHANNEL_RUNTIMES)[number];
 
@@ -46,8 +48,11 @@ export const isChannelRuntime = (runtime: string): runtime is ChannelRuntime =>
   (CHANNEL_RUNTIMES as readonly string[]).includes(runtime);
 
 /** A runtime that runs on its own host: a Channel picks no device or directory for it. */
-export const isRemoteChannelRuntime = (runtime: string) =>
-  (REMOTE_RUNTIMES as readonly string[]).includes(runtime);
+export const isExternalChannelRuntime = (runtime: string) =>
+  (EXTERNAL_RUNTIMES as readonly string[]).includes(runtime);
+
+/** @deprecated Use `isExternalChannelRuntime`. */
+export const isRemoteChannelRuntime = isExternalChannelRuntime;
 
 /** The directory on that device: the Agent's own choice there, else the device's default. */
 export const defaultChannelAgentDirectory = (
@@ -62,6 +67,8 @@ export const defaultChannelAgentDirectory = (
 export const CHANNEL_LIMITS = {
   /** Files attached to one message. */
   attachments: 20,
+  /** Characters in a channel's custom avatar: an emoji or an uploaded image's URL. */
+  avatarLength: 2048,
   /** Characters in one message. */
   contentLength: 100_000,
   /** Characters in a channel name. */
@@ -241,6 +248,21 @@ export interface ChannelMessageReceipt {
   channelTitle: string;
   /** The published reply in that Channel. */
   messageId: string;
+}
+
+/**
+ * A receipt as one reader sees it. The Channel it links to may be closed to them: a conversation
+ * between Agents belongs only to the person they asked for, so other members of the Channel the
+ * report lands in see it without a way in.
+ */
+export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
+  /** Whether the reader is an active member of the linked Channel. Absent without a reader. */
+  canOpen?: boolean;
+  /**
+   * The person a conversation between Agents belongs to: the requester the asking Agent worked
+   * for. Null on a relay receipt or when the conversation is gone.
+   */
+  requesterUserId?: string | null;
 }
 
 /**
@@ -478,21 +500,34 @@ export interface ChannelContextMessage {
   threadId: string | null;
   /** Set on a request an Agent relayed for its author. */
   via?: ChannelMessageVia;
+  /** Set on a voice message, whose `content` is the transcript of its attached recording. */
+  voice?: Pick<ChannelMessageVoice, 'durationMs'>;
 }
 
-/** Read-only history of the current Channel operation; scope is never supplied by the model. */
+/**
+ * Read-only history of the current Channel operation. The model may name only another Thread of it,
+ * or a conversation between Agents its requester and Agent belong to; never an arbitrary Channel.
+ */
 export interface ChannelReadMessagesParams {
   /** Exclusive sequence cursor returned by the preceding page. */
   beforeSequence?: number;
+  /**
+   * A conversation between Agents the calling Agent took part in (a message's
+   * `receipt.channelId`), read live as the run's requester when it is that conversation's person.
+   * Omit for the run's own Channel.
+   */
+  channelId?: string;
   limit?: number;
   /**
-   * Another Thread of the current Channel (from `listThreads`), read live up to its latest
-   * message instead of the run's request cutoff. Omit for the run's own conversation.
+   * Another Thread of the current Channel (from `listThreads`), or of `channelId`, read live up
+   * to its latest message instead of the run's request cutoff. Omit for the run's own conversation.
    */
   threadId?: string;
 }
 
 export interface ChannelReadMessageParams {
+  /** The conversation between Agents `readMessages({ channelId })` returned the message from. */
+  channelId?: string;
   messageId: string;
   /** Character offset for reading a long message without flooding the context. */
   offset?: number;
@@ -773,6 +808,11 @@ export interface ChannelLastMessage {
   content: string;
   createdAt: Date;
   /**
+   * What the message is, so a list can mark a voice message (`[Voice] 0:12`) or a card. Absent on
+   * older payloads.
+   */
+  kind?: ChannelMessageKind;
+  /**
    * An Agent's acknowledgement posted before its run ("got it, checking the logs first"): it says
    * the work started, not what came of it, so it raises no desktop notification.
    */
@@ -782,6 +822,8 @@ export interface ChannelLastMessage {
    * null for the main conversation.
    */
   thread: { id: string; title: string | null } | null;
+  /** A voice message's length; its `content` is the transcript. Null for any other message. */
+  voice?: Pick<ChannelMessageVoice, 'durationMs'> | null;
 }
 
 /** The newest message in a Thread that @mentions the caller. */
@@ -799,8 +841,19 @@ export interface ChannelListItem {
    * takes part in; set by the Channel list.
    */
   agentIds?: string[];
+  /**
+   * A group Channel's custom picture, an emoji or an image URL, set in its settings. It wins over
+   * the derived avatar (project logo, members, "#"); null or absent keeps the derived one.
+   */
+  avatar?: string | null;
   /** Server-computed for the current member. */
   canDelete: boolean;
+  /**
+   * Server-computed: every member may invite people, and Agents as `ChannelRepository.addAgent`
+   * allows; a reader who has not joined may not, nor a shared Agent's visitor. Absent on older
+   * payloads, where `canDelete` decided it.
+   */
+  canInvite?: boolean;
   createdAt: Date;
   /**
    * What clients show as the Channel's name, computed by the server on every read: the project's
@@ -951,8 +1004,11 @@ export interface ChannelPublicMessage {
   mentions: string[];
   /** The visitor a shared Agent posted this for, in a Channel they are not in; null otherwise. */
   postedFor?: ChannelMessagePostedFor | null;
-  /** Another Channel's reply this request brings back to the relaying Agent; null otherwise. */
-  receipt?: ChannelMessageReceipt | null;
+  /**
+   * Another Channel's reply this request brings back to the relaying Agent, or on an Agent's
+   * report, the conversation between Agents it reports from; null otherwise.
+   */
+  receipt?: ChannelPublicMessageReceipt | null;
   recipientMemberIds: string[];
   /** Set while this Agent message is the card of a failed reply; null otherwise. */
   replyError?: ChannelReplyError | null;
@@ -975,6 +1031,11 @@ export interface ChannelPublicMessage {
   userId: string | null;
   /** The Agent that relayed this request (or answered it, on a receipt); null otherwise. */
   via?: (ChannelMessageVia & { avatar: string | null }) | null;
+  /**
+   * A voice message's recording details (`metadata.voice`); the audio is its one file and
+   * `content` the transcript. Null for any other message and once the message is deleted.
+   */
+  voice?: ChannelMessageVoice | null;
   /**
    * Works a reply's run touched, as the conversation's work summaries. Every member gets the
    * external ones, without the ids that link them to the requester's Work, topic and run. A shared
@@ -1121,6 +1182,13 @@ export interface ShareVisitorTopic {
   totalCost: number;
   totalTokens: number;
   updatedAt: Date;
+}
+
+/** A visitor's run topic with its transcript, read-only for the shared Agent's owner. */
+export interface ShareVisitorTopicDetail {
+  /** Visitor turns carry the visitor as their sender. */
+  messages: UIChatMessage[];
+  topic: ShareVisitorTopic & { agentId: string; visitor: ShareVisitorIdentity };
 }
 
 /** A visitor's run topics with a shared Agent, newest first, for its owner's sidebar. */

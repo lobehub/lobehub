@@ -227,23 +227,19 @@ describe('gatherContextFacts', () => {
   describe('share visitor gates', () => {
     const visitor = { agentId: 'agt_1', visitorUserId: 'visitor_1' };
 
-    it('hides documents, onboarding and workspace context from a visitor', async () => {
+    it('hides documents and workspace context from a visitor', async () => {
       const facts = await gatherContextFacts(
         request({
-          agent: { slug: 'web-onboarding' },
-          enabledToolIds: ['lobe-web-onboarding'],
           shareVisitor: visitor,
           workspaceId: 'ws_1',
         }),
         {
-          getOnboardingContext: async () => ({ phaseGuidance: 'go' }) as never,
           getWorkspaceContext: async () => ({ appUrl: 'https://x', slug: 'team' }),
           listAgentDocuments: async () => [{ id: 'd1' }] as never,
         },
       );
 
       expect(facts.agentDocuments).toBeUndefined();
-      expect(facts.step.onboardingContext).toBeUndefined();
       expect(facts.step.workspaceContext).toBeUndefined();
     });
 
@@ -323,23 +319,16 @@ describe('gatherContextFacts', () => {
     });
   });
 
-  it('skips topic references and onboarding already present in the messages', async () => {
+  it('skips topic references already present in the messages', async () => {
     const findTopic = vi.fn();
-    const getOnboardingContext = vi.fn();
     await gatherContextFacts(
       request({
-        enabledToolIds: ['lobe-web-onboarding'],
-        messages: [
-          message(
-            '<topic_reference_context>…</topic_reference_context> <onboarding_context>…</onboarding_context>',
-          ),
-        ],
+        messages: [message('<topic_reference_context>…</topic_reference_context>')],
       }),
-      { findTopic, getOnboardingContext },
+      { findTopic },
     );
     // The current topic is still looked up for its title; no referenced topic is.
     expect(findTopic.mock.calls.map(([id]) => id)).toEqual(['tpc_1']);
-    expect(getOnboardingContext).not.toHaveBeenCalled();
   });
 
   it('reads the documents of the agent being edited while the builder is active', async () => {

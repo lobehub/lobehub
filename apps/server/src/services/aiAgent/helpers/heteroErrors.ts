@@ -112,7 +112,18 @@ export const readDeviceDispatchRoute = (error: unknown): DeviceDispatchRoute | u
 export const isDeviceResponseTimeout = (raw?: string): boolean =>
   toDispatchErrorCode(raw) === 'DEVICE_RESPONSE_TIMEOUT';
 
+const DEVICE_REJECTED_PREFIX = 'DEVICE_REJECTED';
+
+/** The reason a device gave for refusing a run, when this failure is one. */
+export const readDeviceRejectionReason = (raw?: string): string | undefined => {
+  const text = raw?.trim();
+  if (!text?.startsWith(DEVICE_REJECTED_PREFIX)) return undefined;
+  return text.slice(DEVICE_REJECTED_PREFIX.length).replace(/^:\s*/, '') || undefined;
+};
+
 export const humanizeHeteroDispatchError = (raw?: string): string => {
+  const rejection = readDeviceRejectionReason(raw);
+  if (rejection) return rejection;
   const code = toDispatchErrorCode(raw);
 
   return (code && HETERO_DISPATCH_ERROR_HEADLINES[code]) || raw || 'Device dispatch failed';
@@ -131,6 +142,8 @@ const HETERO_DISPATCH_ERROR_TYPES: Record<string, ErrorType> = {
   DEVICE_CHANNEL_UNAVAILABLE: ChatErrorType.DeviceGatewayNotConfigured,
   DEVICE_NOT_FOUND: ChatErrorType.DeviceGatewayNotConfigured,
   DEVICE_OFFLINE: ChatErrorType.DeviceGatewayNotConfigured,
+  // The device answered and refused; its reason is the message.
+  DEVICE_REJECTED: ChatErrorType.DeviceRejected,
   // Not an unreachable device: the run was delivered and may be running, so
   // "connect a device, then try again" would invite a duplicate run.
   DEVICE_RESPONSE_TIMEOUT: ChatErrorType.DeviceResponseTimeout,

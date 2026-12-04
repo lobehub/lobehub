@@ -1,9 +1,12 @@
+import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
 import type { ShareVisitorTopicGroup } from '@lobechat/types';
 
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
+import {
+  fetchShareVisitorTopic,
+  fetchShareVisitorTopics,
+} from '@/business/client/channel/shareVisitors';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useClientDataSWR } from '@/libs/swr';
-import { channelService } from '@/services/channel';
-import { CHANNEL_IDLE_REFRESH_MS } from '@/store/channel/action';
 
 const EMPTY: ShareVisitorTopicGroup[] = [];
 
@@ -19,7 +22,7 @@ export const useShareVisitorTopicGroups = (agentId: string | undefined) => {
   const enabled = useChannelsEnabled();
   const { data, error, isLoading, mutate } = useClientDataSWR(
     enabled && agentId ? ['shareVisitorTopics', agentId] : null,
-    () => channelService.shareVisitorTopics(agentId!),
+    () => fetchShareVisitorTopics(agentId!),
     // Most Agents are never shared: read once on open, and keep polling only while there are
     // visitors to follow.
     { refreshInterval: (latest) => (latest?.length ? CHANNEL_IDLE_REFRESH_MS : 0) },
@@ -35,6 +38,6 @@ export const useShareVisitorTopics = (agentId: string | undefined) =>
 export const useShareVisitorTopic = (topicId: string | undefined) =>
   useClientDataSWR(
     topicId ? ['shareVisitorTopic', topicId] : null,
-    () => channelService.shareVisitorTopic(topicId!),
+    () => fetchShareVisitorTopic(topicId!),
     { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
   );

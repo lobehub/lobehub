@@ -193,10 +193,6 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'question', surface: 'form' };
   }
 
-  if (identifier === 'lobe-web-onboarding' && apiName === 'showAgentMarketplace') {
-    return { interactionKind: 'custom', surface: 'form' };
-  }
-
   // Keep ordinary approval semantics, but require the card: a batch or push
   // action would skip secret entry or the review of the exact device grant.
   if (

@@ -1,4 +1,8 @@
-import { type AgentRuntimeContext, getLlmCallCount } from '@lobechat/agent-runtime';
+import {
+  type AgentRuntimeContext,
+  getLlmCallCount,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import { context as otelContext, trace as otelTrace } from '@lobechat/observability-otel/api';
@@ -345,6 +349,7 @@ export async function executeStep(
       // the state it saves so the next step renders the same index and change notes.
       let agentDocumentIndex: AgentDocumentIndexSnapshot | undefined;
       let skillIndex: SkillIndexSnapshot | undefined;
+      let sandboxContext: SandboxContextSnapshot | undefined;
 
       // Create Agent and Runtime instances
       // Use agentState.metadata which contains the full app context (topicId, agentId, etc.)
@@ -356,6 +361,9 @@ export async function executeStep(
         agentState,
         bindAgentDocumentIndex: (snapshot) => {
           agentDocumentIndex = snapshot;
+        },
+        bindSandboxContext: (snapshot) => {
+          sandboxContext = snapshot;
         },
         bindSkillIndex: (snapshot) => {
           skillIndex = snapshot;
@@ -382,10 +390,11 @@ export async function executeStep(
         runtime,
         stepIndex,
       });
-      if (agentDocumentIndex || skillIndex) {
+      if (agentDocumentIndex || skillIndex || sandboxContext) {
         stepResult.newState.binding = {
           ...stepResult.newState.binding,
           ...(agentDocumentIndex && { agentDocumentIndex }),
+          ...(sandboxContext && { sandboxContext }),
           ...(skillIndex && { skillIndex }),
         };
       }

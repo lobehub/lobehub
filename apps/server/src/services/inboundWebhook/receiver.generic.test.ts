@@ -11,6 +11,7 @@ import {
   inboundWebhookBodyLimit,
 } from '@/server/router-hono/webhooks/handlers/inbound';
 
+import { listInboundWebhookDeliveries } from './deliveries';
 import { receiverTestSecret, signedWebhookHeaders } from './receiverTestUtils';
 
 const { countDelivery, gateKeeper, scheduleWake } = vi.hoisted(() => ({
@@ -122,6 +123,31 @@ describe('generic webhook ingress', () => {
     expect(JSON.stringify((await stored())[0].payload)).not.toContain(token);
   });
 
+  it('accepts the key as ?key= from a sender that can only be given a URL', async () => {
+    const row = await seed();
+    const response = await post(`/inbound/${row.id}?key=${token}&source=zoho`, {
+      body: JSON.stringify({ text: 'hi' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(response.status).toBe(202);
+    const body = await response.json();
+    expect(body).toEqual({ id: expect.any(String), status: 'accepted' });
+
+    const [signal] = await stored();
+    expect(signal).toMatchObject({ id: body.id, status: 'pending', type: 'webhook' });
+    expect(signal.payload).toEqual({
+      body: { text: 'hi' },
+      headers: { 'content-type': 'application/json' },
+      query: { source: 'zoho' },
+    });
+    // The key is a credential, not content: neither the Agent nor the call log ever sees it.
+    expect(JSON.stringify(signal)).not.toContain(token);
+    const { items } = await listInboundWebhookDeliveries(db, row);
+    expect(items).toEqual([expect.objectContaining({ id: body.id, preview: '{"text":"hi"}' })]);
+    expect(JSON.stringify(items)).not.toContain(token);
+    await vi.waitFor(() => expect(scheduleWake).toHaveBeenCalledWith(row.id));
+  });
+
   it.each([
     [
       'a wrong key',
@@ -129,14 +155,25 @@ describe('generic webhook ingress', () => {
       (id: string) => post(`/inbound/${id}`, { headers: { authorization: 'Bearer nope' } }),
     ],
     ['no key at all', 401, (id: string) => post(`/inbound/${id}`)],
+    ['an empty ?key=', 401, (id: string) => post(`/inbound/${id}?key=`)],
+    ['a wrong ?key=', 401, (id: string) => post(`/inbound/${id}?key=nope`)],
+    [
+      'a wrong Bearer key, even beside the right ?key=',
+      401,
+      (id: string) =>
+        post(`/inbound/${id}?key=${token}`, { headers: { authorization: 'Bearer nope' } }),
+    ],
   ] as const)('refuses %s without storing anything', async (_, status, call) => {
     const row = await seed();
-    expect((await call(row.id)).status).toBe(status);
+    const response = await call(row.id);
+    expect(response.status).toBe(status);
+    // One answer for every refusal: it says neither which key was wrong nor what it was.
+    expect(await response.json()).toEqual({ error: 'Invalid signature' });
     expect(await stored()).toHaveLength(0);
     expect(countDelivery).not.toHaveBeenCalled();
   });
 
-  it('never lets a bearer key stand in for an MCP signature', async () => {
+  it('never lets a bearer or ?key= key stand in for an MCP signature', async () => {
     const row = await model.create({
       agentId,
       config: { arguments: {}, eventName: 'issue.created' },
@@ -160,6 +197,7 @@ describe('generic webhook ingress', () => {
         })
       ).status,
     ).toBe(401);
+    expect((await post(`/inbound/${row.id}?key=${receiverTestSecret}`, { body })).status).toBe(401);
     // Signed, the same delivery is accepted: only the signature counts for MCP Events.
     const headers = signedWebhookHeaders(body, { id: 'delivery-1' });
     expect((await post(`/inbound/${row.id}`, { body, headers })).status).not.toBe(401);

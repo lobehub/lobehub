@@ -1,3 +1,4 @@
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrpcClient } from '../../api/client';
@@ -19,9 +20,24 @@ vi.mock('node:child_process', () => ({
   spawn: spawnMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  return {
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findOperationProcessGroups: findOperationProcessGroupsMock,
@@ -189,27 +205,35 @@ describe('runHeteroTask (openclaw)', () => {
     vi.restoreAllMocks();
   });
 
-  it('always injects buildNotifyProtocol into the prompt regardless of session history', async () => {
-    const child = makeMockChild();
-    spawnMock.mockReturnValue(child);
+  it.each([undefined, "'/home/agent/app tools/lh'"])(
+    'injects the OpenClaw notify protocol with callback %s',
+    async (notifyCommand) => {
+      const command = notifyCommand ? 'wsl.exe' : 'openclaw';
+      resolveRemotePlatformRuntimeMock.mockResolvedValueOnce({
+        available: true,
+        notifyCommand,
+        prepareSpawn: async (args: string[]) => ({ args, command, env: {} }),
+      });
+      spawnMock.mockReturnValue(makeMockChild());
 
-    await runHeteroTask({
-      agentType: 'openclaw',
-      operationId: 'op-1',
-      prompt: 'what time is it',
-      taskId: 'task-1',
-      topicId: 'topic-1',
-    });
+      await runHeteroTask({
+        agentType: 'openclaw',
+        operationId: 'op-1',
+        prompt: 'what time is it',
+        taskId: 'task-1',
+        topicId: 'topic-1',
+      });
 
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    const [, spawnArgs] = spawnMock.mock.calls[0] as [string, string[]];
-    const msgIdx = spawnArgs.indexOf('--message');
-    const messageArg = spawnArgs[msgIdx + 1];
-
-    expect(messageArg).toContain('what time is it');
-    expect(messageArg).toContain('lh notify');
-    expect(messageArg).toContain('MSG_ID');
-  });
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      const [spawnedCommand, args] = spawnMock.mock.calls[0] as [string, string[]];
+      const message = args[args.indexOf('--message') + 1];
+      expect(spawnedCommand).toBe(command);
+      expect(message).toContain('what time is it');
+      expect(message).toContain(
+        `MSG_ID=$(${notifyCommand ?? '/usr/local/bin/lh'} notify --topic topic-1`,
+      );
+    },
+  );
 
   it.each([
     {
@@ -641,8 +665,9 @@ describe('runHeteroTask (hermes)', () => {
         topicId: 'topic-hermes',
       }),
     );
+    // One map for every external agent that captures its own session id, keyed by agent type.
     expect(JSON.parse(fsState.content!)).toEqual({
-      'topic-hermes': 'session-continuation',
+      'hermes:topic-hermes': 'session-continuation',
     });
   });
 
@@ -796,6 +821,33 @@ describe('cancelHeteroTask (process-group kill)', () => {
     });
     killSpy.mockRestore();
   });
+
+  it.each([
+    ['antigravity', false],
+    ['openclaw', true],
+  ])(
+    'for a %s run already gone, posts the closing notify only for platform agents',
+    async (agentType, notifies) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      });
+      taskStore['op-gone'] = {
+        agentType,
+        operationId: 'op-gone',
+        pid: 4343,
+        startedAt: new Date().toISOString(),
+        taskId: 'op-gone',
+        topicId: 'tpc-gone',
+      };
+
+      const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
+
+      expect(result).toMatchObject({ exited: true, taskId: 'op-gone' });
+      expect(taskStore['op-gone']).toBeUndefined();
+      // A CLI run streams into its own assistant message; a notify would overwrite it.
+      expect(notifyMutateMock).toHaveBeenCalledTimes(notifies ? 1 : 0);
+    },
+  );
 
   it('kills the persisted process tree with taskkill on Windows', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
@@ -1129,31 +1181,5 @@ describe('cancelHeteroTask (process-group kill)', () => {
       message: 'No task found with taskId: op-missing',
       success: false,
     });
-  });
-
-  it('cleans up the registry and notifies when the process already exited', async () => {
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-      throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
-    });
-    taskStore['op-gone'] = {
-      agentType: 'claude-code',
-      operationId: 'op-gone',
-      pid: 5555,
-      startedAt: new Date().toISOString(),
-      taskId: 'op-gone',
-      topicId: 'tpc-gone',
-    };
-
-    const result = await cancelHeteroTask({ signal: 'SIGINT', taskId: 'op-gone' });
-
-    expect(removeTask).toHaveBeenCalledWith('op-gone');
-    expect(notifyMutateMock).toHaveBeenCalledWith(expect.objectContaining({ topicId: 'tpc-gone' }));
-    expect(result).toEqual({
-      exited: true,
-      pid: 5555,
-      signal: 'SIGINT',
-      taskId: 'op-gone',
-    });
-    killSpy.mockRestore();
   });
 });

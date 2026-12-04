@@ -125,7 +125,7 @@ interface ContextEngineeringContext {
   sessionId?: string;
   /**
    * Present only when the run answers a share visitor. The shared rules then
-   * withhold the creator's documents, onboarding profile and workspace links
+   * withhold the creator's documents and workspace links
    * and resolve topic references against the visitor's own conversations.
    */
   shareVisitor?: BrowserShareVisitor;
@@ -292,7 +292,7 @@ export const contextEngineeringDetailed = async ({
   }
 
   // Which facts this turn needs (plan, references, builder contexts, agent
-  // management, credentials, connectors, onboarding, workspace links) is
+  // management, credentials, connectors, workspace links) is
   // decided by the shared rules; the browser only answers the lookups they
   // ask for, from the stores first.
   const chatStoreState = getChatStoreState();

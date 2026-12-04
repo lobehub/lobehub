@@ -13857,9 +13857,20 @@ export type PostApiV1RunsData = {
         input: string;
         model?: string;
         provider?: string;
+        /**
+         * Reasoning effort for every model call of this run, one of the levels the run's model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. The run's model is `model` when given, else the one the conversation is pinned to, else the agent's. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to keep the model's reasoning settings.
+         */
+        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
         runtimePrompt?: 'default' | 'none';
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
+        /**
+         * Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible.
+         */
+        toolChoice?: 'auto' | 'none' | 'required' | {
+            name: string;
+            type: 'function';
+        };
         topicId?: string;
     };
     headers?: {
@@ -16997,6 +17008,10 @@ export type PostApiV1ObjectsGenerationsData = {
          * Ask the provider to enforce the schema strictly (every property required, no extras).
          */
         strict?: boolean;
+        /**
+         * Reasoning effort, one of the levels the model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to send no effort: DeepSeek V4 structured output then runs without reasoning, since its thinking mode cannot be forced to call the schema tool.
+         */
+        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     };
     headers?: {
         /**

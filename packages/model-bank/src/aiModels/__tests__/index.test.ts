@@ -507,6 +507,7 @@ describe('Gemini 3.8 introductory pricing', () => {
 describe('Gemini 4 standard pricing after the introductory period', () => {
   it.each([
     ['google', 'gemini-4-argon'],
+    ['vertexai', 'gemini-4-argon'],
     ['google', 'gemini-4-carbon'],
     ['vertexai', 'gemini-4-carbon'],
   ])('bills %s/%s at $4 input, $0.20 cached input and $20 output', (providerId, id) => {
@@ -520,6 +521,34 @@ describe('Gemini 4 standard pricing after the introductory period', () => {
         { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ]),
     );
+  });
+});
+
+/**
+ * The `isOfficial` card carries the vendor's own list price for a model id, so every Gemini 4 model
+ * served by Google needs one.
+ */
+describe('Gemini 4 Hydrogen cards', () => {
+  it('has an official Google card at $1.50 for every input, $0.075 cached input and $7.50 output', () => {
+    const official = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.id === 'gemini-4-hydrogen' && entry.isOfficial,
+    );
+    expect(official?.providerId).toBe('google');
+    expect(official?.pricing?.units).toEqual([
+      { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+    ]);
+  });
+
+  it('is listed for Vertex AI', () => {
+    const vertex = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === 'vertexai' && entry.id === 'gemini-4-hydrogen',
+    );
+    expect(vertex).toMatchObject({ enabled: true, type: 'chat' });
   });
 });
 

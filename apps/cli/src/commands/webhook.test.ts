@@ -191,9 +191,38 @@ describe('webhook command', () => {
       expect(text).toContain('-H "Authorization: Bearer <key>"');
       expect(text).toContain("-H 'content-type: application/json'");
       expect(text).toContain('?thread=<key>');
+      expect(text).toContain('?key=<key>');
       expect(text).toContain('Idempotency-Key');
       expect(text).toContain('(wake_cap)');
       expect(text).toContain(`lh webhook rotate-key ${ID}`);
+    });
+
+    it('shows the unconditional destination alongside separately screened routes', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          source: {
+            autoApprove: true,
+            delivery: { channelId: 'chn_log' },
+            kind: 'generic',
+            topicMode: 'new',
+          },
+          routes: [
+            {
+              id: 'rt_alerts',
+              channelId: 'chn_alerts',
+              channelTitle: 'Alerts',
+              enabled: true,
+              instructions: 'Failures only',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        }),
+      );
+      await run('view', ID);
+      expect(output()).toMatch(/Posts to\s+Channel chn_log/);
+      expect(output()).toContain('Alerts: Failures only');
     });
 
     it('shows the fixed identifier next to the name, and the identifier when unnamed', async () => {

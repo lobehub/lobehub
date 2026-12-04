@@ -1,5 +1,5 @@
 import { isDesktop } from '@lobechat/const';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopic,
   ConversationContext,
@@ -303,7 +303,7 @@ export const resolveSendRunCwd = async ({
   // constraint, so they (like non-hetero runtimes) keep the effective
   // (worktree) path.
   const isLocalCliHetero =
-    !!heterogeneousProvider && !isRemoteHeterogeneousType(heterogeneousProvider.type);
+    !!heterogeneousProvider && !isExternalAgentType(heterogeneousProvider.type);
   const resolveWorkingDirPath = isLocalCliHetero
     ? getWorkingDirSessionPath
     : getWorkingDirEffectivePath;
