@@ -3533,6 +3533,7 @@ export type TaskListItem = {
     startedAt: string | null;
     status: 'backlog' | 'running' | 'scheduled' | 'paused' | 'completed' | 'failed' | 'canceled';
     totalTopics: number | null;
+    type: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing' | null;
     updatedAt: string;
     visibility: 'private' | 'public';
     workspaceId: string | null;
@@ -3690,6 +3691,7 @@ export type Task = {
     startedAt: string | null;
     status: 'backlog' | 'running' | 'scheduled' | 'paused' | 'completed' | 'failed' | 'canceled';
     totalTopics: number | null;
+    type: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing' | null;
     updatedAt: string;
     visibility: 'private' | 'public';
     workspaceId: string | null;
@@ -3786,6 +3788,7 @@ export type TaskDetail = {
     status: string;
     subtasks?: Array<TaskDetailSubtask>;
     topicCount?: number;
+    type?: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing' | null;
     updatedAt?: string;
     userId?: string | null;
     verify?: {
@@ -21031,6 +21034,7 @@ export type PostApiV1TasksData = {
         projectId?: string;
         schedulePattern?: string;
         scheduleTimezone?: string;
+        type?: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing';
         visibility?: 'private' | 'public';
     };
     headers?: {
@@ -21232,6 +21236,7 @@ export type PatchApiV1TasksByIdData = {
         projectId?: string | null;
         schedulePattern?: string | null;
         scheduleTimezone?: string | null;
+        type?: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing' | null;
     };
     headers?: {
         /**
@@ -21573,6 +21578,7 @@ export type PostApiV1TasksByIdSubtasksData = {
         projectId?: string;
         schedulePattern?: string;
         scheduleTimezone?: string;
+        type?: 'fix' | 'feature' | 'design' | 'improvement' | 'research' | 'writing' | 'testing';
         visibility?: 'private' | 'public';
     };
     headers?: {
