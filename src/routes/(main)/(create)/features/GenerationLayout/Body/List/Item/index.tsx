@@ -15,7 +15,7 @@ import { userProfileSelectors } from '@/store/user/selectors';
 import { type ImageGenerationTopic } from '@/types/generation';
 import { isForbiddenError } from '@/utils/forbiddenError';
 
-import { useGenerationTopicContext } from '../StoreContext';
+import { useGenerationTopicContext, useIsActiveGenerationTopic } from '../StoreContext';
 import GridItem from './GridItem';
 import ListItem from './ListItem';
 
@@ -35,7 +35,7 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
   const removeGenerationTopic = useStore((s) => s.removeGenerationTopic);
   const setGenerationTopicVisibility = useStore((s) => s.setGenerationTopicVisibility);
   const switchGenerationTopic = useStore((s) => s.switchGenerationTopic);
-  const activeTopicId = useStore((s) => s.activeGenerationTopicId);
+  const isActive = useIsActiveGenerationTopic(topic.id);
   const currentUserId = useUserStore(userProfileSelectors.userId);
 
   // Only the topic's creator sees visibility controls. Backend enforces the same
@@ -76,8 +76,6 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
       );
     }
   };
-
-  const isActive = activeTopicId === topic.id;
 
   const handleClick = () => {
     switchGenerationTopic(topic.id);
