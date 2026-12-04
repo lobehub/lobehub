@@ -9,7 +9,6 @@ import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
 import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
-import { collaboratorRouteEntries } from './collaborators.route';
 import CollaboratorRoutes from './collaborators.route';
 import DashboardsRoutes from './dashboards.route';
 import DeviceRoutes from './devices.route';
@@ -54,8 +53,6 @@ import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
 import VideosRoutes from './videos.route';
 import TransferRequestRoutes from './transfer-requests.route';
-import UsageRoutes from './usage.route';
-import UsersRoutes from './users.route';
 import WorkspaceRoutes from './workspaces.route';
 import WidgetsRoutes from './widgets.route';
 

@@ -86,8 +86,6 @@ export default {
   'consent.scope.trash-write': 'Restore or permanently delete the items in your recycle bin',
   'consent.scope.project-read': 'View your projects and their members',
   'consent.scope.project-write': 'Create, edit and delete your projects',
-  'consent.scope.sync-read': 'Read your synchronized data',
-  'consent.scope.sync-write': 'Write and update your synchronized data',
   'consent.scope.widget-publish': 'Run and publish your widgets with your connected accounts',
   'consent.scope.widget-read': 'View your widgets and their output',
   'consent.scope.widget-write': 'Create, edit and delete your widgets',
