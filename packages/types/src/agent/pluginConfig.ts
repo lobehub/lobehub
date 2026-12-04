@@ -82,11 +82,18 @@ export const getLibrarySkillMode = (
 };
 
 /**
- * Connectors — the user's MCP connectors, Composio and LobeHub connections and
+ * Connectors — Composio and LobeHub connections, marketplace installs and
  * installed plugins — are discoverable by default in agent mode. Custom
- * toolsets only include their explicitly configured connectors.
+ * toolsets only include their explicitly configured connectors, and so does a
+ * user-defined MCP in every mode ({@link OPT_IN_CONNECTOR_IMPLICIT_MODE}).
  */
 export const CONNECTOR_IMPLICIT_MODE = 'auto' as const;
+
+/**
+ * A user-defined MCP (`isOptInMcpConnector` in `@lobechat/const`) is off
+ * without an entry: adding one to the library does not hand it to every agent.
+ */
+export const OPT_IN_CONNECTOR_IMPLICIT_MODE = 'disabled' as const;
 
 /** The mode the two-state connector switch writes for "on". */
 export const CONNECTOR_ON_MODE: AgentPluginMode = 'auto';
@@ -100,9 +107,16 @@ export const getConnectorMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
   chatConfig?: Parameters<typeof resolveToolMode>[0],
+  /** The connector is a user-defined MCP, which has to be turned on per agent. */
+  optIn = false,
 ): 'auto' | 'disabled' => {
   const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
-  if (!entry) return resolveToolMode(chatConfig) === 'agent' ? CONNECTOR_IMPLICIT_MODE : 'disabled';
+  if (!entry)
+    return optIn
+      ? OPT_IN_CONNECTOR_IMPLICIT_MODE
+      : resolveToolMode(chatConfig) === 'agent'
+        ? CONNECTOR_IMPLICIT_MODE
+        : 'disabled';
   return parsePluginEntry(entry).mode === 'disabled' ? 'disabled' : 'auto';
 };
 
