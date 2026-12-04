@@ -21,16 +21,16 @@ import type {
   AgentShareConfigPatch,
   AgentShareItem,
   NormalizedAgentShareConfig,
-} from '../schemas';
-import { agents, agentShareGrants, agentShares, users, workspaces } from '../schemas';
-import type { LobeChatDatabase } from '../type';
-import { agentShareAdmits } from '../utils/agentShareAdmits';
-import type { AgentShareAuthorizationState } from '../utils/agentShareAuthorization';
-import { diffAgentShareAuthorization } from '../utils/agentShareAuthorization';
-import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '../utils/inboxAgent';
-import { notTrashed } from '../utils/softDelete';
-import { isUuid } from '../utils/uuid';
-import { AgentShareProfileModel } from './agentShareProfile';
+} from '../../schemas';
+import { agents, agentShareGrants, agentShares, users, workspaces } from '../../schemas';
+import type { LobeChatDatabase } from '../../type';
+import { agentShareAdmits } from '../../utils/agentShareAdmits';
+import type { AgentShareAuthorizationState } from '../../utils/agentShareAuthorization';
+import { diffAgentShareAuthorization } from '../../utils/agentShareAuthorization';
+import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '../../utils/inboxAgent';
+import { notTrashed } from '../../utils/softDelete';
+import { isUuid } from '../../utils/uuid';
+import { AgentShareProfileModel } from '../agentShareProfile';
 
 const DEFAULT_AGENT_SHARE_CONFIG = {
   allowCreatorViewSessions: false,
