@@ -1,8 +1,57 @@
 import { A2UI_CATALOG_ID, A2UI_VERSION } from '@lobehub/a2ui/constants';
 import type { A2uiOperation } from '@lobehub/a2ui/types';
 import { Allow, parse as parsePartialJson } from 'partial-json';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { visit } from 'unist-util-visit';
 
 export const A2UI_FENCE_LANGUAGE = 'a2ui';
+
+export const INLINE_VARIANTS = ['flat', 'card', 'floor'] as const;
+
+export type InlineVariant = (typeof INLINE_VARIANTS)[number];
+
+export const readInlineVariant = (meta: unknown): InlineVariant => {
+  const word = typeof meta === 'string' ? meta.trim().split(/\s+/)[0]?.toLowerCase() : undefined;
+  return INLINE_VARIANTS.find((variant) => variant === word) ?? 'flat';
+};
+
+const INLINE_PREFIX = 'inline_';
+
+export const inlineSurfaceId = (messageId: string, index: number) =>
+  `${INLINE_PREFIX}${messageId}_${index}`;
+
+export const parseInlineSurfaceId = (
+  surfaceId: string,
+): { index: number; messageId: string } | undefined => {
+  if (!surfaceId.startsWith(INLINE_PREFIX)) return;
+  const rest = surfaceId.slice(INLINE_PREFIX.length);
+  const cut = rest.lastIndexOf('_');
+  if (cut <= 0) return;
+  const index = rest.slice(cut + 1);
+  if (!/^\d+$/.test(index)) return;
+  return { index: Number(index), messageId: rest.slice(0, cut) };
+};
+
+export interface InlineFence {
+  body: string;
+  variant: InlineVariant;
+}
+
+export const inlineFencesOf = (content: string): InlineFence[] => {
+  const fences: InlineFence[] = [];
+  visit(unified().use(remarkParse).parse(content), 'code', (node: any) => {
+    if (node.lang === A2UI_FENCE_LANGUAGE)
+      fences.push({ body: node.value ?? '', variant: readInlineVariant(node.meta) });
+  });
+  return fences;
+};
+
+export const inlineFenceIndex = (content: string | undefined, source: string) => {
+  if (!content || !source) return;
+  const index = inlineFencesOf(content).findIndex((fence) => fence.body.trim() === source);
+  return index === -1 ? undefined : index;
+};
 
 const hashSource = (source: string) => {
   let hash = 5381;
@@ -144,13 +193,19 @@ export const parseInlineSurface = (
 
   if (Array.isArray(value) && value.some(isOperation)) return value as A2uiOperation[];
 
+  const record = value as { component?: unknown; components?: unknown } | null;
   const components = Array.isArray(value)
     ? value
-    : (value as { components?: unknown } | null)?.components;
+    : typeof record?.component === 'string'
+      ? [record]
+      : record?.components;
   if (!Array.isArray(components) || components.length === 0) return;
 
   const surfaceId = fixedId ?? `inline_${hashSource(source)}`;
-  const data = Array.isArray(value) ? undefined : (value as { data?: unknown }).data;
+  const data =
+    Array.isArray(value) || typeof record?.component === 'string'
+      ? undefined
+      : (value as { data?: unknown }).data;
 
   return toOperations(components, surfaceId, data);
 };
