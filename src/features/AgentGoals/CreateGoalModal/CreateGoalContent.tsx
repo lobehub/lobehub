@@ -280,6 +280,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
   const editor = useEditor();
   const instructionRef = useRef(plan.instruction);
+  // What the user typed (attachments included) before AI drafting rewrites the
+  // instruction; submitted separately so the rewrite never replaces it.
+  const originalInputRef = useRef('');
 
   useEffect(() => {
     if (step !== 'preparing') return;
@@ -312,6 +315,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       name,
     }));
     instructionRef.current = instruction;
+    // A retry after a failed draft keeps the first input: the review-step
+    // editor may have changed the instruction since.
+    if (!generateFailed || !originalInputRef.current) originalInputRef.current = instruction;
     setGenerateFailed(false);
     setStep('preparing');
     try {
@@ -367,6 +373,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       instruction,
     }));
     instructionRef.current = instruction;
+    originalInputRef.current = instruction;
     setStep('review');
   }, [canCreate, plan.instruction]);
 
@@ -447,7 +454,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
         maxTotalCost: budget.maxTotalCost ?? undefined,
         // No seed tasks: the coordinator plans the decomposition on first
         // advance, turning a complex ask into several explorable directions.
-        ...buildReviewedGoalContent(instruction),
+        ...buildReviewedGoalContent(instruction, originalInputRef.current),
         projectId,
         title,
       });

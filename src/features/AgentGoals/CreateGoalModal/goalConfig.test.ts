@@ -62,6 +62,24 @@ describe('buildReviewedGoalContent', () => {
   });
 });
 
+describe('buildReviewedGoalContent with original input', () => {
+  it('keeps the user original input apart from the drafted instruction', () => {
+    const original = '做个站 ![](https://f/a.png)';
+
+    expect(buildReviewedGoalContent('AI 整理后的目标', `  ${original}  `)).toEqual({
+      problemDescription: original,
+      requirement: 'AI 整理后的目标',
+    });
+  });
+
+  it('falls back to the instruction when there is no separate original', () => {
+    expect(buildReviewedGoalContent('目标', '  ')).toEqual({
+      problemDescription: '目标',
+      requirement: '目标',
+    });
+  });
+});
+
 describe('buildGoalAgents', () => {
   it('routes Tasks to a dedicated executor', () => {
     expect(buildGoalAgents('agt_plan', 'agt_exec')).toEqual({

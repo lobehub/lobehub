@@ -1218,6 +1218,7 @@
   "goalProcess.northStar.remove.title": "移除指标",
   "goalProcess.northStar.staleWarning": "数据可能已过期",
   "goalProcess.northStar.unmeasured": "尚未测量——在第一个观测值到来前按未达标处理",
+  "goalProcess.originalInput": "原始输入",
   "goalProcess.pause": "暂停",
   "goalProcess.paused": "已暂停，不会再开始新的任务",
   "goalProcess.planning.description": "协调器正在把目标拆解为可执行任务，节点稍后会陆续出现",

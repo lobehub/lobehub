@@ -3016,6 +3016,7 @@ export default {
   'goalProcess.addTask.descriptionLabel': 'Instruction (optional)',
   'goalProcess.addTask.descriptionPlaceholder':
     'Deliverable, constraints, and how the result will be judged',
+  'goalProcess.originalInput': 'Original input',
   'goalProcess.requirementPlaceholder': 'Describe what counts as done…',
   'goalProcess.requirementSaveFailed':
     'Failed to save the requirement — it will retry on your next edit',

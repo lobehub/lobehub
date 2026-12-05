@@ -38,9 +38,14 @@ export const buildGoalCreateInput = ({
   requirement: requirement?.trim() || instruction.trim(),
 });
 
-/** Keep the reviewed description in both the planning context and goal document. */
-export const buildReviewedGoalContent = (instruction: string) => ({
-  problemDescription: instruction,
+/**
+ * The reviewed description is the goal document and planning context
+ * (`requirement`). What the user originally typed — attachments included —
+ * rides on the problem node (`problemDescription`) so AI drafting never
+ * overwrites it; without one it is the reviewed text itself.
+ */
+export const buildReviewedGoalContent = (instruction: string, originalInput?: string) => ({
+  problemDescription: originalInput?.trim() || instruction,
   requirement: instruction,
 });
 
