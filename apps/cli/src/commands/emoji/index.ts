@@ -6,7 +6,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
-import { getEmojiApi, type SavedEmoji } from '../../api/emoji';
+import { type EmojiApi, getEmojiApi, type SavedEmoji } from '../../api/emoji';
 import { confirm, outputJson, printTable } from '../../utils/format';
 import { log } from '../../utils/logger';
 import { uploadFileBuffer } from '../../utils/uploadLocalFile';
@@ -59,9 +59,24 @@ const attempt = async (source: string, run: () => Promise<SavedEmoji>): Promise<
   }
 };
 
+/** The caller's own pack with this name, made when there is none; without a name, their loose emojis. */
+const resolvePack = async (api: EmojiApi, title?: string): Promise<string | undefined> => {
+  const name = title?.trim();
+  if (!name) return;
+  const { data: packs } = await api['emoji.packs'].query();
+  const own = packs.find((pack) => pack.owned && pack.title === name);
+  return (own ?? (await api['emoji.createPack'].mutate({ title: name })).data).id;
+};
+
+const PACK_OPTION = [
+  '--pack <name>',
+  'Put them in your pack with this name, made when there is none (default: your loose emojis)',
+] as const;
+
 const createEmoji = async (
   image: { buffer: Buffer; fileName: string; fileType: string },
   name?: string,
+  packId?: string,
 ): Promise<SavedEmoji> => {
   if (!FILE_TYPES.has(image.fileType))
     throw new Error('An emoji is a PNG, JPEG, GIF or WebP image');
@@ -69,7 +84,7 @@ const createEmoji = async (
   const [client, api] = await Promise.all([getTrpcClient(), getEmojiApi()]);
   // Filed as a run's output, which keeps the upload out of the resource library.
   const file = await uploadFileBuffer(client, image, { source: 'tool-result' });
-  return (await api['emoji.create'].mutate({ fileId: file.id, name })).data;
+  return (await api['emoji.create'].mutate({ fileId: file.id, name, packId })).data;
 };
 
 export const registerEmojiCommand = (program: Command) => {
@@ -101,9 +116,11 @@ export const registerEmojiCommand = (program: Command) => {
     .command('add <files...>')
     .description('Add local images to your emojis (PNG, JPEG, GIF or WebP, at most 2 MB each)')
     .option('--name <name>', 'Name for a single image (default: its file name)')
+    .option(...PACK_OPTION)
     .option('--json', 'Output JSON')
-    .action(async (files: string[], options: { json?: boolean; name?: string }) => {
+    .action(async (files: string[], options: { json?: boolean; name?: string; pack?: string }) => {
       if (options.name && files.length > 1) return fail('--name takes a single image');
+      const packId = await resolvePack(await getEmojiApi(), options.pack);
       const outcomes: Outcome[] = [];
       for (const file of files)
         outcomes.push(
@@ -113,7 +130,7 @@ export const registerEmojiCommand = (program: Command) => {
             const buffer = await readFile(file);
             const fileName = path.basename(file);
             const fileType = await resolveMimeType(fileName, buffer);
-            return createEmoji({ buffer, fileName, fileType }, options.name);
+            return createEmoji({ buffer, fileName, fileType }, options.name, packId);
           }),
         );
       report(outcomes, options.json);
@@ -124,6 +141,7 @@ export const registerEmojiCommand = (program: Command) => {
     .description(
       'Draw stickers with an image model and add them to your emojis; several descriptions make a set. Write "name=description" to name one',
     )
+    .option(...PACK_OPTION)
     .option('-s, --style <text>', 'Character and art style shared by the whole set')
     .option(
       '-r, --ref <image>',
@@ -142,6 +160,7 @@ export const registerEmojiCommand = (program: Command) => {
         options: {
           json?: boolean;
           model?: string;
+          pack?: string;
           param: string[];
           provider?: string;
           ref: string[];
@@ -163,6 +182,7 @@ export const registerEmojiCommand = (program: Command) => {
         const [client, api] = await Promise.all([getTrpcClient(), getEmojiApi()]);
         // Images cost credits: find out that emojis cannot be saved before drawing any.
         await api['emoji.favorites'].query();
+        const packId = await resolvePack(api, options.pack);
         if (options.ref.length > 0)
           params.imageUrls = await Promise.all(
             options.ref.map((reference) => resolveReference(client, api, reference)),
@@ -191,7 +211,11 @@ export const registerEmojiCommand = (program: Command) => {
             await attempt(descriptions[index], async () => {
               if (drawing.status === 'rejected') throw drawing.reason;
               const { buffer, extension, fileType } = drawing.value;
-              return createEmoji({ buffer, fileName: `${prompt}.${extension}`, fileType }, name);
+              return createEmoji(
+                { buffer, fileName: `${prompt}.${extension}`, fileType },
+                name,
+                packId,
+              );
             }),
           );
         }

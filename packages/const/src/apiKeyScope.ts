@@ -621,7 +621,9 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the caller's own custom emojis, for `lh emoji`; `emoji:write` is internal,
   // so restricted keys stay blocked
   'channel.emoji.create': 'emoji:write',
+  'channel.emoji.createPack': 'emoji:write',
   'channel.emoji.favorites': 'emoji:write',
+  'channel.emoji.packs': 'emoji:write',
   'channel.emoji.remove': 'emoji:write',
   'channel.emoji.resolve': 'emoji:write',
   'channel.emoji.save': 'emoji:write',

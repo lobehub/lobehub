@@ -78,7 +78,9 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.packs', 'query'],
     ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
@@ -89,7 +91,9 @@ describe('HETERO_CALLER_SCOPES', () => {
   it.each([
     ['botMessage.sendMessage', 'mutation'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.packs', 'query'],
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
