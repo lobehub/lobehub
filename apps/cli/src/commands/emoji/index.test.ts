@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -6,6 +6,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { log } from '../../utils/logger';
+import { fstikNameStem, parseFstikSetName } from './fstik';
 import { registerEmojiCommand } from './index';
 import { parseStickerSpec } from './make';
 
@@ -117,6 +118,155 @@ describe('lh emoji', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
+  it('adds a single image with its keywords', async () => {
+    const file = path.join(dir, 'salute.png');
+    await writeFile(file, PNG);
+    await run('add', file, '--name', 'salute', '--keywords', '收到， 敬礼');
+
+    expect(client.channel['emoji.create'].mutate).toHaveBeenCalledWith({
+      fileId: 'file_1',
+      keywords: ['收到', '敬礼'],
+      name: 'salute',
+    });
+  });
+
+  it('adds a manifest set into the pack its title names, using converted files', async () => {
+    const set = path.join(dir, 'set');
+    await mkdir(set);
+    await writeFile(path.join(set, '01.webm'), 'video');
+    await writeFile(path.join(set, '01.webp'), PNG);
+    await writeFile(path.join(set, '02.png'), PNG);
+    await writeFile(path.join(set, '03.webm'), 'video');
+    await writeFile(
+      path.join(set, 'manifest.json'),
+      JSON.stringify({
+        stickers: [
+          { boundEmojis: ['🫡'], file: '01.webm', keywords: ['收到'], name: 'salute' },
+          { file: '02.png' },
+          { file: '03.webm', name: 'unconverted' },
+        ],
+        title: '是土豆',
+      }),
+    );
+    client.channel['emoji.packs'].query.mockResolvedValue({ data: [] });
+    client.channel['emoji.createPack'].mutate.mockResolvedValue({ data: { id: 'epk_tudou' } });
+
+    await run('add', '--manifest', path.join(set, 'manifest.json'));
+
+    expect(client.channel['emoji.createPack'].mutate).toHaveBeenCalledWith({ title: '是土豆' });
+    expect(upload.mock.calls.map(([, image]) => image.fileName)).toEqual(['01.webp', '02.png']);
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input)).toEqual([
+      {
+        boundEmojis: ['🫡'],
+        fileId: 'file_1',
+        keywords: ['收到'],
+        name: 'salute',
+        packId: 'epk_tudou',
+      },
+      { fileId: 'file_1', name: undefined, packId: 'epk_tudou' },
+    ]);
+    // The video nobody converted is reported, and the others still land.
+    expect(errors.mock.calls.flat().join('\n')).toContain('03.webm is webm');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('lists emojis by pack as an agent sends them', async () => {
+    const emoji = (id: string, name: string, extra = {}) => ({
+      animated: false,
+      height: null,
+      id,
+      name,
+      removed: false,
+      url: 'u',
+      width: null,
+      ...extra,
+    });
+    client.channel['emoji.favorites'].query.mockResolvedValue({
+      data: [emoji('emj_aaaaaaaaaaaa', 'doge')],
+    });
+    client.channel['emoji.packs'].query.mockResolvedValue({
+      data: [
+        {
+          emojis: [
+            emoji('emj_bbbbbbbbbbbb', 'salute', {
+              boundEmojis: ['🫡'],
+              keywords: ['收到', '敬礼'],
+            }),
+          ],
+          id: 'epk_1',
+          owned: true,
+          title: '是土豆',
+        },
+      ],
+    });
+
+    await run('list');
+    const text = output.mock.calls.flat().join('\n');
+    expect(text).toContain('<:doge:emj_aaaaaaaaaaaa>');
+    expect(text).toContain('<:salute:emj_bbbbbbbbbbbb> 收到/敬礼 🫡');
+
+    output.mockClear();
+    await run('list', '--pack', '是土豆', '--json');
+    expect(JSON.parse(output.mock.calls[0][0])).toEqual([
+      expect.objectContaining({ pack: '是土豆', token: '<:salute:emj_bbbbbbbbbbbb>' }),
+    ]);
+  });
+
+  it('downloads an fstik set with a manifest to edit', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith('/getStickerSetByName')
+        ? Response.json({
+            ok: true,
+            result: {
+              name: 'nekopotato_by_favorite_stickers_bot',
+              stickers: [
+                { emoji: '🐱', file_id: 'f1' },
+                { emoji: '💋', file_id: 'f2' },
+              ],
+              title: '是土豆！🥔@tudoupack',
+            },
+          })
+        : new Response('webm-bytes', { headers: { 'content-type': 'video/webm' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const out = path.join(dir, 'tudou');
+
+    await run(
+      'import',
+      'fstik',
+      'https://fstik.app/stickerSet/nekopotato_by_favorite_stickers_bot',
+      '--out',
+      out,
+      '--json',
+    );
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: 'nekopotato_by_favorite_stickers_bot',
+    });
+    expect(await readFile(path.join(out, '02.webm'), 'utf8')).toBe('webm-bytes');
+    const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8'));
+    expect(manifest).toEqual({
+      source: 'https://fstik.app/stickerSet/nekopotato_by_favorite_stickers_bot',
+      stickers: [
+        { boundEmojis: ['🐱'], file: '01.webm', keywords: [], name: 'nekopotato_01' },
+        { boundEmojis: ['💋'], file: '02.webm', keywords: [], name: 'nekopotato_02' },
+      ],
+      title: '是土豆！🥔@tudoupack',
+    });
+    expect(JSON.parse(output.mock.calls.at(-1)[0])).toMatchObject({ toConvert: 2 });
+  });
+
+  it('says where to look when fstik has no such set', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ message: 'STICKER_SET_NOT_FOUND', ok: false })),
+    );
+    await run('import', 'fstik', 'nekopotato', '--out', path.join(dir, 'x'));
+
+    expect(errors.mock.calls.flat().join('\n')).toContain('fstik has no sticker set "nekopotato"');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   it('draws a set, and one failed drawing does not lose the others', async () => {
     client.generationTopic.createTopic.mutate.mockResolvedValue('gt_1');
     client.image.createImage.mutate.mockImplementation(async ({ params }) => ({
@@ -160,5 +310,21 @@ describe('parseStickerSpec', () => {
   it('reads a name only when it is a valid one', () => {
     expect(parseStickerSpec('加班=asleep')).toEqual({ name: '加班', prompt: 'asleep' });
     expect(parseStickerSpec('a sign saying 1+1=2')).toEqual({ prompt: 'a sign saying 1+1=2' });
+  });
+});
+
+describe('fstik set names', () => {
+  it('reads the set name from a page, a Telegram link or the bare name', () => {
+    expect(parseFstikSetName('https://fstik.app/stickerSet/neko_by_x_bot?ref=1')).toBe(
+      'neko_by_x_bot',
+    );
+    expect(parseFstikSetName('https://t.me/addstickers/neko')).toBe('neko');
+    expect(parseFstikSetName(' neko ')).toBe('neko');
+    expect(() => parseFstikSetName('not a set')).toThrow();
+  });
+
+  it('counts default names from the set name without the bot suffix', () => {
+    expect(fstikNameStem('nekopotato_by_favorite_stickers_bot')).toBe('nekopotato');
+    expect(fstikNameStem('sanlangdemao')).toBe('sanlangdemao');
   });
 });
