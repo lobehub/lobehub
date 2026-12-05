@@ -47,6 +47,12 @@ export const inlineFencesOf = (content: string): InlineFence[] => {
   return fences;
 };
 
+export const inlineFenceIndex = (content: string | undefined, source: string) => {
+  if (!content || !source) return;
+  const index = inlineFencesOf(content).findIndex((fence) => fence.body.trim() === source);
+  return index === -1 ? undefined : index;
+};
+
 const hashSource = (source: string) => {
   let hash = 5381;
   for (let index = 0; index < source.length; index++) {

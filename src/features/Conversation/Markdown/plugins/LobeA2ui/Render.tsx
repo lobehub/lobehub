@@ -1,5 +1,5 @@
 import type { A2uiSurfaceRecord } from '@lobehub/a2ui';
-import { HostedSurface } from '@lobehub/a2ui/react';
+import { type A2uiHost, A2uiHostProvider, HostedSurface, useA2uiHost } from '@lobehub/a2ui/react';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the A2UI floor and card are the library's own DOM without slots
   createStaticStyles,
@@ -7,22 +7,14 @@ import {
   Skeleton,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 
-import { useChatStore } from '@/store/chat';
-import { messageStateSelectors } from '@/store/chat/selectors';
 import { sx } from '@/styles/sx';
 
-import { findSurfaceActionMessage } from '../../../Messages/User/cardAction';
-import { useConversationStore } from '../../../store';
 import { type MarkdownElementProps } from '../type';
-import {
-  inlineSurfaceId,
-  type InlineVariant,
-  parseInlineSurface,
-  readStreamingSurface,
-} from './inlineSurface';
+import { type InlineVariant, parseInlineSurface, readStreamingSurface } from './inlineSurface';
 import { useInlineRecord } from './useInlineRecord';
+import { useInlineSurface } from './useInlineSurface';
 
 const styles = stylex.create({
   root: {
@@ -111,10 +103,15 @@ type InlineProps = { index?: number; variant?: InlineVariant };
 const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) => {
   const source = textOf(children).trim();
   const variant = node.properties?.variant ?? 'flat';
-  const isGenerating = useChatStore(messageStateSelectors.isMessageGenerating(id));
-  const surfaceId = inlineSurfaceId(id, node.properties?.index ?? 0);
-  const actionMessage = useConversationStore((s) =>
-    findSurfaceActionMessage(s.dbMessages, surfaceId),
+  const {
+    actionMessage,
+    surfaceId,
+    writing: isGenerating,
+  } = useInlineSurface(id, source, node.properties?.index ?? 0);
+  const host = useA2uiHost();
+  const writingHost = useMemo<A2uiHost | undefined>(
+    () => (isGenerating && host ? { ...host, canAct: false } : undefined),
+    [host, isGenerating],
   );
   const [drawn, setDrawn] = useState<Drawn>();
 
@@ -139,7 +136,9 @@ const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) 
 
   const record = useInlineRecord(drawn?.ok ? drawn.record : undefined, actionMessage);
 
-  if (drawn && !drawn.ok) return null;
+  if (!source || (drawn && !drawn.ok)) return null;
+
+  const surface = record && <HostedSurface record={record} />;
 
   return (
     <div
@@ -147,7 +146,13 @@ const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) 
       data-a2ui-inline=""
       data-a2ui-variant={variant}
     >
-      {record ? <HostedSurface record={record} /> : <InlineSkeleton variant={variant} />}
+      {!surface ? (
+        <InlineSkeleton variant={variant} />
+      ) : writingHost ? (
+        <A2uiHostProvider value={writingHost}>{surface}</A2uiHostProvider>
+      ) : (
+        surface
+      )}
     </div>
   );
 });
