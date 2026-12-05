@@ -97,17 +97,23 @@ const PACK_OPTION = [
 
 type EmojiImage = { buffer: Buffer; fileName: string; fileType: string };
 
-/** How many images upload at once; the emojis are still made one by one, in order. */
-const UPLOAD_CONCURRENCY = 8;
+/** How many images upload at once; more made storage reset connections on a slow link. */
+const UPLOAD_CONCURRENCY = 4;
 
-/** Uploads an emoji image and returns its file id. */
+/** Uploads an emoji image and returns its file id; a dropped connection is tried once more. */
 const uploadEmojiImage = async (image: EmojiImage): Promise<string> => {
   if (!FILE_TYPES.has(image.fileType))
     throw new Error('An emoji is a PNG, JPEG, GIF or WebP image');
   if (image.buffer.length > MAX_FILE_BYTES) throw new Error('An emoji image is at most 2 MB');
+  const client = await getTrpcClient();
   // Filed as a run's output, which keeps the upload out of the resource library.
-  const file = await uploadFileBuffer(await getTrpcClient(), image, { source: 'tool-result' });
-  return file.id;
+  const upload = () => uploadFileBuffer(client, image, { source: 'tool-result' });
+  try {
+    return (await upload()).id;
+  } catch (error) {
+    if (!/^Upload to storage failed/.test((error as Error).message)) throw error;
+    return (await upload()).id;
+  }
 };
 
 /** The fields `emoji.create` takes for one image; empty lists are left out for older servers. */
@@ -129,6 +135,19 @@ const saveEmoji = async (fileId: string, meta: EmojiMeta, packId?: string): Prom
 const batchUnavailable = (error: unknown) =>
   (error as Error).message === procedureNotSupportedMessage('emoji.createBatch') ||
   (error instanceof TRPCClientError && error.data?.code === 'FORBIDDEN');
+
+/**
+ * Whether this server lets the caller make emojis in batches. An empty batch is refused as a bad
+ * request where it may, and as missing or forbidden where it may not; nothing is made either way.
+ */
+const canCreateBatch = async () => {
+  try {
+    await (await getEmojiApi())['emoji.createBatch'].mutate({ items: [] });
+    return true;
+  } catch (error) {
+    return !batchUnavailable(error);
+  }
+};
 
 /** Images one `emoji.createBatch` call takes: a whole pack. */
 const CREATE_BATCH_LIMIT = 120;
@@ -171,7 +190,8 @@ const saveEmojis = async (
 
 /**
  * Adds images as emojis. Uploads, the slow part, run a few at a time; once they are in, the
- * emojis are made in one call, in the order given, so a pack keeps it.
+ * emojis are made in one call, in the order given, so a pack keeps it. A server without batches
+ * gets one `emoji.create` per image, each as soon as it can, in the same order.
  */
 const addEmojis = async (
   items: { load: () => Promise<EmojiImage>; meta: EmojiMeta; source: string }[],
@@ -209,6 +229,16 @@ const addEmojis = async (
   );
   // Each failure is reported in order below; until then it must not count as unhandled.
   for (const upload of uploads) upload.catch(() => undefined);
+
+  // Without batches each emoji is made as soon as its upload and every earlier one is in.
+  if (!(await canCreateBatch())) {
+    const outcomes: Outcome[] = [];
+    for (const [index, item] of items.entries())
+      outcomes.push(
+        await attempt(item.source, async () => saveEmoji(await uploads[index], item.meta, packId)),
+      );
+    return outcomes;
+  }
 
   const uploaded = await Promise.allSettled(uploads);
   const ready = uploaded.flatMap((result, index) =>

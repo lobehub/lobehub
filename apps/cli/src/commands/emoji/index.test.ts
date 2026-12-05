@@ -41,6 +41,10 @@ const PNG = Buffer.from(
   'base64',
 );
 
+/** The `emoji.createBatch` calls that carried images, leaving out the empty capability probe. */
+const batchCalls = () =>
+  client.channel['emoji.createBatch'].mutate.mock.calls.filter(([input]) => input.items.length > 0);
+
 const run = async (...args: string[]) => {
   const program = new Command().exitOverride();
   registerEmojiCommand(program);
@@ -202,17 +206,23 @@ describe('lh emoji', () => {
     });
 
     const done = run('add', ...files);
-    await vi.waitFor(() => expect(finish).toHaveLength(8));
+    await vi.waitFor(() => expect(finish).toHaveLength(4));
     // Later uploads end first; the order still follows the files given.
-    for (const index of [7, 6, 5, 4]) finish[index]();
+    finish[3]();
+    finish[2]();
+    await vi.waitFor(() => expect(finish).toHaveLength(6));
+    finish[5]();
+    finish[4]();
+    finish[1]();
+    finish[0]();
     await vi.waitFor(() => expect(finish).toHaveLength(10));
-    for (const index of [9, 8, 3, 2, 1, 0]) finish[index]();
+    for (const index of [9, 8, 7, 6]) finish[index]();
     await done;
 
-    expect(peak).toBe(8);
-    expect(client.channel['emoji.createBatch'].mutate).toHaveBeenCalledTimes(1);
+    expect(peak).toBe(4);
+    expect(batchCalls()).toHaveLength(1);
     expect(
-      client.channel['emoji.createBatch'].mutate.mock.calls[0][0].items.map(
+      batchCalls()[0][0].items.map(
         (item: { fileId: string }) => item.fileId,
       ),
     ).toEqual(files.map((file) => `file_${path.basename(file)}`));
@@ -230,17 +240,19 @@ describe('lh emoji', () => {
       if (image.fileName === 'a.png') throw new Error('Upload failed: 500');
       return { id: `file_${image.fileName}` };
     });
-    client.channel['emoji.createBatch'].mutate.mockResolvedValue({
-      data: [
-        { error: { code: 'BAD_REQUEST', message: 'An emoji name is 1 to 32 letters' } },
-        { created: true, emoji: { id: 'emj_cccccccccccc', name: 'c' } },
-      ],
-    });
+    client.channel['emoji.createBatch'].mutate.mockImplementation(async ({ items }) => ({
+      data: items.length
+        ? [
+            { error: { code: 'BAD_REQUEST', message: 'An emoji name is 1 to 32 letters' } },
+            { created: true, emoji: { id: 'emj_cccccccccccc', name: 'c' } },
+          ]
+        : [],
+    }));
 
     await run('add', ...files, '--json');
 
     expect(
-      client.channel['emoji.createBatch'].mutate.mock.calls[0][0].items.map(
+      batchCalls()[0][0].items.map(
         (item: { fileId: string }) => item.fileId,
       ),
     ).toEqual(['file_b.png', 'file_c.png']);
@@ -250,6 +262,20 @@ describe('lh emoji', () => {
       expect.objectContaining({ name: 'c', source: files[2] }),
     ]);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('tries a dropped upload once more', async () => {
+    const file = path.join(dir, 'a.png');
+    await writeFile(file, PNG);
+    upload
+      .mockRejectedValueOnce(new Error('Upload to storage failed: fetch failed (ECONNRESET)'))
+      .mockResolvedValueOnce({ id: 'file_retry' });
+
+    await run('add', file);
+
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(batchCalls()[0][0].items[0].fileId).toBe('file_retry');
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it('makes them one by one when the token may not call the batch', async () => {
@@ -284,11 +310,12 @@ describe('lh emoji', () => {
       }),
     );
     upload.mockImplementation(async (_client, image) => ({ id: `file_${image.fileName}` }));
-    client.channel['emoji.createBatch'].mutate
-      .mockRejectedValueOnce(new Error('fetch failed'))
-      .mockResolvedValueOnce({
-        data: [{ created: true, emoji: { id: 'emj_zzzzzzzzzzzz', name: 'last' } }],
-      });
+    let calls = 0;
+    client.channel['emoji.createBatch'].mutate.mockImplementation(async ({ items }) => {
+      if (!items.length) return { data: [] };
+      if (++calls === 1) throw new Error('fetch failed');
+      return { data: [{ created: true, emoji: { id: 'emj_zzzzzzzzzzzz', name: 'last' } }] };
+    });
 
     await run('add', ...files, '--json');
 
