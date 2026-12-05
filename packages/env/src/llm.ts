@@ -144,6 +144,9 @@ export const getLLMConfig = () => {
       CLOUDFLARE_API_KEY: z.string().optional(),
       CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID: z.string().optional(),
 
+      ENABLED_ASSETFEED: z.boolean(),
+      ASSETFEED_API_KEY: z.string().optional(),
+
       ENABLED_AI360: z.boolean(),
       AI360_API_KEY: z.string().optional(),
 
@@ -419,6 +422,9 @@ export const getLLMConfig = () => {
         !!process.env.CLOUDFLARE_API_KEY && !!process.env.CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID,
       CLOUDFLARE_API_KEY: process.env.CLOUDFLARE_API_KEY,
       CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID: process.env.CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID,
+
+      ENABLED_ASSETFEED: !!process.env.ASSETFEED_API_KEY,
+      ASSETFEED_API_KEY: process.env.ASSETFEED_API_KEY,
 
       ENABLED_AI360: !!process.env.AI360_API_KEY,
       AI360_API_KEY: process.env.AI360_API_KEY,

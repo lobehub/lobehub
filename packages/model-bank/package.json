@@ -19,6 +19,7 @@
     "./akashchat": "./src/aiModels/akashchat.ts",
     "./antgroup": "./src/aiModels/antgroup.ts",
     "./anthropic": "./src/aiModels/anthropic.ts",
+    "./assetfeed": "./src/aiModels/assetfeed.ts",
     "./azureai": "./src/aiModels/azureai.ts",
     "./azure": "./src/aiModels/azure.ts",
     "./baichuan": "./src/aiModels/baichuan.ts",

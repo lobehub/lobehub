@@ -199,6 +199,24 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：`295000`
 - 示例：`780000`
 
+## AssetFeed
+
+AssetFeed 仅提供嵌入模型。参见[在 LobeHub 中使用 AssetFeed](/docs/usage/providers/assetfeed)。
+
+### `ASSETFEED_API_KEY`
+
+- 类型：必选
+- 描述：在 AssetFeed 账户中创建的 API 密钥
+- 默认值：-
+- 示例：`xxxxxx...xxxxxx`
+
+### `ASSETFEED_PROXY_URL`
+
+- 类型：可选
+- 描述：如果你手动配置了 AssetFeed API 代理，可以使用此配置项覆盖默认的 AssetFeed API 请求基础 URL
+- 默认值：`https://api.assetfeed.com/api/v1/models`
+- 示例：`https://my-assetfeed-proxy.com/api/v1/models`
+
 ## AWS Bedrock
 
 ### `ENABLED_AWS_BEDROCK`

@@ -201,6 +201,24 @@ If you need to use Azure OpenAI to provide model services, you can refer to the 
 - Default: `295000`
 - Example: `780000`
 
+## AssetFeed
+
+AssetFeed provides embedding models only. See [Using AssetFeed in LobeHub](/docs/usage/providers/assetfeed).
+
+### `ASSETFEED_API_KEY`
+
+- Type: Required
+- Description: This is the API key you created in your AssetFeed account
+- Default: -
+- Example: `xxxxxx...xxxxxx`
+
+### `ASSETFEED_PROXY_URL`
+
+- Type: Optional
+- Description: If you manually configure the AssetFeed API proxy, you can use this configuration item to override the default AssetFeed API request base URL
+- Default: `https://api.assetfeed.com/api/v1/models`
+- Example: `https://my-assetfeed-proxy.com/api/v1/models`
+
 ## AWS Bedrock
 
 ### `ENABLED_AWS_BEDROCK`
