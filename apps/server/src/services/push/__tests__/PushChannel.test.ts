@@ -337,6 +337,32 @@ describe('PushChannel', () => {
       expect(mockDeleteTokens).toHaveBeenCalledWith({}, ['bb']);
     });
 
+    it('lets Lobot word the alert from its own strings, keeping the text as fallback', async () => {
+      mockListByUserId.mockResolvedValueOnce([{ deviceId: 'a', expoToken: 'aa' }]);
+      mockGetApnsConfig.mockReturnValueOnce({ keyId: 'k' });
+      mockSendApnsAlert.mockResolvedValueOnce({ deadToken: false, ok: true });
+
+      await new PushChannel(makeExpoMock() as any).deliver({
+        ...lobotCtx,
+        pushPresentation: {
+          localizedAlert: {
+            bodyArgs: ['Bo'],
+            bodyKey: '%@ accepted your contact request',
+            titleKey: 'Contact request accepted',
+          },
+        },
+      });
+
+      expect(mockSendApnsAlert.mock.calls[0][1].payload.aps.alert).toEqual({
+        'body': 'Your image is ready.',
+        'loc-args': ['Bo'],
+        'loc-key': '%@ accepted your contact request',
+        'title': 'Image Generated',
+        'title-loc-args': [],
+        'title-loc-key': 'Contact request accepted',
+      });
+    });
+
     it('fails without sending when APNs is not configured', async () => {
       mockListByUserId.mockResolvedValueOnce([{ deviceId: 'a', expoToken: 'aa' }]);
       mockGetApnsConfig.mockReturnValueOnce(undefined);
