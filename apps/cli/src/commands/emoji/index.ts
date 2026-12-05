@@ -6,6 +6,7 @@ import { resolveMimeType } from '@lobechat/utils/mimeType';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
+import { procedureNotSupportedMessage } from '../../api/channel';
 import { getTrpcClient } from '../../api/client';
 import { type CustomEmoji, type EmojiApi, getEmojiApi, type SavedEmoji } from '../../api/emoji';
 import { confirm, outputJson } from '../../utils/format';
@@ -96,7 +97,7 @@ const PACK_OPTION = [
 type EmojiImage = { buffer: Buffer; fileName: string; fileType: string };
 
 /** How many images upload at once; the emojis are still made one by one, in order. */
-const UPLOAD_CONCURRENCY = 4;
+const UPLOAD_CONCURRENCY = 8;
 
 /** Uploads an emoji image and returns its file id. */
 const uploadEmojiImage = async (image: EmojiImage): Promise<string> => {
@@ -108,27 +109,57 @@ const uploadEmojiImage = async (image: EmojiImage): Promise<string> => {
   return file.id;
 };
 
-const saveEmoji = async (
-  fileId: string,
-  { boundEmojis, keywords, name }: EmojiMeta,
+/** The fields `emoji.create` takes for one image; empty lists are left out for older servers. */
+const emojiFields = (fileId: string, { boundEmojis, keywords, name }: EmojiMeta) => ({
+  fileId,
+  name,
+  ...(keywords?.length ? { keywords } : {}),
+  ...(boundEmojis?.length ? { boundEmojis } : {}),
+});
+
+const saveEmoji = async (fileId: string, meta: EmojiMeta, packId?: string): Promise<SavedEmoji> =>
+  (await (await getEmojiApi())['emoji.create'].mutate({ ...emojiFields(fileId, meta), packId }))
+    .data;
+
+/** Images one `emoji.createBatch` call takes: a whole pack. */
+const CREATE_BATCH_LIMIT = 120;
+
+/**
+ * Makes emojis from uploaded files in order: in one `emoji.createBatch` call per pack's worth, or
+ * one `emoji.create` each on a server without it. Each result stays in its item's place.
+ */
+const saveEmojis = async (
+  items: { fileId: string; meta: EmojiMeta }[],
   packId?: string,
-): Promise<SavedEmoji> => {
+): Promise<(SavedEmoji | Error)[]> => {
   const api = await getEmojiApi();
-  return (
-    await api['emoji.create'].mutate({
-      fileId,
-      name,
-      packId,
-      // Left out when empty, so a server older than these fields still takes the call.
-      ...(keywords?.length ? { keywords } : {}),
-      ...(boundEmojis?.length ? { boundEmojis } : {}),
-    })
-  ).data;
+  const results: (SavedEmoji | Error)[] = [];
+  for (let start = 0; start < items.length; start += CREATE_BATCH_LIMIT) {
+    const chunk = items.slice(start, start + CREATE_BATCH_LIMIT);
+    try {
+      const { data } = await api['emoji.createBatch'].mutate({
+        items: chunk.map((item) => emojiFields(item.fileId, item.meta)),
+        packId,
+      });
+      results.push(
+        ...data.map((result) =>
+          'error' in result ? new Error(result.error.message) : (result as SavedEmoji),
+        ),
+      );
+    } catch (error) {
+      if ((error as Error).message !== procedureNotSupportedMessage('emoji.createBatch'))
+        throw error;
+      for (const item of items.slice(start))
+        results.push(await saveEmoji(item.fileId, item.meta, packId).catch((e: Error) => e));
+      return results;
+    }
+  }
+  return results;
 };
 
 /**
- * Adds images as emojis. Uploads, the slow part, run a few at a time; each emoji is made as soon
- * as its upload and every earlier one is done, so a pack keeps the order given.
+ * Adds images as emojis. Uploads, the slow part, run a few at a time; once they are in, the
+ * emojis are made in one call, in the order given, so a pack keeps it.
  */
 const addEmojis = async (
   items: { load: () => Promise<EmojiImage>; meta: EmojiMeta; source: string }[],
@@ -167,13 +198,18 @@ const addEmojis = async (
   // Each failure is reported in order below; until then it must not count as unhandled.
   for (const upload of uploads) upload.catch(() => undefined);
 
-  const outcomes: Outcome[] = [];
-  for (const [index, item] of items.entries()) {
-    outcomes.push(
-      await attempt(item.source, async () => saveEmoji(await uploads[index], item.meta, packId)),
-    );
-  }
-  return outcomes;
+  const uploaded = await Promise.allSettled(uploads);
+  const ready = uploaded.flatMap((result, index) =>
+    result.status === 'fulfilled' ? [{ fileId: result.value, index, meta: items[index].meta }] : [],
+  );
+  const saved = await saveEmojis(ready, packId);
+  const byIndex = new Map(ready.map(({ index }, position) => [index, saved[position]]));
+  return uploaded.map((result, index): Outcome => {
+    const { source } = items[index];
+    if (result.status === 'rejected') return { error: (result.reason as Error).message, source };
+    const emoji = byIndex.get(index)!;
+    return emoji instanceof Error ? { error: emoji.message, source } : { ...emoji, source };
+  });
 };
 
 export const registerEmojiCommand = (program: Command) => {
