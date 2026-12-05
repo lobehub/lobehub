@@ -19,7 +19,12 @@ import { CollapsedMessage } from './CollapsedMessage';
 import type { GroupChainInput, GroupChainView } from './groupChain';
 import { buildChainView, getChainDurationsMs, getLastBlockCreatedAt } from './groupChain';
 import ProcessFold from './ProcessFold';
-import { getChainSegmentKey, renderChainSegment } from './renderChainSegment';
+import type { ChainSegmentRenderOptions } from './renderChainSegment';
+import {
+  getChainSegmentKey,
+  isCollapsibleWorkflowSegment,
+  renderChainSegment,
+} from './renderChainSegment';
 import type { GroupRenderSegment } from './segments';
 import {
   countAssistantLlmCalls,
@@ -177,6 +182,7 @@ const Group = memo<GroupChildrenProps>(
       view: GroupChainView,
       segments: GroupRenderSegment[],
       variant: 'process' | 'folded' | 'final',
+      options: ChainSegmentRenderOptions = renderOptions,
     ) => (
       <MessageAggregationContext
         key={`${view.id}.${variant}`}
@@ -189,7 +195,7 @@ const Group = memo<GroupChildrenProps>(
             every segment. */}
         {segments.map((segment) => (
           <Fragment key={getChainSegmentKey(view, segment)}>
-            {renderChainSegment(view, segment, renderOptions)}
+            {renderChainSegment(view, segment, options)}
           </Fragment>
         ))}
       </MessageAggregationContext>
@@ -235,13 +241,19 @@ const Group = memo<GroupChildrenProps>(
         return renderChain(view, segments, 'folded');
       }
       const durationMs = chainDurations[index] ?? 0;
+      // A lone workflow would nest a second "N calls" fold inside this one, both
+      // summarizing the same work. Show its steps directly; with several
+      // workflows split by narration, their summary rows still group the steps.
+      const bareWorkflow = segments.filter(isCollapsibleWorkflowSegment).length === 1;
       return (
         <ProcessFold
           durationText={durationMs >= 1000 ? formatReasoningDuration(durationMs) : undefined}
           key={view.id}
           stepCount={countAssistantLlmCalls(view.segments)}
         >
-          <Flexbox gap={8}>{renderChain(view, segments, 'folded')}</Flexbox>
+          <Flexbox gap={8}>
+            {renderChain(view, segments, 'folded', { ...renderOptions, bareWorkflow })}
+          </Flexbox>
         </ProcessFold>
       );
     };
