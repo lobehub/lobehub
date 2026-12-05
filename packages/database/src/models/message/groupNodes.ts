@@ -1,6 +1,7 @@
 import { parse } from '@lobechat/conversation-flow';
-import type { UIChatMessage } from '@lobechat/types';
+import type { CompressedToolSelection, UIChatMessage } from '@lobechat/types';
 import { MessageGroupType } from '@lobechat/types';
+import { isNonEmptyString } from '@lobechat/utils/object';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import type { MessageGroupItem } from '../../schemas';
@@ -14,8 +15,8 @@ import type { LobeChatDatabase } from '../../type';
  * through `parse()` — one such read of a 5k-member group held a server
  * instance for ~2 minutes and stalled every request sharing it. The newest
  * members are kept (aligned to a round start); pinned members load regardless,
- * and omitted members that carry runtime state keep their plugin state as
- * flat `tool` rows.
+ * and omitted members keep only their runtime state: plugin state as flat
+ * `tool` rows and persisted user tool selections on the group node.
  */
 export const MAX_COMPRESSED_GROUP_MEMBERS = 300;
 
@@ -30,6 +31,10 @@ export const MAX_COMPRESSED_GROUP_MEMBERS = 300;
 const STATE_BEARING_TOOL_IDENTIFIERS = new Set(['lobe-activator', 'lobe-skills']);
 const STATE_BEARING_API_NAMES = new Set(['activateSkill', 'activateTools']);
 
+interface ToolSelectionProjection extends Omit<CompressedToolSelection, 'selectedToolIds'> {
+  selectedToolIds: unknown[];
+}
+
 /**
  * Columns the light member select adds (it left-joins `message_plugins`), so
  * an omitted member that carries runtime state is known without loading it.
@@ -39,6 +44,21 @@ export const compressedStateMarkerColumns = {
   carriesTodos: sql<boolean>`coalesce(jsonb_exists(${messagePlugins.state}, 'todos'), false)`,
   pluginApiName: messagePlugins.apiName,
   pluginIdentifier: messagePlugins.identifier,
+  // Match turn discovery's exclusion of bot and externally injected turns.
+  // Keep the effective agent ID that parse() would assign to a sub-agent row.
+  toolSelection: sql<ToolSelectionProjection | null>`case
+    when ${messages.role} = 'user'
+      and jsonb_typeof(${messages.metadata} -> 'selectedToolIds') = 'array'
+      and coalesce(${messages.metadata} -> 'botSender', 'null'::jsonb) in ('null', 'false', '0', '""')
+      and coalesce(${messages.metadata} -> 'externalOrigin', 'null'::jsonb) in ('null', 'false', '0', '""')
+    then jsonb_build_object(
+      'agentId', case when ${messages.metadata} ->> 'scope' = 'sub_agent'
+        then coalesce(nullif(${messages.metadata} ->> 'subAgentId', ''), ${messages.agentId})
+        else ${messages.agentId}
+      end,
+      'selectedToolIds', ${messages.metadata} -> 'selectedToolIds'
+    )
+  end`,
 };
 
 /**
@@ -70,6 +90,7 @@ export interface MessageGroupMemberRecord {
   pluginIdentifier: string | null;
   role: string | null;
   threadId?: string | null;
+  toolSelection?: ToolSelectionProjection | null;
 }
 
 /**
@@ -151,10 +172,10 @@ export const planMessageGroupHydration = (
   records: MessageGroupMemberRecord[],
   /**
    * Hydrate no compression member, pinned ones included: every member is
-   * omitted, and those carrying runtime state keep only their plugin state.
+   * omitted, and those carrying runtime state keep only the projected state.
    * A group holding both a branch point and runtime state still hydrates as
    * without the option: `parse()` keeps only the active branch, while flat
-   * state rows would also restore todos and activations from abandoned branches.
+   * state would also restore choices and activations from abandoned branches.
    */
   skipCompressedMembers = false,
 ): MessageGroupHydrationPlan => {
@@ -177,7 +198,7 @@ export const planMessageGroupHydration = (
       skipCompressedMembers &&
       !(
         groupRecords.some((record) => record.parentBranches === true) &&
-        groupRecords.some(carriesRuntimeState)
+        groupRecords.some((record) => carriesRuntimeState(record) || record.toolSelection)
       );
     const hydrated = !isCompression
       ? groupRecords
@@ -283,9 +304,13 @@ export const buildMessageGroupNode = (
     .filter(Boolean)
     .map((m) => toSnapshot(m!));
   // `hydrated` is a suffix of `records`, so the omitted members lead it.
-  const compressedOmittedIds = records
-    .slice(0, records.length - hydrated.length)
-    .map((record) => record.id);
+  const omitted = records.slice(0, records.length - hydrated.length);
+  const compressedToolSelections = omitted.flatMap((record) => {
+    if (record.inScope === false || !record.toolSelection) return [];
+    const { agentId, selectedToolIds } = record.toolSelection;
+    const ids = selectedToolIds.filter(isNonEmptyString);
+    return ids.length > 0 ? [{ agentId, selectedToolIds: ids }] : [];
+  });
   // Omitted members that carry runtime state, as flat `tool` rows (plugin +
   // state, no content) ahead of the hydrated slice. Every released client's
   // selectors already restore state from flat tool rows in `compressedMessages`,
@@ -309,11 +334,12 @@ export const buildMessageGroupNode = (
 
   return {
     compressedMessages: [...stateMessages, ...parse(groupMsgs).flatList],
-    ...(compressedOmittedIds.length > 0 && {
-      compressedOmittedIds,
+    ...(omitted.length > 0 && {
+      compressedOmittedIds: omitted.map((record) => record.id),
       compressedTurnCount:
         records.filter((record) => record.role === 'user').length || records.length,
     }),
+    ...(compressedToolSelections.length > 0 && { compressedToolSelections }),
     content: group.content,
     createdAt: group.createdAt,
     id: group.id,

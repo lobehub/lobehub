@@ -36,6 +36,11 @@ export type UIMessageRoleType =
   | 'verify'
   | 'taskCallback';
 
+export interface CompressedToolSelection {
+  agentId: string | null;
+  selectedToolIds: string[];
+}
+
 export interface ChatFileItem {
   content?: string;
   /** Stable application proxy URL used for browser-native downloads. */
@@ -233,6 +238,8 @@ export interface UIChatMessage {
    * every member addressable, e.g. by a `#<message-id>` deep link.
    */
   compressedOmittedIds?: string[];
+  /** Tool selections from omitted user turns, in chronological order. */
+  compressedToolSelections?: CompressedToolSelection[];
   /**
    * Conversation turns (mainline `user` messages) across the WHOLE group, set
    * when `compressedOmittedIds` is: `compressedMessages` then holds only the
