@@ -174,6 +174,7 @@ export default {
   'document_comment_activity_thread_title': 'New reply in your comment thread',
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
+  'channel_agent_message_title': 'Agent message',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',

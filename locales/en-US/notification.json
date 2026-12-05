@@ -62,6 +62,7 @@
   "category.schedule": "Scheduled tasks",
   "category.system": "System notifications",
   "category.workspace": "Workspace updates",
+  "channel_agent_message_title": "Agent message",
   "channel_direct_message": "{{actorLabel}} sent you a message.",
   "channel_direct_message_title": "New message",
   "channel_mentioned": "{{actorLabel}} mentioned you in the channel \"{{channelTitle}}\".",
