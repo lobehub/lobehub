@@ -1,4 +1,5 @@
 import type { A2uiSurfaceRecord } from '@lobehub/a2ui';
+import { parseActionMessage } from '@lobehub/a2ui/action';
 import { HostedSurface } from '@lobehub/a2ui/react';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the A2UI floor and card are the library's own DOM without slots
@@ -7,14 +8,21 @@ import {
   Skeleton,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { useChatStore } from '@/store/chat';
 import { messageStateSelectors } from '@/store/chat/selectors';
 import { sx } from '@/styles/sx';
 
+import { findSurfaceActionMessage } from '../../../Messages/User/cardAction';
+import { useConversationStore } from '../../../store';
 import { type MarkdownElementProps } from '../type';
-import { type InlineVariant, parseInlineSurface, readStreamingSurface } from './inlineSurface';
+import {
+  inlineSurfaceId,
+  type InlineVariant,
+  parseInlineSurface,
+  readStreamingSurface,
+} from './inlineSurface';
 
 const styles = stylex.create({
   root: {
@@ -94,12 +102,16 @@ const InlineSkeleton = memo<{ variant: InlineVariant }>(({ variant }) =>
   ),
 );
 
-const Render = memo<MarkdownElementProps<{ variant?: InlineVariant }>>(({ children, id, node }) => {
+type InlineProps = { index?: number; variant?: InlineVariant };
+
+const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) => {
   const source = textOf(children).trim();
   const variant = node.properties?.variant ?? 'flat';
   const isGenerating = useChatStore(messageStateSelectors.isMessageGenerating(id));
-  const offset = (node as { position?: { start?: { offset?: number } } }).position?.start?.offset;
-  const surfaceId = `inline_${id}_${offset ?? 0}`;
+  const surfaceId = inlineSurfaceId(id, node.properties?.index ?? 0);
+  const actionMessage = useConversationStore((s) =>
+    findSurfaceActionMessage(s.dbMessages, surfaceId),
+  );
   const [drawn, setDrawn] = useState<Drawn>();
 
   useEffect(() => {
@@ -121,6 +133,14 @@ const Render = memo<MarkdownElementProps<{ variant?: InlineVariant }>>(({ childr
     };
   }, [source, isGenerating, surfaceId]);
 
+  const record = useMemo(() => {
+    if (!drawn?.ok) return;
+    const action = actionMessage ? parseActionMessage(actionMessage) : undefined;
+    return action
+      ? { ...drawn.record, state: { action, status: 'submitted' as const } }
+      : drawn.record;
+  }, [drawn, actionMessage]);
+
   if (drawn && !drawn.ok) return null;
 
   return (
@@ -129,7 +149,7 @@ const Render = memo<MarkdownElementProps<{ variant?: InlineVariant }>>(({ childr
       data-a2ui-inline=""
       data-a2ui-variant={variant}
     >
-      {drawn?.ok ? <HostedSurface record={drawn.record} /> : <InlineSkeleton variant={variant} />}
+      {record ? <HostedSurface record={record} /> : <InlineSkeleton variant={variant} />}
     </div>
   );
 });
