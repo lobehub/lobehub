@@ -1183,6 +1183,7 @@ export type GoalConfig = {
     objective?: {
         [key: string]: unknown;
     };
+    originalInput?: string;
     pausedBy?: 'measured_acceptance' | 'exploration_limit' | 'exploration_revision_limit' | 'pattern_break' | 'release_review' | 'user';
     /**
      * Coordinator-owned decomposition lease.
