@@ -1,8 +1,9 @@
-import { parse } from '@lobechat/conversation-flow';
-import type { CompressedToolSelection, UIChatMessage } from '@lobechat/types';
+import { getActiveUserMessageIds, parse } from '@lobechat/conversation-flow';
+import type { ChatToolPayload, CompressedToolSelection, UIChatMessage } from '@lobechat/types';
 import { MessageGroupType } from '@lobechat/types';
 import { isNonEmptyString } from '@lobechat/utils/object';
-import { eq, inArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { MessageGroupItem } from '../../schemas';
 import { messagePlugins, messages } from '../../schemas';
@@ -61,14 +62,6 @@ export const compressedStateMarkerColumns = {
   end`,
 };
 
-/**
- * Column the light member select adds for `skipCompressedMembers` reads only.
- * A window over the selected rows, so it sees exactly the members the plan does.
- */
-export const compressedBranchMarkerColumns = {
-  parentBranches: sql<boolean>`count(*) filter (where ${messages.role} <> 'tool' and ${messages.parentId} is not null) over (partition by ${messages.messageGroupId}, ${messages.parentId}) > 1`,
-};
-
 /** The light per-member row read before any member is hydrated. */
 export interface MessageGroupMemberRecord {
   carriesTodos: boolean | null;
@@ -80,12 +73,7 @@ export interface MessageGroupMemberRecord {
    */
   inScope?: boolean | null;
   messageGroupId: string | null;
-  /**
-   * The row's parent has more than one non-tool child in the group: the group
-   * holds a branch point, such as a regenerated reply. Selected only for
-   * `skipCompressedMembers` reads.
-   */
-  parentBranches?: boolean | null;
+  parentId?: string | null;
   pluginApiName: string | null;
   pluginIdentifier: string | null;
   role: string | null;
@@ -132,6 +120,16 @@ const carriesRuntimeState = (record: MessageGroupMemberRecord) =>
       !!record.pluginApiName &&
       STATE_BEARING_API_NAMES.has(record.pluginApiName)));
 
+const hasBranchPoint = (members: MessageGroupMemberRecord[]): boolean => {
+  const parents = new Set<string>();
+  for (const { parentId, role } of members) {
+    if (!parentId || role === 'tool') continue;
+    if (parents.has(parentId)) return true;
+    parents.add(parentId);
+  }
+  return false;
+};
+
 type MessageGroupRow = Pick<
   MessageGroupItem,
   'content' | 'createdAt' | 'id' | 'metadata' | 'topicId' | 'type' | 'updatedAt'
@@ -161,6 +159,8 @@ export interface MessageGroupHydrationPlan {
   idsToHydrate: string[];
   /** All members per group, ascending. */
   recordsByGroup: Map<string, MessageGroupMemberRecord[]>;
+  /** Branched groups whose omitted tool selections need active-path filtering. */
+  selectionBranchGroupIds: string[];
   /** Omitted compression members that carry runtime state, per group, ascending. */
   stateByGroup: Map<string, MessageGroupMemberRecord[]>;
   /** Every id whose plugin state `loadCompressedStateRows` must load. */
@@ -190,14 +190,19 @@ export const planMessageGroupHydration = (
   const hydratedByGroup = new Map<string, MessageGroupMemberRecord[]>();
   const stateByGroup = new Map<string, MessageGroupMemberRecord[]>();
   const ids = new Set<string>();
+  const selectionBranchGroupIds: string[] = [];
   const stateIds: string[] = [];
   for (const group of groups) {
     const groupRecords = recordsByGroup.get(group.id) ?? [];
     const isCompression = group.type === MessageGroupType.Compression;
+    const hasBranches =
+      isCompression &&
+      (skipCompressedMembers || groupRecords.length > MAX_COMPRESSED_GROUP_MEMBERS) &&
+      hasBranchPoint(groupRecords);
     const skipMembers =
       skipCompressedMembers &&
       !(
-        groupRecords.some((record) => record.parentBranches === true) &&
+        hasBranches &&
         groupRecords.some((record) => carriesRuntimeState(record) || record.toolSelection)
       );
     const hydrated = !isCompression
@@ -213,12 +218,22 @@ export const planMessageGroupHydration = (
       for (const record of groupRecords) if (record.favorite) ids.add(record.id);
     }
     const omitted = groupRecords.slice(0, groupRecords.length - hydrated.length);
+    if (hasBranches && omitted.some((record) => record.toolSelection)) {
+      selectionBranchGroupIds.push(group.id);
+    }
     const stateRecords = omitted.filter(carriesRuntimeState);
     stateByGroup.set(group.id, stateRecords);
     for (const record of stateRecords) stateIds.push(record.id);
   }
 
-  return { hydratedByGroup, idsToHydrate: [...ids], recordsByGroup, stateByGroup, stateIds };
+  return {
+    hydratedByGroup,
+    idsToHydrate: [...ids],
+    recordsByGroup,
+    selectionBranchGroupIds,
+    stateByGroup,
+    stateIds,
+  };
 };
 
 export interface CompressedStateRow {
@@ -259,6 +274,81 @@ export const loadCompressedStateRows = async (
   return new Map(rows.map((row) => [row.id, row]));
 };
 
+/** Run the conversation's branch rules over IDs and routing data only. */
+export const loadCompressedSelectionUserIds = async (
+  db: LobeChatDatabase,
+  groupIds: string[],
+  scope: SQL | undefined,
+): Promise<Map<string, Set<string>>> => {
+  if (groupIds.length === 0) return new Map();
+
+  const rows = await db
+    .select({
+      agentId: messages.agentId,
+      createdAt: messages.createdAt,
+      groupId: messages.groupId,
+      id: messages.id,
+      messageGroupId: messages.messageGroupId,
+      metadata: sql<UIChatMessage['metadata']>`jsonb_strip_nulls(jsonb_build_object(
+        'activeBranchIndex', ${messages.metadata} -> 'activeBranchIndex',
+        'activeColumn', ${messages.metadata} -> 'activeColumn',
+        'agentCouncil', ${messages.metadata} -> 'agentCouncil',
+        'agentDispatch', ${messages.metadata} -> 'agentDispatch',
+        'compare', ${messages.metadata} -> 'compare',
+        'groupMemberAnchor', ${messages.metadata} -> 'groupMemberAnchor',
+        'isSupervisor', ${messages.metadata} -> 'isSupervisor',
+        'orchestrationRole', ${messages.metadata} -> 'orchestrationRole',
+        'scope', ${messages.metadata} -> 'scope',
+        'signal', ${messages.metadata} -> 'signal',
+        'subAgentId', ${messages.metadata} -> 'subAgentId'
+      ))`,
+      parentId: messages.parentId,
+      role: messages.role,
+      threadId: messages.threadId,
+      toolCallId: messagePlugins.toolCallId,
+      tools: sql<Pick<ChatToolPayload, 'id' | 'result_msg_id'>[] | null>`case
+        when jsonb_typeof(${messages.tools}) = 'array' then (
+          select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+            'id', tool.value -> 'id', 'result_msg_id', tool.value -> 'result_msg_id'
+          )) order by tool.position)
+          from jsonb_array_elements(${messages.tools}) with ordinality as tool(value, position)
+        )
+      end`,
+    })
+    .from(messages)
+    .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(and(scope, inArray(messages.messageGroupId, groupIds)))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+
+  const byGroup = new Map<string, UIChatMessage[]>();
+  for (const row of rows) {
+    if (!row.messageGroupId) continue;
+    const group = byGroup.get(row.messageGroupId) ?? [];
+    group.push({
+      agentId: row.agentId ?? undefined,
+      content: '',
+      createdAt: row.createdAt.getTime(),
+      groupId: row.groupId ?? undefined,
+      id: row.id,
+      metadata: row.metadata,
+      parentId: row.parentId ?? undefined,
+      role: row.role as UIChatMessage['role'],
+      threadId: row.threadId,
+      tool_call_id: row.toolCallId ?? undefined,
+      tools: row.tools?.map((tool) => ({
+        ...tool,
+        apiName: '',
+        arguments: '',
+        identifier: '',
+        type: 'default',
+      })),
+      updatedAt: row.createdAt.getTime(),
+    });
+    byGroup.set(row.messageGroupId, group);
+  }
+  return new Map(groupIds.map((id) => [id, getActiveUserMessageIds(byGroup.get(id) ?? [])]));
+};
+
 const toSnapshot = (m: UIChatMessage) => ({
   content: m.content,
   createdAt: m.createdAt,
@@ -279,6 +369,7 @@ export const buildMessageGroupNode = (
   plan: MessageGroupHydrationPlan,
   messageMap: Map<string, UIChatMessage>,
   stateRows: Map<string, CompressedStateRow> = new Map(),
+  activeSelectionUserIds?: ReadonlySet<string>,
 ): UIChatMessage => {
   const records = plan.recordsByGroup.get(group.id) ?? [];
   const hydrated = plan.hydratedByGroup.get(group.id) ?? [];
@@ -306,7 +397,12 @@ export const buildMessageGroupNode = (
   // `hydrated` is a suffix of `records`, so the omitted members lead it.
   const omitted = records.slice(0, records.length - hydrated.length);
   const compressedToolSelections = omitted.flatMap((record) => {
-    if (record.inScope === false || !record.toolSelection) return [];
+    if (
+      record.inScope === false ||
+      !record.toolSelection ||
+      (activeSelectionUserIds && !activeSelectionUserIds.has(record.id))
+    )
+      return [];
     const { agentId, selectedToolIds } = record.toolSelection;
     const ids = selectedToolIds.filter(isNonEmptyString);
     return ids.length > 0 ? [{ agentId, selectedToolIds: ids }] : [];

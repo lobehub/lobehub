@@ -27,11 +27,12 @@ afterEach(async () => {
 });
 
 it.each([
-  { memberCount: MAX_COMPRESSED_GROUP_MEMBERS + 8, skipCompressedMembers: false },
-  { memberCount: 8, skipCompressedMembers: true },
+  { hasBranch: false, memberCount: MAX_COMPRESSED_GROUP_MEMBERS + 8, skipCompressedMembers: false },
+  { hasBranch: false, memberCount: 8, skipCompressedMembers: true },
+  { hasBranch: true, memberCount: MAX_COMPRESSED_GROUP_MEMBERS + 8, skipCompressedMembers: false },
 ])(
-  'restores selections and activations from omitted members ($memberCount members, skip=$skipCompressedMembers)',
-  async ({ memberCount, skipCompressedMembers }) => {
+  'restores selections and activations from omitted members ($memberCount members, branch=$hasBranch, skip=$skipCompressedMembers)',
+  async ({ hasBranch, memberCount, skipCompressedMembers }) => {
     const at = (index: number) => new Date(Date.UTC(2024, 0, 1) + index * 1000);
     const memberId = (index: number) => `compressed-tool-selection-member-${index}`;
     await db.insert(users).values({ id: userId });
@@ -48,6 +49,32 @@ it.each([
       type: MessageGroupType.Compression,
       userId,
     });
+
+    const branchParentId = 'compressed-tool-selection-branch-parent';
+    const abandonedId = 'compressed-tool-selection-abandoned';
+    if (hasBranch) {
+      await db.insert(messages).values([
+        {
+          createdAt: at(-2),
+          id: branchParentId,
+          messageGroupId: groupId,
+          metadata: { activeBranchIndex: 1 },
+          role: 'assistant',
+          topicId,
+          userId,
+        },
+        {
+          createdAt: at(-1),
+          id: abandonedId,
+          messageGroupId: groupId,
+          metadata: { selectedToolIds: ['abandoned-branch-tool'] },
+          parentId: branchParentId,
+          role: 'user',
+          topicId,
+          userId,
+        },
+      ]);
+    }
 
     const memberMetadata = [
       { selectedToolIds: ['iPhone'] },
@@ -66,7 +93,7 @@ it.each([
         id: memberId(index),
         messageGroupId: groupId,
         metadata: memberMetadata[index],
-        parentId: index > 0 ? memberId(index - 1) : null,
+        parentId: index > 0 ? memberId(index - 1) : hasBranch ? branchParentId : null,
         role: index === 4 || index === 5 ? 'tool' : 'user',
         topicId,
         userId,
@@ -93,6 +120,7 @@ it.each([
     const history = await messageModel.query({ skipCompressedMembers, topicId });
     const group = history.find((message) => message.role === 'compressedGroup');
     expect(group?.compressedOmittedIds).toContain(memberId(0));
+    if (hasBranch) expect(group?.compressedOmittedIds).toContain(abandonedId);
     expect(group?.compressedMessages?.some((message) => message.id === memberId(0))).toBe(false);
     expect(JSON.stringify(group)).not.toContain('Original member content 0');
     expect(extractActivatedToolIdsFromMessages(history)).toEqual(['lobe-calculator']);

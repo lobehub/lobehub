@@ -433,23 +433,19 @@ describe('MessageModel.query compression group member cap', () => {
     });
 
     it('should still skip a branched group that carries no runtime state', () => {
-      const record = (id: string, role: string, parentBranches: boolean) => ({
+      const record = (id: string, role: string, parentId: string | null) => ({
         carriesTodos: false,
         favorite: null,
         id,
         messageGroupId: 'g',
-        parentBranches,
+        parentId,
         pluginApiName: null,
         pluginIdentifier: null,
         role,
       });
       const plan = planMessageGroupHydration(
         [{ id: 'g', type: MessageGroupType.Compression }],
-        [
-          record('u', 'user', false),
-          record('a1', 'assistant', true),
-          record('a2', 'assistant', true),
-        ],
+        [record('u', 'user', null), record('a1', 'assistant', 'u'), record('a2', 'assistant', 'u')],
         true,
       );
 
