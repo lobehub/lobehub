@@ -1,4 +1,4 @@
-import type { FavoriteModel } from '@lobechat/types';
+import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { modelMappings } from '@lobehub/icons';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
@@ -12,7 +12,6 @@ import {
   type ModelWithProviders,
   type ProviderSummary,
 } from '../types';
-import { menuKey } from '../utils';
 
 /**
  * Shares the exact rule behind `NewModelBadge`. Every renderer of this list must keep the badge
@@ -196,9 +195,11 @@ export const buildProviderCatalog = (
 
   const isFeatured = (modelId: string, providerId: string) =>
     featuredModels.some((item) => item.modelId === modelId && item.providerId === providerId);
-  const favoriteKeys = new Set(favoriteModels?.map((item) => menuKey(item.provider, item.model)));
+  const favoriteKeys = new Set(
+    favoriteModels?.map((item) => favoriteModelKey(item.provider, item.model)),
+  );
   const isFavorite = (modelId: string, providerId: string) =>
-    favoriteKeys.has(menuKey(providerId, modelId));
+    favoriteKeys.has(favoriteModelKey(providerId, modelId));
   const featuredItems = featuredModels.flatMap((featured): FeaturedListItem[] => {
     const provider = sourceList.find((item) => item.id === featured.providerId);
     const model = provider?.children.find((item) => item.id === featured.modelId);
