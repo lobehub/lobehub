@@ -54,6 +54,7 @@ export * from './eval';
 export * from './expertise';
 export * from './export';
 export * from './favorite';
+export * from './favoriteModel';
 export * from './fetch';
 export * from './files';
 export * from './fileShare';

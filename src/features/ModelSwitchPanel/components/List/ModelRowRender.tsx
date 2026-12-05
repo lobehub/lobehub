@@ -1,12 +1,27 @@
-import { Icon, Tag } from '@lobehub/ui';
+import { Flexbox, Icon, Tag, Tooltip } from '@lobehub/ui';
 import { LockIcon } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
 import { memo } from 'react';
 
+import { ProviderIcon } from '@/components/LobeIcons';
 import { ModelItemRender } from '@/components/ModelSelect';
 
 import { useModelEffortLabel } from '../../hooks/useModelEffortLabel';
+import { type ProviderSummary } from '../../types';
+import { FavoriteToggle } from './FavoriteToggle';
 import { ImageOutputMark, ModelRowMeta } from './ModelRowMeta';
+
+/** The star of a row, absent where the panel offers no Favorites tab. */
+export interface RowFavorite {
+  favorite: boolean;
+  /**
+   * The row's provider, set in the Favorites tab. That tab mixes providers, so the row names its
+   * own: the same model starred from two providers would otherwise show as two identical rows.
+   * Every row there is starred, so a set star shows only on hover.
+   */
+  favoritesTabProvider?: ProviderSummary;
+  onToggle: () => void;
+}
 
 interface ModelRowRenderProps {
   /**
@@ -18,6 +33,7 @@ interface ModelRowRenderProps {
   badge?: string;
   /** The viewer cannot pick this model: a lock marks the row the panel dims. */
   disabled?: boolean;
+  favorite?: RowFavorite;
   isActive?: boolean;
   model: AiModelForSelect;
   newLabel: string;
@@ -41,6 +57,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
     activeEffortLabel,
     badge,
     disabled,
+    favorite,
     isActive,
     model,
     newLabel,
@@ -55,16 +72,43 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
       <ModelItemRender
         {...model}
         {...model.abilities}
+        // The star column already keeps the name off the data columns, so the gap between them
+        // shrinks to what the default spacing would leave without a star.
+        gap={favorite ? 8 : undefined}
         newBadgeLabel={newLabel}
         proBadgeLabel={proBadgeLabel}
         provider={provider}
         secondaryText={(isActive && activeEffortLabel) || effortLabel}
         style={restricted ? RESTRICTED_STYLE : undefined}
         extra={
-          <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
+          <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+            {/*
+             * The star sits left of the data columns, not at the row's end: an unstarred star is
+             * hidden, and at the end it would leave blank space after the price on most rows. Here
+             * it fills the space the name side gives up, and stars still line up in one column.
+             */}
+            {favorite && (
+              <FavoriteToggle
+                favorite={favorite.favorite}
+                hideStarred={!!favorite.favoritesTabProvider}
+                onToggle={favorite.onToggle}
+              />
+            )}
+            <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
+          </Flexbox>
         }
         nameSuffix={
           <>
+            {favorite?.favoritesTabProvider && (
+              <Tooltip title={favorite.favoritesTabProvider.name}>
+                <ProviderIcon
+                  provider={favorite.favoritesTabProvider.id}
+                  size={14}
+                  style={{ flex: 'none' }}
+                  type={'mono'}
+                />
+              </Tooltip>
+            )}
             {model.abilities?.imageOutput && <ImageOutputMark />}
             {disabled && <Icon aria-hidden icon={LockIcon} size={12} style={{ flex: 'none' }} />}
             {badge && (
