@@ -28,6 +28,23 @@ const POOL_CALLERS = new Set<DeviceAccessReason>([
   'first-party',
 ]);
 
+/**
+ * The agent config as this scope may run it: where account pools are closed (the flag is off,
+ * or cannot be read) a persisted `accountPoolId` is dropped, so the agent runs on its own
+ * device or target exactly as if it had never been bound.
+ */
+export const withoutClosedAccountPool = async <
+  T extends { agencyConfig?: LobeAgentAgencyConfig | null },
+>(
+  deps: Pick<HeteroDispatchDeps, 'userId' | 'workspaceId'>,
+  agentConfig: T,
+): Promise<T> => {
+  if (!agentConfig.agencyConfig?.accountPoolId) return agentConfig;
+  const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch(() => null);
+  if (features?.enabled) return agentConfig;
+  return { ...agentConfig, agencyConfig: { ...agentConfig.agencyConfig, accountPoolId: null } };
+};
+
 /** A pool schedule that found no account and device for the run. */
 export type PoolScheduleFailure = Extract<PoolScheduleResult, { ok: false }>;
 
@@ -66,11 +83,6 @@ export const scheduleAccountPoolRun = async (
     return;
 
   try {
-    // Pools are a gated feature: a scope without it runs a bound agent as if unbound.
-    // A failed flag read does the same — the pool is not the agent's only way to run.
-    const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch(() => null);
-    if (!features?.enabled) return;
-
     const result = await new AgentAccountPoolService(
       deps.db,
       deps.userId,

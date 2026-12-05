@@ -14,6 +14,9 @@ vi.mock('@/server/services/agentQuota/accountPool', () => ({
   }),
 }));
 
+vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getScopedOnlineDevices: vi.fn().mockResolvedValue([{ deviceId: 'only-box', online: true }]),
+}));
 vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
   getAccountPoolFeatures: getFeatures,
 }));
@@ -265,5 +268,25 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(schedule).not.toHaveBeenCalled();
     expect(routing.poolAssignment).toBeUndefined();
     expect(routing.poolFailure).toBeUndefined();
+  });
+
+  it('falls back to the sole online device when pools are closed and the binding names no device', async () => {
+    getFeatures.mockResolvedValue({ enabled: false, reorder: false });
+    resolveDeviceWorkspaceId.mockResolvedValue('ws');
+
+    const routing = await resolveHeteroRouting(
+      deps,
+      {
+        agentConfig: {
+          agencyConfig: { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } },
+          userId: 'creator',
+        } as any,
+        canUseDevice: true,
+      },
+      { ...input, requestedDeviceId: undefined },
+    );
+
+    expect(schedule).not.toHaveBeenCalled();
+    expect(routing.cliDeviceId).toBe('only-box');
   });
 });
