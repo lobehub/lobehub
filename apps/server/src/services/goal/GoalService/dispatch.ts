@@ -353,7 +353,7 @@ export const buildTaskInstruction = (
 ) => {
   const originalInput = getGoalOriginalInput(
     graph.goal.requirement,
-    graph.nodes.find((node) => node.kind === 'problem')?.description,
+    graph.goal.config?.originalInput,
   );
   return [
     `Overall goal context (background only): ${graph.goal.title}`,

@@ -337,6 +337,8 @@ export const GoalConfigSchema = z
     /** The model the goal agent plans with; set together with `provider`. */
     model: z.string().optional(),
     objective: coordinatorStateSchema('The score this goal optimises.').optional(),
+    /** What the user typed when creating the goal, before AI drafting. */
+    originalInput: z.string().optional(),
     pausedBy: unionEnum<GoalPauseReason>()([
       'measured_acceptance',
       'exploration_limit',

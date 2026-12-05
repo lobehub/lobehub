@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { buildTaskInstruction } from '../dispatch';
 import type { GoalServiceContext } from '../types';
 
-const graphOf = (requirement: string, problemDescription: string | null) =>
+const graphOf = (requirement: string, originalInput: string | null) =>
   ({
-    goal: { requirement, title: 'Studio' },
-    nodes: [{ description: problemDescription, kind: 'problem' }],
+    goal: { config: originalInput ? { originalInput } : null, requirement, title: 'Studio' },
+    nodes: [],
   }) as unknown as GoalGraphSnapshot;
 
 const build = (graph: GoalGraphSnapshot) =>

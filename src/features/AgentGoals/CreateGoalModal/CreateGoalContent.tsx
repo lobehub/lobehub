@@ -52,7 +52,12 @@ import { shinyTextStyles } from '@/styles';
 import { densityVars } from '@/styles/densityVars';
 
 import GoalAgentPill from '../GoalAgentPill';
-import { buildGoalAgents, buildGoalCreateInput, buildReviewedGoalContent } from './goalConfig';
+import {
+  buildGoalAgents,
+  buildGoalCreateInput,
+  buildOriginalInputConfig,
+  buildReviewedGoalContent,
+} from './goalConfig';
 import { createFallbackGoalCriterion, generateGoalCriteria } from './goalCriteria';
 import { GOAL_INSTRUCTION_EDITOR_PROPS } from './goalEditor';
 import {
@@ -438,6 +443,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       const graph = await goalService.create({
         agentId: goalAgentId,
         config: {
+          ...buildOriginalInputConfig(instruction, originalInputRef.current),
           recovery: { maxAttemptsPerTask: resolveGoalAttemptBudget(plan.maxIterations) },
           ...(taskAgentId ? { taskAgentId } : {}),
         },
@@ -454,7 +460,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
         maxTotalCost: budget.maxTotalCost ?? undefined,
         // No seed tasks: the coordinator plans the decomposition on first
         // advance, turning a complex ask into several explorable directions.
-        ...buildReviewedGoalContent(instruction, originalInputRef.current),
+        ...buildReviewedGoalContent(instruction),
         projectId,
         title,
       });

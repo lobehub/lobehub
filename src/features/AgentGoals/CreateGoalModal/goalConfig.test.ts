@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGoalAgents,
   buildGoalCreateInput,
+  buildOriginalInputConfig,
   buildReviewedGoalContent,
   deriveInitialGoalCriterionTitle,
 } from './goalConfig';
@@ -62,21 +63,19 @@ describe('buildReviewedGoalContent', () => {
   });
 });
 
-describe('buildReviewedGoalContent with original input', () => {
-  it('keeps the user original input apart from the drafted instruction', () => {
+describe('buildOriginalInputConfig', () => {
+  it('keeps the user original input when AI drafting rewrote the instruction', () => {
     const original = '做个站 ![](https://f/a.png)';
 
-    expect(buildReviewedGoalContent('AI 整理后的目标', `  ${original}  `)).toEqual({
-      problemDescription: original,
-      requirement: 'AI 整理后的目标',
+    expect(buildOriginalInputConfig('AI 整理后的目标', `  ${original}  `)).toEqual({
+      originalInput: original,
     });
   });
 
-  it('falls back to the instruction when there is no separate original', () => {
-    expect(buildReviewedGoalContent('目标', '  ')).toEqual({
-      problemDescription: '目标',
-      requirement: '目标',
-    });
+  it('stores nothing when the original is empty or the same as the instruction', () => {
+    expect(buildOriginalInputConfig('目标', '  ')).toEqual({});
+    expect(buildOriginalInputConfig('目标', '目标')).toEqual({});
+    expect(buildOriginalInputConfig('目标')).toEqual({});
   });
 });
 

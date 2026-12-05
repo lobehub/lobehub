@@ -192,10 +192,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     );
 
   const { goal, nodes } = snapshot;
-  const originalInput = getGoalOriginalInput(
-    goal.requirement,
-    nodes.find((node) => node.kind === 'problem')?.description,
-  );
+  const originalInput = getGoalOriginalInput(goal.requirement, goal.config?.originalInput);
   const managerConversation = goalManagerConversation(goal);
 
   // Who supervises this page: the agent the route names, the agent behind the

@@ -38,16 +38,21 @@ export const buildGoalCreateInput = ({
   requirement: requirement?.trim() || instruction.trim(),
 });
 
-/**
- * The reviewed description is the goal document and planning context
- * (`requirement`). What the user originally typed — attachments included —
- * rides on the problem node (`problemDescription`) so AI drafting never
- * overwrites it; without one it is the reviewed text itself.
- */
-export const buildReviewedGoalContent = (instruction: string, originalInput?: string) => ({
-  problemDescription: originalInput?.trim() || instruction,
+/** Keep the reviewed description in both the planning context and goal document. */
+export const buildReviewedGoalContent = (instruction: string) => ({
+  problemDescription: instruction,
   requirement: instruction,
 });
+
+/**
+ * What the user originally typed (attachments included), kept on the goal
+ * config so AI drafting and later planning never overwrite it. Nothing to keep
+ * when it is the reviewed text itself.
+ */
+export const buildOriginalInputConfig = (instruction: string, originalInput?: string) => {
+  const original = originalInput?.trim();
+  return original && original !== instruction.trim() ? { originalInput: original } : {};
+};
 
 /**
  * Who the goal goes to: its main agent, plus a dedicated executor only when one
