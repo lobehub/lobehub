@@ -1,6 +1,6 @@
 # Inline A2UI eval
 
-Runs `cases.json` through `lh generate text` with the system prompt the inline visuals path builds (activator, Artifacts skill description, `<inline_visuals>`), then checks the \`\`\`a2ui blocks in each answer.
+Runs `cases.json` through `lh generate text` with the system prompt the inline visuals path builds (activator, Artifacts skill description, `<inline_visuals>`), then checks the `a2ui` fenced blocks in each answer.
 
 ```bash
 bun scripts/a2ui-inline-eval/run.ts --rev <git rev>   # baseline prompt from that commit
