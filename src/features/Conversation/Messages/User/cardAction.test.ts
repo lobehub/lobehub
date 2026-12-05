@@ -139,6 +139,39 @@ describe('inline cards', () => {
     ]);
   });
 
+  it('reads the title of a card that has a heading', async () => {
+    const { validateSurface } = await import('@lobehub/a2ui/validate');
+    const titled = JSON.stringify({
+      components: [
+        { children: ['head', 'name'], component: 'Column', id: 'root' },
+        { component: 'Heading', id: 'head', text: 'Trip preferences' },
+        { component: 'TextField', id: 'name', label: 'Name', value: { '@path': '/name' } },
+      ],
+      data: { name: '' },
+    });
+    const reply = {
+      content: ['```a2ui card', titled, '```'].join('\n'),
+      id: 'msg_titled',
+      role: 'assistant',
+    } as any;
+    const id = 'inline_msg_titled_0';
+    const drawn = validateSurface(
+      (
+        await import('@/features/Conversation/Markdown/plugins/LobeA2ui/inlineSurface')
+      ).parseInlineSurface(titled, {
+        lenient: true,
+        surfaceId: id,
+      })!,
+    );
+    if (!drawn.ok) throw new Error(drawn.errors.join('; '));
+    const message = actionToMessage(
+      { context: { name: 'Ada' }, name: 'submit', surfaceId: id } as any,
+      drawn.record,
+    );
+
+    expect(readCardAction(message, findCardSurface([reply], id))?.title).toBe('Trip preferences');
+  });
+
   it('returns the same record while the message is unchanged', () => {
     expect(findCardSurface([assistant], surfaceId)).toBe(findCardSurface([assistant], surfaceId));
   });
