@@ -39,3 +39,75 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
   TopicTrigger.GoalSupervision,
   TopicTrigger.RunTask,
 ];
+
+/**
+ * Sources the agent sidebar can narrow its topic list by. A topic's source is
+ * its `trigger`, with untagged / interactive topics (`null`, `chat`,
+ * onboarding, share-link chats, …) all counting as `chat`.
+ */
+export type SidebarTopicSource = 'chat' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
+
+export const SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = [
+  'chat',
+  'bot',
+  'webhook',
+  'api',
+  'task',
+  'eval',
+];
+
+/** What the sidebar shows until the user picks other sources. */
+export const DEFAULT_SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = ['chat', 'bot'];
+
+/**
+ * Triggers that never show in the agent sidebar whatever sources are picked:
+ * they have a home of their own (Channel UI, document panel, goal page,
+ * scheduled-task page).
+ */
+export const SIDEBAR_HIDDEN_TRIGGERS: string[] = [
+  TopicTrigger.Channel,
+  TopicTrigger.Cron,
+  TopicTrigger.Document,
+  TopicTrigger.GoalSupervision,
+];
+
+/** Selectable sources that map one-to-one to a `topic.trigger` value. */
+const TRIGGER_SOURCES: SidebarTopicSource[] = SIDEBAR_TOPIC_SOURCES.filter((s) => s !== 'chat');
+
+/** Keep known sources only, dropping unknown values persisted by older clients. */
+export const normalizeSidebarTopicSources = (
+  sources: readonly string[] | undefined,
+): SidebarTopicSource[] => {
+  const picked = SIDEBAR_TOPIC_SOURCES.filter((source) => sources?.includes(source));
+  return picked.length > 0 ? picked : DEFAULT_SIDEBAR_TOPIC_SOURCES;
+};
+
+/**
+ * Server-side trigger filter for a set of sources. With `chat` picked the list
+ * keeps untagged topics, so it excludes what was not picked; without it the
+ * list names exactly the picked triggers (`includeTriggers` drops `null`).
+ */
+export const sidebarTopicTriggerFilter = (
+  sources: readonly SidebarTopicSource[],
+): { excludeTriggers?: string[]; includeTriggers?: string[] } => {
+  if (sources.includes('chat'))
+    return {
+      excludeTriggers: [
+        ...SIDEBAR_HIDDEN_TRIGGERS,
+        ...TRIGGER_SOURCES.filter((source) => !sources.includes(source)),
+      ],
+    };
+
+  return { includeTriggers: TRIGGER_SOURCES.filter((source) => sources.includes(source)) };
+};
+
+/** Client-side mirror of {@link sidebarTopicTriggerFilter}. */
+export const matchesTopicTriggerFilter = (
+  trigger: string | null | undefined,
+  { excludeTriggers, includeTriggers }: { excludeTriggers?: string[]; includeTriggers?: string[] },
+): boolean => {
+  if (trigger && SIDEBAR_HIDDEN_TRIGGERS.includes(trigger)) return false;
+  if (includeTriggers?.length) return !!trigger && includeTriggers.includes(trigger);
+  const excluded = excludeTriggers ?? MAIN_SIDEBAR_EXCLUDE_TRIGGERS;
+  return !trigger || !excluded.includes(trigger);
+};
