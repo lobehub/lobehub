@@ -1218,6 +1218,7 @@
   "goalProcess.northStar.remove.title": "Remove metric",
   "goalProcess.northStar.staleWarning": "data may be outdated",
   "goalProcess.northStar.unmeasured": "Never measured — the clause counts as unmet until a value lands",
+  "goalProcess.originalInput": "Original input",
   "goalProcess.pause": "Pause",
   "goalProcess.paused": "Paused — no new work will start",
   "goalProcess.planning.description": "The coordinator is breaking the goal into executable tasks — they will appear here shortly.",

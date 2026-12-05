@@ -3567,6 +3567,8 @@ components:
             type: string
           additionalProperties: {}
           description: The score this goal optimises.
+        originalInput:
+          type: string
         pausedBy:
           type: string
           enum:
