@@ -32,7 +32,6 @@ export const layoutViews: Record<string, CanvasView> = {
     return (
       <div data-lobe-canvas-block="">
         <Accordion
-          variant={'a2ui'}
           defaultValue={sections.flatMap((section, index) =>
             'open' in section.attrs ? [`s${index}`] : [],
           )}

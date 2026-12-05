@@ -23,12 +23,7 @@ const AVATAR_SIZE = { lg: 48, md: 36, sm: 28 } as const;
 export const recordViews: Record<string, CanvasView> = {
   'lobe-agenda': ({ props }) => (
     <div data-lobe-canvas-block="">
-      <Agenda
-        days={asArray(props.days)}
-        locale={pageLocale()}
-        title={props.title}
-        variant={'a2ui'}
-      />
+      <Agenda days={asArray(props.days)} locale={pageLocale()} title={props.title} />
     </div>
   ),
   'lobe-avatar': ({ props }) => (
@@ -62,7 +57,6 @@ export const recordViews: Record<string, CanvasView> = {
     <AvatarGroup
       label={props.label}
       max={props.max ?? 5}
-      variant={'a2ui'}
       items={asArray(props.people).map((person, index) => ({
         avatar: person.name,
         key: String(index),
@@ -77,7 +71,6 @@ export const recordViews: Record<string, CanvasView> = {
         options={asArray(props.options)}
         rows={asArray(props.rows)}
         title={props.title}
-        variant={'a2ui'}
       />
     </div>
   ),
@@ -94,11 +87,10 @@ export const recordViews: Record<string, CanvasView> = {
       ratingCount={props['rating-count']}
       subtitle={props.subtitle}
       title={props.title ?? ''}
-      variant={'a2ui'}
     />
   ),
   'lobe-image-gallery': ({ items, props }) => (
-    <ImageGallery columns={props.columns} images={galleryImages(items)} variant={'a2ui'} />
+    <ImageGallery columns={props.columns} images={galleryImages(items)} />
   ),
   'lobe-list': ({ items, props }) => (
     <List
@@ -106,7 +98,6 @@ export const recordViews: Record<string, CanvasView> = {
       direction={props.direction}
       marker={props.marker ?? 'bullet'}
       start={props.start}
-      variant={'a2ui'}
       items={listItems(items).map(({ detail, icon, ...item }) => ({
         ...item,
         children: detail ? <NodesSlot nodes={detail} /> : undefined,
@@ -121,19 +112,12 @@ export const recordViews: Record<string, CanvasView> = {
       label={props.label}
       reviewCount={props.count}
       value={props.value ?? 0}
-      variant={'a2ui'}
     />
   ),
-  'lobe-stat-group': ({ props }) => (
-    <MetricStrip items={statGroupItems(asArray(props.items))} variant={'a2ui'} />
-  ),
+  'lobe-stat-group': ({ props }) => <MetricStrip items={statGroupItems(asArray(props.items))} />,
   'lobe-timeline': ({ props }) => (
     <div data-lobe-canvas-block="">
-      <Steps
-        items={timelineItems(asArray(props.items))}
-        orientation={'vertical'}
-        variant={'a2ui'}
-      />
+      <Steps items={timelineItems(asArray(props.items))} orientation={'vertical'} />
     </div>
   ),
 };
