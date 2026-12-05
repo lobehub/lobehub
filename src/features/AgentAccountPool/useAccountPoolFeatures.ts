@@ -32,3 +32,14 @@ export const useAccountPoolRouted = (agencyConfig: Parameters<typeof isAccountPo
   const { enabled, pending } = useAccountPoolFeatures();
   return (enabled || pending) && isAccountPoolRouted(agencyConfig);
 };
+
+/**
+ * Whether the agent is pool-bound and the flags have not answered yet: the run's placement is
+ * not known, so a send waits for the answer instead of passing guards the settled state may show.
+ */
+export const useAccountPoolGatePending = (
+  agencyConfig: Parameters<typeof isAccountPoolRouted>[0],
+) => {
+  const { pending } = useAccountPoolFeatures();
+  return pending && isAccountPoolRouted(agencyConfig);
+};
