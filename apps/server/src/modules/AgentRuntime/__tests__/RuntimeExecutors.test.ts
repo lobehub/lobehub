@@ -4214,23 +4214,22 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       expect(result.newState.messages).toHaveLength(4);
     });
 
-    it('should include id in refreshed messages', async () => {
+    it('keeps the batch rows in memory, with their stored ids, instead of re-reading the topic', async () => {
       const executors = createRuntimeExecutors(ctx);
-      const state = createMockState();
-
+      const messages = [
+        { content: 'q', id: 'msg-1', role: 'user' },
+        { content: '', id: 'a-1', role: 'assistant' },
+      ];
+      const state = createMockState({ messages });
       const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Each message should have an id
-      result.newState.messages.forEach((msg: any) => {
-        expect(msg.id).toBeDefined();
-        expect(typeof msg.id).toBe('string');
-      });
-
-      // Verify specific message ids
+      expect(mockMessageModel.query).not.toHaveBeenCalled();
       expect(result.newState.messages[0].id).toBe('msg-1');
-      expect(result.newState.messages[2].id).toBe('tool-msg-1');
+      expect(result.newState.messages[2]).toEqual(
+        expect.objectContaining({ id: 'tool-msg-1', role: 'tool', tool_call_id: 'tool-call-1' }),
+      );
     });
 
     it('anchors the next turn on the calling assistant, not the last tool message', async () => {
@@ -4417,6 +4416,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should query messages with correct metadata fields when state.metadata is defined', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
+        messages: [{ content: 'ephemeral, id-less: forces the read', role: 'user' }],
         origin: {
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
