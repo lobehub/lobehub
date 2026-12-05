@@ -47,7 +47,11 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
 
     &:is([data-a2ui-variant='flat'], [data-a2ui-variant='card']) {
       & [data-a2ui='floor'] figure,
-      & [data-a2ui='floor'] [data-variant='a2ui']:not([data-variant='a2ui'] *),
+      &
+        [data-a2ui='floor']
+        [data-variant='a2ui']:not([data-variant='a2ui'] *):not(
+          :has(input, textarea, select, [role='combobox'])
+        ),
       & [data-a2ui='floor'] > a2ui-react-card > div > div {
         ${flattenOutermost}
       }
