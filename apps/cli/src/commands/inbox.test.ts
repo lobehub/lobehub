@@ -165,6 +165,57 @@ describe('lh inbox', () => {
     });
   });
 
+  it('pairs with a one-time code and saves the key it returns, not the code', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: {
+          agentId: 'agt_dots',
+          expiresAt: '2027-01-04T00:00:00.000Z',
+          key: 'ibx_real',
+          title: 'Dots',
+        },
+        success: true,
+      }),
+    );
+
+    await run('pair', 'lhp_paircode', '--server', 'https://self.host/', '--json');
+
+    // The code is the only credential, sent in the body; no key or login goes with it.
+    expect(fetchMock).toHaveBeenCalledWith('https://self.host/api/agent/channel/pair', {
+      body: JSON.stringify({ code: 'lhp_paircode' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    expect(JSON.parse(fs.readFileSync(keyFile(), 'utf8'))).toEqual({
+      key: 'ibx_real',
+      serverUrl: 'https://self.host',
+    });
+    expect(fs.statSync(keyFile()).mode & 0o777).toBe(0o600);
+    // The key never lands in output an agent may echo back into a chat.
+    expect(logs.join('\n')).not.toContain('ibx_real');
+    expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_dots', title: 'Dots' });
+  });
+
+  it('passes on why a pairing code was refused and saves nothing', async () => {
+    fetchMock.mockResolvedValue(
+      json(404, { error: 'This pairing code is not valid: it is expired', success: false }),
+    );
+
+    await expect(run('pair', 'lhp_stale')).rejects.toThrow('process.exit 1');
+    expect(fs.existsSync(keyFile())).toBe(false);
+    expect(log.error).toHaveBeenCalledWith('This pairing code is not valid: it is expired');
+  });
+
+  it('passes on what the server says when a known key is used for the wrong thing', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(
+      json(403, { error: 'This key no longer speaks for a hosted agent', success: false }),
+    );
+
+    await expect(run('list')).rejects.toThrow('process.exit 1');
+    expect(log.error).toHaveBeenCalledWith('This key no longer speaks for a hosted agent');
+  });
+
   it('logout removes the saved key', async () => {
     fs.mkdirSync(path.dirname(keyFile()), { recursive: true });
     fs.writeFileSync(keyFile(), JSON.stringify({ key: 'ibx_saved' }));
