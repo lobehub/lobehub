@@ -484,7 +484,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 504,
     retryable: false,
     countAsFailure: true,
-    description: 'Gateway watchdog killed an idle agent operation.',
+    description:
+      'The platform abandoned an agent operation that stopped making progress: the gateway inactivity watchdog, a stale lease the reaper reclaimed, or a running row whose state was lost (`AbandonOperationService`).',
   },
   [AgentRuntimeErrorType.ConversationParentMissing]: {
     code: AgentRuntimeErrorType.ConversationParentMissing,
