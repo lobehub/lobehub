@@ -273,8 +273,20 @@ describe('lh emoji', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).toContain('edited');
 
+    await writeFile(path.join(out, '01.webp'), 'old conversion');
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/getStickerSetByName')
+        ? Response.json({
+            ok: true,
+            result: { name: 'neko', stickers: [{ file_id: 'f1' }], title: 'Neko' },
+          })
+        : new Response('new', { headers: { 'content-type': 'video/webm' } }),
+    );
     await run('import', 'fstik', 'neko_by_second_bot', '--out', out, '--force');
     expect(fetchMock).toHaveBeenCalled();
+    // The old set's conversion is gone, so the new video has to be converted before adding.
+    await expect(readFile(path.join(out, '01.webp'))).rejects.toThrow();
+    expect(await readFile(path.join(out, '01.webm'), 'utf8')).toBe('new');
     expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).not.toContain('edited');
   });
 

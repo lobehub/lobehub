@@ -1,4 +1,4 @@
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -113,6 +113,13 @@ export const importFstikSet = async (
       const number = String(index + 1).padStart(width, '0');
       const { buffer, extension } = await download(sticker.file_id);
       const file = `${number}.${extension}`;
+      // A conversion left by an earlier import belongs to another sticker; `add --manifest` would
+      // take it for this one.
+      await Promise.all(
+        ['webp', 'gif', 'png']
+          .filter((ext) => ext !== extension)
+          .map((ext) => rm(path.join(dir, `${number}.${ext}`), { force: true })),
+      );
       await writeFile(path.join(dir, file), buffer);
       stickers[index] = {
         boundEmojis: sticker.emoji ? [sticker.emoji] : [],
