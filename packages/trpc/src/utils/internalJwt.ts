@@ -43,6 +43,8 @@ export const HETERO_OPERATION_JWT_PURPOSE = 'hetero-operation';
  */
 export type HeteroOperationCapability =
   | 'acceptance:evidence'
+  /** Post the run's own reply through `agentNotify.notify` (external agent runs). */
+  | 'agent:notify'
   | 'caller:act'
   | 'channel:message'
   | 'channel:read'
@@ -264,6 +266,7 @@ export const validateHeteroOperationClaims = (
     !capabilities.every((capability) =>
       [
         'acceptance:evidence',
+        'agent:notify',
         'caller:act',
         'channel:message',
         'channel:read',

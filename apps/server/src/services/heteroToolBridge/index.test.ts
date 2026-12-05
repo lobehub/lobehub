@@ -233,6 +233,36 @@ describe('HeteroToolBridge', () => {
     );
   });
 
+  it('lists a user-defined MCP only once the agent turned it on', async () => {
+    mocks.resolveToolSets.mockResolvedValue([
+      {
+        id: 'c1',
+        identifier: 'my-mcp',
+        isEnabled: true,
+        mcpServerUrl: 'https://mcp.example.com',
+        name: 'My MCP',
+        sourceType: 'custom',
+        status: 'connected',
+        toolIdentifier: 'my-mcp',
+      },
+    ]);
+    mocks.queryByConnector.mockResolvedValue([
+      { permission: 'auto', toolName: 'ping', userConnectorId: 'c1' },
+    ]);
+    const listed = async () =>
+      ((await bridge().search({})) as { categories: { identifier: string }[] }).categories.map(
+        (category) => category.identifier,
+      );
+
+    expect(await listed()).not.toContain('my-mcp');
+
+    mocks.getAgentToolPolicy.mockResolvedValue({
+      chatConfig: {},
+      plugins: [{ identifier: 'my-mcp', mode: 'auto' }],
+    });
+    expect(await listed()).toContain('my-mcp');
+  });
+
   it('runs a LobeHub Skill (e.g. GitHub) through the builtin executor', async () => {
     mocks.skillManifests.mockResolvedValue([manifest('github', 'list_issues')]);
 

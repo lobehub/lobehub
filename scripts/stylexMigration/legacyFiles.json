@@ -341,7 +341,6 @@
   "src/features/Home/InputArea/InputBanner.tsx",
   "src/features/Home/InputArea/InputDragUpload.tsx",
   "src/features/Home/InputArea/InputFallback.tsx",
-  "src/features/Home/InputArea/MessengerBanner.tsx",
   "src/features/Home/InputArea/ModeSelect.tsx",
   "src/features/Home/InputArea/index.tsx",
   "src/features/Home/NewModelShortcuts/index.tsx",

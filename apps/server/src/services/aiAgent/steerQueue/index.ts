@@ -234,6 +234,8 @@ export const drainOwnFollowUps = async (
   ctx: Pick<ComposerRunContext, 'db' | 'userId' | 'workspaceId'>,
   scope: SteerQueueScope,
   operationId: string,
+  /** Whether to take the join-only follow-ups this run holds (it can join them now). */
+  { joinOnly = true }: { joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
   const drainId = randomUUID();
   const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
@@ -247,7 +249,9 @@ export const drainOwnFollowUps = async (
     if (id !== operationId && !(await isRunAlive(ctx, ctx.userId, id))) ended.push(id);
   }
   const drain = () =>
-    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId);
+    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
+      joinOnly,
+    });
   const drained = await drain().catch((error) => {
     log('[%s] Drain %s failed, reading it back once: %O', operationId, drainId, error);
     return drain();
@@ -362,7 +366,9 @@ export const startQueuedFollowUp = async (
 ): Promise<{ operationId: string } | undefined> => {
   const { scope } = params;
 
-  const drained = await drainOwnFollowUps(ctx, scope, params.operationId);
+  // A join-only follow-up the run never took stays held by it, for whoever
+  // queued it to take out: it is never started as a turn of its own.
+  const drained = await drainOwnFollowUps(ctx, scope, params.operationId, { joinOnly: false });
   if (drained.entries.length === 0) return;
 
   // One author per turn; the run this starts picks the others up when it ends.

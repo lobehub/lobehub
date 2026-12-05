@@ -47,6 +47,11 @@ export interface RouterOptionItem extends ProviderIniOptions {
   apiType?: ApiType;
   id?: string;
   remark?: string;
+  /**
+   * Runtime methods this channel does not support (e.g. `['generateObject']`).
+   * Requests for listed methods skip this option before sorting and fallback.
+   */
+  unsupportedMethods?: RouterRuntimeMethod[];
   /** Relative share of new user bindings; zero keeps the channel as fallback only. */
   weight?: number;
 }

@@ -42,6 +42,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import { styles } from './style';
 import { type ShareVisibility as Visibility, useTopicShare } from './useTopicShare';
@@ -67,6 +68,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
   const { close } = usePopoverContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const appOrigin = useAppOrigin();
+  const tokens = useDensityTokens();
   const { allowed: canShare, reason } = usePermission('edit_own_content');
   // Narrower than `canShare`: publishing a link may be reserved to the agent's
   // creator and workspace owners. Export and revoking stay open to everyone who
@@ -231,13 +233,18 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
 
   return (
     <Flexbox className={styles.panel} ref={containerRef}>
-      <Flexbox className={styles.section} gap={10}>
-        <Flexbox horizontal align={'center'} gap={10}>
+      <Flexbox className={styles.section} gap={tokens.spaceMd}>
+        <Flexbox horizontal align={'center'} gap={tokens.spaceMd}>
           <Center className={cx(styles.badge, isLinkShared && styles.badgeActive)} flex={'none'}>
             <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={16} />
           </Center>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
-            <Text strong type={linkRestricted ? 'secondary' : undefined}>
+            <Text
+              strong
+              fontSize={tokens.fontSize}
+              lineHeight={`${tokens.lineHeight}px`}
+              type={linkRestricted ? 'secondary' : undefined}
+            >
               {t('shareModal.popover.linkShare')}
             </Text>
             <Text fontSize={12} type={'secondary'}>

@@ -10,6 +10,7 @@ import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 interface FieldProps {
   children: ReactNode;
@@ -17,13 +18,19 @@ interface FieldProps {
   label: string;
 }
 
-const Field = memo<FieldProps>(({ label, hint, children }) => (
-  <Flexbox gap={6}>
-    <Text type={'secondary'}>{label}</Text>
-    {children}
-    {hint}
-  </Flexbox>
-));
+const Field = memo<FieldProps>(({ label, hint, children }) => {
+  const tokens = useDensityTokens();
+
+  return (
+    <Flexbox gap={tokens.spaceXs}>
+      <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} type={'secondary'}>
+        {label}
+      </Text>
+      {children}
+      {hint}
+    </Flexbox>
+  );
+});
 
 /** The field values and setters both the edit and the create form expose. */
 export interface IdentityFieldsForm {

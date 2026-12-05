@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { noStore } from '../middlewares/noStore';
 import { managedCredentialCommand } from './handlers/managedCredentialCommand';
 import { managedDeviceToken, NO_STORE } from './handlers/managedDeviceToken';
+import { managedRunCredentials } from './handlers/managedRunCredentials';
 
 /**
  * Hono app for `/api/device/*` endpoints called by devices themselves, outside
@@ -26,5 +27,6 @@ app.use(
 // POST /api/device/managed/token — managed cloud device credential exchange
 app.post('/managed/token', managedDeviceToken);
 app.post('/managed/credential-command', managedCredentialCommand);
+app.post('/managed/run-credentials', managedRunCredentials);
 
 export default app;

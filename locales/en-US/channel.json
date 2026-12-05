@@ -46,6 +46,8 @@
   "blocked.device_required": "Choose a device for this Agent to run on",
   "blocked.directory_locked": "Waiting for this directory to be released",
   "blocked.member_busy": "Waiting for the previous reply",
+  "blocked.topic_awaiting_human": "Its current task is waiting for someone to respond",
+  "blocked.topic_busy": "Will reply after its current task",
   "blocked.unavailable": "Agent unavailable",
   "blocked.workspace_changed": "Workspace changed",
   "browse.empty": "No public channels to join yet.",

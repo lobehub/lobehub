@@ -32,6 +32,8 @@ import {
 import { useAgentScan } from '@/features/ConnectAgent/useAgentScan';
 import { useDeviceList } from '@/store/device';
 
+import { pickableExternalAgentDevices } from './pickableDevices';
+
 /** The external agent a person picked, ready for the driver switch. */
 export interface ExternalAgentPick {
   deviceId: string;
@@ -56,7 +58,12 @@ const REGISTER_COMMAND = 'lh agent connect --exec "<command> {prompt}" -n <name>
 
 interface ExternalAgentPickerProps {
   current?: { deviceId?: string; externalAgentId?: string; type?: string };
-  /** A workspace agent may only run on the workspace's shared devices. */
+  /** Whether a private workspace device may be picked, i.e. the agent is private. */
+  isPrivateAgent?: boolean;
+  /**
+   * A workspace agent may only run on the workspace's devices: the shared ones, plus the
+   * caller's own private ones when the agent itself is private (the sole runner).
+   */
   isWorkspaceAgent: boolean;
   onConfirm: (pick: ExternalAgentPick) => Promise<void> | void;
   /** The tile that opened the picker, preselected when it is on the device. */
@@ -116,19 +123,14 @@ OptionTile.displayName = 'ExternalAgentOptionTile';
  * names something the device cannot run.
  */
 const ExternalAgentPickerContent = memo<ExternalAgentPickerProps>(
-  ({ current, isWorkspaceAgent, onConfirm, preferredType }) => {
+  ({ current, isPrivateAgent, isWorkspaceAgent, onConfirm, preferredType }) => {
     const { t } = useTranslation('setting');
     const { close, setCanDismissByClickOutside } = useModalContext();
     const { data: devices, isLoading: loadingDevices } = useDeviceList();
 
     const onlineDevices = useMemo(
-      () =>
-        (devices ?? []).filter(
-          (d) =>
-            d.online &&
-            (!isWorkspaceAgent || (d.scope === 'workspace' && d.visibility === 'public')),
-        ),
-      [devices, isWorkspaceAgent],
+      () => pickableExternalAgentDevices(devices, { isPrivateAgent, isWorkspaceAgent }),
+      [devices, isPrivateAgent, isWorkspaceAgent],
     );
 
     const [deviceId, setDeviceId] = useState<string | undefined>(current?.deviceId);

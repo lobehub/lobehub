@@ -20,6 +20,7 @@ import { traceHeteroStage } from '../sendTracing';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
 import { recordHeteroDeviceRoute } from './deviceRoute';
+import { queueToExternalInbox } from './inbox';
 import { prepareHeteroRun } from './prepare';
 import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
@@ -367,11 +368,25 @@ const dispatchHeteroAgentImpl = async (
     );
   }
 
-  if (isRemoteHetero) {
+  if (isRemoteHetero && agentConfig.agencyConfig?.heterogeneousProvider?.delivery === 'inbox') {
+    const failure = await traceHeteroStage('platform_dispatch', () =>
+      queueToExternalInbox(deps, run, {
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
+        heteroType,
+        persistOperationMetadata: async () => {
+          await persistOperationMetadata();
+        },
+        prompt,
+        topicStartOwnerOperationId,
+      }),
+    );
+    if (failure) return failure;
+  } else if (isRemoteHetero) {
     const failure = await traceHeteroStage('platform_dispatch', () =>
       dispatchToPlatformDevice(deps, run, {
         agentConfig,
         canUseDevice,
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
         deviceAccessReason,
         heteroType,
         persistOperationMetadata: async () => {

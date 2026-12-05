@@ -45,6 +45,39 @@ describe('listShareActivatableExtensionIds', () => {
     expect(mocks.queryAvailableForAgent).toHaveBeenCalledWith('agent-1');
   });
 
+  it('leaves user-defined MCPs to what the Agent turned on', async () => {
+    mocks.queryAvailableForAgent.mockResolvedValue([
+      {
+        id: '1',
+        identifier: 'gmail',
+        isEnabled: true,
+        sourceType: 'marketplace',
+        status: 'connected',
+      },
+      { id: '2', identifier: 'my-mcp', isEnabled: true, sourceType: 'custom', status: 'connected' },
+      {
+        agentId: 'agent-1',
+        id: '3',
+        identifier: 'agent-own-mcp',
+        isEnabled: true,
+        sourceType: 'custom',
+        status: 'connected',
+      },
+    ]);
+    mocks.queryPlugins.mockResolvedValue([
+      { identifier: 'plugin-installed', type: 'plugin' },
+      { identifier: 'legacy-custom', type: 'customPlugin' },
+    ]);
+
+    const ids = await listShareActivatableExtensionIds({
+      agentId: 'agent-1',
+      db: {} as any,
+      userId: 'owner',
+    });
+
+    expect(ids).toEqual(['gmail', 'agent-own-mcp', 'plugin-installed']);
+  });
+
   it('keeps the database extensions when the Market lookup fails', async () => {
     const ids = await listShareActivatableExtensionIds({
       agentId: 'agent-1',

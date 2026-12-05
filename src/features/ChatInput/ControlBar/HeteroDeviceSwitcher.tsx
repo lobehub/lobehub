@@ -49,6 +49,7 @@ import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useTopicId } from '../hooks/useTopicId';
 import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
@@ -112,7 +113,7 @@ const styles = stylex.create({
     transition: 'color 0.2s',
   },
   empty: {
-    paddingBlock: '8px',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: '8px',
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
@@ -129,7 +130,7 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     marginBlockStart: '4px',
-    paddingBlock: '8px',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: '8px',
     textAlign: 'start',
     transition: 'background-color 0.2s',
@@ -149,7 +150,7 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     alignItems: 'center',
-    paddingBlock: '6px',
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     paddingInline: '8px',
     borderRadius: cssVar.borderRadius,
     textDecoration: 'none',
@@ -181,7 +182,7 @@ const styles = stylex.create({
     gap: '6px',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBlock: '4px',
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
     paddingInline: '8px',
   },
   headerInfo: {
@@ -666,8 +667,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     d: DeviceListItem,
     {
       blockedReason,
+      showEnroller,
       thisComputer = false,
-    }: { blockedReason?: string; thisComputer?: boolean } = {},
+    }: { blockedReason?: string; showEnroller?: boolean; thisComputer?: boolean } = {},
   ) => (
     <DeviceOptionRow
       active={isActive('device', d.deviceId)}
@@ -677,6 +679,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       // Users pick a machine, not a transport: this one is "This computer".
       label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
       reconnecting={reconnectingDeviceId === d.deviceId}
+      showEnroller={showEnroller}
       tags={tagsFor(isActive('device', d.deviceId))}
       onReconnect={() => void handleReconnectDevice(d)}
       onSelect={() => void handleSelect('device', d.deviceId)}
@@ -859,6 +862,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           renderDevice={(d) =>
             renderDeviceRow(d, {
               blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
+              // A shared cloud machine is someone's, like a shared device.
+              showEnroller: d.visibility !== 'private',
             })
           }
         />
@@ -878,7 +883,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           devices={workspaceOwnDevices}
           kind={'workspace'}
           label={t('heteroAgent.executionTarget.workspaceGroup')}
-          renderDevice={renderDeviceRow}
+          // Members share this pool, so each machine says whose it is.
+          renderDevice={(d) => renderDeviceRow(d, { showEnroller: true })}
         />
       ) : null}
       {!showDeviceGroups && personalCloudDevices.length > 0 ? (

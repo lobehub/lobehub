@@ -7,6 +7,7 @@ import {
   type ChatToolPayload,
   type ChatTopicBotContext,
   type ClientSecretPayload,
+  type ContextReplayExecutionBinding,
   type DeviceUnavailableErrorData,
   type EvalMemoryReference,
   type ExecSubAgentParams,
@@ -319,6 +320,12 @@ export interface ToolExecutionContext {
    * flows; `lobe-agent.callSubAgent` uses the per-call `subAgent` runner below.
    */
   execSubAgent?: (params: ExecSubAgentParams) => Promise<unknown>;
+  /**
+   * The persisted execution binding this run started under
+   * (`state.binding.executionBinding`). Dispatch compares it with the current
+   * binding to refuse calls only after a real mid-run device/target change.
+   */
+  executionBinding?: ContextReplayExecutionBinding;
   /**
    * The run's resolved execution plan. Lets a runtime explain a gate the plan
    * imposes (e.g. a device-locked run has no device picker) instead of the

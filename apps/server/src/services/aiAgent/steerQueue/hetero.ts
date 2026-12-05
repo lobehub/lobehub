@@ -1,7 +1,8 @@
 import type { AgentSenderMetadata, ChatImageItem } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { isModelImageFileType } from '@/database/models/message/attachments';
 import { getFileProxyUrl } from '@/server/services/file';
@@ -242,6 +243,18 @@ export const takeHeteroSteer = async (
       console.error('[takeHeteroSteer] dropped %d follow-ups: access revoked', joining.length);
       await ackFollowUps(scope, drained);
       return;
+    }
+
+    if (joining[0].agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
     }
 
     // Lapsed back after an earlier delivery: the session already has it.

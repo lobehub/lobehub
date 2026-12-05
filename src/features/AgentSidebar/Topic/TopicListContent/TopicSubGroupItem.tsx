@@ -36,6 +36,7 @@ export const renderSubGroupTopic = (topic: ChatTopic, suppressAgentAvatar?: bool
     status={topic.status}
     suppressAgentAvatar={suppressAgentAvatar}
     title={topic.title}
+    trigger={topic.trigger}
     userId={topic.userId}
   />
 );

@@ -6,7 +6,9 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { TrpcClient } from '../api/client';
 import type { IngestAck, IngestSink } from './BatchIngester';
+import { CoalescingBatchIngester } from './CoalescingBatchIngester';
 import { log } from './logger';
+import { MaskingBatchIngester, SecretMasker } from './secretMasker';
 
 /**
  * `IngestSink` implementation that forwards batches to the server via tRPC
@@ -19,6 +21,9 @@ const withoutBackgroundTasks = (events: AgentStreamEvent[]) =>
   events.filter((event) => event.type !== 'background_task');
 
 export class TrpcIngestSink implements IngestSink {
+  /** Set when the run holds credentials: whatever is sent about it must not quote them. */
+  readonly masker = SecretMasker.fromEnv(process.env);
+
   /**
    * Cleared once the server refused a batch for carrying `background_task`
    * events: a server that predates them rejects the whole batch at input
@@ -53,7 +58,7 @@ export class TrpcIngestSink implements IngestSink {
       assistantMessageId: this.assistantMessageId,
       operationId: this.operationId,
       topicId: this.topicId,
-      ...params,
+      ...(this.masker?.mask(params) ?? params),
     };
     // A native process may exit while the backend is restarting. Retain this
     // exact terminal receipt until acknowledged; never launch the agent again.
@@ -118,3 +123,16 @@ export class TrpcIngestSink implements IngestSink {
     };
   }
 }
+
+/** The ingester `sink`'s run sends its events through. */
+export const createServerIngester = (
+  sink: TrpcIngestSink,
+  onFatal: (error: Error) => void,
+): CoalescingBatchIngester =>
+  sink.masker
+    ? new MaskingBatchIngester(sink.masker, sink, onFatal)
+    : new CoalescingBatchIngester(sink, onFatal);
+
+/** The last 1 KB of an error, masked first: a cut inside a credential would hide it from the mask. */
+export const errorTail = (sink: TrpcIngestSink | undefined, detail: string): string =>
+  (sink?.masker?.mask(detail) ?? detail).slice(-1024);

@@ -102,10 +102,10 @@ export const splitCommandLine = (line: string): string[] => {
 };
 
 /** Where a connected agent of this descriptor is keyed: registered agents by their id. */
-const connectionKey = (type: string, externalAgentId?: string) =>
+export const connectionKey = (type: string, externalAgentId?: string) =>
   type === CUSTOM_EXTERNAL_AGENT_TYPE && externalAgentId ? `${type}:${externalAgentId}` : type;
 
-interface DeviceRow {
+export interface DeviceRow {
   deviceId: string;
   friendlyName?: string | null;
   hostname?: string | null;
@@ -113,7 +113,7 @@ interface DeviceRow {
   scope?: 'personal' | 'workspace';
 }
 
-const fail = (message: string, hint?: string): never => {
+export const fail = (message: string, hint?: string): never => {
   log.error(message);
   if (hint) console.log(pc.dim(hint));
   process.exit(1);
@@ -122,7 +122,7 @@ const fail = (message: string, hint?: string): never => {
 };
 
 /** Same label as the Web wizard. */
-const deviceLabel = (device: DeviceRow) =>
+export const deviceLabel = (device: DeviceRow) =>
   device.friendlyName || device.hostname || device.deviceId;
 
 const connectHint = (workspaceId?: string) =>
@@ -214,7 +214,7 @@ const selectAvailable = (
  * do not count: each member connects their own. Best effort: when the lookup fails the
  * command still connects, it just cannot skip duplicates.
  */
-const findConnectedAgents = async (
+export const findConnectedAgents = async (
   client: Awaited<ReturnType<typeof getTrpcClient>>,
   deviceId: string,
   userId: string | undefined,

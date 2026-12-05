@@ -40,6 +40,7 @@ import InternLMProvider from './internlm';
 import JinaProvider from './jina';
 import KimiCodingPlanProvider from './kimiCodingPlan';
 import LMStudioProvider from './lmstudio';
+import LobeBaseProvider from './lobebase';
 import LobeHubProvider from './lobehub';
 import LongCatProvider from './longcat';
 import MagpieProvider from './magpie';
@@ -150,7 +151,8 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
 ].flat();
 
 export const DEFAULT_MODEL_PROVIDER_LIST = [
-  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : []),
+  // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
+  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : [LobeBaseProvider]),
   AnthropicProvider,
   GoogleProvider,
   GLMCodingPlanProvider,
@@ -350,6 +352,7 @@ export { default as InternLMProviderCard } from './internlm';
 export { default as JinaProviderCard } from './jina';
 export { default as KimiCodingPlanProviderCard } from './kimiCodingPlan';
 export { default as LMStudioProviderCard } from './lmstudio';
+export { default as LobeBaseProviderCard } from './lobebase';
 export { default as LobeHubProviderCard } from './lobehub';
 export { default as LongCatProviderCard } from './longcat';
 export { default as MagpieProviderCard } from './magpie';

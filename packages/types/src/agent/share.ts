@@ -16,11 +16,19 @@ export const isLiveAgentShareVisibility = (visibility: string | null | undefined
  * Where an Agent share grant came from: the owner's card message the grantee added it from, or
  * the owner approving the grantee's request to use the Agent (`channel_agent_grants` row).
  * `allChannels` marks an approval the owner gave for every Channel: the grantee may then use the
- * Agent in any group they share with it without asking again, until the owner revokes it.
+ * Agent in any group they share with it without asking again, until the owner revokes it. `card`
+ * keeps the card grant a request took over, so revoking the request gives it back.
  */
+export type AgentShareCardGrantSource = { channelId: string; messageId: string; type: 'card' };
 export type AgentShareGrantSource =
-  | { channelId: string; messageId: string; type: 'card' }
-  | { allChannels?: true; channelId: string; grantId: string; type: 'request' };
+  | AgentShareCardGrantSource
+  | {
+      allChannels?: true;
+      card?: AgentShareCardGrantSource;
+      channelId: string;
+      grantId: string;
+      type: 'request';
+    };
 
 /** A person the owner granted a `card` share to, for the owner's share settings. */
 export interface AgentShareGrantItem {

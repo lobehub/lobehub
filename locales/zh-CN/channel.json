@@ -46,6 +46,8 @@
   "blocked.device_required": "请为这个 Agent 选择运行设备",
   "blocked.directory_locked": "等待工作目录释放",
   "blocked.member_busy": "等待上一条回复完成",
+  "blocked.topic_awaiting_human": "手头的任务在等人处理，处理完再回复",
+  "blocked.topic_busy": "忙完手头的任务后回复",
   "blocked.unavailable": "Agent 暂不可用",
   "blocked.workspace_changed": "工作空间已变更",
   "browse.empty": "暂时没有可加入的公开频道。",

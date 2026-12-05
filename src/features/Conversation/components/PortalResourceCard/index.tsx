@@ -1,13 +1,12 @@
 'use client';
 
-import { Center, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import { Button, Center, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { FileText } from 'lucide-react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { memo } from 'react';
 
-import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 const FOCUS_RING = {
@@ -20,8 +19,6 @@ const FOCUS_RING = {
 const styles = stylex.create({
   actionable: {
     cursor: 'pointer',
-    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
-    backgroundImage: { 'default': null, ':hover': 'none' },
     ...FOCUS_RING,
   },
   avatar: {
@@ -33,37 +30,16 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
   },
-  openLabel: {
+  // A settled or in-flight secondary state (Undone, Rolling back, Conflict) is status, not a control.
+  statusLabel: {
     display: 'flex',
     alignItems: 'center',
-    height: '28px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
-    borderRadius: '6px',
-    fontSize: '13px',
+    height: '24px',
+    paddingInline: '8px',
+    fontSize: '12px',
     lineHeight: 1,
-    color: cssVar.colorText,
+    color: cssVar.colorTextTertiary,
     whiteSpace: 'nowrap',
-    backgroundColor: cssVar.colorBgContainer,
-    backgroundImage: 'none',
-  },
-  actionButton: {
-    cursor: 'pointer',
-    height: '28px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
-    borderRadius: '6px',
-    fontSize: '13px',
-    lineHeight: 1,
-    color: cssVar.colorText,
-    whiteSpace: 'nowrap',
-    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
-    backgroundImage: { 'default': 'none', ':hover': 'none' },
-    ...FOCUS_RING,
   },
   container: {
     overflow: 'hidden',
@@ -76,6 +52,15 @@ const styles = stylex.create({
     color: cssVar.colorText,
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
+  },
+  // Hovering the open target tints the whole card, including the actions column beside it.
+  // The translucent fill is layered over colorBgContainer (as a gradient) instead of replacing
+  // it, so the hover stays a step lighter than the resting card in dark mode too.
+  containerOpenable: {
+    backgroundImage: {
+      'default': 'none',
+      ':has([data-portal-resource-trigger]:hover)': `linear-gradient(${cssVar.colorFillQuaternary}, ${cssVar.colorFillQuaternary})`,
+    },
   },
   content: { overflow: 'hidden', minWidth: 0 },
   desc: { fontSize: '12px', lineHeight: 1.3, color: cssVar.colorTextTertiary },
@@ -116,18 +101,25 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
       event.preventDefault();
       onOpen();
     };
-    const handleSecondaryActionClick = (event: MouseEvent<HTMLButtonElement>) => {
+    const showOpen = Boolean(onOpen && openLabel);
+    const hasSecondary = Boolean(secondaryAction || secondaryActionLabel);
+    const handleSecondaryActionClick = (event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
       onSecondaryAction?.();
     };
 
     // Mirrors the inline artifact card shell, while keeping portal-open behavior owned by callers.
     const card = (
-      <Flexbox horizontal align={'center'} {...sx(styles.container, className)}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        {...sx(styles.container, onOpen && styles.containerOpenable, className)}
+      >
         <Flexbox
           horizontal
           align={'center'}
           {...stylex.props(styles.trigger, onOpen && styles.actionable)}
+          data-portal-resource-trigger={onOpen ? '' : undefined}
           flex={1}
           role={onOpen ? 'button' : undefined}
           tabIndex={onOpen ? 0 : undefined}
@@ -147,32 +139,30 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
               </Text>
             )}
           </Flexbox>
-          {onOpen && openLabel && (
-            <Flexbox flex={'none'} style={{ paddingInlineEnd: 10 }}>
-              <div aria-hidden {...stylex.props(styles.openLabel)}>
-                {openLabel}
-              </div>
-            </Flexbox>
-          )}
         </Flexbox>
-        {(secondaryAction || secondaryActionLabel) && (
-          <Flexbox flex={'none'} style={{ paddingInlineEnd: 10 }}>
-            {secondaryAction ?? (
-              <>
-                {onSecondaryAction ? (
-                  <button
-                    {...stylex.props(styles.actionButton)}
-                    type={'button'}
-                    onClick={handleSecondaryActionClick}
-                  >
+        {(hasSecondary || showOpen) && (
+          <Flexbox
+            horizontal
+            align={'center'}
+            flex={'none'}
+            gap={4}
+            style={{ paddingInlineEnd: 12 }}
+          >
+            {secondaryAction ??
+              (secondaryActionLabel &&
+                (onSecondaryAction ? (
+                  <Button size={'small'} type={'text'} onClick={handleSecondaryActionClick}>
                     {secondaryActionLabel}
-                  </button>
+                  </Button>
                 ) : (
-                  <div aria-hidden {...stylex.props(styles.openLabel)}>
-                    {secondaryActionLabel}
-                  </div>
-                )}
-              </>
+                  <div {...stylex.props(styles.statusLabel)}>{secondaryActionLabel}</div>
+                )))}
+            {/* The primary CTA sits last, on the right. The row is already the keyboard and
+                screen-reader entry for opening, so this copy stays out of the tab order. */}
+            {showOpen && (
+              <Button aria-hidden size={'small'} tabIndex={-1} type={'primary'} onClick={onOpen}>
+                {openLabel}
+              </Button>
             )}
           </Flexbox>
         )}

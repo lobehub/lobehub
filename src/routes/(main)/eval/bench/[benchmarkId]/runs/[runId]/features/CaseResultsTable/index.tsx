@@ -91,12 +91,12 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   filterBar: css`
     padding-block: ${densityVars.contentGap};
-    padding-inline: 20px;
+    padding-inline: ${densityVars.space2xl};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryBar: css`
     padding-block: ${densityVars.cardPadding};
-    padding-inline: 20px;
+    padding-inline: ${densityVars.space2xl};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryLabel: css`

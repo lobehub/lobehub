@@ -1017,9 +1017,9 @@ export interface QueryTopicParams {
   triggers?: string[];
   /**
    * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, `trigger`, plus mock
-   * `cost` / `tokenUsage`). Only the per-agent Topics management page opts
-   * in — sidebar paths stay lean.
+   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
+   * `tokenUsage`). Only the per-agent Topics management page opts in —
+   * sidebar paths stay lean. `trigger` is returned either way.
    */
   withDetails?: boolean;
 }

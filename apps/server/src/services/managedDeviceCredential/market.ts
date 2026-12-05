@@ -26,15 +26,26 @@ const post = async (path: string, identity: TrustedClientUserInfo): Promise<unkn
   return response.json();
 };
 
+interface ManagedCredentialScope {
+  /** Also the requester's own private credentials of the workspace; see Market's claim. */
+  includePrivate?: boolean;
+}
+
 const envName = z.string().refine(isManagedCredentialEnvName);
 
 export const lookupManagedCredential = async (
   userId: string,
   workspaceId: string | undefined,
   key: string,
+  { includePrivate }: ManagedCredentialScope = {},
 ) => {
+  const claim = {
+    key,
+    workspaceId: workspaceId ?? null,
+    ...(includePrivate && { includePrivate }),
+  };
   const result = await post('managed-device-env/lookup', {
-    managedDeviceCredentialLookup: { key, workspaceId: workspaceId ?? null },
+    managedDeviceCredentialLookup: claim,
     userId,
     workspaceId,
   });
@@ -52,16 +63,22 @@ export const lookupManagedCredential = async (
 /** Used only at authenticated device redemption, never by a tool or discovery call. */
 export const resolveManagedCredentialEnv = async ({
   credentialId,
+  includePrivate,
   key,
   userId,
   workspaceId,
-}: {
+}: ManagedCredentialScope & {
   credentialId: number;
   key: string;
   userId: string;
   workspaceId?: string;
 }) => {
-  const claim = { credentialId, key, workspaceId: workspaceId ?? null };
+  const claim = {
+    credentialId,
+    key,
+    workspaceId: workspaceId ?? null,
+    ...(includePrivate && { includePrivate }),
+  };
   const result = await post('managed-device-env', {
     managedDeviceCredential: claim,
     userId,

@@ -38,14 +38,14 @@ import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
-import { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
+import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
 import { HeteroTraceRecorder } from '../../utils/HeteroTraceRecorder';
 import { log } from '../../utils/logger';
 import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
-import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
+import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
 import { startLobeCcMcpServer } from './builtinMcp';
@@ -359,7 +359,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       options.topic!,
       process.env.LOBEHUB_ASSISTANT_MESSAGE_ID,
     );
-    serverIngester = new CoalescingBatchIngester(sink, (error) => {
+    serverIngester = createServerIngester(sink, (error) => {
       // The server has stopped storing this run's events (its topic marker was
       // settled underneath it, or the operation is already terminal) and every
       // later batch would be discarded the same way. Waiting for `drain()` to
@@ -1139,7 +1139,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
             type: 'AgentRuntimeError',
           }
         : errorDetail
-          ? buildFinishError(errorDetail.slice(-1024), 'AgentRuntimeError')
+          ? buildFinishError(errorTail(sink, errorDetail), 'AgentRuntimeError')
           : undefined;
 
   // Close the local trace for EVERY run — the outcome is derived above from the

@@ -364,6 +364,24 @@ export class ProjectModel {
     }));
   }
 
+  /**
+   * The projects this agent leads by name (`coordinatorAgentId` set to it), readable here and
+   * not archived. Projects falling back to LobeAI are left out: they never named a lead.
+   */
+  async listCoordinatedBy(agentId: string, limit = 2) {
+    return this.db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.coordinatorAgentId, agentId),
+          ne(projects.status, 'archived'),
+          this.readable(),
+        ),
+      )
+      .limit(limit);
+  }
+
   async findById(id: string) {
     const [project] = await this.db
       .select()

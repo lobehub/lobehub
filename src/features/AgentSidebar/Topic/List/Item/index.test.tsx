@@ -625,6 +625,20 @@ describe('TopicItem active state', () => {
       expect(screen.queryByLabelText('metaCard.goal')).not.toBeInTheDocument();
     });
   });
+
+  describe('webhook marker', () => {
+    it('marks a topic a webhook call started', () => {
+      render(<TopicItem id="tpc_test" title="Topic" trigger="webhook" />);
+
+      expect(screen.getByLabelText('management.filters.trigger.webhook')).toBeInTheDocument();
+    });
+
+    it('leaves a chat topic unmarked', () => {
+      render(<TopicItem id="tpc_test" title="Topic" />);
+
+      expect(screen.queryByLabelText('management.filters.trigger.webhook')).not.toBeInTheDocument();
+    });
+  });
 });
 
 // The mobile surface has no working sidebar (the desktop host of a topic's

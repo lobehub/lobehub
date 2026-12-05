@@ -40,7 +40,10 @@ interface EffectiveConversationModelSources {
  */
 const getConversationTopic = (
   context: EffectiveConversationModelContext,
-  state: Pick<ReturnType<typeof useChatStore.getState>, 'pendingNewTopicModel' | 'topicDataMap'>,
+  state: Pick<
+    ReturnType<typeof useChatStore.getState>,
+    'pendingNewTopicModel' | 'topicDataMap' | 'topicDetailMap'
+  >,
 ): Pick<ChatTopic, 'model' | 'provider'> | undefined => {
   const topicListAgentId =
     context.groupId && context.scope === 'group' ? undefined : context.agentId;
@@ -53,9 +56,12 @@ const getConversationTopic = (
       : undefined;
   }
 
-  return state.topicDataMap?.[
+  const listed = state.topicDataMap?.[
     topicMapKey({ agentId: topicListAgentId, groupId: context.groupId })
   ]?.items.find((item) => item.id === context.topicId);
+
+  // A topic outside the loaded lists (e.g. a document's) is only loaded by id.
+  return listed ?? state.topicDetailMap?.[context.topicId];
 };
 
 const resolveEffectiveConversationModelConfig = (

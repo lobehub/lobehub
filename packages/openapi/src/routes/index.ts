@@ -1,4 +1,5 @@
 import AgentGroupsRoutes from './agent-groups.route';
+import AgentInboxRoutes from './agent-inbox.route';
 import AgentLabelsRoutes from './agent-labels.route';
 import AgentsRoutes from './agents.route';
 import AnthropicRoutes from './anthropic.route';
@@ -44,6 +45,7 @@ import VideosRoutes from './videos.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
+  'agent/inbox': AgentInboxRoutes,
   'agent-labels': AgentLabelsRoutes,
   'agents': AgentsRoutes,
   'anthropic': AnthropicRoutes,

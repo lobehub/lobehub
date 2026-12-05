@@ -46,6 +46,7 @@ import { styles } from './style';
 
 const CloudBanner = dynamic(() => import('@/features/AlertBanner/CloudBanner'));
 const GlobalApprovalNotification = dynamic(() => import('@/features/GlobalApprovalNotification'));
+const WhatsNew = dynamic(() => import('@/features/WhatsNew'));
 
 const tabHostContainer: CSSProperties = { position: 'relative' };
 
@@ -105,6 +106,7 @@ const Layout: FC = () => {
           <RegisterHotkeys />
           <CmdkLazy />
           <GlobalApprovalNotification />
+          <WhatsNew />
           <WorkspaceMentionNotifier />
         </Suspense>
       </WorkspaceContextSlot>

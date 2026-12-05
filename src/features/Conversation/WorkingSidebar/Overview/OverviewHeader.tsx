@@ -6,7 +6,8 @@ import { ChevronRightIcon, FolderGit2Icon, FolderIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { sidebarRow } from '@/styles/density.stylex';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   dot: {
@@ -32,7 +33,7 @@ const styles = stylex.create({
     minHeight: '40px',
     marginBlockStart: '4px',
     marginBlockEnd: '8px',
-    paddingBlock: '6px',
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     paddingInline: '6px',
     borderRadius: sidebarRow.radius,
     transition: 'background-color 0.12s ease',
@@ -71,12 +72,12 @@ const styles = stylex.create({
     display: 'grid',
     flexShrink: 0,
     placeItems: 'center',
-    width: '28px',
-    height: '28px',
+    width: sidebarRow.iconBox,
+    height: sidebarRow.iconBox,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '8px',
+    borderRadius: sidebarRow.radius,
     color: cssVar.colorText,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -95,6 +96,7 @@ interface OverviewHeaderProps {
 const OverviewHeader = memo<OverviewHeaderProps>(
   ({ deviceId, error, name, onClick, path, repoType }) => {
     const { t } = useTranslation('chat');
+    const { smallIconSize } = useDensityTokens();
     const dotColor = error ? cssVar.colorError : deviceId ? cssVar.colorInfo : undefined;
 
     return (
@@ -108,9 +110,9 @@ const OverviewHeader = memo<OverviewHeaderProps>(
       >
         <span {...stylex.props(styles.tile)}>
           {repoType === 'github' ? (
-            <Github size={16} />
+            <Github size={smallIconSize} />
           ) : (
-            <Icon icon={repoType ? FolderGit2Icon : FolderIcon} size={16} />
+            <Icon icon={repoType ? FolderGit2Icon : FolderIcon} size={smallIconSize} />
           )}
         </span>
         <span {...stylex.props(styles.identity)}>

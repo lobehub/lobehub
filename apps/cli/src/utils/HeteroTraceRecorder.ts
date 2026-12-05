@@ -6,6 +6,8 @@ import {
 } from '@lobechat/agent-tracing';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
+import { SecretMasker } from './secretMasker';
+
 /**
  * Assistant text / reasoning kept per step. Generous — this is the part a human
  * actually reads back — but not unbounded: the partial snapshot is rewritten in
@@ -84,6 +86,8 @@ export type HeteroRunResult = 'cancelled' | 'error' | 'interrupted' | 'success';
  */
 export class HeteroTraceRecorder {
   private llmStep: OpenLlmStep | null = null;
+  /** The run's credentials stay off the disk too, which other runs on this device can read. */
+  private readonly masker = SecretMasker.fromEnv(process.env);
   private nextStepIndex = 0;
   private readonly partial: Partial<ExecutionSnapshot>;
   private readonly toolSteps = new Map<string, OpenToolStep>();
@@ -145,7 +149,7 @@ export class HeteroTraceRecorder {
 
       await this.flush();
       await finalizeSnapshot(this.options.store, this.options.operationId, {
-        error: completion.error,
+        error: this.masker?.mask(completion.error) ?? completion.error,
         reason:
           completion.result === 'success'
             ? 'done'
@@ -391,7 +395,10 @@ export class HeteroTraceRecorder {
     if (!this.dirty) return;
     this.dirty = false;
     try {
-      await this.options.store.savePartial(this.options.operationId, this.partial);
+      await this.options.store.savePartial(
+        this.options.operationId,
+        this.masker?.mask(this.partial) ?? this.partial,
+      );
     } catch (error) {
       this.warn(`failed to write partial trace: ${String(error)}`);
     }

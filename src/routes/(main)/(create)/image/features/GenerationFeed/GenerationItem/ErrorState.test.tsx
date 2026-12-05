@@ -33,8 +33,8 @@ vi.mock('react-i18next', () => ({
         return 'Translated image moderation warning';
       }
 
-      if (namespaces.includes('error') && key === 'response.ProviderContentModeration') {
-        return 'Translated generic moderation';
+      if (namespaces.includes('error') && key === 'response.ProviderImageContentModeration') {
+        return 'Translated image-page moderation';
       }
 
       return key;
@@ -198,7 +198,7 @@ describe('ErrorState', () => {
   it.each([
     'Content policy check failed. Revise your prompt and try again.',
     'Content policy check failed. Please revise your prompt.',
-  ])('localizes the generic provider moderation fallback message: %s', (detail) => {
+  ])('shows image-page guidance for the generic moderation message: %s', (detail) => {
     const generation: Generation = {
       asyncTaskId: 'task-id',
       createdAt: new Date(),
@@ -223,7 +223,7 @@ describe('ErrorState', () => {
       />,
     );
 
-    expect(screen.getByText('Translated generic moderation')).toBeTruthy();
+    expect(screen.getByText('Translated image-page moderation')).toBeTruthy();
     expect(screen.queryByText(detail)).toBeNull();
   });
 });
