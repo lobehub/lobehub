@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +15,7 @@ const { client, upload } = vi.hoisted(() => ({
   client: {
     channel: {
       'emoji.create': { mutate: vi.fn() },
+      'emoji.createBatch': { mutate: vi.fn() },
       'emoji.createPack': { mutate: vi.fn() },
       'emoji.favorites': { query: vi.fn() },
       'emoji.packs': { query: vi.fn() },
@@ -64,6 +66,15 @@ describe('lh emoji', () => {
     client.channel['emoji.create'].mutate.mockImplementation(async ({ name }) => ({
       data: { created: true, emoji: { id: 'emj_aaaaaaaaaaaa', name: name ?? 'auto' } },
     }));
+    // The server makes a batch as one `create` per item, in order.
+    client.channel['emoji.createBatch'].mutate.mockImplementation(async ({ items, packId }) => {
+      const data = [];
+      for (const item of items)
+        data.push(
+          (await client.channel['emoji.create'].mutate(packId ? { ...item, packId } : item)).data,
+        );
+      return { data };
+    });
   });
 
   afterEach(async () => {
@@ -135,7 +146,7 @@ describe('lh emoji', () => {
     await mkdir(set);
     await writeFile(path.join(set, '01.webm'), 'video');
     await writeFile(path.join(set, '01.webp'), PNG);
-    await writeFile(path.join(set, '02.png'), PNG);
+    await writeFile(path.join(set, '02.png'), Buffer.concat([PNG, Buffer.from('2')]));
     await writeFile(path.join(set, '03.webm'), 'video');
     await writeFile(
       path.join(set, 'manifest.json'),
@@ -154,7 +165,8 @@ describe('lh emoji', () => {
     await run('add', '--manifest', path.join(set, 'manifest.json'));
 
     expect(client.channel['emoji.createPack'].mutate).toHaveBeenCalledWith({ title: '是土豆' });
-    expect(upload.mock.calls.map(([, image]) => image.fileName)).toEqual(['01.webp', '02.png']);
+    // Uploads run side by side, so only which files went up is fixed, not in what order.
+    expect(upload.mock.calls.map(([, image]) => image.fileName).sort()).toEqual(['01.webp', '02.png']);
     expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input)).toEqual([
       {
         boundEmojis: ['🫡'],
@@ -168,6 +180,139 @@ describe('lh emoji', () => {
     // The video nobody converted is reported, and the others still land.
     expect(errors.mock.calls.flat().join('\n')).toContain('03.webm is webm');
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('uploads a few images at once and makes the emojis in order in one call', async () => {
+    const files = await Promise.all(
+      Array.from({ length: 10 }, async (_, i) => {
+        const file = path.join(dir, `${i + 1}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(String(i))]));
+        return file;
+      }),
+    );
+    let active = 0;
+    let peak = 0;
+    const finish: (() => void)[] = [];
+    upload.mockImplementation(async (_client, image) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise<void>((resolve) => finish.push(resolve));
+      active--;
+      return { id: `file_${image.fileName}` };
+    });
+
+    const done = run('add', ...files);
+    await vi.waitFor(() => expect(finish).toHaveLength(8));
+    // Later uploads end first; the order still follows the files given.
+    for (const index of [7, 6, 5, 4]) finish[index]();
+    await vi.waitFor(() => expect(finish).toHaveLength(10));
+    for (const index of [9, 8, 3, 2, 1, 0]) finish[index]();
+    await done;
+
+    expect(peak).toBe(8);
+    expect(client.channel['emoji.createBatch'].mutate).toHaveBeenCalledTimes(1);
+    expect(
+      client.channel['emoji.createBatch'].mutate.mock.calls[0][0].items.map(
+        (item: { fileId: string }) => item.fileId,
+      ),
+    ).toEqual(files.map((file) => `file_${path.basename(file)}`));
+  });
+
+  it('keeps a failed image in its place and makes the rest', async () => {
+    const files = await Promise.all(
+      ['a', 'b', 'c'].map(async (name) => {
+        const file = path.join(dir, `${name}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(name)]));
+        return file;
+      }),
+    );
+    upload.mockImplementation(async (_client, image) => {
+      if (image.fileName === 'a.png') throw new Error('Upload failed: 500');
+      return { id: `file_${image.fileName}` };
+    });
+    client.channel['emoji.createBatch'].mutate.mockResolvedValue({
+      data: [
+        { error: { code: 'BAD_REQUEST', message: 'An emoji name is 1 to 32 letters' } },
+        { created: true, emoji: { id: 'emj_cccccccccccc', name: 'c' } },
+      ],
+    });
+
+    await run('add', ...files, '--json');
+
+    expect(
+      client.channel['emoji.createBatch'].mutate.mock.calls[0][0].items.map(
+        (item: { fileId: string }) => item.fileId,
+      ),
+    ).toEqual(['file_b.png', 'file_c.png']);
+    expect(JSON.parse(output.mock.calls[0][0])).toEqual([
+      { error: 'Upload failed: 500', source: files[0] },
+      { error: 'An emoji name is 1 to 32 letters', source: files[1] },
+      expect.objectContaining({ name: 'c', source: files[2] }),
+    ]);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('reports a failed batch call per image and still makes the next batch', async () => {
+    const files = await Promise.all(
+      Array.from({ length: 121 }, async (_, i) => {
+        const file = path.join(dir, `${i}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(String(i))]));
+        return file;
+      }),
+    );
+    upload.mockImplementation(async (_client, image) => ({ id: `file_${image.fileName}` }));
+    client.channel['emoji.createBatch'].mutate
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockResolvedValueOnce({
+        data: [{ created: true, emoji: { id: 'emj_zzzzzzzzzzzz', name: 'last' } }],
+      });
+
+    await run('add', ...files, '--json');
+
+    const outcomes = JSON.parse(output.mock.calls[0][0]);
+    expect(outcomes).toHaveLength(121);
+    expect(outcomes.slice(0, 120).every((item: { error?: string }) => item.error === 'fetch failed')).toBe(true);
+    expect(outcomes[120]).toMatchObject({ name: 'last', source: files[120] });
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('makes them one by one on a server without batches', async () => {
+    const files = await Promise.all(
+      ['a', 'b'].map(async (name) => {
+        const file = path.join(dir, `${name}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(name)]));
+        return file;
+      }),
+    );
+    upload.mockImplementation(async (_client, image) => ({ id: `file_${image.fileName}` }));
+    const missing = new TRPCClientError('No procedure found on path "channel.emoji.createBatch"', {
+      result: { error: { data: { code: 'NOT_FOUND' } } },
+    } as never);
+    Object.assign(missing, { data: { code: 'NOT_FOUND' } });
+    client.channel['emoji.createBatch'].mutate.mockRejectedValue(missing);
+    client.channel.cardGuide = { query: vi.fn(async () => ({})) };
+
+    await run('add', ...files);
+
+    expect(
+      client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId),
+    ).toEqual(['file_a.png', 'file_b.png']);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('uploads identical images once when they go up together', async () => {
+    const a = path.join(dir, 'a.png');
+    const b = path.join(dir, 'b.png');
+    await writeFile(a, PNG);
+    await writeFile(b, PNG);
+
+    await run('add', a, b);
+
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId)).toEqual(
+      ['file_1', 'file_1'],
+    );
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it('lists emojis by pack as an agent sends them', async () => {

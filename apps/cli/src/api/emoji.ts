@@ -46,6 +46,13 @@ export interface EmojiApi {
     { boundEmojis?: string[]; fileId: string; keywords?: string[]; name?: string; packId?: string },
     { data: SavedEmoji }
   >;
+  'emoji.createBatch': Mutation<
+    {
+      items: { boundEmojis?: string[]; fileId: string; keywords?: string[]; name?: string }[];
+      packId?: string;
+    },
+    { data: (SavedEmoji | { error: { code: string; message: string } })[] }
+  >;
   'emoji.createPack': Mutation<{ title: string }, { data: EmojiPack }>;
   'emoji.favorites': Query<void, CustomEmoji[]>;
   'emoji.packs': Query<void, EmojiPack[]>;
