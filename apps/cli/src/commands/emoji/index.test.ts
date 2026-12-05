@@ -256,6 +256,28 @@ describe('lh emoji', () => {
     expect(JSON.parse(output.mock.calls.at(-1)[0])).toMatchObject({ toConvert: 2 });
   });
 
+  it('refuses to overwrite an earlier import unless forced', async () => {
+    const out = path.join(dir, 'neko');
+    await mkdir(out);
+    await writeFile(
+      path.join(out, 'manifest.json'),
+      '{"stickers":[{"file":"01.webm","name":"edited"}]}',
+    );
+    const fetchMock = vi.fn(async () =>
+      Response.json({ ok: true, result: { name: 'neko', stickers: [], title: 'Neko' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await run('import', 'fstik', 'neko_by_second_bot', '--out', out);
+    expect(errors.mock.calls.flat().join('\n')).toContain('already exists');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).toContain('edited');
+
+    await run('import', 'fstik', 'neko_by_second_bot', '--out', out, '--force');
+    expect(fetchMock).toHaveBeenCalled();
+    expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).not.toContain('edited');
+  });
+
   it('says where to look when fstik has no such set', async () => {
     vi.stubGlobal(
       'fetch',

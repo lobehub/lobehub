@@ -1,7 +1,12 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type ManifestSticker, type StickerManifest, writeManifest } from './manifest';
+import {
+  MANIFEST_FILE,
+  type ManifestSticker,
+  type StickerManifest,
+  writeManifest,
+} from './manifest';
 
 const API = 'https://api.fstik.app';
 const DOWNLOAD_CONCURRENCY = 4;
@@ -81,7 +86,18 @@ export const importFstikSet = async (
   input: string,
   dir: string,
   onProgress?: (done: number, total: number) => void,
+  options: { force?: boolean } = {},
 ): Promise<StickerManifest> => {
+  // An earlier import holds names and keywords the user wrote; never overwrite it silently.
+  const manifestPath = path.join(dir, MANIFEST_FILE);
+  const taken = await access(manifestPath).then(
+    () => true,
+    () => false,
+  );
+  if (taken && !options.force)
+    throw new Error(
+      `${manifestPath} already exists from an earlier import; pick another --out, or pass --force to overwrite it`,
+    );
   const set = await fetchFstikSet(parseFstikSetName(input));
   await mkdir(dir, { recursive: true });
 

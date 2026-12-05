@@ -238,15 +238,22 @@ export const registerEmojiCommand = (program: Command) => {
       'Download a set from fstik.app (its page URL or set name). Video stickers come as WebM: convert them to animated WebP before adding',
     )
     .option('-o, --out <dir>', 'Directory to download into (default: ./<set name>)')
+    .option('--force', 'Overwrite an earlier import in that directory, edited names included')
     .option('--json', 'Output JSON')
-    .action(async (set: string, options: { json?: boolean; out?: string }) => {
+    .action(async (set: string, options: { force?: boolean; json?: boolean; out?: string }) => {
       let manifest;
       let dir = options.out;
       try {
         dir ??= fstikNameStem(parseFstikSetName(set));
-        manifest = await importFstikSet(set, dir, (done, total) => {
-          if (!options.json && process.stdout.isTTY) process.stdout.write(pc.dim(`\rDownloading ${done}/${total}…`));
-        });
+        manifest = await importFstikSet(
+          set,
+          dir,
+          (done, total) => {
+            if (!options.json && process.stdout.isTTY)
+              process.stdout.write(pc.dim(`\rDownloading ${done}/${total}…`));
+          },
+          { force: options.force },
+        );
       } catch (error) {
         return fail((error as Error).message);
       }
