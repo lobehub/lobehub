@@ -1,8 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-
-import { $ } from 'bun';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SOURCES = [
@@ -26,6 +25,27 @@ const { values } = parseArgs({
   },
 });
 
+interface ExecResult {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}
+
+// Node APIs instead of Bun's, so the script type-checks without Bun's types and still runs under bun.
+const exec = (file: string, args: string[]) =>
+  new Promise<ExecResult>((resolve) => {
+    execFile(file, args, { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const exitCode = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+      resolve({ exitCode, stderr, stdout });
+    });
+  });
+
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  );
+
 interface Case {
   id: string;
   kind: string;
@@ -36,7 +56,7 @@ const loadSources = async (rev: string) => {
   if (rev === 'WORKTREE') return ROOT;
   const dir = path.join(values.out!, `src-${rev}`);
   for (const source of SOURCES) {
-    const shown = await $`git -C ${ROOT} show ${rev}:${source}`.nothrow().quiet();
+    const shown = await exec('git', ['-C', ROOT, 'show', `${rev}:${source}`]);
     if (shown.exitCode !== 0) continue;
     await mkdir(path.dirname(path.join(dir, source)), { recursive: true });
     await writeFile(path.join(dir, source), shown.stdout);
@@ -96,17 +116,24 @@ const run = async () => {
     while (next < jobs.length) {
       const { item, model, sample } = jobs[next++]!;
       const file = path.join(target, `${model}__${item.id}__${sample}.md`);
-      if (await Bun.file(file).exists()) continue;
+      if (await exists(file)) continue;
       const started = Date.now();
-      const result =
-        await $`bun ${path.join(ROOT, 'apps/cli/src/index.ts')} generate text ${item.prompt} -m ${`lobehub/${model}`} -s ${system} --json`
-          .nothrow()
-          .quiet();
+      const result = await exec('bun', [
+        path.join(ROOT, 'apps/cli/src/index.ts'),
+        'generate',
+        'text',
+        item.prompt,
+        '-m',
+        `lobehub/${model}`,
+        '-s',
+        system,
+        '--json',
+      ]);
       if (result.exitCode !== 0) {
-        console.error(`✗ ${model} ${item.id}#${sample}: ${result.stderr.toString().slice(0, 200)}`);
+        console.error(`✗ ${model} ${item.id}#${sample}: ${result.stderr.slice(0, 200)}`);
         continue;
       }
-      await writeFile(file, textOf(result.stdout.toString()));
+      await writeFile(file, textOf(result.stdout));
       console.log(`✓ ${model} ${item.id}#${sample} ${Math.round((Date.now() - started) / 1000)}s`);
     }
   };
