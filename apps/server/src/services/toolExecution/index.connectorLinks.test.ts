@@ -139,6 +139,45 @@ describe('live connector account resolution at dispatch', () => {
       clientParams: { auth: { accessToken: 'token-b' } },
     });
   });
+  it('uses the selected workspace connector account when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId: string | undefined) =>
+      workspaceId === 'ws'
+        ? {
+            credentials: null,
+            id: 'c',
+            identifier: 'multi',
+            isEnabled: true,
+            mcpConnectionType: 'http',
+            mcpServerUrl: 'https://mcp.example',
+            oidcConfig: { clientId: 'client', scheme: 'dcr' },
+            status: 'connected',
+            userId: 'teammate',
+            visibility: 'public',
+            workspaceId,
+          }
+        : { id: 'personal', identifier: 'multi', status: 'disconnected', workspaceId: null },
+    );
+
+    const result = await service.executeTool(
+      payload,
+      context('https://mcp.example', {
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        agentId: 'agt-workspace',
+        topicId: 'tpc-workspace',
+        workspaceId: 'ws',
+      }),
+    );
+
+    expect(result.success, result.content).toBe(true);
+    expect(mocks.links).toHaveBeenCalledExactlyOnceWith(['c']);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
+    expect(mocks.call.mock.calls[0][0]).toMatchObject({
+      argsStr: '{"x":1}',
+      clientParams: { auth: { accessToken: 'token-b' } },
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
   it('resolves the selected token and strips the selector before device execution', async () => {
     mocks.find.mockResolvedValue({
       id: 'c',
@@ -323,6 +362,16 @@ describe('connector row revalidation at dispatch', () => {
 
     expect(result.success).toBe(false);
     expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it('runs a personal HTTP connector in a personal chat', async () => {
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      single('https://mcp.example'),
+    );
+
+    expect(result.success).toBe(true);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
   });
 
   it('runs a workspace HTTP connector when the chat uses a personal device', async () => {
