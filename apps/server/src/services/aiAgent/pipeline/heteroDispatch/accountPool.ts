@@ -40,7 +40,15 @@ export const withoutClosedAccountPool = async <
   agentConfig: T,
 ): Promise<T> => {
   if (!agentConfig.agencyConfig?.accountPoolId) return agentConfig;
-  const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch(() => null);
+  const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch((error) => {
+    // A failed read is not a closed flag: log it so degradation shows apart from a real "off".
+    console.error('[AccountPool] feature gate read failed; ignoring the pool binding', {
+      error,
+      poolId: agentConfig.agencyConfig?.accountPoolId,
+      workspaceId: deps.workspaceId,
+    });
+    return null;
+  });
   if (features?.enabled) return agentConfig;
   return { ...agentConfig, agencyConfig: { ...agentConfig.agencyConfig, accountPoolId: null } };
 };

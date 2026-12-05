@@ -13,18 +13,22 @@ import { agentQuotaService } from '@/services/agentQuota';
  */
 export const useAccountPoolFeatures = () => {
   const scope = cacheScope.use();
-  const { data } = useClientDataSWR(['agentQuota.poolFeatures', scope], () =>
+  const { data, error } = useClientDataSWR(['agentQuota.poolFeatures', scope], () =>
     agentQuotaService.getPoolFeatures(),
   );
   const enabled = data?.enabled === true;
-  return { enabled, reorder: enabled && data?.reorder === true };
+  // Not answered yet (a cold cache), as opposed to answered "closed" or failed.
+  const pending = data === undefined && !error;
+  return { enabled, pending, reorder: enabled && data?.reorder === true };
 };
 
 /**
  * Whether the agent's runs are placed by an account pool in this scope: bound, not skipped by
- * its env, and pools open. A closed scope treats a persisted binding as no binding.
+ * its env, and pools open. A closed scope treats a persisted binding as no binding. While the
+ * flags are still loading a bound agent stays routed, so device-only guards and effects (such as
+ * waking a managed device, which costs money and cannot be undone) wait for the answer.
  */
 export const useAccountPoolRouted = (agencyConfig: Parameters<typeof isAccountPoolRouted>[0]) => {
-  const { enabled } = useAccountPoolFeatures();
-  return enabled && isAccountPoolRouted(agencyConfig);
+  const { enabled, pending } = useAccountPoolFeatures();
+  return (enabled || pending) && isAccountPoolRouted(agencyConfig);
 };

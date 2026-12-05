@@ -289,4 +289,28 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(schedule).not.toHaveBeenCalled();
     expect(routing.cliDeviceId).toBe('only-box');
   });
+
+  it('logs a failed gate read before dropping the binding', async () => {
+    const error = new Error('config down');
+    getFeatures.mockRejectedValue(error);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await resolveHeteroRouting(deps, { agentConfig: poolAgent, canUseDevice: true }, input);
+
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining('[AccountPool]'),
+      expect.objectContaining({ error, poolId: 'pool-1' }),
+    );
+    spy.mockRestore();
+  });
+
+  it('does not log when the flag is simply off', async () => {
+    getFeatures.mockResolvedValue({ enabled: false, reorder: false });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await resolveHeteroRouting(deps, { agentConfig: poolAgent, canUseDevice: true }, input);
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
 });
