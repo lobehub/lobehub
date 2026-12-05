@@ -78,6 +78,7 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
   try {
     const read = await deviceGateway.readExternalAssetForPublish({
       deviceId,
+      maxBytes: MAX_IMAGE_READ_BYTES,
       path,
       userId,
       workingDirectory,

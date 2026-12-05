@@ -232,7 +232,7 @@ describe('file delivery from the selected device', () => {
         { deviceId: 'selected-device', timeout: 30_000, userId: 'user', workspaceId: 'ws' },
         {
           method: 'readExternalAssetForPublish',
-          params: { path: file, workingDirectory: home },
+          params: { maxBytes: 20 * 1024 * 1024, path: file, workingDirectory: home },
         },
       );
       expect(mocks.upload.mock.calls[0][0]).toEqual(Buffer.from('zip bytes'));
@@ -271,6 +271,9 @@ describe('file delivery from the selected device', () => {
 
       expect(result.success).toBe(false);
       expect(result.content).toContain('20 MiB');
+      // The device refused it before reading: no bytes crossed the gateway.
+      const reply = await mocks.invokeRpc.mock.results[0].value;
+      expect(reply.data).toEqual({ error: 'File is too large to publish', success: false });
       expect(mocks.upload).not.toHaveBeenCalled();
     });
 
