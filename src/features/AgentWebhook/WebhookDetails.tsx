@@ -22,6 +22,7 @@ import { ChannelTargetLink } from '@/features/Automations/ChannelTarget';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 import { densityTokens } from '@/styles/density.stylex';
 
+import CloseOnNavigate from './CloseOnNavigate';
 import UsageGuide from './UsageGuide';
 
 const styles = stylex.create({
@@ -158,7 +159,11 @@ export const openWebhookDetailsModal = (
   props: WebhookDetailsProps & { title: string },
 ): ModalInstance =>
   createModal({
-    content: <WebhookDetails item={props.item} onChange={props.onChange} />,
+    content: (
+      <CloseOnNavigate>
+        <WebhookDetails item={props.item} onChange={props.onChange} />
+      </CloseOnNavigate>
+    ),
     footer: null,
     styles: { content: { paddingBlock: 16, paddingInline: 24 } },
     title: props.title,

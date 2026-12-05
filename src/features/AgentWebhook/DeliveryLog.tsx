@@ -25,6 +25,7 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useClientDataSWR } from '@/libs/swr';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
+import CloseOnNavigate from './CloseOnNavigate';
 import { type OlderDeliveryPages, visibleDeliveries } from './deliveryPages';
 
 dayjs.extend(relativeTime);
@@ -231,7 +232,11 @@ export const openWebhookDeliveriesModal = (props: {
   webhookId: string;
 }): ModalInstance =>
   createModal({
-    content: <DeliveryLog agentId={props.agentId} webhookId={props.webhookId} />,
+    content: (
+      <CloseOnNavigate>
+        <DeliveryLog agentId={props.agentId} webhookId={props.webhookId} />
+      </CloseOnNavigate>
+    ),
     footer: null,
     styles: { content: { paddingBlock: 16, paddingInline: 24 } },
     title: props.title,
