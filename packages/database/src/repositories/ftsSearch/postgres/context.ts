@@ -20,6 +20,7 @@ export function createScoredScan(
   table: PgTable & { id: AnyPgColumn; userId: AnyPgColumn },
   fields: PostgresFtsSearchField[],
   preparedQuery: string,
+  indexedScope = context.scope.workspaceId ? undefined : eq(table.userId, context.userId),
 ) {
   const { db, dialect } = context;
   const score = dialect.score(table.id, fields, preparedQuery);
@@ -29,7 +30,7 @@ export function createScoredScan(
   const scan = db
     .select({ ...getTableColumns(table), bm25Score: score.as('bm25_score') })
     .from(table)
-    .where(and(context.scope.workspaceId ? undefined : eq(table.userId, context.userId), match));
+    .where(and(indexedScope, match));
   // Drizzle omits .offset(0); preserve the boundary using its public Subquery API.
   const source = new Subquery(sql`${scan} offset 0`, {}, getTableName(table));
 

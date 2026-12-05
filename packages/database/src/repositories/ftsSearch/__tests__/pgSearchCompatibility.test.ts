@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { agents, messages, topics, users, workspaces } from '../../../schemas';
+import { agents, messages, topics, userMemories, users, workspaces } from '../../../schemas';
 import { PgSearchFtsSearchBackend } from '../pgSearch';
 
 const db = await getTestDB();
@@ -92,6 +92,42 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compa
       'compat-workspace-other-creator',
     ]);
     for (const candidate of response.candidates) expect(candidate.score).toBeGreaterThan(0);
+  });
+
+  it('filters workspace memory hits by owner without changing their text scores', async () => {
+    const text = 'Terraform';
+    const base = { lastAccessedAt: new Date(), memoryLayer: 'context' as const, userId };
+    await db.insert(userMemories).values([
+      { ...base, id: 'compat-memory-title', title: text },
+      { ...base, id: 'compat-memory-summary', summary: text },
+      { ...base, id: 'compat-memory-foreign', title: text, userId: otherUserId },
+    ]);
+
+    const { rows: textScores } = await db.execute<{ id: string; score: number }>(sql`
+      SELECT id, score FROM (
+        SELECT id, user_id, paradedb.score(id) AS score
+        FROM user_memories
+        WHERE title @@@ ${text} OR summary @@@ ${text} OR details @@@ ${text}
+        OFFSET 0
+      ) AS hits
+      WHERE user_id = ${userId}
+      ORDER BY id
+    `);
+    const scope = { userId, workspaceId };
+    const response = await new PgSearchFtsSearchBackend(db, scope).search({
+      entity: 'userMemories',
+      filters: {},
+      pagination: { limit: 10 },
+      query: { text },
+      scope,
+    });
+
+    expect(textScores.map(({ id }) => id)).toEqual([
+      'compat-memory-summary',
+      'compat-memory-title',
+    ]);
+    expect(textScores.every(({ score }) => score > 0)).toBe(true);
+    expect([...response.candidates].sort((a, b) => a.id.localeCompare(b.id))).toEqual(textScores);
   });
 
   it.each([undefined, agentId])('scores all topic fields with agent filter %s', async (filter) => {

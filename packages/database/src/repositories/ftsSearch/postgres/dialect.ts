@@ -12,6 +12,8 @@ export interface PostgresFtsSearchField {
 
 /** Provider-specific SQL fragments consumed by the shared PostgreSQL query layer. */
 export interface PostgresFtsSearchDialect {
+  /** Exact match on an indexed field without contributing to the score. */
+  filterWithoutScore?: (keyColumn: AnyPgColumn, field: AnyPgColumn, value: string) => SQL;
   /** Whether ranking relies on an isolated single-table scored scan. */
   isolatesScoredScan: boolean;
   /** Provider identity reported through backend measurements. */
