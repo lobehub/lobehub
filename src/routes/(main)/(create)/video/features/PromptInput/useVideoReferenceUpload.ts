@@ -1,7 +1,7 @@
 'use client';
 
 import { toast } from '@lobehub/ui';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
@@ -13,7 +13,15 @@ import { useVideoStore } from '@/store/video';
 import { videoGenerationConfigSelectors } from '@/store/video/selectors';
 import { useVideoGenerationConfigParam } from '@/store/video/slices/generationConfig/hooks';
 
+import { createFrameUploadTracker, type VideoFrameSlot } from './frameUploadTracker';
+
 const isSlotEnabledSelector = videoGenerationConfigSelectors.isImageInputSlotEnabled;
+
+const isUploadCurrent = (previews: string[]) => {
+  const { uploadingImagePreviews } = useVideoStore.getState();
+  // Each object URL belongs to one upload batch and is cleared when its draft is left.
+  return previews.every((preview) => uploadingImagePreviews.includes(preview));
+};
 
 /**
  * Video-page binding for the shared {@link useReferenceImageUpload} core.
@@ -28,6 +36,7 @@ const isSlotEnabledSelector = videoGenerationConfigSelectors.isImageInputSlotEna
 export const useVideoReferenceUpload = () => {
   const { t } = useTranslation('video');
   const { allowed: canCreate } = usePermission('create_content');
+  const [frameUploads] = useState(createFrameUploadTracker);
 
   const isSupportImageUrl = useVideoStore(isSlotEnabledSelector('imageUrl'));
   const isSupportImageUrls = useVideoStore(isSlotEnabledSelector('imageUrls'));
@@ -108,15 +117,34 @@ export const useVideoReferenceUpload = () => {
     [t],
   );
 
-  const { canDropImage, handleUploadFiles, maxCount, maxFileSize } = useReferenceImageUpload({
-    addUploadingPreviews: addUploadingImagePreviews,
-    canCreate,
-    maxFileSize: imageUrlsMaxFileSize ?? imageUrlMaxFileSize ?? endImageUrlMaxFileSize,
-    onLimitExceeded,
-    removeUploadingPreviews: removeUploadingImagePreviews,
-    slots,
-    uploadingPreviews,
-  });
+  const { canDropImage, handleReplaceImage, handleUploadFiles, maxCount, maxFileSize } =
+    useReferenceImageUpload({
+      addUploadingPreviews: addUploadingImagePreviews,
+      canCreate,
+      isUploadCurrent,
+      maxFileSize: imageUrlsMaxFileSize ?? imageUrlMaxFileSize ?? endImageUrlMaxFileSize,
+      onLimitExceeded,
+      removeUploadingPreviews: removeUploadingImagePreviews,
+      slots,
+      uploadingPreviews,
+    });
 
-  return { canDropImage, handleUploadFiles, maxCount, maxFileSize, uploadingPreviews };
+  const handleUploadFrameFiles = useCallback(
+    (files: File[], frame: VideoFrameSlot) =>
+      handleReplaceImage(
+        files,
+        frameUploads.track(frame, (url) => setImageInputForMode(imageInputMode, frame, url)),
+      ),
+    [frameUploads, handleReplaceImage, imageInputMode, setImageInputForMode],
+  );
+
+  return {
+    canDropImage,
+    handleUploadFiles,
+    handleUploadFrameFiles,
+    invalidateFrameUpload: frameUploads.invalidate,
+    maxCount,
+    maxFileSize,
+    uploadingPreviews,
+  };
 };
