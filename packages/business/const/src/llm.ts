@@ -8,7 +8,7 @@ export const DEFAULT_EMBEDDING_PROVIDER = 'openai';
 export const DEFAULT_MODEL = 'deepseek-flash';
 export const DEFAULT_PROVIDER = 'lobebase';
 export const DEFAULT_MINI_MODEL = 'gpt-5.6-luna';
-export const DEFAULT_MINI_PROVIDER = 'openai';
+export const DEFAULT_MINI_PROVIDER = 'lobebase';
 
 /**
  * The model that scores "is this message talking to the bot?" before a bot joins a conversation
