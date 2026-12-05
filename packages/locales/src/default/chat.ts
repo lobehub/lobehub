@@ -2298,7 +2298,7 @@ export default {
   'tab.groupProfile': 'Group profile',
   'tab.backToChat': 'Back to chat',
   'tab.group.advanced': 'Advanced',
-  'tab.group.connections': 'External Connections',
+  'tab.group.connections': 'External connections',
   'tab.group.growth': 'Growth',
   'tab.group.shape': 'Shape',
   'tab.group.setup': 'Capabilities',
