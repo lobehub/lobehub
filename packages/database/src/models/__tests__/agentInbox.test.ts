@@ -116,7 +116,7 @@ describe('AgentInboxModel workspace isolation by agent visibility', () => {
 });
 
 describe('AgentInboxModel read state per mailbox', () => {
-  it('counts and clears one mailbox without touching the agent\'s other mailbox', async () => {
+  it("counts and clears one mailbox without touching the agent's other mailbox", async () => {
     const first = await deliver(publicAgentId, 'first@lobe.id', 'msg_first');
     const second = await deliver(publicAgentId, 'second@lobe.id', 'msg_second');
     const owner = new AgentInboxModel(serverDB, ownerId, workspaceId);

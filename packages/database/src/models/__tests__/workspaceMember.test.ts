@@ -1047,6 +1047,23 @@ describe('WorkspaceMemberModel', () => {
       expect(row).toMatchObject({ reason: null, removedBy: null, userId: memberId });
     });
 
+    it('does not attribute an earlier removal cycle to the current one', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await removeAs(inviterId, memberId);
+      // Backdate the first removal's audit so it predates the second removal.
+      await serverDB
+        .update(workspaceAuditLogs)
+        .set({ createdAt: new Date(Date.now() - 60_000) })
+        .where(eq(workspaceAuditLogs.resourceId, memberId));
+      await model.restoreRemovedMember(workspaceId, memberId, 'member');
+      await model.removeMember(workspaceId, memberId);
+
+      const [row] = await model.listRemovedMembers(workspaceId);
+
+      expect(row).toMatchObject({ reason: null, removedBy: null, userId: memberId });
+    });
+
     it('restores a removed member as active, leaving cleared grants cleared', async () => {
       const model = new WorkspaceMemberModel(serverDB, inviterId);
       await model.addMember({ role: 'admin', userId: memberId, workspaceId });

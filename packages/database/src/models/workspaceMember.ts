@@ -184,6 +184,7 @@ export class WorkspaceMemberModel {
       .select({
         action: workspaceAuditLogs.action,
         actorId: workspaceAuditLogs.userId,
+        createdAt: workspaceAuditLogs.createdAt,
         resourceId: workspaceAuditLogs.resourceId,
       })
       .from(workspaceAuditLogs)
@@ -199,10 +200,18 @@ export class WorkspaceMemberModel {
       )
       .orderBy(desc(workspaceAuditLogs.createdAt));
 
-    // Newest entry per member wins: a member removed twice shows the last removal.
+    // Newest entry per member wins, but only when it belongs to the current
+    // removal: an entry written before the member was last restored describes
+    // an earlier removal cycle and must not be attributed to this one.
+    const removedAtByUser = new Map(rows.map((row) => [row.userId, row.removedAt]));
     const latest = new Map<string, (typeof audits)[number]>();
     for (const audit of audits) {
-      if (audit.resourceId && !latest.has(audit.resourceId)) latest.set(audit.resourceId, audit);
+      if (!audit.resourceId || latest.has(audit.resourceId)) continue;
+      const removedAt = removedAtByUser.get(audit.resourceId);
+      // The audit row is written after the removal commits, so it can trail
+      // `deletedAt` by a moment but never precede it.
+      if (removedAt && audit.createdAt.getTime() < removedAt.getTime() - 1000) continue;
+      latest.set(audit.resourceId, audit);
     }
 
     return rows.map((row) => {
