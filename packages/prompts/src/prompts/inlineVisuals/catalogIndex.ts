@@ -21,12 +21,12 @@ export const inlineVisualsCatalogIndex = `### Components (\`?\` marks optional p
 - Heading(text: string, eyebrow?: string, subtitle?: string, level?: "1"|"2"|"3") — Surface title with optional eyebrow and subtitle.
 - Section(eyebrow?: string, title: string, description?: string, children: id[]|template) — Titled group with eyebrow, title, description, and children.
 - Title(text: string, color?: string, size?: "sm"|"md"|"lg"|"xl"|"2xl"|"3xl"|"4xl"|"5xl", …) — A heading in a Card or next to another component; a heading alone is markdown.
-- Caption(text: string|number, color?: string, size?: "sm"|"md"|"lg", …) — Small secondary text: a hint under a control, or a label in a Row. \`text\` can have inline markdown.
+- Caption(text: string|number, color?: string, size?: "sm"|"md"|"lg", …) — Small secondary text: a hint under a control, or a label in a Row. \`text\` reads inline Markdown: \`code\`, **bold**, ~~strike~~ and [text](...
 - Markdown(text: string, streaming?: bool) — A block of GitHub-flavored markdown.
 - Stat(label: string, value: string|number, delta?: string, trend?: "up"|"down"|"flat", caption?: string, tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent", icon?: string) — One numeric KPI: label, short value (number or <10 chars like '$84k'), optional delta (e.g. '+4.2%'), caption.
 - StatGroup(items: {label, value, delta?, trend?}[]) — Compact strip of several KPIs in one card.
 - Sparkline(label?: string, values: number[], value?: string, delta?: string, tone?: "positive"|"negative"|"default") — Tiny trend with label and latest value; a compact KPI with history, fits in a Grid instead of Stat. values: numbers.
-- DataTable(title?: string, columns: {key, label, format?, align?}[], rows: object[], searchable?: bool, pageSize?: number) — Sortable, filterable table (TanStack Table). columns [{key,label,format?}], rows are objects keyed by column key.
+- DataTable(title?: string, columns: {key, label, format?, align?}[], rows: object[], searchable?: bool, pageSize?: number) — Sortable, filterable table (TanStack Table) whose "link" cells open a PR, branch, issue or other https page in a new tab.
 - KeyValueList(title?: string, items: {label, value, hint?}[], columns?: number) — Label/value rows, e.g. specs or order details.
 - Timeline(items: {title, time?, description?, status?, icon?}[]) — Vertical timeline of dated events or steps with status.
 - Agenda(title?: string, days: {date, label?, events}[]) — Calendar agenda: days with timed events (conference, week plan, schedule).
