@@ -104,8 +104,8 @@ export default {
     'Enter an absolute path on the target device, e.g. /Users/name/projects',
   'workingDirectory.addFolderTitle': 'Add working directory',
   'workingDirectory.agentDescription':
-    'Default working directory for all conversations with this Agent',
-  'workingDirectory.agentLevel': 'Agent Working Directory',
+    'Default working directory for all conversations with this agent',
+  'workingDirectory.agentLevel': 'Agent working directory',
   'workingDirectory.branchConfirming': 'Confirming the current branch…',
   'workingDirectory.branchInWorktree': 'In worktree {{name}}',
   'workingDirectory.branchSearchPlaceholder': 'Search branches',
@@ -184,10 +184,10 @@ export default {
     'The directory recorded for this conversation no longer exists — showing the Git snapshot saved on the topic.',
   'workingDirectory.staleWorktreeSnapshot':
     'The worktree “{{name}}” recorded for this conversation no longer exists — showing the Git snapshot saved on the topic.',
-  'workingDirectory.title': 'Working Directory',
+  'workingDirectory.title': 'Working directory',
   'workingDirectory.unselected': 'Not selected',
   'workingDirectory.undo': 'Undo',
-  'workingDirectory.topicDescription': 'Override Agent default for this conversation only',
+  'workingDirectory.topicDescription': 'Override agent default for this conversation only',
   'workingDirectory.topicLevel': 'Conversation override',
   'workingDirectory.topicOverride': 'Override for this conversation',
   'workingDirectory.uncommittedChanges_one': 'Uncommitted changes: {{count}} file',

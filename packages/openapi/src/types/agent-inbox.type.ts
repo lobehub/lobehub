@@ -21,6 +21,10 @@ export const AgentInboxListSchema = z
   .strict()
   .meta({ id: 'AgentInboxList' });
 
+export const AgentInboxRunIdParamSchema = z.object({
+  id: z.string().min(1, 'Run id cannot be empty'),
+});
+
 export const AgentInboxReplyRequestSchema = z
   .object({
     content: z

@@ -77,8 +77,20 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
+    // `lh artboard create|list|read|update|files`
+    ['artboard.create', 'mutation'],
+    ['artboard.list', 'query'],
+    ['artboard.read', 'query'],
+    ['artboard.update', 'mutation'],
+    ['artboard.writeFiles', 'mutation'],
+    ['artboard.prepareFileUploads', 'mutation'],
+    ['artboard.readFile', 'query'],
+    ['artboard.publish', 'mutation'],
+    ['artboard.unpublish', 'mutation'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.packs', 'query'],
     ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
@@ -89,9 +101,14 @@ describe('HETERO_CALLER_SCOPES', () => {
   it.each([
     ['botMessage.sendMessage', 'mutation'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
+    ['channel.emoji.packs', 'query'],
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
+    ['artboard.list', 'query'],
+    ['artboard.update', 'mutation'],
+    ['artboard.publish', 'mutation'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);

@@ -8,6 +8,7 @@ import {
   AgentInboxListSchema,
   AgentInboxReplyRequestSchema,
   AgentInboxReplyResultSchema,
+  AgentInboxRunIdParamSchema,
 } from '../types/agent-inbox.type';
 
 /**
@@ -48,6 +49,8 @@ app.post(
     tags: ['agent-inbox'],
   }),
   requireAuth,
+  // The controller reads `id` from the validated params; without this it is undefined.
+  zValidator('param', AgentInboxRunIdParamSchema),
   zValidator('json', AgentInboxReplyRequestSchema),
   async (c) => new AgentInboxController().reply(c),
 );

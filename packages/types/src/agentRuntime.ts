@@ -331,7 +331,10 @@ export const AgentRuntimeErrorType = {
   UpstreamHttpError: 'UpstreamHttpError',
   /** User-side misconfiguration (wrong base URL, missing env var, virtual-key allowlist, etc.). */
   UserConfigError: 'UserConfigError',
-  /** Gateway watchdog killed an idle agent operation — harness-side. */
+  /**
+   * The platform abandoned an operation that stopped making progress (gateway inactivity
+   * watchdog, stale lease, lost running state) — harness-side. Message: `Operation abandoned: <reason>`.
+   */
   OperationInactivityTimeout: 'OperationInactivityTimeout',
   /**
    * A server-side LLM call was still streaming when its step invocation was

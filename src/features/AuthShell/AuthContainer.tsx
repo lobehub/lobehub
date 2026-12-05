@@ -1,7 +1,7 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Center, cx, Divider, Flexbox } from '@lobehub/ui';
+import { cx, Divider, Flexbox } from '@lobehub/ui';
 import { type FC, type PropsWithChildren } from 'react';
 
 import { ProductLogo } from '@/components/Branding';
@@ -41,9 +41,17 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
             <ProductLogo size={40} />
           </a>
         </Flexbox>
-        <Center height={'100%'} padding={16} width={'100%'}>
-          {children}
-        </Center>
+        {/*
+         * The card clips its overflow to keep the rounded frame, so the content area must scroll
+         * on its own: on a short screen (an OAuth consent with many scopes on a phone) a centered
+         * box would push the action buttons past the frame where nothing can reach them.
+         * Auto margins center short pages and let tall ones scroll from the top.
+         */}
+        <Flexbox flex={1} padding={16} style={{ minHeight: 0, overflowY: 'auto' }} width={'100%'}>
+          <Flexbox align={'center'} style={{ marginBlock: 'auto' }} width={'100%'}>
+            {children}
+          </Flexbox>
+        </Flexbox>
         <Flexbox horizontal align={'center'} justify={'space-between'} padding={16} width={'100%'}>
           <Flexbox horizontal align={'center'}>
             <AuthLangButton />

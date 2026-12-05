@@ -156,9 +156,28 @@ export class PushChannel {
     const config = getApnsConfig();
     if (!config) return { failedReason: 'apns_not_configured', status: 'failed' };
 
+    const localized = ctx.pushPresentation?.localizedAlert;
     const payload = {
       ...ctx.pushPresentation?.data,
-      aps: { alert: { body: ctx.content, title: ctx.title }, sound: 'default' },
+      aps: {
+        'alert': {
+          body: ctx.content,
+          title: ctx.title,
+          ...(localized && {
+            'loc-args': localized.bodyArgs ?? [],
+            'loc-key': localized.bodyKey,
+            ...(localized.titleKey && {
+              'title-loc-args': localized.titleArgs ?? [],
+              'title-loc-key': localized.titleKey,
+            }),
+          }),
+        },
+        // Lets the app's notification service extension decorate the alert
+        // (for example with the sender) before it is shown. Without an
+        // extension iOS shows the alert unchanged.
+        'mutable-content': 1,
+        'sound': 'default',
+      },
       notificationId: ctx.notificationId,
       type: ctx.type,
       url: ctx.actionUrl,

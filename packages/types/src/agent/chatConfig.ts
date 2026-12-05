@@ -174,6 +174,12 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   topicGroupMode?: TopicGroupMode;
 
+  /**
+   * Topic sources (triggers) this agent's sidebar lists, e.g. `chat`, `bot`,
+   * `webhook`. Unset means the default (`chat` + `bot`).
+   */
+  topicSources?: string[];
+
   urlContext?: boolean;
 
   useModelBuiltinSearch?: boolean;
@@ -247,6 +253,7 @@ export const AgentChatConfigSchema = z
     topicGroupMode: z
       .enum(['byTime', 'byProject', 'flat', 'byStatus', 'byAgent', 'byDevice'])
       .optional(),
+    topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
   })

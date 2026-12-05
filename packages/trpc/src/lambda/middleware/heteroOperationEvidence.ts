@@ -69,6 +69,10 @@ export const HETERO_OPERATION_ROUTE_CAPABILITIES: ReadonlyMap<
 export const HETERO_CALLER_FALLBACK_ROUTES: ReadonlySet<string> = new Set([
   // An ordinary user read; only the evidence capability narrows it to the language.
   'user.getUserState',
+  // Read-only probe (`lh acceptance plan state`, `lh acceptance run ingest --operation`);
+  // a chat or Channel run has no Task plan round and should receive `null` instead of a
+  // misleading token refusal.
+  'verify.getVerifyState',
   // A chat or Channel run publishes its round as the user, so it attaches the
   // round's evidence as the user too. The route takes no verdict.
   'verify.uploadEvidence',

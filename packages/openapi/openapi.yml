@@ -3567,6 +3567,8 @@ components:
             type: string
           additionalProperties: {}
           description: The score this goal optimises.
+        originalInput:
+          type: string
         pausedBy:
           type: string
           enum:
@@ -11537,6 +11539,12 @@ components:
     TaskContext:
       type: object
       properties:
+        cancellation:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
         completion:
           type: object
           properties:
@@ -12808,6 +12816,8 @@ components:
       type: object
       properties:
         allSubtasksDone:
+          type: boolean
+        cancellationDeferred:
           type: boolean
         checkpointTriggered:
           type: boolean
@@ -15835,6 +15845,15 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+            minLength: 1
+          required: true
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -15861,14 +15880,6 @@ paths:
                     - message
                   additionalProperties: false
               additionalProperties: false
-      parameters:
-        - schema:
-            type: string
-          in: path
-          name: id
-          required: true
-        - $ref: "#/components/parameters/WorkspaceId"
-        - $ref: "#/components/parameters/IdempotencyKey"
       x-required-scopes: []
   /api/v1/agent-labels:
     get:

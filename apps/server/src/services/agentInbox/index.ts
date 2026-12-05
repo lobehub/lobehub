@@ -21,6 +21,14 @@ export interface AgentInboxRun {
   state: ExternalInboxEntry['state'];
 }
 
+/** An open run with what the owner's view adds: where it was asked and when it was taken. */
+export interface AgentInboxOpenRun extends AgentInboxRun {
+  /** The run answers a Channel message. */
+  channel: boolean;
+  takenAt?: string;
+  topicId: string | null;
+}
+
 /** How many queued runs one read returns, oldest first. */
 const MAX_RUNS_PER_READ = 20;
 
@@ -81,8 +89,7 @@ export class AgentInboxService {
     }
   };
 
-  /** The open runs queued for the agent, oldest first; reading them marks them taken. */
-  listRuns = async (): Promise<AgentInboxRun[]> => {
+  private readOpenRuns = async (): Promise<AgentInboxOpenRun[]> => {
     await this.assertAgent();
 
     const rows = await this.db
@@ -90,6 +97,7 @@ export class AgentInboxService {
         createdAt: agentOperations.createdAt,
         id: agentOperations.id,
         metadata: agentOperations.metadata,
+        topicId: agentOperations.topicId,
       })
       .from(agentOperations)
       .where(
@@ -102,12 +110,38 @@ export class AgentInboxService {
       .orderBy(asc(agentOperations.createdAt))
       .limit(MAX_RUNS_PER_READ);
 
-    const runs = rows.flatMap((row) => {
+    return rows.flatMap((row) => {
       const entry = inboxEntry(row.metadata);
       return entry
-        ? [{ id: row.id, prompt: entry.prompt, queuedAt: entry.queuedAt, state: entry.state }]
+        ? [
+            {
+              channel: !!entry.channel,
+              id: row.id,
+              prompt: entry.prompt,
+              queuedAt: entry.queuedAt,
+              state: entry.state,
+              takenAt: entry.takenAt,
+              topicId: row.topicId,
+            },
+          ]
         : [];
     });
+  };
+
+  /**
+   * The open runs as the agent's owner sees them in the app. Looking is not the agent showing up,
+   * so nothing is marked taken and no lease is refreshed.
+   */
+  peekRuns = async (): Promise<AgentInboxOpenRun[]> => this.readOpenRuns();
+
+  /** The open runs queued for the agent, oldest first; reading them marks them taken. */
+  listRuns = async (): Promise<AgentInboxRun[]> => {
+    const runs = (await this.readOpenRuns()).map(({ id, prompt, queuedAt, state }) => ({
+      id,
+      prompt,
+      queuedAt,
+      state,
+    }));
 
     const fresh = runs.filter((run) => run.state === 'pending');
     if (fresh.length > 0) {

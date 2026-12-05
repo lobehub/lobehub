@@ -15,7 +15,7 @@ import {
   normalizeAiModelType,
   resolveModelSearchDefaultSettings,
 } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import pMap from 'p-map';
 
 import { merge, mergeArrayById } from '@/utils/merge';
@@ -97,10 +97,10 @@ export class AiInfraRepos {
   getAiProviderList = async () => {
     const userProviders = await this.aiProviderModel.getAiProviderList();
 
-    // 1. First create a mapping based on DEFAULT_MODEL_PROVIDER_LIST id order
-    const orderMap = new Map(DEFAULT_MODEL_PROVIDER_LIST.map((item, index) => [item.id, index]));
+    // 1. First create a mapping based on getDefaultModelProviderList id order
+    const orderMap = new Map(getDefaultModelProviderList().map((item, index) => [item.id, index]));
 
-    const builtinProviders = DEFAULT_MODEL_PROVIDER_LIST.map((item) => ({
+    const builtinProviders = getDefaultModelProviderList().map((item) => ({
       description: item.description,
       enabled:
         userProviders.some((provider) => provider.id === item.id && provider.enabled) ||

@@ -79,6 +79,10 @@ vi.mock('@/server/services/agentQuota/accountPool', () => ({
   }),
 }));
 
+vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
+  getAccountPoolFeatures: vi.fn().mockResolvedValue({ enabled: true, reorder: false }),
+}));
+
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
     dispatchAgentRun: mocks.dispatchAgentRun,

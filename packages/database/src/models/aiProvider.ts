@@ -8,7 +8,7 @@ import type {
 import { and, asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { isEmpty } from 'es-toolkit/compat';
 import { ModelProvider } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { merge } from '@/utils/merge';
 
@@ -290,7 +290,7 @@ export class AiProviderModel {
     const runtimeConfig: Record<string, AiProviderRuntimeConfig> = {};
 
     for (const item of result) {
-      const builtin = DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === item.id);
+      const builtin = getDefaultModelProviderList().find((provider) => provider.id === item.id);
 
       const userSettings = item.settings || {};
 

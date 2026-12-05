@@ -15,6 +15,7 @@ import { AgentQuotaService } from '@/server/services/agentQuota';
 import type { PoolAssignment } from '@/server/services/agentQuota/accountPool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
+import { describeUnavailableManagedDevice } from '@/server/services/deviceGateway/managedDeviceUnavailable';
 import {
   type ManagedDeviceTarget,
   waitForManagedDeviceOnline,
@@ -442,7 +443,17 @@ export const dispatchToCliDevice = async (
         }),
       );
   if (!result.success) {
-    const errorType = resolveHeteroDispatchErrorType(result.error);
+    const baseErrorType = resolveHeteroDispatchErrorType(result.error);
+    // A managed device whose service ended is gone for a reason the buyer can
+    // act on (renew), unlike the generic "connect a device" answer.
+    const unavailable =
+      baseErrorType === ChatErrorType.DeviceGatewayNotConfigured && !deps.includeShareVisitor
+        ? await describeUnavailableManagedDevice(
+            { userId: deps.userId, workspaceId: dispatchWorkspaceId },
+            dispatchDeviceId,
+          )
+        : undefined;
+    const errorType = unavailable?.errorType ?? baseErrorType;
     // A share visitor only sees the error types written for visitors. Any other
     // type reaches them as an unexplained failure.
     const isVisitorDeviceOffline =
@@ -458,7 +469,7 @@ export const dispatchToCliDevice = async (
       errorType: isVisitorDeviceOffline ? ChatErrorType.ShareHeteroDeviceUnavailable : errorType,
       message: isVisitorDeviceOffline
         ? ChatErrorType.ShareHeteroDeviceUnavailable
-        : humanizeHeteroDispatchError(result.error),
+        : (unavailable?.message ?? humanizeHeteroDispatchError(result.error)),
     };
     const failure = {
       error: result.error,

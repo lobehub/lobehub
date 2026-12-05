@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AccountPoolSelect from '@/features/AgentAccountPool/AccountPoolSelect';
+import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { useAgentAccountPool } from '@/features/AgentAccountPool/useAgentAccountPool';
 
 /**
@@ -17,8 +18,9 @@ import { useAgentAccountPool } from '@/features/AgentAccountPool/useAgentAccount
 const AccountPoolBinding = memo<{ agentId: string }>(({ agentId }) => {
   const { t } = useTranslation('chat');
   const { poolId, poolSkipped, pools, provider } = useAgentAccountPool(agentId);
-  // Nothing to choose from and nothing bound: stay out of the way.
-  if (!provider || (pools.length === 0 && !poolId)) return null;
+  const { enabled } = useAccountPoolFeatures();
+  // Pools are gated, and with nothing to choose from or bound: stay out of the way.
+  if (!enabled || !provider || (pools.length === 0 && !poolId)) return null;
 
   return (
     <Flexbox gap={6} style={{ marginBlockEnd: 8 }}>

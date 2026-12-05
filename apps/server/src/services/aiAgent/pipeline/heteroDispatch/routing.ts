@@ -11,7 +11,7 @@ import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDe
 
 import { supportsCloudHeterogeneousSandbox } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
-import { scheduleAccountPoolRun } from './accountPool';
+import { scheduleAccountPoolRun, withoutClosedAccountPool } from './accountPool';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
 /**
@@ -84,7 +84,10 @@ export const resolveHeteroRouting = async (
     | 'requestedDeviceId'
   >,
 ) => {
-  const { agentConfig, canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
+  const { canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
+  // Pools are a gated feature: where it is closed the persisted binding is ignored from the
+  // first routing step on, so the run takes the same path as an agent that never had a pool.
+  const agentConfig = await withoutClosedAccountPool(deps, ctx.agentConfig);
   const {
     canManageAgent,
     effectiveRequestedDeviceId,

@@ -175,6 +175,7 @@
   "mentionInvite.failed": "未能将 {{name}} 加入频道，请重试。",
   "mentionInvite.failedReason": "未能将 {{name}} 加入频道：{{reason}}",
   "mentionInvite.section": "不在频道中 · @ 时会询问是否邀请",
+  "message.agentExchange": "与 {{name}} 的私聊",
   "message.collapse": "收起消息",
   "message.copied": "已复制",
   "message.copy": "复制文本",

@@ -114,6 +114,8 @@ export interface AccountPoolBindings {
 /** A pool row as the pool list returns it: members and the agents bound to it. */
 /** Account pool features rolled out per scope (personal or workspace). */
 export interface AccountPoolFeatures {
+  /** Account pools are open to this scope at all; off, the pool surfaces stay hidden. */
+  enabled: boolean;
   /** Members' priority is set by drag and drop; off, by a number per member. */
   reorder: boolean;
 }
