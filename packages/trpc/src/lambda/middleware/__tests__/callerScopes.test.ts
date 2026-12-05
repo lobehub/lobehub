@@ -55,6 +55,7 @@ const testRouter = trpc.router({
   user: trpc.router({ getUserState: authed.query(principal) }),
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
+    getVerifyState: authed.query(principal),
     submitCheckEvidence: authed.mutation(principal),
     uploadEvidence: authed.mutation(principal),
   }),
@@ -188,11 +189,36 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(neither.agentNotify.notify()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
+  /**
+   * Regression: a chat or Channel run probing `lh acceptance plan state` hit
+   * `verify.getVerifyState` without `acceptance:evidence` and received a token refusal
+   * instead of falling back to the caller (where it reads `null` for non-Task runs).
+   */
+  it('reads verify state as the caller, and stays bound to its own round for a Task run', async () => {
+    await expect(caller().verify.getVerifyState()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const taskRun = createCaller({
+      oidcAuth: {
+        ...callerToken,
+        capabilities: [...callerToken.capabilities, 'acceptance:evidence'],
+      },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(taskRun.verify.getVerifyState()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+  });
+
   /** Adding a route widens what a run may do as its user: update this list deliberately. */
   it('lets only the listed routes fall back to the caller', () => {
     expect([...HETERO_CALLER_FALLBACK_ROUTES].sort()).toEqual([
       'agentNotify.notify',
       'user.getUserState',
+      'verify.getVerifyState',
       'verify.uploadEvidence',
     ]);
     for (const path of HETERO_CALLER_FALLBACK_ROUTES)
