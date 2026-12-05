@@ -1,19 +1,25 @@
-import { Flexbox, Icon, Tag } from '@lobehub/ui';
+import { Flexbox, Icon, Tag, Tooltip } from '@lobehub/ui';
 import { LockIcon } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
 import { memo } from 'react';
 
+import { ProviderIcon } from '@/components/LobeIcons';
 import { ModelItemRender } from '@/components/ModelSelect';
 
 import { useModelEffortLabel } from '../../hooks/useModelEffortLabel';
+import { type ProviderSummary } from '../../types';
 import { FavoriteToggle } from './FavoriteToggle';
 import { ImageOutputMark, ModelRowMeta } from './ModelRowMeta';
 
 /** The star of a row, absent where the panel offers no Favorites tab. */
 export interface RowFavorite {
   favorite: boolean;
-  /** Show a set star only on hover, as in the Favorites tab where every row is starred. */
-  hideStarred?: boolean;
+  /**
+   * The row's provider, set in the Favorites tab. That tab mixes providers, so the row names its
+   * own: the same model starred from two providers would otherwise show as two identical rows.
+   * Every row there is starred, so a set star shows only on hover.
+   */
+  favoritesTabProvider?: ProviderSummary;
   onToggle: () => void;
 }
 
@@ -74,7 +80,18 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         extra={
           <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
             <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
-            {favorite && <FavoriteToggle {...favorite} />}
+            {favorite?.favoritesTabProvider && (
+              <Tooltip title={favorite.favoritesTabProvider.name}>
+                <ProviderIcon provider={favorite.favoritesTabProvider.id} size={14} type={'mono'} />
+              </Tooltip>
+            )}
+            {favorite && (
+              <FavoriteToggle
+                favorite={favorite.favorite}
+                hideStarred={!!favorite.favoritesTabProvider}
+                onToggle={favorite.onToggle}
+              />
+            )}
           </Flexbox>
         }
         nameSuffix={
