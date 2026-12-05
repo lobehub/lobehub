@@ -196,15 +196,15 @@ export default {
   'response.ProviderContentModeration':
     'Content policy check failed. Revise your prompt and try again.',
   'response.ProviderContentModerationChatText':
-    "The provider's safety policy blocked this request without giving a reason. Try adjusting your message, or switch to another model or Agent.",
+    "The provider's safety policy blocked this request without giving a reason. Try adjusting your message, or switch to another model or agent.",
   'response.ProviderContentModerationChatWithImage':
-    "The provider's safety policy blocked this request without giving a reason. Try a different image, or switch to another model or Agent.",
+    "The provider's safety policy blocked this request without giving a reason. Try a different image, or switch to another model or agent.",
   'response.ProviderContentModerationWarning':
     'Repeated content policy rejections detected. Please revise your prompt before retrying.',
   'response.ProviderImageContentModeration':
     'This generation was blocked by a safety policy, and no specific reason was given. Try adjusting the description, using a different reference image, or switching to another image model.',
   'response.ProviderImageContentModerationWarningChat':
-    'Repeated safety rejections detected. Another one may pause image models for a while. Try adjusting your message, or switch to another model or Agent.',
+    'Repeated safety rejections detected. Another one may pause image models for a while. Try adjusting your message, or switch to another model or agent.',
   'response.ProviderImageContentModerationWarning':
     'Repeated image safety rejections detected. Similar prompts may temporarily pause image generation.',
   'response.ProviderImageContentModerationCooldown':
