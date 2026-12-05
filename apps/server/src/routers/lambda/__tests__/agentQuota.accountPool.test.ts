@@ -66,6 +66,9 @@ const { agentQuotaRouter } = await import('../agentQuota');
 const POOL_ID = '6f1c1a8e-5b0e-4b7a-9d55-2f0c3c0b2a11';
 const ACCOUNT_ID = '0b9e7c55-7d0a-4f0e-8b2b-6a3f1f6c9e22';
 
+// Pools are gated: every scope in these tests starts open, the gate test closes it.
+const POOLS_ON = { account_pool: true, account_pool_workspaces: true };
+
 const caller = (role?: string) =>
   agentQuotaRouter.createCaller({
     serverDB: {},
@@ -75,7 +78,7 @@ const caller = (role?: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  runtimeFlags.mockResolvedValue({});
+  runtimeFlags.mockResolvedValue(POOLS_ON);
 });
 
 describe('agentQuota account pools', () => {
@@ -166,24 +169,65 @@ describe('agentQuota account pools', () => {
     const reorder = (c: ReturnType<typeof caller>) =>
       c.reorderPoolMembers({ accountIds: [ACCOUNT_ID], poolId: POOL_ID });
 
-    await expect(caller('admin').getPoolFeatures()).resolves.toEqual({ reorder: false });
+    await expect(caller('admin').getPoolFeatures()).resolves.toEqual({
+      enabled: true,
+      reorder: false,
+    });
     await expect(reorder(caller('admin'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(pool.reorderMembers).not.toHaveBeenCalled();
 
     runtimeFlags.mockResolvedValue({
+      ...POOLS_ON,
       account_pool_reorder: ['user-1'],
       account_pool_reorder_workspaces: ['ws-2'],
     });
     // Personal scope opens by user id; workspace ws-1 is not listed.
-    await expect(caller().getPoolFeatures()).resolves.toEqual({ reorder: true });
+    await expect(caller().getPoolFeatures()).resolves.toEqual({ enabled: true, reorder: true });
     await expect(reorder(caller())).resolves.toHaveLength(1);
     await expect(reorder(caller('admin'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-    runtimeFlags.mockResolvedValue({ account_pool_reorder_workspaces: ['ws-1'] });
-    await expect(caller('member').getPoolFeatures()).resolves.toEqual({ reorder: true });
+    runtimeFlags.mockResolvedValue({ ...POOLS_ON, account_pool_reorder_workspaces: ['ws-1'] });
+    await expect(caller('member').getPoolFeatures()).resolves.toEqual({
+      enabled: true,
+      reorder: true,
+    });
     await expect(reorder(caller('admin'))).resolves.toHaveLength(1);
     expect(pool.reorderMembers).toHaveBeenLastCalledWith(POOL_ID, [ACCOUNT_ID]);
     // Still an admin-only write.
     await expect(reorder(caller('member'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('hides pools and refuses every call in a scope the account_pool flags leave closed', async () => {
+    pool.list.mockResolvedValue([{ id: POOL_ID }]);
+
+    // Unset: closed. Reorder alone never opens pools.
+    for (const flags of [
+      {},
+      { account_pool_reorder: true, account_pool_reorder_workspaces: true },
+    ]) {
+      runtimeFlags.mockResolvedValue(flags);
+      const admin = caller('admin');
+      await expect(admin.getPoolFeatures()).resolves.toEqual({ enabled: false, reorder: false });
+      await expect(admin.listPools()).resolves.toEqual([]);
+      expect(pool.list).not.toHaveBeenCalled();
+      await expect(admin.getPoolStatus({ poolId: POOL_ID })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(admin.createPool({ name: 'Team' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(
+        admin.setPoolMember({ accountId: ACCOUNT_ID, poolId: POOL_ID }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(caller().createPool({ name: 'Mine' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    }
+    expect(pool.create).not.toHaveBeenCalled();
+
+    // Opening personal pools does not open the workspace's.
+    runtimeFlags.mockResolvedValue({ account_pool: ['user-1'] });
+    await expect(caller().getPoolFeatures()).resolves.toMatchObject({ enabled: true });
+    await expect(caller('admin').getPoolFeatures()).resolves.toMatchObject({ enabled: false });
   });
 });

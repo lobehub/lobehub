@@ -15845,6 +15845,15 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+            minLength: 1
+          required: true
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -15871,14 +15880,6 @@ paths:
                     - message
                   additionalProperties: false
               additionalProperties: false
-      parameters:
-        - schema:
-            type: string
-          in: path
-          name: id
-          required: true
-        - $ref: "#/components/parameters/WorkspaceId"
-        - $ref: "#/components/parameters/IdempotencyKey"
       x-required-scopes: []
   /api/v1/agent-labels:
     get:

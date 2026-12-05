@@ -50,7 +50,7 @@ export default {
   InvalidGithubCopilotToken:
     'GitHub Copilot authentication failed. Ask the bot or agent owner to refresh the GitHub Copilot credentials, then try again.',
   InvalidGithubToken:
-    'The GitHub Personal Access Token is incorrect or empty. Please check your GitHub Personal Access Token and try again.',
+    'The GitHub personal access token is incorrect or empty. Please check your GitHub personal access token and try again.',
   InvalidOllamaArgs:
     'Invalid Ollama configuration, please check Ollama configuration and try again',
   InvalidProviderAPIKey:
@@ -74,7 +74,7 @@ export default {
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
   ModelNotFound:
-    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API Key or adjusting your access permissions.',
+    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:
     'Sorry, the proxy or router has no available channel for the requested model. Please switch the channel/key configuration or try again later.',
   OllamaBizError:

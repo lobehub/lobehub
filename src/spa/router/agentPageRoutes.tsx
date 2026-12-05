@@ -14,6 +14,7 @@ import {
   agentEnvironmentRouteMeta,
   agentGoalsRouteMeta,
   agentGraphRouteMeta,
+  agentInboxRouteMeta,
   agentInstructionRouteMeta,
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
@@ -139,6 +140,11 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),
+    handle: { meta: agentInboxRouteMeta },
+    path: 'inbox',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/mail'), 'Desktop > Chat > Mail'),

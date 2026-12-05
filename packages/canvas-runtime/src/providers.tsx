@@ -1,4 +1,5 @@
 import { ConfigProvider } from '@lobehub/ui';
+import { A2uiScope } from '@lobehub/ui/a2ui';
 import { zhCn } from '@lobehub/ui/i18n';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
@@ -15,7 +16,7 @@ export const wrapCanvasTree = (children: ReactNode) => {
       motion={motion}
       resources={locale === 'zh-CN' ? zhCn : undefined}
     >
-      {children}
+      <A2uiScope>{children}</A2uiScope>
     </ConfigProvider>
   );
 };

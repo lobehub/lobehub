@@ -40,42 +40,48 @@
   /* Models wrap pages in <main>/<section> and stack blocks inside tabs, so block
      spacing cannot rely on being a direct child of <body>. Flex and grid
      components space their items with gap and are left out. */
-  :where(body, main, section, article, header, footer, aside, [data-lobe-canvas-flow]) > * + * {
+  :where(
+      body,
+      main,
+      section:not([class*='lobe-']),
+      article,
+      header,
+      footer,
+      aside,
+      [data-lobe-canvas-flow]
+    )
+    > *
+    + * {
     margin-block-start: 16px;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
+  /* Page typography is for the HTML a model writes; built-in components (lobe-* classes) keep their own. */
+  :is(h1, h2, h3, h4):not([class*='lobe-']) {
     margin-block: 24px 8px;
     font-weight: var(--lobe-font-weight-strong);
     color: var(--lobe-color-text-heading, var(--lobe-color-text));
   }
 
-  h1 {
+  h1:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-3);
     line-height: var(--lobe-line-height-heading-3);
   }
 
-  h2 {
+  h2:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-4);
     line-height: var(--lobe-line-height-heading-4);
   }
 
-  h3 {
+  h3:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-5);
     line-height: var(--lobe-line-height-heading-5);
   }
 
-  h4 {
+  h4:not([class*='lobe-']) {
     font-size: var(--lobe-font-size);
   }
 
-  p,
-  ul,
-  ol,
-  blockquote {
+  :is(p, ul, ol, blockquote):not([class*='lobe-']) {
     margin-block: 8px;
   }
 
@@ -394,15 +400,7 @@
 }
 
 @layer lobe-canvas-base {
-  [data-variant='a2ui'] {
-    box-sizing: border-box;
-    max-width: 100%;
-  }
-
-  [data-lobe-canvas-card-body] [data-lobe-canvas-block] > [data-variant='a2ui'],
-  [data-lobe-canvas-card-body]
-    [data-lobe-canvas-block]
-    > :has(> [data-table-wrapper] > [data-variant='a2ui']) {
+  [data-lobe-canvas-card-body] [data-lobe-canvas-block] > * {
     padding: 0;
     border-color: transparent;
     background: transparent;
@@ -419,7 +417,7 @@
     overflow: visible;
   }
 
-  [data-variant='a2ui'] .lobe-slider__indicator {
+  .lobe-slider__indicator {
     display: block;
 
     box-sizing: content-box;
@@ -437,7 +435,7 @@
     box-shadow: none;
   }
 
-  [data-lobe-canvas-card-body] .lobe-dashboard-stat-card[data-variant='a2ui'] {
+  [data-lobe-canvas-card-body] .lobe-dashboard-stat-card {
     border-color: transparent;
     background: var(--lobe-color-fill-tertiary);
     box-shadow: none;

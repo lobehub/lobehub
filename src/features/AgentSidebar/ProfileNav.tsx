@@ -8,6 +8,7 @@ import {
   CpuIcon,
   DnaIcon,
   GitBranchIcon,
+  InboxIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquareHeartIcon,
@@ -37,6 +38,8 @@ import SideBarLayout from '@/features/NavPanel/SideBarLayout';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import Agent from './Header/Agent';
 
@@ -47,6 +50,7 @@ const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'engine': CpuIcon,
   'environment': MonitorSmartphoneIcon,
   'graph': GitBranchIcon,
+  'inbox': InboxIcon,
   'instruction': ScrollTextIcon,
   'knowledge': LibraryBigIcon,
   'mail': MailIcon,
@@ -71,12 +75,14 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
   const navigate = useWorkspaceAwareNavigate();
   const agentId = useActiveRouteParams().aid!;
   const options = useAgentProfileTabOptions(active, agentId);
+  // A hosted agent has only a handful of pages, so they are listed without section headings.
+  const hosted = useAgentStore(agentByIdSelectors.isAgentHostedById(agentId));
 
   return (
     <SideBarLayout
       body={
         <Flexbox gap={12} paddingInline={4}>
-          {groupAgentProfileTabOptions(options).map((group) => (
+          {groupAgentProfileTabOptions(options, { flat: hosted }).map((group) => (
             <Flexbox gap={1} key={group.key}>
               {group.key !== 'general' && group.key !== 'profile' && (
                 <Text

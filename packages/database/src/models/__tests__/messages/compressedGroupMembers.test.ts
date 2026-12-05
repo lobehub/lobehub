@@ -432,30 +432,36 @@ describe('MessageModel.query compression group member cap', () => {
       expect(serialized).not.toContain('ABANDONED TODO');
     });
 
-    it('should still skip a branched group that carries no runtime state', () => {
-      const record = (id: string, role: string, parentBranches: boolean) => ({
-        carriesTodos: false,
-        favorite: null,
-        id,
-        messageGroupId: 'g',
-        parentBranches,
-        pluginApiName: null,
-        pluginIdentifier: null,
-        role,
-      });
-      const plan = planMessageGroupHydration(
-        [{ id: 'g', type: MessageGroupType.Compression }],
-        [
-          record('u', 'user', false),
-          record('a1', 'assistant', true),
-          record('a2', 'assistant', true),
-        ],
-        true,
-      );
+    it.each([{ hasSelection: false }, { hasSelection: true }])(
+      'should still skip a branched group that carries no runtime state (tool selection=$hasSelection)',
+      ({ hasSelection }) => {
+        const record = (id: string, role: string, parentId: string | null) => ({
+          carriesTodos: false,
+          favorite: null,
+          id,
+          messageGroupId: 'g',
+          parentId,
+          pluginApiName: null,
+          pluginIdentifier: null,
+          role,
+        });
+        const user = {
+          ...record('u', 'user', null),
+          ...(hasSelection && {
+            toolSelection: { agentId: null, selectedToolIds: ['lobe-calculator'] },
+          }),
+        };
+        const plan = planMessageGroupHydration(
+          [{ id: 'g', type: MessageGroupType.Compression }],
+          [user, record('a1', 'assistant', 'u'), record('a2', 'assistant', 'u')],
+          true,
+        );
 
-      expect(plan.idsToHydrate).toEqual([]);
-      expect(plan.hydratedByGroup.get('g')).toEqual([]);
-    });
+        expect(plan.idsToHydrate).toEqual([]);
+        expect(plan.hydratedByGroup.get('g')).toEqual([]);
+        expect(plan.selectionBranchGroupIds).toEqual([]);
+      },
+    );
 
     it('should still hydrate the members without the option', async () => {
       await seedGroup();

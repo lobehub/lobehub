@@ -307,6 +307,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   agentDocument: rw('knowledge:read', 'knowledge:write'),
   agentEval: 'blocked',
   agentEvalExternal: 'blocked',
+  // the owner's inbox page lists the agent's inbox keys beside its queued runs; keys are
+  // managed like `apiKey`, so restricted API keys must not read them (the agent itself uses
+  // the REST inbox, `/api/v1/agent/inbox`)
+  agentInbox: 'blocked',
   agentLabel: rw('agent:read', 'agent:write'),
   agentNotify: rw('agent:read', 'agent:write'),
   agentQuota: rw('agent:read', null),

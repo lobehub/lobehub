@@ -8,6 +8,7 @@ import {
   AgentAccountPoolService,
   type PoolScheduleResult,
 } from '@/server/services/agentQuota/accountPool';
+import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 
 import type { DeviceAccessReason } from '../../deviceAccessPolicy';
 import type { HeteroDispatchDeps } from './types';
@@ -26,6 +27,31 @@ const POOL_CALLERS = new Set<DeviceAccessReason>([
   'bot-trusted',
   'first-party',
 ]);
+
+/**
+ * The agent config as this scope may run it: where account pools are closed (the flag is off,
+ * or cannot be read) a persisted `accountPoolId` is dropped, so the agent runs on its own
+ * device or target exactly as if it had never been bound.
+ */
+export const withoutClosedAccountPool = async <
+  T extends { agencyConfig?: LobeAgentAgencyConfig | null },
+>(
+  deps: Pick<HeteroDispatchDeps, 'userId' | 'workspaceId'>,
+  agentConfig: T,
+): Promise<T> => {
+  if (!agentConfig.agencyConfig?.accountPoolId) return agentConfig;
+  const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch((error) => {
+    // A failed read is not a closed flag: log it so degradation shows apart from a real "off".
+    console.error('[AccountPool] feature gate read failed; ignoring the pool binding', {
+      error,
+      poolId: agentConfig.agencyConfig?.accountPoolId,
+      workspaceId: deps.workspaceId,
+    });
+    return null;
+  });
+  if (features?.enabled) return agentConfig;
+  return { ...agentConfig, agencyConfig: { ...agentConfig.agencyConfig, accountPoolId: null } };
+};
 
 /** A pool schedule that found no account and device for the run. */
 export type PoolScheduleFailure = Extract<PoolScheduleResult, { ok: false }>;

@@ -34,7 +34,7 @@ export const contentViews: Record<string, CanvasView> = {
         icon={Icon}
         title={context.props.title}
         type={context.props.type ?? 'info'}
-        variant={context.props.type ? 'a2ui' : 'a2ui-callout'}
+        variant={context.props.type ? undefined : 'callout'}
       />
     );
   },
@@ -44,7 +44,6 @@ export const contentViews: Record<string, CanvasView> = {
       description={context.props.description}
       icon={canvasIcon(context.props.icon)}
       title={context.props.title}
-      variant={'a2ui'}
     />
   ),
   'lobe-kbd': ({ props }) => (
@@ -96,7 +95,6 @@ export const contentViews: Record<string, CanvasView> = {
         eyebrow={context.props.eyebrow}
         icon={Icon ? <Icon size={16} /> : undefined}
         title={context.props.title}
-        variant={'a2ui'}
       >
         <FlowSlot slot={context.slot} />
       </Section>

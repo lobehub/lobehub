@@ -71,7 +71,7 @@ export interface ChannelRequestConnectorParams {
 
 /**
  * A saved credential the running Agent asks its requester for (`lobe-channel.requestCredential`,
- * `lh cred request`). The person saves or allows it on the card; the Agent only names it.
+ * `lh vault request`). The person saves or allows it on the card; the Agent only names it.
  */
 export interface ChannelRequestCredentialParams {
   /** The environment variable the Agent needs it in, e.g. `GITHUB_TOKEN`. */
