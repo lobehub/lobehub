@@ -69,35 +69,44 @@ export const resolveInboxAuth = (): { key: string; serverUrl: string } => {
 };
 
 const callInbox = async <T>(
-  auth: { key: string; serverUrl: string },
+  /** No key only for redeeming a pairing code, where the code in the body is the credential. */
+  auth: { key?: string; serverUrl: string },
   method: 'GET' | 'POST',
   route: string,
   body?: unknown,
 ): Promise<T> => {
-  const url = `${auth.serverUrl}/api/v1/agent/inbox${route}`;
+  // A route starting with `/api/` is a full path (pairing lives outside the inbox API).
+  const url = route.startsWith('/api/')
+    ? `${auth.serverUrl}${route}`
+    : `${auth.serverUrl}/api/v1/agent/inbox${route}`;
+  const authorization: Record<string, string> = auth.key
+    ? { Authorization: `Bearer ${auth.key}` }
+    : {};
   const res = await fetch(
     url,
     body === undefined
-      ? { headers: { Authorization: `Bearer ${auth.key}` }, method }
+      ? { headers: authorization, method }
       : {
           body: JSON.stringify(body),
-          headers: { 'Authorization': `Bearer ${auth.key}`, 'Content-Type': 'application/json' },
+          headers: { ...authorization, 'Content-Type': 'application/json' },
           method,
         },
   );
   const payload = (await res.json().catch(() => undefined)) as
     { data?: T; error?: string; message?: string; success?: boolean } | undefined;
 
-  if (res.status === 401 || res.status === 403) {
+  // 401: no key matched. 403 with a message: the key is known but not for this (e.g. a pairing
+  // code used to read the inbox); say what the server said.
+  if (res.status === 401 || (res.status === 403 && !payload?.error && !payload?.message)) {
     throw new Error(
-      `The inbox key was refused (HTTP ${res.status}): it is wrong, expired or revoked. Ask the agent's owner for a new one ('${CLI_PRIMARY_BIN} connect hosted --agent <agentId>').`,
+      `The inbox key was refused (HTTP ${res.status}): it is wrong, expired or revoked. Ask the agent's owner to pair you again.`,
     );
   }
   if (!res.ok || payload?.success === false) {
     throw new Error(
       payload?.error ||
         payload?.message ||
-        `${method} /api/v1/agent/inbox${route} failed with HTTP ${res.status}`,
+        `${method} ${new URL(url).pathname} failed with HTTP ${res.status}`,
     );
   }
   return payload?.data as T;
@@ -137,15 +146,66 @@ export function registerInboxCommand(program: Command) {
     .addHelpText(
       'after',
       `
-The inbox key comes from '${CLI_PRIMARY_BIN} connect hosted'. These commands use only that key
-(${AGENT_INBOX_KEY_ENV}, else the one '${CLI_PRIMARY_BIN} inbox login' saved), never a login.
+The inbox key comes from a pairing code ('${CLI_PRIMARY_BIN} inbox pair <code>', the command the
+owner hands the agent) or from '${CLI_PRIMARY_BIN} connect hosted'. These commands use only that
+key (${AGENT_INBOX_KEY_ENV}, else the one saved here), never a login.
 
 Examples:
+  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com
   ${CLI_PRIMARY_BIN} inbox login < key.txt
   ${CLI_PRIMARY_BIN} inbox list
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
   ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"`,
     );
+
+  inbox
+    .command('pair <code>')
+    .description(
+      'Redeem a one-time pairing code from the agent’s owner for its inbox key, and save that key here',
+    )
+    .option('--server <url>', 'LobeHub server the code belongs to (default: the configured one)')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (code: string, options: { json?: string | boolean; server?: string }) => {
+      try {
+        const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
+        // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
+        // without pairing (self-hosted) answers 404 with none.
+        const paired = await callInbox<{
+          agentId: string;
+          channelId?: string;
+          expiresAt: string | null;
+          key: string;
+          title: string;
+        }>({ serverUrl }, 'POST', '/api/agent/channel/pair', { code: code.trim() });
+        saveStoredKey({ key: paired.key, serverUrl });
+
+        const name = paired.title || paired.agentId;
+        if (options.json !== undefined) {
+          // The key itself stays in the saved file, out of the output an agent may echo.
+          outputJson(
+            {
+              agentId: paired.agentId,
+              channelId: paired.channelId,
+              expiresAt: paired.expiresAt,
+              serverUrl,
+              title: name,
+            },
+            jsonFields(options.json),
+          );
+          return;
+        }
+        console.log(
+          `${pc.green('✓')} Paired as ${pc.bold(name)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
+        );
+        console.log(
+          pc.dim(
+            `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
+          ),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    });
 
   inbox
     .command('login')
