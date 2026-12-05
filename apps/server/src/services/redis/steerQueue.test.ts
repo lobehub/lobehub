@@ -105,8 +105,13 @@ const createFakeRedis = () => {
       return returned.length;
     }
     if (script.includes('table.insert(items, item)')) {
-      const [op] = args;
-      return list.filter((item) => takes(item, op));
+      const [op, now] = args;
+      let items: string[] = [];
+      for (const batch of batchesOf(keys[1]).values()) {
+        if (batch.expiry > Number(now)) continue;
+        items = [...batch.items.filter((item) => !held(item) || takes(item, op)), ...items];
+      }
+      return [...items, ...list.filter((item) => takes(item, op))];
     }
     if (script.includes('local count = 0')) {
       const [op, now] = args;
@@ -178,6 +183,24 @@ describe('redisService.steerQueue', () => {
     await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('a'), entry('c')]);
     await expect(q.peek(scope, 'op-2')).resolves.toEqual([entry('b')]);
     expect(await ids()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('peeks at a lapsed batch first, as the drain will return it to the head', async () => {
+    vi.useFakeTimers({ now: 0 });
+    await q.append(scope, entry('steer'), 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+    await q.append(scope, entry('later'), 'op-1');
+
+    // Still leased: on its way into the run, so not the next one to take.
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('later')]);
+
+    vi.setSystemTime(10 * 60 * 1000);
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('steer'), entry('later')]);
+    // As the drain then takes them.
+    await expect(q.drain(scope, 'op-1', [], 'd2')).resolves.toEqual([
+      entry('steer'),
+      entry('later'),
+    ]);
   });
 
   it('drains what was queued behind the finishing run into a batch, once, in order', async () => {
