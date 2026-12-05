@@ -18,6 +18,8 @@ export type WorkspaceAuditAction =
   | 'workspace.settings_reset'
   | 'member.invited'
   | 'member.removed'
+  | 'member.restored'
+  | 'member.purged'
   | 'member.role_updated'
   | 'member.profile_updated'
   | 'member.joined'
