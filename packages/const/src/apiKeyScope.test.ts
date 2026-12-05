@@ -63,6 +63,9 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.list', 'query'],
     ['channel.sendMessage', 'mutation'],
     ['channel.toggleReaction', 'mutation'],
+    // publishing an artboard opens a public site; the user decides that
+    ['artboard.publish', 'mutation'],
+    ['artboard.unpublish', 'mutation'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -77,6 +80,14 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
+    // `lh artboard create|list|read|update|files`
+    ['artboard.create', 'mutation'],
+    ['artboard.list', 'query'],
+    ['artboard.read', 'query'],
+    ['artboard.update', 'mutation'],
+    ['artboard.writeFiles', 'mutation'],
+    ['artboard.prepareFileUploads', 'mutation'],
+    ['artboard.readFile', 'query'],
     ['channel.emoji.create', 'mutation'],
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
@@ -96,6 +107,8 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.packs', 'query'],
     ['device.listDevices', 'query'],
     ['agentTrace.listOperations', 'query'],
+    ['artboard.list', 'query'],
+    ['artboard.update', 'mutation'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);

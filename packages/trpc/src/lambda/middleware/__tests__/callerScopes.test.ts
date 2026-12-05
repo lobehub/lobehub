@@ -44,6 +44,11 @@ const testRouter = trpc.router({
   acceptance: trpc.router({ accept: authed.mutation(() => 'accepted') }),
   agentNotify: trpc.router({ notify: authed.mutation(principal) }),
   apiKey: trpc.router({ createApiKey: authed.mutation(() => 'minted') }),
+  artboard: trpc.router({
+    create: authed.mutation(() => 'created'),
+    list: authed.query(() => 'artboards'),
+    publish: authed.mutation(() => 'published'),
+  }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
   device: trpc.router({
@@ -114,6 +119,19 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(caller().agentTrace.listOperations()).resolves.toBe('traces');
     await expect(caller().device.listDevices()).resolves.toBe('devices');
     await expect(caller().device.browseDirectory()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  /**
+   * Regression: the guide sends device runs to `lh artboard`, and the caller scopes refused
+   * every artboard route. Publishing opens a public site, so it stays the user's call.
+   */
+  it('reaches artboards, but cannot publish one', async () => {
+    await expect(caller().artboard.list()).resolves.toBe('artboards');
+    await expect(caller().artboard.create()).resolves.toBe('created');
+    await expect(caller().artboard.publish()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('Ask the user to do this in LobeHub'),
+    });
   });
 
   /**

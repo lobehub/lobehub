@@ -100,6 +100,7 @@ export const API_KEY_SCOPES = [
  * the namespaces they gate.
  *
  * - `acceptance:*` — the acceptance and verify surfaces
+ * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
  * - `device:read` — listing the user's devices, to pick one for a run
  * - `emoji:write` — the user's own custom emojis
@@ -110,6 +111,8 @@ export const API_KEY_SCOPES = [
 export const INTERNAL_API_KEY_SCOPES = [
   'acceptance:read',
   'acceptance:write',
+  'artboard:read',
+  'artboard:write',
   'bot:message',
   'device:read',
   'emoji:write',
@@ -122,8 +125,8 @@ export type ApiKeyScope =
 /**
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
- * — tasks, documents, files, acceptance, bot messages, custom emojis, picking a
- * device and reading traces — so the run cannot reach the account's
+ * — tasks, documents, files, acceptance, artboards, bot messages, custom
+ * emojis, picking a device and reading traces — so the run cannot reach the account's
  * high-risk surfaces: workspace ownership and lifecycle, billing, member and
  * role management, API keys, OAuth apps and account deletion all stay closed,
  * as for any restricted key. Widen it per namespace when an agent needs more.
@@ -131,6 +134,7 @@ export type ApiKeyScope =
 export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'acceptance:write',
   'agent:write',
+  'artboard:write',
   'bot:message',
   'chat:write',
   'device:read',
@@ -331,7 +335,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // `auth.getScope` only reports which scope the presented credential runs
   // under, so any key — however narrow — can tell where its calls land
   auth: 'open',
-  artboard: 'blocked',
+  // `artboard:*` is internal, so restricted keys stay out; a device run's caller
+  // token drives artboards through `lh artboard`. Publishing stays blocked in
+  // TRPC_BLOCKED_PATH_PREFIXES.
+  artboard: rw('artboard:read', 'artboard:write'),
   artifactShare: rw('chat:read', null),
   // decrypts stored bot/messenger credentials and calls external channel APIs.
   // `bot:message` is internal, so restricted keys stay blocked
@@ -642,6 +649,10 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
  * blocked here by path prefix.
  */
 export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
+  // publishing opens a public site from the artboard's stored files, as
+  // `canvas` does; the user decides that in LobeHub
+  'artboard.publish',
+  'artboard.unpublish',
   // both return an unrestricted user JWT that passes `oidcAuth` as
   // non-API-key auth and would bypass the scope guard entirely
   'aiAgent.issueGatewayUserToken',
