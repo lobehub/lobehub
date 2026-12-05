@@ -1,5 +1,6 @@
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   NotificationSettings,
@@ -13,6 +14,7 @@ import type {
   WidgetDryRunGrant,
 } from '@lobechat/types';
 import {
+  applyFavoriteModel,
   applyHeteroPermissionModeDir,
   applyHeteroPlanModeDir,
   applyWorktreeModeDir,
@@ -586,6 +588,16 @@ export class UserModel {
         next: next === current ? prev : { ...prev, islandDismissals: next },
         result: next,
       };
+    })) ?? [];
+
+  /**
+   * Star or unstar a model of the model switch panel; returns the stored list. Same row lock as
+   * every other preference writer, so two clients starring at once both keep their star.
+   */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    (await this.mutatePreference((prev) => {
+      const favoriteModels = applyFavoriteModel(prev.favoriteModels, item, favorite);
+      return { next: { ...prev, favoriteModels }, result: favoriteModels };
     })) ?? [];
 
   /**

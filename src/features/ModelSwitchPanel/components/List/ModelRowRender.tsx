@@ -1,4 +1,4 @@
-import { Icon, Tag } from '@lobehub/ui';
+import { Flexbox, Icon, Tag } from '@lobehub/ui';
 import { LockIcon } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
 import { memo } from 'react';
@@ -6,7 +6,16 @@ import { memo } from 'react';
 import { ModelItemRender } from '@/components/ModelSelect';
 
 import { useModelEffortLabel } from '../../hooks/useModelEffortLabel';
+import { FavoriteToggle } from './FavoriteToggle';
 import { ImageOutputMark, ModelRowMeta } from './ModelRowMeta';
+
+/** The star of a row, absent where the panel offers no Favorites tab. */
+export interface RowFavorite {
+  favorite: boolean;
+  /** Show a set star only on hover, as in the Favorites tab where every row is starred. */
+  hideStarred?: boolean;
+  onToggle: () => void;
+}
 
 interface ModelRowRenderProps {
   /**
@@ -18,6 +27,7 @@ interface ModelRowRenderProps {
   badge?: string;
   /** The viewer cannot pick this model: a lock marks the row the panel dims. */
   disabled?: boolean;
+  favorite?: RowFavorite;
   isActive?: boolean;
   model: AiModelForSelect;
   newLabel: string;
@@ -41,6 +51,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
     activeEffortLabel,
     badge,
     disabled,
+    favorite,
     isActive,
     model,
     newLabel,
@@ -61,7 +72,10 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         secondaryText={(isActive && activeEffortLabel) || effortLabel}
         style={restricted ? RESTRICTED_STYLE : undefined}
         extra={
-          <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
+          <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+            <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
+            {favorite && <FavoriteToggle {...favorite} />}
+          </Flexbox>
         }
         nameSuffix={
           <>
