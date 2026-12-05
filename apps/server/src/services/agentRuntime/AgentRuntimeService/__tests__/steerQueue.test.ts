@@ -8,14 +8,20 @@ import { finishOperation } from '../executeStep/completion';
 import { prepareStepInput } from '../executeStep/prepare';
 import { injectQueuedFollowUp, readQueuedMessagesFlag } from '../operationControl';
 
-const { steerQueueLength, steerQueueSeal, steerQueueUnseal } = vi.hoisted(() => ({
+const { steerQueueLength, steerQueuePeek, steerQueueSeal, steerQueueUnseal } = vi.hoisted(() => ({
   steerQueueLength: vi.fn(),
+  steerQueuePeek: vi.fn(),
   steerQueueSeal: vi.fn(),
   steerQueueUnseal: vi.fn(),
 }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
-    steerQueue: { length: steerQueueLength, seal: steerQueueSeal, unseal: steerQueueUnseal },
+    steerQueue: {
+      length: steerQueueLength,
+      peek: steerQueuePeek,
+      seal: steerQueueSeal,
+      unseal: steerQueueUnseal,
+    },
   },
 }));
 
@@ -34,6 +40,7 @@ describe('server-side steer queue in the step loop', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     steerQueueLength.mockResolvedValue(0);
+    steerQueuePeek.mockResolvedValue([]);
     steerQueueSeal.mockResolvedValue(undefined);
     steerQueueUnseal.mockResolvedValue(undefined);
     readFollowUpMode.mockResolvedValue('steer');
@@ -45,11 +52,29 @@ describe('server-side steer queue in the step loop', () => {
     it('lets the run finish instead of handing its turn back for queued follow-ups', async () => {
       steerQueueLength.mockResolvedValue(2);
       const deps = {
-        coordinator: { hasQueuedMessages: vi.fn().mockResolvedValue(true) },
+        coordinator: {
+          getQueuedMessagesMode: vi.fn().mockResolvedValue(undefined),
+          hasQueuedMessages: vi.fn().mockResolvedValue(true),
+        },
         userId: 'user-1',
       } as any;
 
       await expect(readQueuedMessagesFlag(deps, 'op-1', 1, stateOf())).resolves.toBe(false);
+    });
+
+    it('joins a follow-up sent to steer (Cmd/Ctrl+Enter) into the running turn', async () => {
+      steerQueueLength.mockResolvedValue(1);
+      steerQueuePeek.mockResolvedValue([
+        { createdAt: 1, followUpMode: 'steer', id: 'a', userId: 'user-1' },
+      ]);
+      const deps = {
+        delegate: { injectQueuedFollowUp: vi.fn().mockResolvedValue({ messageId: 'm' }) },
+        userId: 'user-1',
+      } as any;
+
+      await expect(
+        injectQueuedFollowUp(deps, 'op-1', 2, stateOf({ status: 'running' })),
+      ).resolves.toEqual({ messageId: 'm' });
     });
 
     it('does not join a person’s follow-ups into the running turn', async () => {
@@ -88,11 +113,20 @@ describe('server-side steer queue in the step loop', () => {
   });
 
   describe('readQueuedMessagesFlag', () => {
-    const depsWithFlag = (flag: boolean) =>
+    const depsWithFlag = (flag: boolean, followUpMode?: 'queue' | 'steer') =>
       ({
-        coordinator: { hasQueuedMessages: vi.fn().mockResolvedValue(flag) },
+        coordinator: {
+          getQueuedMessagesMode: vi.fn().mockResolvedValue(followUpMode),
+          hasQueuedMessages: vi.fn().mockResolvedValue(flag),
+        },
         userId: 'user-1',
       }) as any;
+    const entry = (id: string, followUpMode?: 'queue' | 'steer') => ({
+      createdAt: 1,
+      id,
+      userId: 'user-1',
+      ...(followUpMode && { followUpMode }),
+    });
 
     it('hands the turn back when follow-ups wait in the server queue', async () => {
       steerQueueLength.mockResolvedValue(2);
@@ -128,6 +162,42 @@ describe('server-side steer queue in the step loop', () => {
         false,
       );
       expect(steerQueueLength).not.toHaveBeenCalled();
+    });
+
+    describe('with a follow-up sent the other way (Cmd/Ctrl+Enter)', () => {
+      it('lets the run finish for a client follow-up sent to queue, in Steer mode', async () => {
+        await expect(
+          readQueuedMessagesFlag(depsWithFlag(true, 'queue'), 'op-1', 1, stateOf()),
+        ).resolves.toBe(false);
+      });
+
+      it('hands the turn back for a client follow-up sent to steer, in Queue mode', async () => {
+        readFollowUpMode.mockResolvedValue('queue');
+
+        await expect(
+          readQueuedMessagesFlag(depsWithFlag(true, 'steer'), 'op-1', 1, stateOf()),
+        ).resolves.toBe(true);
+        expect(readFollowUpMode).not.toHaveBeenCalled();
+      });
+
+      it('lets the run finish when the server queue starts with one sent to queue', async () => {
+        steerQueueLength.mockResolvedValue(2);
+        steerQueuePeek.mockResolvedValue([entry('a', 'queue'), entry('b')]);
+
+        await expect(
+          readQueuedMessagesFlag(depsWithFlag(false), 'op-1', 1, stateOf()),
+        ).resolves.toBe(false);
+      });
+
+      it('hands the turn back when the server queue starts with one sent to steer, in Queue mode', async () => {
+        readFollowUpMode.mockResolvedValue('queue');
+        steerQueueLength.mockResolvedValue(1);
+        steerQueuePeek.mockResolvedValue([entry('a', 'steer')]);
+
+        await expect(
+          readQueuedMessagesFlag(depsWithFlag(false), 'op-1', 1, stateOf()),
+        ).resolves.toBe(true);
+      });
     });
 
     it('keeps the run going when the queue cannot be read', async () => {

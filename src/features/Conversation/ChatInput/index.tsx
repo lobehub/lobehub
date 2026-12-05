@@ -36,6 +36,8 @@ import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { buildMessageContextSelections } from '../../ChatInput/utils/contextSelections';
 import WideScreenContainer from '../../WideScreenContainer';
@@ -65,6 +67,7 @@ import {
   clearSentAttachments,
   getContextWindow,
   getConversationSendButtonProps,
+  getSendFollowUpMode,
   partitionSendableUploads,
   toChatInputMessages,
 } from './utils';
@@ -354,6 +357,15 @@ const ChatInput = memo<ChatInputProps>(
       return !hasText && !hasFiles && !hasContextSelections;
     }, [customDisabled, disableQueue, disableSend, isWorktreePending, storeApi]);
     /**
+     * Cmd/Ctrl+Enter sends with the opposite Follow-up behavior while a run is
+     * going here (the send would wait behind it). With nothing running the key
+     * breaks the line as before.
+     */
+    const resolveAlternateSend = useCallback(() => {
+      const { context: liveContext } = storeApi.getState();
+      return operationSelectors.isInputLoadingByContext(liveContext)(useChatStore.getState());
+    }, [storeApi]);
+    /**
      * Uploads still running at Send: the message normally goes out at once and shows
      * in the conversation from the local previews while they finish. These sends
      * keep the composer until the uploads settle instead:
@@ -377,7 +389,7 @@ const ChatInput = memo<ChatInputProps>(
 
     // Send handler - gets message, clears editor immediately, then sends
     const handleSend: SendButtonHandler = useCallback(
-      async ({ clearContent, getMarkdownContent, getEditorData }) => {
+      async ({ alternate, clearContent, getMarkdownContent, getEditorData }) => {
         // Host surface is read-only (e.g. page locked) — block Enter too, not
         // just the grayed-out button.
         if (disableSend || isWorktreePending) return;
@@ -508,9 +520,16 @@ const ChatInput = memo<ChatInputProps>(
         if (handoff.clearEditor) clearContent();
         clearSentAttachments(fileStore, contextKey, currentFileList);
 
+        // Cmd/Ctrl+Enter during a run sends with the opposite Follow-up behavior.
+        const followUpMode = getSendFollowUpMode(
+          alternate,
+          userGeneralSettingsSelectors.followUpBehavior(useUserStore.getState()),
+        );
+
         // Fire and forget - send with captured message
         await sendMessage({
           contextSelections,
+          ...(followUpMode && { followUpMode }),
           editorData,
           files: currentFileList,
           message,
@@ -673,6 +692,8 @@ const ChatInput = memo<ChatInputProps>(
         leftActions={leftActions}
         mentionItems={mentionItems}
         queueSendWhileUploading={shouldQueueSendWhileUploading}
+        // A surface that blocks sends during a run has no follow-up to send another way.
+        resolveAlternateSend={disableQueue ? undefined : resolveAlternateSend}
         resolveSendBlocked={resolveSendBlocked}
         rightActions={rightActions}
         sendButtonProps={sendButtonProps}

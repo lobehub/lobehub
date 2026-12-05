@@ -735,6 +735,17 @@ describe('restoreServerQueuedMessages', () => {
     expect(queue()).toEqual([expect.objectContaining({ id: 'q1', serverDelivering: true })]);
   });
 
+  it('brings back the behavior it was sent with (Cmd/Ctrl+Enter), so the tray says what it does', async () => {
+    vi.spyOn(aiAgentService, 'listQueuedFollowUps')
+      .mockResolvedValueOnce([pending('q1', { followUpMode: 'queue' })])
+      .mockResolvedValue([pending('q1', { followUpMode: 'queue' })]);
+    startRun();
+
+    await restoreServerQueuedMessages(get, context);
+
+    expect(queue()[0]).toMatchObject({ followUpMode: 'queue', id: 'q1' });
+  });
+
   it('brings back the composer state and selections it was sent with', async () => {
     const editorData = { root: { type: 'root' } };
     vi.spyOn(aiAgentService, 'listQueuedFollowUps')

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     }),
     getMessages: vi.fn(() => []),
     inputCompletionError: undefined as { message: string } | undefined,
+    resolveAlternateSend: undefined as (() => boolean) | undefined,
     inputCompletionErrorDismissed: false,
     pauseInputCompletion: vi.fn((error: { message: string }) => {
       chatInputState.inputCompletionError = error;
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => {
     chainInputCompletion: vi.fn(),
     chatInputState,
     generateJSON: vi.fn(),
+    handleSendButton: vi.fn(),
     inputCompletionConfig: {
       enabled: false,
       model: 'gpt-4o-mini',
@@ -112,7 +114,7 @@ vi.mock('@lobechat/prompts', () => ({
 vi.mock('@lobechat/utils', () => ({
   isRecord: (value: unknown): value is Record<PropertyKey, unknown> =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value),
-  isCommandPressed: vi.fn(() => false),
+  isCommandPressed: vi.fn((event: Partial<KeyboardEvent>) => !!event.metaKey),
   merge: vi.fn((...args) => Object.assign({}, ...args)),
 }));
 vi.mock('@lobehub/editor', () => ({
@@ -232,7 +234,7 @@ vi.mock('../store', () => {
     disableSlash: true,
     editor,
     expand: false,
-    handleSendButton: vi.fn(),
+    handleSendButton: mocks.handleSendButton,
     slashMenuRef: { current: null },
     slashPlacement: 'top',
     updateMarkdownContent: vi.fn(),
@@ -316,6 +318,44 @@ describe('ChatInput InputEditor', () => {
         name: 'InputCompletion',
         schema: { type: 'object' },
       },
+    });
+  });
+
+  describe('Cmd/Ctrl+Enter where Enter sends', () => {
+    const pressCommandEnter = async () => {
+      render(<InputEditor />);
+      const { onPressEnter } = (await getEditorProps()) as {
+        onPressEnter: (params: { event: Partial<KeyboardEvent> }) => boolean | undefined;
+      };
+      let handled: boolean | undefined;
+      act(() => {
+        handled = onPressEnter({ event: { ctrlKey: true, metaKey: true, shiftKey: false } });
+      });
+      return handled;
+    };
+
+    beforeEach(() => {
+      mocks.handleSendButton.mockClear();
+      mocks.chatInputState.resolveAlternateSend = undefined;
+    });
+
+    it('sends the alternate way when the host offers it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => true;
+
+      expect(await pressCommandEnter()).toBe(true);
+      expect(mocks.handleSendButton).toHaveBeenCalledWith({ alternate: true });
+    });
+
+    it('breaks the line as before when the host does not offer it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => false;
+
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
+    });
+
+    it('breaks the line as before when the host has no alternate send', async () => {
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
     });
   });
 

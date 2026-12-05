@@ -2076,6 +2076,8 @@ export default {
   'globalApproval.userRequestLabel': 'Request',
   'followUpPlaceholder': 'Follow up.',
   'followUpPlaceholderHeterogeneous': 'Follow up.',
+  'followUpPlaceholderAlternate.queue': 'Follow up. <key/> to queue it instead',
+  'followUpPlaceholderAlternate.steer': 'Follow up. <key/> to steer the current run instead',
   'sendPlaceholder': 'Ask, create, or start a task, <hotkey><hotkey/>',
   'sendPlaceholderChat': 'Ask, search, or brainstorm, <hotkey><hotkey/>',
   'sendPlaceholderChatWithAgentAssignment':

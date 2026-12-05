@@ -1,5 +1,5 @@
 import { type AgentState } from '@lobechat/agent-runtime';
-import { type UIChatMessage } from '@lobechat/types';
+import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
 import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
@@ -306,8 +306,19 @@ export class AgentRuntimeCoordinator {
   /**
    * Record whether the client holds user messages queued behind the operation.
    */
-  async setQueuedMessages(operationId: string, pending: boolean): Promise<void> {
-    return this.stateManager.setQueuedMessages(operationId, pending);
+  async setQueuedMessages(
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ): Promise<void> {
+    return this.stateManager.setQueuedMessages(operationId, pending, followUpMode);
+  }
+
+  /**
+   * The Follow-up behavior the client flagged its queued messages with.
+   */
+  async getQueuedMessagesMode(operationId: string): Promise<FollowUpBehavior | undefined> {
+    return this.stateManager.getQueuedMessagesMode(operationId);
   }
 
   /**
