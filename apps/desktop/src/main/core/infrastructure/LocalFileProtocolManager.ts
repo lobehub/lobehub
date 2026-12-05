@@ -479,10 +479,13 @@ export class LocalFileProtocolManager {
     if (!fileStat.isFile()) return null;
     // Reject by size before reading: the renderer's limit check only runs after
     // the whole file has been read and base64-encoded into a gateway response.
-    if (fileStat.size > externalAssetByteLimit(maxBytes)) {
+    const limit = externalAssetByteLimit(maxBytes);
+    if (fileStat.size > limit) {
       throw new Error('File is too large to publish');
     }
     const buffer = await readFile(realFilePath);
+    // The file can grow between the stat and the read: judge what was read.
+    if (buffer.length > limit) throw new Error('File is too large to publish');
 
     return {
       buffer,

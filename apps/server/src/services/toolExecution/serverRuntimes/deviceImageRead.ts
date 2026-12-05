@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { getLocalImageMimeType, MAX_IMAGE_READ_BYTES } from '@lobechat/local-file-shell/read-image';
+import { FileSource } from '@lobechat/types';
 import debug from 'debug';
 import { basename, dirname, isAbsolute } from 'pathe';
 
-import type { LobeChatDatabase } from '@/database/type';
+import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
+import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { FileService } from '@/server/services/file';
 
@@ -88,16 +90,31 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
       log('device image read failed for %s: %s', path, read.error);
       return result;
     }
-    const size = Buffer.byteLength(read.base64, 'base64');
-    if (!size || size > MAX_IMAGE_READ_BYTES) return result;
+    const buffer = Buffer.from(read.base64, 'base64');
+    if (!buffer.length || buffer.length > MAX_IMAGE_READ_BYTES) return result;
 
     const fileType = read.contentType?.startsWith('image/') ? read.contentType : mediaType;
     const filename = basename(path);
-    const fileService = new FileService(serverDB, userId, await getContentWorkspaceId());
-    const { fileId, url } = await fileService.uploadBase64(
-      read.base64,
-      `files/${new Date().toISOString().slice(0, 10)}/${randomUUID()}/${filename}`,
-      { fileType },
+    // Stored like an exportFile upload: inside the user's quota, private to
+    // them, and kept out of the library as a tool result.
+    const workspaceId = await getContentWorkspaceId();
+    const pathname = `files/${userId}/${randomUUID()}/${filename}`;
+    const quotaCheck = (transaction?: Transaction) =>
+      businessFileUploadCheck({
+        actualSize: buffer.length,
+        inputSize: buffer.length,
+        transaction,
+        url: pathname,
+        userId,
+        workspaceId,
+      });
+    await quotaCheck();
+    const { fileId, url } = await new FileService(serverDB, userId, workspaceId).uploadFromBuffer(
+      buffer,
+      fileType,
+      pathname,
+      quotaCheck,
+      { source: FileSource.ToolResult, visibility: 'private' },
     );
 
     // The text window of the placeholder goes; anything else the run attached
