@@ -5450,7 +5450,6 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
       ];
       const store = createMockStore({
         drainQueuedMessages: vi.fn(() => queued),
-        queuedMessages: { 'main_agent-1_topic-1': queued },
         updateTopicMetadata: vi.fn().mockRejectedValue(new Error('metadata save boom')),
       });
       const get = vi.fn(() => store);
@@ -5501,7 +5500,6 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
       ];
       const store = createMockStore({
         drainQueuedMessages: vi.fn(() => queued),
-        queuedMessages: { 'main_agent-1_topic-1': queued },
       });
       const get = vi.fn(() => store);
 
