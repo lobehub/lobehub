@@ -99,7 +99,13 @@ export class AgentAvailabilityService {
     // (possibly stale) device binding says nothing about it: judge the pool.
     // Where pools are closed, a persisted binding counts for nothing.
     const poolsOpen = visible.some((agent) => agent.agencyConfig?.accountPoolId)
-      ? (await getAccountPoolFeatures(this.userId, this.workspaceId).catch(() => null))?.enabled
+      ? (
+          await getAccountPoolFeatures(this.userId, this.workspaceId).catch((error) => {
+            // A failed read is not a closed flag: leave a trace before the fallback device path.
+            log('account pool feature gate read failed; judging by device binding: %O', error);
+            return null;
+          })
+        )?.enabled
       : false;
     const poolByAgent = new Map(
       visible
