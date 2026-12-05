@@ -313,6 +313,24 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       expect(cascadeOnCompletion).not.toHaveBeenCalled();
     });
 
+    it('still cancels the task when the requesting run then fails', async () => {
+      const task = baseTask({
+        automationMode: null,
+        context: { cancellation: { requestedByOperationId: 'op-1' } },
+      });
+      cancelIfCancellationRequested.mockResolvedValue({ ...task, status: 'canceled' });
+      findById.mockResolvedValue(task);
+
+      await service.onTopicComplete(createErrorParams('manual'));
+
+      expect(cancelIfCancellationRequested).toHaveBeenCalledWith('task-1', 'op-1');
+      // Not paused for the failure: the user asked for the task to be canceled.
+      expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
+      expect(taskSettled).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'canceled', taskIds: ['task-1'] }),
+      );
+    });
+
     it('ignores a cancellation request left by an earlier run', async () => {
       const task = baseTask({
         automationMode: null,

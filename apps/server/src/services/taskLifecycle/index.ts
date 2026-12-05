@@ -426,6 +426,8 @@ export class TaskLifecycleService {
         ))
       )
         return;
+      // A cancel the run asked for still applies when the run then fails.
+      if (await cancelOnOwnRunEnd(this, currentTask, params.operationId)) return;
 
       const errorText = errorMessage || 'Unknown error';
 
