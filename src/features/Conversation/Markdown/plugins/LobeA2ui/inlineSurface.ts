@@ -4,6 +4,15 @@ import { Allow, parse as parsePartialJson } from 'partial-json';
 
 export const A2UI_FENCE_LANGUAGE = 'a2ui';
 
+export const INLINE_VARIANTS = ['flat', 'card', 'floor'] as const;
+
+export type InlineVariant = (typeof INLINE_VARIANTS)[number];
+
+export const readInlineVariant = (meta: unknown): InlineVariant => {
+  const word = typeof meta === 'string' ? meta.trim().split(/\s+/)[0]?.toLowerCase() : undefined;
+  return INLINE_VARIANTS.find((variant) => variant === word) ?? 'flat';
+};
+
 const hashSource = (source: string) => {
   let hash = 5381;
   for (let index = 0; index < source.length; index++) {
