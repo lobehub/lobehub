@@ -966,6 +966,29 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+claude-opus-4-1-20250805,+claude-opus-4-20250514=claude-opus-4`
 
+## Brocoding
+
+### `BROCODING_API_KEY`
+
+- Type: Required for server-side use.
+- Description: The Brocoding API key. A non-empty value enables the provider in the server configuration; `ENABLED_BROCODING` is derived from this key rather than being an independent switch. Users can instead enter their own key in the provider settings. Brocoding requires the key for `/v1/models` as well as for chat requests.
+- Default: -
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `BROCODING_PROXY_URL`
+
+- Type: Optional
+- Description: The base URL of the Brocoding gateway. Point this at a mirror or a proxy reachable from the LobeHub server; it defaults to the official gateway when unset.
+- Default: `https://brocod.ing/v1`
+- Example: `https://brocod.ing/v1`
+
+### `BROCODING_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the Brocoding model list. Use `+` to add a model, `-` to hide a model, and `model_name=display_name` to customize the display name of a model. Separate multiple entries with commas. The definition syntax follows the same rules as other providers' model lists.
+- Default: `-`
+- Example: `-all,+claude-opus-5.5,+deepseek-v4.1=DeepSeek V4.1`
+
 ## Straico
 
 ### `STRAICO_API_KEY`

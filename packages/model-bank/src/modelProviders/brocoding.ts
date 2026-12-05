@@ -5,7 +5,7 @@ const Brocoding: ModelProviderCard = {
   chatModels: [],
   checkModel: 'gpt-6.2-sol',
   description:
-    'Brocoding is an OpenAI-compatible gateway offering frontier models from Anthropic, OpenAI, Google, DeepSeek and more through a single API key.',
+    'OpenAI-compatible AI API gateway: Claude, GPT, Gemini, DeepSeek, Grok and image models with one key, pay per token.',
   enabled: true,
   id: 'brocoding',
   modelList: { showModelFetcher: true },
