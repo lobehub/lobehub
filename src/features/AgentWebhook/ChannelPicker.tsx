@@ -129,9 +129,7 @@ const ChannelPicker = ({
         {!!error && channels.length === 0 && (
           <Flexbox align={'center'} gap={8} paddingBlock={12}>
             <Text type={'danger'}>{t('webhook.route.form.channel.loadFailed')}</Text>
-            <Button size={'small'} onClick={onRetry}>
-              {t('webhook.route.form.channel.retry')}
-            </Button>
+            <Button onClick={onRetry}>{t('webhook.route.form.channel.retry')}</Button>
           </Flexbox>
         )}
       </Flexbox>
