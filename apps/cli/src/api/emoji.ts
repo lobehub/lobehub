@@ -3,8 +3,12 @@ import { getTrpcClient } from './client';
 
 export interface CustomEmoji {
   animated: boolean;
+  /** Unicode emojis it answers to; absent from servers older than the field. */
+  boundEmojis?: string[];
   height: number | null;
   id: string;
+  /** What it shows; absent from servers older than the field. */
+  keywords?: string[];
   name: string;
   removed: boolean;
   url: string;
@@ -39,7 +43,7 @@ interface Mutation<Input, Output> {
  */
 export interface EmojiApi {
   'emoji.create': Mutation<
-    { fileId: string; name?: string; packId?: string },
+    { boundEmojis?: string[]; fileId: string; keywords?: string[]; name?: string; packId?: string },
     { data: SavedEmoji }
   >;
   'emoji.createPack': Mutation<{ title: string }, { data: EmojiPack }>;

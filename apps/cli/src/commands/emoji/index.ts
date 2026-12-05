@@ -6,12 +6,14 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
-import { type EmojiApi, getEmojiApi, type SavedEmoji } from '../../api/emoji';
-import { confirm, outputJson, printTable } from '../../utils/format';
+import { type CustomEmoji, type EmojiApi, getEmojiApi, type SavedEmoji } from '../../api/emoji';
+import { confirm, outputJson } from '../../utils/format';
 import { log } from '../../utils/logger';
 import { uploadFileBuffer } from '../../utils/uploadLocalFile';
 import { parseImageParams } from '../generate/image';
+import { fstikNameStem, importFstikSet, parseFstikSetName } from './fstik';
 import { drawSticker, parseStickerSpec, resolveReference, stickerPrompt } from './make';
+import { EMOJI_EXTENSIONS, MANIFEST_FILE, readManifest, resolveStickerFile } from './manifest';
 
 /** The server's limits, checked first so a refused image is not uploaded. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -26,6 +28,23 @@ const fail = (message: string): never => {
 
 /** What a Channel message carries to show the emoji; alone in a message it is a sticker. */
 const token = (emoji: { id: string; name: string }) => `<:${emoji.name}:${emoji.id}>`;
+
+/** `收到, 敬礼` → `['收到', '敬礼']`. */
+const splitList = (value?: string) =>
+  value
+    ?.split(/[,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+/** One emoji as an agent reads it: the token to send, then what it shows and answers to. */
+const describe = (emoji: CustomEmoji) =>
+  [token(emoji), emoji.keywords?.join('/'), emoji.boundEmojis?.join('')].filter(Boolean).join(' ');
+
+interface EmojiMeta {
+  boundEmojis?: string[];
+  keywords?: string[];
+  name?: string;
+}
 
 type Outcome = { error: string; source: string } | (SavedEmoji & { source: string });
 
@@ -75,7 +94,7 @@ const PACK_OPTION = [
 
 const createEmoji = async (
   image: { buffer: Buffer; fileName: string; fileType: string },
-  name?: string,
+  meta: EmojiMeta,
   packId?: string,
 ): Promise<SavedEmoji> => {
   if (!FILE_TYPES.has(image.fileType))
@@ -84,7 +103,17 @@ const createEmoji = async (
   const [client, api] = await Promise.all([getTrpcClient(), getEmojiApi()]);
   // Filed as a run's output, which keeps the upload out of the resource library.
   const file = await uploadFileBuffer(client, image, { source: 'tool-result' });
-  return (await api['emoji.create'].mutate({ fileId: file.id, name, packId })).data;
+  const { boundEmojis, keywords, name } = meta;
+  return (
+    await api['emoji.create'].mutate({
+      fileId: file.id,
+      name,
+      packId,
+      // Left out when empty, so a server older than these fields still takes the call.
+      ...(keywords?.length ? { keywords } : {}),
+      ...(boundEmojis?.length ? { boundEmojis } : {}),
+    })
+  ).data;
 };
 
 export const registerEmojiCommand = (program: Command) => {
@@ -95,45 +124,155 @@ export const registerEmojiCommand = (program: Command) => {
 
   emoji
     .command('list')
-    .description('List your emojis, newest first')
+    .description(
+      'List your emojis by pack, one per line as an agent sends it: the token, then what it shows',
+    )
+    .option('--pack <name>', 'Only this pack ("Favorites" for your loose emojis)')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (options: { json?: boolean | string }) => {
+    .action(async (options: { json?: boolean | string; pack?: string }) => {
       const api = await getEmojiApi();
-      const { data } = await api['emoji.favorites'].query();
+      const [{ data: favorites }, { data: packs }] = await Promise.all([
+        api['emoji.favorites'].query(),
+        api['emoji.packs'].query(),
+      ]);
+      const groups = [
+        { emojis: favorites, title: 'Favorites' },
+        ...packs.map((pack) => ({ emojis: pack.emojis, title: pack.title })),
+      ].filter((group) => !options.pack || group.title === options.pack.trim());
+      if (options.pack && groups.length === 0) return fail(`No pack named "${options.pack}"`);
+
       if (options.json !== undefined)
         return outputJson(
-          data.map((item) => ({ ...item, token: token(item) })),
+          groups.flatMap((group) =>
+            group.emojis.map((item) => ({ ...item, pack: group.title, token: token(item) })),
+          ),
           options.json,
         );
-      if (data.length === 0) return console.log('No emojis yet.');
-      printTable(
-        data.map((item) => [item.name, item.id, item.animated ? 'yes' : '']),
-        ['NAME', 'ID', 'ANIMATED'],
-      );
+      if (groups.every((group) => group.emojis.length === 0)) return console.log('No emojis yet.');
+      for (const group of groups) {
+        if (group.emojis.length === 0) continue;
+        console.log(pc.bold(`${group.title} (${group.emojis.length})`));
+        for (const item of group.emojis) console.log(`  ${describe(item)}`);
+      }
     });
 
   emoji
-    .command('add <files...>')
-    .description('Add local images to your emojis (PNG, JPEG, GIF or WebP, at most 2 MB each)')
+    .command('add [files...]')
+    .description(
+      'Add local images to your emojis (PNG, JPEG, GIF or WebP, at most 2 MB each), or a whole set from a manifest',
+    )
     .option('--name <name>', 'Name for a single image (default: its file name)')
+    .option('--keywords <list>', 'What a single image shows, comma-separated, e.g. "收到,敬礼"')
+    .option(
+      '--manifest <file>',
+      `Add every sticker a ${MANIFEST_FILE} lists (from "lh emoji import"), with its name and keywords; its title is the pack unless --pack gives one`,
+    )
     .option(...PACK_OPTION)
     .option('--json', 'Output JSON')
-    .action(async (files: string[], options: { json?: boolean; name?: string; pack?: string }) => {
-      if (options.name && files.length > 1) return fail('--name takes a single image');
-      const packId = await resolvePack(await getEmojiApi(), options.pack);
-      const outcomes: Outcome[] = [];
-      for (const file of files)
-        outcomes.push(
-          await attempt(file, async () => {
-            if ((await stat(file)).size > MAX_FILE_BYTES)
-              throw new Error('An emoji image is at most 2 MB');
-            const buffer = await readFile(file);
-            const fileName = path.basename(file);
-            const fileType = await resolveMimeType(fileName, buffer);
-            return createEmoji({ buffer, fileName, fileType }, options.name, packId);
-          }),
+    .action(
+      async (
+        files: string[],
+        options: {
+          json?: boolean;
+          keywords?: string;
+          manifest?: string;
+          name?: string;
+          pack?: string;
+        },
+      ) => {
+        const single = { keywords: splitList(options.keywords), name: options.name };
+        let items: { file: string; meta: EmojiMeta; source: string }[];
+        let packName = options.pack;
+        if (options.manifest) {
+          if (files.length > 0 || single.name || single.keywords)
+            return fail('--manifest takes no files, --name or --keywords');
+          let manifest;
+          try {
+            manifest = await readManifest(options.manifest);
+          } catch (error) {
+            return fail((error as Error).message);
+          }
+          const dir = path.dirname(options.manifest);
+          packName ??= manifest.title;
+          items = manifest.stickers.map(({ file, ...meta }) => ({
+            file: path.join(dir, file),
+            meta,
+            source: file,
+          }));
+        } else {
+          if (files.length === 0) return fail('Give image files, or --manifest');
+          if ((single.name || single.keywords) && files.length > 1)
+            return fail('--name and --keywords take a single image');
+          items = files.map((file) => ({ file, meta: single, source: file }));
+        }
+
+        const packId = await resolvePack(await getEmojiApi(), packName);
+        const outcomes: Outcome[] = [];
+        for (const item of items)
+          outcomes.push(
+            await attempt(item.source, async () => {
+              const file = options.manifest
+                ? await resolveStickerFile(path.dirname(item.file), path.basename(item.file))
+                : item.file;
+              if ((await stat(file)).size > MAX_FILE_BYTES)
+                throw new Error('An emoji image is at most 2 MB');
+              const buffer = await readFile(file);
+              const fileName = path.basename(file);
+              const fileType = await resolveMimeType(fileName, buffer);
+              return createEmoji({ buffer, fileName, fileType }, item.meta, packId);
+            }),
+          );
+        report(outcomes, options.json);
+      },
+    );
+
+  const importCommand = emoji
+    .command('import')
+    .description(
+      `Download a sticker set with a ${MANIFEST_FILE} to edit, then add it with "lh emoji add --manifest"`,
+    );
+
+  importCommand
+    .command('fstik <set>')
+    .description(
+      'Download a set from fstik.app (its page URL or set name). Video stickers come as WebM: convert them to animated WebP before adding',
+    )
+    .option('-o, --out <dir>', 'Directory to download into (default: ./<set name>)')
+    .option('--force', 'Overwrite an earlier import in that directory, edited names included')
+    .option('--json', 'Output JSON')
+    .action(async (set: string, options: { force?: boolean; json?: boolean; out?: string }) => {
+      let manifest;
+      let dir = options.out;
+      try {
+        dir ??= fstikNameStem(parseFstikSetName(set));
+        manifest = await importFstikSet(
+          set,
+          dir,
+          (done, total) => {
+            if (!options.json && process.stdout.isTTY)
+              process.stdout.write(pc.dim(`\rDownloading ${done}/${total}…`));
+          },
+          { force: options.force },
         );
-      report(outcomes, options.json);
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+      const manifestPath = path.join(dir, MANIFEST_FILE);
+      const toConvert = manifest.stickers.filter(
+        ({ file }) => !EMOJI_EXTENSIONS.includes(path.extname(file).toLowerCase()),
+      ).length;
+      if (options.json) return outputJson({ dir, manifest: manifestPath, toConvert, ...manifest });
+      if (process.stdout.isTTY) process.stdout.write('\n');
+      console.log(
+        `${pc.green('✓')} ${manifest.stickers.length} stickers of ${pc.bold(manifest.title ?? set)} in ${dir}`,
+      );
+      if (toConvert > 0)
+        console.log(
+          `${toConvert} of them are video or animated stickers. Convert each to an animated WebP of the same name first, e.g. with ffmpeg and img2webp:\n  ffmpeg -c:v libvpx-vp9 -i 01.webm -vf fps=20 frames/%03d.png && img2webp -loop 0 -lossy -q 75 -d 50 frames/*.png -o 01.webp`,
+        );
+      console.log(
+        `Edit names and keywords in ${manifestPath}, then run: lh emoji add --manifest ${manifestPath}`,
+      );
     });
 
   emoji
@@ -213,7 +352,7 @@ export const registerEmojiCommand = (program: Command) => {
               const { buffer, extension, fileType } = drawing.value;
               return createEmoji(
                 { buffer, fileName: `${prompt}.${extension}`, fileType },
-                name,
+                { name },
                 packId,
               );
             }),
