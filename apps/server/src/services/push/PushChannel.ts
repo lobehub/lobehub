@@ -158,7 +158,14 @@ export class PushChannel {
 
     const payload = {
       ...ctx.pushPresentation?.data,
-      aps: { alert: { body: ctx.content, title: ctx.title }, sound: 'default' },
+      aps: {
+        'alert': { body: ctx.content, title: ctx.title },
+        // Lets the app's notification service extension decorate the alert
+        // (for example with the sender) before it is shown. Without an
+        // extension iOS shows the alert unchanged.
+        'mutable-content': 1,
+        'sound': 'default',
+      },
       notificationId: ctx.notificationId,
       type: ctx.type,
       url: ctx.actionUrl,
