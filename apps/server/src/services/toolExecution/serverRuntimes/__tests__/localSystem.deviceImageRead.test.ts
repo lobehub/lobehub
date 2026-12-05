@@ -13,6 +13,7 @@ import {
   readLocalImageFile,
 } from '@lobechat/local-file-shell/read-image';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+import { FileSource } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readExternalAssetForPublish } from '@/server/services/deviceGateway/projectFiles';
@@ -22,7 +23,8 @@ import { type ToolExecutionContext } from '../../types';
 const mocks = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
   invokeRpc: vi.fn(),
-  uploadBase64: vi.fn(),
+  quota: vi.fn(),
+  upload: vi.fn(),
 }));
 
 vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
@@ -40,9 +42,10 @@ vi.mock('@/server/services/deviceGateway', () => ({
 }));
 vi.mock('@/server/services/file', () => ({
   FileService: class {
-    uploadBase64 = mocks.uploadBase64;
+    uploadFromBuffer = mocks.upload;
   },
 }));
+vi.mock('@/business/server/lambda-routers/file', () => ({ businessFileUploadCheck: mocks.quota }));
 
 const { localSystemRuntime } = await import('../localSystem');
 
@@ -94,7 +97,7 @@ beforeEach(async () => {
       return { error: (error as Error).message, success: false };
     }
   });
-  mocks.uploadBase64.mockResolvedValue({
+  mocks.upload.mockResolvedValue({
     fileId: 'file_cover',
     url: 'https://files.example.com/cover.jpg',
   });
@@ -116,10 +119,16 @@ describe('readFile of an image on a device that cannot upload it', () => {
         params: { maxBytes: MAX_IMAGE_READ_BYTES, path: file, workingDirectory: dir },
       },
     );
-    expect(mocks.uploadBase64).toHaveBeenCalledWith(
-      jpg.toString('base64'),
-      expect.stringMatching(/\/cover\.jpg$/),
-      { fileType: 'image/jpeg' },
+    // Stored like an exportFile upload: quota-checked, private, out of the library.
+    expect(mocks.quota).toHaveBeenCalledWith(
+      expect.objectContaining({ actualSize: jpg.length, userId: 'user-1' }),
+    );
+    expect(mocks.upload).toHaveBeenCalledWith(
+      jpg,
+      'image/jpeg',
+      expect.stringMatching(/^files\/user-1\/.+\/cover\.jpg$/),
+      expect.any(Function),
+      { source: FileSource.ToolResult, visibility: 'private' },
     );
     expect(result).toMatchObject({ content: '[Image: cover.jpg]', success: true });
     expect(result.state).toMatchObject({
@@ -174,7 +183,15 @@ describe('readFile of an image on a device that cannot upload it', () => {
 
     expect(result.content).toContain('upload unavailable');
     expect(result.state.images).toBeUndefined();
-    expect(mocks.uploadBase64).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('keeps the placeholder when the upload would exceed the storage quota', async () => {
+    mocks.quota.mockRejectedValueOnce(new Error('Storage quota exceeded'));
+    const result = await readFile({ path: path.join(dir, 'cover.jpg') });
+
+    expect(result.content).toContain('upload unavailable');
+    expect(mocks.upload).not.toHaveBeenCalled();
   });
 
   it('leaves an image the device uploaded itself alone', async () => {
