@@ -39,7 +39,8 @@ describe('TaskModel.cancelIfCancellationRequested', () => {
     const canceled = await model.cancelIfCancellationRequested(task.id, 'op-self');
 
     expect(canceled?.status).toBe('canceled');
-    expect((canceled?.context as any)?.cancellation?.requestedByOperationId).toBeNull();
+    // The consumed request is removed, not nulled, so the context keeps its typed shape.
+    expect(canceled?.context).not.toHaveProperty('cancellation');
     // Other context namespaces survive.
     expect((canceled?.context as any)?.scheduler).toEqual({ tickMessageId: 'msg-1' });
   });

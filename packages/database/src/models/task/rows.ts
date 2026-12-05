@@ -349,7 +349,7 @@ export const completeIfCompletionRequested = async (
 
 /** `context.cancellation.requestedByOperationId` — the run a deferred cancellation waits for. */
 const cancellationRequest = sql`${tasks.context} -> 'cancellation' ->> 'requestedByOperationId'`;
-const withoutCancellationRequest = sql`jsonb_set(${tasks.context}, '{cancellation,requestedByOperationId}', 'null'::jsonb)`;
+const withoutCancellationRequest = sql`${tasks.context} #- '{cancellation}'`;
 
 /**
  * Cancels a running task whose deferred cancellation `operationId` still
