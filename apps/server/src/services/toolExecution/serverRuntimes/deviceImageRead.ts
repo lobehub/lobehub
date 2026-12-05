@@ -68,8 +68,12 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
   )
     return result;
   const mediaType = getLocalImageMimeType(path);
-  const workingDirectory = cwd ?? (isAbsolute(path) ? dirname(path) : undefined);
-  if (!mediaType || !workingDirectory) return result;
+  if (!mediaType) return result;
+  // Resolve against the same base the device's read used: the run's cwd, or
+  // without one the device's home (`~/…`) or its own process cwd (`.`), which
+  // the device expands for this RPC exactly as `readFile` did.
+  const workingDirectory =
+    cwd ?? (isAbsolute(path) ? dirname(path) : /^~(?:[/\\]|$)/.test(path) ? '~' : '.');
 
   try {
     const read = await deviceGateway.readExternalAssetForPublish({
