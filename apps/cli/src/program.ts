@@ -25,6 +25,7 @@ import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
 import { registerGoalCommand } from './commands/goal';
 import { registerHeteroCommand } from './commands/hetero';
+import { registerInboxCommand } from './commands/inbox';
 import { registerKbCommand } from './commands/kb';
 import { registerLoginCommand } from './commands/login';
 import { registerLogoutCommand } from './commands/logout';
@@ -106,6 +107,7 @@ export function createProgram() {
   registerBotCommand(program);
   registerArtboardCommand(program);
   registerChannelCommand(program);
+  registerInboxCommand(program);
   registerCardCommand(program);
   registerEmojiCommand(program);
   registerGenerateCommand(program);
