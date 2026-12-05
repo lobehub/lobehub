@@ -1,26 +1,26 @@
 import { Button } from '@lobehub/ui';
 import { ExternalLinkIcon } from 'lucide-react';
-import { getProviderKeyPage } from 'model-bank/modelProviders';
+import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 /**
- * Opens the provider's API key page (or its website) from a missing-key error, so the user can get
- * a key without first going through settings. Renders nothing for custom providers.
+ * Opens a built-in provider's website from a missing-key error, so the user can sign up there
+ * without first going through settings. Renders nothing for custom providers.
  */
-const ProviderKeyPageButton = memo<{ provider?: string }>(({ provider }) => {
+const ProviderWebsiteButton = memo<{ provider?: string }>(({ provider }) => {
   const { t } = useTranslation('error');
-  const page = getProviderKeyPage(provider);
+  const url = DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === provider)?.url;
 
-  if (!page) return null;
+  if (!url) return null;
 
   return (
-    <Button href={page.url} icon={ExternalLinkIcon} rel={'noopener noreferrer'} target={'_blank'}>
-      {page.type === 'apiKey' ? t('unlock.getApiKey') : t('unlock.visitWebsite')}
+    <Button href={url} icon={ExternalLinkIcon} rel={'noopener noreferrer'} target={'_blank'}>
+      {t('unlock.visitWebsite')}
     </Button>
   );
 });
 
-ProviderKeyPageButton.displayName = 'ProviderKeyPageButton';
+ProviderWebsiteButton.displayName = 'ProviderWebsiteButton';
 
-export default ProviderKeyPageButton;
+export default ProviderWebsiteButton;

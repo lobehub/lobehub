@@ -11,7 +11,7 @@ import { type GlobalLLMProviderKey } from '@/types/user/settings/modelProvider';
 
 import { useConversationStore } from '../store';
 import BaseErrorForm from './BaseErrorForm';
-import ProviderKeyPageButton from './ProviderKeyPageButton';
+import ProviderWebsiteButton from './ProviderWebsiteButton';
 
 interface ChatInvalidAPIKeyProps {
   id: string;
@@ -29,7 +29,7 @@ const ChatInvalidAPIKey = memo<ChatInvalidAPIKeyProps>(({ id, provider }) => {
       title={t(`unlock.apiKey.title`, { name: providerName, ns: 'error' })}
       action={
         <Flexbox horizontal gap={8}>
-          <ProviderKeyPageButton provider={provider} />
+          <ProviderWebsiteButton provider={provider} />
           <Button
             variant={'primary'}
             onClick={() => {
