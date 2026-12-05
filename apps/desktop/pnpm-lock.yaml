@@ -39,7 +39,7 @@ importers:
         version: 5.4.4
       electron-sparkle-updater:
         specifier: 0.5.3
-        version: 0.5.3(electron@44.5.1(supports-color@9.4.0))
+        version: 0.5.3(electron@43.8.1(supports-color@9.4.0))
       font-list:
         specifier: ^2.1.0
         version: 2.1.0
@@ -64,13 +64,13 @@ importers:
         version: 4.0.0(eslint@10.11.0(jiti@2.7.0)(supports-color@9.4.0))(supports-color@9.4.0)(typescript@6.0.3)
       '@electron-toolkit/preload':
         specifier: ^3.0.2
-        version: 3.0.2(electron@44.5.1(supports-color@9.4.0))
+        version: 3.0.2(electron@43.8.1(supports-color@9.4.0))
       '@electron-toolkit/tsconfig':
         specifier: ^2.0.0
         version: 2.0.0(@types/node@24.19.1)
       '@electron-toolkit/utils':
         specifier: ^4.0.0
-        version: 4.0.0(electron@44.5.1(supports-color@9.4.0))
+        version: 4.0.0(electron@43.8.1(supports-color@9.4.0))
       '@lobechat/chat-adapter-imessage':
         specifier: workspace:*
         version: link:../../packages/chat-adapter-imessage
@@ -174,8 +174,8 @@ importers:
         specifier: ^0.45.3
         version: 0.45.3(@opentelemetry/api@1.9.1)
       electron:
-        specifier: 44.5.1
-        version: 44.5.1(supports-color@9.4.0)
+        specifier: 43.8.1
+        version: 43.8.1(supports-color@9.4.0)
       electron-builder:
         specifier: 26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@9.4.0)
@@ -452,8 +452,8 @@ importers:
         version: 2.2.0
     devDependencies:
       electron:
-        specifier: ^43.2.0
-        version: 43.7.7(supports-color@9.4.0)
+        specifier: ^43.8.1
+        version: 43.8.1(supports-color@9.4.0)
 
   ../../packages/electron-mac-notifications:
     dependencies:
@@ -5050,13 +5050,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@43.7.7:
-    resolution: {integrity: sha512-y0pg+KhWLAkW2Ts2njkFFNFl3KtB1FmbUp9Te9i+R2Og2v1fcI/I6MADJ7jvnzB5UKdt+U+0EUoCnVL79xMPMA==}
-    engines: {node: '>= 22.12.0'}
-    hasBin: true
-
-  electron@44.5.1:
-    resolution: {integrity: sha512-lx7AYoFIiyvEvgvpyWO9kOC60xtNPpiPZAth6Fmg9NutzpCAMLwpUlaBY2EXfZyIgUdzEmLMj9KvK0Vrokl1yQ==}
+  electron@43.8.1:
+    resolution: {integrity: sha512-Qa6/xXODEn60oIkyuV8jXmyX84z6nicuBh7BOkPHVZlTTCG1MeTYjAkmxX+1B/kEkErPjs3WCP+JdtwkRaKRcQ==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -9295,17 +9290,17 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-toolkit/preload@3.0.2(electron@44.5.1(supports-color@9.4.0))':
+  '@electron-toolkit/preload@3.0.2(electron@43.8.1(supports-color@9.4.0))':
     dependencies:
-      electron: 44.5.1(supports-color@9.4.0)
+      electron: 43.8.1(supports-color@9.4.0)
 
   '@electron-toolkit/tsconfig@2.0.0(@types/node@24.19.1)':
     dependencies:
       '@types/node': 24.19.1
 
-  '@electron-toolkit/utils@4.0.0(electron@44.5.1(supports-color@9.4.0))':
+  '@electron-toolkit/utils@4.0.0(electron@43.8.1(supports-color@9.4.0))':
     dependencies:
-      electron: 44.5.1(supports-color@9.4.0)
+      electron: 43.8.1(supports-color@9.4.0)
 
   '@electron/asar@3.4.1':
     dependencies:
@@ -12560,12 +12555,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron-sparkle-updater@0.5.3(electron@44.5.1(supports-color@9.4.0)):
+  electron-sparkle-updater@0.5.3(electron@43.8.1(supports-color@9.4.0)):
     dependencies:
       node-addon-api: 8.9.2
       node-gyp: 12.4.0
     optionalDependencies:
-      electron: 44.5.1(supports-color@9.4.0)
+      electron: 43.8.1(supports-color@9.4.0)
 
   electron-store@11.0.2:
     dependencies:
@@ -12604,15 +12599,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@43.7.7(supports-color@9.4.0):
-    dependencies:
-      '@electron-internal/extract-zip': 1.0.5
-      '@electron/get': 5.1.0(supports-color@9.4.0)
-      '@types/node': 24.19.1
-    transitivePeerDependencies:
-      - supports-color
-
-  electron@44.5.1(supports-color@9.4.0):
+  electron@43.8.1(supports-color@9.4.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.5
       '@electron/get': 5.1.0(supports-color@9.4.0)
