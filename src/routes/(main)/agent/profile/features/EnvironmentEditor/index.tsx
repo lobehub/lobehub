@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import AgentSubscriptionAccounts, {
   ManagePoolsButton,
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
+import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
@@ -42,6 +43,7 @@ import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyC
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
+  const { enabled: poolsEnabled } = useAccountPoolFeatures();
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
@@ -289,7 +291,7 @@ const EnvironmentEditor = memo(() => {
               target={executionTarget.target}
             />
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
-            {accountPoolProviderOf(heterogeneousProvider.type) && (
+            {poolsEnabled && accountPoolProviderOf(heterogeneousProvider.type) && (
               <WorkspaceAgentPolicyCard
                 fullWidth
                 action={<ManagePoolsButton />}

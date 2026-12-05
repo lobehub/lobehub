@@ -11,6 +11,7 @@ import VisibilityFilter, {
   matchesVisibilityFilter,
   type VisibilityFilterValue,
 } from '@/components/VisibilityFilter';
+import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
@@ -58,7 +59,10 @@ const SubscriptionAccounts = () => {
   const [keyword, setKeyword] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
   const [openId, setOpenId] = useState<string>();
-  const [tab, setTab] = usePageTab();
+  const [pageTab, setTab] = usePageTab();
+  const { enabled: poolsEnabled } = useAccountPoolFeatures();
+  // Pools are a gated feature: a link to the Pools tab falls back to the account list.
+  const tab: PageTab = poolsEnabled || pageTab !== 'pools' ? pageTab : 'accounts';
   const useFetchQuotaPools = useAgentQuotaStore((s) => s.useFetchQuotaPools);
   useFetchQuotaPools();
   const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
@@ -106,7 +110,7 @@ const SubscriptionAccounts = () => {
   const settling = !confirmed && !error && accounts.length === 0;
   const { body: shown, showTabs } = resolvePageBody({
     failed: !!error,
-    poolsReachable: canManagePools || !!pools?.length,
+    poolsReachable: poolsEnabled && (canManagePools || !!pools?.length),
     settling,
     tab,
     total: accounts.length,
@@ -175,7 +179,9 @@ const SubscriptionAccounts = () => {
           items={[
             { key: 'accounts', label: t('subscriptionAccounts.tabs.accounts') },
             { key: 'capacity', label: t('subscriptionAccounts.tabs.capacity') },
-            { key: 'pools', label: t('subscriptionAccounts.tabs.pools') },
+            ...(poolsEnabled
+              ? [{ key: 'pools', label: t('subscriptionAccounts.tabs.pools') }]
+              : []),
           ]}
           onChange={(key) => setTab(key as PageTab)}
         />
