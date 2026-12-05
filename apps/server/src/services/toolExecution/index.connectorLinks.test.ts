@@ -24,6 +24,9 @@ vi.mock('@/database/models/connector', () => ({
       context: { db: {}, userId: 'me' },
       // Any row by id: the marker alone must never pick the connector
       findById: mocks.find,
+      forRow() {
+        return this;
+      },
       // The connector the call's identifier resolves to for the run
       resolveByIdentifiers: async (_identifiers: string[], target: unknown) => {
         mocks.resolveTarget(target);
@@ -199,6 +202,33 @@ describe('live connector account resolution at dispatch', () => {
       arguments: '{"x":1}',
       params: { auth: { accessToken: 'token-b' } },
     });
+  });
+  it('refuses a personal device-only HTTP connector with a linked account in workspace device mode', async () => {
+    const url = 'http://localhost:1234/mcp';
+    mocks.find.mockResolvedValue({
+      credentials: null,
+      id: 'c',
+      identifier: 'multi',
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: url,
+      oidcConfig: { clientId: 'client', scheme: 'dcr' },
+      userId: 'me',
+      workspaceId: null,
+    });
+
+    const result = await service.executeTool(
+      payload,
+      context(url, { activeDeviceId: 'workspace-device', workspaceId: 'ws' }),
+    );
+
+    expect(result).toMatchObject({
+      content: expect.stringContaining('Switch to a personal device'),
+      error: { code: 'MCP_DEVICE_UNAVAILABLE' },
+      success: false,
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+    expect(mocks.call).not.toHaveBeenCalled();
   });
   it('does not silently pick another account and uses neutral names for visitor errors', async () => {
     const result = await service.executeTool(

@@ -2,7 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { resolveMcpDeviceFeatures } from '@/server/services/deviceGateway/deviceChannels';
+import {
+  resolveMcpClientKinds,
+  resolveMcpDeviceFeatures,
+} from '@/server/services/deviceGateway/deviceChannels';
 import { getMcpParamsFingerprint } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
@@ -34,7 +37,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { executeMcpCall: vi.fn(), isConfigured: true },
 }));
 vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
-  resolveMcpClientKinds: async () => ['cli'],
+  resolveMcpClientKinds: vi.fn(async () => ['cli']),
   resolveMcpDeviceFeatures: vi.fn(),
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
@@ -101,7 +104,7 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
   });
 
   it("keeps a connector's view, relayed through the device that ran it", async () => {
-    const result = await run(connectorManifest);
+    const result = await run(connectorManifest, 'ws1', 'personal');
 
     expect(sentParams()).toMatchObject({ mcpCall: { mcpApps: true } });
     expect(resolveMcpDeviceFeatures).toHaveBeenCalledWith('me', {
@@ -149,6 +152,10 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
 
     const result = await run(connectorManifest, 'ws1');
 
+    expect(deviceGateway.executeMcpCall).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'nas', workspaceId: 'ws1' }),
+      undefined,
+    );
     expect(sentParams()).not.toHaveProperty('mcpCall');
     expect(result.state).not.toHaveProperty('mcpApp');
   });
@@ -177,10 +184,30 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
-  it("drops the view of the caller's own unbound connector run on a workspace device", async () => {
+  it('does not send an unbound personal connector to a workspace device', async () => {
     const result = await run(connectorManifest, 'ws1');
 
-    expect(result.state).not.toHaveProperty('mcpApp');
+    expect(result).toMatchObject({
+      content: expect.stringContaining('Switch to a personal device'),
+      error: { code: 'MCP_DEVICE_UNAVAILABLE' },
+      success: false,
+    });
+    expect(result.content).toContain('bind the connector');
+    expect(resolveMcpClientKinds).not.toHaveBeenCalled();
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('runs a bound personal connector on its device even in workspace device mode', async () => {
+    row.boundDeviceId = 'my-laptop';
+    const bound = { ...stdio, boundDevice: { deviceId: 'my-laptop' } };
+
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1');
+
+    expect(result.success).toBe(true);
+    expect(deviceGateway.executeMcpCall).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'my-laptop', workspaceId: undefined }),
+      undefined,
+    );
   });
 
   it("keeps the view of a shared connector bound to a device, in that device's pool", async () => {

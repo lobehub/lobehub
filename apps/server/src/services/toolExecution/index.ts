@@ -377,8 +377,8 @@ export class ToolExecutionService {
     let mcpConnectorAccount: { connectorId: string; linkId?: string } | undefined;
     // A connector's result may keep the MCP App view a device names: the
     // connector routes read the view and run its calls back on that device.
-    // Set to the connector's pool once it resolves (`null`: the caller's own).
-    let relayConnector: { workspaceId: string | null } | undefined;
+    // Set after resolving a connector row. No workspace ID means its personal pool.
+    let relayConnector: { workspaceId?: string } | undefined;
     if (!mcpParams) {
       log('MCP configuration not found in manifest for: %s ', identifier);
       return {
@@ -484,7 +484,7 @@ export class ToolExecutionService {
           throw new Error(
             'Connector is no longer available. Ask the user to connect an account in Settings > Connectors.',
           );
-        relayConnector = { workspaceId: connector.workspaceId ?? null };
+        relayConnector = { workspaceId: connector.workspaceId ?? undefined };
         if (marker) {
           const tool = // A run model reads the tools of the owner's personal row too
             (
@@ -591,18 +591,21 @@ export class ToolExecutionService {
           return { ...result, toolMessageId: result.toolMessageId ?? toolMessageId };
         }
 
-        // An unbound workspace connector must not send its credentials to a personal device.
+        // Unbound connector credentials can only go to devices in the connector's pool.
         const deviceWorkspaceId = context.userId ? await resolveRunWorkspaceId(context) : undefined;
+        const connectorWorkspaceId = relayConnector?.workspaceId;
         const wrongPool =
-          relayConnector?.workspaceId && deviceWorkspaceId !== relayConnector.workspaceId;
+          relayConnector !== undefined && deviceWorkspaceId !== connectorWorkspaceId;
         const tunnelTarget =
           context.userId && !wrongPool
             ? await this.resolveMcpTunnelTarget(context, deviceWorkspaceId)
             : undefined;
         if (!tunnelTarget) {
-          const message = wrongPool
-            ? `MCP server '${identifier}' requires a workspace device. Select a device in this workspace and try again.`
-            : mcpDeviceUnavailableMessage(identifier);
+          const message = !wrongPool
+            ? mcpDeviceUnavailableMessage(identifier)
+            : connectorWorkspaceId
+              ? `MCP server '${identifier}' requires a workspace device. Select a device in this workspace and try again.`
+              : `MCP server '${identifier}' requires a personal device. Switch to a personal device for this chat or bind the connector to one in Settings > Connectors, then try again.`;
           log('Device-only MCP %s:%s unavailable: %s', identifier, apiName, message);
           return {
             content: message,
@@ -802,12 +805,8 @@ export class ToolExecutionService {
       if (clientKinds) return { clientKinds, deviceId: context.activeDeviceId, workspaceId };
       log('Active device %s cannot run MCP calls; not tunneling to it', context.activeDeviceId);
     }
-    // The implicit fallback is PERSONAL-scope only. In a workspace run the
-    // connector may have been authorized by ANOTHER member, and tunneling its
-    // params (stdio env / HTTP auth) to the caller's own newest device would
-    // hand that member's credentials to a machine they never authorized. With
-    // no plan-routed device and no connector→device ownership tie, fail closed
-    // (caller surfaces MCP_DEVICE_UNAVAILABLE).
+    // A workspace pool requires a selected device. Only personal pools have
+    // an implicit fallback to another device in the same pool.
     if (workspaceId) return undefined;
     // The scoped device lookup (not the raw gateway pool) is mandatory here: it
     // applies device visibility and merges DB state. No serverDB → can't
@@ -841,7 +840,7 @@ export class ToolExecutionService {
     context: ToolExecutionContext,
     mcpParams: StdioMCPParams | HttpMCPClientParams,
     target: McpTunnelTarget,
-    relayConnector?: { workspaceId: string | null },
+    relayConnector?: { workspaceId?: string },
   ): Promise<ToolExecutionResult> {
     const { identifier, apiName, arguments: args } = payload;
 
