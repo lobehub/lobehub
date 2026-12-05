@@ -147,8 +147,11 @@ const saveEmojis = async (
         ),
       );
     } catch (error) {
-      if ((error as Error).message !== procedureNotSupportedMessage('emoji.createBatch'))
-        throw error;
+      if ((error as Error).message !== procedureNotSupportedMessage('emoji.createBatch')) {
+        // This chunk's outcome is unknown; report it per image and go on with the next chunk.
+        results.push(...chunk.map(() => error as Error));
+        continue;
+      }
       for (const item of items.slice(start))
         results.push(await saveEmoji(item.fileId, item.meta, packId).catch((e: Error) => e));
       return results;

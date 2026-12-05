@@ -252,6 +252,30 @@ describe('lh emoji', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
+  it('reports a failed batch call per image and still makes the next batch', async () => {
+    const files = await Promise.all(
+      Array.from({ length: 121 }, async (_, i) => {
+        const file = path.join(dir, `${i}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(String(i))]));
+        return file;
+      }),
+    );
+    upload.mockImplementation(async (_client, image) => ({ id: `file_${image.fileName}` }));
+    client.channel['emoji.createBatch'].mutate
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockResolvedValueOnce({
+        data: [{ created: true, emoji: { id: 'emj_zzzzzzzzzzzz', name: 'last' } }],
+      });
+
+    await run('add', ...files, '--json');
+
+    const outcomes = JSON.parse(output.mock.calls[0][0]);
+    expect(outcomes).toHaveLength(121);
+    expect(outcomes.slice(0, 120).every((item: { error?: string }) => item.error === 'fetch failed')).toBe(true);
+    expect(outcomes[120]).toMatchObject({ name: 'last', source: files[120] });
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   it('makes them one by one on a server without batches', async () => {
     const files = await Promise.all(
       ['a', 'b'].map(async (name) => {
