@@ -277,7 +277,7 @@ Then('I should see the model detail content', async function (this: CustomWorld)
   // Model detail page should have tabs like "Overview", "Model Parameters"
   // Wait for these specific elements to appear
   const modelTabs = this.page.locator(
-    'text=/Overview|Model Parameters|Related Recommendations|Configuration Guide/',
+    'text=/Overview|Model parameters|Related recommendations|Configuration guide/',
   );
 
   console.log('   📍 Waiting for model detail content to load...');

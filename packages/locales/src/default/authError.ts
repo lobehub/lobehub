@@ -1,7 +1,7 @@
 export default {
   'actions.discord': 'Go to Discord for feedback',
-  'actions.home': 'Return to Home',
-  'actions.retry': 'Sign in Again',
+  'actions.home': 'Return to home',
+  'actions.retry': 'Sign in again',
   'codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER':
     'This account is already linked to another user',
   'codes.ACCOUNT_NOT_FOUND': 'Account not found',
@@ -52,5 +52,5 @@ export default {
   'codes.USER_BANNED': 'This user has been banned',
   'codes.USER_EMAIL_NOT_FOUND': 'Email not found',
   'codes.USER_NOT_FOUND': 'User not found',
-  'title': 'Authentication Error',
+  'title': 'Authentication error',
 };
