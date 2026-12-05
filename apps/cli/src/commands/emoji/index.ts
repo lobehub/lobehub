@@ -92,21 +92,30 @@ const PACK_OPTION = [
   'Put them in your pack with this name, made when there is none (default: your loose emojis)',
 ] as const;
 
-const createEmoji = async (
-  image: { buffer: Buffer; fileName: string; fileType: string },
-  meta: EmojiMeta,
-  packId?: string,
-): Promise<SavedEmoji> => {
+type EmojiImage = { buffer: Buffer; fileName: string; fileType: string };
+
+/** How many images upload at once; the emojis are still made one by one, in order. */
+const UPLOAD_CONCURRENCY = 4;
+
+/** Uploads an emoji image and returns its file id. */
+const uploadEmojiImage = async (image: EmojiImage): Promise<string> => {
   if (!FILE_TYPES.has(image.fileType))
     throw new Error('An emoji is a PNG, JPEG, GIF or WebP image');
   if (image.buffer.length > MAX_FILE_BYTES) throw new Error('An emoji image is at most 2 MB');
-  const [client, api] = await Promise.all([getTrpcClient(), getEmojiApi()]);
   // Filed as a run's output, which keeps the upload out of the resource library.
-  const file = await uploadFileBuffer(client, image, { source: 'tool-result' });
-  const { boundEmojis, keywords, name } = meta;
+  const file = await uploadFileBuffer(await getTrpcClient(), image, { source: 'tool-result' });
+  return file.id;
+};
+
+const saveEmoji = async (
+  fileId: string,
+  { boundEmojis, keywords, name }: EmojiMeta,
+  packId?: string,
+): Promise<SavedEmoji> => {
+  const api = await getEmojiApi();
   return (
     await api['emoji.create'].mutate({
-      fileId: file.id,
+      fileId,
       name,
       packId,
       // Left out when empty, so a server older than these fields still takes the call.
@@ -114,6 +123,43 @@ const createEmoji = async (
       ...(boundEmojis?.length ? { boundEmojis } : {}),
     })
   ).data;
+};
+
+/**
+ * Adds images as emojis. Uploads, the slow part, run a few at a time; each emoji is made as soon
+ * as its upload and every earlier one is done, so a pack keeps the order given.
+ */
+const addEmojis = async (
+  items: { load: () => Promise<EmojiImage>; meta: EmojiMeta; source: string }[],
+  packId?: string,
+): Promise<Outcome[]> => {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const limited = <T>(task: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const start = () => {
+        active++;
+        task()
+          .then(resolve, reject)
+          .finally(() => {
+            active--;
+            waiting.shift()?.();
+          });
+      };
+      if (active < UPLOAD_CONCURRENCY) start();
+      else waiting.push(start);
+    });
+  const uploads = items.map((item) => limited(() => item.load().then(uploadEmojiImage)));
+  // Each failure is reported in order below; until then it must not count as unhandled.
+  for (const upload of uploads) upload.catch(() => undefined);
+
+  const outcomes: Outcome[] = [];
+  for (const [index, item] of items.entries()) {
+    outcomes.push(
+      await attempt(item.source, async () => saveEmoji(await uploads[index], item.meta, packId)),
+    );
+  }
+  return outcomes;
 };
 
 export const registerEmojiCommand = (program: Command) => {
@@ -207,10 +253,9 @@ export const registerEmojiCommand = (program: Command) => {
         }
 
         const packId = await resolvePack(await getEmojiApi(), packName);
-        const outcomes: Outcome[] = [];
-        for (const item of items)
-          outcomes.push(
-            await attempt(item.source, async () => {
+        const outcomes = await addEmojis(
+          items.map((item) => ({
+            load: async () => {
               const file = options.manifest
                 ? await resolveStickerFile(path.dirname(item.file), path.basename(item.file))
                 : item.file;
@@ -218,10 +263,13 @@ export const registerEmojiCommand = (program: Command) => {
                 throw new Error('An emoji image is at most 2 MB');
               const buffer = await readFile(file);
               const fileName = path.basename(file);
-              const fileType = await resolveMimeType(fileName, buffer);
-              return createEmoji({ buffer, fileName, fileType }, item.meta, packId);
-            }),
-          );
+              return { buffer, fileName, fileType: await resolveMimeType(fileName, buffer) };
+            },
+            meta: item.meta,
+            source: item.source,
+          })),
+          packId,
+        );
         report(outcomes, options.json);
       },
     );
@@ -350,11 +398,12 @@ export const registerEmojiCommand = (program: Command) => {
             await attempt(descriptions[index], async () => {
               if (drawing.status === 'rejected') throw drawing.reason;
               const { buffer, extension, fileType } = drawing.value;
-              return createEmoji(
-                { buffer, fileName: `${prompt}.${extension}`, fileType },
-                { name },
-                packId,
-              );
+              const fileId = await uploadEmojiImage({
+                buffer,
+                fileName: `${prompt}.${extension}`,
+                fileType,
+              });
+              return saveEmoji(fileId, { name }, packId);
             }),
           );
         }

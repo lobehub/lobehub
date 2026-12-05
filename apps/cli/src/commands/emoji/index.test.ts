@@ -154,7 +154,8 @@ describe('lh emoji', () => {
     await run('add', '--manifest', path.join(set, 'manifest.json'));
 
     expect(client.channel['emoji.createPack'].mutate).toHaveBeenCalledWith({ title: '是土豆' });
-    expect(upload.mock.calls.map(([, image]) => image.fileName)).toEqual(['01.webp', '02.png']);
+    // Uploads run side by side, so only which files went up is fixed, not in what order.
+    expect(upload.mock.calls.map(([, image]) => image.fileName).sort()).toEqual(['01.webp', '02.png']);
     expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input)).toEqual([
       {
         boundEmojis: ['🫡'],
@@ -168,6 +169,43 @@ describe('lh emoji', () => {
     // The video nobody converted is reported, and the others still land.
     expect(errors.mock.calls.flat().join('\n')).toContain('03.webm is webm');
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('uploads a few images at once and still makes the emojis in order', async () => {
+    const files = await Promise.all(
+      Array.from({ length: 6 }, async (_, i) => {
+        const file = path.join(dir, `${i + 1}.png`);
+        await writeFile(file, PNG);
+        return file;
+      }),
+    );
+    let active = 0;
+    let peak = 0;
+    const finish: (() => void)[] = [];
+    upload.mockImplementation(async (_client, image) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise<void>((resolve) => finish.push(resolve));
+      active--;
+      return { id: `file_${image.fileName}` };
+    });
+
+    const done = run('add', ...files);
+    await vi.waitFor(() => expect(finish).toHaveLength(4));
+    // The later uploads end first; the first emoji still waits for its own.
+    finish[3]();
+    finish[2]();
+    await vi.waitFor(() => expect(finish).toHaveLength(6));
+    finish[1]();
+    finish[0]();
+    finish[4]();
+    finish[5]();
+    await done;
+
+    expect(peak).toBe(4);
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId)).toEqual(
+      ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png'].map((name) => `file_${name}`),
+    );
   });
 
   it('lists emojis by pack as an agent sends them', async () => {
