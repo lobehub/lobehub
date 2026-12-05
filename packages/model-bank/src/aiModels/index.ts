@@ -14,6 +14,7 @@ import { default as baichuan } from './baichuan';
 import { default as bailiancodingplan } from './bailianCodingPlan';
 import { default as bedrock } from './bedrock';
 import { default as bfl } from './bfl';
+import { default as brocoding } from './brocoding';
 import { default as cerebras } from './cerebras';
 import { default as chatgpt } from './chatGPT';
 import { default as cloudflare } from './cloudflare';
@@ -131,6 +132,7 @@ const staticModelMap: ModelsMap = {
   bailiancodingplan,
   bedrock,
   bfl,
+  brocoding,
   cerebras,
   chatgpt,
   cloudflare,
@@ -274,6 +276,7 @@ export { default as baichuan } from './baichuan';
 export { default as bailiancodingplan } from './bailianCodingPlan';
 export { default as bedrock } from './bedrock';
 export { default as bfl } from './bfl';
+export { default as brocoding } from './brocoding';
 export { default as cerebras } from './cerebras';
 export { default as chatgpt } from './chatGPT';
 export { default as cloudflare } from './cloudflare';

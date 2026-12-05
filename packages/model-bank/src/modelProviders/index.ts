@@ -14,6 +14,7 @@ import BaichuanProvider from './baichuan';
 import BailianCodingPlanProvider from './bailianCodingPlan';
 import BedrockProvider from './bedrock';
 import BflProvider from './bfl';
+import BrocodingProvider from './brocoding';
 import CerebrasProvider from './cerebras';
 import ChatGPTProvider from './chatGPT';
 import CloudflareProvider from './cloudflare';
@@ -231,6 +232,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   ReplicateProvider,
   NebiusProvider,
   CometAPIProvider,
+  BrocodingProvider,
   VercelAIGatewayProvider,
   CerebrasProvider,
   ZenMuxProvider,
@@ -324,6 +326,7 @@ export { default as BaichuanProviderCard } from './baichuan';
 export { default as BailianCodingPlanProviderCard } from './bailianCodingPlan';
 export { default as BedrockProviderCard } from './bedrock';
 export { default as BflProviderCard } from './bfl';
+export { default as BrocodingProviderCard } from './brocoding';
 export { default as CerebrasProviderCard } from './cerebras';
 export { default as ChatGPTProviderCard } from './chatGPT';
 export { default as CloudflareProviderCard } from './cloudflare';
