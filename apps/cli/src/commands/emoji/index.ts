@@ -111,7 +111,7 @@ const uploadEmojiImage = async (image: EmojiImage): Promise<string> => {
   try {
     return (await upload()).id;
   } catch (error) {
-    if (!/^Upload to storage failed/.test((error as Error).message)) throw error;
+    if (!(error as Error).message.startsWith('Upload to storage failed')) throw error;
     return (await upload()).id;
   }
 };
