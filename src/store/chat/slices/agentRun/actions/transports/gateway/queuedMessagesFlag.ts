@@ -5,6 +5,8 @@ import { shareChatService } from '@/services/shareChat';
 import { isClientHeldQueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 
+import { queuedMessagesFlagOf } from '../../lifecycle/queuedFollowUpMode';
+
 /**
  * The flag as written: `false` when nothing waits; otherwise the Follow-up
  * behavior the first waiting message was sent with, or `setting` when it
@@ -72,11 +74,9 @@ const writeFlag = (
 export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string): void => {
   const state = get();
   // Follow-ups the server holds are its own to join or start; only the ones
-  // this client still has to send make the run hand its turn back.
-  const first = state.queuedMessages?.[contextKey]?.find(isClientHeldQueuedMessage);
-  // The first one decides whether the run hands its turn back: one sent in
-  // Queue mode lets it finish.
-  const flag: FlagValue = first ? (first.followUpMode ?? 'setting') : false;
+  // this client still has to send make the run hand its turn back, and only
+  // when nothing ahead of them in the queue waits for the run end.
+  const flag: FlagValue = queuedMessagesFlagOf(state.queuedMessages?.[contextKey]);
 
   for (const id of state.operationsByContext?.[contextKey] ?? []) {
     const operation = state.operations?.[id];

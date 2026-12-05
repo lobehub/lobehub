@@ -23,7 +23,8 @@ const Placeholder = memo<PlaceholderProps>(
   ({ heterogeneousName, showAgentAssignmentHint = false, variant = 'default' }) => {
     const useCmdEnterToSend = useUserStore(preferenceSelectors.useCmdEnterToSend);
     const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
-    const offersAlternateSend = useChatInputStore((s) => !!s.resolveAlternateSend);
+    // Expanded, Cmd/Ctrl+Enter is the plain send key: nothing to send the other way.
+    const offersAlternateSend = useChatInputStore((s) => !!s.resolveAlternateSend && !s.expand);
     const wrapperShortcut = useCmdEnterToSend
       ? KeyEnum.Enter
       : combineKeys([KeyEnum.Mod, KeyEnum.Enter]);

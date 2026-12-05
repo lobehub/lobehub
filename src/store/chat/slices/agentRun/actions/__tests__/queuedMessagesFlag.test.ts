@@ -96,6 +96,27 @@ describe('queued messages flag', () => {
     );
   });
 
+  // A client-held Steer behind a follow-up the server holds in Queue mode must
+  // not end the run early: the queue keeps its order.
+  it('lets the run finish when a server-held Queue follow-up waits ahead of a client-held steer', () => {
+    seedOperations([operation('gw')]);
+    useChatStore.setState({
+      queuedMessages: {
+        [contextKey]: [{ ...queued('srv'), followUpMode: 'queue', serverDelivery: 'server' }],
+      },
+    });
+
+    useChatStore
+      .getState()
+      .enqueueMessage(contextKey, { ...queued('q1'), followUpMode: 'steer' }, 'gw');
+
+    expect(setQueuedMessages).toHaveBeenCalledWith({
+      followUpMode: 'queue',
+      operationId: 'server-gw',
+      pending: true,
+    });
+  });
+
   it('clears the flag only once the last queued message is removed', async () => {
     seedOperations([operation('gw')]);
     const store = useChatStore.getState();

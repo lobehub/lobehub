@@ -1,6 +1,6 @@
 import type { FollowUpBehavior } from '@lobechat/types';
 
-import type { QueuedMessage } from '@/store/chat/slices/operation/types';
+import { isClientHeldQueuedMessage, type QueuedMessage } from '@/store/chat/slices/operation/types';
 
 import { getFollowUpMode } from './followUpMode';
 
@@ -29,3 +29,21 @@ export const leadingSteerCount = (
 /** Whether the queue's head steers the running turn: then the run hands its turn back for it. */
 export const headSteers = (queue: QueuedMessage[] | undefined): boolean =>
   !!queue?.length && followUpModeOf(queue[0]) === 'steer';
+
+/**
+ * What the queued-messages flag of a server run says: `false` when this client
+ * holds nothing to send; otherwise whether the run hands its turn back for
+ * what it holds — decided in queue order, so a follow-up the server holds
+ * ahead (sent in Queue mode) keeps a later client-held Steer from cutting the
+ * run short. `setting` when nothing up to it carries its own behavior: the
+ * server then reads the user's setting at each decision.
+ */
+export const queuedMessagesFlagOf = (
+  queue: QueuedMessage[] | undefined,
+): false | FollowUpBehavior | 'setting' => {
+  const firstHeld = queue?.findIndex(isClientHeldQueuedMessage) ?? -1;
+  if (!queue || firstHeld === -1) return false;
+  const upToIt = queue.slice(0, firstHeld + 1);
+  if (upToIt.every((message) => !message.followUpMode)) return 'setting';
+  return upToIt.every((message) => followUpModeOf(message) === 'steer') ? 'steer' : 'queue';
+};
