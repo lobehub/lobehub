@@ -114,7 +114,12 @@ const resolveApiDescription = (
 
 const useMentionOptions = () => {
   const { allowed: canEdit } = usePermission('edit_own_content');
-  const installedTools = useToolStore(toolSelectors.discoverableMetaList, isEqual);
+  // The agent being edited: the one `toggleAgentPlugin` enables a mention on
+  const agentId = useAgentStore((s) => s.activeAgentId);
+  const installedTools = useToolStore(
+    (s) => toolSelectors.discoverableMetaList(s, agentId),
+    isEqual,
+  );
   const toggleAgentPlugin = useAgentStore((s) => s.toggleAgentPlugin);
 
   const baseItems = useMemo<MentionListOption[]>(() => {
