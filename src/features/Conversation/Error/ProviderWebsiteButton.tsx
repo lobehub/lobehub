@@ -1,6 +1,6 @@
 import { Button } from '@lobehub/ui';
 import { ExternalLinkIcon } from 'lucide-react';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
  */
 const ProviderWebsiteButton = memo<{ provider?: string }>(({ provider }) => {
   const { t } = useTranslation('error');
-  const url = DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === provider)?.url;
+  const url = getDefaultModelProviderList().find((card) => card.id === provider)?.url;
 
   if (!url) return null;
 

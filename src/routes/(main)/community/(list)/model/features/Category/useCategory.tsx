@@ -1,6 +1,6 @@
 import { uniqBy } from 'es-toolkit/compat';
 import { LayoutPanelTopIcon } from 'lucide-react';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,7 +11,7 @@ export const useCategory = () => {
 
   const items = useMemo(
     () =>
-      uniqBy(DEFAULT_MODEL_PROVIDER_LIST, (item) => item.id).map((item) => {
+      uniqBy(getDefaultModelProviderList(), (item) => item.id).map((item) => {
         return {
           icon: <ProviderIcon provider={item.id} size={18} type={'mono'} />,
           key: item.id,

@@ -9,9 +9,9 @@ const loadProviderIds = async (enableBusinessFeatures: boolean) => {
     ...(await importOriginal<typeof BusinessConst>()),
     ENABLE_BUSINESS_FEATURES: enableBusinessFeatures,
   }));
-  const { DEFAULT_MODEL_PROVIDER_LIST } = await import('./index');
+  const { getDefaultModelProviderList } = await import('./index');
 
-  return DEFAULT_MODEL_PROVIDER_LIST.map((provider) => provider.id);
+  return getDefaultModelProviderList().map((provider) => provider.id);
 };
 
 describe('LobeBase provider', () => {
@@ -31,6 +31,28 @@ describe('LobeBase provider', () => {
 
     expect(ids[0]).toBe('lobehub');
     expect(ids).not.toContain('lobebase');
+  });
+
+  // Regression: the desktop renderer loads this module in business mode and only switches
+  // to self-hosted once the connected server answers; the list used to stay on LobeHub.
+  it('follows a business-mode switch made after the module loaded', async () => {
+    let enableBusinessFeatures = true;
+    vi.resetModules();
+    vi.doMock('@lobechat/business-const', async (importOriginal) => ({
+      ...(await importOriginal<typeof BusinessConst>()),
+      get ENABLE_BUSINESS_FEATURES() {
+        return enableBusinessFeatures;
+      },
+    }));
+    const { getDefaultModelProviderList, getProviderDisplayName } = await import('./index');
+
+    expect(getDefaultModelProviderList()[0].id).toBe('lobehub');
+
+    enableBusinessFeatures = false;
+
+    expect(getDefaultModelProviderList()[0].id).toBe('lobebase');
+    expect(getDefaultModelProviderList().map((provider) => provider.id)).not.toContain('lobehub');
+    expect(getProviderDisplayName('lobebase')).toBe('LobeBase');
   });
 
   it('checks the connection with a model it bundles', async () => {
