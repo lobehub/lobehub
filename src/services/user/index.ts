@@ -1,5 +1,6 @@
 import type {
   ConfirmOnboardingUnderstandingInput,
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   OnboardingUnderstandingPollingResult,
@@ -104,6 +105,10 @@ export class UserService {
   updatePreference = async (preference: Partial<UserPreference>) => {
     return lambdaClient.user.updatePreference.mutate(preference);
   };
+
+  /** Star or unstar a model of the model switch panel; resolves to the stored list. */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    lambdaClient.user.setFavoriteModel.mutate({ ...item, favorite });
 
   /** Personal-mode "New worktree" switch for one directory; resolves to the stored list. */
   setWorktreeModeDir = async (key: string, enabled: boolean): Promise<string[]> => {

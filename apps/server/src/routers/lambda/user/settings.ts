@@ -63,6 +63,25 @@ export const settingsRouter = router({
     return ctx.userModel.updatePreference(input);
   }),
   /**
+   * Star or unstar a model of the model switch panel. Its own mutation for the same reasons as
+   * `setWorktreeModeDir` below: `updatePreference` deep-merges arrays by index, and the cap
+   * must be applied against the stored copy.
+   */
+  setFavoriteModel: userProcedure
+    .input(
+      z.object({
+        favorite: z.boolean(),
+        model: z.string().min(1).max(512),
+        provider: z.string().min(1).max(512),
+      }),
+    )
+    .mutation(async ({ ctx, input }) =>
+      ctx.userModel.setFavoriteModel(
+        { model: input.model, provider: input.provider },
+        input.favorite,
+      ),
+    ),
+  /**
    * Personal-mode "New worktree" switch for one directory. Its own mutation:
    * `updatePreference` deep-merges arrays by index, and the list's cap must be
    * applied against the stored copy, not a client's.
