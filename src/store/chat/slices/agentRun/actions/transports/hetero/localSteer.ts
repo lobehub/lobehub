@@ -322,9 +322,15 @@ export const startLocalSteer = (
   // Claude Code keeps its input open in every mode, but a run takes messages
   // mid-run only when started in Steer (the SDK session replays what it reads
   // only then, which is how a steer is confirmed), so a run started in Queue
-  // mode stays queued. Codex app-server and Pi can take one at any point: their
-  // pump checks the mode before each delivery, so switching to Steer applies.
-  if (options.agentType === 'claude-code' && mode !== 'steer') return;
+  // mode cannot steer: a follow-up sent to steer anyway (Cmd/Ctrl+Enter) waits
+  // for the run end, or restarts it, as behind any agent that can't steer.
+  // Codex app-server and Pi can take one at any point: their pump checks each
+  // message's behavior before each delivery, so a switch to Steer applies.
+  if (options.agentType === 'claude-code' && mode !== 'steer') {
+    get().updateOperationMetadata(operationId, { steerUnsupported: true });
+    void watchSteerRestart({ context, contextKey, get, operationId });
+    return;
+  }
 
   get().updateOperationMetadata(operationId, { liveSteer: true });
   return createLocalSteer({

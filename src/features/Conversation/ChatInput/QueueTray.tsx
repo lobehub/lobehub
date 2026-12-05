@@ -312,15 +312,18 @@ const QueueTray = memo(() => {
   // One a run already took is no longer part of that merge: it says where it
   // is instead and offers nothing to do with it.
   // A message can be sent with the other behavior than the setting
-  // (Cmd/Ctrl+Enter); each row says what its own does.
-  const modeOf = (msg: QueuedMessage) => msg.followUpMode ?? followUpMode;
+  // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
+  // to queue steer; from it on, every row waits for the run end.
   const waiting = queuedMessages.filter(
     (msg) => !isServerDeliveringQueuedMessage(msg) && !msg.localSteer,
   );
+  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
+  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
   const hintTextOf = (mode: FollowUpBehavior) =>
     t(
       getQueuedHintKey({
-        count: waiting.filter((msg) => modeOf(msg) === mode).length,
+        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
         mode,
         restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
         waitsForRunEnd,

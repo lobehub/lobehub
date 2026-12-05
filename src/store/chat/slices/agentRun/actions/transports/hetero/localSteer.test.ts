@@ -400,7 +400,12 @@ describe('startLocalSteer', () => {
 
   it('leaves a Claude Code run started in Queue mode queued: it was not spawned to take messages', () => {
     mode.value = 'queue';
+    vi.mocked(watchSteerRestart).mockClear();
     expect(start('claude-code')).toBeUndefined();
+    // A follow-up sent to steer anyway (Cmd/Ctrl+Enter) treats it as a run that can't steer.
+    expect(watchSteerRestart).toHaveBeenCalledWith(
+      expect.objectContaining({ contextKey: 'key', operationId: 'op-1' }),
+    );
 
     mode.value = 'steer';
     const cc = start('claude-code');

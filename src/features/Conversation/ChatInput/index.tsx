@@ -1,6 +1,6 @@
 'use client';
 
-import { oppositeFollowUpBehavior, type VoiceMessageRecording } from '@lobechat/types';
+import { type VoiceMessageRecording } from '@lobechat/types';
 import { type SlashOptions } from '@lobehub/editor';
 import {
   type ChatInputActionsProps,
@@ -67,6 +67,7 @@ import {
   clearSentAttachments,
   getContextWindow,
   getConversationSendButtonProps,
+  getSendFollowUpMode,
   partitionSendableUploads,
   toChatInputMessages,
 } from './utils';
@@ -520,11 +521,10 @@ const ChatInput = memo<ChatInputProps>(
         clearSentAttachments(fileStore, contextKey, currentFileList);
 
         // Cmd/Ctrl+Enter during a run sends with the opposite Follow-up behavior.
-        const followUpMode = alternate
-          ? oppositeFollowUpBehavior(
-              userGeneralSettingsSelectors.followUpBehavior(useUserStore.getState()),
-            )
-          : undefined;
+        const followUpMode = getSendFollowUpMode(
+          alternate,
+          userGeneralSettingsSelectors.followUpBehavior(useUserStore.getState()),
+        );
 
         // Fire and forget - send with captured message
         await sendMessage({

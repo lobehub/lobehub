@@ -90,4 +90,12 @@ describe('QueueTray', () => {
     expect(screen.getAllByText('inputQueue.steerHint')).toHaveLength(1);
     expect(screen.getAllByText('inputQueue.queuedOneByOneHint')).toHaveLength(2);
   });
+
+  it('says a row behind one sent to queue waits too, as the queue keeps its order', () => {
+    setQueue([serverQueued({ followUpMode: 'queue' }), serverQueued({ id: 'q2' })]);
+    render(<QueueTray />);
+
+    expect(screen.queryByText('inputQueue.steerHint')).toBeNull();
+    expect(screen.getAllByText('inputQueue.queuedOneByOneHint')).toHaveLength(2);
+  });
 });
