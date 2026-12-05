@@ -25,10 +25,10 @@ import {
   ArrowDownIcon,
   ChevronDownIcon,
   FolderClosedIcon,
+  GripVerticalIcon,
   ListIcon,
   type LucideIcon,
   MoreHorizontalIcon,
-  PencilIcon,
   PlusIcon,
   SearchXIcon,
   StarIcon,
@@ -41,6 +41,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import AsyncError from '@/components/AsyncError';
 import { PROJECT_STATUS_VISUALS, resolveProjectStatus } from '@/components/ExecutionStatus';
 import AssigneeAvatar from '@/features/AgentTasks/features/AssigneeAvatar';
+import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { useFavoriteToggle } from '@/features/Favorites';
 import NavHeader from '@/features/NavHeader';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -48,8 +49,8 @@ import { openCreateProjectFromGithubModal } from '@/features/Projects/CreateFrom
 import { openCreateProjectModal } from '@/features/Projects/CreateProjectModal';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
-import { openRenameProjectModal } from '@/features/Projects/RenameProjectModal';
 import { useCanManageProject } from '@/features/Projects/useCanManageProject';
+import TopicCreatorAvatar from '@/features/TopicCreatorAvatar';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useGlobalStore } from '@/store/global';
@@ -76,14 +77,15 @@ const VIEW_MODES: { icon: LucideIcon; mode: ProjectListViewMode }[] = [
 ];
 
 /** Width of the trailing action cluster, shared by the column header so the time column lines up. */
-const ACTIONS_WIDTH = 88;
+const ACTIONS_WIDTH = 28;
+const OWNER_WIDTH = 180;
 const TIME_WIDTH = 120;
 /**
- * Below this list width (phones, a squeezed pane) the row keeps only the name, the
- * time and the "more" menu, which already holds favorite and rename.
+ * Below this list width (phones, a squeezed pane) the owner column keeps only its
+ * avatars and the time column narrows, so the name keeps most of the row.
  */
 const NARROW = '@container project-list (width < 600px)';
-const NARROW_ACTIONS_WIDTH = 28;
+const NARROW_OWNER_WIDTH = 48;
 const NARROW_TIME_WIDTH = 76;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -95,10 +97,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     justify-content: flex-end;
 
     width: ${ACTIONS_WIDTH}px;
-
-    ${NARROW} {
-      width: ${NARROW_ACTIONS_WIDTH}px;
-    }
   `,
   action: css`
     opacity: 0.45;
@@ -107,9 +105,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     @media (hover: none) {
       opacity: 1;
     }
-  `,
-  favorited: css`
-    opacity: 1;
   `,
   list: css`
     container: project-list / inline-size;
@@ -133,9 +128,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   headerActions: css`
     flex: none;
     width: ${ACTIONS_WIDTH}px;
+  `,
+  headerOwner: css`
+    flex: none;
+    width: ${OWNER_WIDTH}px;
 
     ${NARROW} {
-      width: ${NARROW_ACTIONS_WIDTH}px;
+      width: ${NARROW_OWNER_WIDTH}px;
     }
   `,
   headerTime: css`
@@ -160,16 +159,68 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       gap: 10px;
     }
   `,
-  owner: css`
+  grip: css`
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: -20px;
+    transform: translateY(-50%);
+
     display: flex;
-    flex: none;
-    width: 22px;
+
+    color: ${cssVar.colorTextQuaternary};
+
+    opacity: 0;
+
+    transition: opacity ${cssVar.motionDurationFast};
+
+    @media (hover: none) {
+      display: none;
+    }
 
     ${NARROW} {
       display: none;
     }
   `,
+  owner: css`
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+
+    width: ${OWNER_WIDTH}px;
+    min-width: 0;
+
+    ${NARROW} {
+      width: ${NARROW_OWNER_WIDTH}px;
+    }
+  `,
+  ownerAvatars: css`
+    display: flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
+  `,
+  star: css`
+    display: inline-flex;
+    flex: none;
+
+    opacity: 0;
+
+    transition: opacity ${cssVar.motionDurationFast};
+
+    &[data-favorite='true'] {
+      opacity: 1;
+    }
+
+    /* Without hover a row would carry an empty star; favoriting is in the "more" menu. */
+    @media (hover: none) {
+      &:not([data-favorite='true']) {
+        display: none;
+      }
+    }
+  `,
   row: css`
+    position: relative;
     min-height: 60px;
     padding-inline: 12px;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -188,12 +239,17 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
 
     &:hover .project-row-action,
-    &:focus-within .project-row-action {
+    &:focus-within .project-row-action,
+    &:hover .project-row-grip {
       opacity: 1;
     }
   `,
   sortTrigger: css`
     cursor: pointer;
+
+    overflow: hidden;
+
+    max-width: 100%;
 
     display: inline-flex;
     gap: 4px;
@@ -228,15 +284,24 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const ProjectCoordinatorAvatar = memo<{ project: ProjectListItem }>(({ project }) => {
-  const { coordinatorAgent } = project;
-  const label = coordinatorAgent ? agentDisplayName(coordinatorAgent) : undefined;
+/**
+ * Who answers for the project: its main agent, named, and in a team space also the
+ * member who owns it.
+ */
+const ProjectOwnerCell = memo<{ project: ProjectListItem; showMember: boolean }>(
+  ({ project, showMember }) => {
+    const { coordinatorAgent } = project;
+    const joinedLabel = coordinatorAgent ? agentDisplayName(coordinatorAgent) : undefined;
+    // Rows without a joined name (a cleared main agent, which resolves to LobeAI, or a row
+    // inserted from a create response) name their agent the way their avatar resolves it.
+    const fallbackMeta = useAgentDisplayMeta(joinedLabel ? undefined : project.coordinatorAgentId);
+    const label = joinedLabel || fallbackMeta?.title;
 
-  return (
-    <span className={styles.owner}>
-      {coordinatorAgent && label ? (
-        <Tooltip title={label}>
-          <span style={{ display: 'inline-flex' }}>
+    return (
+      <span className={styles.owner}>
+        <span className={styles.ownerAvatars}>
+          {showMember && <TopicCreatorAvatar size={22} userId={project.userId} />}
+          {coordinatorAgent && joinedLabel ? (
             <AgentAvatar
               agentId={project.coordinatorAgentId}
               avatar={coordinatorAgent.avatar}
@@ -246,18 +311,26 @@ const ProjectCoordinatorAvatar = memo<{ project: ProjectListItem }>(({ project }
               size={22}
               variant={'outlined'}
             />
-          </span>
-        </Tooltip>
-      ) : (
-        // Rows without joined meta (a cleared main agent, which resolves to LobeAI,
-        // or a row inserted from a create response before the list refreshes).
-        <AssigneeAvatar tooltip agentId={project.coordinatorAgentId} size={22} />
-      )}
-    </span>
-  );
-});
+          ) : (
+            <AssigneeAvatar tooltip agentId={project.coordinatorAgentId} size={22} />
+          )}
+        </span>
+        {label && (
+          <Text
+            ellipsis
+            className={styles.secondary}
+            fontSize={13}
+            style={{ color: cssVar.colorTextSecondary }}
+          >
+            {label}
+          </Text>
+        )}
+      </span>
+    );
+  },
+);
 
-ProjectCoordinatorAvatar.displayName = 'ProjectCoordinatorAvatar';
+ProjectOwnerCell.displayName = 'ProjectOwnerCell';
 
 /** Stop a click on a row action from following the row link around it. */
 const stopRowNavigation = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
@@ -275,15 +348,12 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
   const label = t(isFavorite ? 'favorite.remove' : 'favorite.add');
 
   return (
-    // A favorited star stays fully visible so the row shows it is pinned.
+    // Shown beside the name on hover; a favorited star stays visible so the row shows
+    // it is pinned. It sits inside the row link, so its click must not open the project.
     <span
       data-row-action
-      className={cx(
-        styles.action,
-        styles.secondary,
-        'project-row-action',
-        isFavorite && styles.favorited,
-      )}
+      className={cx(styles.star, 'project-row-action')}
+      data-favorite={isFavorite}
       onClick={stopRowNavigation}
     >
       <ActionIcon
@@ -304,22 +374,30 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
 ProjectFavoriteStar.displayName = 'ProjectFavoriteStar';
 
 interface ProjectRowProps {
+  /** The row can be dragged into the custom order; a grip shows on hover. */
+  draggable: boolean;
   project: ProjectListItem;
-  /** Team spaces show who coordinates each project; a personal space has only one owner. */
-  showCoordinator: boolean;
+  /** Team spaces also show the member who owns each project. */
+  showMember: boolean;
   timeField: 'createdAt' | 'updatedAt';
 }
 
-const ProjectRow = memo<ProjectRowProps>(({ project, showCoordinator, timeField }) => {
+const ProjectRow = memo<ProjectRowProps>(({ draggable, project, showMember, timeField }) => {
   const { t } = useTranslation(['project', 'common']);
   const { deleting, menuItems } = useProjectMenuItems(project);
-  const canManage = useCanManageProject();
   const status = resolveProjectStatus(project.status);
   const statusVisual = PROJECT_STATUS_VISUALS[status];
   const time = project[timeField];
 
   const row = (
     <Flexbox horizontal align={'center'} className={styles.row} gap={12}>
+      {draggable && (
+        <Tooltip title={t('list.dragToReorder')}>
+          <span aria-hidden className={cx(styles.grip, 'project-row-grip')}>
+            <Icon icon={GripVerticalIcon} size={14} />
+          </span>
+        </Tooltip>
+      )}
       <WorkspaceLink className={styles.link} to={`/project/${project.slug ?? project.id}`}>
         <ProjectAvatar avatar={project.avatar} id={project.id} name={project.name} size={24} />
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
@@ -332,8 +410,9 @@ const ProjectRow = memo<ProjectRowProps>(({ project, showCoordinator, timeField 
               <Icon color={statusVisual.color} icon={statusVisual.icon} size={14} />
             </Tooltip>
           )}
+          <ProjectFavoriteStar project={project} />
         </Flexbox>
-        {showCoordinator && <ProjectCoordinatorAvatar project={project} />}
+        <ProjectOwnerCell project={project} showMember={showMember} />
         <Text className={styles.time} fontSize={13} title={dayjs(time).format('YYYY-MM-DD HH:mm')}>
           {dayjs(time).fromNow()}
         </Text>
@@ -353,21 +432,6 @@ const ProjectRow = memo<ProjectRowProps>(({ project, showCoordinator, timeField 
             />
           </DropdownMenu>
         </span>
-        <ProjectFavoriteStar project={project} />
-        {canManage && (
-          <span
-            data-row-action
-            className={cx(styles.action, styles.secondary, 'project-row-action')}
-            onClick={stopRowNavigation}
-          >
-            <ActionIcon
-              icon={PencilIcon}
-              size={'small'}
-              title={t('rename.action')}
-              onClick={() => openRenameProjectModal(project)}
-            />
-          </span>
-        )}
       </span>
     </Flexbox>
   );
@@ -457,9 +521,14 @@ const ProjectListPage = memo(() => {
   if (!enabled) return <ProjectDisabled />;
 
   const timeField = sortBy === 'createdAt' ? 'createdAt' : 'updatedAt';
-  const showCoordinator = !!activeWorkspaceId;
+  const showMember = !!activeWorkspaceId;
   const renderRow = (project: ProjectListItem) => (
-    <ProjectRow project={project} showCoordinator={showCoordinator} timeField={timeField} />
+    <ProjectRow
+      draggable={draggable}
+      project={project}
+      showMember={showMember}
+      timeField={timeField}
+    />
   );
 
   const title = (
@@ -559,6 +628,9 @@ const ProjectListPage = memo(() => {
               <Text fontSize={13} style={{ color: 'inherit', flex: 1 }}>
                 {t('list.column.name')}
               </Text>
+              <Text className={styles.headerOwner} fontSize={13} style={{ color: 'inherit' }}>
+                {t('list.column.owner')}
+              </Text>
               <span className={styles.headerTime}>
                 <DropdownMenu items={sortMenuItems} placement={'bottomLeft'}>
                   <button
@@ -566,7 +638,7 @@ const ProjectListPage = memo(() => {
                     title={t('sidebar.sort.title')}
                     type={'button'}
                   >
-                    <Text fontSize={13} style={{ color: 'inherit' }}>
+                    <Text ellipsis fontSize={13} style={{ color: 'inherit' }}>
                       {t(`list.column.${sortBy}`)}
                     </Text>
                     <Icon icon={sortBy === 'manual' ? ChevronDownIcon : ArrowDownIcon} size={13} />
