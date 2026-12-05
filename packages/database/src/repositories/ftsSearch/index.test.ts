@@ -1953,17 +1953,8 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
     });
   });
 
-  // The workspace-scoping tests above pin *results*, and this change is
-  // deliberately result-neutral — they pass against the pre-fix implementation
-  // too. What actually fixes the regression is the *shape* of the emitted SQL, so
-  // it needs its own guard: ParadeDB only picks `TopNScanExecState` when the
-  // scan node itself carries the whole `ORDER BY paradedb.score() LIMIT n`.
-  //
-  // Asserting the plan directly is not an option in CI: the container runs a
-  // newer pg_search than production, and its `heap_filter` keeps TopN even with
-  // a non-indexed qual — the exact regression would be invisible. So we assert
-  // the structural invariant that makes TopN reachable instead, which fails on
-  // the pre-fix single-level query regardless of engine version.
+  // Scoring must remain behind an optimizer boundary before visibility filters
+  // and enrichment joins. Real-engine regressions live in pgSearchCompatibility.test.ts.
   describe('search - BM25 scan shape', () => {
     let loggingPool: NodePool | undefined;
 
@@ -2033,15 +2024,14 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
     it('gives every rewritten method a join-free single-table BM25 scan', async () => {
       const statements = await captureScanSql();
 
-      // memories is the one BM25 search that was intentionally left unsplit
       expect(statements).toHaveLength(SCAN_ALIASES.length + 1);
 
       for (const alias of SCAN_ALIASES) {
         const scan = scanOf(statements, alias);
 
-        // the scan node owns the whole ranking clause …
+        // Scoring stays behind a planner boundary; ranking limits follow filtering.
         expect(scan).toContain('@@@');
-        expect(scan).toContain('order by paradedb.score');
+        expect(scan.toLowerCase()).toContain('offset 0');
         expect(scan).toContain('limit');
 
         // … and nothing sits between it and that clause
@@ -2075,21 +2065,22 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
         workspaceId: 'search-test-workspace',
       });
 
+      const memoryStatement = statements.find(({ sql }) =>
+        sql.includes('"user_memories"."bm25_score"'),
+      );
+      const memoryScan = innerScanOf(memoryStatement?.sql ?? '');
+      expect(memoryScan).toContain('where ("user_memories"."id" @@@ paradedb.const_score(0,');
+      expect(memoryStatement?.params.slice(0, 2)).toEqual(['user_id', userId]);
+
       for (const alias of SCAN_ALIASES) {
         const where = whereClauseOf(scanOf(statements, alias));
 
-        // Workspace mode has no pushdown-able owner column, so over-fetching
-        // would silently drop rows. It keeps the exact predicate instead and
-        // stays on the slower plan until the column is indexed.
+        // Apply workspace scoping before taking the candidate limit.
         expect(where, `${alias}: workspace mode must not lift its own filter`).toContain(
           'workspace_id',
         );
       }
 
-      // With the workspace qual inline, paradedb.score() is NULL for the whole
-      // statement (pg_search 0.15.26), so a score-ordered pool cut would be an
-      // arbitrary slice. The agent filter must therefore stay inline too —
-      // exact, on the already-degraded plan.
       for (const alias of ['message_hits', 'topic_hits']) {
         const where = whereClauseOf(scanOf(statements, alias));
         expect(where, `${alias}: workspace mode must keep the agent filter inline`).toContain(
