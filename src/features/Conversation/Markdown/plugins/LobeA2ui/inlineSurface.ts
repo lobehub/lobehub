@@ -193,13 +193,19 @@ export const parseInlineSurface = (
 
   if (Array.isArray(value) && value.some(isOperation)) return value as A2uiOperation[];
 
+  const record = value as { component?: unknown; components?: unknown } | null;
   const components = Array.isArray(value)
     ? value
-    : (value as { components?: unknown } | null)?.components;
+    : typeof record?.component === 'string'
+      ? [record]
+      : record?.components;
   if (!Array.isArray(components) || components.length === 0) return;
 
   const surfaceId = fixedId ?? `inline_${hashSource(source)}`;
-  const data = Array.isArray(value) ? undefined : (value as { data?: unknown }).data;
+  const data =
+    Array.isArray(value) || typeof record?.component === 'string'
+      ? undefined
+      : (value as { data?: unknown }).data;
 
   return toOperations(components, surfaceId, data);
 };

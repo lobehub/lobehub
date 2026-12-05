@@ -12,6 +12,16 @@ const componentsOf = (operations: any[] | undefined) =>
   operations?.find((operation) => operation.updateComponents)?.updateComponents.components;
 
 describe('parseInlineSurface', () => {
+  it('reads a lone component as a one-component surface', () => {
+    const operations = parseInlineSurface(
+      '{"id":"root","component":"FollowUp","items":["Plan a half day","Find indoor play"]}',
+    );
+
+    expect(componentsOf(operations)).toEqual([
+      { component: 'FollowUp', id: 'root', items: ['Plan a half day', 'Find indoor play'] },
+    ]);
+  });
+
   it('wraps a bare component list into a surface', () => {
     const operations = parseInlineSurface('[{"id":"root","component":"Text","text":"hi"}]', {
       surfaceId: 'inline_a',
