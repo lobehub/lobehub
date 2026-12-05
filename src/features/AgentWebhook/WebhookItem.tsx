@@ -292,7 +292,7 @@ const WebhookItem = memo<WebhookItemProps>(
 
         <AutomationStatusReason item={item} />
 
-        {!hasActiveRoutes && <ChannelTarget item={item} />}
+        {channelsEnabled && !hasActiveRoutes && <ChannelTarget item={item} />}
 
         {item.endpoint && (
           <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.endpointRow)}>
@@ -309,7 +309,9 @@ const WebhookItem = memo<WebhookItemProps>(
           </Text>
         )}
 
-        <RouteList agentId={agentId} canAdd={canAddRoute} item={item} onChange={onChange} />
+        {channelsEnabled && (
+          <RouteList agentId={agentId} canAdd={canAddRoute} item={item} onChange={onChange} />
+        )}
 
         <Flexbox horizontal gap={8} wrap={'wrap'}>
           {item.canConfigure && (

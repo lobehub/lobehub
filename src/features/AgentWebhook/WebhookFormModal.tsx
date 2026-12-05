@@ -3,7 +3,6 @@
 import type {
   GenericWebhookTopicMode,
   InboundWebhookDeliverySelection,
-  InboundWebhookDeliveryTargets,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
 } from '@lobechat/types';
@@ -26,33 +25,20 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
-import { createReplica } from 'local-replica/react';
 import { CheckCircle2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { defineReplica, replicaSWRDriver } from '@/libs/replica';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
+import { useWebhookDeliveryTargets, webhookDeliveryTargets } from './deliveryTargets';
 import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
-import { activeRouteCount } from './routeTarget';
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
-
-const deliveryTargets = createReplica(
-  defineReplica<string, InboundWebhookDeliveryTargets>({
-    fetcher: inboundWebhookService.getDeliveryTargets,
-    key: (agentId) => agentId,
-    name: 'agent-webhook-delivery-targets',
-    storage: 'memory',
-    version: 1,
-  }),
-  { driver: replicaSWRDriver },
-);
 
 const styles = stylex.create({
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
@@ -76,7 +62,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>(source?.topicMode ?? 'new');
   const [autoApprove, setAutoApprove] = useState(source?.autoApprove ?? false);
   const [delivery, setDelivery] = useState<InboundWebhookDeliverySelection>();
-  const targets = deliveryTargets.useReplica(agentId, { revalidateOnMount: true });
+  const { channelsEnabled, targets } = useWebhookDeliveryTargets(agentId);
   const configured = source?.delivery;
   const direct = targets.data?.directChannel;
   const groups = targets.data?.channels ?? [];
@@ -84,7 +70,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const channelId = typeof selected === 'object' ? selected?.channelId : undefined;
   const threadId = typeof selected === 'object' ? selected?.threadId : undefined;
   const group = groups.find((channel) => channel.channelId === channelId);
-  const hasRoutes = item?.routes?.some((route) => route.enabled) ?? false;
+  const hasRoutes = channelsEnabled && (item?.routes?.some((route) => route.enabled) ?? false);
   const keepCurrent =
     !!configured &&
     !(direct?.channelId === configured.channelId && !configured.threadId) &&
@@ -104,14 +90,11 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           : !item && delivery === undefined && direct
             ? 'direct'
             : 'topic';
-  const deliversToChannel = hasRoutes || channelValue !== 'topic';
+  const deliversToChannel = channelsEnabled && (hasRoutes || channelValue !== 'topic');
   // The topic a `reuse` webhook continues; the row carries it as `topic` when one was picked.
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>(
     source?.topicId && item?.topic ? item.topic : undefined,
   );
-  // Posting to a Channel needs auto-approval, so the switch stays on while a route is active.
-  const autoApproveLocked = !!item && autoApprove && activeRouteCount(item) > 0;
-  const lockedHintId = useId();
   const [saving, setSaving] = useState(false);
   /** Save/create failure, shown above the submit button: the modal stays open with the user's input. */
   const [error, setError] = useState<InlineErrorState | null>(null);
@@ -213,14 +196,15 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           <TopicPicker agentId={agentId} value={topic} onChange={setTopic} />
         </FormField>
       )}
-      {!targets.data &&
+      {channelsEnabled &&
+        !targets.data &&
         (targets.error ? (
           <Flexbox gap={8}>
             <AsyncError
               error={targets.error}
               variant={'inline'}
               onRetry={() => {
-                void deliveryTargets.revalidate(agentId);
+                void webhookDeliveryTargets.revalidate(agentId);
               }}
             />
             {!item && (
@@ -237,7 +221,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
         ) : (
           <Skeleton height={32} width={'100%'} />
         ))}
-      {targets.data?.available && (
+      {channelsEnabled && targets.data?.available && (
         <FormField
           hint={hasRoutes ? t('webhook.delivery.routesTakeOver') : undefined}
           label={t('webhook.delivery.label')}
@@ -284,12 +268,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
       <Flexbox gap={6}>
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
           <Text weight={500}>{t('webhook.form.autoApprove.label')}</Text>
-          <Switch
-            aria-describedby={autoApproveLocked ? lockedHintId : undefined}
-            checked={autoApprove}
-            disabled={autoApproveLocked}
-            onChange={setAutoApprove}
-          />
+          <Switch checked={autoApprove} onChange={setAutoApprove} />
         </Flexbox>
         <span {...stylex.props(autoApprove ? styles.warning : styles.hint)}>
           {autoApprove
@@ -304,17 +283,11 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
                   : 'webhook.form.autoApprove.offHint',
               )}
         </span>
-        {/* Why the switch does not move, in words: a disabled control alone says nothing. */}
-        {autoApproveLocked && (
-          <span id={lockedHintId} {...stylex.props(styles.hint)}>
-            {t('webhook.form.autoApprove.lockedHint')}
-          </span>
-        )}
       </Flexbox>
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button
         block
-        disabled={!item && !targets.data && delivery !== null}
+        disabled={channelsEnabled && !item && !targets.data && delivery !== null}
         loading={saving}
         variant={'primary'}
         onClick={submit}

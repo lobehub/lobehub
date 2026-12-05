@@ -1,16 +1,13 @@
 'use client';
 
-import type { ChannelListItem } from '@lobechat/types';
 import { Button, Flexbox, Icon, Input, Popover, Spin, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronDownIcon, HashIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useChannelList } from '@/business/client/channel/useChannelList';
-
 import { pickerStyles as styles } from './pickerStyles';
-import { routableChannels, type RouteTargetTaken } from './routeTarget';
+import { type DeliveryTargetChannel, isChannelFullyTaken } from './routeTarget';
 
 /** Past this many Channels the list gets a search box; a short list is scanned faster than typed. */
 const SEARCH_THRESHOLD = 7;
@@ -22,61 +19,69 @@ export interface RouteChannelOption {
 }
 
 interface ChannelPickerProps {
-  agentId: string;
+  channels: DeliveryTargetChannel[];
+  error?: unknown;
   /** Mark the field as missing its answer. */
   invalid?: boolean;
+  loading?: boolean;
   onChange: (channel: RouteChannelOption) => void;
-  /** Channels this webhook already posts to, which cannot take another route. */
-  taken: Map<string, RouteTargetTaken>;
+  onRetry: () => void;
+  /** Route targets already claimed by other routes of this webhook. */
+  taken: ReadonlySet<string>;
   value?: RouteChannelOption;
 }
 
 /**
- * Which Channel a route posts to: one of the Channels the agent is in. A Channel the webhook
- * already posts to stays listed but cannot be picked, with the reason beside it, so nobody
- * wonders where it went.
+ * Which Channel a route posts to: one of the server-resolved group Channels this agent is a member
+ * of. A Channel whose timeline and threads are all already claimed stays listed but disabled, with
+ * the reason beside it, so nobody wonders where it went.
  */
-const ChannelPicker = ({ agentId, invalid, onChange, taken, value }: ChannelPickerProps) => {
+const ChannelPicker = ({
+  channels,
+  error,
+  invalid,
+  loading,
+  onChange,
+  onRetry,
+  taken,
+  value,
+}: ChannelPickerProps) => {
   const { t } = useTranslation('agent');
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
-  // Read from the first render, not on open, so the list is there when the picker opens.
-  const { channels, error, refresh } = useChannelList(true);
-  const options = routableChannels(channels, agentId);
-  const loading = channels === undefined && !error;
   const titleOf = (title: string | null | undefined) =>
     title?.trim() || t('webhook.route.target.untitledChannel');
 
   const query = keyword.trim().toLowerCase();
   const shown = query
-    ? options.filter((channel) => titleOf(channel.displayTitle).toLowerCase().includes(query))
-    : options;
+    ? channels.filter((channel) => titleOf(channel.title).toLowerCase().includes(query))
+    : channels;
 
-  const pick = (channel: ChannelListItem) => {
-    onChange({ id: channel.id, title: titleOf(channel.displayTitle) });
+  const pick = (channel: DeliveryTargetChannel) => {
+    onChange({ id: channel.channelId, title: titleOf(channel.title) });
     setOpen(false);
     setKeyword('');
   };
 
-  const row = (channel: ChannelListItem) => {
-    const reason = taken.get(channel.id);
-    const selected = value?.id === channel.id;
+  const row = (channel: DeliveryTargetChannel) => {
+    const disabled = isChannelFullyTaken(channel, taken);
+    const selected = value?.id === channel.channelId;
     return (
       <button
-        disabled={!!reason}
-        key={channel.id}
-        title={reason ? t(`webhook.route.form.taken.${reason}`) : undefined}
+        disabled={disabled}
+        key={channel.channelId}
+        title={disabled ? t('webhook.route.form.taken.route') : undefined}
         type={'button'}
-        {...stylex.props(styles.item, !!reason && styles.itemDisabled)}
+        {...stylex.props(styles.item, disabled && styles.itemDisabled)}
         onClick={() => pick(channel)}
       >
         <Icon icon={HashIcon} size={14} />
         <Flexbox gap={2} {...stylex.props(styles.itemText)}>
-          <Text ellipsis type={reason ? 'secondary' : undefined}>
-            {titleOf(channel.displayTitle)}
+          <Text ellipsis type={disabled ? 'secondary' : undefined}>
+            {titleOf(channel.title)}
           </Text>
-          {reason && (
-            <span {...stylex.props(styles.muted)}>{t(`webhook.route.form.taken.${reason}`)}</span>
+          {disabled && (
+            <span {...stylex.props(styles.muted)}>{t('webhook.route.form.taken.route')}</span>
           )}
         </Flexbox>
         {selected && <Icon icon={CheckIcon} size={14} />}
@@ -86,7 +91,7 @@ const ChannelPicker = ({ agentId, invalid, onChange, taken, value }: ChannelPick
 
   const content = (
     <Flexbox gap={8} {...stylex.props(styles.popup)}>
-      {options.length > SEARCH_THRESHOLD && (
+      {channels.length > SEARCH_THRESHOLD && (
         <Input
           allowClear
           aria-label={t('webhook.route.form.channel.search')}
@@ -103,26 +108,28 @@ const ChannelPicker = ({ agentId, invalid, onChange, taken, value }: ChannelPick
             <Spin size={'small'} />
           </Flexbox>
         )}
-        {!loading && !error && options.length > 0 && shown.length === 0 && (
+        {!loading && !error && channels.length > 0 && shown.length === 0 && (
           <Text style={{ paddingBlock: 12, textAlign: 'center' }} type={'secondary'}>
             {t('webhook.route.form.channel.noMatch')}
           </Text>
         )}
         {/* Every Channel listed is greyed out: say what would make one pickable. */}
-        {!query && options.length > 0 && options.every((channel) => taken.has(channel.id)) && (
-          <Text style={{ fontSize: 12, paddingBlock: 8, paddingInline: 8 }} type={'secondary'}>
-            {t('webhook.route.form.channel.allTaken')}
-          </Text>
-        )}
-        {!loading && !error && options.length === 0 && (
+        {!query &&
+          channels.length > 0 &&
+          channels.every((channel) => isChannelFullyTaken(channel, taken)) && (
+            <Text style={{ fontSize: 12, paddingBlock: 8, paddingInline: 8 }} type={'secondary'}>
+              {t('webhook.route.form.channel.allTaken')}
+            </Text>
+          )}
+        {!loading && !error && channels.length === 0 && (
           <Text style={{ paddingBlock: 12, paddingInline: 8 }} type={'secondary'}>
             {t('webhook.route.form.channel.none')}
           </Text>
         )}
-        {!!error && options.length === 0 && (
+        {!!error && channels.length === 0 && (
           <Flexbox align={'center'} gap={8} paddingBlock={12}>
             <Text type={'danger'}>{t('webhook.route.form.channel.loadFailed')}</Text>
-            <Button size={'small'} onClick={() => void refresh()}>
+            <Button size={'small'} onClick={onRetry}>
               {t('webhook.route.form.channel.retry')}
             </Button>
           </Flexbox>

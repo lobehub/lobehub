@@ -78,7 +78,6 @@ const RouteList = ({ agentId, canAdd, item, onChange }: RouteListProps) => {
   if (routes.length === 0) return null;
 
   const canEdit = item.canConfigure;
-  const autoApprove = item.source.kind === 'generic' && item.source.autoApprove;
   const shown = expanded ? routes : routes.slice(0, COLLAPSED_COUNT);
   const atLimit = routes.length >= MAX_INBOUND_WEBHOOK_ROUTES;
 
@@ -94,24 +93,16 @@ const RouteList = ({ agentId, canAdd, item, onChange }: RouteListProps) => {
         })
       : channelName(route);
 
-  const save = async (
-    route: InboundWebhookRouteItem,
-    enabled: boolean,
-    turnOnAutoApprove: boolean,
-  ) => {
+  const setEnabled = async (route: InboundWebhookRouteItem, enabled: boolean) => {
     setPending((current) => ({ ...current, [route.id]: enabled }));
     try {
-      const result = await inboundWebhookService.upsertRoute(
-        item.id,
-        {
-          channelId: route.channelId,
-          enabled,
-          id: route.id,
-          instructions: route.instructions,
-          ...(route.threadId && { threadId: route.threadId }),
-        },
-        turnOnAutoApprove ? true : undefined,
-      );
+      const result = await inboundWebhookService.upsertRoute(item.id, {
+        channelId: route.channelId,
+        enabled,
+        id: route.id,
+        instructions: route.instructions,
+        ...(route.threadId && { threadId: route.threadId }),
+      });
       onChange(result.item);
       toast.success(t(enabled ? 'webhook.route.resumed' : 'webhook.route.paused'));
     } catch (error) {
@@ -124,19 +115,6 @@ const RouteList = ({ agentId, canAdd, item, onChange }: RouteListProps) => {
     } finally {
       setPending(({ [route.id]: _done, ...rest }) => rest);
     }
-  };
-
-  // Posting to a Channel needs the webhook to auto-approve, a change to what every call of it may
-  // do: resuming a route says so first instead of turning it on quietly.
-  const setEnabled = (route: InboundWebhookRouteItem, enabled: boolean) => {
-    if (!enabled || autoApprove) return void save(route, enabled, false);
-    confirmModal({
-      cancelText: t('webhook.cancel'),
-      content: t('webhook.route.resume.content'),
-      okText: t('webhook.route.resume.ok'),
-      onOk: () => save(route, true, true),
-      title: t('webhook.route.resume.title'),
-    });
   };
 
   const remove = (route: InboundWebhookRouteItem) =>

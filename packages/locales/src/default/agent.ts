@@ -1546,8 +1546,6 @@ export default {
   'webhook.endpoint.copy': 'Copy URL',
   'webhook.endpoint.label': 'Webhook URL',
   'webhook.form.autoApprove.label': 'Auto-approve tool calls',
-  'webhook.form.autoApprove.lockedHint':
-    'Stays on while this webhook has an active Channel route. Pause or delete its routes to turn it off.',
   'webhook.form.autoApprove.offHint':
     'Runs follow your tool approval settings; a call that needs approval waits in the topic until you answer it.',
   'webhook.form.autoApprove.onHint':
@@ -1591,10 +1589,7 @@ export default {
   'webhook.route.delete.title': 'Delete this route?',
   'webhook.route.form.add': 'Add route',
   'webhook.route.form.addTitle': 'Add Channel route',
-  'webhook.route.form.addWithAutoApprove': 'Add and turn on auto-approve',
   'webhook.route.form.added': 'Route added',
-  'webhook.route.form.autoApproveNotice':
-    'Adding this route turns on auto-approve for this webhook. Nobody can approve a tool call in a Channel, so its runs use tools without waiting.',
   'webhook.route.form.channel.allTaken':
     'This webhook already posts to every Channel this agent is in. Add the agent to another Channel to route there.',
   'webhook.route.form.channel.hint': 'Only Channels this agent is a member of are listed.',
@@ -1616,17 +1611,12 @@ export default {
   'webhook.route.form.instructions.required': 'Say what should be posted here',
   'webhook.route.form.saveFailed': "Couldn't save the route. Try again",
   'webhook.route.form.saved': 'Route saved',
-  'webhook.route.form.taken.delivery': 'Already where this webhook posts its results',
   'webhook.route.form.taken.route': 'Already has a route',
   'webhook.route.form.thread.hint':
     'This route posts to the thread "{{thread}}". If you choose another Channel, it posts to that Channel itself.',
   'webhook.route.limit': 'Limit of {{count}} routes reached',
   'webhook.route.paused': 'Route paused',
   'webhook.route.pausedTag': 'Paused',
-  'webhook.route.resume.content':
-    'Nobody can approve a tool call in a Channel, so runs that post there use tools without waiting. Resuming this route turns on auto-approve for the whole webhook.',
-  'webhook.route.resume.ok': 'Resume and turn on auto-approve',
-  'webhook.route.resume.title': 'Turn on auto-approve to resume this route?',
   'webhook.route.resumed': 'Route resumed',
   'webhook.route.showAll': 'Show all {{count}}',
   'webhook.route.showLess': 'Show fewer',

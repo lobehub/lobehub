@@ -10,12 +10,11 @@ import {
   createModal,
   Flexbox,
   type ModalInstance,
+  Select,
   TextArea,
   toast,
   useModalContext,
 } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,12 +24,9 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
 import ChannelPicker, { type RouteChannelOption } from './ChannelPicker';
+import { useWebhookDeliveryTargets, webhookDeliveryTargets } from './deliveryTargets';
 import FormField from './FormField';
-import { takenRouteChannels } from './routeTarget';
-
-const styles = stylex.create({
-  warning: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorWarning },
-});
+import { firstAvailableThreadId, routeTargetKey, takenRouteTargets } from './routeTarget';
 
 interface RouteFormProps {
   agentId: string;
@@ -44,9 +40,15 @@ interface RouteFormProps {
 const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
   const { t } = useTranslation('agent');
   const { close } = useModalContext();
+  const { targets } = useWebhookDeliveryTargets(agentId);
+  const channels = targets.data?.channels ?? [];
+  const loading = targets.data === undefined && !targets.error;
+  const taken = takenRouteTargets(item, route);
+
   const [channel, setChannel] = useState<RouteChannelOption | undefined>(
     route ? { id: route.channelId, title: route.channelTitle } : undefined,
   );
+  const [threadId, setThreadId] = useState<string | undefined>(route?.threadId ?? undefined);
   const [instructions, setInstructions] = useState(route?.instructions ?? '');
   const [saving, setSaving] = useState(false);
   // Missing answers are named when the form is submitted, not while it is still being filled in.
@@ -54,14 +56,25 @@ const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
   /** Save failure, shown above the submit button: the modal stays open with what was typed. */
   const [error, setError] = useState<InlineErrorState | null>(null);
 
-  const autoApprove = item.source.kind === 'generic' && item.source.autoApprove;
-  // A paused route posts nothing, so it does not need the webhook to auto-approve.
   const enabled = route?.enabled ?? true;
-  const turnsOnAutoApprove = enabled && !autoApprove;
-  // A route set to a Thread (from the CLI or by the agent) keeps it while its Channel stays.
-  const threadId = route?.threadId && channel?.id === route.channelId ? route.threadId : undefined;
+  const selectedChannel = channels.find((entry) => entry.channelId === channel?.id);
+  const showThreadPicker = !!selectedChannel && selectedChannel.threads.length > 0;
+  const keepUnlistedThread =
+    !!threadId &&
+    (!selectedChannel || !selectedChannel.threads.some((entry) => entry.threadId === threadId));
   const missingChannel = submitted && !channel;
   const missingInstructions = submitted && !instructions.trim();
+
+  const pickChannel = (next: RouteChannelOption) => {
+    if (next.id === channel?.id) return;
+    setChannel(next);
+    if (route && next.id === route.channelId) {
+      setThreadId(route.threadId ?? undefined);
+      return;
+    }
+    const target = channels.find((entry) => entry.channelId === next.id);
+    setThreadId(target ? firstAvailableThreadId(target, taken) : undefined);
+  };
 
   const submit = async () => {
     setSubmitted(true);
@@ -69,17 +82,13 @@ const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
     setSaving(true);
     setError(null);
     try {
-      const result = await inboundWebhookService.upsertRoute(
-        item.id,
-        {
-          channelId: channel.id,
-          enabled,
-          instructions: instructions.trim(),
-          ...(route && { id: route.id }),
-          ...(threadId && { threadId }),
-        },
-        turnsOnAutoApprove ? true : undefined,
-      );
+      const result = await inboundWebhookService.upsertRoute(item.id, {
+        channelId: channel.id,
+        enabled,
+        instructions: instructions.trim(),
+        ...(route && { id: route.id }),
+        ...(threadId && { threadId }),
+      });
       onSaved(result.item);
       toast.success(t(route ? 'webhook.route.form.saved' : 'webhook.route.form.added'));
       close();
@@ -97,7 +106,7 @@ const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
         error={missingChannel ? t('webhook.route.form.channel.required') : undefined}
         label={t('webhook.route.form.channel.label')}
         hint={
-          threadId
+          !showThreadPicker && keepUnlistedThread
             ? t('webhook.route.form.thread.hint', {
                 thread: route?.threadTitle?.trim() || t('webhook.route.target.untitledThread'),
               })
@@ -105,12 +114,47 @@ const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
         }
       >
         <ChannelPicker
-          agentId={agentId}
+          channels={channels}
+          error={targets.error}
           invalid={missingChannel}
-          taken={takenRouteChannels(item, route)}
+          loading={loading}
+          taken={taken}
           value={channel}
-          onChange={setChannel}
+          onChange={pickChannel}
+          onRetry={() => {
+            void webhookDeliveryTargets.revalidate(agentId);
+          }}
         />
+        {showThreadPicker && (
+          <Select
+            aria-label={t('webhook.delivery.thread')}
+            value={threadId ?? 'timeline'}
+            options={[
+              {
+                disabled: taken.has(routeTargetKey(selectedChannel.channelId)),
+                label: t('webhook.delivery.timeline'),
+                value: 'timeline',
+              },
+              ...(keepUnlistedThread && threadId
+                ? [
+                    {
+                      label: route?.threadTitle?.trim() || t('webhook.route.target.untitledThread'),
+                      value: threadId,
+                    },
+                  ]
+                : []),
+              ...selectedChannel.threads.map((thread) => ({
+                disabled: taken.has(routeTargetKey(selectedChannel.channelId, thread.threadId)),
+                label: thread.title?.trim() || t('webhook.delivery.untitledThread'),
+                value: thread.threadId,
+              })),
+            ]}
+            onChange={(value) => {
+              if (!value) return;
+              setThreadId(value === 'timeline' ? undefined : value);
+            }}
+          />
+        )}
       </FormField>
       <FormField
         error={missingInstructions ? t('webhook.route.form.instructions.required') : undefined}
@@ -126,18 +170,9 @@ const RouteForm = ({ agentId, item, onSaved, route }: RouteFormProps) => {
           onChange={(event) => setInstructions(event.target.value)}
         />
       </FormField>
-      {turnsOnAutoApprove && (
-        <span {...stylex.props(styles.warning)}>{t('webhook.route.form.autoApproveNotice')}</span>
-      )}
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button block loading={saving} variant={'primary'} onClick={submit}>
-        {t(
-          route
-            ? 'webhook.form.save'
-            : turnsOnAutoApprove
-              ? 'webhook.route.form.addWithAutoApprove'
-              : 'webhook.route.form.add',
-        )}
+        {t(route ? 'webhook.form.save' : 'webhook.route.form.add')}
       </Button>
     </Flexbox>
   );

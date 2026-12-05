@@ -66,16 +66,9 @@ class InboundWebhookService {
   listDeliveries = async (id: string, cursor?: { createdAt: string; id: string }) =>
     lambdaClient.inboundWebhook.listDeliveries.query({ cursor, id });
 
-  /**
-   * Add a Channel route to a webhook, or change one (`route.id`). An active route needs the
-   * webhook to auto-approve; `autoApprove` turns that on in the same write.
-   */
-  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput, autoApprove?: boolean) =>
-    lambdaClient.inboundWebhook.upsertRoute.mutate({
-      id,
-      route,
-      ...(autoApprove !== undefined && { autoApprove }),
-    });
+  /** Add a Channel route to a webhook, or change one (`route.id`). */
+  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput) =>
+    lambdaClient.inboundWebhook.upsertRoute.mutate({ id, route });
 
   /** Remove one Channel route; returns the webhook without it. */
   removeRoute = async (id: string, routeId: string) =>

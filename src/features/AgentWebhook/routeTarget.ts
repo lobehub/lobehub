@@ -1,45 +1,54 @@
-import type { ChannelListItem, InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
+import type {
+  InboundWebhookDeliveryTargets,
+  InboundWebhookItem,
+  InboundWebhookRouteItem,
+} from '@lobechat/types';
 
-/** Why a Channel cannot take a new route of this webhook. */
-export type RouteTargetTaken = 'delivery' | 'route';
+export type DeliveryTargetChannel = InboundWebhookDeliveryTargets['channels'][number];
 
-/**
- * The Channels a route of this agent's webhook can post to: active group Channels the caller has
- * joined and the agent is an active member of. The server checks membership again on every save;
- * listing only these keeps a wrong pick from reaching it. The agent's own direct conversation is
- * left out: it is named after the agent, so a route to it would read as "post to the agent".
- */
-export const routableChannels = (
-  channels: ChannelListItem[] | undefined,
-  agentId: string,
-): ChannelListItem[] =>
-  (channels ?? []).filter(
-    (channel) =>
-      channel.status === 'active' &&
-      channel.joined !== false &&
-      !channel.agentId &&
-      !!channel.agentIds?.includes(agentId),
-  );
+/** Canonical key for one route destination: either the Channel timeline or a specific Thread. */
+export const routeTargetKey = (channelId: string, threadId?: string | null): string =>
+  threadId ? `${channelId}:${threadId}` : channelId;
 
 /**
- * Channels whose own conversation this webhook already posts to, through another route or its
- * delivery target. A Channel takes one route; a Thread of it is a different target and does not
- * count. `editing` is the route being changed, which may keep its own Channel.
+ * Targets (`channelId` or `channelId:threadId`) already claimed by another route of this webhook.
+ * A fallback `delivery` target does not block creating a route on the same destination: active
+ * routes take precedence and fall back to `delivery` only when paused or removed. `editing` is
+ * the route being changed, which may keep its own target.
  */
-export const takenRouteChannels = (
-  item: Pick<InboundWebhookItem, 'routes' | 'source'>,
+export const takenRouteTargets = (
+  item: Pick<InboundWebhookItem, 'routes'>,
   editing?: Pick<InboundWebhookRouteItem, 'id'>,
-): Map<string, RouteTargetTaken> => {
-  const taken = new Map<string, RouteTargetTaken>();
-  const delivery = item.source.kind === 'generic' ? item.source.delivery : undefined;
-  if (delivery && !delivery.threadId) taken.set(delivery.channelId, 'delivery');
+): Set<string> => {
+  const taken = new Set<string>();
   for (const route of item.routes ?? []) {
-    if (route.id === editing?.id || route.threadId) continue;
-    taken.set(route.channelId, 'route');
+    if (route.id === editing?.id) continue;
+    taken.add(routeTargetKey(route.channelId, route.threadId));
   }
   return taken;
 };
 
-/** Routes that post when a call arrives. */
-export const activeRouteCount = (item: Pick<InboundWebhookItem, 'routes'>): number =>
-  (item.routes ?? []).filter((route) => route.enabled).length;
+/** Whether the Channel timeline and every listed Thread of it are already claimed by routes. */
+export const isChannelFullyTaken = (
+  channel: DeliveryTargetChannel,
+  taken: ReadonlySet<string>,
+): boolean => {
+  if (!taken.has(routeTargetKey(channel.channelId))) return false;
+  return channel.threads.every((thread) =>
+    taken.has(routeTargetKey(channel.channelId, thread.threadId)),
+  );
+};
+
+/**
+ * Default destination when picking a Channel: its timeline when free, otherwise the first
+ * unclaimed Thread.
+ */
+export const firstAvailableThreadId = (
+  channel: DeliveryTargetChannel,
+  taken: ReadonlySet<string>,
+): string | undefined => {
+  if (!taken.has(routeTargetKey(channel.channelId))) return undefined;
+  return channel.threads.find(
+    (thread) => !taken.has(routeTargetKey(channel.channelId, thread.threadId)),
+  )?.threadId;
+};
