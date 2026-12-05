@@ -8,6 +8,7 @@ import AiHubMixProvider from './aihubmix';
 import AkashChatProvider from './akashchat';
 import AntGroupProvider from './antgroup';
 import AnthropicProvider from './anthropic';
+import AssetFeedProvider from './assetfeed';
 import AzureProvider from './azure';
 import AzureAIProvider from './azureai';
 import BaichuanProvider from './baichuan';
@@ -205,6 +206,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   UpstageProvider,
   SuperGrokProvider,
   JinaProvider,
+  AssetFeedProvider,
   SambaNovaProvider,
   CohereProvider,
   V0Provider,
@@ -320,6 +322,7 @@ export { default as AiHubMixProviderCard } from './aihubmix';
 export { default as AkashChatProviderCard } from './akashchat';
 export { default as AntGroupProviderCard } from './antgroup';
 export { default as AnthropicProviderCard } from './anthropic';
+export { default as AssetFeedProviderCard } from './assetfeed';
 export { default as AzureProviderCard } from './azure';
 export { default as AzureAIProviderCard } from './azureai';
 export { default as BaichuanProviderCard } from './baichuan';

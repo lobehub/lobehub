@@ -1,0 +1,52 @@
+---
+title: Using AssetFeed Embedding Models in LobeHub
+description: >-
+  Configure AssetFeed in LobeHub, create an API key, and select the AssetFeed embedding model.
+tags:
+  - LobeHub
+  - AssetFeed
+  - API Key
+  - Embedding
+---
+
+# Using AssetFeed in LobeHub
+
+[AssetFeed](https://assetfeed.com/?utm_source=lobehub-lobehub&utm_medium=integration) provides hosted text embedding models through an OpenAI-compatible API. In LobeHub the provider lists embedding models only, so it does not appear in the chat model picker.
+
+You can try the model in the browser on the [AssetFeed embeddings page](https://assetfeed.com/models/embeddings?utm_source=lobehub-lobehub&utm_medium=integration) before you set it up.
+
+<Steps>
+  ### Step 1: Create an AssetFeed API key
+
+- Sign in to AssetFeed and open the [API keys page](https://assetfeed.com/api-keys?utm_source=lobehub-lobehub&utm_medium=integration)
+- Create a key and copy it
+
+<Callout type={'info'}>
+  See the [pricing page](https://assetfeed.com/pricing?utm_source=lobehub-lobehub&utm_medium=integration) for plans and limits.
+</Callout>
+
+### Step 2: Configure AssetFeed in LobeHub
+
+- Open **App Settings → AI Providers**
+- Select `AssetFeed` in the provider list
+- Turn the provider on and paste your API key
+- Enable `AssetFeed Embed v1` in the model list
+
+<Callout type={'info'}>
+  The **Check** button is not shown for this provider, because the connection check sends a chat
+  request and AssetFeed has no chat models.
+</Callout>
+
+### Step 3: Select the embedding model
+
+- Select `AssetFeed Embed v1` wherever LobeHub asks for an embedding model, for example for the knowledge base
+  </Steps>
+
+## Model details
+
+- Model ID: `assetfeed/assetfeed-embed-v1`
+- Output dimensions: 1024, 512 or 256
+- Up to 64 inputs per request
+- Queries are truncated at 512 tokens and documents at 1024 tokens
+
+For self-hosted deployments, set `ASSETFEED_API_KEY`. See the [model provider environment variables](/docs/self-hosting/environment-variables/model-provider#assetfeed).
