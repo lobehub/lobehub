@@ -1,12 +1,13 @@
 'use client';
 
 import { type DropdownItem } from '@lobehub/ui';
-import { ActionIcon, Avatar, cssVar } from '@lobehub/ui';
+import { ActionIcon, cssVar } from '@lobehub/ui';
 import { Trash } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { TopicCoverAvatar } from '@/features/Generation/TopicCoverAvatar';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { type ImageGenerationTopic } from '@/types/generation';
 
@@ -25,7 +26,7 @@ interface TopicItemProps {
 
 const ListItem = memo<TopicItemProps>(
   ({ topic, style, isLoading, onClick, onDelete, isActive, isUpdating, contextMenuItems }) => {
-    const { namespace } = useGenerationTopicContext();
+    const { namespace, useStore } = useGenerationTopicContext();
     const { t } = useTranslation(namespace);
 
     return (
@@ -39,12 +40,15 @@ const ListItem = memo<TopicItemProps>(
         style={style}
         title={topic.title || t('topic.untitled')}
         icon={
-          <Avatar
+          <TopicCoverAvatar
             avatar={topic.coverUrl ?? ''}
             background={cssVar.colorFillSecondary}
+            getTopicState={useStore.getState}
             loading={isLoading}
+            namespace={namespace}
             shape="square"
             size={32}
+            topicId={topic.coverUrl ? topic.id : undefined}
             style={{
               flex: 'none',
             }}
