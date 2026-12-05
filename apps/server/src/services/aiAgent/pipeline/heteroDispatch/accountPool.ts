@@ -8,6 +8,7 @@ import {
   AgentAccountPoolService,
   type PoolScheduleResult,
 } from '@/server/services/agentQuota/accountPool';
+import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 
 import type { DeviceAccessReason } from '../../deviceAccessPolicy';
 import type { HeteroDispatchDeps } from './types';
@@ -65,6 +66,11 @@ export const scheduleAccountPoolRun = async (
     return;
 
   try {
+    // Pools are a gated feature: a scope without it runs a bound agent as if unbound.
+    // A failed flag read does the same — the pool is not the agent's only way to run.
+    const features = await getAccountPoolFeatures(deps.userId, deps.workspaceId).catch(() => null);
+    if (!features?.enabled) return;
+
     const result = await new AgentAccountPoolService(
       deps.db,
       deps.userId,

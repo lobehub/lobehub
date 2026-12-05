@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { describePoolScheduleFailure } from './accountPool';
 import { resolveHeteroRouting } from './routing';
 
-const { schedule } = vi.hoisted(() => ({ schedule: vi.fn() }));
+const { getFeatures, schedule } = vi.hoisted(() => ({ getFeatures: vi.fn(), schedule: vi.fn() }));
 
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   findWakeableManagedDevices: vi.fn().mockResolvedValue([]),
@@ -12,6 +12,10 @@ vi.mock('@/server/services/agentQuota/accountPool', () => ({
   AgentAccountPoolService: vi.fn(function () {
     return { schedule };
   }),
+}));
+
+vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
+  getAccountPoolFeatures: getFeatures,
 }));
 
 const resolveDeviceWorkspaceId = vi.fn();
@@ -48,6 +52,8 @@ const assignment = {
 
 beforeEach(() => {
   schedule.mockReset();
+  getFeatures.mockReset();
+  getFeatures.mockResolvedValue({ enabled: true, reorder: false });
   resolveDeviceWorkspaceId.mockReset();
   findTopic.mockReset();
 });
@@ -239,5 +245,25 @@ describe('resolveHeteroRouting — account pool', () => {
 
     expect(schedule).not.toHaveBeenCalled();
     expect(routing.poolAssignment).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'the account_pool flag is off',
+      () => getFeatures.mockResolvedValue({ enabled: false, reorder: false }),
+    ],
+    ['the flag cannot be read', () => getFeatures.mockRejectedValue(new Error('config down'))],
+  ])('runs a pool-bound agent as if unbound when %s', async (_name, arrange) => {
+    arrange();
+
+    const routing = await resolveHeteroRouting(
+      deps,
+      { agentConfig: poolAgent, canUseDevice: true },
+      input,
+    );
+
+    expect(schedule).not.toHaveBeenCalled();
+    expect(routing.poolAssignment).toBeUndefined();
+    expect(routing.poolFailure).toBeUndefined();
   });
 });
