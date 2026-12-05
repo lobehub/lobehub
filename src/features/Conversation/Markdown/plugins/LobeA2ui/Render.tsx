@@ -3,6 +3,7 @@ import { HostedSurface } from '@lobehub/a2ui/react';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the A2UI floor and card are the library's own DOM without slots
   createStaticStyles,
+  cx,
   Skeleton,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
@@ -13,7 +14,7 @@ import { messageStateSelectors } from '@/store/chat/selectors';
 import { sx } from '@/styles/sx';
 
 import { type MarkdownElementProps } from '../type';
-import { parseInlineSurface, readStreamingSurface } from './inlineSurface';
+import { type InlineVariant, parseInlineSurface, readStreamingSurface } from './inlineSurface';
 
 const styles = stylex.create({
   root: {
@@ -22,34 +23,53 @@ const styles = stylex.create({
   },
 });
 
-const fallback = createStaticStyles(({ css }) => ({
+const flattenOutermost = `
+  padding-inline: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+`;
+
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   root: css`
-    & [data-a2ui='floor'] {
+    & [data-a2ui='floor'] :is(ol, ul, li) {
+      margin-inline: 0;
+    }
+
+    &:is([data-a2ui-variant='flat'], [data-a2ui-variant='card']) {
+      & [data-a2ui='floor'] figure,
+      & [data-a2ui='floor'] [data-variant='a2ui']:not([data-variant='a2ui'] *),
+      & [data-a2ui='floor'] > a2ui-react-card > div > div {
+        ${flattenOutermost}
+      }
+    }
+
+    &[data-a2ui-variant='flat'] [data-a2ui='floor'] {
       padding: 0;
       border: none;
       background: none;
     }
 
-    & [data-a2ui='floor'] :is(ol, ul, li) {
-      margin-inline: 0;
+    &[data-a2ui-variant='card'] [data-a2ui='floor'] {
+      padding: 16px 20px;
+      background: linear-gradient(180deg, var(--a2-card-sheen), transparent 40%), var(--a2-surface);
+      box-shadow: var(--a2-card-shadow);
     }
-
-    & [data-a2ui='floor'] figure,
-    & [data-a2ui='floor'] [data-variant='a2ui']:not([data-variant='a2ui'] *) {
-      padding-inline: 0;
-      border: none;
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-    }
-
-    & [data-a2ui='floor'] > a2ui-react-card > div > div {
-      padding-inline: 0;
-      border: none;
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-    }
+  `,
+  frame: css`
+    padding: 16px 20px;
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: 14px;
+  `,
+  dots: css`
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      color-mix(in srgb, ${cssVar.colorText} 7%, transparent) 1px,
+      transparent 0
+    );
+    background-position: -1px -1px;
+    background-size: 18px 18px;
   `,
 }));
 
@@ -64,8 +84,19 @@ const textOf = (children: ReactNode): string => {
 const loadValidator = () =>
   import('@lobehub/a2ui/validate').then((module) => module.validateSurface);
 
-const Render = memo<MarkdownElementProps>(({ children, id, node }) => {
+const InlineSkeleton = memo<{ variant: InlineVariant }>(({ variant }) =>
+  variant === 'flat' ? (
+    <Skeleton height={120} />
+  ) : (
+    <div className={cx(fallback.frame, variant === 'floor' && fallback.dots)}>
+      <Skeleton height={120} />
+    </div>
+  ),
+);
+
+const Render = memo<MarkdownElementProps<{ variant?: InlineVariant }>>(({ children, id, node }) => {
   const source = textOf(children).trim();
+  const variant = node.properties?.variant ?? 'flat';
   const isGenerating = useChatStore(messageStateSelectors.isMessageGenerating(id));
   const offset = (node as { position?: { start?: { offset?: number } } }).position?.start?.offset;
   const surfaceId = `inline_${id}_${offset ?? 0}`;
@@ -93,8 +124,12 @@ const Render = memo<MarkdownElementProps>(({ children, id, node }) => {
   if (drawn && !drawn.ok) return null;
 
   return (
-    <div className={sx(styles.root, fallback.root).className} data-a2ui-inline="">
-      {drawn?.ok ? <HostedSurface record={drawn.record} /> : <Skeleton height={120} />}
+    <div
+      className={sx(styles.root, fallback.root).className}
+      data-a2ui-inline=""
+      data-a2ui-variant={variant}
+    >
+      {drawn?.ok ? <HostedSurface record={drawn.record} /> : <InlineSkeleton variant={variant} />}
     </div>
   );
 });
