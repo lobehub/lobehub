@@ -1,4 +1,4 @@
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -98,6 +98,13 @@ export const importFstikSet = async (
     throw new Error(
       `${manifestPath} already exists from an earlier import; pick another --out, or pass --force to overwrite it`,
     );
+  // Any other directory must be new or empty: the numbered files written below would replace
+  // whatever the user keeps there under the same names.
+  if (!taken) {
+    const entries = await readdir(dir).catch(() => []);
+    if (entries.length > 0)
+      throw new Error(`${dir} is not empty; pick a new or empty directory for --out`);
+  }
   const set = await fetchFstikSet(parseFstikSetName(input));
   await mkdir(dir, { recursive: true });
   // Drop the old manifest before touching any file: a run that fails halfway must not leave the
@@ -117,8 +124,7 @@ export const importFstikSet = async (
       const { buffer, extension } = await download(sticker.file_id);
       const file = `${number}.${extension}`;
       // A conversion left by the earlier import being replaced belongs to another sticker;
-      // `add --manifest` would take it for this one. Without such an import the directory's
-      // files are the user's own, so they stay.
+      // `add --manifest` would take it for this one.
       if (taken)
         await Promise.all(
           ['webp', 'gif', 'png']

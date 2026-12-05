@@ -290,26 +290,25 @@ describe('lh emoji', () => {
     expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).not.toContain('edited');
   });
 
-  it('keeps unrelated images in a directory no earlier import made', async () => {
+  it('refuses a non-empty directory no earlier import made, leaving its files', async () => {
     const out = path.join(dir, 'mine');
     await mkdir(out);
     await writeFile(path.join(out, '01.png'), 'my own picture');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url.endsWith('/getStickerSetByName')
-          ? Response.json({
-              ok: true,
-              result: { name: 'neko', stickers: [{ file_id: 'f1' }], title: 'Neko' },
-            })
-          : new Response('webm', { headers: { 'content-type': 'video/webm' } }),
-      ),
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith('/getStickerSetByName')
+        ? Response.json({
+            ok: true,
+            result: { name: 'neko', stickers: [{ file_id: 'f1' }], title: 'Neko' },
+          })
+        : new Response('png', { headers: { 'content-type': 'image/png' } }),
     );
+    vi.stubGlobal('fetch', fetchMock);
 
     await run('import', 'fstik', 'neko', '--out', out);
 
+    expect(errors.mock.calls.flat().join('\n')).toContain('not empty');
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(await readFile(path.join(out, '01.png'), 'utf8')).toBe('my own picture');
-    expect(await readFile(path.join(out, '01.webm'), 'utf8')).toBe('webm');
   });
 
   it('leaves no stale manifest when a forced import fails halfway', async () => {
