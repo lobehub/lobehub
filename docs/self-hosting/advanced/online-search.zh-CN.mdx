@@ -36,6 +36,7 @@ CRAWLER_IMPLS="naive,search1api"
 
 | 值             | 说明                                                                                         | 环境变量                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `aimlapi`     | 通过 [AI/ML API](https://aimlapi.com) Toolbox（`exa/contents`）读取网页内容，按次计费。                    | `AIMLAPI_API_KEY`                                                           |
 | `browserless` | 基于 [Browserless](https://www.browserless.io/) 的无头浏览器爬虫，适合渲染复杂页面。                           | `BROWSERLESS_TOKEN`                                                         |
 | `deepseek`    | [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/search) 提供的网页抓取 API，以 Markdown 返回正文。 | `DEEPSEEK_SEARCH_API_KEY` `DEEPSEEK_API_KEY`                                |
 | `exa`         | 使用 [Exa](https://exa.ai/) 提供的爬虫能力，需申请 API。                                                 | `EXA_API_KEY`                                                               |
@@ -96,6 +97,7 @@ SEARCH_PROVIDERS="searxng"
 
 | 值            | 说明                                                                                     | 环境变量                                                                        |
 | ------------ | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `aimlapi`    | 通过 [AI/ML API](https://aimlapi.com) Toolbox（`web/search`）进行网页搜索，按次计费。                  | `AIMLAPI_API_KEY`                                                           |
 | `anspire`    | 基于 [Anspire（安思派）](https://anspire.ai/) 提供的搜索服务。                                        | `ANSPIRE_API_KEY`                                                           |
 | `bocha`      | 基于 [Bocha（博查）](https://open.bochaai.com/) 提供的搜索服务。                                     | `BOCHA_API_KEY`                                                             |
 | `brave`      | [Brave](https://search.brave.com/help/api)，隐私友好的搜索源。                                   | `BRAVE_API_KEY`                                                             |
