@@ -39,6 +39,7 @@ export enum WorkspaceSettingsTabs {
   SubscriptionAccounts = 'subscription-accounts',
   Teams = 'teams',
   Trash = 'trash',
+  Triggers = 'triggers',
   Usage = 'usage',
   Webhooks = 'webhooks',
 }

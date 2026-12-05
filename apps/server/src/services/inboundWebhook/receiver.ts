@@ -14,10 +14,10 @@ import { scheduleInboundWebhookWake } from './scheduler';
 
 export const INBOUND_WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
 
-const wakeAfterDelivery = (id: string) =>
+const wakeAfterDelivery = (id: string, immediate?: boolean) =>
   afterUnscoped(async () => {
     try {
-      await scheduleInboundWebhookWake(id);
+      await (immediate ? scheduleInboundWebhookWake(id, 0) : scheduleInboundWebhookWake(id));
     } catch {
       console.error('[inboundWebhook:receive] Wake enqueue failed; sweep will retry', id);
     }
@@ -74,7 +74,15 @@ export async function receiveInboundWebhook(
     test: input.test,
   };
   if (!kind.verify({ request, row, secret }))
-    return { body: { error: 'Invalid signature' }, status: 401 };
+    return {
+      body: {
+        error:
+          row.verification.scheme === 'bearer_token'
+            ? 'Invalid or missing key'
+            : 'Invalid signature',
+      },
+      status: 401,
+    };
   // Checked once the caller has proven it holds the secret, so a stranger cannot spend the quota.
   // One allowance per scope (workspace or personal space), shared by all its webhooks and kinds.
   if (!input.test) {
@@ -95,7 +103,8 @@ export async function receiveInboundWebhook(
     const existing = await signalModel.findByExternalId(kind.signalSource, externalId);
     if (existing) {
       await model.recordDelivery(row.id, !event.control);
-      if (existing.status === 'pending' || existing.status === 'failed') wakeAfterDelivery(row.id);
+      if (existing.status === 'pending' || existing.status === 'failed')
+        wakeAfterDelivery(row.id, input.test);
       return kind.acknowledge?.(existing, true) ?? { body: {}, status: 200 };
     }
     // The ledger's unique (source, external_id) constraint arbitrates concurrent writers.
@@ -119,7 +128,8 @@ export async function receiveInboundWebhook(
     await model.recordDelivery(row.id, !event.control);
     // Queue publication happens after the response. A slow queue cannot make a
     // persisted delivery miss the server's acknowledgement deadline; sweep repairs failures.
-    if (persisted.status === 'pending' || persisted.status === 'failed') wakeAfterDelivery(row.id);
+    if (persisted.status === 'pending' || persisted.status === 'failed')
+      wakeAfterDelivery(row.id, input.test);
     return (
       kind.acknowledge?.(persisted, false) ?? {
         body: handled.response ?? {},

@@ -245,28 +245,24 @@ export const workspaceSettingsContentRoute: RouteObject = {
     },
     {
       element: dynamicElement(
-        () => import('@/routes/(main)/[workspaceSlug]/settings/automations'),
-        'Desktop > Workspace > Settings > Automations',
+        () => import('@/routes/(main)/[workspaceSlug]/settings/triggers'),
+        'Desktop > Workspace > Settings > Triggers',
       ),
       handle: {
         meta: createWorkspaceSettingsRouteMeta(
-          WorkspaceSettingsTabs.Automations,
+          WorkspaceSettingsTabs.Triggers,
           createSurfaceSkeleton('list'),
         ),
       },
+      path: 'triggers',
+    },
+    // Legacy `automations` and `webhooks` tabs merged into unified `triggers`.
+    {
+      element: redirectElement('../triggers?kind=event'),
       path: 'automations',
     },
     {
-      element: dynamicElement(
-        () => import('@/routes/(main)/[workspaceSlug]/settings/webhooks'),
-        'Desktop > Workspace > Settings > Webhooks',
-      ),
-      handle: {
-        meta: createWorkspaceSettingsRouteMeta(
-          WorkspaceSettingsTabs.Webhooks,
-          createSurfaceSkeleton('list'),
-        ),
-      },
+      element: redirectElement('../triggers?kind=webhook'),
       path: 'webhooks',
     },
     {

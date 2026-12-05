@@ -58,13 +58,11 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
     () =>
       buildAgentProfileTabOptions({
         active,
-        automationsSupported: webhookSupported,
         canConfigure,
         deliveriesSupported,
         graphSupported,
         instructionSupported,
         labels: {
-          'automations': t('tab.automations'),
           'channel': t('tab.integration'),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
@@ -84,7 +82,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'skills': t('tab.skills'),
           'statistics': t('usageStats.title', { ns: 'spend' }),
           'tools': t('tab.tools'),
-          'webhook': t('tab.webhook'),
+          'triggers': t('tab.triggers'),
         },
         mailSupported,
         openingSupported,
@@ -92,7 +90,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         selfLearningSupported,
         shareSupported: shareVisible === true && canManageShare,
         heterogeneous: isHeterogeneous,
-        webhookSupported,
+        triggersSupported: webhookSupported,
       }),
     [
       active,

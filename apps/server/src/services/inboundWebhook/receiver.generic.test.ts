@@ -168,7 +168,7 @@ describe('generic webhook ingress', () => {
     const response = await call(row.id);
     expect(response.status).toBe(status);
     // One answer for every refusal: it says neither which key was wrong nor what it was.
-    expect(await response.json()).toEqual({ error: 'Invalid signature' });
+    expect(await response.json()).toEqual({ error: 'Invalid or missing key' });
     expect(await stored()).toHaveLength(0);
     expect(countDelivery).not.toHaveBeenCalled();
   });

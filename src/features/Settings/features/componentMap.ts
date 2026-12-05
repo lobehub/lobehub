@@ -86,11 +86,14 @@ export const componentMap = {
   [SettingsTabs.Security]: dynamic(() => import('../security'), {
     loading: loading('Settings > Security'),
   }),
-  [SettingsTabs.Automations]: dynamic(() => import('../automations'), {
-    loading: loading('Settings > Automations'),
+  [SettingsTabs.Triggers]: dynamic(() => import('../triggers'), {
+    loading: loading('Settings > Triggers'),
   }),
-  [SettingsTabs.Webhooks]: dynamic(() => import('../webhooks'), {
-    loading: loading('Settings > Webhooks'),
+  [SettingsTabs.Automations]: dynamic(() => import('../triggers'), {
+    loading: loading('Settings > Triggers'),
+  }),
+  [SettingsTabs.Webhooks]: dynamic(() => import('../triggers'), {
+    loading: loading('Settings > Triggers'),
   }),
   [SettingsTabs.Tools]: dynamic(() => import('../tools'), {
     loading: loading('Settings > Tools'),

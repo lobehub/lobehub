@@ -122,6 +122,7 @@ export enum SettingsTabs {
   SystemTools = 'system-tools',
   Tools = 'tools',
   Trash = 'trash',
+  Triggers = 'triggers',
   /** @deprecated Use ServiceModel instead */
   TTS = 'tts',
   Usage = 'usage',

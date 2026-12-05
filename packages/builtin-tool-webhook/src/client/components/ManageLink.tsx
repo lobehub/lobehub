@@ -27,7 +27,7 @@ const ManageLink = ({ agentId }: { agentId: string }) => {
   const { t } = useTranslation('plugin');
 
   return (
-    <WorkspaceLink to={`/agent/${agentId}/webhook`} {...stylex.props(styles.link)}>
+    <WorkspaceLink to={`/agent/${agentId}/triggers`} {...stylex.props(styles.link)}>
       {t('builtins.lobe-webhook.render.manage')}
       <Icon icon={ArrowUpRightIcon} size={12} />
     </WorkspaceLink>

@@ -3,6 +3,8 @@ import { parseXmlAttributes } from '../remarkPlugins/createRemarkXmlBlockPlugin'
 
 /** Attributes of the `<webhookEvent>` open tag the server's wake prompt writes. */
 export interface WebhookEventAttributes {
+  /** The fixed identifier written by the server's wake prompt (`ci-alerts`, `webhook-…`). */
+  identifier?: string;
   /** The webhook's name as its owner set it; may be empty. */
   name?: string;
   /** The caller's thread key, when the call named one. */

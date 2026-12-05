@@ -1,7 +1,6 @@
 import urlJoin from 'url-join';
 
 export type AgentProfileTab =
-  | 'automations'
   | 'channel'
   | 'deliveries'
   | 'engine'
@@ -18,7 +17,7 @@ export type AgentProfileTab =
   | 'skills'
   | 'statistics'
   | 'tools'
-  | 'webhook';
+  | 'triggers';
 
 export interface AgentProfileTabOption {
   label: string;
@@ -37,7 +36,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|triggers|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -66,7 +65,6 @@ export const getAgentProfileTab = (pathname: string): AgentProfileTab | undefine
  */
 export const buildAgentProfileTabOptions = ({
   active,
-  automationsSupported = false,
   canConfigure,
   deliveriesSupported = false,
   graphSupported = false,
@@ -78,11 +76,9 @@ export const buildAgentProfileTabOptions = ({
   selfLearningSupported,
   shareSupported,
   heterogeneous,
-  webhookSupported = false,
+  triggersSupported = false,
 }: {
   active: AgentProfileTab;
-  /** Inbound webhooks are switched on for this member (`webhook`). */
-  automationsSupported?: boolean;
   canConfigure: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
@@ -106,8 +102,8 @@ export const buildAgentProfileTabOptions = ({
    * skills and knowledge pages have nothing to configure for them.
    */
   heterogeneous: boolean;
-  /** Generic webhooks are switched on for this member (`webhook`). */
-  webhookSupported?: boolean;
+  /** External event triggers (connector events + webhooks) are switched on for this member. */
+  triggersSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
   // Engine, Instruction, Environment, Tools and Skills edit the same agent config as Profile, so
@@ -126,11 +122,9 @@ export const buildAgentProfileTabOptions = ({
   const showMail = (canConfigure && mailSupported) || active === 'mail';
   // Channels can dispatch to a bound device; cloud sandbox support is not required.
   const showChannel = canConfigure || active === 'channel';
-  // What wakes this agent without the user, as in Settings → Automations: every member who can
-  // see the agent may look, and each row says whether they may check or delete it.
-  const showAutomations = automationsSupported || active === 'automations';
-  // Creating a webhook lets outsiders wake the agent, so it needs the same edit access.
-  const showWebhook = (canConfigure && webhookSupported) || active === 'webhook';
+  // External event triggers (connector app events + custom webhooks): every member who can see
+  // the agent may inspect them; creating or editing is gated inside the page.
+  const showTriggers = triggersSupported || active === 'triggers';
   // Sharing hands visitors real execution on the owner's account, so the
   // segment follows the same configure gate as Profile / Channels on top of the
   // capability gate (personal, non-builtin agents on deployments that allow it).
@@ -152,8 +146,7 @@ export const buildAgentProfileTabOptions = ({
     showSkills ? { label: labels.skills, value: 'skills' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
-    showAutomations ? { label: labels.automations, value: 'automations' as const } : null,
-    showWebhook ? { label: labels.webhook, value: 'webhook' as const } : null,
+    showTriggers ? { label: labels.triggers, value: 'triggers' as const } : null,
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
     showDeliveries ? { label: labels.deliveries, value: 'deliveries' as const } : null,
@@ -168,7 +161,7 @@ const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfi
   { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
   { key: 'identity', tabs: ['mail', 'channel'] },
-  { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
+  { key: 'advanced', tabs: ['triggers', 'graph'] },
   { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },
   { key: 'general', tabs: ['permission', 'share'] },
 ];

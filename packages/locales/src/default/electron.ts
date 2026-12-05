@@ -42,6 +42,7 @@ export default {
   'navigation.skills': 'Agent Skills',
   'navigation.automations': 'Automations',
   'navigation.mail': 'Mail',
+  'navigation.triggers': 'Triggers',
   'navigation.webhook': 'Webhook',
   'navigation.memory': 'Memory',
   'navigation.memoryContexts': 'Memory - Contexts',

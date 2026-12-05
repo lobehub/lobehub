@@ -12,10 +12,12 @@ import { redirectElement } from '@/utils/router';
  */
 const RETIRED_SETTINGS_TABS = {
   [SettingsTabs.Agent]: SettingsTabs.ServiceModel,
+  [SettingsTabs.Automations]: SettingsTabs.Triggers,
   [SettingsTabs.ChatAppearance]: SettingsTabs.Conversation,
   [SettingsTabs.Common]: SettingsTabs.Appearance,
   [SettingsTabs.Image]: SettingsTabs.ServiceModel,
   [SettingsTabs.TTS]: SettingsTabs.ServiceModel,
+  [SettingsTabs.Webhooks]: SettingsTabs.Triggers,
 } as const;
 
 /** Children of `/settings`: each retired tab key opens its replacement. */

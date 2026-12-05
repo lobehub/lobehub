@@ -9,7 +9,6 @@ import {
 } from './tabOptions';
 
 const labels = {
-  'automations': 'tab.automations',
   'channel': 'tab.integration',
   'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
@@ -26,7 +25,7 @@ const labels = {
   'skills': 'tab.skills',
   'statistics': 'usageStats.title',
   'tools': 'tab.tools',
-  'webhook': 'tab.webhook',
+  'triggers': 'tab.triggers',
 };
 
 describe('buildAgentProfileTabPath', () => {
@@ -48,11 +47,11 @@ describe('getAgentProfileTab', () => {
     ['/_dangerous_local_dev_proxy/acme/agent/agt_1/share', 'share'],
     ['/agent/agt_1/self-evolving', 'self-evolving'],
     ['/acme/agent/agt_1/deliveries', 'deliveries'],
-    ['/agent/agt_1/webhook', 'webhook'],
+    ['/agent/agt_1/triggers', 'triggers'],
     ['/acme/agent/agt_1/opening', 'opening'],
     ['/agent/agt_1/graph', 'graph'],
     ['/acme/agent/agt_1/permission', 'permission'],
-    ['/acme/agent/agt_1/automations', 'automations'],
+    ['/acme/agent/agt_1/triggers', 'triggers'],
     ['/agent/agt_1/self-evolving/new', 'self-evolving'],
     ['/acme/agent/agt_1/self-evolving/dom_1/experience/les_1', 'self-evolving'],
   ])('maps %s to its tab', (pathname, tab) => {
@@ -379,7 +378,7 @@ describe('groupAgentProfileTabOptions', () => {
   });
 });
 
-describe('webhook tab', () => {
+describe('triggers tab', () => {
   const base = {
     labels,
     mailSupported: false,
@@ -388,84 +387,41 @@ describe('webhook tab', () => {
     heterogeneous: false,
   };
 
-  it('lists webhooks after channels, under Advanced, for an editor where the feature is on', () => {
+  it('lists unified triggers after channels, under Advanced, leaving identity to mail and IM bots', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
       canConfigure: true,
-      webhookSupported: true,
+      triggersSupported: true,
     });
     const values = options.map((option) => option.value);
-    expect(values.indexOf('webhook')).toBe(values.indexOf('channel') + 1);
-    expect(
-      groupAgentProfileTabOptions(options)
-        .find((group) => group.key === 'advanced')
-        ?.options.map((option) => option.value),
-    ).toEqual(['webhook']);
-  });
-
-  it('leaves webhooks out while the feature is off or the member cannot edit', () => {
-    for (const gate of [
-      { canConfigure: true, webhookSupported: false },
-      { canConfigure: false, webhookSupported: true },
-    ])
-      expect(
-        buildAgentProfileTabOptions({ ...base, active: 'profile', ...gate }).map((o) => o.value),
-      ).not.toContain('webhook');
-  });
-
-  it('keeps the tab of the current page even when gated off', () => {
-    const options = buildAgentProfileTabOptions({
-      ...base,
-      active: 'webhook',
-      canConfigure: false,
-    });
-    expect(options.map((option) => option.value)).toContain('webhook');
-  });
-});
-
-describe('automations tab', () => {
-  const base = {
-    labels,
-    mailSupported: false,
-    selfLearningSupported: false,
-    shareSupported: false,
-    heterogeneous: false,
-  };
-
-  it('lists the automations under Advanced, leaving identity to mail and IM bots', () => {
-    const options = buildAgentProfileTabOptions({
-      ...base,
-      active: 'profile',
-      automationsSupported: true,
-      canConfigure: true,
-    });
+    expect(values.indexOf('triggers')).toBe(values.indexOf('channel') + 1);
     const groups = groupAgentProfileTabOptions(options);
     const tabsOf = (key: string) =>
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
     expect(tabsOf('identity')).toEqual(['channel']);
-    expect(tabsOf('advanced')).toEqual(['automations']);
+    expect(tabsOf('advanced')).toEqual(['triggers']);
   });
 
-  it('shows the list to a member who cannot edit the agent too', () => {
+  it('shows the tab to a member who cannot edit the agent too', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'statistics',
-      automationsSupported: true,
       canConfigure: false,
+      triggersSupported: true,
     });
-    expect(options.map((option) => option.value)).toContain('automations');
+    expect(options.map((option) => option.value)).toContain('triggers');
   });
 
   it('leaves the tab out while webhooks are off, except on its own page', () => {
     const off = { ...base, canConfigure: true };
     expect(
       buildAgentProfileTabOptions({ ...off, active: 'profile' }).map((option) => option.value),
-    ).not.toContain('automations');
+    ).not.toContain('triggers');
     expect(
-      buildAgentProfileTabOptions({ ...off, active: 'automations' }).map((option) => option.value),
-    ).toContain('automations');
+      buildAgentProfileTabOptions({ ...off, active: 'triggers' }).map((option) => option.value),
+    ).toContain('triggers');
   });
 });
 

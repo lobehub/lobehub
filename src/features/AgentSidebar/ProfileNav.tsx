@@ -19,7 +19,6 @@ import {
   SparklesIcon,
   UserRoundIcon,
   UsersIcon,
-  WebhookIcon,
   WrenchIcon,
   ZapIcon,
 } from 'lucide-react';
@@ -41,7 +40,6 @@ import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import Agent from './Header/Agent';
 
 const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
-  'automations': ZapIcon,
   'channel': RadioTowerIcon,
   'deliveries': PackageCheckIcon,
   'engine': CpuIcon,
@@ -58,7 +56,7 @@ const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'skills': SparklesIcon,
   'statistics': ChartColumnBigIcon,
   'tools': WrenchIcon,
-  'webhook': WebhookIcon,
+  'triggers': ZapIcon,
 };
 
 interface ProfileNavProps {

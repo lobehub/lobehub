@@ -2311,6 +2311,7 @@ export default {
   'tab.integration': 'IM Bots',
   'tab.automations': 'Automations',
   'tab.mail': 'Mail',
+  'tab.triggers': 'Triggers',
   'tab.webhook': 'Webhook',
   'tab.profile': 'Agent Profile',
   'tab.profileBasic': 'Profile',
