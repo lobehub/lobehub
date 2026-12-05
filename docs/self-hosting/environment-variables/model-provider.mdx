@@ -1016,4 +1016,20 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## Impact Relay
+
+### `IMPACTRELAY_API_KEY`
+
+- Type: Required
+- Description: This is the API key you created on Impact Relay's API keys page
+- Default: -
+- Example: `sk-imp-xxxxxx...xxxxxx`
+
+### `IMPACTRELAY_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the model list, use `+` to add a model, use `-` to hide a model, use `model_name=display_name` to customize the display name of a model, separated by commas. Definition syntax rules see [model-list][model-list]
+- Default: `-`
+- Example: `-all,+gpt-6.2-sol,+claude-sonnet-5-5`
+
 [model-list]: /docs/self-hosting/advanced/model-list
