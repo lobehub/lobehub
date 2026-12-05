@@ -299,6 +299,7 @@ export default {
   'message.postedForFrom': "Sent at {{name}}'s request in #{{channel}}",
   'message.relayReplyFrom': '{{name}} replied in #{{channel}}',
   'message.relayedBy': 'Relayed by {{name}}',
+  'message.agentExchange': 'Private chat with {{name}}',
   'reply.viewOriginal': 'View original message',
   'reply.unavailable': 'Original message unavailable',
   'settings.title': 'Channel settings',
