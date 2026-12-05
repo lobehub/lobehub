@@ -7,6 +7,8 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { log } from '../../utils/logger';
+import type * as fit from './fit';
+import { loadSharp, SHARP_INSTALL_HINT } from './fit';
 import { fstikNameStem, parseFstikSetName } from './fstik';
 import { registerEmojiCommand } from './index';
 import { parseStickerSpec } from './make';
@@ -30,6 +32,10 @@ const { client, upload } = vi.hoisted(() => ({
   upload: vi.fn(),
 }));
 
+vi.mock('./fit', async (importOriginal) => {
+  const actual = await importOriginal<typeof fit>();
+  return { ...actual, loadSharp: vi.fn(actual.loadSharp) };
+});
 vi.mock('../../api/client', () => ({ getTrpcClient: vi.fn(async () => client) }));
 vi.mock('../../utils/uploadLocalFile', () => ({
   uploadFileBuffer: upload,
@@ -55,6 +61,8 @@ describe('lh emoji', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    const actualFit = await vi.importActual<typeof fit>('./fit');
+    vi.mocked(loadSharp).mockImplementation(actualFit.loadSharp);
     const { getTrpcClient } = await import('../../api/client');
     vi.mocked(getTrpcClient).mockResolvedValue(client as never);
     dir = await mkdtemp(path.join(os.tmpdir(), 'lh-emoji-'));
@@ -119,13 +127,42 @@ describe('lh emoji', () => {
 
   it('refuses a file the server would refuse, without uploading it', async () => {
     const text = path.join(dir, 'notes.txt');
-    const large = path.join(dir, 'large.png');
+    const huge = path.join(dir, 'huge.png');
     await writeFile(text, 'hello');
-    await writeFile(large, Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]));
-    await run('add', text, large);
+    await writeFile(huge, Buffer.concat([PNG, Buffer.alloc(21 * 1024 * 1024)]));
+    await run('add', text, huge);
 
     expect(upload).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledTimes(2);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('uploads a large image made small', async () => {
+    const sharp = (await import('sharp')).default;
+    const file = path.join(dir, 'big.png');
+    await writeFile(
+      file,
+      await sharp({ create: { background: '#0a0', channels: 3, height: 1600, width: 1200 } })
+        .png()
+        .toBuffer(),
+    );
+    await run('add', file);
+
+    const [, image] = upload.mock.calls[0];
+    expect(image).toMatchObject({ fileName: 'big.jpg', fileType: 'image/jpeg' });
+    expect((await sharp(image.buffer).metadata()).height).toBe(480);
+  });
+
+  it('adds and draws nothing without sharp, saying how to install it', async () => {
+    vi.mocked(loadSharp).mockResolvedValue(undefined);
+    const file = path.join(dir, 'doge.png');
+    await writeFile(file, PNG);
+    await run('add', file);
+    await run('make', 'a cat');
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(client.generationTopic.createTopic.mutate).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(SHARP_INSTALL_HINT);
     expect(exit).toHaveBeenCalledWith(1);
   });
 
