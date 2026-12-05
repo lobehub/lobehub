@@ -35,11 +35,11 @@ interface Case {
 const loadSources = async (rev: string) => {
   if (rev === 'WORKTREE') return ROOT;
   const dir = path.join(values.out!, `src-${rev}`);
-  for (const path of SOURCES) {
-    const shown = await $`git -C ${ROOT} show ${rev}:${path}`.nothrow().quiet();
+  for (const source of SOURCES) {
+    const shown = await $`git -C ${ROOT} show ${rev}:${source}`.nothrow().quiet();
     if (shown.exitCode !== 0) continue;
-    await mkdir(path.dirname(path.join(dir, path)), { recursive: true });
-    await writeFile(path.join(dir, path), shown.stdout);
+    await mkdir(path.dirname(path.join(dir, source)), { recursive: true });
+    await writeFile(path.join(dir, source), shown.stdout);
   }
   return dir;
 };
