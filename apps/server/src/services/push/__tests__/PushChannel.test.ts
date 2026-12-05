@@ -322,8 +322,9 @@ describe('PushChannel', () => {
           environment: 'sandbox',
           payload: {
             aps: {
-              alert: { body: 'Your image is ready.', title: 'Image Generated' },
-              sound: 'default',
+              'alert': { body: 'Your image is ready.', title: 'Image Generated' },
+              'mutable-content': 1,
+              'sound': 'default',
             },
             notificationId: 'notif-1',
             type: 'channel_direct_message',
