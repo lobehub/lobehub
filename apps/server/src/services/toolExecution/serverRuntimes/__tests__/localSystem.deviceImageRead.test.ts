@@ -142,6 +142,28 @@ describe('readFile of an image on a device that cannot upload it', () => {
     expect(result.state.images).toHaveLength(1);
   });
 
+  it.each([
+    ['a home path', '~/cover.jpg', '~'],
+    ['a bare relative path', 'cover.jpg', '.'],
+  ])(
+    'lets the device resolve %s the way its readFile did when the run has no cwd',
+    async (_case, file, base) => {
+      const placeholder =
+        '[Image: cover.jpg] (upload unavailable — the model cannot view this image)';
+      mocks.executeToolCall.mockResolvedValueOnce({
+        content: placeholder,
+        state: { content: placeholder, fileType: 'image/jpeg', path: file },
+        success: true,
+      });
+      await readFile({ path: file });
+
+      expect(mocks.invokeRpc).toHaveBeenCalledWith(expect.anything(), {
+        method: 'readExternalAssetForPublish',
+        params: { path: file, workingDirectory: base },
+      });
+    },
+  );
+
   it('keeps the placeholder when the server cannot read the file either', async () => {
     mocks.invokeRpc.mockResolvedValueOnce({ error: 'DEVICE_OFFLINE', success: false });
     const result = await readFile({ path: path.join(dir, 'cover.jpg') });
