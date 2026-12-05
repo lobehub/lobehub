@@ -17,7 +17,7 @@
     "@lobechat/types": "workspace:*"
   },
   "peerDependencies": {
-    "@lobehub/ui": "^6.29.0",
+    "@lobehub/ui": "^6.29.2",
     "react": "^19",
     "react-i18next": "*"
   }
