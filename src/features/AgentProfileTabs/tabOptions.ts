@@ -133,9 +133,11 @@ export const buildAgentProfileTabOptions = ({
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
-  const showMail = (canConfigure && mailSupported) || active === 'mail';
+  // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
+  // it through its inbox alone, so it gets no LobeHub mail address and no IM bots.
+  const showMail = (canConfigure && mailSupported && !hosted) || active === 'mail';
   // Channels can dispatch to a bound device; cloud sandbox support is not required.
-  const showChannel = canConfigure || active === 'channel';
+  const showChannel = (canConfigure && !hosted) || active === 'channel';
   // What wakes this agent without the user, as in Settings → Automations: every member who can
   // see the agent may look, and each row says whether they may check or delete it.
   const showAutomations = automationsSupported || active === 'automations';

@@ -304,16 +304,34 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ]);
   });
 
-  it('swaps environment for the inbox on a hosted agent, which runs on its own platform', () => {
-    const options = buildAgentProfileTabOptions({ ...base, heterogeneous: true, hosted: true });
+  it('gives a hosted agent its inbox instead of environment, mail and IM bots', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      heterogeneous: true,
+      hosted: true,
+      mailSupported: true,
+    });
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
       'engine',
       'inbox',
-      'channel',
       'statistics',
     ]);
+  });
+
+  it('keeps mail or IM bots on a hosted agent only while it owns the current page', () => {
+    for (const active of ['mail', 'channel'] as const) {
+      const options = buildAgentProfileTabOptions({
+        ...base,
+        active,
+        heterogeneous: true,
+        hosted: true,
+        mailSupported: true,
+      });
+
+      expect(options.map((option) => option.value)).toContain(active);
+    }
   });
 
   it('keeps the inbox off every agent that is not hosted', () => {
