@@ -17,7 +17,7 @@ const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngine
       updatedAt: 1_700_000_000_000,
     } as UIChatMessage,
   ],
-  model: 'gemini-3.8-flash',
+  model: 'claude-sonnet-5-5',
   provider: 'lobehub',
   systemRole: 'You are a helpful assistant.',
   ...overrides,
