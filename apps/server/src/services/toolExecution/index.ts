@@ -531,7 +531,7 @@ export class ToolExecutionService {
             binding?.workspaceId !== mcpParams.boundDevice?.workspaceId
           )
             throw new Error(
-              'The connector device binding changed. Retry with the updated connector.',
+              'The connector device binding changed. Ask the user to send a new message to retry.',
             );
         }
       }

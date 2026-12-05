@@ -163,7 +163,7 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
-  it('requires a fresh call if the connector device binding has changed', async () => {
+  it('asks for a new message when the connector device binding changes', async () => {
     row.workspaceId = 'ws1';
     row.boundDeviceId = 'new-device';
     const bound = { ...stdio, boundDevice: { deviceId: 'previous-device', workspaceId: 'ws1' } };
@@ -171,6 +171,9 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1', 'personal');
 
     expect(result.success).toBe(false);
+    expect(result.content).toBe(
+      'The connector device binding changed. Ask the user to send a new message to retry.',
+    );
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
