@@ -150,6 +150,9 @@ export const buildAgentProfileTabOptions = ({
   const showSelfLearning = selfLearningSupported || active === 'self-evolving';
   // Like Statistics, a read-only record: every member who can see the agent may look.
   const showDeliveries = deliveriesSupported || active === 'deliveries';
+  // Statistics counts the tokens LobeHub spends running the agent. A hosted agent runs on its own
+  // platform and spends none here, so the page would only ever be empty.
+  const showStatistics = !hosted || active === 'statistics';
   // The page applies the same edit gate and bounces anyone else back with a toast.
   const showPermission = (canConfigure && permissionSupported) || active === 'permission';
 
@@ -170,7 +173,7 @@ export const buildAgentProfileTabOptions = ({
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
     showDeliveries ? { label: labels.deliveries, value: 'deliveries' as const } : null,
-    { label: labels.statistics, value: 'statistics' as const },
+    showStatistics ? { label: labels.statistics, value: 'statistics' as const } : null,
     showPermission ? { label: labels.permission, value: 'permission' as const } : null,
     showShare ? { label: labels.share, value: 'share' as const } : null,
   ].filter((option) => !!option);
@@ -186,11 +189,20 @@ const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfi
   { key: 'general', tabs: ['permission', 'share'] },
 ];
 
-/** Sidebar sections for the visible tabs; a section with nothing to open is left out. */
+/**
+ * Sidebar sections for the visible tabs; a section with nothing to open is left out.
+ *
+ * `flat` lists every tab in one untitled section, for an agent with too few pages for headings to
+ * help (a hosted agent: profile, opening, engine and its inbox).
+ */
 export const groupAgentProfileTabOptions = (
   options: AgentProfileTabOption[],
-): AgentProfileTabGroup[] =>
-  AGENT_PROFILE_TAB_GROUPS.map(({ key, tabs }) => ({
+  { flat = false }: { flat?: boolean } = {},
+): AgentProfileTabGroup[] => {
+  if (flat) return options.length > 0 ? [{ key: 'general', options }] : [];
+
+  return AGENT_PROFILE_TAB_GROUPS.map(({ key, tabs }) => ({
     key,
     options: tabs.flatMap((tab) => options.filter((option) => option.value === tab)),
   })).filter((group) => group.options.length > 0);
+};

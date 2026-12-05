@@ -304,7 +304,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ]);
   });
 
-  it('gives a hosted agent its inbox instead of environment, mail and IM bots', () => {
+  it('gives a hosted agent its inbox instead of environment, mail, IM bots and statistics', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       heterogeneous: true,
@@ -312,16 +312,11 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       mailSupported: true,
     });
 
-    expect(options.map((option) => option.value)).toEqual([
-      'profile',
-      'engine',
-      'inbox',
-      'statistics',
-    ]);
+    expect(options.map((option) => option.value)).toEqual(['profile', 'engine', 'inbox']);
   });
 
-  it('keeps mail or IM bots on a hosted agent only while it owns the current page', () => {
-    for (const active of ['mail', 'channel'] as const) {
+  it('keeps mail, IM bots or statistics on a hosted agent only while it owns the current page', () => {
+    for (const active of ['mail', 'channel', 'statistics'] as const) {
       const options = buildAgentProfileTabOptions({
         ...base,
         active,
@@ -343,13 +338,13 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
   it('keeps the inbox for a hosted agent only for members who can configure it', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
-      active: 'statistics',
+      active: 'profile',
       canConfigure: false,
       heterogeneous: true,
       hosted: true,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['statistics']);
+    expect(options.map((option) => option.value)).toEqual(['profile']);
   });
 
   it('keeps tools when it owns the current page even if the agent has none', () => {
@@ -421,6 +416,18 @@ describe('groupAgentProfileTabOptions', () => {
       ['growth', ['self-evolving', 'deliveries', 'statistics']],
       ['general', ['share']],
     ]);
+  });
+
+  it('lists every tab in one untitled section when flat', () => {
+    const groups = groupAgentProfileTabOptions(
+      (['profile', 'opening', 'engine', 'inbox'] as const).map(option),
+      { flat: true },
+    );
+
+    expect(groups.map((group) => [group.key, group.options.map((item) => item.value)])).toEqual([
+      ['general', ['profile', 'opening', 'engine', 'inbox']],
+    ]);
+    expect(groupAgentProfileTabOptions([], { flat: true })).toEqual([]);
   });
 
   it('leaves out a group with nothing to open', () => {
