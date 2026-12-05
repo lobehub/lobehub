@@ -104,7 +104,7 @@ const providerDisplayName = (provider: string): string =>
  */
 export const invalidProviderAPIKeyMessage = (provider: string, upstreamMessage?: string) => {
   const name = providerDisplayName(provider);
-  const copy = `${name} API key is incorrect or empty, please check your ${name} API key and try again`;
+  const copy = `${name} API Key is incorrect or empty, please check your ${name} API Key and try again`;
   const hint = `Set it in Settings → AI Providers → ${name}, or in the server environment.`;
 
   return upstreamMessage ? `${copy} (${upstreamMessage}). ${hint}` : `${copy}. ${hint}`;

@@ -78,14 +78,14 @@ describe('invalidProviderAPIKeyMessage', () => {
 
   it('keeps the upstream message when the provider rejected the key', () => {
     expect(invalidProviderAPIKeyMessage('elevenlabs', 'Invalid API key')).toBe(
-      'ElevenLabs API key is incorrect or empty, please check your ElevenLabs API key and try again (Invalid API key). Set it in Settings → AI Providers → ElevenLabs, or in the server environment.',
+      'ElevenLabs API Key is incorrect or empty, please check your ElevenLabs API Key and try again (Invalid API key). Set it in Settings → AI Providers → ElevenLabs, or in the server environment.',
     );
   });
 
   it('names other providers the same way, falling back to the raw id', () => {
-    expect(invalidProviderAPIKeyMessage('openai')).toMatch(/^OpenAI API key is incorrect or empty/);
-    expect(invalidProviderAPIKeyMessage('minimax')).toMatch(/^Minimax API key is incorrect/);
-    expect(invalidProviderAPIKeyMessage('my-gateway')).toMatch(/^my-gateway API key is incorrect/);
+    expect(invalidProviderAPIKeyMessage('openai')).toMatch(/^OpenAI API Key is incorrect or empty/);
+    expect(invalidProviderAPIKeyMessage('minimax')).toMatch(/^Minimax API Key is incorrect/);
+    expect(invalidProviderAPIKeyMessage('my-gateway')).toMatch(/^my-gateway API Key is incorrect/);
   });
 });
 

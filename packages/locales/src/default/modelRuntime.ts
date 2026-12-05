@@ -54,7 +54,7 @@ export default {
   InvalidOllamaArgs:
     'Invalid Ollama configuration, please check Ollama configuration and try again',
   InvalidProviderAPIKey:
-    '{{provider}} API key is incorrect or empty, please check your {{provider}} API key and try again',
+    '{{provider}} API Key is incorrect or empty, please check your {{provider}} API Key and try again',
   InvalidRequestFormat:
     'Sorry, the upstream provider rejected the request as malformed. Please check the input or try a different model.',
   InvalidVertexCredentials:

@@ -27,7 +27,7 @@
   "InvalidGithubCopilotToken": "GitHub Copilot authentication failed. Ask the bot or agent owner to refresh the GitHub Copilot credentials, then try again.",
   "InvalidGithubToken": "The GitHub personal access token is incorrect or empty. Please check your GitHub personal access token and try again.",
   "InvalidOllamaArgs": "Invalid Ollama configuration, please check Ollama configuration and try again",
-  "InvalidProviderAPIKey": "{{provider}} API key is incorrect or empty, please check your {{provider}} API key and try again",
+  "InvalidProviderAPIKey": "{{provider}} API Key is incorrect or empty, please check your {{provider}} API Key and try again",
   "InvalidRequestFormat": "Sorry, the upstream provider rejected the request as malformed. Please check the input or try a different model.",
   "InvalidVertexCredentials": "Vertex authentication failed. Please check your credentials and try again.",
   "LlmStepTimeout": "The model took too long on this step and was stopped before it finished. Try a lower reasoning effort, or split the work into smaller requests.",
