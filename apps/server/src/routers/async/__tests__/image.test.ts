@@ -3,6 +3,7 @@ import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import { AsyncTaskStatus } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getProviderContentPolicyErrorMessage } from '@/business/server/getProviderContentPolicyErrorMessage';
 import { chargeAfterGenerate } from '@/business/server/image-generation/chargeAfterGenerate';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { FileModel } from '@/database/models/file';
@@ -186,6 +187,31 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
       expect.objectContaining({
         isError: true,
         prechargeResult: undefined,
+      }),
+    );
+  });
+
+  it('passes the failed batch to the content-policy message so it is not counted twice', async () => {
+    asyncTaskModelMock.findById.mockResolvedValue({ metadata: undefined });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'some-model',
+      resolvedModelId: 'resolved-model',
+    } as any);
+    const error = new Error('blocked by the content safety policy');
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockRejectedValue(error),
+    } as any);
+
+    const caller = imageRouter.createCaller(mockCtx);
+    await caller.createImage(createInput());
+
+    expect(getProviderContentPolicyErrorMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error,
+        generationBatchId: 'batch-1',
+        model: 'resolved-model',
+        trigger: 'image',
+        userId,
       }),
     );
   });

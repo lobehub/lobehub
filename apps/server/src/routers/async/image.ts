@@ -361,6 +361,8 @@ export const imageRouter = router({
         // Improved error categorization logic
         const providerContentPolicyMessage = await getProviderContentPolicyErrorMessage({
           error,
+          generationBatchId,
+          model: resolvedModelId,
           provider,
           trigger: RequestTrigger.Image,
           userId: ctx.userId,
