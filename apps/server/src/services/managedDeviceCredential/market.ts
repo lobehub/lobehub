@@ -54,7 +54,9 @@ export const lookupManagedCredential = async (
       envNames: z.array(envName).min(1).max(32).optional(),
       id: z.number().int().positive(),
       key: z.literal(key),
-      type: z.literal('kv-env'),
+      // `oauth`: a vault entry linking the requester's own connected account; Market injects its
+      // refreshed access token under the entry's key.
+      type: z.enum(['kv-env', 'oauth']),
     })
     .safeParse(result);
   return parsed.success ? parsed.data : null;
