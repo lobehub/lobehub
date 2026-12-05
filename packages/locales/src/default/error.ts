@@ -337,6 +337,7 @@ export default {
   'unlock.password.title': 'Enter Password to Unlock Application',
   'unlock.tabs.apiKey': 'Custom API Key',
   'unlock.tabs.password': 'Password',
+  'unlock.visitWebsite': 'Visit Website',
   'upload.desc': 'Details: {{detail}}',
   'upload.fileOnlySupportInServerMode':
     'The current deployment mode does not support uploading non-image files. To upload files in {{ext}} format, please switch to server database deployment or use the {{cloud}} service.',
