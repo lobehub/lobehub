@@ -634,7 +634,7 @@ const channelListSort = (s: GlobalState): ChannelListSort =>
 const projectListSortBy = (s: GlobalState): ProjectListSortBy =>
   s.status.projectListSortBy ?? 'manual';
 const projectListViewMode = (s: GlobalState): ProjectListViewMode =>
-  s.status.projectListViewMode ?? 'folder';
+  s.status.projectListViewMode ?? 'list';
 const agentDocumentSort = (s: GlobalState): AgentDocumentSort =>
   s.status.agentDocumentSort ?? DEFAULT_AGENT_DOCUMENT_SORT;
 const agentListViewOptions = (s: GlobalState) => s.status.agentListViewOptions;

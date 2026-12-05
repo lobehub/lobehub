@@ -22,16 +22,18 @@ import {
 } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import {
-  ArrowDownUpIcon,
+  ArrowDownIcon,
+  ChevronDownIcon,
   FolderClosedIcon,
   ListIcon,
   type LucideIcon,
   MoreHorizontalIcon,
+  PencilIcon,
   PlusIcon,
   SearchXIcon,
   StarIcon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -44,10 +46,10 @@ import NavHeader from '@/features/NavHeader';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { openCreateProjectFromGithubModal } from '@/features/Projects/CreateFromGithub';
 import { openCreateProjectModal } from '@/features/Projects/CreateProjectModal';
+import ProjectAvatar from '@/features/Projects/ProjectAvatar';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
+import { openRenameProjectModal } from '@/features/Projects/RenameProjectModal';
 import { useCanManageProject } from '@/features/Projects/useCanManageProject';
-import TopicCreatorAvatar from '@/features/TopicCreatorAvatar';
-import UserAvatar from '@/features/User/UserAvatar';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useGlobalStore } from '@/store/global';
@@ -57,6 +59,7 @@ import { useLoadedProjectList, useProjectOverviewsLoaded, useProjectStore } from
 import type { ProjectListItem } from '@/store/project/store';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { projectFavoriteTarget } from '../projectFavorite';
 import { resolveProjectListState } from '../projectListState';
@@ -72,79 +75,102 @@ const VIEW_MODES: { icon: LucideIcon; mode: ProjectListViewMode }[] = [
   { icon: ListIcon, mode: 'list' },
 ];
 
+/** Width of the trailing action cluster, shared by the column header so the time column lines up. */
+const ACTIONS_WIDTH = 88;
+const TIME_WIDTH = 120;
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actions: css`
+    display: flex;
     flex: none;
-    opacity: 0;
+    gap: 4px;
+    align-items: center;
+    justify-content: flex-end;
+
+    width: ${ACTIONS_WIDTH}px;
+  `,
+  action: css`
+    opacity: 0.45;
     transition: opacity ${cssVar.motionDurationFast};
 
     @media (hover: none) {
       opacity: 1;
     }
   `,
-  identifier: css`
-    flex: none;
+  favorited: css`
+    opacity: 1;
+  `,
+  header: css`
+    padding-block: 0 10px;
+    padding-inline: 12px;
+    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
     color: ${cssVar.colorTextTertiary};
+  `,
+  headerTime: css`
+    flex: none;
+    width: ${TIME_WIDTH}px;
   `,
   link: css`
     display: flex;
     flex: 1;
-    gap: 8px;
+    gap: 14px;
     align-items: center;
 
     min-width: 0;
 
     color: inherit;
   `,
-  favorited: css`
-    opacity: 1;
-  `,
   owner: css`
     display: flex;
     flex: none;
-    width: 20px;
+    width: 22px;
   `,
   row: css`
-    padding-block: 7px;
-    padding-inline: 4px 12px;
-    border-radius: ${cssVar.borderRadiusLG};
+    min-height: 60px;
+    padding-inline: 12px;
+    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+
     color: inherit;
 
+    transition: background ${cssVar.motionDurationFast};
+
     &:hover {
-      background: ${cssVar.colorFillTertiary};
+      background: ${cssVar.colorFillQuaternary};
     }
 
-    &:hover .project-row-actions,
-    &:focus-within .project-row-actions {
+    &:hover .project-row-action,
+    &:focus-within .project-row-action {
       opacity: 1;
     }
   `,
-  updatedAt: css`
+  sortTrigger: css`
+    cursor: pointer;
+
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+
+    padding: 0;
+    border: none;
+
+    font: inherit;
+    color: inherit;
+
+    background: none;
+
+    &:hover {
+      color: ${cssVar.colorText};
+    }
+  `,
+  time: css`
     flex: none;
 
-    min-width: 88px;
+    width: ${TIME_WIDTH}px;
 
-    color: ${cssVar.colorTextQuaternary};
-    text-align: end;
+    color: ${cssVar.colorTextTertiary};
     white-space: nowrap;
   `,
 }));
-
-const ProjectOwnerAvatar = memo<{ userId: string }>(({ userId }) => {
-  const activeWorkspaceId = useActiveWorkspaceId();
-
-  return (
-    <span className={styles.owner}>
-      {activeWorkspaceId ? (
-        <TopicCreatorAvatar size={20} userId={userId} />
-      ) : (
-        <UserAvatar size={20} />
-      )}
-    </span>
-  );
-});
-
-ProjectOwnerAvatar.displayName = 'ProjectOwnerAvatar';
 
 const ProjectCoordinatorAvatar = memo<{ project: ProjectListItem }>(({ project }) => {
   const { coordinatorAgent } = project;
@@ -161,7 +187,7 @@ const ProjectCoordinatorAvatar = memo<{ project: ProjectListItem }>(({ project }
               background={coordinatorAgent.backgroundColor || cssVar.colorBgContainer}
               name={label}
               shape={'circle'}
-              size={20}
+              size={22}
               variant={'outlined'}
             />
           </span>
@@ -169,13 +195,19 @@ const ProjectCoordinatorAvatar = memo<{ project: ProjectListItem }>(({ project }
       ) : (
         // Rows without joined meta (a cleared main agent, which resolves to LobeAI,
         // or a row inserted from a create response before the list refreshes).
-        <AssigneeAvatar tooltip agentId={project.coordinatorAgentId} size={20} />
+        <AssigneeAvatar tooltip agentId={project.coordinatorAgentId} size={22} />
       )}
     </span>
   );
 });
 
 ProjectCoordinatorAvatar.displayName = 'ProjectCoordinatorAvatar';
+
+/** Stop a click on a row action from following the row link around it. */
+const stopRowNavigation = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+  event.preventDefault();
+  event.stopPropagation();
+};
 
 /**
  * Row star. Unlike `FavoriteButton` it does not take the favorite hotkey: the
@@ -187,15 +219,11 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
   const label = t(isFavorite ? 'favorite.remove' : 'favorite.add');
 
   return (
-    // A favorited star stays visible so the row shows it is pinned. It sits
-    // inside the row link, so its click must not open the project.
+    // A favorited star stays fully visible so the row shows it is pinned.
     <span
       data-row-action
-      className={cx(styles.actions, 'project-row-actions', isFavorite && styles.favorited)}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
+      className={cx(styles.action, 'project-row-action', isFavorite && styles.favorited)}
+      onClick={stopRowNavigation}
     >
       <ActionIcon
         aria-label={label}
@@ -214,48 +242,71 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
 
 ProjectFavoriteStar.displayName = 'ProjectFavoriteStar';
 
-const ProjectRow = memo<{ project: ProjectListItem }>(({ project }) => {
+interface ProjectRowProps {
+  project: ProjectListItem;
+  /** Team spaces show who coordinates each project; a personal space has only one owner. */
+  showCoordinator: boolean;
+  timeField: 'createdAt' | 'updatedAt';
+}
+
+const ProjectRow = memo<ProjectRowProps>(({ project, showCoordinator, timeField }) => {
   const { t } = useTranslation(['project', 'common']);
   const { deleting, menuItems } = useProjectMenuItems(project);
+  const canManage = useCanManageProject();
   const status = resolveProjectStatus(project.status);
   const statusVisual = PROJECT_STATUS_VISUALS[status];
+  const time = project[timeField];
 
   const row = (
-    <Flexbox horizontal align={'center'} className={styles.row} gap={8}>
+    <Flexbox horizontal align={'center'} className={styles.row} gap={12}>
       <WorkspaceLink className={styles.link} to={`/project/${project.slug ?? project.id}`}>
-        <Tooltip title={t(`acceptance.status.${status}`)}>
-          <Icon color={statusVisual.color} icon={statusVisual.icon} size={16} />
-        </Tooltip>
+        <ProjectAvatar avatar={project.avatar} id={project.id} name={project.name} size={24} />
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
-          <Text ellipsis weight={500}>
+          <Text ellipsis fontSize={15} weight={500}>
             {project.name}
           </Text>
-          <Text className={styles.identifier} fontSize={12}>
-            {project.identifier}
-          </Text>
-          <ProjectFavoriteStar project={project} />
+          {/* Backlog is where every project starts; only a status that moved is worth a mark. */}
+          {status !== 'backlog' && (
+            <Tooltip title={t(`acceptance.status.${status}`)}>
+              <Icon color={statusVisual.color} icon={statusVisual.icon} size={14} />
+            </Tooltip>
+          )}
         </Flexbox>
-        <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
-          <ProjectOwnerAvatar userId={project.userId} />
-          <ProjectCoordinatorAvatar project={project} />
-        </Flexbox>
-        <Text
-          className={styles.updatedAt}
-          fontSize={12}
-          title={dayjs(project.updatedAt).format('YYYY-MM-DD HH:mm')}
-        >
-          {dayjs(project.updatedAt).fromNow()}
+        {showCoordinator && <ProjectCoordinatorAvatar project={project} />}
+        <Text className={styles.time} fontSize={13} title={dayjs(time).format('YYYY-MM-DD HH:mm')}>
+          {dayjs(time).fromNow()}
         </Text>
       </WorkspaceLink>
-      <span data-row-action className={cx(styles.actions, 'project-row-actions')}>
-        <DropdownMenu items={menuItems} placement={'bottomRight'}>
-          <ActionIcon
-            icon={MoreHorizontalIcon}
-            loading={deleting}
-            size={'small'}
-            title={t('list.moreActions')}
-          />
-        </DropdownMenu>
+      <span className={styles.actions}>
+        <span
+          data-row-action
+          className={cx(styles.action, 'project-row-action')}
+          onClick={stopRowNavigation}
+        >
+          <DropdownMenu items={menuItems} placement={'bottomRight'}>
+            <ActionIcon
+              icon={MoreHorizontalIcon}
+              loading={deleting}
+              size={'small'}
+              title={t('list.moreActions')}
+            />
+          </DropdownMenu>
+        </span>
+        <ProjectFavoriteStar project={project} />
+        {canManage && (
+          <span
+            data-row-action
+            className={cx(styles.action, 'project-row-action')}
+            onClick={stopRowNavigation}
+          >
+            <ActionIcon
+              icon={PencilIcon}
+              size={'small'}
+              title={t('rename.action')}
+              onClick={() => openRenameProjectModal(project)}
+            />
+          </span>
+        )}
       </span>
     </Flexbox>
   );
@@ -267,6 +318,8 @@ ProjectRow.displayName = 'ProjectRow';
 
 const ProjectListPage = memo(() => {
   const { t } = useTranslation('project');
+  const mobile = isMobileSurface();
+  const activeWorkspaceId = useActiveWorkspaceId();
   const [keyword, setKeyword] = useState('');
   const enabled = useUserStore(labPreferSelectors.enableProjects);
   const projects = useLoadedProjectList();
@@ -342,45 +395,60 @@ const ProjectListPage = memo(() => {
 
   if (!enabled) return <ProjectDisabled />;
 
+  const timeField = sortBy === 'createdAt' ? 'createdAt' : 'updatedAt';
+  const showCoordinator = !!activeWorkspaceId;
+  const renderRow = (project: ProjectListItem) => (
+    <ProjectRow project={project} showCoordinator={showCoordinator} timeField={timeField} />
+  );
+
+  const title = (
+    <Text fontSize={mobile ? undefined : 28} weight={mobile ? 500 : 650}>
+      {t('list.title')}
+    </Text>
+  );
+
   return (
     <Flexbox flex={1} height={'100%'}>
+      {/* On desktop the page carries its own large title; mobile keeps it in the bar. */}
       <NavHeader
-        left={
-          <Text style={{ paddingInlineStart: 4 }} weight={500}>
-            {t('list.title')}
-          </Text>
-        }
+        left={mobile ? <span style={{ paddingInlineStart: 4 }}>{title}</span> : undefined}
       />
       <WideScreenContainer
         fullWidth
-        gap={16}
-        paddingBlock={16}
-        paddingInline={16}
+        gap={mobile ? 16 : 28}
+        paddingBlock={mobile ? 16 : '40px 48px'}
+        paddingInline={mobile ? 16 : 48}
+        style={{ maxWidth: 1280 }}
         wrapperStyle={{ flex: 1, overflowY: 'auto' }}
       >
-        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-          <SearchBar
-            allowClear
-            placeholder={t('list.searchPlaceholder')}
-            // Natural width as before on wide screens; only shrinks when the row is tight.
-            style={{ flex: '0 1 auto', maxWidth: 280, minWidth: 0 }}
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-          />
-          <Flexbox horizontal align={'center'} flex={'none'} gap={8}>
+        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+          {!mobile && title}
+          <Flexbox
+            horizontal
+            align={'center'}
+            flex={mobile ? 1 : 'none'}
+            gap={10}
+            justify={'flex-end'}
+            style={{ minWidth: 0 }}
+          >
             <Segmented<ProjectListViewMode>
               aria-label={t('list.view.title')}
               options={viewOptions}
               value={viewMode}
               onChange={(mode) => updateSystemStatus({ projectListViewMode: mode })}
             />
-            <DropdownMenu items={sortMenuItems} placement={'bottomRight'}>
-              <Button icon={ArrowDownUpIcon} title={t('sidebar.sort.title')}>
-                {t(`sidebar.sort.${sortBy}`)}
-              </Button>
-            </DropdownMenu>
+            <SearchBar
+              allowClear
+              placeholder={t('list.searchPlaceholder')}
+              // Fixed width on wide screens; only shrinks when the row is tight.
+              style={{ flex: '0 1 280px', minWidth: 0 }}
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
             <DropdownMenu items={createMenuItems} placement={'bottomRight'}>
-              <Button icon={PlusIcon}>{t('create.action')}</Button>
+              <Button icon={PlusIcon} shape={'round'} type={'primary'}>
+                {t('create.action')}
+              </Button>
             </DropdownMenu>
           </Flexbox>
         </Flexbox>
@@ -401,6 +469,13 @@ const ProjectListPage = memo(() => {
           </Center>
         ) : viewMode === 'folder' ? (
           <Flexbox gap={16}>
+            <Flexbox horizontal justify={'flex-end'}>
+              <DropdownMenu items={sortMenuItems} placement={'bottomRight'}>
+                <Button icon={ChevronDownIcon} iconPosition={'end'} size={'small'} type={'text'}>
+                  {t(`sidebar.sort.${sortBy}`)}
+                </Button>
+              </DropdownMenu>
+            </Flexbox>
             {overviewStatus === 'failed' && (
               // The cards stay usable; only their conversations and tasks are missing.
               <AsyncError
@@ -418,14 +493,33 @@ const ProjectListPage = memo(() => {
             />
           </Flexbox>
         ) : (
-          <Flexbox gap={4}>
+          <Flexbox>
+            <Flexbox horizontal align={'center'} className={styles.header} gap={12}>
+              <Text fontSize={13} style={{ color: 'inherit', flex: 1 }}>
+                {t('list.column.name')}
+              </Text>
+              <span className={styles.headerTime}>
+                <DropdownMenu items={sortMenuItems} placement={'bottomLeft'}>
+                  <button
+                    className={styles.sortTrigger}
+                    title={t('sidebar.sort.title')}
+                    type={'button'}
+                  >
+                    <Text fontSize={13} style={{ color: 'inherit' }}>
+                      {t(`list.column.${sortBy}`)}
+                    </Text>
+                    <Icon icon={sortBy === 'manual' ? ChevronDownIcon : ArrowDownIcon} size={13} />
+                  </button>
+                </DropdownMenu>
+              </span>
+              <span style={{ flex: 'none', width: ACTIONS_WIDTH }} />
+            </Flexbox>
             {draggable ? (
-              <SortableProjectRows
-                projects={filteredProjects}
-                renderRow={(project) => <ProjectRow project={project} />}
-              />
+              <SortableProjectRows projects={filteredProjects} renderRow={renderRow} />
             ) : (
-              filteredProjects.map((project) => <ProjectRow key={project.id} project={project} />)
+              filteredProjects.map((project) => (
+                <Fragment key={project.id}>{renderRow(project)}</Fragment>
+              ))
             )}
           </Flexbox>
         )}
