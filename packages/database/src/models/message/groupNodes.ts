@@ -45,22 +45,23 @@ export const compressedStateMarkerColumns = {
   carriesTodos: sql<boolean>`coalesce(jsonb_exists(${messagePlugins.state}, 'todos'), false)`,
   pluginApiName: messagePlugins.apiName,
   pluginIdentifier: messagePlugins.identifier,
-  // Match turn discovery's exclusion of bot and externally injected turns.
-  // Keep the effective agent ID that parse() would assign to a sub-agent row.
-  toolSelection: sql<ToolSelectionProjection | null>`case
-    when ${messages.role} = 'user'
-      and jsonb_typeof(${messages.metadata} -> 'selectedToolIds') = 'array'
-      and coalesce(${messages.metadata} -> 'botSender', 'null'::jsonb) in ('null', 'false', '0', '""')
-      and coalesce(${messages.metadata} -> 'externalOrigin', 'null'::jsonb) in ('null', 'false', '0', '""')
-    then jsonb_build_object(
-      'agentId', case when ${messages.metadata} ->> 'scope' = 'sub_agent'
-        then coalesce(nullif(${messages.metadata} ->> 'subAgentId', ''), ${messages.agentId})
-        else ${messages.agentId}
-      end,
-      'selectedToolIds', ${messages.metadata} -> 'selectedToolIds'
-    )
-  end`,
 };
+
+// Match turn discovery's exclusion of bot and externally injected turns.
+// Keep the effective agent ID that parse() would assign to a sub-agent row.
+export const compressedToolSelectionColumn = sql<ToolSelectionProjection | null>`case
+  when ${messages.role} = 'user'
+    and jsonb_typeof(${messages.metadata} -> 'selectedToolIds') = 'array'
+    and coalesce(${messages.metadata} -> 'botSender', 'null'::jsonb) in ('null', 'false', '0', '""')
+    and coalesce(${messages.metadata} -> 'externalOrigin', 'null'::jsonb) in ('null', 'false', '0', '""')
+  then jsonb_build_object(
+    'agentId', case when ${messages.metadata} ->> 'scope' = 'sub_agent'
+      then coalesce(nullif(${messages.metadata} ->> 'subAgentId', ''), ${messages.agentId})
+      else ${messages.agentId}
+    end,
+    'selectedToolIds', ${messages.metadata} -> 'selectedToolIds'
+  )
+end`;
 
 /** The light per-member row read before any member is hydrated. */
 export interface MessageGroupMemberRecord {
@@ -172,10 +173,9 @@ export const planMessageGroupHydration = (
   records: MessageGroupMemberRecord[],
   /**
    * Hydrate no compression member, pinned ones included: every member is
-   * omitted, and those carrying runtime state keep only the projected state.
-   * A group holding both a branch point and runtime state still hydrates as
-   * without the option: `parse()` keeps only the active branch, while flat
-   * state would also restore choices and activations from abandoned branches.
+   * omitted except for flat tool rows carrying runtime state. A branched group
+   * with runtime state still hydrates as usual so `parse()` can keep only the
+   * active branch. Tool selection recovery belongs to regular history reads.
    */
   skipCompressedMembers = false,
 ): MessageGroupHydrationPlan => {
@@ -200,11 +200,7 @@ export const planMessageGroupHydration = (
       (skipCompressedMembers || groupRecords.length > MAX_COMPRESSED_GROUP_MEMBERS) &&
       hasBranchPoint(groupRecords);
     const skipMembers =
-      skipCompressedMembers &&
-      !(
-        hasBranches &&
-        groupRecords.some((record) => carriesRuntimeState(record) || record.toolSelection)
-      );
+      skipCompressedMembers && !(hasBranches && groupRecords.some(carriesRuntimeState));
     const hydrated = !isCompression
       ? groupRecords
       : skipMembers
@@ -218,7 +214,7 @@ export const planMessageGroupHydration = (
       for (const record of groupRecords) if (record.favorite) ids.add(record.id);
     }
     const omitted = groupRecords.slice(0, groupRecords.length - hydrated.length);
-    if (hasBranches && omitted.some((record) => record.toolSelection)) {
+    if (!skipCompressedMembers && hasBranches && omitted.some((record) => record.toolSelection)) {
       selectionBranchGroupIds.push(group.id);
     }
     const stateRecords = omitted.filter(carriesRuntimeState);
@@ -278,7 +274,7 @@ export const loadCompressedStateRows = async (
 export const loadCompressedSelectionUserIds = async (
   db: LobeChatDatabase,
   groupIds: string[],
-  scope: SQL | undefined,
+  scope: SQL,
 ): Promise<Map<string, Set<string>>> => {
   if (groupIds.length === 0) return new Map();
 

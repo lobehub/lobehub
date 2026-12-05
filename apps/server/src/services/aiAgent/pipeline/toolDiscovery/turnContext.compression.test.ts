@@ -31,7 +31,7 @@ it.each([
   { hasBranch: false, memberCount: 8, skipCompressedMembers: true },
   { hasBranch: true, memberCount: MAX_COMPRESSED_GROUP_MEMBERS + 8, skipCompressedMembers: false },
 ])(
-  'restores selections and activations from omitted members ($memberCount members, branch=$hasBranch, skip=$skipCompressedMembers)',
+  'restores activations and scopes projected selections to regular reads ($memberCount members, branch=$hasBranch, skip=$skipCompressedMembers)',
   async ({ hasBranch, memberCount, skipCompressedMembers }) => {
     const at = (index: number) => new Date(Date.UTC(2024, 0, 1) + index * 1000);
     const memberId = (index: number) => `compressed-tool-selection-member-${index}`;
@@ -128,8 +128,10 @@ it.each([
       { id: 'skill-1', name: 'Test Skill' },
     ]);
 
+    const expectedSelections = skipCompressedMembers ? [] : ['iPhone', 'notes'];
+    if (skipCompressedMembers) expect(group?.compressedToolSelections).toBeUndefined();
     expect(collectSelectedToolIds(history, ['current-tool'], { resolvedAgentId: agentId })).toEqual(
-      ['iPhone', 'notes', 'current-tool'],
+      [...expectedSelections, 'current-tool'],
     );
     expect(collectSelectedToolIds(history, [], { isInGroupMember: true })).toEqual([]);
 
@@ -150,9 +152,8 @@ it.each([
     });
     const recompressed = await messageModel.query({ skipCompressedMembers, topicId });
     expect(recompressed.map((message) => message.id)).toEqual([newGroupId]);
-    expect(collectSelectedToolIds(recompressed, [], { resolvedAgentId: agentId })).toEqual([
-      'iPhone',
-      'notes',
-    ]);
+    expect(collectSelectedToolIds(recompressed, [], { resolvedAgentId: agentId })).toEqual(
+      expectedSelections,
+    );
   },
 );

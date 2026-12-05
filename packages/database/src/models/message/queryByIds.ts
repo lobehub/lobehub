@@ -44,6 +44,7 @@ import { createdAtIso, messageStrictlyBefore } from './cursorWindow';
 import {
   buildMessageGroupNode,
   compressedStateMarkerColumns,
+  compressedToolSelectionColumn,
   filterGroupsByMemberScope,
   loadCompressedSelectionUserIds,
   loadCompressedStateRows,
@@ -472,6 +473,7 @@ export class MessageByIdsQueries extends MessageScope {
     const groupIds = groups.map((g) => g.id);
     // The caller has already classified visitor topics when this read opts in.
     const memberOwnership = includeVisitor ? this.workspaceScope() : this.ownership();
+    if (!memberOwnership) return [];
 
     // 2. Get all message IDs that belong to these groups (using messageGroupId relation)
     const groupMessageRecords = await runTimedStage(
@@ -490,6 +492,8 @@ export class MessageByIdsQueries extends MessageScope {
             parentId: messages.parentId,
             role: messages.role,
             threadId: messages.threadId,
+            // Operation preparation reads selections. Runtime step reads only need tool state.
+            ...(!options.skipCompressedMembers && { toolSelection: compressedToolSelectionColumn }),
           })
           .from(messages)
           .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
