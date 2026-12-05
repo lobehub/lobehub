@@ -123,6 +123,34 @@ describe('AgentInboxService.listRuns', () => {
   });
 });
 
+describe('AgentInboxService.peekRuns', () => {
+  it('shows the owner what is waiting, with its topic, without taking anything', async () => {
+    await seedRun('op_old', { createdAt: new Date('2026-12-05T09:00:00Z') });
+
+    const runs = await inbox().peekRuns();
+
+    expect(runs).toEqual([
+      expect.objectContaining({
+        id: 'op_old',
+        prompt: 'prompt of op_old',
+        state: 'pending',
+        topicId: 'tpc_dot',
+      }),
+    ]);
+    const [row] = await db
+      .select({ metadata: agentOperations.metadata })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, 'op_old'));
+    expect(row.metadata).toMatchObject({ externalInbox: { state: 'pending' } });
+  });
+
+  it('shows nothing to anyone but the hosted agent’s owner', async () => {
+    await expect(
+      new AgentInboxService(db, requesterId, undefined, agentId).peekRuns(),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe('AgentInboxService.reply', () => {
   it('posts the reply as the run itself, then settles it', async () => {
     await seedRun('op_1');
