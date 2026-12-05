@@ -30,7 +30,6 @@ export const dataViews: Record<string, CanvasView> = {
       <Descriptions
         column={props.columns ?? 2}
         title={props.title}
-        variant={'a2ui'}
         items={asArray(props.items).map((item, index) => ({
           children: formatValue(item.value),
           hint: item.hint,
@@ -48,7 +47,6 @@ export const dataViews: Record<string, CanvasView> = {
         percent={props.percent ?? 0}
         status={props.status}
         type={props.type}
-        variant={'a2ui'}
       />
     </div>
   ),
@@ -61,7 +59,6 @@ export const dataViews: Record<string, CanvasView> = {
       mark={canvasIcon(props.icon)}
       value={statValue(props)}
       valueTone={valueTone(props.tone)}
-      variant={'a2ui'}
     />
   ),
   'lobe-steps': ({ props }) => (
@@ -69,7 +66,6 @@ export const dataViews: Record<string, CanvasView> = {
       <Steps
         items={props.vertical ? stepItems(asArray(props.items)) : asArray(props.items)}
         orientation={props.vertical ? 'vertical' : 'horizontal'}
-        variant={props.vertical ? 'a2ui' : 'default'}
       />
     </div>
   ),
@@ -86,7 +82,6 @@ export const dataViews: Record<string, CanvasView> = {
           searchable={props.searchable}
           size={'middle'}
           title={props.title ? () => props.title : undefined}
-          variant={'a2ui'}
           pagination={
             typeof props['page-size'] === 'number' ? { pageSize: props['page-size'] } : false
           }

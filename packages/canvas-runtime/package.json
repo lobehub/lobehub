@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@lobechat/canvas": "workspace:*",
-    "@lobehub/a2ui": "^1.4.1",
+    "@lobehub/a2ui": "^1.7.1",
     "@pierre/highlights": "^0.2.0",
     "katex": "^0.19.1",
     "pele": "^1.6.0"

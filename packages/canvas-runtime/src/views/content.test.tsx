@@ -4,12 +4,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { defineCanvasElement } from '../element';
 import { createHostRoot } from '../host';
+import { wrapCanvasTree } from '../providers';
 import { contentViews } from './content';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 beforeAll(() => {
-  const hosts = createHostRoot({ onError: vi.fn(), wrap: (children) => children });
+  const hosts = createHostRoot({ onError: vi.fn(), wrap: wrapCanvasTree });
   for (const tag of Object.keys(contentViews))
     customElements.define(
       tag,
