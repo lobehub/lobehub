@@ -12,6 +12,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
 }));
 
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getRunSelectableDevices: mocks.getScopedOnlineDevices,
   getScopedOnlineDevices: mocks.getScopedOnlineDevices,
 }));
 
