@@ -268,12 +268,12 @@ export const groupAgentBuilderRuntime: ServerRuntimeRegistration = {
         const { query, limit = 10 } = params;
 
         try {
-          // A builtin can never join a group (`addAgentsToGroup` refuses it), so
-          // the inbox has to be excluded by the query itself: filtering the page
-          // afterwards lets a recently updated inbox consume a `limit` slot and
-          // hide an addable agent behind it.
+          // The inbox (Lobe AI) may join a group as a `referenced` member now,
+          // so the query itself must include it: filtering the page afterwards
+          // lets the inbox consume a `limit` slot and hide an addable agent
+          // behind it.
           const results = await agentModel.queryAgents({
-            includeInbox: false,
+            includeInbox: true,
             keyword: query,
             limit,
           });
