@@ -250,6 +250,8 @@ interface ModelItemRenderProps extends ChatModelCard, Pick<FlexboxProps, 'classN
   audio?: boolean;
   /** Replaces the default ability tags on the right side of the row */
   extra?: ReactNode;
+  /** Space between the name side and `extra`; defaults to the density spacing */
+  gap?: number;
   /** Inline marker after the name (and secondary text), e.g. an image-output icon */
   nameSuffix?: ReactNode;
   newBadgeLabel?: string;
@@ -268,6 +270,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
     audio,
     contextWindowTokens,
     extra,
+    gap,
     files,
     functionCall,
     imageOutput,
@@ -294,7 +297,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
         horizontal
         align={'center'}
         className={className}
-        gap={compact ? 16 : 32}
+        gap={gap ?? (compact ? 16 : 32)}
         justify={'space-between'}
         style={{
           overflow: 'hidden',

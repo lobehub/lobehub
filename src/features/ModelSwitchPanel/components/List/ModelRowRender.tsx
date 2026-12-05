@@ -72,6 +72,9 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
       <ModelItemRender
         {...model}
         {...model.abilities}
+        // The star column already keeps the name off the data columns, so the gap between them
+        // shrinks to what the default spacing would leave without a star.
+        gap={favorite ? 8 : undefined}
         newBadgeLabel={newLabel}
         proBadgeLabel={proBadgeLabel}
         provider={provider}
@@ -79,12 +82,11 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         style={restricted ? RESTRICTED_STYLE : undefined}
         extra={
           <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
-            <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
-            {favorite?.favoritesTabProvider && (
-              <Tooltip title={favorite.favoritesTabProvider.name}>
-                <ProviderIcon provider={favorite.favoritesTabProvider.id} size={14} type={'mono'} />
-              </Tooltip>
-            )}
+            {/*
+             * The star sits left of the data columns, not at the row's end: an unstarred star is
+             * hidden, and at the end it would leave blank space after the price on most rows. Here
+             * it fills the space the name side gives up, and stars still line up in one column.
+             */}
             {favorite && (
               <FavoriteToggle
                 favorite={favorite.favorite}
@@ -92,10 +94,21 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
                 onToggle={favorite.onToggle}
               />
             )}
+            <ModelRowMeta model={model} pricePlaceholder={pricePlaceholder} provider={provider} />
           </Flexbox>
         }
         nameSuffix={
           <>
+            {favorite?.favoritesTabProvider && (
+              <Tooltip title={favorite.favoritesTabProvider.name}>
+                <ProviderIcon
+                  provider={favorite.favoritesTabProvider.id}
+                  size={14}
+                  style={{ flex: 'none' }}
+                  type={'mono'}
+                />
+              </Tooltip>
+            )}
             {model.abilities?.imageOutput && <ImageOutputMark />}
             {disabled && <Icon aria-hidden icon={LockIcon} size={12} style={{ flex: 'none' }} />}
             {badge && (
