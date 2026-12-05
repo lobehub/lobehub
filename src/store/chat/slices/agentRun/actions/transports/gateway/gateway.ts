@@ -61,7 +61,7 @@ import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
-import { interruptGatewayTaskOrThrow } from './gatewayStartRequest';
+import { interruptGatewayTaskOrThrow, isInterruptConfirmed } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import {
   type GatewayMuxIdentity,
@@ -277,6 +277,19 @@ export class GatewayActionImpl {
 
   /** Reconnects still being established, by server operation id. */
   readonly #reconnectsInFlight = new Map<string, Promise<void>>();
+
+  /**
+   * Server runs whose Stop this tab got confirmed. A native run keeps the topic
+   * marker until it settles, so a topic read in between re-installs it; never
+   * reattach to them (lobehub#24202: the reply "started thinking again").
+   */
+  readonly #stoppedRuns = new Set<string>();
+
+  /** A share visitor's Stop goes through the share mirror; a confirmed one counts too. */
+  #interruptShareRun = async (shareId: string, topicId: string, operationId: string) => {
+    if (isInterruptConfirmed(await shareChatService.interruptTask(shareId, topicId, operationId)))
+      this.#stoppedRuns.add(operationId);
+  };
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
     void _api;
@@ -1052,22 +1065,21 @@ export class GatewayActionImpl {
 
       if (!hasInterruptedAfterPersistence) {
         hasInterruptedAfterPersistence = true;
-        // Cancel arrived after execAgentTask resolved — server task exists. Interrupt generation,
-        // but keep reconciling the persisted message before returning to the caller.
-        // Share visitors have no access to the owner-scoped interrupt (and no
-        // device runtimes to confirm), so they go through the share mirror.
+        // Cancel after execAgentTask resolved: interrupt the server task, but keep
+        // reconciling the persisted message (share visitors use the share mirror).
         if (agentShareId)
-          shareChatService
-            .interruptTask(agentShareId, result.topicId, result.operationId)
-            .catch((err) =>
-              console.error('[Gateway] share interruptTask after cancel failed:', err),
-            );
+          this.#interruptShareRun(agentShareId, result.topicId, result.operationId).catch((err) =>
+            console.error('[Gateway] share interruptTask after cancel failed:', err),
+          );
         else
           lateInterruptConfirmed = interruptGatewayTaskOrThrow({
             operationId: result.operationId,
             topicId: result.topicId,
           }).then(
-            () => true,
+            () => {
+              this.#stoppedRuns.add(result.operationId);
+              return true;
+            },
             (err) => {
               console.error('[Gateway] interruptTask after cancel failed:', err);
               return false;
@@ -1216,9 +1228,8 @@ export class GatewayActionImpl {
     cancelledAfterPersistence = interruptIfCancelledAfterPersistence() || cancelledAfterPersistence;
 
     if (cancelledAfterPersistence || failedBeforeStart) {
-      // No socket opens here, so no terminal frame retires the row. A stop settles
-      // once confirmed AND the sidebar refetch landed: settling first finds no
-      // marker, and the refetch would reinstall a `running` row nobody retires.
+      // No socket opens here to retire the row: settle once the stop is confirmed AND
+      // the sidebar refetch landed, or that refetch reinstalls a `running` row.
       const { topicId } = result;
       if (lateInterruptConfirmed && topicId) {
         void Promise.all([lateInterruptConfirmed, topicRefresh]).then(([confirmed]) => {
@@ -1334,16 +1345,14 @@ export class GatewayActionImpl {
         );
     }
 
-    // When the local operation is cancelled (e.g. user clicks stop), forward
-    // the interrupt directly to the server via the existing tRPC endpoint.
-    // Closure captures `result.operationId` (the server-side id) so we don't
-    // depend on any metadata lookup. The returned promise preserves an
-    // unconfirmed device shutdown so Send now can keep its queued message.
+    // Forward a local cancel (Stop) to the server run by its captured server id.
+    // The returned promise keeps an unconfirmed device shutdown so Send now can
+    // keep its queued message.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       if (agentShareId) {
-        await shareChatService
-          .interruptTask(agentShareId, result.topicId, result.operationId)
-          .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
+        await this.#interruptShareRun(agentShareId, result.topicId, result.operationId).catch(
+          (err) => console.error('[Gateway] share interruptTask failed:', err),
+        );
         return;
       }
 
@@ -1351,6 +1360,7 @@ export class GatewayActionImpl {
         operationId: result.operationId,
         topicId: result.topicId,
       });
+      this.#stoppedRuns.add(result.operationId);
       await serverSteerQueue.reclaimServerQueuedMessages(
         this.#get,
         messageMapKey(resolvedMessageContext),
@@ -1593,23 +1603,18 @@ export class GatewayActionImpl {
       params;
 
     const agentGatewayUrl = getGatewayServerConfig()?.agentGatewayUrl;
-    if (!agentGatewayUrl) return;
+    if (!agentGatewayUrl || this.#stoppedRuns.has(operationId)) return;
 
-    // Skip reconnect if the gateway action already established (or is establishing)
-    // a fresh connection for this operation. This prevents a race on new-topic creation
-    // where switchTopic loads runningOperation → useGatewayReconnect fires → overwrites
-    // the connectToGateway call made by executeGatewayAgent with resumeOnConnect: true,
-    // causing the gateway to treat a brand-new session as a resume → stuck / no events.
-    // Any status other than 'disconnected' means the gateway action already owns this
-    // connection (connecting / authenticating / reconnecting / connected). Skip to avoid
-    // overwriting the fresh non-resume connect with resumeOnConnect:true.
+    // Skip if the gateway action already owns (or is establishing) a connection for
+    // this operation: on new-topic creation switchTopic loads runningOperation and
+    // useGatewayReconnect fires, and overwriting executeGatewayAgent's fresh connect
+    // with resumeOnConnect: true makes the gateway treat a new session as a resume
+    // (stuck, no events). Any status but 'disconnected' means it is owned.
     const existingStatus = this.#get().gatewayConnections[operationId]?.status;
     if (existingStatus && existingStatus !== 'disconnected') return;
 
-    // Skip reconnect if the topic already has a newer running operation. This
-    // happens when executeGatewayAgent was called (creating a new op) while this
-    // stale reconnect was still queued — connecting to the old op would produce
-    // duplicate streaming events alongside the new connection.
+    // Skip if the topic already has a newer running operation (a send while this
+    // stale reconnect was queued): attaching would duplicate streaming events.
     const topicCurrentOpId = topicSelectors.getTopicById(topicId)(this.#get())?.metadata
       ?.runningOperation?.operationId;
     if (topicCurrentOpId && topicCurrentOpId !== operationId) return;
@@ -1630,14 +1635,10 @@ export class GatewayActionImpl {
     };
 
     // Anchor the operation to the run's real start so elapsed-time displays
-    // (OpStatusTray, topic-list timers) don't reset on page refresh. Priority:
-    // the marker's server-written `startedAt` stamp → the assistant message's
-    // `createdAt` (the message is created when the run begins) → fall through
-    // to startOperation's Date.now() default.
-    //
-    // The message lookup races this reconnect's SWR against the messages-list
-    // fetch, so on a cold boot `messagesMap` can still be empty — the marker
-    // stamp is what keeps the anchor correct in exactly that case.
+    // (OpStatusTray, topic-list timers) don't reset on refresh: the marker's
+    // `startedAt` → the assistant message's `createdAt` → startOperation's
+    // Date.now(). On a cold boot `messagesMap` can still be empty (this SWR
+    // races the messages fetch), which is what the marker stamp covers.
     const markerStartedAt = params.startedAt ? Date.parse(params.startedAt) : Number.NaN;
     const assistantMessage = Object.values(this.#get().messagesMap)
       .flat()
@@ -1676,20 +1677,18 @@ export class GatewayActionImpl {
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
     void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
 
-    // Forward local-op cancellation to the server-side agent loop via tRPC.
-    // See note in executeGatewayAgent for details.
+    // Forward local-op cancellation to the server run, as in executeGatewayAgent
+    // (share visitors go through the share mirror).
     this.#get().onOperationCancel(gatewayOpId, async () => {
-      // Share visitors have no access to the owner-scoped interrupt (and no
-      // device runtimes to confirm), so they go through the share mirror —
-      // same split as executeGatewayAgent's cancel path.
       if (agentShareId) {
-        await shareChatService
-          .interruptTask(agentShareId, topicId, operationId)
-          .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
+        await this.#interruptShareRun(agentShareId, topicId, operationId).catch((err) =>
+          console.error('[Gateway] share interruptTask failed:', err),
+        );
         return;
       }
 
       await interruptGatewayTaskOrThrow({ operationId });
+      this.#stoppedRuns.add(operationId);
       await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
 
       this.#settleLocalTopicAfterConfirmedStop({
@@ -1705,9 +1704,8 @@ export class GatewayActionImpl {
     // keep the marker. Both bail silently so the reconnect SWR fetcher resolves.
     let token: string;
     try {
-      // Share visitors have no owner-scoped access to `aiAgentService.refreshGatewayToken`
-      // (its TopicModel is scoped to the caller, and share topics belong to the
-      // creator) — see the param JSDoc above for why the visitor mirror is used instead.
+      // Share visitors cannot use the owner-scoped `refreshGatewayToken` (share
+      // topics belong to the creator); see the param JSDoc for the visitor mirror.
       ({ token } = agentShareId
         ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
         : await aiAgentService.refreshGatewayToken(topicId));
@@ -1758,9 +1756,11 @@ export class GatewayActionImpl {
 
     const eventHandler = createGatewayEventHandler(this.#get, {
       assistantMessageId,
+      // A native run's marker names its first step's message, and the replay may
+      // start mid-step; hetero runs move the marker per step and send snapshots.
+      awaitStreamStart: !heteroType,
       context,
-      // Server-side operation id — needed for tool_result dispatch back over
-      // the same WS that gatewayConnections is keyed on.
+      // Server-side operation id, for tool_result dispatch over the same WS.
       gatewayOperationId: operationId,
       operationId: gatewayOpId,
       runLifecycle: buildRunLifecycle(this.#get, {

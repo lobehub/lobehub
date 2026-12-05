@@ -128,6 +128,8 @@ const executePreparedCall = async (
         const delayMs = getLLMRetryDelayMs(attempt);
         const retryEvent: AgentEvent = {
           data: {
+            // A client that reattached mid-step learns which message restarts.
+            assistantMessageId: prepared.assistantMessageId,
             attempt: attempt + 1,
             delayMs,
             errorType: classified.code,
