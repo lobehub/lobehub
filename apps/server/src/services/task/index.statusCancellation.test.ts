@@ -70,6 +70,28 @@ describe('TaskService.updateStatus cancellation by the task own run', () => {
     expect(mocks.updateStatus).not.toHaveBeenCalled();
   });
 
+  it('stops the sibling topics now and leaves only the caller run for the lifecycle', async () => {
+    mocks.findByTaskId.mockResolvedValue([
+      { operationId: 'op-self', status: 'running', topicId: 'topic-self' },
+      { operationId: 'op-sibling', status: 'running', topicId: 'topic-sibling' },
+    ]);
+    mocks.interruptTask.mockResolvedValue({ deviceCancellationConfirmed: true, success: true });
+
+    await new TaskService(db as any, 'user-1').updateStatus({
+      id: 'task-self',
+      operationId: 'op-self',
+      status: 'canceled',
+    });
+
+    expect(mocks.interruptTask).toHaveBeenCalledTimes(1);
+    expect(mocks.interruptTask).toHaveBeenCalledWith({ operationId: 'op-sibling' });
+    expect(mocks.cancelIfRunning).toHaveBeenCalledWith('task-self', 'topic-sibling');
+    expect(mocks.cancelIfRunning).not.toHaveBeenCalledWith('task-self', 'topic-self');
+    expect(mocks.updateContext).toHaveBeenCalledWith('task-self', {
+      cancellation: { requestedByOperationId: 'op-self' },
+    });
+  });
+
   it('still interrupts the run when another operation cancels the task', async () => {
     mocks.interruptTask.mockResolvedValue({ deviceCancellationConfirmed: true, success: true });
     mocks.updateStatus.mockResolvedValue({ id: 'task-self', status: 'canceled' });

@@ -1023,20 +1023,17 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
 
       try {
         const target = await resolveTaskOrThrow(taskModel(), id);
-        // Completing or cancelling the task this operation owns must not go through
-        // updateStatus (it interrupts this agent): persist the intent, finalize later.
-        if (
-          operationId &&
-          taskId === target?.id &&
-          (args.status === 'completed' ||
-            (args.status === 'canceled' && target.status === 'running'))
-        ) {
-          const requested = args.status === 'completed' ? 'completion' : 'cancellation';
+        // Completing the task that owns the current operation is a delivery
+        // request, not an external cancellation. updateStatus interrupts every
+        // still-running topic when a task leaves `running`, so persist the intent
+        // and let onTopicComplete finalize it after the runtime reached `done`.
+        // A cancel goes through updateStatus, which defers it for the own run.
+        if (args.status === 'completed' && operationId && taskId && target?.id === taskId) {
           await taskModel().updateContext(target.id, {
-            [requested]: { requestedByOperationId: operationId },
+            completion: { requestedByOperationId: operationId },
           });
           return {
-            content: `Task ${target.identifier} ${requested} requested. It will be finalized when the current run finishes.`,
+            content: `Task ${target.identifier} completion requested. It will be finalized when the current run finishes.`,
             success: true,
             state: { taskId: target.id, identifier: target.identifier, success: true },
           };
@@ -1045,12 +1042,14 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         const result = await taskCaller().updateStatus({
           error: args.error,
           id: target.id,
+          operationId,
           status: args.status,
         });
 
         return {
-          content:
-            args.status === 'failed' && args.error
+          content: result.cancellationDeferred
+            ? `Task ${taskResultLabel(result.data)} cancellation requested. It will be applied when the current run finishes.`
+            : args.status === 'failed' && args.error
               ? `Task ${taskResultLabel(result.data)} status updated to failed. Error: ${args.error}`
               : `Task ${taskResultLabel(result.data)} status updated to ${args.status}.`,
           success: true,

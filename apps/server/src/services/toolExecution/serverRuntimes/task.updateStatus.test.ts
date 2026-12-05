@@ -6,8 +6,8 @@ vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } })
 vi.mock('@/server/routers/lambda/task', () => ({ taskRouter: { createCaller: vi.fn() } }));
 vi.mock('@/server/services/task', () => ({ TaskService: vi.fn() }));
 
-const setup = (status: string) => {
-  const task = { id: 'task_1', identifier: 'T-1', status };
+const setup = () => {
+  const task = { id: 'task_1', identifier: 'T-1', status: 'running' };
   const updateContext = vi.fn().mockResolvedValue(task);
   const updateStatus = vi.fn().mockResolvedValue({ data: task });
   const runtime = createTaskRuntime({
@@ -22,29 +22,31 @@ const setup = (status: string) => {
 };
 
 describe('updateTaskStatus on the task that owns the current operation', () => {
-  it.each(['canceled', 'completed'] as const)(
-    'records a %s request instead of interrupting the running agent',
-    async (status) => {
-      const { runtime, updateContext, updateStatus } = setup('running');
+  it('records a completion request instead of interrupting the running agent', async () => {
+    const { runtime, updateContext, updateStatus } = setup();
 
-      const result = await runtime.updateTaskStatus({ status });
+    const result = await runtime.updateTaskStatus({ status: 'completed' });
 
-      expect(result.success).toBe(true);
-      expect(updateContext).toHaveBeenCalledWith('task_1', {
-        [status === 'canceled' ? 'cancellation' : 'completion']: {
-          requestedByOperationId: 'op_self',
-        },
-      });
-      expect(updateStatus).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.success).toBe(true);
+    expect(updateContext).toHaveBeenCalledWith('task_1', {
+      completion: { requestedByOperationId: 'op_self' },
+    });
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
 
-  it('cancels immediately when the task is not running, since no run end would consume a request', async () => {
-    const { runtime, updateContext, updateStatus } = setup('paused');
+  it('hands a cancel to updateStatus with the operation so the service can defer it', async () => {
+    const { runtime, updateContext, updateStatus } = setup();
+    updateStatus.mockResolvedValue({
+      cancellationDeferred: true,
+      data: { id: 'task_1', identifier: 'T-1' },
+    });
 
-    await runtime.updateTaskStatus({ status: 'canceled' });
+    const result = await runtime.updateTaskStatus({ status: 'canceled' });
 
+    expect(updateStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'task_1', operationId: 'op_self', status: 'canceled' }),
+    );
     expect(updateContext).not.toHaveBeenCalled();
-    expect(updateStatus).toHaveBeenCalledWith(expect.objectContaining({ status: 'canceled' }));
+    expect(result.content).toContain('cancellation requested');
   });
 });
