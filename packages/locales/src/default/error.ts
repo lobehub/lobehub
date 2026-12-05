@@ -215,6 +215,10 @@ export default {
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
   'response.DeviceGatewayNotConfigured':
     "Couldn't reach a run device for this agent. Connect a device, or configure the device gateway on the server, then try again.",
+  'response.ManagedDeviceEnded':
+    "This agent's cloud device was deleted because its service period ended.",
+  'response.ManagedDeviceFrozen':
+    "This agent's cloud device is paused because its service period ended.",
   'response.AccountPoolUnavailable':
     'No account in the account pool can take this run right now. Check the pool, then try again.',
   'response.DeviceRejected': 'The device declined to start this run.',
