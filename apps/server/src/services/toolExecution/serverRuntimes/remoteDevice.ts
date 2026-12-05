@@ -16,7 +16,7 @@ import {
   getScopedOnlineDevices as getScopedOnlineDevicesStrict,
 } from '@/server/services/deviceGateway/scopedDevices';
 
-import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
+import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
 
 // Enable with DEBUG=lobe-server:remote-device (works in prod via the env var).
@@ -110,7 +110,12 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
           {
             db: serverDB,
             userId,
-            workspaceId: await resolveRunWorkspaceId(context),
+            // The run's content workspace, like the device list: after a
+            // personal device was activated the addressing scope is personal,
+            // and a sleeping workspace cloud device the list offers must still
+            // resolve. `findManagedDevice` falls back to the personal row and
+            // takes the pool from the row it finds.
+            workspaceId: await resolveContentWorkspaceId(context),
           },
           deviceId,
         );
