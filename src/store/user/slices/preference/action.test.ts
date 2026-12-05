@@ -237,6 +237,24 @@ describe('createPreferenceSlice', () => {
       expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet, luna]);
     });
 
+    it('restores the stored list when every queued toggle fails', async () => {
+      vi.spyOn(userService, 'setFavoriteModel').mockRejectedValue(new Error('offline'));
+
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      act(() => {
+        first = useUserStore.getState().setFavoriteModel(luna, false);
+        second = useUserStore.getState().setFavoriteModel(sonnet, true);
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet]);
+
+      await act(async () => {
+        await expect(first).rejects.toThrow('offline');
+        await expect(second).rejects.toThrow('offline');
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
+    });
+
     it('takes the star back and rethrows when the write fails', async () => {
       vi.spyOn(userService, 'setFavoriteModel').mockRejectedValue(new Error('offline'));
 
