@@ -44,6 +44,7 @@
     "./glmCodingPlan": "./src/aiModels/glmCodingPlan.ts",
     "./groq": "./src/aiModels/groq.ts",
     "./higress": "./src/aiModels/higress.ts",
+    "./hopbase": "./src/aiModels/hopbase.ts",
     "./huggingface": "./src/aiModels/huggingface.ts",
     "./hunyuan": "./src/aiModels/hunyuan.ts",
     "./infiniai": "./src/aiModels/infiniai.ts",
