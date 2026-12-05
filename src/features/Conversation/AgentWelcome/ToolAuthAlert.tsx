@@ -58,7 +58,7 @@ const MARKET_AUTH_TOOLS = [
     authType: 'market',
     avatar: '💻',
     identifier: 'lobe-cloud-sandbox',
-    label: 'Cloud Sandbox',
+    label: 'Cloud sandbox',
   },
 ] satisfies PendingMarketTool[];
 

@@ -173,8 +173,9 @@ Copy is part of the design — precise, calm, and free of filler. The voice is y
 - Prefer plain words over jargon; when a technical term is unavoidable, gloss it in plain English.
 - Clarity first — short sentences, strong verbs, few adjectives. No hype ("revolutionary", "epic", "100%").
 - Layered, not split — one main line that is simple and actionable, plus an optional second line (subtitle, helper text, tooltip) for precision or boundaries. Don't ship "simple vs pro" variants.
-- Consistent verbs — reuse the same verb for the same action everywhere: Create / Connect / Run / Pause / Retry / View details / Clear Memory.
-- Every message tells the user what to do next. Name actions with a verb and a noun (`Create Agent`, `Delete Session`), never a bare `Confirm`, `OK`, or `Submit`.
+- Consistent verbs — reuse the same verb for the same action everywhere: Create / Connect / Run / Pause / Retry / View details / Clear memory.
+- Write English UI text in sentence case: capitalize only the first word and proper nouns (`Start new topic`, `Scheduled tasks`, `Create API key`). Product concepts in the canonical list are ordinary nouns in running text (`agent`, `topic`, `workspace`). Keep the capitals of brands, products and named destinations (LobeHub, GitHub, Claude Code, Marketplace, Eval Lab), plan names (Free, Pro) and a third-party console's own field names.
+- Every message tells the user what to do next. Name actions with a verb and a noun (`Create agent`, `Delete session`), never a bare `Confirm`, `OK`, or `Submit`.
 - Confirm outcomes by naming the specific thing that changed; skip "successfully" and superlatives.
 - In-progress states use a present participle with an ellipsis (`Generating…`, `Saving…`).
 
