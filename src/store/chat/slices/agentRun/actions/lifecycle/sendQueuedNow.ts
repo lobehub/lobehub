@@ -181,6 +181,9 @@ export const sendQueuedMessagesNow = async ({
       },
       optimisticUserMessageId,
       preserveComposer: true,
+      // It starts its turn now; what stays queued (a follow-up sent in Queue
+      // mode, or the rest behind a Send now) waits behind it, not ahead of it.
+      queueHead: true,
     });
     if (!accepted) throw new Error('The queued message was not accepted');
     return 'sent';
