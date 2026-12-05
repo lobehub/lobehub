@@ -1,5 +1,6 @@
 import { DEFAULT_PREFERENCE } from '@lobechat/const';
 
+import { normalizeSidebarTopicSources, type SidebarTopicSource } from '@/const/topic';
 import { type UserStore } from '@/store/user';
 
 const useCmdEnterToSend = (s: UserStore): boolean => s.preference.useCmdEnterToSend || false;
@@ -11,6 +12,17 @@ const projectTopicGroupMode = (s: UserStore) =>
 const topicSortBy = (s: UserStore) => s.preference.topicSortBy || DEFAULT_PREFERENCE.topicSortBy!;
 const topicIncludeCompleted = (s: UserStore): boolean =>
   s.preference.topicIncludeCompleted ?? false;
+// Cached on the stored array so subscribers get a stable reference.
+let lastRawTopicSources: string[] | undefined;
+let lastTopicSources: SidebarTopicSource[] = normalizeSidebarTopicSources(undefined);
+const topicSources = (s: UserStore): SidebarTopicSource[] => {
+  const raw = s.preference.topicSources;
+  if (raw !== lastRawTopicSources) {
+    lastRawTopicSources = raw;
+    lastTopicSources = normalizeSidebarTopicSources(raw);
+  }
+  return lastTopicSources;
+};
 const topicShowRunningTime = (s: UserStore): boolean =>
   s.preference.topicShowRunningTime ?? DEFAULT_PREFERENCE.topicShowRunningTime!;
 
@@ -50,6 +62,7 @@ export const preferenceSelectors = {
   terminalFontFamily,
   topicGroupMode,
   topicIncludeCompleted,
+  topicSources,
   topicShowRunningTime,
   topicSortBy,
   useCmdEnterToSend,

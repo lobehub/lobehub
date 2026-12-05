@@ -446,6 +446,11 @@ export interface UserPreference {
   topicShowRunningTime?: boolean;
   topicSortBy?: TopicSortBy;
   /**
+   * Topic sources (triggers) the agent sidebar lists, e.g. `chat`, `bot`,
+   * `webhook`. Unset means the default (`chat` + `bot`).
+   */
+  topicSources?: string[];
+  /**
    * whether to use cmd + enter to send message
    */
   useCmdEnterToSend?: boolean;
@@ -529,6 +534,7 @@ export const UserPreferenceSchema = z
     topicIncludeCompleted: z.boolean().optional(),
     topicShowRunningTime: z.boolean().optional(),
     topicSortBy: z.enum(['createdAt', 'updatedAt']).optional(),
+    topicSources: z.array(z.string()).optional(),
     useCmdEnterToSend: z.boolean().optional(),
     workspace: z.object({ order: z.array(z.string()).optional() }).optional(),
   })

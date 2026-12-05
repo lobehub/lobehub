@@ -121,6 +121,7 @@ vi.mock('@/store/user', () => ({
 vi.mock('@/store/user/selectors', () => ({
   authSelectors: { isLoaded: () => true },
   preferenceSelectors: {
+    topicSources: () => ['chat', 'bot'],
     topicIncludeCompleted: (state: { topicIncludeCompleted: boolean }) =>
       state.topicIncludeCompleted,
     topicSortBy: (state: { topicSortBy: string }) => state.topicSortBy,

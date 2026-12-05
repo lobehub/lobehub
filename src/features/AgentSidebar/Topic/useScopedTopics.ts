@@ -1,7 +1,7 @@
 import { agentDisplayName } from '@lobechat/types';
 import { useMemo } from 'react';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import { matchesTopicTriggerFilter, sidebarTopicTriggerFilter } from '@/const/topic';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
@@ -14,7 +14,7 @@ import {
   useProjectTopics,
 } from '@/store/projectWorkingDirectory';
 import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
+import { preferenceSelectors, userProfileSelectors } from '@/store/user/selectors';
 import type { ChatTopic, GroupedTopic, TopicGroupMode, TopicSortBy } from '@/types/topic';
 import { filterTopics } from '@/utils/client/topic';
 
@@ -108,14 +108,13 @@ export const useScopedSidebarTopics = (
   const directories = useProjectDirectories(scope?.projectId);
   const filter = useTopicListFilter()?.filter;
   const filtering = !!(filter?.status || filter?.device);
-  const sidebarTopics = useMemo(
-    () =>
-      (topics ?? []).filter(
-        (topic: ChatTopic) =>
-          !topic.trigger || !MAIN_SIDEBAR_EXCLUDE_TRIGGERS.includes(topic.trigger),
-      ),
-    [topics],
-  );
+  const sources = useUserStore(preferenceSelectors.topicSources);
+  const sidebarTopics = useMemo(() => {
+    const triggerFilter = sidebarTopicTriggerFilter(sources);
+    return (topics ?? []).filter((topic: ChatTopic) =>
+      matchesTopicTriggerFilter(topic.trigger, triggerFilter),
+    );
+  }, [topics, sources]);
   const listed = useOnlyMineTopics(sidebarTopics);
   // The status / device filter is an explicit ask, so it narrows the list
   // strictly — unlike "only mine" and the archived toggle, which keep the open

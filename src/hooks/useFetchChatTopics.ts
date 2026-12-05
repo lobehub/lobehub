@@ -27,6 +27,7 @@ import { preferenceSelectors } from '@/store/user/selectors';
 const useChatTopicListQuery = (ownerId?: string): SidebarTopicListQuery => {
   const includeCompleted = useUserStore(preferenceSelectors.topicIncludeCompleted);
   const onlyMine = useTopicOnlyMine(ownerId);
+  const sources = useUserStore(preferenceSelectors.topicSources);
   const activeGroupId = useChatStore((s) => s.activeGroupId);
   const { topicGroupMode } = useAgentTopicGroupMode();
 
@@ -34,6 +35,7 @@ const useChatTopicListQuery = (ownerId?: string): SidebarTopicListQuery => {
     includeCompleted,
     isGroupSession: !!activeGroupId,
     onlyMine,
+    sources,
     topicGroupMode,
   });
 };

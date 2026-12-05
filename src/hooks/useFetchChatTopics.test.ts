@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import { sidebarTopicTriggerFilter } from '@/const/topic';
 
 import { useFetchAgentChatTopics, useFetchChatTopics } from './useFetchChatTopics';
 
@@ -65,7 +65,10 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  preferenceSelectors: { topicIncludeCompleted: () => mocks.topicIncludeCompleted },
+  preferenceSelectors: {
+    topicIncludeCompleted: () => mocks.topicIncludeCompleted,
+    topicSources: () => ['chat', 'bot'],
+  },
 }));
 
 describe('chat topic list fetches', () => {
@@ -98,7 +101,9 @@ describe('chat topic list fetches', () => {
       pageSize: sidebarArgs.pageSize,
       sortBy: sidebarArgs.sortBy,
     });
-    expect(panelArgs.excludeTriggers).toEqual(MAIN_SIDEBAR_EXCLUDE_TRIGGERS);
+    expect(panelArgs.excludeTriggers).toEqual(
+      sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+    );
   });
 
   it('forwards the per-agent only-mine filter from both the sidebar and the panel', () => {

@@ -63,6 +63,7 @@ vi.mock('@/store/user/selectors', () => ({
   preferenceSelectors: {
     topicSortBy: () => preferenceMock.topicSortBy,
     topicIncludeCompleted: () => preferenceMock.topicIncludeCompleted,
+    topicSources: () => ['chat', 'bot'],
   },
 }));
 
@@ -115,17 +116,37 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     const filter = result.current().find((item: any) => item.key === 'filter') as any;
 
     expect(filter.children.map((child: any) => child.key)).toEqual([
+      'filter-source',
       'filter-status',
       'filter-device',
       'showCompleted',
     ]);
   });
 
-  it('keeps only the archived toggle in an agent sidebar', () => {
+  it('offers the source filter and the archived toggle in an agent sidebar', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
     const filter = result.current().find((item: any) => item.key === 'filter') as any;
 
-    expect(filter.children.map((child: any) => child.key)).toEqual(['showCompleted']);
+    expect(filter.children.map((child: any) => child.key)).toEqual([
+      'filter-source',
+      'showCompleted',
+    ]);
+  });
+
+  it('adds a picked source in menu order and keeps the last one picked', () => {
+    const { result } = renderHook(() => useTopicFilterDropdownMenu());
+    const source = filterGroup(result.current()).children.find(
+      (child: any) => child.key === 'filter-source',
+    );
+    const option = (key: string) => source.children.find((child: any) => child.key === key);
+
+    expect(option('source-chat').disabled).toBe(false);
+    option('source-webhook').onClick();
+    expect(preferenceMock.updatePreference).toHaveBeenCalledWith({
+      topicSources: ['chat', 'bot', 'webhook'],
+    });
+    option('source-chat').onClick();
+    expect(preferenceMock.updatePreference).toHaveBeenCalledWith({ topicSources: ['bot'] });
   });
 });
 
@@ -143,7 +164,7 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 
   /** @example Turning it on for one agent must not filter every other agent's list. */
@@ -167,6 +188,6 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 });
