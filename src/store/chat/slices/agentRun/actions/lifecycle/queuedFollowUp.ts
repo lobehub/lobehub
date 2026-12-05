@@ -50,12 +50,14 @@ export const drainQueuedTurn = (get: () => ChatStore, contextKey: string): Queue
   const queue = (get().queuedMessages[contextKey] ?? []).filter(isSendableQueuedMessage);
   if (queue.length === 0 || headSteers(queue)) {
     const steering = leadingSteerCount(queue);
-    return {
-      messages: get().drainQueuedMessages(
-        contextKey,
-        steering < queue.length ? { limit: steering } : undefined,
-      ),
-    };
+    // A Queue message waits behind the Steer ones: they start their turn as the
+    // queue's head, or the send would queue them again behind it.
+    if (steering < queue.length)
+      return {
+        messages: get().drainQueuedMessages(contextKey, { limit: steering }),
+        queueHead: true,
+      };
+    return { messages: get().drainQueuedMessages(contextKey) };
   }
 
   return { messages: get().drainQueuedMessages(contextKey, { limit: 1 }), queueHead: true };

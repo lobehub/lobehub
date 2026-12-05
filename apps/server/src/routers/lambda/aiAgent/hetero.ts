@@ -788,7 +788,8 @@ export const heteroRouter = router({
         // A head sent in Queue mode waits for the run end: the queue is left
         // untouched. One the waiting list does not show (a delivery that lapsed
         // back) follows the setting, as before.
-        const head = scope && !holdSteer ? await headEntryFollowUpMode(scope) : undefined;
+        const head =
+          scope && !holdSteer ? await headEntryFollowUpMode(scope, operationId) : undefined;
         if (scope && !holdSteer && (await resolveMode(head ?? 'setting')) === 'steer') {
           const message = await takeHeteroSteer(storeCtx, {
             acceptsImageAttachments,

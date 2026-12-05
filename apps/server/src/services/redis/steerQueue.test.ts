@@ -104,6 +104,10 @@ const createFakeRedis = () => {
       else batch.items = kept;
       return returned.length;
     }
+    if (script.includes('table.insert(items, item)')) {
+      const [op] = args;
+      return list.filter((item) => takes(item, op));
+    }
     if (script.includes('local count = 0')) {
       const [op, now] = args;
       const lapsed = [...batchesOf(keys[1]).values()]
@@ -164,6 +168,16 @@ describe('redisService.steerQueue', () => {
       'follow_ups:v1:u2:tpc-1:main',
     ]);
     expect(redis.ttls.get('follow_ups:v1:u1:tpc-1:main')).toBe(24 * 60 * 60);
+  });
+
+  it('peeks at what a run would take, in order, leaving it queued and another run’s alone', async () => {
+    await q.append(scope, entry('a'), 'op-1');
+    await q.append(scope, entry('b'), 'op-2');
+    await q.append(scope, entry('c'), 'op-1');
+
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('a'), entry('c')]);
+    await expect(q.peek(scope, 'op-2')).resolves.toEqual([entry('b')]);
+    expect(await ids()).toEqual(['a', 'b', 'c']);
   });
 
   it('drains what was queued behind the finishing run into a batch, once, in order', async () => {

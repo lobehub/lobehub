@@ -7,8 +7,8 @@ import {
   takeLeadingSteers,
 } from './entryFollowUpMode';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), readFollowUpMode: vi.fn() }));
-vi.mock('@/server/services/redis', () => ({ redisService: { steerQueue: { list: mocks.list } } }));
+const mocks = vi.hoisted(() => ({ peek: vi.fn(), readFollowUpMode: vi.fn() }));
+vi.mock('@/server/services/redis', () => ({ redisService: { steerQueue: { peek: mocks.peek } } }));
 vi.mock('./followUpMode', () => ({ readFollowUpMode: mocks.readFollowUpMode }));
 
 const scope = { threadId: null, topicId: 'tpc-1', userId: 'user-1' };
@@ -66,22 +66,24 @@ describe('takeLeadingSteers', () => {
 });
 
 describe('headEntryFollowUpMode', () => {
-  it('reads the owner’s first waiting follow-up', async () => {
-    mocks.list.mockResolvedValue([entry('x', 'steer', 'other'), entry('a', 'queue'), entry('b')]);
+  it('reads the owner’s first follow-up this run would take', async () => {
+    mocks.peek.mockResolvedValue([entry('x', 'steer', 'other'), entry('a', 'queue'), entry('b')]);
 
-    await expect(headEntryFollowUpMode(scope)).resolves.toBe('queue');
+    await expect(headEntryFollowUpMode(scope, 'op-1')).resolves.toBe('queue');
+    // Only what this run takes: an overlapping run's follow-ups never decide here.
+    expect(mocks.peek).toHaveBeenCalledWith(scope, 'op-1');
   });
 
   it('answers `setting` for one that carries no behavior, and nothing for an empty queue', async () => {
-    mocks.list.mockResolvedValueOnce([entry('a')]).mockResolvedValueOnce([]);
+    mocks.peek.mockResolvedValueOnce([entry('a')]).mockResolvedValueOnce([]);
 
-    await expect(headEntryFollowUpMode(scope)).resolves.toBe('setting');
-    await expect(headEntryFollowUpMode(scope)).resolves.toBeUndefined();
+    await expect(headEntryFollowUpMode(scope, 'op-1')).resolves.toBe('setting');
+    await expect(headEntryFollowUpMode(scope, 'op-1')).resolves.toBeUndefined();
   });
 
   it('lets the setting decide when the queue cannot be read', async () => {
-    mocks.list.mockRejectedValue(new Error('redis down'));
+    mocks.peek.mockRejectedValue(new Error('redis down'));
 
-    await expect(headEntryFollowUpMode(scope)).resolves.toBe('setting');
+    await expect(headEntryFollowUpMode(scope, 'op-1')).resolves.toBe('setting');
   });
 });

@@ -315,7 +315,10 @@ export async function readQueuedMessagesFlag(
     const scope = state && steerQueueScopeOf(state, deps.userId);
     if (!scope || (await redisService.steerQueue.length(scope, operationId)) === 0) return false;
 
-    return (await resolveMode((await headEntryFollowUpMode(scope)) ?? 'setting')) === 'steer';
+    return (
+      (await resolveMode((await headEntryFollowUpMode(scope, operationId)) ?? 'setting')) ===
+      'steer'
+    );
   } catch (error) {
     log('[%s][%d] Queued messages flag read failed: %O', operationId, stepIndex, error);
     return false;
@@ -388,7 +391,7 @@ export async function injectQueuedFollowUp(
     // A person's follow-up sent in Queue mode waits for the run to end, and so
     // does what follows it; a parent's steer of its sub-agent always joins.
     if (topLevelScope) {
-      const head = (await headEntryFollowUpMode(topLevelScope)) ?? 'setting';
+      const head = (await headEntryFollowUpMode(topLevelScope, operationId)) ?? 'setting';
       const resolveMode = createFollowUpModeResolver(deps.serverDB, deps.userId);
       if ((await resolveMode(head)) === 'queue') return;
     }

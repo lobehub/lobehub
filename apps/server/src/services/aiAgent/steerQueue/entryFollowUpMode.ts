@@ -56,18 +56,20 @@ export const takeLeadingSteers = async <T extends { followUpMode?: FollowUpBehav
 };
 
 /**
- * The behavior of the owner's first follow-up waiting on the surface, read
- * without taking it; `undefined` when none waits. A queue that cannot be read
- * answers `setting`, so the owner's setting decides as it did before
- * follow-ups carried their own.
+ * The behavior of the owner's first follow-up that `operationId` would take,
+ * read without taking it; `undefined` when none waits for it. Entries bound to
+ * another live run on the surface are that run's, so they never decide here.
+ * A queue that cannot be read answers `setting`, so the owner's setting
+ * decides as it did before follow-ups carried their own.
  */
 export const headEntryFollowUpMode = async (
   scope: SteerQueueScope,
+  operationId: string,
 ): Promise<EntryFollowUpMode | undefined> => {
   try {
-    const entries = await redisService.steerQueue.list<
+    const entries = await redisService.steerQueue.peek<
       SteerQueueEntry & { followUpMode?: FollowUpBehavior; userId?: string }
-    >(scope);
+    >(scope, operationId);
     const head = entries.find((entry) => entry.userId === scope.userId);
     return head && entryFollowUpMode(head);
   } catch (error) {

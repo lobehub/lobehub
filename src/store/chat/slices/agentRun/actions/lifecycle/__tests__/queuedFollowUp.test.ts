@@ -90,7 +90,8 @@ describe('drainQueuedTurn with a message sent the other way (Cmd/Ctrl+Enter)', (
     const turn = drainQueuedTurn(get, 'key');
 
     expect(turn.messages.map((m) => m.id)).toEqual(['q1', 'q2']);
-    expect(turn.queueHead).toBeUndefined();
+    // Sent as the queue's head, or the send would queue it again behind q3.
+    expect(turn.queueHead).toBe(true);
     expect(state.queue.map((m) => m.id)).toEqual(['q3', 'q4']);
   });
 
@@ -105,7 +106,7 @@ describe('drainQueuedTurn with a message sent the other way (Cmd/Ctrl+Enter)', (
     const turn = drainQueuedTurn(get, 'key');
 
     expect(turn.messages.map((m) => m.id)).toEqual(['q1', 'q2']);
-    expect(turn.queueHead).toBeUndefined();
+    expect(turn.queueHead).toBe(true);
     expect(state.queue.map((m) => m.id)).toEqual(['q3']);
   });
 });
@@ -115,6 +116,25 @@ describe('scheduleQueuedFollowUp', () => {
   afterEach(() => vi.useRealTimers());
 
   const context = { agentId: 'agent-1', topicId: 'topic-1' };
+
+  // Regression: a Steer prefix drained ahead of a Queue message was sent
+  // without `queueHead`, so the send saw the queue still pending and queued it
+  // again behind the Queue message, and nothing drained either of them.
+  it('starts the Steer messages ahead of a Queue one as the queue head', () => {
+    mode.value = 'steer';
+    const { get, state, store } = createStore([
+      queued('q1', 'first'),
+      queued('q2', 'after this run', { followUpMode: 'queue' }),
+    ]);
+
+    scheduleQueuedFollowUp(get, context, 'op-1');
+    vi.advanceTimersByTime(100);
+
+    const params = vi.mocked(store.sendMessage).mock.calls[0][0];
+    expect(params.message).toBe('first');
+    expect(params.queueHead).toBe(true);
+    expect(state.queue.map((m) => m.id)).toEqual(['q2']);
+  });
 
   it('merges everything queued into one send in Steer mode', () => {
     mode.value = 'steer';

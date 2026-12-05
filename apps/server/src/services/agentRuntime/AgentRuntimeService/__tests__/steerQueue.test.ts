@@ -8,9 +8,9 @@ import { finishOperation } from '../executeStep/completion';
 import { prepareStepInput } from '../executeStep/prepare';
 import { injectQueuedFollowUp, readQueuedMessagesFlag } from '../operationControl';
 
-const { steerQueueLength, steerQueueList, steerQueueSeal, steerQueueUnseal } = vi.hoisted(() => ({
+const { steerQueueLength, steerQueuePeek, steerQueueSeal, steerQueueUnseal } = vi.hoisted(() => ({
   steerQueueLength: vi.fn(),
-  steerQueueList: vi.fn(),
+  steerQueuePeek: vi.fn(),
   steerQueueSeal: vi.fn(),
   steerQueueUnseal: vi.fn(),
 }));
@@ -18,7 +18,7 @@ vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {
       length: steerQueueLength,
-      list: steerQueueList,
+      peek: steerQueuePeek,
       seal: steerQueueSeal,
       unseal: steerQueueUnseal,
     },
@@ -40,7 +40,7 @@ describe('server-side steer queue in the step loop', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     steerQueueLength.mockResolvedValue(0);
-    steerQueueList.mockResolvedValue([]);
+    steerQueuePeek.mockResolvedValue([]);
     steerQueueSeal.mockResolvedValue(undefined);
     steerQueueUnseal.mockResolvedValue(undefined);
     readFollowUpMode.mockResolvedValue('steer');
@@ -64,7 +64,7 @@ describe('server-side steer queue in the step loop', () => {
 
     it('joins a follow-up sent to steer (Cmd/Ctrl+Enter) into the running turn', async () => {
       steerQueueLength.mockResolvedValue(1);
-      steerQueueList.mockResolvedValue([
+      steerQueuePeek.mockResolvedValue([
         { createdAt: 1, followUpMode: 'steer', id: 'a', userId: 'user-1' },
       ]);
       const deps = {
@@ -182,7 +182,7 @@ describe('server-side steer queue in the step loop', () => {
 
       it('lets the run finish when the server queue starts with one sent to queue', async () => {
         steerQueueLength.mockResolvedValue(2);
-        steerQueueList.mockResolvedValue([entry('a', 'queue'), entry('b')]);
+        steerQueuePeek.mockResolvedValue([entry('a', 'queue'), entry('b')]);
 
         await expect(
           readQueuedMessagesFlag(depsWithFlag(false), 'op-1', 1, stateOf()),
@@ -192,7 +192,7 @@ describe('server-side steer queue in the step loop', () => {
       it('hands the turn back when the server queue starts with one sent to steer, in Queue mode', async () => {
         readFollowUpMode.mockResolvedValue('queue');
         steerQueueLength.mockResolvedValue(1);
-        steerQueueList.mockResolvedValue([entry('a', 'steer')]);
+        steerQueuePeek.mockResolvedValue([entry('a', 'steer')]);
 
         await expect(
           readQueuedMessagesFlag(depsWithFlag(false), 'op-1', 1, stateOf()),

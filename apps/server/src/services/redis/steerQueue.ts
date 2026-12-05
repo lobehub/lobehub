@@ -244,6 +244,18 @@ end
 return count
 `;
 
+/**
+ * The waiting entries a run would take, in queue order, read without taking
+ * them. KEYS[1] = queue; ARGV[1] = operation id.
+ */
+const PEEK_SCRIPT = `${LUA_HELPERS}
+local items = {}
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  if takes(item, ARGV[1]) then table.insert(items, item) end
+end
+return items
+`;
+
 /** KEYS[1] = queue; ARGV[1] = entry id. Returns 1 when this call removed it. */
 const REMOVE_SCRIPT = `${LUA_HELPERS}
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
@@ -641,6 +653,17 @@ export const steerQueue = {
         Date.now(),
       ),
     );
+  },
+
+  /**
+   * The waiting entries `operationId` would take, in queue order, without
+   * taking them; `[]` without Redis.
+   */
+  async peek<T extends SteerQueueEntry>(scope: SteerQueueScope, operationId: string): Promise<T[]> {
+    const redis = await getClient();
+    if (!redis) return [];
+
+    return parseEntries<T>(await redis.eval<unknown>(PEEK_SCRIPT, 1, keyOf(scope), operationId));
   },
 
   /** Every waiting entry on the surface, oldest first. */
