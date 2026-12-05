@@ -15,14 +15,19 @@ export interface QuotaDeviceAccount {
  *
  * - `available`: at least one of those accounts has headroom;
  * - `exhausted`: every one of them is spent;
- * - `untracked`: none of the agent's accounts is routed there, so the run uses
- *   the device's default login and its quota is not judged.
+ * - `untracked`: nothing decides the run's account, so its quota is not
+ *   judged. When none of the agent's accounts is routed there, the run uses
+ *   the device's default login, which is judged instead (`mode: 'default'`)
+ *   when the device reports exactly one login of the provider.
  */
 export interface QuotaAgentAvailability {
   /** Accounts judged, as the dispatcher would try them; empty when `untracked`. */
   accountIds: string[];
-  /** `pinned`: the run must use the one account; `balanced`: it may use any. */
-  mode?: 'balanced' | 'pinned';
+  /**
+   * `pinned`: the run must use the one account; `balanced`: it may use any;
+   * `default`: nothing is routed and the device's only reported login runs.
+   */
+  mode?: 'balanced' | 'default' | 'pinned';
   /**
    * When `exhausted`: the earliest moment one account comes back (ms epoch).
    * Absent when a limit that benches an account gives no reset time.
