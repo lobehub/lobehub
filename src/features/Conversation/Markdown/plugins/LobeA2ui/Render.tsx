@@ -23,6 +23,25 @@ const styles = stylex.create({
   },
 });
 
+const cardRoots = [
+  "[data-variant='a2ui']",
+  '.lobe-accordion',
+  '.lobe-agenda',
+  '.lobe-comparison-table',
+  '.lobe-dashboard-metric-strip',
+  '.lobe-dashboard-stat-card',
+  '.lobe-dashboard-surface',
+  '.lobe-descriptions',
+  '.lobe-event-card',
+  '.lobe-highlighter',
+  '.lobe-profile-card',
+  '.lobe-progress',
+  '.lobe-receipt-card',
+  '.lobe-recipe-card',
+  '.lobe-steps',
+  '.lobe-weather-card',
+].join(', ');
+
 const flattenOutermost = `
   padding-inline: 0;
   border: none;
@@ -41,11 +60,18 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
       & [data-a2ui='floor'] figure,
       &
         [data-a2ui='floor']
-        [data-variant='a2ui']:not([data-variant='a2ui'] *):not(
+        :is(${cardRoots}):not(:is(${cardRoots}) *):not(
           :has(input, textarea, select, [role='combobox'])
         ),
       & [data-a2ui='floor'] > a2ui-react-card > div > div {
         ${flattenOutermost}
+      }
+
+      &
+        [data-a2ui='floor']
+        .lobe-dashboard-stat-card:not(:is(${cardRoots}) *)
+        > .lobe-dashboard-stat-card__cell {
+        padding-inline: 0;
       }
     }
 
