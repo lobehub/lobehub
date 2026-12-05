@@ -330,6 +330,15 @@ describe('buildListItems favorites', () => {
     ]);
   });
 
+  it('does not star a different pair whose ids join to the same text', () => {
+    const view = buildListItems(
+      [provider('openai', [model('gpt-4o')]), provider('openai-gpt', [model('4o')])],
+      { favoriteModels: [{ model: 'gpt-4o', provider: 'openai' }] },
+    );
+
+    expect(listedIds(view)).toEqual(['gpt-4o']);
+  });
+
   it('opens on the current provider when no starred model is listed', () => {
     const view = buildListItems(catalog, {
       currentProvider: 'openai',

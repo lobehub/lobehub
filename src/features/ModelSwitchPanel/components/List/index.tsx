@@ -1,4 +1,4 @@
-import type { FavoriteModel } from '@lobechat/types';
+import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { Center, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
 import { StarIcon } from 'lucide-react';
 import { type ComponentType, type FC } from 'react';
@@ -183,7 +183,7 @@ export const List: FC<ListProps> = ({
   }, []);
 
   const favoriteKeys = useMemo(
-    () => new Set(favoriteModels?.map((item) => menuKey(item.provider, item.model))),
+    () => new Set(favoriteModels?.map((item) => favoriteModelKey(item.provider, item.model))),
     [favoriteModels],
   );
   const toggleFavorite = useCallback(
@@ -204,7 +204,7 @@ export const List: FC<ListProps> = ({
   const getRowFavorite = useCallback(
     (modelId: string, providerId: string): RowFavorite | undefined => {
       if (!favoriteModels) return;
-      const favorite = favoriteKeys.has(menuKey(providerId, modelId));
+      const favorite = favoriteKeys.has(favoriteModelKey(providerId, modelId));
 
       return {
         favorite,

@@ -15,6 +15,13 @@ export interface FavoriteModel {
  */
 export const FAVORITE_MODELS_LIMIT = 200;
 
+/**
+ * Set key of a starred model. Both ids may contain hyphens (custom provider ids do), so a joined
+ * string such as `openai-gpt-4o` would match both `openai`/`gpt-4o` and `openai-gpt`/`4o`.
+ */
+export const favoriteModelKey = (provider: string, model: string): string =>
+  JSON.stringify([provider, model]);
+
 const isSameFavorite = (a: FavoriteModel, b: FavoriteModel): boolean =>
   a.model === b.model && a.provider === b.provider;
 
