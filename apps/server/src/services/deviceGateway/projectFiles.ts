@@ -309,6 +309,8 @@ export async function readExternalAssetForPublish(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
+    /** Refused on the device before it reads, by clients that know the field. */
+    maxBytes?: number;
     path: string;
     timeout?: number;
     userId: string;
@@ -316,14 +318,25 @@ export async function readExternalAssetForPublish(
     workspaceId?: string;
   },
 ): Promise<DeviceExternalAssetForPublishResult> {
-  const { userId, deviceId, path, workingDirectory, timeout = 30_000, workspaceId } = params;
+  const {
+    userId,
+    deviceId,
+    maxBytes,
+    path,
+    workingDirectory,
+    timeout = 30_000,
+    workspaceId,
+  } = params;
   const client = getClient();
   if (!client) return { error: 'Device gateway not configured', success: false };
 
   try {
     const result = await client.invokeRpc<DeviceExternalAssetForPublishResult>(
       { deviceId, timeout, userId, workspaceId },
-      { method: 'readExternalAssetForPublish', params: { path, workingDirectory } },
+      {
+        method: 'readExternalAssetForPublish',
+        params: { ...(maxBytes !== undefined && { maxBytes }), path, workingDirectory },
+      },
     );
     if (!result.success || !result.data) {
       return { error: result.error || 'Failed to read external publish asset', success: false };

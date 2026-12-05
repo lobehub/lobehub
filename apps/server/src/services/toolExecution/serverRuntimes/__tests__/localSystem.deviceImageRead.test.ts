@@ -7,7 +7,11 @@ import { LocalSystemApiName } from '@lobechat/builtin-tool-local-system';
 import { type DeviceControlDeps, executeDeviceRpc } from '@lobechat/device-control';
 import type { GatewayHttpClient } from '@lobechat/device-gateway-client';
 import { readLocalFile } from '@lobechat/local-file-shell/file';
-import { getLocalImageMimeType, readLocalImageFile } from '@lobechat/local-file-shell/read-image';
+import {
+  getLocalImageMimeType,
+  MAX_IMAGE_READ_BYTES,
+  readLocalImageFile,
+} from '@lobechat/local-file-shell/read-image';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -109,7 +113,7 @@ describe('readFile of an image on a device that cannot upload it', () => {
       expect.objectContaining({ deviceId: 'managed-a' }),
       {
         method: 'readExternalAssetForPublish',
-        params: { path: file, workingDirectory: dir },
+        params: { maxBytes: MAX_IMAGE_READ_BYTES, path: file, workingDirectory: dir },
       },
     );
     expect(mocks.uploadBase64).toHaveBeenCalledWith(
@@ -137,7 +141,7 @@ describe('readFile of an image on a device that cannot upload it', () => {
 
     expect(mocks.invokeRpc).toHaveBeenCalledWith(expect.anything(), {
       method: 'readExternalAssetForPublish',
-      params: { path: 'cover.jpg', workingDirectory: dir },
+      params: { maxBytes: MAX_IMAGE_READ_BYTES, path: 'cover.jpg', workingDirectory: dir },
     });
     expect(result.state.images).toHaveLength(1);
   });
@@ -159,7 +163,7 @@ describe('readFile of an image on a device that cannot upload it', () => {
 
       expect(mocks.invokeRpc).toHaveBeenCalledWith(expect.anything(), {
         method: 'readExternalAssetForPublish',
-        params: { path: file, workingDirectory: base },
+        params: { maxBytes: MAX_IMAGE_READ_BYTES, path: file, workingDirectory: base },
       });
     },
   );

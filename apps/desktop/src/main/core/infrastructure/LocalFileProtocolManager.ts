@@ -3,7 +3,10 @@ import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-import { EXTERNAL_PUBLISH_ASSET_MAX_BYTES } from '@lobechat/device-control/file-preview';
+import {
+  EXTERNAL_PUBLISH_ASSET_MAX_BYTES,
+  externalAssetByteLimit,
+} from '@lobechat/device-control/file-preview';
 import { getMimeType, resolveMimeType } from '@lobechat/utils/mimeType';
 import { app, protocol } from 'electron';
 
@@ -456,9 +459,12 @@ export class LocalFileProtocolManager {
 
   async readExternalFileForPublish({
     filePath,
+    maxBytes,
     workspaceRoot,
   }: {
     filePath: string;
+    /** A lower limit than the publish ceiling (a 20 MiB export); see `externalAssetByteLimit`. */
+    maxBytes?: number;
     workspaceRoot: string;
   }): Promise<PreviewFileReadResult | null> {
     const realFilePath = await this.resolveApprovedPreviewPath({
@@ -473,7 +479,7 @@ export class LocalFileProtocolManager {
     if (!fileStat.isFile()) return null;
     // Reject by size before reading: the renderer's limit check only runs after
     // the whole file has been read and base64-encoded into a gateway response.
-    if (fileStat.size > EXTERNAL_PUBLISH_ASSET_MAX_BYTES) {
+    if (fileStat.size > externalAssetByteLimit(maxBytes)) {
       throw new Error('File is too large to publish');
     }
     const buffer = await readFile(realFilePath);

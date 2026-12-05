@@ -88,6 +88,9 @@ const readApprovedFile = async (params: DeviceExportParams) => {
 
   const result = await deviceGateway.readExternalAssetForPublish({
     deviceId,
+    // Refused on the device before the bytes cross the gateway; older clients
+    // still stop at the payload check below.
+    maxBytes: DEVICE_FILE_BYTES_LIMIT,
     path,
     userId,
     workingDirectory: dirname(path),
