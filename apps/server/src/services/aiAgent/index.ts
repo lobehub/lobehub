@@ -14,6 +14,7 @@ import type {
   ExecSubAgentParams,
   ExecSubAgentResult,
   ExecVirtualSubAgentParams,
+  FollowUpBehavior,
   ScheduleAgentRunParams,
   ScheduleAgentRunResult,
 } from '@lobechat/types';
@@ -999,6 +1000,7 @@ export class AiAgentService {
    * Delegates to {@link InterventionController}.
    */
   async setQueuedMessages(params: {
+    followUpMode?: FollowUpBehavior;
     operationId: string;
     pending: boolean;
   }): Promise<{ success: boolean }> {

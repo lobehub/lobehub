@@ -199,6 +199,32 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('starts a head sent to queue (Cmd/Ctrl+Enter) alone in Steer mode', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['b']);
+  });
+
+  it('merges the leading Steer follow-ups up to one sent to queue', async () => {
+    readFollowUpMode.mockResolvedValue('queue');
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'steer' as const },
+      { ...followUp('b', 2, {}), followUpMode: 'steer' as const },
+      followUp('c', 3, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a\n\nb');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['c']);
+  });
+
   it('starts the drained follow-ups as their own turn on the same surface', async () => {
     drain.mockResolvedValue([followUp('a', 1, {}), followUp('b', 2, {})]);
 

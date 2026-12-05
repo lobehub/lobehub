@@ -301,7 +301,13 @@ export const runControlRouter = router({
    * Authorized exactly like `interruptTask`.
    */
   setQueuedMessages: shareChatProcedure
-    .input(ShareTopicScopeSchema.extend({ operationId: z.string(), pending: z.boolean() }))
+    .input(
+      ShareTopicScopeSchema.extend({
+        followUpMode: z.enum(['queue', 'steer']).optional(),
+        operationId: z.string(),
+        pending: z.boolean(),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
       const { aiAgentService } = await authorizeVisitorRunningOperation(
         ctx.serverDB,
@@ -320,6 +326,7 @@ export const runControlRouter = router({
 
       try {
         return await aiAgentService.setQueuedMessages({
+          followUpMode: input.followUpMode,
           operationId: input.operationId,
           pending: input.pending,
         });

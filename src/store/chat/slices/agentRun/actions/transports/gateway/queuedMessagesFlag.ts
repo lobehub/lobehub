@@ -1,11 +1,20 @@
+import type { FollowUpBehavior } from '@lobechat/types';
+
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { isClientHeldQueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 
+/**
+ * The flag as written: `false` when nothing waits; otherwise the Follow-up
+ * behavior the first waiting message was sent with, or `setting` when it
+ * carries none and the server reads the user's setting at each decision.
+ */
+type FlagValue = false | FollowUpBehavior | 'setting';
+
 interface FlagWrite {
-  desired: boolean;
-  sent?: boolean;
+  desired: FlagValue;
+  sent?: FlagValue;
 }
 
 /** In-flight flag writes, keyed by server operation id. */
@@ -19,28 +28,28 @@ const flagWrites = new Map<string, FlagWrite>();
  */
 const writeFlag = (
   serverOperationId: string,
-  pending: boolean,
-  send: (pending: boolean) => Promise<unknown>,
+  value: FlagValue,
+  send: (value: FlagValue) => Promise<unknown>,
 ) => {
   const inFlight = flagWrites.get(serverOperationId);
   if (inFlight) {
-    inFlight.desired = pending;
+    inFlight.desired = value;
     return;
   }
 
-  const write: FlagWrite = { desired: pending };
+  const write: FlagWrite = { desired: value };
   flagWrites.set(serverOperationId, write);
 
   const drain = async () => {
     while (write.sent !== write.desired) {
-      const value = write.desired;
+      const next = write.desired;
       try {
-        await send(value);
-        write.sent = value;
+        await send(next);
+        write.sent = next;
       } catch (error) {
         console.error('[Gateway] setQueuedMessages failed:', error);
         // Retry only for a newer value; repeating the failed one would loop.
-        if (write.desired === value) break;
+        if (write.desired === next) break;
       }
     }
     flagWrites.delete(serverOperationId);
@@ -64,7 +73,10 @@ export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string)
   const state = get();
   // Follow-ups the server holds are its own to join or start; only the ones
   // this client still has to send make the run hand its turn back.
-  const pending = !!state.queuedMessages?.[contextKey]?.some(isClientHeldQueuedMessage);
+  const first = state.queuedMessages?.[contextKey]?.find(isClientHeldQueuedMessage);
+  // The first one decides whether the run hands its turn back: one sent in
+  // Queue mode lets it finish.
+  const flag: FlagValue = first ? (first.followUpMode ?? 'setting') : false;
 
   for (const id of state.operationsByContext?.[contextKey] ?? []) {
     const operation = state.operations?.[id];
@@ -86,11 +98,23 @@ export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string)
     // Share visitors have no access to the owner-scoped endpoint.
     if (agentShareId && !topicId) continue;
 
-    writeFlag(serverOperationId, pending, (value) =>
-      agentShareId
-        ? shareChatService.setQueuedMessages(agentShareId, topicId!, serverOperationId, value)
-        : aiAgentService.setQueuedMessages({ operationId: serverOperationId, pending: value }),
-    );
+    writeFlag(serverOperationId, flag, (value) => {
+      const pending = value !== false;
+      const followUpMode = value === 'queue' || value === 'steer' ? value : undefined;
+      return agentShareId
+        ? shareChatService.setQueuedMessages(
+            agentShareId,
+            topicId!,
+            serverOperationId,
+            pending,
+            ...(followUpMode ? [{ followUpMode }] : []),
+          )
+        : aiAgentService.setQueuedMessages({
+            ...(followUpMode && { followUpMode }),
+            operationId: serverOperationId,
+            pending,
+          });
+    });
   }
 };
 

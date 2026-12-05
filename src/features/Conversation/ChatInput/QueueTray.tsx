@@ -1,5 +1,6 @@
 'use client';
 
+import type { FollowUpBehavior } from '@lobechat/types';
 import { ActionIcon, Flexbox, Icon, Image, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -310,17 +311,21 @@ const QueueTray = memo(() => {
   // CLI run only drains once the whole run ends, not after the current step.
   // One a run already took is no longer part of that merge: it says where it
   // is instead and offers nothing to do with it.
-  const waitingCount = queuedMessages.filter(
+  // A message can be sent with the other behavior than the setting
+  // (Cmd/Ctrl+Enter); each row says what its own does.
+  const modeOf = (msg: QueuedMessage) => msg.followUpMode ?? followUpMode;
+  const waiting = queuedMessages.filter(
     (msg) => !isServerDeliveringQueuedMessage(msg) && !msg.localSteer,
-  ).length;
-  const hintText = t(
-    getQueuedHintKey({
-      count: waitingCount,
-      mode: followUpMode,
-      restartsRun: followUpMode === 'steer' && restartUnsteerableRun && steerUnsupported,
-      waitsForRunEnd,
-    }),
   );
+  const hintTextOf = (mode: FollowUpBehavior) =>
+    t(
+      getQueuedHintKey({
+        count: waiting.filter((msg) => modeOf(msg) === mode).length,
+        mode,
+        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+        waitsForRunEnd,
+      }),
+    );
 
   return (
     <Flexbox {...stylex.props(styles.container)} gap={0}>
@@ -336,9 +341,9 @@ const QueueTray = memo(() => {
           : msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
             : // An attachment or selection cannot join a running turn; it starts the next one.
-              followUpMode === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
+              modeOf(msg) === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
               ? t('inputQueue.queuedHint')
-              : hintText;
+              : hintTextOf(modeOf(msg));
         return (
           <Flexbox
             horizontal

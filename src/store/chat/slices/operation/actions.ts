@@ -1062,6 +1062,9 @@ export class OperationActionsImpl {
   };
 
   removeQueuedMessage = (contextKey: string, messageId: string): void => {
+    const firstHeldMode = () =>
+      this.#get().queuedMessages[contextKey]?.find(isClientHeldQueuedMessage)?.followUpMode;
+    const modeBefore = firstHeldMode();
     this.#set(
       produce((state: ChatStore) => {
         const queue = state.queuedMessages[contextKey];
@@ -1074,8 +1077,12 @@ export class OperationActionsImpl {
     );
 
     // The last message only this client holds is gone: let the run finish its
-    // turn normally.
-    if (!this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage))
+    // turn normally. A new first one sent the other way (Cmd/Ctrl+Enter)
+    // changes whether the run hands its turn back.
+    if (
+      !this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage) ||
+      firstHeldMode() !== modeBefore
+    )
       this.#get().internal_syncQueuedMessagesFlag(contextKey);
   };
 

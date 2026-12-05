@@ -8,6 +8,7 @@ import { mergeQueuedMessages, type QueuedMessage } from '@/store/chat/slices/ope
 import { type ChatStore, useChatStore } from '@/store/chat/store';
 
 import { getFollowUpMode } from '../../lifecycle/followUpMode';
+import { leadingSteerCount } from '../../lifecycle/queuedFollowUpMode';
 import { watchSteerRestart } from '../../lifecycle/steerRestart';
 import { canSteerClientRun } from '../client/clientSteer';
 
@@ -117,10 +118,10 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
 
   const pump = async () => {
     if (stopped || pending || pumping || options.isWaitingForUser()) return;
-    // Queue chosen meanwhile: what waits now goes once the run ends.
-    if (getFollowUpMode() !== 'steer') return;
+    // A head sent (or, unmarked, now set) to Queue: it and what follows go once the run ends.
+    if (!hasJoinable()) return;
     if (!options.isReady()) {
-      if (hasJoinable()) startupTimer ??= setTimeout(retryAfterStartup, STARTUP_RETRY_MS);
+      startupTimer ??= setTimeout(retryAfterStartup, STARTUP_RETRY_MS);
       return;
     }
     // Taking from the queue notifies its subscribers, this pump among them.
@@ -138,10 +139,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
   /** How many queued messages, from the head, can join a running turn. */
   const joinableCount = () => {
     const queue = get().queuedMessages[contextKey] ?? [];
-    const firstHeld = queue.findIndex(
-      (message) => !canSteerClientRun(message) || !!message.localSteer,
-    );
-    return firstHeld === -1 ? queue.length : firstHeld;
+    return leadingSteerCount(queue, (message) => canSteerClientRun(message) && !message.localSteer);
   };
   const hasJoinable = () => joinableCount() > 0;
 
@@ -174,6 +172,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
         editorData: merged.editorData,
         id: steer.messageId,
         interruptMode: 'soft',
+        followUpMode: 'steer',
         localSteer: 'delivering',
       },
     ]);

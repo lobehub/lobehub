@@ -637,6 +637,22 @@ describe('AgentStateManager', () => {
       );
     });
 
+    it('keeps the Follow-up behavior the client named, for the step boundary to read', async () => {
+      await stateManager.setQueuedMessages('op-q', true, 'queue');
+
+      expect(redisMock.setex).toHaveBeenCalledWith(
+        'agent_runtime_queued_messages:op-q',
+        2 * 3600,
+        'queue',
+      );
+
+      redisMock.get.mockResolvedValueOnce('queue');
+      expect(await stateManager.getQueuedMessagesMode('op-q')).toBe('queue');
+      // An older client wrote `1`: the setting decides.
+      redisMock.get.mockResolvedValueOnce('1');
+      expect(await stateManager.getQueuedMessagesMode('op-q')).toBeUndefined();
+    });
+
     it('setQueuedMessages(false) deletes the key', async () => {
       await stateManager.setQueuedMessages('op-q', false);
 

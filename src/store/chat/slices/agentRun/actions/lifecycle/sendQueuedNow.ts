@@ -14,6 +14,8 @@ import {
 import type { ChatStore } from '@/store/chat/store';
 import { isLocalOnlyMessage, LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 
+import { leadingSteerCount } from './queuedFollowUpMode';
+
 export interface SendQueuedMessagesNowParams {
   context: ConversationContext;
   contextKey: string;
@@ -155,7 +157,8 @@ export const sendQueuedMessagesNow = async ({
       const arrivals = queueOf().filter(
         (queued) => !indexes.has(queued.id) && isWaitingQueuedMessage(queued),
       );
-      await takeBack(arrivals);
+      // A follow-up sent in Queue mode waits for the run end, and so does what follows it.
+      await takeBack(arrivals.slice(0, leadingSteerCount(arrivals)));
     }
     if (taken.length === 0) return 'delivered';
     showPendingBubble();

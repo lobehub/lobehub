@@ -87,6 +87,12 @@ const InterruptTaskSchema = z
  */
 const SetQueuedMessagesSchema = z.object({
   operationId: z.string(),
+  /**
+   * The Follow-up behavior of the first message the composer holds, which
+   * decides whether the run hands its turn back for it. Older clients omit it:
+   * the user's setting decides then.
+   */
+  followUpMode: z.enum(['queue', 'steer']).optional(),
   /** Whether the composer still holds user messages queued behind the run. */
   pending: z.boolean(),
 });

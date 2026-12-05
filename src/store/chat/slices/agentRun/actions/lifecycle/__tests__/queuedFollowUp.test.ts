@@ -30,6 +30,10 @@ const createStore = (messages: QueuedMessage[]) => {
     }),
     operations: {},
     operationsByContext: {},
+    // One queue, under whatever key a test reads it by.
+    queuedMessages: new Proxy({} as Record<string, QueuedMessage[]>, {
+      get: () => state.queue,
+    }),
     sendMessage: vi.fn().mockResolvedValue(undefined),
   } as unknown as ChatStore;
   return { get: () => store, state, store };
@@ -56,6 +60,53 @@ describe('drainQueuedTurn', () => {
     expect(turn.messages.map((m) => m.id)).toEqual(['q1']);
     expect(turn.queueHead).toBe(true);
     expect(state.queue.map((m) => m.id)).toEqual(['q2']);
+  });
+});
+
+describe('drainQueuedTurn with a message sent the other way (Cmd/Ctrl+Enter)', () => {
+  it('sends a head sent in Queue mode alone, even when the setting is Steer', () => {
+    mode.value = 'steer';
+    const { get, state } = createStore([
+      queued('q1', 'a', { followUpMode: 'queue' }),
+      queued('q2', 'b'),
+    ]);
+
+    const turn = drainQueuedTurn(get, 'key');
+
+    expect(turn.messages.map((m) => m.id)).toEqual(['q1']);
+    expect(turn.queueHead).toBe(true);
+    expect(state.queue.map((m) => m.id)).toEqual(['q2']);
+  });
+
+  it('merges the leading Steer messages and stops at one sent in Queue mode', () => {
+    mode.value = 'steer';
+    const { get, state } = createStore([
+      queued('q1', 'a'),
+      queued('q2', 'b'),
+      queued('q3', 'c', { followUpMode: 'queue' }),
+      queued('q4', 'd'),
+    ]);
+
+    const turn = drainQueuedTurn(get, 'key');
+
+    expect(turn.messages.map((m) => m.id)).toEqual(['q1', 'q2']);
+    expect(turn.queueHead).toBeUndefined();
+    expect(state.queue.map((m) => m.id)).toEqual(['q3', 'q4']);
+  });
+
+  it('merges messages sent to steer in Queue mode up to the next queued one', () => {
+    mode.value = 'queue';
+    const { get, state } = createStore([
+      queued('q1', 'a', { followUpMode: 'steer' }),
+      queued('q2', 'b', { followUpMode: 'steer' }),
+      queued('q3', 'c'),
+    ]);
+
+    const turn = drainQueuedTurn(get, 'key');
+
+    expect(turn.messages.map((m) => m.id)).toEqual(['q1', 'q2']);
+    expect(turn.queueHead).toBeUndefined();
+    expect(state.queue.map((m) => m.id)).toEqual(['q3']);
   });
 });
 
