@@ -36,13 +36,16 @@ import {
   AutomationStatusReason,
   AutomationStatusTag,
 } from '@/features/Automations/AutomationStatus';
-import ChannelTarget, { ChannelTargetLink } from '@/features/Automations/ChannelTarget';
+import ChannelTarget from '@/features/Automations/ChannelTarget';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 import { densityTokens } from '@/styles/density.stylex';
 
 import DeliveryLog from './DeliveryLog';
 import { openWebhookKeyModal } from './KeyReveal';
+import { openWebhookRouteModal } from './RouteFormModal';
+import RouteList from './RouteList';
 import UsageGuide from './UsageGuide';
 import { openWebhookFormModal } from './WebhookFormModal';
 
@@ -118,7 +121,11 @@ const WebhookItem = memo<WebhookItemProps>(
     const [logKey, setLogKey] = useState(0);
     const source = item.source.kind === 'generic' ? item.source : undefined;
     const canConfigure = item.canConfigure;
-    const hasRoutes = item.routes?.some((route) => route.enabled) ?? false;
+    // Routes follow the Channel feature: without it there is nowhere to post.
+    const channelsEnabled = useChannelsEnabled();
+    const canAddRoute = !!source && item.canConfigure && channelsEnabled;
+    const hasRoutes = !!item.routes?.length;
+    const hasActiveRoutes = item.routes?.some((route) => route.enabled) ?? false;
     const active = pendingActive ?? item.status !== 'paused';
     const name = item.name?.trim() || t('webhook.defaultName');
     const toggle = (next: Section) =>
@@ -188,22 +195,6 @@ const WebhookItem = memo<WebhookItemProps>(
           }
         },
         title: t('webhook.delete.title'),
-      });
-
-    const removeRoute = (routeId: string) =>
-      confirmModal({
-        cancelText: t('webhook.cancel'),
-        content: t('webhook.routes.removeContent'),
-        okButtonProps: { danger: true },
-        okText: t('webhook.routes.remove'),
-        onOk: async () => {
-          try {
-            onChange(await inboundWebhookService.removeRoute(item.id, routeId));
-          } catch {
-            toast.error(t('webhook.updateFailed'));
-          }
-        },
-        title: t('webhook.routes.removeTitle'),
       });
 
     const menu: DropdownItem[] = [
@@ -301,43 +292,7 @@ const WebhookItem = memo<WebhookItemProps>(
 
         <AutomationStatusReason item={item} />
 
-        {item.routes && item.routes.length > 0 && (
-          <Flexbox gap={4}>
-            {item.routes.map((route) => (
-              <Flexbox
-                horizontal
-                align={'center'}
-                gap={8}
-                key={route.id}
-                title={route.instructions}
-              >
-                <ChannelTargetLink
-                  visible={
-                    route.channelTitle === null
-                      ? null
-                      : {
-                          id: route.channelId,
-                          projectId: route.projectId,
-                          threadId: route.threadId,
-                          threadTitle: route.threadTitle,
-                          title: route.channelTitle,
-                        }
-                  }
-                />
-                <Tag>{t(route.enabled ? 'webhook.routes.active' : 'webhook.routes.inactive')}</Tag>
-                {canConfigure && (
-                  <ActionIcon
-                    icon={Trash2Icon}
-                    size={'small'}
-                    title={t('webhook.routes.remove')}
-                    onClick={() => removeRoute(route.id)}
-                  />
-                )}
-              </Flexbox>
-            ))}
-          </Flexbox>
-        )}
-        {!hasRoutes && <ChannelTarget item={item} />}
+        {channelsEnabled && !hasActiveRoutes && <ChannelTarget item={item} />}
 
         {item.endpoint && (
           <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.endpointRow)}>
@@ -352,6 +307,10 @@ const WebhookItem = memo<WebhookItemProps>(
           <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
             {t('webhook.instructionsPreview', { instructions: item.instructions })}
           </Text>
+        )}
+
+        {channelsEnabled && (
+          <RouteList agentId={agentId} canAdd={canAddRoute} item={item} onChange={onChange} />
         )}
 
         <Flexbox horizontal gap={8} wrap={'wrap'}>
@@ -384,6 +343,17 @@ const WebhookItem = memo<WebhookItemProps>(
               onClick={() => toggle('deliveries')}
             >
               {t('webhook.actions.deliveries')}
+            </Button>
+          )}
+          {/* With routes, adding one sits on their list; before the first, the entry is one quiet
+              button, not an empty section on every webhook. */}
+          {canAddRoute && !hasRoutes && (
+            <Button
+              size={'small'}
+              variant={'ghost'}
+              onClick={() => openWebhookRouteModal({ agentId, item, onSaved: onChange })}
+            >
+              {t('webhook.route.add')}
             </Button>
           )}
         </Flexbox>

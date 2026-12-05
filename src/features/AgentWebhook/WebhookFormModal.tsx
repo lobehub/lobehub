@@ -3,7 +3,6 @@
 import type {
   GenericWebhookTopicMode,
   InboundWebhookDeliverySelection,
-  InboundWebhookDeliveryTargets,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
 } from '@lobechat/types';
@@ -26,53 +25,26 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
-import { createReplica } from 'local-replica/react';
 import { CheckCircle2 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { defineReplica, replicaSWRDriver } from '@/libs/replica';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
+import { useWebhookDeliveryTargets, webhookDeliveryTargets } from './deliveryTargets';
+import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
-
-const deliveryTargets = createReplica(
-  defineReplica<string, InboundWebhookDeliveryTargets>({
-    fetcher: inboundWebhookService.getDeliveryTargets,
-    key: (agentId) => agentId,
-    name: 'agent-webhook-delivery-targets',
-    storage: 'memory',
-    version: 1,
-  }),
-  { driver: replicaSWRDriver },
-);
 
 const styles = stylex.create({
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
   successIcon: { color: cssVar.colorSuccess },
   warning: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorWarning },
 });
-
-const Field = ({
-  children,
-  hint,
-  label,
-}: {
-  children: ReactNode;
-  hint?: ReactNode;
-  label: string;
-}) => (
-  <Flexbox gap={6}>
-    <Text weight={500}>{label}</Text>
-    {children}
-    {hint && <span {...stylex.props(styles.hint)}>{hint}</span>}
-  </Flexbox>
-);
 
 interface WebhookFormProps {
   agentId: string;
@@ -90,7 +62,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>(source?.topicMode ?? 'new');
   const [autoApprove, setAutoApprove] = useState(source?.autoApprove ?? false);
   const [delivery, setDelivery] = useState<InboundWebhookDeliverySelection>();
-  const targets = deliveryTargets.useReplica(agentId, { revalidateOnMount: true });
+  const { channelsEnabled, targets } = useWebhookDeliveryTargets(agentId);
   const configured = source?.delivery;
   const direct = targets.data?.directChannel;
   const groups = targets.data?.channels ?? [];
@@ -98,7 +70,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
   const channelId = typeof selected === 'object' ? selected?.channelId : undefined;
   const threadId = typeof selected === 'object' ? selected?.threadId : undefined;
   const group = groups.find((channel) => channel.channelId === channelId);
-  const hasRoutes = item?.routes?.some((route) => route.enabled) ?? false;
+  const hasRoutes = channelsEnabled && (item?.routes?.some((route) => route.enabled) ?? false);
   const keepCurrent =
     !!configured &&
     !(direct?.channelId === configured.channelId && !configured.threadId) &&
@@ -118,7 +90,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           : !item && delivery === undefined && direct
             ? 'direct'
             : 'topic';
-  const deliversToChannel = hasRoutes || channelValue !== 'topic';
+  const deliversToChannel = channelsEnabled && (hasRoutes || channelValue !== 'topic');
   // The topic a `reuse` webhook continues; the row carries it as `topic` when one was picked.
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>(
     source?.topicId && item?.topic ? item.topic : undefined,
@@ -181,15 +153,15 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
 
   return (
     <Flexbox gap={20}>
-      <Field label={t('webhook.form.name.label')}>
+      <FormField label={t('webhook.form.name.label')}>
         <Input
           maxLength={100}
           placeholder={t('webhook.form.name.placeholder')}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-      </Field>
-      <Field
+      </FormField>
+      <FormField
         hint={t('webhook.form.instructions.hint')}
         label={t('webhook.form.instructions.label')}
       >
@@ -200,8 +172,8 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
         />
-      </Field>
-      <Field
+      </FormField>
+      <FormField
         label={t('webhook.form.topicMode.label')}
         hint={t(
           topicMode === 'reuse'
@@ -218,20 +190,21 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
           ]}
           onChange={(value) => setTopicMode(value as GenericWebhookTopicMode)}
         />
-      </Field>
+      </FormField>
       {topicMode === 'reuse' && (
-        <Field hint={t('webhook.topic.hint')} label={t('webhook.topic.label')}>
+        <FormField hint={t('webhook.topic.hint')} label={t('webhook.topic.label')}>
           <TopicPicker agentId={agentId} value={topic} onChange={setTopic} />
-        </Field>
+        </FormField>
       )}
-      {!targets.data &&
+      {channelsEnabled &&
+        !targets.data &&
         (targets.error ? (
           <Flexbox gap={8}>
             <AsyncError
               error={targets.error}
               variant={'inline'}
               onRetry={() => {
-                void deliveryTargets.revalidate(agentId);
+                void webhookDeliveryTargets.revalidate(agentId);
               }}
             />
             {!item && (
@@ -248,8 +221,8 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
         ) : (
           <Skeleton height={32} width={'100%'} />
         ))}
-      {targets.data?.available && (
-        <Field
+      {channelsEnabled && targets.data?.available && (
+        <FormField
           hint={hasRoutes ? t('webhook.delivery.routesTakeOver') : undefined}
           label={t('webhook.delivery.label')}
         >
@@ -290,7 +263,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
               }}
             />
           )}
-        </Field>
+        </FormField>
       )}
       <Flexbox gap={6}>
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
@@ -314,7 +287,7 @@ const WebhookForm = ({ agentId, item, onSaved }: WebhookFormProps) => {
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button
         block
-        disabled={!item && !targets.data && delivery !== null}
+        disabled={channelsEnabled && !item && !targets.data && delivery !== null}
         loading={saving}
         variant={'primary'}
         onClick={submit}
