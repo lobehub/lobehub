@@ -3641,6 +3641,9 @@ export type TaskReviewConfig = {
 };
 
 export type TaskContext = {
+    cancellation?: {
+        requestedByOperationId?: string;
+    };
     completion?: {
         requestedByOperationId?: string;
     };
@@ -3998,6 +4001,7 @@ export type TaskDetailWorkspaceNode = {
 
 export type TaskStatusUpdateResult = {
     allSubtasksDone?: boolean;
+    cancellationDeferred?: boolean;
     checkpointTriggered?: boolean;
     completionDeferred?: boolean;
     parentTaskId?: string | null;

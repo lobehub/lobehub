@@ -11539,6 +11539,12 @@ components:
     TaskContext:
       type: object
       properties:
+        cancellation:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
         completion:
           type: object
           properties:
@@ -12810,6 +12816,8 @@ components:
       type: object
       properties:
         allSubtasksDone:
+          type: boolean
+        cancellationDeferred:
           type: boolean
         checkpointTriggered:
           type: boolean
