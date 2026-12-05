@@ -82,6 +82,17 @@ export const normalizeToolJsonSchema = (schema: any): any => {
     }
   }
 
+  // `const: <value>` is valid JSON Schema but is not part of the subset OpenAI's
+  // function-calling schema validator accepts (it allows `enum`, not `const`).
+  // Built-in discriminator fields (modifyNodes `action`, web-onboarding `mode`)
+  // rely on `const`, and ChatGPT rejects the whole tool schema — taking the rest
+  // of the conversation down with it (#23975). OpenAI accepts a single-member
+  // `enum` as the exact equivalent, so rewrite `const` to `enum: [<value>]`.
+  if ('const' in normalized) {
+    normalized.enum = [normalized.const];
+    delete normalized.const;
+  }
+
   // An empty `enum` ([]) allows no value at all — nonsensical, and strict
   // validators (xAI/grok: `enum: [] has less than 1 item`) reject the whole
   // request. Drop the constraint entirely rather than let it fail upstream.
