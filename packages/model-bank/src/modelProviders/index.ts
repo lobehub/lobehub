@@ -308,6 +308,18 @@ export const isProviderFetchOnClient = (
 export const getProviderDisplayName = (id: string) =>
   DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === id)?.name || id;
 
+/**
+ * Where a user gets credentials for a built-in provider: its API key page when the card has one,
+ * else its website. Custom providers and cards without either return `undefined`.
+ */
+export const getProviderKeyPage = (
+  id?: string,
+): { type: 'apiKey' | 'website'; url: string } | undefined => {
+  const card = DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === id);
+  if (card?.apiKeyUrl) return { type: 'apiKey', url: card.apiKeyUrl };
+  if (card?.url) return { type: 'website', url: card.url };
+};
+
 export const isProviderOAuthDeviceFlow = (id?: string) =>
   DEFAULT_MODEL_PROVIDER_LIST.some(
     (provider) => provider.id === id && provider.settings?.authType === 'oauthDeviceFlow',

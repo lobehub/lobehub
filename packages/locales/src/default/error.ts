@@ -321,6 +321,7 @@ export default {
   'unlock.comfyui.modifyBaseUrl': 'Edit ComfyUI service URL',
   'unlock.comfyui.title': 'Verify your {{name}} credentials',
   'unlock.confirm': 'Confirm and Retry',
+  'unlock.getApiKey': 'Get API Key',
   'unlock.goToSettings': 'Go to Settings',
   'unlock.oauth.description':
     'The administrator has enabled unified sign-in authentication. Click the button below to sign in and unlock the application.',
@@ -333,6 +334,7 @@ export default {
   'unlock.password.title': 'Enter Password to Unlock Application',
   'unlock.tabs.apiKey': 'Custom API Key',
   'unlock.tabs.password': 'Password',
+  'unlock.visitWebsite': 'Visit Website',
   'upload.desc': 'Details: {{detail}}',
   'upload.fileOnlySupportInServerMode':
     'The current deployment mode does not support uploading non-image files. To upload files in {{ext}} format, please switch to server database deployment or use the {{cloud}} service.',
