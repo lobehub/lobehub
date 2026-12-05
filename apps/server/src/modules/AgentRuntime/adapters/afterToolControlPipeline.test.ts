@@ -498,6 +498,21 @@ describe('afterToolCall control pipeline', () => {
     expect(JSON.stringify(fixture.rows)).not.toContain(secret);
   });
 
+  it.each([
+    ['a single call', [call()]],
+    ['a batch', [call('native-1'), call('native-2')]],
+  ])('keeps the charged cost of a denied result in run cost, %s', async (_label, calls) => {
+    const fixture = setup([control()]);
+    fixture.execute.mockResolvedValue({ ...raw(), cost: 0.004 });
+    fetchHook.mockImplementation(async () => response('deny', denialReason));
+
+    const result = await fixture.step(calls);
+
+    expect(fixture.execute).toHaveBeenCalledTimes(calls.length);
+    expect(fixture.rows.every((row) => row.content === denialReason)).toBe(true);
+    expect(result.newState.cost?.tools.total).toBeCloseTo(0.004 * calls.length);
+  });
+
   it('evaluates a failed result after the last tool retry only', async () => {
     const fixture = setup([control()]);
     fixture.execute.mockResolvedValue({

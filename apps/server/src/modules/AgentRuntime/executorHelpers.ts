@@ -39,11 +39,11 @@ import { resolveRunActiveDeviceId } from './executors/resolveRunActiveDeviceId';
 export const log = debug('lobe-server:agent-runtime:streaming-executors');
 export const timing = debug('lobe-server:agent-runtime:timing');
 
-// Tool pricing configuration (USD per call)
-export const TOOL_PRICING: Record<string, number> = {
-  'lobe-web-browsing/craw': 0,
-  'lobe-web-browsing/search': 0,
-};
+/**
+ * Fixed per-call price (USD) recorded in run cost for a tool name. A tool billed per use
+ * (web search/crawl) reports its actual charge as `ToolRunResult.cost` instead.
+ */
+export const TOOL_PRICING: Record<string, number> = {};
 
 export const TOOL_MAX_RETRIES = 2;
 
