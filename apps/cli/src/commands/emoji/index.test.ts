@@ -290,6 +290,34 @@ describe('lh emoji', () => {
     expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).not.toContain('edited');
   });
 
+  it('leaves no stale manifest when a forced import fails halfway', async () => {
+    const out = path.join(dir, 'neko');
+    await mkdir(out);
+    await writeFile(path.join(out, 'manifest.json'), '{"stickers":[]}');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/getStickerSetByName')
+          ? Response.json({
+              ok: true,
+              result: {
+                name: 'neko',
+                stickers: [{ file_id: 'f1' }, { file_id: 'f2' }],
+                title: 'N',
+              },
+            })
+          : url.includes('/f2/')
+            ? new Response('', { status: 500 })
+            : new Response('png', { headers: { 'content-type': 'image/png' } }),
+      ),
+    );
+
+    await run('import', 'fstik', 'neko', '--out', out, '--force');
+
+    expect(exit).toHaveBeenCalledWith(1);
+    await expect(readFile(path.join(out, 'manifest.json'))).rejects.toThrow();
+  });
+
   it('says where to look when fstik has no such set', async () => {
     vi.stubGlobal(
       'fetch',

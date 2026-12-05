@@ -100,6 +100,9 @@ export const importFstikSet = async (
     );
   const set = await fetchFstikSet(parseFstikSetName(input));
   await mkdir(dir, { recursive: true });
+  // Drop the old manifest before touching any file: a run that fails halfway must not leave the
+  // old names describing new images. The new manifest is written once every sticker is in.
+  if (taken) await rm(manifestPath, { force: true });
 
   const stem = fstikNameStem(set.name);
   const width = Math.max(2, String(set.stickers.length).length);
