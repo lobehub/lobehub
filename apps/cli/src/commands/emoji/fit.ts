@@ -43,6 +43,8 @@ const globalRoots = () => {
     roots.push(
       execFileSync('npm', ['root', '-g'], {
         encoding: 'utf8',
+        // On Windows npm is `npm.cmd`, which only a shell can launch.
+        shell: process.platform === 'win32',
         stdio: 'pipe',
         timeout: 5000,
       }).trim(),
@@ -50,6 +52,9 @@ const globalRoots = () => {
   } catch {
     // no npm on PATH
   }
+  // npm's default global folder on Windows, for when npm itself cannot be run.
+  if (process.platform === 'win32' && process.env.APPDATA)
+    roots.push(path.join(process.env.APPDATA, 'npm', 'node_modules'));
   roots.push(path.join(os.homedir(), '.bun', 'install', 'global', 'node_modules'));
   return roots.filter(Boolean);
 };
