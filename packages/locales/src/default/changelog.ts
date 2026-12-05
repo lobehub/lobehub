@@ -11,4 +11,14 @@ export default {
   'title': 'Changelog',
   'versionDetails': 'Version details',
   'welcomeBack': 'Welcome back!',
+  'whatsNew.compactDensity.desc':
+    'Lists, menus and panels now use tighter spacing, so more fits on screen. You can switch back anytime in Settings › Appearance.',
+  'whatsNew.compactDensity.setting': 'Compact interface',
+  'whatsNew.compactDensity.settingHint': 'Turn off to go back to the roomier spacing',
+  'whatsNew.compactDensity.title': 'A more compact interface by default',
+  'whatsNew.done': 'Got it',
+  'whatsNew.eyebrow': "What's new",
+  'whatsNew.eyebrowStep': "What's new · {{current}} / {{total}}",
+  'whatsNew.next': 'Next',
+  'whatsNew.skip': 'Skip',
 };

@@ -929,7 +929,6 @@
   "webhook.actions.usage": "Zo roep je het aan",
   "webhook.autoApproveTag": "Automatisch goedkeuren",
   "webhook.cancel": "Annuleren",
-  "webhook.channel.readOnly": "Resultaten worden in dit kanaal geplaatst. Wat er wordt uitgevoerd, wijzig je met de lh CLI of door het de Agent te vragen; hier kun je de naam wijzigen of hem verwijderen.",
   "webhook.create": "Webhook aanmaken",
   "webhook.created.done": "Klaar",
   "webhook.created.title": "Webhook aangemaakt",

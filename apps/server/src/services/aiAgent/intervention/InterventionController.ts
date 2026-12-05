@@ -1,9 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeChatDatabase } from '@lobechat/database';
-import {
-  isLocalHeterogeneousType,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType, isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import { isAgentOperationInFlight, ThreadStatus } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
@@ -209,7 +206,7 @@ export class InterventionController {
       if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
-        (isRemoteHeterogeneousType(targetOperation.heteroType) ||
+        (isExternalAgentType(targetOperation.heteroType) ||
           isLocalHeterogeneousType(targetOperation.heteroType))
       ) {
         const taskId = targetOperation.operationId ?? resolvedOperationId;

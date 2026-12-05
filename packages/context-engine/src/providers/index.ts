@@ -32,6 +32,7 @@ export { GoalContextSyntheticInjector } from './GoalContextSyntheticInjector';
 export { GroupAgentBuilderContextInjector } from './GroupAgentBuilderContextInjector';
 export { GroupContextInjector } from './GroupContextInjector';
 export { HistorySummaryProvider } from './HistorySummary';
+export { A2UI_TOOL_ID, InlineVisualsProvider } from './InlineVisualsProvider';
 export { KnowledgeInjector } from './KnowledgeInjector';
 export { LocalSystemToolSnapshotInjector } from './LocalSystemToolSnapshotInjector';
 export { ModelInfoProvider } from './ModelInfoProvider';
@@ -139,6 +140,7 @@ export type {
   GroupMemberInfo as GroupContextMemberInfo,
 } from './GroupContextInjector';
 export type { HistorySummaryConfig } from './HistorySummary';
+export type { InlineVisualsProviderConfig } from './InlineVisualsProvider';
 export type { KnowledgeInjectorConfig } from './KnowledgeInjector';
 export type { LocalSystemToolSnapshotInjectorConfig } from './LocalSystemToolSnapshotInjector';
 export type { ModelInfoProviderConfig } from './ModelInfoProvider';

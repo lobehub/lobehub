@@ -41,6 +41,7 @@ import AssigneeAgentSelector from '../features/AssigneeAgentSelector';
 import AssigneeAvatar from '../features/AssigneeAvatar';
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
+import { useTaskChipMetrics } from '../features/taskDensity';
 import TaskExecutionControls from '../features/TaskExecutionControls';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectPickerChip from '../features/TaskProjectPickerChip';
@@ -107,6 +108,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     showInlineToggle = true,
   }) => {
     const { t } = useTranslation('chat');
+    const taskChip = useTaskChipMetrics();
     const { close } = useModalContext();
     const { allowed: canCreateTask, reason } = usePermission('create_content');
 
@@ -411,16 +413,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             )}
 
             <TaskPriorityTag priority={priority} onChange={setPriority}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
                 <TaskPriorityTag disableDropdown priority={priority} size={14} />
                 <Text fontSize={12}>
                   {priority === 0
@@ -433,16 +426,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             </TaskPriorityTag>
 
             <TaskLabelPicker value={labels} onChange={setLabels}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
                 {labels.length > 0 ? (
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
@@ -466,15 +450,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeUserId ? (
                     <>
-                      <AssigneeUserAvatar size={18} userId={assigneeUserId} />
+                      <AssigneeUserAvatar size={taskChip.avatarSize} userId={assigneeUserId} />
                       <Text fontSize={12}>{memberMeta?.title}</Text>
                     </>
                   ) : (
@@ -490,16 +471,8 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             )}
 
             {lockAssignee ? (
-              <Block
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+              <Block horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                 <Text fontSize={12}>{assigneeMeta?.title}</Text>
               </Block>
             ) : (
@@ -512,15 +485,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeAgentId ? (
                     <>
-                      <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+                      <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                       <Text fontSize={12}>{assigneeMeta?.title}</Text>
                     </>
                   ) : (
@@ -552,7 +522,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                 }
                 onChange={setVisibility}
               >
-                <TaskVisibilityChipLabel height={24} paddingBlock={3} visibility={visibility} />
+                <TaskVisibilityChipLabel {...taskChip.chip} visibility={visibility} />
               </TaskVisibilityTag>
             )}
 

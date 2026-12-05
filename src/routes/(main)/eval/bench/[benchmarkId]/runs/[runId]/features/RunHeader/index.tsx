@@ -145,7 +145,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   headerBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,

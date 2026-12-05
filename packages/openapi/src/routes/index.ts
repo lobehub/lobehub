@@ -1,10 +1,13 @@
 import AgentGroupsRoutes from './agent-groups.route';
+import AgentInboxRoutes from './agent-inbox.route';
+import AgentLabelsRoutes from './agent-labels.route';
 import AgentsRoutes from './agents.route';
 import AnthropicRoutes from './anthropic.route';
 import ApiKeysRoutes from './api-keys.route';
 import AudioRoutes from './audio.route';
 import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
+import ConnectorsRoutes from './connectors.route';
 import DocumentsRoutes from './documents.route';
 import EvalRoutes from './eval.route';
 import FileRoutes from './files.route';
@@ -28,9 +31,13 @@ import PushTokenRoutes from './push-tokens.route';
 import ResponsesRoutes from './responses.route';
 import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
+import SessionGroupsRoutes from './session-groups.route';
 import AgentSignalsRoutes from './signals.route';
+import SkillsRoutes from './skills.route';
+import TaskTemplatesRoutes from './task-templates.route';
 import TasksRoutes from './tasks.route';
 import TextRoutes from './text.route';
+import ToolsRoutes from './tools.route';
 import TopicsRoutes from './topics.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
@@ -38,6 +45,8 @@ import VideosRoutes from './videos.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
+  'agent/inbox': AgentInboxRoutes,
+  'agent-labels': AgentLabelsRoutes,
   'agents': AgentsRoutes,
   'anthropic': AnthropicRoutes,
   'api-keys': ApiKeysRoutes,
@@ -64,6 +73,7 @@ export default {
   'responses': ResponsesRoutes,
   'roles': RolesRoutes,
   'runs': RunRoutes,
+  'session-groups': SessionGroupsRoutes,
   'signals': AgentSignalsRoutes,
   'tasks': TasksRoutes,
   'topics': TopicsRoutes,
@@ -74,4 +84,8 @@ export default {
   'videos': VideosRoutes,
   'text': TextRoutes,
   'objects': ObjectsRoutes,
+  'task-templates': TaskTemplatesRoutes,
+  'connectors': ConnectorsRoutes,
+  'skills': SkillsRoutes,
+  'tools': ToolsRoutes,
 };

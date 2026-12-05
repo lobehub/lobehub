@@ -99,8 +99,21 @@ export const channels = pgTable(
      * of both Agents; it watches the exchange without being part of it.
      */
     agentPairKey: text('agent_pair_key'),
+    /**
+     * The group Channel a conversation between Agents was asked from, which is part of its
+     * `agentPairKey`: each group gets its own, and that group's active members read it without
+     * joining. NULL for one asked from a person's own conversation, which only its owner reads.
+     */
+    agentPairOriginId: text('agent_pair_origin_id').references((): AnyPgColumn => channels.id, {
+      onDelete: 'set null',
+    }),
 
     title: text('title').notNull(),
+    /**
+     * A custom picture a channel admin sets: an emoji or an image URL. Wins over every derived
+     * avatar (project logo, member avatars, "#"); NULL keeps the derived one.
+     */
+    avatar: text('avatar'),
     /** Last allocated message sequence; incremented under the row lock when a message lands. */
     sequence: integer('sequence').notNull().default(0),
     /** Lifecycle (`ChannelStatus`); trashing is the separate `is_deleted` below. */
@@ -188,6 +201,12 @@ export const channelMembers = pgTable(
     lastReadSequence: integer('last_read_sequence'),
     /** This person's sidebar section; NULL falls back to the built-in section. */
     sectionId: uuid('section_id').references(() => channelSections.id, { onDelete: 'set null' }),
+    /**
+     * This person's own order of the conversation inside its section, ascending; NULL until they
+     * drag it, and cleared when it moves to another section. Unordered rows lead the section by
+     * latest activity.
+     */
+    sectionSort: integer('section_sort'),
     /**
      * @deprecated Unused duplicate of `pinnedAt`, which carries both the pin and its order. Kept
      * only so dropping it needs no migration; read and write `pinnedAt` instead.

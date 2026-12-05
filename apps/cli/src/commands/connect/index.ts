@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 
 import {
   defaultGetLocalFilePreview,
@@ -14,7 +13,7 @@ import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-con
 import { GatewayClient } from '@lobechat/device-gateway-client';
 import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
-import type { Command } from 'commander';
+import { type Command, Option } from 'commander';
 
 import { createLambdaClient } from '../../api/client';
 import { scheduleProactiveRefresh } from '../../auth/proactiveRefresh';
@@ -89,7 +88,10 @@ import { loadPty } from '../../utils/pty';
 import { sweepLocalTraces } from '../../utils/traceMaintenance';
 import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
+import { buildDaemonArgs } from './daemonArgs';
+import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
+import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
 
 /** Longest a clean stop waits to push pending device health samples. */
@@ -104,6 +106,8 @@ interface ConnectOptions {
   daemon?: boolean;
   daemonChild?: boolean;
   deviceId?: string;
+  /** Serve only external agents (set by `lh connect external`); see `GatewayHandlerContext`. */
+  externalOnly?: boolean;
   gateway?: string;
   /** Run as a managed cloud device; identity and credentials come from the environment. */
   managed?: boolean;
@@ -142,6 +146,12 @@ export function registerConnectCommand(program: Command) {
     .option('-d, --daemon', 'Run as a background daemon process')
     .option('--daemon-child', 'Internal: runs as the daemon child process')
     .option('--service-child', 'Internal: runs as the system service child process')
+    .addOption(
+      new Option(
+        '--external-only',
+        'Internal: serve only external agents (lh connect external)',
+      ).hideHelp(),
+    )
     .action(async (options: ConnectOptions) => {
       if (options.verbose) setVerbose(true);
 
@@ -177,6 +187,9 @@ export function registerConnectCommand(program: Command) {
     });
 
   // Subcommands
+  registerConnectExternalCommand(connectCmd);
+  registerConnectHostedCommand(connectCmd);
+
   connectCmd.command('stop').description('Stop the background daemon process').action(handleStop);
 
   connectCmd
@@ -358,24 +371,6 @@ async function handleDaemonStart(options: ConnectOptions) {
   log.info("  Run 'lh connect stop' to stop.");
 }
 
-function buildDaemonArgs(options: ConnectOptions): string[] {
-  // Find the entry script (process.argv[1])
-  const script = process.argv[1];
-  const args = [script, 'connect'];
-
-  if (options.token) args.push('--token', options.token);
-  if (options.gateway) args.push('--gateway', options.gateway);
-  if (options.deviceId) args.push('--device-id', options.deviceId);
-  if (options.workspace) args.push('--workspace', options.workspace);
-  if (options.public) args.push('--public');
-  if (options.managed) args.push('--managed');
-  if (options.auv) args.push('--auv', path.resolve(options.auv));
-  if (options.agentBrowser) args.push('--agent-browser', path.resolve(options.agentBrowser));
-  if (options.verbose) args.push('--verbose');
-
-  return args;
-}
-
 async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const info = (msg: string) => {
     if (isDaemonChild) appendLog(msg);
@@ -548,6 +543,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       cliVersion,
       connectionStatus,
       deviceId: client.currentDeviceId,
+      ...(options.externalOnly && { mode: 'external' as const }),
       gatewaySource: gateway.endpoint.source,
       gatewayUrl: resolvedGatewayUrl,
       lastRequestAt,
@@ -649,6 +645,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     computerUse,
     deps: deviceControlDeps,
     error,
+    externalOnly: options.externalOnly,
     // Read at dispatch time — `auth` may be refreshed mid-session.
     getAuth: () => auth,
     // Never hand a managed-device token to a general-purpose tool.

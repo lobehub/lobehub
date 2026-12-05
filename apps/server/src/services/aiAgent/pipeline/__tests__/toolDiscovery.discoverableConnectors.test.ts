@@ -320,23 +320,37 @@ describe('discoverTools — custom MCP connector discovery', () => {
     expect(restored.enabledToolIds).not.toContain(YINGMI);
   });
 
+  it('keeps a user-defined MCP the agent never turned on out of the run', async () => {
+    const result = await run({});
+
+    expect(result.toolManifestMap[YINGMI]).toBeUndefined();
+    expect(result.toolSourceMap[YINGMI]).toBeUndefined();
+    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+    // …and a previous turn's activation cannot bring it back.
+    const restored = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
+    expect(restored.enabledToolIds).not.toContain(YINGMI);
+  });
+
   it.each([
-    { label: 'inherits', options: {} },
+    { label: 'inherits from the catalog', options: { installed: true, sourceType: 'marketplace' } },
     { label: 'turned on', options: ON },
     { label: 'pinned', options: { plugins: [YINGMI] } },
-  ])('keeps a connector the agent $label discoverable without enabling it', async ({ options }) => {
-    // The follow-up turn after an @-mention: no mention this turn. The
-    // activator used to answer "Not found: yingmi" here.
-    const result = await run(options);
+  ] as const)(
+    'keeps a connector the agent $label discoverable without enabling it',
+    async ({ options }) => {
+      // The follow-up turn after an @-mention: no mention this turn. The
+      // activator used to answer "Not found: yingmi" here.
+      const result = await run(options);
 
-    expect(result.toolManifestMap[YINGMI]).toBeDefined();
-    expect(result.toolSourceMap[YINGMI]).toBe('mcp');
-    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
-      YINGMI,
-    );
-    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
-    expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
-  });
+      expect(result.toolManifestMap[YINGMI]).toBeDefined();
+      expect(result.toolSourceMap[YINGMI]).toBe('mcp');
+      expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+        YINGMI,
+      );
+      expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+      expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
+    },
+  );
 
   it.each([
     { label: 'turned on', options: ON },
@@ -382,7 +396,11 @@ describe('discoverTools — custom MCP connector discovery', () => {
   });
 
   it('keeps an inherited connector discoverable with the retired manual preference', async () => {
-    const result = await run({ chatConfig: { skillActivateMode: 'manual' } });
+    const result = await run({
+      chatConfig: { skillActivateMode: 'manual' },
+      installed: true,
+      sourceType: 'marketplace',
+    });
 
     expect(result.toolManifestMap[YINGMI]).toBeDefined();
     expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);

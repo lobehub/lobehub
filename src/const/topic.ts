@@ -11,8 +11,9 @@
  * panel, not from the agent's chat history.
  * `Channel` marks an agent's execution context for a Channel conversation;
  * its messages are surfaced through the Channel UI.
- * `Webhook` marks a topic a generic inbound webhook call started; it is read
- * from Inbox, the topic manager and the webhook's delivery log.
+ * `Webhook` marks a topic a generic inbound webhook call started. Unlike the
+ * other triggers it stays in the agent's chat history (marked with the webhook
+ * icon): the call is a conversation with the agent that has no other home.
  */
 export const TopicTrigger = {
   Channel: 'channel',
@@ -26,9 +27,9 @@ export const TopicTrigger = {
 
 /**
  * Triggers to exclude from the main chat sidebar so system-owned topics
- * (channel runs, cron jobs, evals, task runs, doc chats, goal supervision,
- * webhook calls) don't
- * pollute the user's main history.
+ * (channel runs, cron jobs, evals, task runs, doc chats, goal supervision)
+ * don't pollute the user's main history. Webhook topics are deliberately not
+ * listed: they show in the sidebar with a webhook icon.
  */
 export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
   TopicTrigger.Channel,
@@ -37,5 +38,4 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
   TopicTrigger.Eval,
   TopicTrigger.GoalSupervision,
   TopicTrigger.RunTask,
-  TopicTrigger.Webhook,
 ];

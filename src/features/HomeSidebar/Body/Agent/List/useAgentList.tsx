@@ -10,7 +10,6 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 
 import { useSidebarGroupVisibility } from '../useSidebarGroupVisibility';
 import { useSidebarItemVisibility } from '../useSidebarItemVisibility';
-import { liftInboxRow, withoutInboxInGroups } from './inboxRow';
 
 /**
  * Filter predicate over the caller's effective sidebar membership: legacy
@@ -66,33 +65,25 @@ export const useAgentList = (limitDefault = true) => {
   return useMemo(() => {
     // Filter BEFORE the page-size cut so an unpin doesn't shrink the page.
     const filteredUngrouped = keep(ungroupedAgents);
-    // Cut BEFORE lifting Lobe AI out, so the page (Lobe AI included) matches the
-    // "More" row's count of the whole ungrouped list.
+    // Lobe AI is an ordinary row that leads its bucket by default (the server
+    // sorts it first), so it stays inside the page and can be pinned, filed or
+    // outranked by pinning other Agents like any Agent.
     const pageUngrouped = limitDefault
       ? filteredUngrouped.slice(0, agentPageSize)
       : filteredUngrouped;
 
-    // Lobe AI (the inbox) leads the sidebar wherever its row sits, so it is
-    // taken out of the sections and returned on its own.
-    const custom = withoutInboxInGroups(
-      keepGroups(agentGroups).map((group) => ({ ...group, items: keep(group.items) })),
-    );
-    const privateGroups = withoutInboxInGroups(
-      keepGroups(privateAgentGroups).map((group) => ({ ...group, items: keep(group.items) })),
-    );
-    const { inbox, lists } = liftInboxRow({
-      defaultList: pageUngrouped,
-      pinnedList: keep(pinnedAgents),
-      privateUngroupedList: keep(privateUngroupedAgents),
-    });
+    const custom = keepGroups(agentGroups).map((group) => ({ ...group, items: keep(group.items) }));
+    const privateGroups = keepGroups(privateAgentGroups).map((group) => ({
+      ...group,
+      items: keep(group.items),
+    }));
 
     return {
-      customList: custom.groups,
-      defaultList: lists.defaultList,
-      inboxItem: inbox ?? custom.inbox ?? privateGroups.inbox,
-      pinnedList: lists.pinnedList,
-      privateGroupList: privateGroups.groups,
-      privateUngroupedList: lists.privateUngroupedList,
+      customList: custom,
+      defaultList: pageUngrouped,
+      pinnedList: keep(pinnedAgents),
+      privateGroupList: privateGroups,
+      privateUngroupedList: keep(privateUngroupedAgents),
     };
   }, [
     agentGroups,

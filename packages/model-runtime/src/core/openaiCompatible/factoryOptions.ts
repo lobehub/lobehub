@@ -90,6 +90,16 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     contextPreFlight?: AssertContextWithinWindowOptions & {
       models: AiFullModelCard[];
     };
+    /**
+     * Whether Chat Completions requests declare tools activated mid-conversation inside the
+     * activating tool result instead of the top-level `tools` list. Only for upstreams that
+     * accept calls to a function declared that way.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     excludeUsage?: boolean;
     forceImageBase64?: boolean;
     forceVideoBase64?: boolean;

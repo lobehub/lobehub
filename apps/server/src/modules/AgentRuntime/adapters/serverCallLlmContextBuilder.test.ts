@@ -163,6 +163,23 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
     },
   );
 
+  it.each([
+    ['channel', false],
+    ['agent_share', false],
+    ['user', true],
+  ])('sets inline visuals for %s runs to %s', async (trigger, inlineVisuals) => {
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({ origin: { agentId: 'self-agent', trigger } }),
+      tooling,
+    });
+
+    expect(serverMessagesEngineMock.mock.calls[0][0].inlineVisuals).toBe(inlineVisuals);
+  });
+
   it('forwards the project instructions off the world snapshot', async () => {
     const projectInstructions = [{ content: 'Use bun.', source: 'AGENTS.md' }];
 

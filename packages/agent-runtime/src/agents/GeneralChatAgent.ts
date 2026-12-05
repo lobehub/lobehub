@@ -791,10 +791,9 @@ export class GeneralChatAgent implements Agent {
             } satisfies AgentInstruction);
           }
 
-          // Request approval for tools that need intervention
-          // Non-headless mode waits for human approval; headless mode returns blocked tool results.
           if (toolsNeedingIntervention.length > 0) {
-            if (selectUserInterventionConfig(state)?.approvalMode === 'headless') {
+            const intervention = selectUserInterventionConfig(state);
+            if (intervention?.approvalMode === 'headless' || intervention?.unattended) {
               instructions.push({
                 payload: {
                   blockedContent:

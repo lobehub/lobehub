@@ -91,6 +91,8 @@ export interface ServerCallLlmContextBuildResult {
   stream?: boolean;
 }
 
+const channelReplyTriggers = new Set<string | undefined>(['channel', RequestTrigger.AgentShare]);
+
 /**
  * What this LLM call carries besides the conversation: the caller's run context
  * (its latest mid-run replacement, else what the run started with), then what
@@ -336,6 +338,9 @@ export const buildServerCallLlmContext = async ({
     userTimezone: state.world?.userTimezone,
     capabilities,
     botPlatformContext: state.world?.channel?.botPlatform,
+    // A Channel reply is published to members whose clients (Lobot included) draw only the cards
+    // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
+    inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
     ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
     discordContext: state.world?.channel?.discord,
     enableExpertise: selectEnableExpertise(state),

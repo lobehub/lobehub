@@ -80,7 +80,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
 
   const meta = [
     tAgent(webhook.topicMode === 'reuse' ? 'webhook.topicMode.reuse' : 'webhook.topicMode.new'),
-    deliveryLabel(webhook.deliversTo),
+    !webhook.routes?.some((route) => route.enabled) && deliveryLabel(webhook.deliversTo),
   ]
     .filter(Boolean)
     .join(' · ');

@@ -10,7 +10,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 import TaskStatusTag from '../features/TaskStatusTag';
 import { resolveTaskStatusStripLead } from './resolveTaskStatusStripLead';
@@ -36,9 +38,9 @@ const styles = stylex.create({
     borderRadius: '50%',
     display: 'flex',
     flexShrink: 0,
-    height: 32,
+    height: densityTokens['--lobe-density-control-height'],
     justifyContent: 'center',
-    width: 32,
+    width: densityTokens['--lobe-density-control-height'],
   },
   root: {
     alignItems: 'center',
@@ -49,7 +51,7 @@ const styles = stylex.create({
     borderWidth: 1,
     display: 'flex',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
     padding: densityTokens['--lobe-density-content-gap'],
   },
   text: {
@@ -76,6 +78,7 @@ const TaskStatusStrip = memo(() => {
   const acceptance = useTaskAcceptanceState();
   const countdown = useNextRunCountdown();
   const openAcceptanceInPanel = useOpenAcceptanceInPanel();
+  const { iconSize } = useDensityTokens();
 
   if (!taskId) return null;
 
@@ -87,14 +90,23 @@ const TaskStatusStrip = memo(() => {
   if (lead.kind === 'acceptance') {
     const meta = ACCEPTANCE_STATE_META[lead.state];
     badge = (
-      <Icon color={meta.color} icon={meta.icon} size={18} spin={'spin' in meta && meta.spin} />
+      <Icon
+        color={meta.color}
+        icon={meta.icon}
+        size={iconSize}
+        spin={'spin' in meta && meta.spin}
+      />
     );
     title = t(`taskDetail.acceptanceState.${meta.labelKey}`);
   } else if (lead.kind === 'awaitingAcceptance') {
-    badge = <Icon color={ACCEPTANCE_STATE_META.awaitingReview.color} icon={Stamp} size={18} />;
+    badge = (
+      <Icon color={ACCEPTANCE_STATE_META.awaitingReview.color} icon={Stamp} size={iconSize} />
+    );
     title = t('taskDetail.status.awaitingAcceptance');
   } else {
-    badge = <TaskStatusTag disableDropdown size={18} status={status} taskIdentifier={taskId} />;
+    badge = (
+      <TaskStatusTag disableDropdown size={iconSize} status={status} taskIdentifier={taskId} />
+    );
     title = t(`taskDetail.status.${status ?? 'backlog'}` as never);
   }
 
@@ -110,7 +122,12 @@ const TaskStatusStrip = memo(() => {
 
   return (
     <div {...stylex.props(styles.root)} role={'status'}>
-      <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.text)}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={densityVars.contentGap}
+        {...stylex.props(styles.text)}
+      >
         <span {...stylex.props(styles.badge)}>{badge}</span>
         <Flexbox style={{ minWidth: 0 }}>
           <Text ellipsis weight={600}>

@@ -1482,9 +1482,26 @@ export default {
   'webhook.identifier': 'Identifier {{identifier}}',
   'webhook.renamed': 'Renamed',
   'webhook.actions.rename': 'Rename',
-  'webhook.channel.readOnly':
-    'Results are posted to this Channel. What it runs is changed with the lh CLI or by asking the Agent; here you can rename or delete it.',
   'webhook.cancel': 'Cancel',
+  'webhook.delivery.label': 'Result destination',
+  'webhook.delivery.direct': 'Direct Channel (default)',
+  'webhook.delivery.keep': 'Keep current Channel',
+  'webhook.delivery.topic': 'Topic only',
+  'webhook.delivery.thread': 'Thread',
+  'webhook.delivery.timeline': 'Channel timeline',
+  'webhook.delivery.untitledThread': 'Untitled Thread',
+  'webhook.delivery.routesTakeOver':
+    'Active routes handle delivery. This destination is used when all routes are disabled or removed.',
+  'webhook.delivery.autoApproveOn':
+    'Required tools run automatically. Tools that always need approval are skipped.',
+  'webhook.delivery.autoApproveOff':
+    'Runs follow your tool approval settings and skip calls that still need approval.',
+  'webhook.routes.active': 'Active route',
+  'webhook.routes.inactive': 'Disabled route',
+  'webhook.routes.remove': 'Remove route',
+  'webhook.routes.removeContent':
+    'If no active routes remain, the webhook uses any configured fallback destination without route filtering.',
+  'webhook.routes.removeTitle': 'Remove this delivery route?',
   'webhook.create': 'Create webhook',
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',

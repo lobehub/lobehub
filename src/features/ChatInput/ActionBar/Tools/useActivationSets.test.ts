@@ -22,6 +22,23 @@ describe('resolveActivationSets', () => {
     expect(disabledIdSet.has('lobe-creds')).toBe(false);
   });
 
+  it('lists a user-defined MCP under Disabled until the agent turns it on', () => {
+    const resolveWithCustom = (rawPlugins: Parameters<typeof resolve>[0]) =>
+      resolveActivationSets({
+        connectedConnectorIds: ['gmail', 'my-mcp'],
+        connectorIds: ['gmail', 'my-mcp'],
+        optInConnectorIds: ['my-mcp'],
+        rawPlugins,
+      });
+
+    const untouched = resolveWithCustom([]);
+    expect([...untouched.disabledIdSet]).toEqual(['my-mcp']);
+    expect(untouched.optInIds.has('my-mcp')).toBe(true);
+
+    const turnedOn = resolveWithCustom([{ identifier: 'my-mcp', mode: 'auto' }]);
+    expect(turnedOn.disabledIdSet.has('my-mcp')).toBe(false);
+  });
+
   it('lists a connector that is on under Auto', () => {
     const { disabledIdSet } = resolve([{ identifier: 'gmail', mode: 'auto' }]);
 

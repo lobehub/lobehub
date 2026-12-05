@@ -82,7 +82,7 @@ export default {
   OllamaServiceUnavailable:
     'Ollama service is unavailable. Please check if Ollama is running properly or if the cross-origin configuration of Ollama is set correctly.',
   OperationInactivityTimeout:
-    'The agent operation was idle for too long and was terminated. Please retry the request.',
+    'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
   ProviderBaseURLBlocked:

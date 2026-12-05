@@ -1154,15 +1154,15 @@ export default class HeterogeneousAgentCtr {
     if (this.builtinMcpServer) return this.builtinMcpServer;
     if (!this.builtinMcpStartPromise) {
       this.builtinMcpStartPromise = (async () => {
-        const [{ LobeBuiltinMcpServer }, { buildBrowserMcpTools }] = await Promise.all([
+        const [{ LobeBuiltinMcpServer }, { buildDesktopBuiltinMcpTools }] = await Promise.all([
           import('@lobechat/heterogeneous-agents/builtinMcp'),
-          import('@/modules/heterogeneousAgent/browserMcpTools'),
+          import('@/modules/heterogeneousAgent/builtinMcpTools'),
         ]);
         const server = new LobeBuiltinMcpServer({
-          // In-app browser control tools ride the same per-op MCP server so
-          // CC can drive the browser sidebar ( M3, hetero path).
-          extraTools: buildBrowserMcpTools((operationId, apiName, args) =>
-            this.runBrowserMcpTool(operationId, apiName, args),
+          extraTools: buildDesktopBuiltinMcpTools(
+            this.remoteServerAuth,
+            this.opIdToBrowserBinding,
+            (operationId, apiName, args) => this.runBrowserMcpTool(operationId, apiName, args),
           ),
         });
         await server.start();

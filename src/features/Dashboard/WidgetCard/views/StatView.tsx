@@ -53,10 +53,10 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
 
     /* Fit the card both ways: long strings (versions, ids) shrink by their length. */
-    font-size: clamp(20px, min(calc(160cqi / var(--chars)), 16cqi, 40cqh), 44px);
+    font-size: clamp(20px, min(calc(160cqi / var(--chars)), 16cqi, 32cqh), 44px);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 1.05;
+    line-height: 1.3;
     color: ${cssVar.colorText};
     text-overflow: ellipsis;
     letter-spacing: -0.02em;

@@ -7,6 +7,7 @@ import type {
   SubscribeEventArgs,
   SubscribeEventState,
 } from '@lobechat/builtin-tool-mcp-events';
+import type { InboundWebhookChannelDelivery } from '@lobechat/types';
 import { isInboundWebhookOfKind } from '@lobechat/types';
 import { isLocalOrPrivateUrl } from '@lobechat/utils';
 import { isPlainRecord } from '@lobechat/utils/object';
@@ -14,6 +15,7 @@ import Ajv from 'ajv';
 import pMap from 'p-map';
 
 import { channelOriginOfRun } from '@/business/server/channel/runDelivery';
+import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
 import { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import { ConnectorModel } from '@/database/models/connector';
@@ -183,14 +185,16 @@ export class McpEventsService {
   private async createSubscription(
     input: SubscribeEventArgs & { agentId: string; operationId?: string; topicId: string },
   ): Promise<SubscribeEventState> {
-    const { channel, connectorModel, model } = await this.context(input.agentId, input.topicId, {
-      operationId: input.operationId,
-    });
-    // In a Thread, results go to that Thread unless the agent was asked for the main timeline.
-    const delivery = channel && {
-      channelId: channel.channelId,
-      ...(channel.threadId && input.deliverTo !== 'channel' && { threadId: channel.threadId }),
-    };
+    const { channel, connectorModel, model } = await this.context(
+      input.agentId,
+      input.topicId,
+      input.deliverTo === 'topic' ? undefined : { operationId: input.operationId },
+    );
+    if (!channel && input.deliverTo === 'thread')
+      throw new McpEventsServiceError(
+        'channel_unsupported',
+        'This conversation is not in a Thread.',
+      );
     if (!isPublicHttpsUrl(appEnv.APP_URL))
       throw new McpEventsServiceError(
         'public_url_required',
@@ -225,31 +229,58 @@ export class McpEventsService {
           'Arguments do not match the event input schema.',
         );
     }
-    // Another account of the same connector is another subscription on the server.
-    const identity = JSON.stringify(
-      [
-        connector.id,
-        input.topicId,
-        input.name,
-        args,
-        ...(linkId ? [linkId] : []),
-        ...(delivery ? [delivery] : []),
-      ],
-      (_key, value: unknown) =>
-        isPlainRecord(value)
-          ? Object.fromEntries(
-              Object.keys(value)
-                .sort()
-                .map((key) => [key, value[key]]),
-            )
-          : value,
-    );
-    const dedupeKey = createHash('sha256').update(identity).digest('hex');
-    const existing = (
+    // Connection, account, Topic, event and target all take part in subscription identity.
+    const identityOf = (delivery?: InboundWebhookChannelDelivery) => {
+      const identity = JSON.stringify(
+        [
+          connector.id,
+          input.topicId,
+          input.name,
+          args,
+          ...(linkId ? [linkId] : []),
+          ...(delivery ? [delivery] : []),
+        ],
+        (_key, value: unknown) =>
+          isPlainRecord(value)
+            ? Object.fromEntries(
+                Object.keys(value)
+                  .sort()
+                  .map((key) => [key, value[key]]),
+              )
+            : value,
+      );
+      return createHash('sha256').update(identity).digest('hex');
+    };
+    const subscriptions = (
       await model.query({ includeHidden: true, kind: 'mcp_events', topicId: input.topicId })
     )
       .filter((row) => isInboundWebhookOfKind(row, 'mcp_events'))
-      .find((row) => row.userId === this.userId && row.dedupeKey === dedupeKey);
+      .filter((row) => row.userId === this.userId);
+    const findSubscription = (dedupeKey: string) =>
+      subscriptions.find((row) => row.dedupeKey === dedupeKey);
+
+    // Retrying an implicit Topic-only subscription keeps its existing remote registration.
+    // Explicitly choosing 'channel' still allows a distinct subscription to the direct Channel.
+    const previous =
+      !channel && input.deliverTo === undefined ? findSubscription(identityOf()) : undefined;
+    const scope = { userId: this.userId, workspaceId: this.workspaceId };
+    const delivery =
+      input.deliverTo === 'topic' || previous
+        ? undefined
+        : channel
+          ? {
+              channelId: channel.channelId,
+              ...(channel.threadId &&
+                input.deliverTo !== 'channel' && { threadId: channel.threadId }),
+            }
+          : await resolveDefaultChannelDelivery(this.db, scope, input.agentId);
+    if (input.deliverTo === 'channel' && !delivery)
+      throw new McpEventsServiceError(
+        'channel_unsupported',
+        "This Agent's direct Channel is unavailable.",
+      );
+    const dedupeKey = identityOf(delivery);
+    const existing = previous ?? findSubscription(dedupeKey);
     if (existing) {
       if (existing.status === 'pending' || existing.status === 'deleting')
         throw new McpEventsServiceError(

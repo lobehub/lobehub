@@ -7,6 +7,7 @@ import {
   GENERIC_WEBHOOK_TOPIC_MODES,
   INBOUND_WEBHOOK_KINDS,
   InboundWebhookChannelDeliverySchema,
+  InboundWebhookChannelRouteInputSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -26,6 +27,7 @@ import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sw
 
 const TRPC_CODES = {
   bad_request: 'BAD_REQUEST',
+  conflict: 'CONFLICT',
   disabled: 'NOT_FOUND',
   forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',
@@ -62,8 +64,10 @@ const idInput = z.object({ id: z.string().uuid() });
 
 const genericSettings = {
   autoApprove: z.boolean().optional(),
-  /** Post each run's answer to a Channel or Thread; null stops posting. Not offered on the Web. */
-  delivery: InboundWebhookChannelDeliverySchema.nullable().optional(),
+  delivery: z
+    .union([InboundWebhookChannelDeliverySchema, z.literal('direct')])
+    .nullable()
+    .optional(),
   instructions: z.string().max(4000).nullable().optional(),
   name: z.string().max(100).nullable().optional(),
   topicId: z.string().min(1).nullable().optional(),
@@ -89,6 +93,10 @@ export const inboundWebhookRouter = router({
     .mutation(({ ctx, input }): Promise<{ success: true }> =>
       run(() => ctx.webhooks.delete(input.id)),
     ),
+  deliveryTargets: writeProcedure
+    .use(withScopedPermission('agent:update'))
+    .input(z.object({ agentId: z.string().min(1) }))
+    .query(({ ctx, input }) => run(() => ctx.webhooks.deliveryTargets(input.agentId))),
   get: procedure
     .input(idInput)
     .query(({ ctx, input }): Promise<InboundWebhookItem> => run(() => ctx.webhooks.get(input.id))),
@@ -129,6 +137,46 @@ export const inboundWebhookRouter = router({
   sendTest: writeProcedure
     .input(idInput)
     .mutation(({ ctx, input }) => run(() => ctx.webhooks.sendTest(input.id))),
+  /** Add or update a Layer 2 Channel delivery route on a custom webhook. */
+  upsertRoute: writeProcedure
+    .input(
+      z.object({
+        autoApprove: z.boolean().optional(),
+        id: z.string().uuid(),
+        route: InboundWebhookChannelRouteInputSchema,
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      run(() =>
+        ctx.webhooks.upsertRoute(input.id, {
+          ...input.route,
+          ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
+        }),
+      ),
+    ),
+  /** Remove a Layer 2 Channel delivery route from a custom webhook. */
+  removeRoute: writeProcedure
+    .input(
+      z
+        .object({
+          channelId: z.string().min(1).optional(),
+          id: z.string().uuid(),
+          routeId: z.string().min(1).optional(),
+          threadId: z.string().min(1).optional(),
+        })
+        .refine((v) => !!(v.routeId || v.channelId), {
+          message: 'Pass routeId or channelId.',
+        }),
+    )
+    .mutation(({ ctx, input }) =>
+      run(() =>
+        ctx.webhooks.removeRoute(input.id, {
+          channelId: input.channelId,
+          routeId: input.routeId,
+          threadId: input.threadId,
+        }),
+      ),
+    ),
   update: writeProcedure
     .input(z.object({ id: z.string().uuid(), paused: z.boolean().optional(), ...genericSettings }))
     .mutation(({ ctx, input }): Promise<InboundWebhookItem> => {

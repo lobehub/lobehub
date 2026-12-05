@@ -136,8 +136,8 @@ const Group = memo<GroupChildrenProps>(
       () => chains.map((chain) => ({ assistantGroupId: chain.id })),
       [chains],
     );
-    // Off: no view is lifted or broken out, and the turn renders as it did
-    // before MCP Apps.
+    // Off: no MCP App view is lifted or broken out; drawn cards and boards
+    // still are.
     const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const showImageReads = useUserStore(userGeneralSettingsSelectors.showImageReadPreview);
 

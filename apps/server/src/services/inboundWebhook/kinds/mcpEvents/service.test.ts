@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   agentExists: vi.fn(),
   audit: vi.fn(),
   channelOrigin: vi.fn(),
+  resolveDefaultChannelDelivery: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
   enabled: vi.fn(),
@@ -125,6 +126,9 @@ vi.mock('@/server/services/mcp', () => ({
 vi.mock('../../lifecycle', () => ({ removeInboundWebhook: mocks.remove }));
 vi.mock('@/business/server/channel/runDelivery', () => ({
   channelOriginOfRun: mocks.channelOrigin,
+}));
+vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
+  resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
 }));
 
 const NOW = new Date('2026-11-13T10:00:00Z');
@@ -287,6 +291,75 @@ describe('MCP event subscription service scope', () => {
       expect(result.subscription.deliversTo).toBe(expected.threadId ? 'thread' : 'channel');
     },
   );
+
+  it.each([undefined, 'channel'] as const)(
+    'posts from an ordinary Topic to the direct Channel for deliverTo=%s',
+    async (deliverTo) => {
+      mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+      const result = await service('workspace').subscribeEvent({ ...args, deliverTo });
+      expect(mocks.resolveDefaultChannelDelivery).toHaveBeenCalledWith(
+        expect.anything(),
+        { userId: 'user', workspaceId: 'workspace' },
+        'agent',
+      );
+      expect(mocks.rows.get(result.subscription.id)).toMatchObject({
+        config: { delivery: { channelId: 'chn_direct' } },
+        topicId: 'topic',
+      });
+    },
+  );
+
+  it.each([undefined, 'channel'])(
+    'opts out of Channel delivery from a %s Topic',
+    async (trigger) => {
+      mocks.topic.mockResolvedValue({ agentId: 'agent', id: 'topic', trigger });
+      const result = await service().subscribeEvent({ ...args, deliverTo: 'topic' });
+      expect(mocks.rows.get(result.subscription.id)?.config).not.toHaveProperty('delivery');
+      expect(mocks.channelOrigin).not.toHaveBeenCalled();
+      expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reuses a Topic-only subscription when retrying after direct Channels become available', async () => {
+    const eventService = service();
+    const original = await eventService.subscribeEvent(args);
+    mocks.resolveDefaultChannelDelivery.mockClear();
+    mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+
+    await expect(eventService.subscribeEvent(args)).resolves.toEqual(original);
+    expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+    expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    expect(mocks.rows.get(original.subscription.id)?.config).not.toHaveProperty('delivery');
+
+    await eventService.subscribeEvent({ ...args, deliverTo: 'channel' });
+    expect(mocks.subscribe).toHaveBeenCalledTimes(2);
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ delivery: { channelId: 'chn_direct' } }),
+      }),
+    );
+  });
+
+  it('rejects a Thread destination in an ordinary Topic', async () => {
+    await expect(service().subscribeEvent({ ...args, deliverTo: 'thread' })).rejects.toMatchObject({
+      code: 'channel_unsupported',
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an explicit Channel when unavailable, even with a matching Topic-only subscription', async () => {
+    const eventService = service();
+    const { subscription } = await eventService.subscribeEvent(args);
+    expect(mocks.rows.get(subscription.id)?.config).not.toHaveProperty('delivery');
+
+    await expect(
+      eventService.subscribeEvent({ ...args, deliverTo: 'channel' }),
+    ).rejects.toMatchObject({
+      code: 'channel_unsupported',
+    });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.subscribe).toHaveBeenCalledOnce();
+  });
 
   it('names the subscription as the user asked, or after its event', async () => {
     const titled = await service().subscribeEvent({ ...args, title: '  Web bugs  ' });

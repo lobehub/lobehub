@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} избрани",
   "management.bulk.unarchive": "Възстанови от архив",
   "management.card.noPreview": "Няма наличен преглед",
-  "management.channels.desc": "Канали, в които този агент е член. Отворете канал, за да прочетете целия разговор.",
   "management.channels.title": "Канали",
   "management.columns.project": "Проект",
   "management.columns.status": "Статус",

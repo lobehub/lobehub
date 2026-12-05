@@ -5,8 +5,8 @@ import {
   CLAUDE_CODE_ENTRYPOINT,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   HETEROGENEOUS_TYPE_LABELS,
+  isExternalAgentType,
   isHeterogeneousProviderBindingSupported,
-  isRemoteHeterogeneousType,
   isServerDefaultHeterogeneousAgentType,
   resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
@@ -35,8 +35,8 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
+import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
 import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentStatusCard';
-import RemoteAgentConfigCard from '../ProfileEditor/RemoteAgentConfigCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
 
@@ -116,9 +116,7 @@ const EnvironmentEditor = memo(() => {
   };
 
   const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
+    isHeterogeneous && !!heterogeneousProvider && isExternalAgentType(heterogeneousProvider.type);
   const localDesktopAvailable =
     isDesktop && !!heterogeneousProvider && executionTarget.target === 'local';
   // Workspace agents are excluded even when the author could spawn them
@@ -273,7 +271,7 @@ const EnvironmentEditor = memo(() => {
         {isRemoteHetero && heterogeneousProvider ? (
           // Remote platform agents (openclaw / hermes): show device config panel
           <>
-            <RemoteAgentConfigCard
+            <ExternalAgentConfigCard
               provider={heterogeneousProvider}
               onBoundDeviceChange={updateBoundDeviceId}
             />

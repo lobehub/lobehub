@@ -5,13 +5,14 @@ export const listCredentialFacts = async (market: MarketSDK, workspaceId?: strin
   const creds = workspaceId ? market.organizations.creds({ workspaceId }) : market.creds;
   const result = await creds.list({ headers: { 'x-lobe-credential-view': 'metadata' } });
   return (result?.data ?? []).map(
-    ({ description, key, name, ownerDisplayName, ownerType, type }) => ({
+    ({ description, key, name, ownerDisplayName, ownerType, type, visibility }) => ({
       description,
       key,
       name,
       ownerDisplayName,
       ownerType,
       type,
+      visibility,
     }),
   );
 };

@@ -2,6 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type {
   ChannelMessageMetadata,
   InboundWebhookChannelDelivery,
+  InboundWebhookChannelRoute,
   RunChannelPostResult,
   WebhookChannelReportResult,
 } from '@lobechat/types';
@@ -74,3 +75,34 @@ export const createWebhookChannelReportHook = (
   _db: LobeChatDatabase,
   _webhookId: string,
 ): AgentHook | undefined => undefined;
+
+/** Whether this server deployment has a Channel delivery implementation (false in OSS stub). */
+export const isChannelDeliveryAvailable = (): boolean => false;
+
+export interface WebhookRouteDeliveryParams {
+  agentId: string;
+  content: string;
+  includeCards?: boolean;
+  operationId: string;
+  requestKey: string;
+  route: InboundWebhookChannelRoute;
+  scope: ChannelDeliveryScope;
+  surfaceIds?: string[];
+  topicId?: string;
+  webhookId: string;
+}
+
+export interface WebhookRouteDeliveryResult {
+  error?: Error;
+  messageId?: string;
+  result: 'posted' | 'silent' | 'unavailable';
+}
+
+/**
+ * Posts one routed message (and optional A2UI cards) to a Layer 2 webhook route's Channel or
+ * Thread as the webhook's Agent. The OSS default has nowhere to post.
+ */
+export const deliverWebhookRouteToChannel = async (
+  _db: LobeChatDatabase,
+  _params: WebhookRouteDeliveryParams,
+): Promise<WebhookRouteDeliveryResult> => ({ result: 'unavailable' });

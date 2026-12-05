@@ -7,6 +7,7 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentChannelRunTopicRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
@@ -218,6 +219,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentShareVisitorTopicRouteMeta },
     path: 'visitor/:topicId',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
+      'Desktop > Chat > Channel Run Topic',
+    ),
+    handle: { meta: agentChannelRunTopicRouteMeta },
+    path: 'channel-topic/:topicId',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),

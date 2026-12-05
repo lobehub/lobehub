@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessage Channel",
   "features.inAppBrowser.desc": "Show the Browser tab in the conversation side panel: an embedded browser that opens search results in place and lets agents browse visibly.",
   "features.inAppBrowser.title": "In-App Browser",
-  "features.messageTextSelectionActions.desc": "Show Quote and Copy actions when selecting text in chat messages. Quote adds the selected text to your message as a quote.",
-  "features.messageTextSelectionActions.title": "Message Text Selection Actions",
   "features.oauthApps.desc": "Show OAuth app management in personal and workspace settings. This feature is hidden by default.",
   "features.oauthApps.title": "OAuth Apps",
   "features.pageCollab.desc": "Edit workspace pages together in real time and see who else is on the page. When off, pages still save normally and show teammates' changes after a refresh.",

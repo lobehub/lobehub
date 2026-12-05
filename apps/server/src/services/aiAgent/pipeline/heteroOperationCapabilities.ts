@@ -39,6 +39,11 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * at hand is the login of whoever enrolled it. A share visitor's run never gets
  * it: the visitor is not a member who may act in the workspace.
  *
+ * `tools:exec` lets the run search and execute its agent's LobeHub tools through
+ * the builtin MCP (`lobehub_search` / `lobehub_exec`), under the same per-agent
+ * tool policy a native run dispatches with. A share visitor's run never gets it:
+ * those tools act with the creator's data and connectors.
+ *
  * Renewal copies the minted claims, so a run never gains any of them later.
  */
 export const heteroOperationCapabilities = (
@@ -67,6 +72,7 @@ export const heteroOperationCapabilities = (
     'hetero:intervention:read',
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
+    'tools:exec',
     'work:write',
   ];
 };

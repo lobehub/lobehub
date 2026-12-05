@@ -33,6 +33,11 @@ const FIRST_PARTY_PROVIDER: Partial<Record<HeterogeneousProviderBindingProtocol,
   'openai-chat-completions': 'openai',
 };
 
+/**
+ * Endpoints of built-in providers whose settings may leave the base URL empty
+ * because the provider's own runtime supplies it. An external CLI never runs
+ * that runtime, so it gets the endpoint from here instead.
+ */
 const DEFAULT_PROVIDER_ENDPOINTS: Partial<
   Record<HeterogeneousProviderBindingProtocol, Record<string, string>>
 > = {
@@ -40,8 +45,14 @@ const DEFAULT_PROVIDER_ENDPOINTS: Partial<
   'google-generative-ai': {
     google: 'https://generativelanguage.googleapis.com/v1beta',
   },
-  'openai-chat-completions': { openai: 'https://api.openai.com/v1' },
-  'openai-responses': { openai: 'https://api.openai.com/v1' },
+  'openai-chat-completions': {
+    lobebase: 'https://api.lobebase.com/v1',
+    openai: 'https://api.openai.com/v1',
+  },
+  'openai-responses': {
+    lobebase: 'https://api.lobebase.com/v1',
+    openai: 'https://api.openai.com/v1',
+  },
 };
 
 const nonEmptyString = (value: unknown): string | undefined => {
@@ -132,23 +143,20 @@ const resolveEndpointError = (
   if (endpoint) return { endpoint };
 
   const policy = getHarnessDefinition(agentType)?.providerBinding?.endpointPolicy;
-  const requiresEndpoint = policy === 'required' || protocol === 'openai-responses';
-  const defaultEndpoint = requiresEndpoint
-    ? DEFAULT_PROVIDER_ENDPOINTS[protocol]?.[providerId]
-    : undefined;
-  if (defaultEndpoint) return { endpoint: defaultEndpoint };
-
-  if (requiresEndpoint) return { error: { code: 'endpointMissing', providerId } };
-
-  if (policy === 'first-party-default' && FIRST_PARTY_PROVIDER[protocol] !== providerId) {
+  const requiresEndpoint =
+    policy === 'required' ||
+    protocol === 'openai-responses' ||
     // The CLI only knows the selected wire protocol, not LobeHub's provider id.
     // Without an explicit endpoint, its SDK would silently use OpenAI or
     // Anthropic instead of a third-party provider whose URL LobeHub normally
     // supplies inside that provider's own model runtime.
-    return { error: { code: 'endpointMissing', providerId } };
-  }
+    (policy === 'first-party-default' && FIRST_PARTY_PROVIDER[protocol] !== providerId);
+  if (!requiresEndpoint) return {};
 
-  return {};
+  const defaultEndpoint = DEFAULT_PROVIDER_ENDPOINTS[protocol]?.[providerId];
+  if (defaultEndpoint) return { endpoint: defaultEndpoint };
+
+  return { error: { code: 'endpointMissing', providerId } };
 };
 
 export const resolveHeterogeneousProviderBinding = ({

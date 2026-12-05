@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}}개 선택됨",
   "management.bulk.unarchive": "보관 취소",
   "management.card.noPreview": "미리보기를 사용할 수 없습니다",
-  "management.channels.desc": "이 에이전트가 속한 채널입니다. 채널을 하나 열어 전체 대화를 확인하세요.",
   "management.channels.title": "채널",
   "management.columns.project": "프로젝트",
   "management.columns.status": "상태",

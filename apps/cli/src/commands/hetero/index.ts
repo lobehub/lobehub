@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
@@ -14,7 +13,7 @@ import {
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
+import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -39,16 +38,17 @@ import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
-import { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
+import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
 import { HeteroTraceRecorder } from '../../utils/HeteroTraceRecorder';
 import { log } from '../../utils/logger';
 import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
-import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
+import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
+import { startLobeCcMcpServer } from './builtinMcp';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
@@ -359,7 +359,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       options.topic!,
       process.env.LOBEHUB_ASSISTANT_MESSAGE_ID,
     );
-    serverIngester = new CoalescingBatchIngester(sink, (error) => {
+    serverIngester = createServerIngester(sink, (error) => {
       // The server has stopped storing this run's events (its topic marker was
       // settled underneath it, or the operation is already terminal) and every
       // later batch would be discarded the same way. Waiting for `drain()` to
@@ -548,29 +548,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
         provider: nativeAskUserProvider,
       });
     } else if (mcpAskUserProvider) {
-      askServer = new LobeBuiltinMcpServer();
-      await askServer.start();
-      askBridge = askServer.registerOperation(
-        operationId,
-        new AskUserBridge(operationId, {
-          identifier: mcpAskUserProvider,
-          provider: mcpAskUserProvider,
-        }),
-      );
-      askMcpConfigPath = path.join(os.tmpdir(), `lobe-cc-mcp-${operationId}.json`);
-      await writeFile(
-        askMcpConfigPath,
-        JSON.stringify({
-          mcpServers: {
-            lobe_cc: {
-              alwaysLoad: true,
-              type: 'http',
-              url: askServer.urlForOperation(operationId),
-            },
-          },
-        }),
-        'utf8',
-      );
+      ({
+        bridge: askBridge,
+        configPath: askMcpConfigPath,
+        server: askServer,
+      } = await startLobeCcMcpServer(operationId, mcpAskUserProvider));
     }
 
     // (i) Forward every bridge event into the same ordered durable ingest path
@@ -1157,7 +1139,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
             type: 'AgentRuntimeError',
           }
         : errorDetail
-          ? buildFinishError(errorDetail.slice(-1024), 'AgentRuntimeError')
+          ? buildFinishError(errorTail(sink, errorDetail), 'AgentRuntimeError')
           : undefined;
 
   // Close the local trace for EVERY run — the outcome is derived above from the

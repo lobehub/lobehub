@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "已選擇 {{count}} 個",
   "management.bulk.unarchive": "取消封存",
   "management.card.noPreview": "無可用預覽",
-  "management.channels.desc": "此代理所屬的頻道。開啟其中一個以閱讀完整對話。",
   "management.channels.title": "頻道",
   "management.columns.project": "專案",
   "management.columns.status": "狀態",

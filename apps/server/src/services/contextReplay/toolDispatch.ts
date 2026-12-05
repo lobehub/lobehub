@@ -1,5 +1,6 @@
 import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { builtinTools } from '@lobechat/builtin-tools';
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
 import { getOptedInPluginIds, resolveAgentAgencyConfig } from '@lobechat/types';
@@ -45,9 +46,13 @@ const loadPolicy = async (input: ToolPolicyContext) => {
   });
   return { policy: { ...policy, agencyConfig }, topic };
 };
-const bindingOf = ({ policy, topic }: Awaited<ReturnType<typeof loadPolicy>>) => ({
+const bindingOf = ({
+  policy,
+  topic,
+}: Awaited<ReturnType<typeof loadPolicy>>): ContextReplayExecutionBinding => ({
   topicDeviceId: topic?.metadata?.boundDeviceId ?? null,
   agentDeviceId: policy.agencyConfig?.boundDeviceId ?? null,
+  executionTarget: policy.agencyConfig?.executionTarget ?? null,
 });
 export const getCurrentExecutionBinding = async (input: ToolPolicyContext) =>
   bindingOf(await loadPolicy(input));
@@ -82,8 +87,38 @@ export const assertCurrentToolDispatch = async (
     executionTarget: policy.agencyConfig?.executionTarget,
     plugins: withBuiltinRuntimePlugins(policy),
     conversationMode: topic?.metadata?.conversationMode,
-    currentDeviceId: topic?.metadata?.boundDeviceId ?? policy.agencyConfig?.boundDeviceId,
+    // Device and environment changes are judged against the binding this run
+    // started under (`expectedBinding`), never against the run's routed device.
     currentBinding: bindingOf(loaded),
     manifest: builtinTools.find((tool) => tool.identifier === input.identifier)?.manifest,
   });
+};
+
+/**
+ * The dispatch check of {@link assertCurrentToolDispatch} as a predicate over many tools, with
+ * the agent's policy read once: what a caller lists for a conversation must be what it may run.
+ */
+export const createToolDispatchFilter = async (
+  input: ToolPolicyContext & { grantedToolIds?: string[] },
+) => {
+  const loaded = await loadPolicy(input);
+  const { policy, topic } = loaded;
+  const plugins = withBuiltinRuntimePlugins(policy);
+  const currentBinding = bindingOf(loaded);
+  return (tool: { apiName: string; identifier: string; manifest?: LobeToolManifest }) => {
+    try {
+      assertToolDispatchPolicy({
+        ...tool,
+        chatConfig: policy.chatConfig,
+        conversationMode: topic?.metadata?.conversationMode,
+        currentBinding,
+        executionTarget: policy.agencyConfig?.executionTarget,
+        grantedToolIds: input.grantedToolIds,
+        plugins,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
 };

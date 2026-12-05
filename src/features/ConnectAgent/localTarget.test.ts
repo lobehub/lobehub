@@ -26,7 +26,7 @@ describe('persistWorkspaceDeviceOverrides', () => {
         {
           agentId: 'agt-platform',
           provider: {
-            kind: 'platform',
+            kind: 'external',
             title: 'OpenClaw',
             type: 'openclaw',
           } as ConnectableProvider,

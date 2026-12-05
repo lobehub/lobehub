@@ -1,15 +1,23 @@
 import type {
   GenericWebhookTopicMode,
-  InboundWebhookChannelDelivery,
+  InboundWebhookChannelRouteInput,
   InboundWebhookDeliveryPage,
+  InboundWebhookDeliverySelection,
+  InboundWebhookDeliveryTargets,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
   InboundWebhookKind,
+  InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
+import { listAgentDeliveryTargets } from '@/business/server/channel/webhookDeliveryTargets';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
-import { InboundWebhookLimitError, InboundWebhookModel } from '@/database/models/inboundWebhook';
+import {
+  InboundWebhookConfigConflictError,
+  InboundWebhookLimitError,
+  InboundWebhookModel,
+} from '@/database/models/inboundWebhook';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertAgentUsableBy } from '@/database/utils/agent-access';
@@ -25,14 +33,16 @@ import {
   asGeneric,
   createGenericWebhook,
   GenericWebhookError,
+  removeGenericWebhookRoute,
   rotateGenericWebhookToken,
   sendGenericWebhookTest,
   updateGenericWebhook,
+  upsertGenericWebhookRoute,
 } from './kinds/generic/service';
 import { removeInboundWebhook } from './lifecycle';
 
 export type InboundWebhookManageErrorCode =
-  'bad_request' | 'disabled' | 'forbidden' | 'not_found' | 'rate_limited';
+  'bad_request' | 'conflict' | 'disabled' | 'forbidden' | 'not_found' | 'rate_limited';
 
 export class InboundWebhookManageError extends Error {
   constructor(
@@ -57,7 +67,7 @@ export interface InboundWebhookManageScope {
 export interface GenericWebhookChanges {
   autoApprove?: boolean;
   /** Post each run's answer to a Channel or Thread; null stops posting. */
-  delivery?: InboundWebhookChannelDelivery | null;
+  delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
   topicId?: string | null;
@@ -69,10 +79,14 @@ const notFound = () => new InboundWebhookManageError('not_found', 'Webhook not f
 /** Map domain errors to the codes the router and agent tools speak. */
 const toManageError = (error: unknown) => {
   if (error instanceof InboundWebhookManageError) return error;
+  if (error instanceof InboundWebhookConfigConflictError)
+    return new InboundWebhookManageError('conflict', error.message);
   if (error instanceof GenericWebhookError)
     return error.code === 'not_found'
       ? notFound()
-      : new InboundWebhookManageError('bad_request', error.message);
+      : error.code === 'route_limit'
+        ? new InboundWebhookManageError('rate_limited', error.message)
+        : new InboundWebhookManageError('bad_request', error.message);
   if (error instanceof ChannelDeliveryError)
     return new InboundWebhookManageError('bad_request', error.message);
   if (error instanceof InboundWebhookLimitError)
@@ -200,6 +214,14 @@ export class InboundWebhookManager {
     });
   }
 
+  deliveryTargets(agentId: string): Promise<InboundWebhookDeliveryTargets> {
+    return guard(async () => {
+      await this.assertEnabled();
+      await this.assertAgentAccess(agentId, 'edit');
+      return listAgentDeliveryTargets(this.db, this.ownScope, agentId);
+    });
+  }
+
   /** A custom webhook for an agent the caller may edit, with its key: the only time it is shown. */
   create(
     input: GenericWebhookChanges & { agentId: string },
@@ -207,10 +229,7 @@ export class InboundWebhookManager {
     return guard(async () => {
       await this.assertEnabled();
       await this.assertAgentAccess(input.agentId, 'edit');
-      const { row, secret } = await createGenericWebhook(this.db, this.ownScope, {
-        ...input,
-        delivery: input.delivery ?? undefined,
-      });
+      const { row, secret } = await createGenericWebhook(this.db, this.ownScope, input);
       await this.audit('webhook.created', row, {
         autoApprove: row.config.autoApprove,
         ...(row.config.delivery && { channelId: row.config.delivery.channelId }),
@@ -239,7 +258,9 @@ export class InboundWebhookManager {
       const updated = await updateGenericWebhook(this.db, row, input);
       await this.audit('webhook.updated', updated, {
         ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
-        ...(input.delivery !== undefined && { channelId: input.delivery?.channelId ?? null }),
+        ...(input.delivery !== undefined && {
+          channelId: updated.config.delivery?.channelId ?? null,
+        }),
         ...(paused !== undefined && { paused }),
       });
       return this.item(updated);
@@ -266,6 +287,55 @@ export class InboundWebhookManager {
     if (!updated) throw notFound();
     await this.audit('webhook.updated', updated, { renamed: true });
     return this.item(updated);
+  }
+
+  /** Add or update a Layer 2 Channel delivery route on a custom webhook. */
+  upsertRoute(
+    id: string,
+    input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
+  ): Promise<{ item: InboundWebhookItem; route: InboundWebhookRouteItem }> {
+    return guard(async () => {
+      const row = await this.manageableGeneric(id);
+      await this.assertAgentAccess(row.agentId, 'edit');
+      this.assertConfigures(row);
+      const { route, row: updated } = await upsertGenericWebhookRoute(this.db, row, input);
+      await this.audit('webhook.updated', updated, {
+        channelId: route.channelId,
+        routeAction: 'upsert',
+        routeId: route.id,
+      });
+      const item = await this.item(updated);
+      const projected = item.routes?.find((r) => r.id === route.id) ?? {
+        channelId: route.channelId,
+        channelTitle: null,
+        enabled: route.enabled !== false,
+        id: route.id,
+        instructions: route.instructions,
+        projectId: null,
+        threadId: route.threadId ?? null,
+        threadTitle: null,
+      };
+      return { item, route: projected };
+    });
+  }
+
+  /** Remove a Layer 2 Channel delivery route from a custom webhook. */
+  removeRoute(
+    id: string,
+    selector: { channelId?: string; routeId?: string; threadId?: string },
+  ): Promise<InboundWebhookItem> {
+    return guard(async () => {
+      const row = await this.manageableGeneric(id);
+      await this.assertAgentAccess(row.agentId, 'edit');
+      this.assertConfigures(row);
+      const updated = await removeGenericWebhookRoute(this.db, row, selector);
+      await this.audit('webhook.updated', updated, {
+        ...(selector.channelId && { channelId: selector.channelId }),
+        routeAction: 'remove',
+        ...(selector.routeId && { routeId: selector.routeId }),
+      });
+      return this.item(updated);
+    });
   }
 
   /** Remove a webhook of any kind; an MCP Events subscription is also ended on its server. */

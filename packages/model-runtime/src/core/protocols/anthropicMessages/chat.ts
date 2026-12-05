@@ -13,6 +13,7 @@ import { StreamingResponse } from '../../../utils/response';
 import type { AnthropicCompatibleFactoryOptions } from '../../anthropicCompatible';
 import type { AnthropicCompatibleRuntimeContext } from '../../anthropicCompatible/context';
 import { readableFromAsyncIterable } from '../../streams/protocol';
+import { anchorToolsInToolResults } from '../../toolResultAnchoring';
 import {
   initializeAnthropicDiagnostics,
   observeAnthropicStream,
@@ -39,10 +40,19 @@ export const chatViaMessages = async (
 
   log('chat called with model: %s, stream: %s', payload.model, payload.stream ?? true);
 
+  const anchored =
+    options?.toolActivationPlan &&
+    factory.chatCompletion?.anchorToolsInToolResults?.({
+      baseURL: runtime.baseURL,
+      model: payload.model,
+      options: runtime._options,
+    })
+      ? await anchorToolsInToolResults(payload, options.toolActivationPlan)
+      : payload;
   const build = (input: ChatStreamPayload) => handlePayload(input, runtime._options);
   const { body: postPayload, headers } = await prepareAnthropicToolChanges(
     runtime,
-    payload,
+    anchored,
     options,
     build,
   );

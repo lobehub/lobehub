@@ -195,8 +195,16 @@ export default {
     'This connector needs to be correctly configured before it can be used. Please check if your configuration is correct',
   'response.ProviderContentModeration':
     'Content policy check failed. Revise your prompt and try again.',
+  'response.ProviderContentModerationChatText':
+    "The provider's safety policy blocked this request without giving a reason. Try adjusting your message, or switch to another model or Agent.",
+  'response.ProviderContentModerationChatWithImage':
+    "The provider's safety policy blocked this request without giving a reason. Try a different image, or switch to another model or Agent.",
   'response.ProviderContentModerationWarning':
     'Repeated content policy rejections detected. Please revise your prompt before retrying.',
+  'response.ProviderImageContentModeration':
+    'This generation was blocked by a safety policy, and no specific reason was given. Try adjusting the description, using a different reference image, or switching to another image model.',
+  'response.ProviderImageContentModerationWarningChat':
+    'Repeated safety rejections detected. Another one may pause image models for a while. Try adjusting your message, or switch to another model or Agent.',
   'response.ProviderImageContentModerationWarning':
     'Repeated image safety rejections detected. Similar prompts may temporarily pause image generation.',
   'response.ProviderImageContentModerationCooldown':
@@ -209,6 +217,7 @@ export default {
     "Couldn't reach a run device for this agent. Connect a device, or configure the device gateway on the server, then try again.",
   'response.AccountPoolUnavailable':
     'No account in the account pool can take this run right now. Check the pool, then try again.',
+  'response.DeviceRejected': 'The device declined to start this run.',
   'response.DeviceResponseTimeout':
     "The device didn't respond in time. It may be offline or asleep, or it may still be starting this run. Check that the device is connected and whether this run is already in progress, then try again.",
   'response.RemoteServerOffline':

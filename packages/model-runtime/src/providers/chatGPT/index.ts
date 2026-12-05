@@ -21,6 +21,12 @@ interface ChatGPTAdditionalToolsInput {
   type: 'additional_tools';
 }
 
+// The Codex backend routes cache affinity by the session-id header (codex-rs core/src/client.rs
+// pins it to the prompt cache key). The client-level id is random per runtime, and a runtime is
+// built per agent step, so every step would otherwise land on a cold cache.
+const cacheAffinityHeaders = (promptCacheKey: string | undefined): Record<string, string> =>
+  promptCacheKey ? { 'session-id': promptCacheKey } : {};
+
 const isResponsesLiteModel = (model: string | undefined) =>
   !!model && CHATGPT_RESPONSES_LITE_MODEL_IDS.has(model);
 
@@ -98,8 +104,11 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
             return Object.keys(reasoningWithoutMode).length > 0 ? reasoningWithoutMode : undefined;
           })();
 
+      const affinityHeaders = cacheAffinityHeaders(subscriptionPayload.prompt_cache_key);
+
       if (!isResponsesLiteModel(subscriptionPayload.model)) {
         return {
+          headers: affinityHeaders,
           payload:
             reasoning === undefined ? subscriptionPayload : { ...subscriptionPayload, reasoning },
         };
@@ -133,7 +142,7 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
           : [];
 
       return {
-        headers: { [CHATGPT_RESPONSES_LITE_HEADER]: 'true' },
+        headers: { ...affinityHeaders, [CHATGPT_RESPONSES_LITE_HEADER]: 'true' },
         payload: {
           ...rest,
           input: [

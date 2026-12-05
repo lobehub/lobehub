@@ -17,13 +17,14 @@ import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { dataSelectors, useConversationStore } from '../../../store';
-import { isImageReadTool } from '../toolRenderRules';
+import { isImageReadTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
 import Inspectors from './Inspector';
 import { hasToolResultBody } from './toolResultBody';
 import { useArmOnInteraction } from './useArmOnInteraction';
 import { useToolExpandState } from './useToolExpandState';
+import ViewToolBody from './ViewToolBody';
 
 const Debug = dynamic(() => import('./Debug'), {
   loading: () => <Skeleton height={300} width={'100%'} />,
@@ -75,8 +76,9 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const isPending = intervention?.status === 'pending';
   const isReject = intervention?.status === 'rejected';
   const isAbort = intervention?.status === 'aborted';
+  const isView = !!tool && isViewTool(tool);
   const needExpand =
-    (renderDisplayControl !== 'collapsed' && !foldImageRead) || isPending || isMcpApp;
+    (renderDisplayControl !== 'collapsed' && !foldImageRead) || isPending || isMcpApp || isView;
   const isAlwaysExpand = renderDisplayControl === 'alwaysExpand' && !foldImageRead;
 
   const { handleExpand, setShowDebug, showDebug, showToolRender } = useToolExpandState({
@@ -133,6 +135,60 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
   const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
 
+  const detail = (
+    <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
+      <Detail
+        apiName={apiName}
+        arguments={requestArgs}
+        disableEditing={disableEditing}
+        identifier={identifier}
+        intervention={intervention}
+        isArgumentsStreaming={isArgumentsStreaming}
+        isToolCalling={isToolCalling}
+        messageId={assistantMessageId}
+        result={result}
+        showCustomToolRender={showCustomToolRender}
+        toolCallId={id}
+        toolMessageId={toolMessageId}
+        type={type}
+      />
+    </SafeBoundary>
+  );
+
+  if (isView && hasFinishedResult && !hasError && !isPending) {
+    return (
+      <ViewToolBody
+        actions={
+          !disableEditing && (
+            <Actions
+              assistantMessageId={assistantMessageId}
+              canToggleCustomToolRender={canToggleCustomToolRender}
+              identifier={identifier}
+              setShowCustomToolRender={setShowCustomToolRender}
+              setShowDebug={setShowDebug}
+              showCustomToolRender={showCustomToolRender}
+              showDebug={showDebug}
+            />
+          )
+        }
+      >
+        {showDebug && (
+          <Debug
+            apiName={apiName}
+            identifier={identifier}
+            intervention={intervention}
+            requestArgs={requestArgs}
+            result={result}
+            toolCallId={id}
+            toolMessageId={toolMessageId}
+            type={type}
+          />
+        )}
+        {detail}
+      </ViewToolBody>
+    );
+  }
+
   return (
     <div {...armProps}>
       <Accordion
@@ -167,23 +223,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
                     type={type}
                   />
                 )}
-                <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
-                  <Detail
-                    apiName={apiName}
-                    arguments={requestArgs}
-                    disableEditing={disableEditing}
-                    identifier={identifier}
-                    intervention={intervention}
-                    isArgumentsStreaming={isArgumentsStreaming}
-                    isToolCalling={isToolCalling}
-                    messageId={assistantMessageId}
-                    result={result}
-                    showCustomToolRender={showCustomToolRender}
-                    toolCallId={id}
-                    toolMessageId={toolMessageId}
-                    type={type}
-                  />
-                </SafeBoundary>
+                {detail}
                 <Divider dashed style={{ marginBottom: 0, marginTop: 8 }} />
               </Flexbox>
             ),

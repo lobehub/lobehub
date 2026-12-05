@@ -3,6 +3,8 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import { SkeletonBar } from '@/components/Skeleton';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 import { agentGridStyles } from './AgentSection';
 import MarketCard from './MarketCard';
@@ -13,7 +15,7 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: 12,
     minWidth: 0,
-    paddingBlock: 8,
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: 8,
   },
   text: {
@@ -32,7 +34,7 @@ const BLURB_WIDTHS = ['82%', '70%', '90%', '64%'];
 /** One list row: picture tile, name and blurb lines, and the "+" at the end. */
 export const AgentRowSkeleton = memo<{ index?: number }>(({ index = 0 }) => (
   <div {...stylex.props(styles.row)}>
-    <SkeletonBar height={40} radius={10} width={40} />
+    <SkeletonBar height={densityVars.listIconSize} radius={10} width={densityVars.listIconSize} />
     <span {...stylex.props(styles.text)}>
       <SkeletonBar height={14} width={NAME_WIDTHS[index % NAME_WIDTHS.length]} />
       <SkeletonBar height={12} width={BLURB_WIDTHS[index % BLURB_WIDTHS.length]} />
@@ -58,7 +60,12 @@ AgentGridSkeleton.displayName = 'MarketplaceAgentGridSkeleton';
 export const AgentSectionSkeleton = memo<{ count?: number }>(({ count = 4 }) => (
   <Flexbox gap={8}>
     <div {...stylex.props(agentGridStyles.divider)} />
-    <Flexbox horizontal align={'center'} justify={'space-between'} paddingBlock={8}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      justify={'space-between'}
+      paddingBlock={densityVars.spaceSm}
+    >
       <SkeletonBar height={16} width={96} />
       <SkeletonBar height={14} width={56} />
     </Flexbox>
@@ -72,14 +79,18 @@ AgentSectionSkeleton.displayName = 'MarketplaceAgentSectionSkeleton';
 export const FeaturedSkeleton = memo(() => (
   <Flexbox gap={8}>
     <div {...stylex.props(agentGridStyles.divider)} />
-    <Flexbox paddingBlock={8}>
+    <Flexbox paddingBlock={densityVars.spaceSm}>
       <SkeletonBar height={16} width={64} />
     </Flexbox>
     <div {...stylex.props(agentGridStyles.cards)}>
       {Array.from({ length: 3 }, (_, index) => (
         <MarketCard gap={8} key={index}>
           <Flexbox horizontal justify={'space-between'}>
-            <SkeletonBar height={48} radius={12} width={48} />
+            <SkeletonBar
+              height={densityVars.cardIconSize}
+              radius={12}
+              width={densityVars.cardIconSize}
+            />
             <SkeletonBar height={24} radius={6} width={24} />
           </Flexbox>
           <SkeletonBar height={14} width={NAME_WIDTHS[index]} />

@@ -1,3 +1,4 @@
+import { A2uiApiName, A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
@@ -44,14 +45,25 @@ export const isImageOutputTool = (tool: ChatToolPayloadWithResult): boolean => {
 export const isProposedPlanTool = (tool: ChatToolPayloadWithResult): boolean =>
   tool.identifier === 'codex' && tool.apiName === 'proposed_plan';
 
-const deliverableTools = new Set<string>();
+export const isDeliverableTool = (tool: ChatToolPayloadWithResult): boolean =>
+  isImageOutputTool(tool) || isProposedPlanTool(tool);
 
-export const registerDeliverableTool = (identifier: string) => {
-  deliverableTools.add(identifier);
+const viewApis = new Map<string, Set<string>>();
+
+export const registerViewTool = (identifier: string, apiNames: string[]) => {
+  viewApis.set(identifier, new Set([...(viewApis.get(identifier) ?? []), ...apiNames]));
 };
 
-export const isDeliverableTool = (tool: ChatToolPayloadWithResult): boolean =>
-  isImageOutputTool(tool) || isProposedPlanTool(tool) || deliverableTools.has(tool.identifier);
+const isA2uiCardTool = (tool: ChatToolPayloadWithResult): boolean =>
+  tool.identifier === A2uiIdentifier &&
+  tool.apiName === A2uiApiName.renderUI &&
+  !!(tool.result?.state as { surface?: unknown } | undefined)?.surface;
+
+const isRegisteredViewTool = (tool: ChatToolPayloadWithResult): boolean =>
+  !!viewApis.get(tool.identifier)?.has(tool.apiName) && !!tool.result && !tool.result.error;
+
+export const isViewTool = (tool: ChatToolPayloadWithResult): boolean =>
+  isA2uiCardTool(tool) || isRegisteredViewTool(tool);
 
 /**
  * Any tool whose result carries an image, output or read. Drives the workflow
@@ -71,7 +83,7 @@ export const isMcpAppTool = (tool: ChatToolPayloadWithResult): boolean =>
 
 /** Tools that surface on their own between collapsed workflow runs. */
 export const isBreakoutTool = (tool: ChatToolPayloadWithResult): boolean =>
-  isImageBearingTool(tool) || isMcpAppTool(tool) || isProposedPlanTool(tool);
+  isImageBearingTool(tool) || isMcpAppTool(tool) || isProposedPlanTool(tool) || isViewTool(tool);
 
 /**
  * A tool that only READ an image (Claude Code `Read`, `readFile`, a browser
@@ -100,7 +112,7 @@ export const getBreakoutPredicate = ({
 }: BreakoutToolOptions): ((tool: ChatToolPayloadWithResult) => boolean) => {
   const isImageBreakout = showImageReads ? isImageBearingTool : isImageOutputTool;
   const isOutputBreakout = (tool: ChatToolPayloadWithResult) =>
-    isImageBreakout(tool) || isProposedPlanTool(tool);
+    isImageBreakout(tool) || isProposedPlanTool(tool) || isViewTool(tool);
 
   return enableMcpApps ? (tool) => isOutputBreakout(tool) || isMcpAppTool(tool) : isOutputBreakout;
 };

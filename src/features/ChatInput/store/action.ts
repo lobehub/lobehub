@@ -98,10 +98,13 @@ export const store: CreateStore = (publicState) => (set, get) => ({
     // through this same path with whatever the composer holds by then, so an edit made
     // while waiting is sent too and a failed upload is left for the host to drop.
     const uploadKey = get().uploadContextKey ?? get().contextSelectionKey;
+    const queueSendWhileUploading = get().queueSendWhileUploading;
     if (
-      get().queueSendWhileUploading &&
+      queueSendWhileUploading &&
       uploadKey &&
-      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState())
+      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState()) &&
+      (typeof queueSendWhileUploading !== 'function' ||
+        queueSendWhileUploading({ editorData: get().getJSONState() }))
     ) {
       const queued = { draftKey: get().draftKey, unsubscribe: () => {} };
       set({ uploadQueuedSend: queued });

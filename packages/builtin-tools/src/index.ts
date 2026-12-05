@@ -57,7 +57,7 @@ import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
-import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
+import { WebhookDeliveryManifest, WebhookManifest } from '@lobechat/builtin-tool-webhook';
 import { WorkManifest } from '@lobechat/builtin-tool-work';
 import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
 import { isDesktop, RECOMMENDED_SKILLS, RecommendedSkillType } from '@lobechat/const';
@@ -474,6 +474,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: WebhookManifest.identifier,
     manifest: WebhookManifest,
+    type: 'builtin',
+  },
+  {
+    // Runtime-injected only during routed webhook runs (`waker.ts`): never user-discoverable,
+    // never shown in the Tools popover, and never exposed to share visitors.
+    discoverable: false,
+    hidden: true,
+    identifier: WebhookDeliveryManifest.identifier,
+    manifest: WebhookDeliveryManifest,
     type: 'builtin',
   },
   {
