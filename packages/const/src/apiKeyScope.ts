@@ -336,8 +336,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // under, so any key — however narrow — can tell where its calls land
   auth: 'open',
   // `artboard:*` is internal, so restricted keys stay out; a device run's caller
-  // token drives artboards through `lh artboard`. Publishing stays blocked in
-  // TRPC_BLOCKED_PATH_PREFIXES.
+  // token drives artboards through `lh artboard`, publishing included (the
+  // router still requires a workspace member for it)
   artboard: rw('artboard:read', 'artboard:write'),
   artifactShare: rw('chat:read', null),
   // decrypts stored bot/messenger credentials and calls external channel APIs.
@@ -649,10 +649,6 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
  * blocked here by path prefix.
  */
 export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
-  // publishing opens a public site from the artboard's stored files, as
-  // `canvas` does; the user decides that in LobeHub
-  'artboard.publish',
-  'artboard.unpublish',
   // both return an unrestricted user JWT that passes `oidcAuth` as
   // non-API-key auth and would bypass the scope guard entirely
   'aiAgent.issueGatewayUserToken',

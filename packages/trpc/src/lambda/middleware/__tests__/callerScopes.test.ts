@@ -48,6 +48,7 @@ const testRouter = trpc.router({
     create: authed.mutation(() => 'created'),
     list: authed.query(() => 'artboards'),
     publish: authed.mutation(() => 'published'),
+    unpublish: authed.mutation(() => 'unpublished'),
   }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
@@ -123,15 +124,13 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
 
   /**
    * Regression: the guide sends device runs to `lh artboard`, and the caller scopes refused
-   * every artboard route. Publishing opens a public site, so it stays the user's call.
+   * every artboard route.
    */
-  it('reaches artboards, but cannot publish one', async () => {
+  it('reaches artboards, publishing included', async () => {
     await expect(caller().artboard.list()).resolves.toBe('artboards');
     await expect(caller().artboard.create()).resolves.toBe('created');
-    await expect(caller().artboard.publish()).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-      message: expect.stringContaining('Ask the user to do this in LobeHub'),
-    });
+    await expect(caller().artboard.publish()).resolves.toBe('published');
+    await expect(caller().artboard.unpublish()).resolves.toBe('unpublished');
   });
 
   /**
