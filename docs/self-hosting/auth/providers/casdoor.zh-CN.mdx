@@ -21,10 +21,16 @@ tags:
   3. 配置应用：
      - Name: `LobeHub`
      - Organization: 选择你的组织
-     - Redirect URLs: 添加回调 URL
+     - Redirect URLs: 添加回调 URL 和登出重定向 URL
 
   <Callout type={'info'}>
     **回调 URL 格式**: `https://your-domain.com/api/auth/callback/casdoor`
+
+    **登出重定向 URL 格式**: `https://your-domain.com/signin`
+
+    退出登录时，LobeHub 会携带 `post_logout_redirect_uri`（指向 `/signin`）跳转到
+    Casdoor 的登出端点。Casdoor 只会重定向到 **Redirect URLs** 中已注册的 URL，
+    因此需要同时添加两个 URL，否则浏览器会停在 Casdoor 的 JSON 登出响应页面上。
   </Callout>
 
   4. 保存并记下 **Client ID** 和 **Client Secret**
@@ -120,11 +126,14 @@ AUTH_CASDOOR_ISSUER=https://auth.example.com
 
 2. 在 Casdoor 中允许回调地址为 LobeHub 的地址：
 
-请在 Casdoor 的 Web 面板的 `身份认证 -> 应用` -> `<应用ID，默认为 app-built-in>` -> `重定向URL` 中添加一行：
+请在 Casdoor 的 Web 面板的 `身份认证 -> 应用` -> `<应用ID，默认为 app-built-in>` -> `重定向URL` 中添加：
 
 ```
 https://lobe.example.com/api/auth/callback/casdoor
+https://lobe.example.com/signin
 ```
+
+其中 `/signin` 是退出登录后的重定向目标：缺少该项时，Casdoor 会以 JSON 响应应答登出请求，浏览器停留在 Casdoor 页面。
 
 3. Casdoor 需要在环境变量中提供访问的 Origin 信息：
 
