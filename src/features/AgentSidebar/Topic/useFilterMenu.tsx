@@ -69,7 +69,8 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
       { type: 'divider' as const },
       {
         children: [
-          sourceFilterItem(),
+          // Sources are an agent setting; a project list spans agents.
+          ...(scope ? [] : [sourceFilterItem()]),
           // A project spans agents and devices; narrow its topics by either.
           ...projectFilterItems(),
           {

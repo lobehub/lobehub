@@ -3,6 +3,7 @@ import type { TopicQuerySortBy } from '@lobechat/types';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+  normalizeSidebarTopicSources,
   type SidebarTopicSource,
   sidebarTopicTriggerFilter,
 } from '@/const/topic';
@@ -85,6 +86,16 @@ export const getTopicGroupModeForAgent = (agentId?: string): TopicGroupMode => {
   });
 };
 
+/** Topic sources one agent's sidebar lists (agent config, else the default). */
+export const getTopicSourcesForAgent = (agentId?: string): SidebarTopicSource[] => {
+  const agentState = useAgentStore.getState();
+  const config = agentId
+    ? agentSelectors.getAgentConfigById(agentId)(agentState)
+    : agentSelectors.currentAgentConfig(agentState);
+
+  return normalizeSidebarTopicSources(config?.chatConfig?.topicSources);
+};
+
 /**
  * The exact params the agent sidebar will ask for, computed without React so a
  * route loader can hydrate the persisted page before the first paint.
@@ -111,7 +122,7 @@ export const getSidebarTopicListParams = (session: {
       onlyMine:
         !!getActiveWorkspaceId() &&
         systemStatusSelectors.topicOnlyMine(groupId ?? agentId)(globalState),
-      sources: preferenceSelectors.topicSources(userState),
+      sources: getTopicSourcesForAgent(agentId),
       topicGroupMode: getTopicGroupModeForAgent(agentId),
     }),
     agentId,

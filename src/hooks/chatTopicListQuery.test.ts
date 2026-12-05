@@ -203,6 +203,18 @@ describe('getSidebarTopicListParams', () => {
     expect(getSidebarTopicListParams({ agentId: 'agent-7' })?.sortBy).toBe('status');
   });
 
+  it("asks for the route agent's own topic sources, not another agent's", () => {
+    agentStateMock.activeAgentId = 'some-other-agent';
+    agentStateMock.agentMap['agent-7'] = { chatConfig: { topicSources: ['bot', 'webhook'] } };
+
+    expect(getSidebarTopicListParams({ agentId: 'agent-7' })).toMatchObject({
+      includeTriggers: ['bot', 'webhook'],
+    });
+    expect(getSidebarTopicListParams({ agentId: 'agent-8' })?.excludeTriggers).toEqual(
+      sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+    );
+  });
+
   it("carries the route agent's own only-mine choice into the pre-paint request", () => {
     globalStateMock.topicOnlyMineByAgent = { 'agent-7': true };
 

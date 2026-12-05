@@ -76,7 +76,6 @@ vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: typeof userFixture) => unknown) => selector(userFixture),
 }));
 vi.mock('@/store/user/selectors', () => ({
-  preferenceSelectors: { topicSources: () => ['chat', 'bot'] },
   userProfileSelectors: { userId: (s: typeof userFixture) => s.userId },
 }));
 vi.mock('@/hooks/useTopicOnlyMine', () => ({

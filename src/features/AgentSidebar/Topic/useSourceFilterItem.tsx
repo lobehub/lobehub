@@ -15,8 +15,8 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SIDEBAR_TOPIC_SOURCES, type SidebarTopicSource } from '@/const/topic';
-import { useUserStore } from '@/store/user';
-import { preferenceSelectors } from '@/store/user/selectors';
+
+import { useAgentTopicSources } from './hooks/useAgentTopicSources';
 
 const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
   api: Braces,
@@ -29,15 +29,12 @@ const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
 
 /**
  * "Source" submenu for the agent topic filter menu: which triggers (chat, bot,
- * webhook, API, task, eval) the sidebar lists. Multi-select, stored as a user
- * preference; at least one source stays picked.
+ * webhook, API, task, eval) the active agent's sidebar lists. Multi-select,
+ * stored on the agent; at least one source stays picked.
  */
 export const useSourceFilterItem = (): (() => DropdownItem) => {
   const { t } = useTranslation('topic');
-  const [sources, updatePreference] = useUserStore((s) => [
-    preferenceSelectors.topicSources(s),
-    s.updatePreference,
-  ]);
+  const { sources, updateSources } = useAgentTopicSources();
 
   return useCallback(() => {
     const labelOf = (source: SidebarTopicSource) =>
@@ -61,7 +58,7 @@ export const useSourceFilterItem = (): (() => DropdownItem) => {
             const next = selected
               ? sources.filter((item) => item !== source)
               : SIDEBAR_TOPIC_SOURCES.filter((item) => item === source || sources.includes(item));
-            updatePreference({ topicSources: next });
+            void updateSources(next);
           },
         };
       }),
@@ -70,5 +67,5 @@ export const useSourceFilterItem = (): (() => DropdownItem) => {
       label: t('filter.bySource', { value }),
       type: 'submenu' as const,
     };
-  }, [sources, updatePreference, t]);
+  }, [sources, updateSources, t]);
 };

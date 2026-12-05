@@ -27,6 +27,10 @@ vi.mock('@/hooks/useTopicOnlyMine', () => ({
   },
 }));
 
+vi.mock('@/features/AgentSidebar/Topic/hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: ['chat', 'bot'], updateSources: vi.fn() }),
+}));
+
 vi.mock('@/features/AgentSidebar/Topic/hooks/useAgentTopicGroupMode', () => ({
   useAgentTopicGroupMode: () => ({ topicGroupMode: mocks.topicGroupMode }),
 }));
@@ -67,7 +71,6 @@ vi.mock('@/store/user', () => ({
 vi.mock('@/store/user/selectors', () => ({
   preferenceSelectors: {
     topicIncludeCompleted: () => mocks.topicIncludeCompleted,
-    topicSources: () => ['chat', 'bot'],
   },
 }));
 

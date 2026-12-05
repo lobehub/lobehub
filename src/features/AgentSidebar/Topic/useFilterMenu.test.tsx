@@ -14,6 +14,11 @@ const preferenceMock = vi.hoisted(() => ({
   updatePreference: vi.fn(),
 }));
 const updateAgentModeMock = vi.hoisted(() => vi.fn());
+const updateSourcesMock = vi.hoisted(() => vi.fn());
+
+vi.mock('./hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: ['chat', 'bot'], updateSources: updateSourcesMock }),
+}));
 const workspaceMock = vi.hoisted(() => ({
   hasActiveWorkspace: false,
   ownerId: 'agent-1' as string | undefined,
@@ -63,7 +68,6 @@ vi.mock('@/store/user/selectors', () => ({
   preferenceSelectors: {
     topicSortBy: () => preferenceMock.topicSortBy,
     topicIncludeCompleted: () => preferenceMock.topicIncludeCompleted,
-    topicSources: () => ['chat', 'bot'],
   },
 }));
 
@@ -109,14 +113,13 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     ]);
   });
 
-  it('puts the status and device filters ahead of the archived toggle inside a project', () => {
+  it('puts the status and device filters ahead of the archived toggle inside a project, without the agent-level source filter', () => {
     scopeMock.scope = { projectId: 'prj-1' };
 
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
     const filter = result.current().find((item: any) => item.key === 'filter') as any;
 
     expect(filter.children.map((child: any) => child.key)).toEqual([
-      'filter-source',
       'filter-status',
       'filter-device',
       'showCompleted',
@@ -142,11 +145,9 @@ describe('useTopicFilterDropdownMenu group modes', () => {
 
     expect(option('source-chat').disabled).toBe(false);
     option('source-webhook').onClick();
-    expect(preferenceMock.updatePreference).toHaveBeenCalledWith({
-      topicSources: ['chat', 'bot', 'webhook'],
-    });
+    expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'bot', 'webhook']);
     option('source-chat').onClick();
-    expect(preferenceMock.updatePreference).toHaveBeenCalledWith({ topicSources: ['bot'] });
+    expect(updateSourcesMock).toHaveBeenCalledWith(['bot']);
   });
 });
 

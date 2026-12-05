@@ -1,4 +1,5 @@
 import { useAgentTopicGroupMode } from '@/features/AgentSidebar/Topic/hooks/useAgentTopicGroupMode';
+import { useAgentTopicSources } from '@/features/AgentSidebar/Topic/hooks/useAgentTopicSources';
 import {
   deriveSidebarTopicListQuery,
   type SidebarTopicListQuery,
@@ -27,7 +28,7 @@ import { preferenceSelectors } from '@/store/user/selectors';
 const useChatTopicListQuery = (ownerId?: string): SidebarTopicListQuery => {
   const includeCompleted = useUserStore(preferenceSelectors.topicIncludeCompleted);
   const onlyMine = useTopicOnlyMine(ownerId);
-  const sources = useUserStore(preferenceSelectors.topicSources);
+  const { sources } = useAgentTopicSources(ownerId);
   const activeGroupId = useChatStore((s) => s.activeGroupId);
   const { topicGroupMode } = useAgentTopicGroupMode();
 
