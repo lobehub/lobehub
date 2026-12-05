@@ -189,8 +189,11 @@ const fitStill = async (
   image: EmojiImage,
   meta: Sharp.Metadata,
 ): Promise<FittedEmoji> => {
-  const width = meta.width ?? 0;
-  const height = meta.height ?? 0;
+  // EXIF orientation 5–8 turns the picture a quarter: `.rotate()` below swaps width and height,
+  // so the size to fit is the upright one.
+  const quarterTurn = (meta.orientation ?? 1) >= 5;
+  const width = (quarterTurn ? meta.height : meta.width) ?? 0;
+  const height = (quarterTurn ? meta.width : meta.height) ?? 0;
   if (image.buffer.length <= EMOJI_MAX_BYTES && Math.max(width, height) <= EMOJI_STILL_SIDE)
     return { ...image, animated: false, height, width };
 

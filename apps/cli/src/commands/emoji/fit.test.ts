@@ -79,4 +79,17 @@ describe('fitEmoji', () => {
       width: 240,
     });
   });
+
+  it('fits a quarter-turned photo by its upright size', async () => {
+    const buffer = await sharp({
+      create: { background: '#0a0', channels: 3, height: 800, width: 1200 },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const fitted = await fitEmoji({ buffer, fileName: 'p.jpg', fileType: 'image/jpeg' });
+    expect(fitted).toMatchObject({ height: 480, width: 320 });
+    const meta = await sharp(fitted.buffer).metadata();
+    expect([meta.width, meta.height]).toEqual([320, 480]);
+  });
 });
