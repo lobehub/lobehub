@@ -125,6 +125,13 @@ export interface MessageTransport {
   /** Read one tool row by primary key, without projecting away its stored result. */
   getToolMessage: (id: string) => Promise<RuntimeToolMessage | undefined>;
   query: (params?: QueryMessagesInput, options?: QueryMessagesOptions) => Promise<UIChatMessage[]>;
+  /**
+   * The host reads the conversation back into `state.messages` at the start of
+   * every step, replacing whatever the previous step left there. An executor
+   * may then keep its own writes in memory instead of re-reading the whole
+   * topic to pick them up: that read would be discarded a moment later.
+   */
+  rehydratesAtStepEntry?: boolean;
   update: (id: string, params: Partial<UpdateMessageParams>) => Promise<void>;
   updatePluginState: (id: string, state: Record<string, any>) => Promise<void>;
   /**

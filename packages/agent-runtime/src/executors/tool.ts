@@ -29,6 +29,7 @@ import {
 } from '../utils/discoveredAgentFiles';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { settleAbortedToolRows } from './abortedToolRows';
+import { hasNonPersistedMessage, withBatchToolRows } from './batchToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
@@ -48,6 +49,8 @@ interface ToolResultEntry {
   data: ToolRunResult;
   executionTime: number;
   isSuccess: boolean;
+  /** Server verdict that withheld the result; its row is marked rejected. */
+  resultBlocked?: boolean;
   /** Tool message this result was persisted to — provenance for Work versions. */
   sourceMessageId?: string;
   toolCall: ChatToolPayload;
@@ -819,6 +822,12 @@ export const callToolsBatch =
     const deferredTools: ChatToolPayload[] = [];
     // `tool_call_id → placeholder message id` for the deferred tools in this batch.
     const deferredToolMessageIds: Record<string, string> = {};
+    /**
+     * Set when a call's row holds something this executor did not write — the
+     * transport or tool persisted it, merged into a transport-owned row, or a
+     * replay restored it — so only a DB read shows the row as stored.
+     */
+    let rowsWrittenElsewhere = false;
     const toolsToExecute = serverTools.length > 0 ? serverTools : toolsCalling;
     // `state.messages` is the snapshot from before the batch, so a todo call
     // rebuilt from it alone would miss its siblings' writes: `clearTodos` then
@@ -929,6 +938,14 @@ export const callToolsBatch =
           type: 'tool_end',
         });
 
+        if (
+          execution.toolMessageId ||
+          execution.resultPersisted ||
+          replays.get(tool.id)?.execution
+        ) {
+          rowsWrittenElsewhere = true;
+        }
+
         let toolMessageId: string;
         if (execution.toolMessageId) {
           toolMessageId = execution.toolMessageId;
@@ -978,6 +995,7 @@ export const callToolsBatch =
           sourceMessageId: toolMessageId,
           toolCall: tool,
           toolCallId: tool.id,
+          resultBlocked: execution.resultBlocked,
           workRegistration: executionResult.workRegistration,
         };
 
@@ -1093,15 +1111,41 @@ export const callToolsBatch =
       stepCount: state.stepCount,
     });
 
-    newState.messages = await host.transports.messages.query(
-      {
-        agentId: state.origin?.agentId,
-        groupId: state.origin?.groupId,
-        threadId: state.origin?.threadId,
-        topicId: state.origin?.topicId,
-      },
-      { flatten: true, resolveAssetUrls: true },
-    );
+    // A host that rehydrates at step entry overwrites this list before the next
+    // `call_llm` reads it, so a whole-topic read here only feeds the rest of
+    // this step — about 12% of production full-row message reads (T-15307).
+    // Keep the read whenever memory cannot match what the DB now holds: rows
+    // another party wrote, calls without a row of this batch (aborted, failed,
+    // deferred, client), or a working set the host will not rehydrate.
+    const keepRowsInMemory =
+      host.transports.messages.rehydratesAtStepEntry === true &&
+      !!state.origin?.agentId &&
+      !!state.origin?.topicId &&
+      !hasNonPersistedMessage(state.messages) &&
+      !rowsWrittenElsewhere &&
+      toSettle.length === 0 &&
+      deferredTools.length === 0 &&
+      clientTools.length === 0 &&
+      toolResults.length === toolsToExecute.length;
+    newState.messages = keepRowsInMemory
+      ? withBatchToolRows(
+          newState.messages,
+          toolResults.map((entry) => ({
+            result: entry.data,
+            resultBlocked: entry.resultBlocked,
+            toolCall: entry.toolCall,
+            toolMessageId: entry.sourceMessageId!,
+          })),
+        )
+      : await host.transports.messages.query(
+          {
+            agentId: state.origin?.agentId,
+            groupId: state.origin?.groupId,
+            threadId: state.origin?.threadId,
+            topicId: state.origin?.topicId,
+          },
+          { flatten: true, resolveAssetUrls: true },
+        );
     newState.lastModified = nowIso();
 
     // Deferred tools stay out of this: they are alive elsewhere (device /
