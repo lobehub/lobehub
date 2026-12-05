@@ -49,7 +49,8 @@ vi.mock('@/components/DragUploadZone/DragUploadProvider', async () => {
   };
 });
 
-vi.mock('@/const/version', () => ({
+vi.mock('@/const/version', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/const/version')>()),
   isDesktop: false,
 }));
 
