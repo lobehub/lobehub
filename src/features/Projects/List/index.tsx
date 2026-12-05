@@ -78,6 +78,13 @@ const VIEW_MODES: { icon: LucideIcon; mode: ProjectListViewMode }[] = [
 /** Width of the trailing action cluster, shared by the column header so the time column lines up. */
 const ACTIONS_WIDTH = 88;
 const TIME_WIDTH = 120;
+/**
+ * Below this list width (phones, a squeezed pane) the row keeps only the name, the
+ * time and the "more" menu, which already holds favorite and rename.
+ */
+const NARROW = '@container project-list (width < 600px)';
+const NARROW_ACTIONS_WIDTH = 28;
+const NARROW_TIME_WIDTH = 76;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actions: css`
@@ -88,6 +95,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     justify-content: flex-end;
 
     width: ${ACTIONS_WIDTH}px;
+
+    ${NARROW} {
+      width: ${NARROW_ACTIONS_WIDTH}px;
+    }
   `,
   action: css`
     opacity: 0.45;
@@ -100,15 +111,40 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   favorited: css`
     opacity: 1;
   `,
+  list: css`
+    container: project-list / inline-size;
+  `,
+  secondary: css`
+    ${NARROW} {
+      display: none;
+    }
+  `,
   header: css`
     padding-block: 0 10px;
     padding-inline: 12px;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
     color: ${cssVar.colorTextTertiary};
+
+    ${NARROW} {
+      gap: 8px !important;
+      padding-inline: 8px;
+    }
+  `,
+  headerActions: css`
+    flex: none;
+    width: ${ACTIONS_WIDTH}px;
+
+    ${NARROW} {
+      width: ${NARROW_ACTIONS_WIDTH}px;
+    }
   `,
   headerTime: css`
     flex: none;
     width: ${TIME_WIDTH}px;
+
+    ${NARROW} {
+      width: ${NARROW_TIME_WIDTH}px;
+    }
   `,
   link: css`
     display: flex;
@@ -119,11 +155,19 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     min-width: 0;
 
     color: inherit;
+
+    ${NARROW} {
+      gap: 10px;
+    }
   `,
   owner: css`
     display: flex;
     flex: none;
     width: 22px;
+
+    ${NARROW} {
+      display: none;
+    }
   `,
   row: css`
     min-height: 60px;
@@ -133,6 +177,11 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: inherit;
 
     transition: background ${cssVar.motionDurationFast};
+
+    ${NARROW} {
+      gap: 8px !important;
+      padding-inline: 8px;
+    }
 
     &:hover {
       background: ${cssVar.colorFillQuaternary};
@@ -165,10 +214,17 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   time: css`
     flex: none;
 
+    overflow: hidden;
+
     width: ${TIME_WIDTH}px;
 
     color: ${cssVar.colorTextTertiary};
+    text-overflow: ellipsis;
     white-space: nowrap;
+
+    ${NARROW} {
+      width: ${NARROW_TIME_WIDTH}px;
+    }
   `,
 }));
 
@@ -222,7 +278,12 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
     // A favorited star stays fully visible so the row shows it is pinned.
     <span
       data-row-action
-      className={cx(styles.action, 'project-row-action', isFavorite && styles.favorited)}
+      className={cx(
+        styles.action,
+        styles.secondary,
+        'project-row-action',
+        isFavorite && styles.favorited,
+      )}
       onClick={stopRowNavigation}
     >
       <ActionIcon
@@ -296,7 +357,7 @@ const ProjectRow = memo<ProjectRowProps>(({ project, showCoordinator, timeField 
         {canManage && (
           <span
             data-row-action
-            className={cx(styles.action, 'project-row-action')}
+            className={cx(styles.action, styles.secondary, 'project-row-action')}
             onClick={stopRowNavigation}
           >
             <ActionIcon
@@ -417,7 +478,7 @@ const ProjectListPage = memo(() => {
         fullWidth
         gap={mobile ? 16 : 28}
         paddingBlock={mobile ? 16 : '40px 48px'}
-        paddingInline={mobile ? 16 : 48}
+        paddingInline={mobile ? 16 : 'clamp(16px, 4vw, 48px)'}
         style={{ maxWidth: 1280 }}
         wrapperStyle={{ flex: 1, overflowY: 'auto' }}
       >
@@ -426,7 +487,7 @@ const ProjectListPage = memo(() => {
           <Flexbox
             horizontal
             align={'center'}
-            flex={mobile ? 1 : 'none'}
+            flex={'1 1 auto'}
             gap={10}
             justify={'flex-end'}
             style={{ minWidth: 0 }}
@@ -493,7 +554,7 @@ const ProjectListPage = memo(() => {
             />
           </Flexbox>
         ) : (
-          <Flexbox>
+          <Flexbox className={styles.list}>
             <Flexbox horizontal align={'center'} className={styles.header} gap={12}>
               <Text fontSize={13} style={{ color: 'inherit', flex: 1 }}>
                 {t('list.column.name')}
@@ -512,7 +573,7 @@ const ProjectListPage = memo(() => {
                   </button>
                 </DropdownMenu>
               </span>
-              <span style={{ flex: 'none', width: ACTIONS_WIDTH }} />
+              <span className={styles.headerActions} />
             </Flexbox>
             {draggable ? (
               <SortableProjectRows projects={filteredProjects} renderRow={renderRow} />
