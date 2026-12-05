@@ -15,6 +15,7 @@ const labels = {
   'engine': 'tab.engine',
   'environment': 'tab.environment',
   'graph': 'agentTab.graph',
+  'inbox': 'tab.inbox',
   'instruction': 'tab.instruction',
   'knowledge': 'tab.knowledge',
   'mail': 'tab.mail',
@@ -49,6 +50,7 @@ describe('getAgentProfileTab', () => {
     ['/agent/agt_1/self-evolving', 'self-evolving'],
     ['/acme/agent/agt_1/deliveries', 'deliveries'],
     ['/agent/agt_1/webhook', 'webhook'],
+    ['/acme/agent/agt_1/inbox', 'inbox'],
     ['/acme/agent/agt_1/opening', 'opening'],
     ['/agent/agt_1/graph', 'graph'],
     ['/acme/agent/agt_1/permission', 'permission'],
@@ -302,6 +304,36 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ]);
   });
 
+  it('swaps environment for the inbox on a hosted agent, which runs on its own platform', () => {
+    const options = buildAgentProfileTabOptions({ ...base, heterogeneous: true, hosted: true });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'profile',
+      'engine',
+      'inbox',
+      'channel',
+      'statistics',
+    ]);
+  });
+
+  it('keeps the inbox off every agent that is not hosted', () => {
+    const options = buildAgentProfileTabOptions({ ...base, heterogeneous: true });
+
+    expect(options.map((option) => option.value)).not.toContain('inbox');
+  });
+
+  it('keeps the inbox for a hosted agent only for members who can configure it', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'statistics',
+      canConfigure: false,
+      heterogeneous: true,
+      hosted: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual(['statistics']);
+  });
+
   it('keeps tools when it owns the current page even if the agent has none', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
@@ -341,7 +373,7 @@ describe('groupAgentProfileTabOptions', () => {
     value,
   });
 
-  it('keeps who-it-is on top, then capabilities, mail and IM bots under identity, then growth', () => {
+  it('keeps who-it-is on top, then capabilities, inbox, mail and IM bots under external connections, then growth', () => {
     const groups = groupAgentProfileTabOptions(
       (
         [
@@ -352,6 +384,7 @@ describe('groupAgentProfileTabOptions', () => {
           'environment',
           'tools',
           'skills',
+          'inbox',
           'mail',
           'channel',
           'self-evolving',
@@ -366,7 +399,7 @@ describe('groupAgentProfileTabOptions', () => {
       ['profile', ['profile']],
       ['shape', ['instruction', 'knowledge']],
       ['setup', ['engine', 'environment', 'tools', 'skills']],
-      ['identity', ['mail', 'channel']],
+      ['connections', ['inbox', 'mail', 'channel']],
       ['growth', ['self-evolving', 'deliveries', 'statistics']],
       ['general', ['share']],
     ]);
@@ -444,7 +477,7 @@ describe('automations tab', () => {
     const tabsOf = (key: string) =>
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
-    expect(tabsOf('identity')).toEqual(['channel']);
+    expect(tabsOf('connections')).toEqual(['channel']);
     expect(tabsOf('advanced')).toEqual(['automations']);
   });
 
@@ -543,7 +576,7 @@ describe('opening and graph tabs', () => {
       'profile',
       'shape',
       'setup',
-      'identity',
+      'connections',
       'advanced',
       'growth',
     ]);

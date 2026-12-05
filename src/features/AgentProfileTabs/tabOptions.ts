@@ -7,6 +7,7 @@ export type AgentProfileTab =
   | 'engine'
   | 'environment'
   | 'graph'
+  | 'inbox'
   | 'instruction'
   | 'knowledge'
   | 'mail'
@@ -26,7 +27,7 @@ export interface AgentProfileTabOption {
 }
 
 export type AgentProfileTabGroupKey =
-  'advanced' | 'general' | 'growth' | 'identity' | 'profile' | 'setup' | 'shape';
+  'advanced' | 'connections' | 'general' | 'growth' | 'profile' | 'setup' | 'shape';
 
 export interface AgentProfileTabGroup {
   key: AgentProfileTabGroupKey;
@@ -37,7 +38,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -70,6 +71,7 @@ export const buildAgentProfileTabOptions = ({
   canConfigure,
   deliveriesSupported = false,
   graphSupported = false,
+  hosted = false,
   instructionSupported,
   labels,
   mailSupported,
@@ -88,6 +90,11 @@ export const buildAgentProfileTabOptions = ({
   deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
   graphSupported?: boolean;
+  /**
+   * A hosted External Agent: it runs on its own platform and takes its runs from its inbox
+   * (`heterogeneousProvider.delivery: 'inbox'`). It has an inbox and nowhere of ours to run.
+   */
+  hosted?: boolean;
   /**
    * The agent's core instruction reaches the model (`instruction`): every LobeHub agent, and a
    * heterogeneous one that appends it to its own system prompt. Defaults to `!heterogeneous`.
@@ -116,9 +123,12 @@ export const buildAgentProfileTabOptions = ({
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
   const showInstruction =
     (canConfigure && (instructionSupported ?? !heterogeneous)) || active === 'instruction';
-  // Where the agent runs and what it needs there. Every agent runs somewhere — a LobeHub agent's
-  // tools reach a device just as a heterogeneous agent's CLI does — so every agent has the page.
-  const showEnvironment = canConfigure || active === 'environment';
+  // Where the agent runs and what it needs there. A LobeHub agent's tools reach a device just as a
+  // heterogeneous agent's CLI does, so nearly every agent has the page. A hosted agent runs on its
+  // own platform: there is nothing of ours to pick or configure, so it has none.
+  const showEnvironment = (canConfigure && !hosted) || active === 'environment';
+  // Where a hosted agent's runs wait for it, and the keys it takes them with.
+  const showInbox = (canConfigure && hosted) || active === 'inbox';
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
@@ -150,6 +160,7 @@ export const buildAgentProfileTabOptions = ({
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
     showSkills ? { label: labels.skills, value: 'skills' as const } : null,
+    showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
     showAutomations ? { label: labels.automations, value: 'automations' as const } : null,
@@ -167,7 +178,7 @@ const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfi
   { key: 'profile', tabs: ['profile'] },
   { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
-  { key: 'identity', tabs: ['mail', 'channel'] },
+  { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
   { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },
   { key: 'general', tabs: ['permission', 'share'] },

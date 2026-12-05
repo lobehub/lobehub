@@ -36,6 +36,7 @@ export default {
   'navigation.lobehub': 'LobeHub',
   'navigation.engine': 'Agent Engine',
   'navigation.environment': 'Agent Environment',
+  'navigation.inbox': 'Inbox',
   'navigation.instruction': 'Agent Instruction',
   'navigation.knowledge': 'Agent Knowledge Base',
   'navigation.tools': 'Agent Tools',
