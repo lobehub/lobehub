@@ -19,6 +19,7 @@ import {
   withoutScanRequest,
   withScanRequest,
 } from './agentFileDiscovery';
+import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
@@ -247,6 +248,17 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           requested: !!scanRequest,
           run: context.agentFiles ?? { instructionPaths: [], knownDirs: [], skillNames: [] },
         });
+
+        if (api.name === LocalSystemApiName.readFile)
+          result = await uploadDeviceImageRead(result, {
+            args: finalArgs,
+            cwd: finalArgs?.cwd,
+            deviceId: context.activeDeviceId!,
+            deviceWorkspaceId,
+            getContentWorkspaceId,
+            serverDB: context.serverDB,
+            userId: context.userId!,
+          });
 
         return withoutDeviceReplay(result);
       };
