@@ -1,0 +1,190 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { Command } from 'commander';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as Settings from '../settings';
+import { log } from '../utils/logger';
+import { buildHostedAgentInvite } from './connect/hosted';
+import { AGENT_INBOX_KEY_ENV, registerInboxCommand } from './inbox';
+
+vi.mock('../settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof Settings>()),
+  resolveServerUrl: () => 'https://app.test',
+}));
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status });
+
+const RUN = {
+  id: 'op_1',
+  prompt: 'Say hi',
+  queuedAt: '2026-12-05T08:00:00.000Z',
+  state: 'pending',
+};
+
+describe('lh inbox', () => {
+  let home: string;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let logs: string[];
+
+  const run = async (...args: string[]) => {
+    const program = new Command();
+    program.exitOverride();
+    registerInboxCommand(program);
+    await program.parseAsync(['node', 'lh', 'inbox', ...args]);
+  };
+  const keyFile = () => path.join(home, '.lobehub-inbox-test', 'agent-inbox.json');
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-inbox-'));
+    vi.spyOn(os, 'homedir').mockReturnValue(home);
+    vi.stubEnv('LOBEHUB_CLI_HOME', '.lobehub-inbox-test');
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, '');
+    // An agent run's sign-in must never reach these calls.
+    vi.stubEnv('LOBEHUB_JWT', 'run-jwt');
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    logs = [];
+    vi.spyOn(console, 'log').mockImplementation((...a) => void logs.push(a.join(' ')));
+    vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit ${code}`);
+    }) as never);
+    vi.spyOn(log, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    fs.rmSync(home, { force: true, recursive: true });
+  });
+
+  it('checks the key, then saves it owner-only for later calls', async () => {
+    fetchMock.mockResolvedValue(json(200, { data: { runs: [RUN] }, success: true }));
+
+    await run('login', '--key', 'ibx_secret');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs', {
+      headers: { Authorization: 'Bearer ibx_secret' },
+      method: 'GET',
+    });
+    expect(JSON.parse(fs.readFileSync(keyFile(), 'utf8'))).toEqual({
+      key: 'ibx_secret',
+      serverUrl: 'https://app.test',
+    });
+    expect(fs.statSync(keyFile()).mode & 0o777).toBe(0o600);
+    expect(logs.join('\n')).toContain('1 message(s) waiting');
+  });
+
+  it('saves nothing when the server refuses the key', async () => {
+    fetchMock.mockResolvedValue(json(401, { error: 'Unauthorized', success: false }));
+
+    await expect(run('login', '--key', 'bad')).rejects.toThrow('process.exit 1');
+    expect(fs.existsSync(keyFile())).toBe(false);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('inbox key was refused'));
+  });
+
+  it('lists runs with the saved key and server, never a login', async () => {
+    fs.mkdirSync(path.dirname(keyFile()), { recursive: true });
+    fs.writeFileSync(
+      keyFile(),
+      JSON.stringify({ key: 'ibx_saved', serverUrl: 'https://self.host' }),
+    );
+    fetchMock.mockResolvedValue(json(200, { data: { runs: [RUN] }, success: true }));
+
+    await run('list', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://self.host/api/v1/agent/inbox/runs', {
+      headers: { Authorization: 'Bearer ibx_saved' },
+      method: 'GET',
+    });
+    expect(JSON.parse(logs.join('\n'))).toEqual([RUN]);
+  });
+
+  it('prefers the env key over the saved one', async () => {
+    fs.mkdirSync(path.dirname(keyFile()), { recursive: true });
+    fs.writeFileSync(keyFile(), JSON.stringify({ key: 'ibx_saved' }));
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(200, { data: { runs: [] }, success: true }));
+
+    await run('list');
+
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer ibx_env' });
+    expect(logs.join('\n')).toContain('No messages waiting.');
+  });
+
+  it('fails with a hint when there is no inbox key at all', async () => {
+    await expect(run('list')).rejects.toThrow('process.exit 1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('No inbox key'));
+  });
+
+  it('posts a reply as content', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(200, { data: { messageId: 'msg_1' }, success: true }));
+
+    await run('reply', 'op_1', '-c', 'Hello there');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs/op_1/reply', {
+      body: JSON.stringify({ content: 'Hello there' }),
+      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+  });
+
+  it('reads a reply from a file', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    const file = path.join(home, 'reply.md');
+    fs.writeFileSync(file, '# Done');
+    fetchMock.mockResolvedValue(json(200, { data: {}, success: true }));
+
+    await run('reply', 'op_1', '--file', file);
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ content: '# Done' });
+  });
+
+  it('surfaces the server message for a run that already ended', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(409, { error: 'This run already ended', success: false }));
+
+    await expect(run('reply', 'op_1', '-c', 'late')).rejects.toThrow('process.exit 1');
+    expect(log.error).toHaveBeenCalledWith('This run already ended');
+  });
+
+  it('closes a run with a reason', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(200, { data: {}, success: true }));
+
+    await run('fail', 'op_1', '--reason', 'No access to that repo');
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      error: { message: 'No access to that repo' },
+    });
+  });
+
+  it('logout removes the saved key', async () => {
+    fs.mkdirSync(path.dirname(keyFile()), { recursive: true });
+    fs.writeFileSync(keyFile(), JSON.stringify({ key: 'ibx_saved' }));
+
+    await run('logout');
+
+    expect(fs.existsSync(keyFile())).toBe(false);
+  });
+});
+
+describe('hosted agent invite', () => {
+  it('tells the agent how to use the CLI with its key', () => {
+    const invite = buildHostedAgentInvite({
+      key: 'ibx_secret',
+      name: 'Dots',
+      serverUrl: 'https://app.test/',
+    });
+
+    expect(invite).toContain('lh inbox login --server https://app.test --key ibx_secret');
+    expect(invite).toContain('lh inbox reply <id>');
+    expect(invite).toContain('GET https://app.test/api/v1/agent/inbox/runs');
+  });
+});
