@@ -22,9 +22,10 @@ export interface ManagedDeviceProvider {
    * Why a device a run could not find is gone, when it was a managed device
    * whose service ended: `frozen` (paused, can still be restored) or `ended`
    * (deleted). `undefined` when the device is not one this deployment knows,
-   * so the caller keeps its generic "device unavailable" answer.
+   * so the caller keeps its generic "device unavailable" answer. Optional:
+   * a provider without it answers like `undefined`.
    */
-  describeUnavailable: (
+  describeUnavailable?: (
     scope: ManagedDeviceScope,
     deviceId: string,
   ) => Promise<ManagedDeviceUnavailableReason | undefined>;
@@ -45,7 +46,6 @@ export interface ManagedDeviceProvider {
 }
 
 export const managedDeviceProvider: ManagedDeviceProvider = {
-  describeUnavailable: async () => undefined,
   isAvailable: async () => false,
   listStates: async () => ({}),
   wake: async () => {},

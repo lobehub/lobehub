@@ -5,9 +5,14 @@ import { describeUnavailableManagedDevice } from './managedDeviceUnavailable';
 
 const provider = vi.hoisted(() => ({
   reason: (async () => undefined) as () => Promise<string | undefined>,
+  withHook: true,
 }));
 vi.mock('@/business/server/managedDevice', () => ({
-  managedDeviceProvider: { describeUnavailable: () => provider.reason() },
+  managedDeviceProvider: {
+    get describeUnavailable() {
+      return provider.withHook ? () => provider.reason() : undefined;
+    },
+  },
 }));
 
 const scope = { userId: 'u1' };
@@ -15,6 +20,7 @@ const scope = { userId: 'u1' };
 describe('describeUnavailableManagedDevice', () => {
   beforeEach(() => {
     provider.reason = async () => undefined;
+    provider.withHook = true;
   });
 
   it('maps an ended service to its dedicated error', async () => {
@@ -32,6 +38,11 @@ describe('describeUnavailableManagedDevice', () => {
   });
 
   it('keeps the generic answer for a device it does not know', async () => {
+    await expect(describeUnavailableManagedDevice(scope, 'd1')).resolves.toBeUndefined();
+  });
+
+  it('keeps the generic answer when the provider has no such hook', async () => {
+    provider.withHook = false;
     await expect(describeUnavailableManagedDevice(scope, 'd1')).resolves.toBeUndefined();
   });
 

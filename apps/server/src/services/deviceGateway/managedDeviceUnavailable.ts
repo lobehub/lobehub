@@ -26,7 +26,7 @@ export const describeUnavailableManagedDevice = async (
   deviceId: string,
 ): Promise<{ errorType: ErrorType; message: string } | undefined> => {
   try {
-    const reason = await managedDeviceProvider.describeUnavailable(scope, deviceId);
+    const reason = await managedDeviceProvider.describeUnavailable?.(scope, deviceId);
     return reason ? BY_REASON[reason] : undefined;
   } catch (error) {
     log(
