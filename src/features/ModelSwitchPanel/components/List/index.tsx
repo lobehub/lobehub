@@ -208,11 +208,13 @@ export const List: FC<ListProps> = ({
 
       return {
         favorite,
-        hideStarred: inFavoritesTab,
+        favoritesTabProvider: inFavoritesTab
+          ? providers.find((item) => item.id === providerId)
+          : undefined,
         onToggle: () => void toggleFavorite({ model: modelId, provider: providerId }, !favorite),
       };
     },
-    [favoriteKeys, favoriteModels, inFavoritesTab, toggleFavorite],
+    [favoriteKeys, favoriteModels, inFavoritesTab, providers, toggleFavorite],
   );
 
   return (
