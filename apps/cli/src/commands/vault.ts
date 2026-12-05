@@ -7,10 +7,10 @@ import { getChannelApi } from '../api/channel';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
 
-export function registerCredCommand(program: Command) {
-  const cred = program.command('cred').description('Ask for saved credentials');
+export function registerVaultCommand(program: Command) {
+  const vault = program.command('vault').description('Keys and tokens saved in your LobeHub vault');
 
-  cred
+  vault
     .command('request <name>')
     .description(
       'Inside a Channel run: post a card where the person saves a key or token for you, or allows one they saved. You never see it in the chat',
