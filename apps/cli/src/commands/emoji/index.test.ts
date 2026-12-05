@@ -290,6 +290,28 @@ describe('lh emoji', () => {
     expect(await readFile(path.join(out, 'manifest.json'), 'utf8')).not.toContain('edited');
   });
 
+  it('keeps unrelated images in a directory no earlier import made', async () => {
+    const out = path.join(dir, 'mine');
+    await mkdir(out);
+    await writeFile(path.join(out, '01.png'), 'my own picture');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/getStickerSetByName')
+          ? Response.json({
+              ok: true,
+              result: { name: 'neko', stickers: [{ file_id: 'f1' }], title: 'Neko' },
+            })
+          : new Response('webm', { headers: { 'content-type': 'video/webm' } }),
+      ),
+    );
+
+    await run('import', 'fstik', 'neko', '--out', out);
+
+    expect(await readFile(path.join(out, '01.png'), 'utf8')).toBe('my own picture');
+    expect(await readFile(path.join(out, '01.webm'), 'utf8')).toBe('webm');
+  });
+
   it('leaves no stale manifest when a forced import fails halfway', async () => {
     const out = path.join(dir, 'neko');
     await mkdir(out);
