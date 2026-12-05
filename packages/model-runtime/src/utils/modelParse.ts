@@ -770,10 +770,12 @@ export const processMultiProviderModelList = async (
 
       const includeKnownExtendParams =
         providerid === 'aihubmix' ||
+        providerid === 'lobebase' ||
         providerid === 'newapi' ||
         detectedProvider === 'openai' ||
         detectedProvider === 'google';
-      const includeSearchSettings = providerid === 'aihubmix' || providerid === 'newapi';
+      const includeSearchSettings =
+        providerid === 'aihubmix' || providerid === 'lobebase' || providerid === 'newapi';
 
       // If providerid is provided and has local configuration, try to get the model's enabled status from it
       const providerLocalModelConfig = getModelLocalEnableConfig(
