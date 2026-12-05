@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { resolveMimeType } from '@lobechat/utils/mimeType';
+import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -121,6 +122,14 @@ const saveEmoji = async (fileId: string, meta: EmojiMeta, packId?: string): Prom
   (await (await getEmojiApi())['emoji.create'].mutate({ ...emojiFields(fileId, meta), packId }))
     .data;
 
+/**
+ * A server older than `emoji.createBatch`, or a token that predates its grant (an agent run's,
+ * until the server learns it), leaves the per-image `emoji.create`.
+ */
+const batchUnavailable = (error: unknown) =>
+  (error as Error).message === procedureNotSupportedMessage('emoji.createBatch') ||
+  (error instanceof TRPCClientError && error.data?.code === 'FORBIDDEN');
+
 /** Images one `emoji.createBatch` call takes: a whole pack. */
 const CREATE_BATCH_LIMIT = 120;
 
@@ -147,7 +156,7 @@ const saveEmojis = async (
         ),
       );
     } catch (error) {
-      if ((error as Error).message !== procedureNotSupportedMessage('emoji.createBatch')) {
+      if (!batchUnavailable(error)) {
         // This chunk's outcome is unknown; report it per image and go on with the next chunk.
         results.push(...chunk.map(() => error as Error));
         continue;

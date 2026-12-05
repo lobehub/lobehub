@@ -252,6 +252,29 @@ describe('lh emoji', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
+  it('makes them one by one when the token may not call the batch', async () => {
+    const files = await Promise.all(
+      ['a', 'b'].map(async (name) => {
+        const file = path.join(dir, `${name}.png`);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(name)]));
+        return file;
+      }),
+    );
+    upload.mockImplementation(async (_client, image) => ({ id: `file_${image.fileName}` }));
+    const forbidden = new TRPCClientError(
+      "An agent run cannot access 'channel.emoji.createBatch' with its own token",
+    );
+    Object.assign(forbidden, { data: { code: 'FORBIDDEN' } });
+    client.channel['emoji.createBatch'].mutate.mockRejectedValue(forbidden);
+
+    await run('add', ...files);
+
+    expect(
+      client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId),
+    ).toEqual(['file_a.png', 'file_b.png']);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
   it('reports a failed batch call per image and still makes the next batch', async () => {
     const files = await Promise.all(
       Array.from({ length: 121 }, async (_, i) => {
