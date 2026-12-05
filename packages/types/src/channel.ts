@@ -185,13 +185,14 @@ export interface ChannelMessageVia {
  */
 export interface ChannelMessageReceipt {
   /**
-   * The Agent whose answer the message reports, on an Agent's report from a conversation between
-   * Agents. Absent on a relay receipt, which names that Agent in `via`.
+   * The other Agent of a conversation between Agents: the one whose answer an Agent's report
+   * brings back, or the one an Agent's reply says it asked. Absent on a relay receipt, which
+   * names that Agent in `via`.
    */
   agent?: { agentId: string; name: string };
   channelId: string;
   channelTitle: string;
-  /** The published reply in that Channel. */
+  /** The published reply in that Channel, or the ask on an Agent's reply that asked. */
   messageId: string;
 }
 
@@ -201,6 +202,8 @@ export interface ChannelMessageReceipt {
  * report lands in see it without a way in.
  */
 export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
+  /** The Agent it was with, with its current avatar (null once deleted). */
+  agent?: ChannelMessageReceipt['agent'] & { avatar?: string | null };
   /** Whether the reader is an active member of the linked Channel. Absent without a reader. */
   canOpen?: boolean;
   /**
