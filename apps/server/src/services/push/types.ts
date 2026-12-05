@@ -34,6 +34,17 @@ export interface PushDeliveryContext {
      * ordinary Expo push while all other registered devices retain fallback.
      */
     excludeDeviceIds?: string[];
+    /**
+     * Lobot only: let the app word the alert itself. iOS looks the keys up in Lobot's own
+     * localized strings (APNs `loc-key` / `title-loc-key`) and fills `%@` with the args. Keys
+     * are the English source strings, so an app without them still shows readable English.
+     */
+    localizedAlert?: {
+      bodyArgs?: string[];
+      bodyKey: string;
+      titleArgs?: string[];
+      titleKey?: string;
+    };
     /** Public HTTPS image used by supported system notification surfaces. */
     image?: string;
     /** Sets APNs `mutable-content: 1` so an iOS service extension can enrich the alert. */
