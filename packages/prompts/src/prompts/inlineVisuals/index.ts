@@ -25,6 +25,6 @@ ${inlineVisualsCatalogIndex}
 \`\`\`
 
 \`\`\`a2ui card
-{"components":[{"id":"root","component":"Column","children":["city","days","send"]},{"id":"city","component":"TextField","label":"目的地","value":{"@path":"/trip/city"}},{"id":"days","component":"ChipSelect","label":"想玩的","value":{"@path":"/trip/likes"},"options":[{"value":"food","label":"美食"},{"value":"museum","label":"博物馆"},{"value":"nature","label":"自然"}]},{"id":"send","component":"Button","variant":"primary","child":"send_label","action":{"event":{"name":"plan","context":{"trip":{"@path":"/trip"}}}}},{"id":"send_label","component":"Text","text":"帮我排行程"}],"data":{"trip":{"city":"","likes":[]}}}
+{"components":[{"id":"root","component":"Column","children":["city","days","send"]},{"id":"city","component":"TextField","label":"目的地","value":{"@path":"/trip/city"}},{"id":"days","component":"ChipSelect","label":"想玩的","value":{"@path":"/trip/likes"},"options":[{"value":"food","label":"美食"},{"value":"museum","label":"博物馆"},{"value":"nature","label":"自然"}]},{"id":"send","component":"Button","variant":"primary","child":"send_label","action":{"event":{"name":"plan","userMessage":"帮我排行程","context":{"city":{"@path":"/trip/city"},"likes":{"@path":"/trip/likes"}}}}},{"id":"send_label","component":"Text","text":"帮我排行程"}],"data":{"trip":{"city":"","likes":[]}}}
 \`\`\`
 </inline_visuals>`;
