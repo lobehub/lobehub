@@ -1,6 +1,7 @@
 import {
   nanoBanana2LiteParameters,
   nanoBanana2Parameters,
+  nanoBanana21Parameters,
   nanoBananaParameters,
   nanoBananaProParameters,
 } from '../../const/imageParameters';
@@ -1064,11 +1065,7 @@ const googleImageModels: AIImageModelCard[] = [
     description:
       'Nano Banana 2.1 is an update to Nano Banana 2 with better visual quality, prompt adherence, multi-turn character consistency and text rendering across 1K, 2K and 4K output.',
     releasedAt: '2026-10-06',
-    // Output resolutions are 1K / 2K / 4K only (no 512).
-    parameters: {
-      ...nanoBanana2Parameters,
-      resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
-    },
+    parameters: nanoBanana21Parameters,
     pricing: {
       approximatePricePerImage: 0.0336,
       units: [
