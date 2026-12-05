@@ -135,7 +135,7 @@ describe('lh emoji', () => {
     await mkdir(set);
     await writeFile(path.join(set, '01.webm'), 'video');
     await writeFile(path.join(set, '01.webp'), PNG);
-    await writeFile(path.join(set, '02.png'), PNG);
+    await writeFile(path.join(set, '02.png'), Buffer.concat([PNG, Buffer.from('2')]));
     await writeFile(path.join(set, '03.webm'), 'video');
     await writeFile(
       path.join(set, 'manifest.json'),
@@ -175,7 +175,7 @@ describe('lh emoji', () => {
     const files = await Promise.all(
       Array.from({ length: 6 }, async (_, i) => {
         const file = path.join(dir, `${i + 1}.png`);
-        await writeFile(file, PNG);
+        await writeFile(file, Buffer.concat([PNG, Buffer.from(String(i))]));
         return file;
       }),
     );
@@ -206,6 +206,21 @@ describe('lh emoji', () => {
     expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId)).toEqual(
       ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png'].map((name) => `file_${name}`),
     );
+  });
+
+  it('uploads identical images once when they go up together', async () => {
+    const a = path.join(dir, 'a.png');
+    const b = path.join(dir, 'b.png');
+    await writeFile(a, PNG);
+    await writeFile(b, PNG);
+
+    await run('add', a, b);
+
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId)).toEqual(
+      ['file_1', 'file_1'],
+    );
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it('lists emojis by pack as an agent sends them', async () => {

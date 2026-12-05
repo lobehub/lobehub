@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -149,7 +150,20 @@ const addEmojis = async (
       if (active < UPLOAD_CONCURRENCY) start();
       else waiting.push(start);
     });
-  const uploads = items.map((item) => limited(() => item.load().then(uploadEmojiImage)));
+  // Identical images share one upload: the storage key comes from the bytes, and two uploads
+  // racing for the same key make the second one fail on the server.
+  const byContent = new Map<string, Promise<string>>();
+  const uploads = items.map((item) =>
+    limited(async () => {
+      const image = await item.load();
+      const key = `${image.fileType}:${createHash('sha256').update(image.buffer).digest('hex')}`;
+      const known = byContent.get(key);
+      if (known) return known;
+      const upload = uploadEmojiImage(image);
+      byContent.set(key, upload);
+      return upload;
+    }),
+  );
   // Each failure is reported in order below; until then it must not count as unhandled.
   for (const upload of uploads) upload.catch(() => undefined);
 
