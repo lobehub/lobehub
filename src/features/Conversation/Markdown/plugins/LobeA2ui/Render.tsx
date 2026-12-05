@@ -1,5 +1,4 @@
 import type { A2uiSurfaceRecord } from '@lobehub/a2ui';
-import { parseActionMessage } from '@lobehub/a2ui/action';
 import { HostedSurface } from '@lobehub/a2ui/react';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the A2UI floor and card are the library's own DOM without slots
@@ -8,7 +7,7 @@ import {
   Skeleton,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useState } from 'react';
 
 import { useChatStore } from '@/store/chat';
 import { messageStateSelectors } from '@/store/chat/selectors';
@@ -23,6 +22,7 @@ import {
   parseInlineSurface,
   readStreamingSurface,
 } from './inlineSurface';
+import { useInlineRecord } from './useInlineRecord';
 
 const styles = stylex.create({
   root: {
@@ -137,13 +137,7 @@ const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) 
     };
   }, [source, isGenerating, surfaceId]);
 
-  const record = useMemo(() => {
-    if (!drawn?.ok) return;
-    const action = actionMessage ? parseActionMessage(actionMessage) : undefined;
-    return action
-      ? { ...drawn.record, state: { action, status: 'submitted' as const } }
-      : drawn.record;
-  }, [drawn, actionMessage]);
+  const record = useInlineRecord(drawn?.ok ? drawn.record : undefined, actionMessage);
 
   if (drawn && !drawn.ok) return null;
 
