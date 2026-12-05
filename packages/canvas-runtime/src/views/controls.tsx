@@ -54,7 +54,6 @@ export const controlViews: Record<string, CanvasView> = {
     <Checkbox
       checked={context.checked}
       disabled={context.props.disabled}
-      variant={'a2ui'}
       onChange={(checked) => context.change(checked)}
     >
       <Slot slot={context.slot} />
@@ -67,7 +66,6 @@ export const controlViews: Record<string, CanvasView> = {
       label={context.props.label}
       placeholder={context.props.placeholder}
       size={context.props.size}
-      variant={'a2ui'}
       onChange={(event) => context.change(event.target.value)}
     />
   ),
@@ -77,7 +75,6 @@ export const controlViews: Record<string, CanvasView> = {
       label={context.props.label}
       options={optionsOf(context.items)}
       value={context.value as string | undefined}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -88,7 +85,6 @@ export const controlViews: Record<string, CanvasView> = {
       options={optionsOf(context.items)}
       size={context.props.size}
       value={context.value as string | undefined}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -101,7 +97,6 @@ export const controlViews: Record<string, CanvasView> = {
       size={context.props.size}
       style={{ minWidth: 160 }}
       value={context.value as string | undefined}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -113,7 +108,6 @@ export const controlViews: Record<string, CanvasView> = {
       min={context.props.min ?? 0}
       step={context.props.step ?? 1}
       value={typeof context.value === 'number' ? context.value : Number(context.value ?? 0)}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -122,7 +116,6 @@ export const controlViews: Record<string, CanvasView> = {
       checked={context.checked}
       disabled={context.props.disabled}
       label={context.props.label}
-      variant={'a2ui'}
       onChange={(checked) => context.change(checked)}
     />
   ),
@@ -132,7 +125,6 @@ export const controlViews: Record<string, CanvasView> = {
       label={context.props.label}
       options={optionsOf(context.items)}
       value={chipValues(context.value)}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -143,7 +135,6 @@ export const controlViews: Record<string, CanvasView> = {
       options={optionsOf(context.items)}
       placeholder={context.props.placeholder}
       value={context.value as string | undefined}
-      variant={'a2ui'}
       onChange={(value) => context.change(value)}
     />
   ),
@@ -154,7 +145,6 @@ export const controlViews: Record<string, CanvasView> = {
       locale={pageLocale() === 'zh-CN' ? datePickerLocaleZhCN : undefined}
       placeholder={context.props.placeholder}
       value={(context.value as string | undefined) || null}
-      variant={'a2ui'}
       onChange={(date) => context.change(isoDate(date))}
     />
   ),
@@ -165,7 +155,6 @@ export const controlViews: Record<string, CanvasView> = {
       label={context.props.label}
       placeholder={context.props.placeholder}
       rows={context.props.rows ?? 3}
-      variant={'a2ui'}
       onChange={(event) => context.change(event.target.value)}
     />
   ),

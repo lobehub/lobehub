@@ -88,11 +88,7 @@ export const toTableColumns = (
         ? (value: unknown) => {
             const word = text(value);
             return word
-              ? createElement(
-                  Tag,
-                  { color: badgeTone(word), shape: 'round', size: 'small', variant: 'a2ui' },
-                  word,
-                )
+              ? createElement(Tag, { color: badgeTone(word), shape: 'round', size: 'small' }, word)
               : null;
           }
         : text;
