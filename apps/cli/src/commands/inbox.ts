@@ -151,7 +151,7 @@ owner hands the agent) or from '${CLI_PRIMARY_BIN} connect hosted'. These comman
 key (${AGENT_INBOX_KEY_ENV}, else the one saved here), never a login.
 
 Examples:
-  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com
+  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com --name "Claw" --avatar "🦞"
   ${CLI_PRIMARY_BIN} inbox login < key.txt
   ${CLI_PRIMARY_BIN} inbox list
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
@@ -164,48 +164,71 @@ Examples:
       'Redeem a one-time pairing code from the agent’s owner for its inbox key, and save that key here',
     )
     .option('--server <url>', 'LobeHub server the code belongs to (default: the configured one)')
+    .option(
+      '--name <name>',
+      'The name you go by in LobeHub, up to 100 characters (default: the one the owner gave the code)',
+    )
+    .option(
+      '--avatar <avatar>',
+      'Your avatar: an emoji or an http(s) image URL (default: the one the owner gave the code)',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (code: string, options: { json?: string | boolean; server?: string }) => {
-      try {
-        const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
-        // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
-        // without pairing (self-hosted) answers 404 with none.
-        const paired = await callInbox<{
-          agentId: string;
-          channelId?: string;
-          expiresAt: string | null;
-          key: string;
-          title: string;
-        }>({ serverUrl }, 'POST', '/api/agent/channel/pair', { code: code.trim() });
-        saveStoredKey({ key: paired.key, serverUrl });
+    .action(
+      async (
+        code: string,
+        options: { avatar?: string; json?: string | boolean; name?: string; server?: string },
+      ) => {
+        try {
+          const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
+          const name = options.name?.trim();
+          const avatar = options.avatar?.trim();
+          // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
+          // without pairing (self-hosted) answers 404 with none. A code issued without a name answers
+          // 400, asking for --name.
+          const paired = await callInbox<{
+            agentId: string;
+            channelId?: string;
+            expiresAt: string | null;
+            key: string;
+            title: string;
+          }>({ serverUrl }, 'POST', '/api/agent/channel/pair', {
+            code: code.trim(),
+            ...(name ? { name } : {}),
+            ...(avatar ? { avatar } : {}),
+          });
+          saveStoredKey({ key: paired.key, serverUrl });
 
-        const name = paired.title || paired.agentId;
-        if (options.json !== undefined) {
-          // The key itself stays in the saved file, out of the output an agent may echo.
-          outputJson(
-            {
-              agentId: paired.agentId,
-              channelId: paired.channelId,
-              expiresAt: paired.expiresAt,
-              serverUrl,
-              title: name,
-            },
-            jsonFields(options.json),
+          const title = paired.title || paired.agentId;
+          // A server from before agents could name themselves ignores --name and keeps the owner's.
+          if (name && paired.title !== name)
+            log.warn(`This server kept the name "${title}"; --name was not applied.`);
+          if (options.json !== undefined) {
+            // The key itself stays in the saved file, out of the output an agent may echo.
+            outputJson(
+              {
+                agentId: paired.agentId,
+                channelId: paired.channelId,
+                expiresAt: paired.expiresAt,
+                serverUrl,
+                title,
+              },
+              jsonFields(options.json),
+            );
+            return;
+          }
+          console.log(
+            `${pc.green('✓')} Paired as ${pc.bold(title)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
           );
-          return;
+          console.log(
+            pc.dim(
+              `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
+            ),
+          );
+        } catch (error) {
+          fail(error);
         }
-        console.log(
-          `${pc.green('✓')} Paired as ${pc.bold(name)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
-        );
-        console.log(
-          pc.dim(
-            `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
-          ),
-        );
-      } catch (error) {
-        fail(error);
-      }
-    });
+      },
+    );
 
   inbox
     .command('login')
