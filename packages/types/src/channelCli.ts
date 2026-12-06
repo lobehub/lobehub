@@ -45,14 +45,27 @@ export interface ChannelCliPostParams {
   content: string;
   /** A Thread of that Channel; omit for its main timeline. */
   threadId?: string;
+  /**
+   * A person (from `listChannels` people) to post to instead: the post lands in their direct
+   * conversation with the Agent, opened for them when there is none. Not with `channelId`.
+   */
+  userId?: string;
 }
 
 export interface ChannelCliPosted {
+  /**
+   * With `userId`: the person cannot use the Agent yet, so their reply waits for its owner's
+   * approval.
+   */
+  awaitingApproval?: boolean;
   channelId: string;
   channelTitle: string;
   messageId: string;
+  /** With `userId`: the person whose direct conversation it landed in. */
+  person?: string;
   /** The Thread it is in; null on the main timeline. */
   threadId: string | null;
+  /** Absent for a person's direct conversation, which only that person opens. */
   url?: string;
 }
 

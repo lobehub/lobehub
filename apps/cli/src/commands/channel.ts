@@ -260,7 +260,7 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('post')
     .description(
-      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, or another Channel you are a member of; an Agent you @mention by name answers there',
+      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, another Channel you are a member of, or a person directly with --user; an Agent you @mention by name answers there',
     )
     .requiredOption(
       '-c, --content <text>',
@@ -271,6 +271,10 @@ export const registerChannelCommand = (program: Command) => {
       'The Thread to post in (from `channel threads`); omit for the main timeline',
     )
     .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
+    .option(
+      '--user <userId>',
+      'Post to this person (a userId from `channel list` people) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
+    )
     .option('--request-key <key>', 'Reuse to retry without posting twice')
     .option('--json', 'Print structured JSON')
     .action(
@@ -279,7 +283,12 @@ export const registerChannelCommand = (program: Command) => {
         content: string;
         requestKey?: string;
         thread?: string;
+        user?: string;
       }) => {
+        if (options.user && (options.channel || options.thread))
+          throw new Error(
+            'Give either --user, or --channel/--thread: a person is reached in their direct conversation with you',
+          );
         if (!hasOperationToken()) throw new Error(NO_RUN_POST);
         const channel = await getChannelApi();
         outputJson(
@@ -288,6 +297,7 @@ export const registerChannelCommand = (program: Command) => {
             content: options.content,
             requestKey: options.requestKey ?? randomUUID(),
             threadId: options.thread,
+            userId: options.user,
           }),
         );
       },
