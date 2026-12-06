@@ -196,6 +196,41 @@ describe('lh inbox', () => {
     expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_dots', title: 'Dots' });
   });
 
+  it('sends the name and avatar the agent chose for itself', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_claw', expiresAt: null, key: 'ibx_real', title: 'Claw' },
+        success: true,
+      }),
+    );
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+
+    await run('pair', 'lhp_paircode', '--name', ' Claw ', '--avatar', '🦞', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
+      body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', avatar: '🦞' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_claw', title: 'Claw' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns when the server keeps the owner’s name over --name', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_dots', expiresAt: null, key: 'ibx_real', title: 'Dots' },
+        success: true,
+      }),
+    );
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+
+    await run('pair', 'lhp_paircode', '--name', 'Claw');
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kept the name "Dots"'));
+    expect(logs.join('\n')).toContain('Paired as');
+  });
+
   it('passes on why a pairing code was refused and saves nothing', async () => {
     fetchMock.mockResolvedValue(
       json(404, { error: 'This pairing code is not valid: it is expired', success: false }),
