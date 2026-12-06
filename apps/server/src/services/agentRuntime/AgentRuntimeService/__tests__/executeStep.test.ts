@@ -5,6 +5,8 @@ import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
+
 import { hookDispatcher } from '../../hooks';
 import { type AgentExecutionParams } from '../../types';
 import { AgentRuntimeService } from '..';
@@ -283,6 +285,11 @@ describe('AgentRuntimeService', () => {
 
         expect(result.success).toBe(true);
         expect(query).toHaveBeenCalledTimes(1);
+        // The model context window keeps its oldest row while the topic grows.
+        expect(query).toHaveBeenCalledWith(
+          expect.objectContaining({ ...RUNTIME_HISTORY_WINDOW, topicId: 'topic-1' }),
+          expect.anything(),
+        );
         expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('full model answer');
         expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('model:raw/image');
         expect(dbMessages[0].imageList?.[0].url).toBe('raw/image');
