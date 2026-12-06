@@ -141,6 +141,32 @@ describe.skipIf(!url)('steerQueue join-only entries (real Redis)', () => {
     expect(await ids()).toEqual(['steer']);
   });
 
+  it('peeks at what each run would take, a lapsed batch first, in drain order', async () => {
+    const later = { createdAt: 3, id: 'later' };
+    const other = { createdAt: 4, id: 'other' };
+    await queue.append(scope, steer, 'op-1');
+    await queue.append(scope, typed, 'op-1');
+    await queue.drain(scope, 'op-1', [], 'inject');
+    await queue.append(scope, later, 'op-1');
+    await queue.append(scope, other, 'op-2');
+
+    // The batch is still leased: on its way into op-1, so not the next to take.
+    expect(await queue.peek(scope, 'op-1')).toEqual([later]);
+    expect(await queue.peek(scope, 'op-2')).toEqual([other]);
+
+    const drainedKey = `${prefix}:agentSteer:follow_ups_drained:v1:user-1:tpc-1:main`;
+    const batch = (await raw.hget(drainedKey, 'inject'))!;
+    const sep = String.fromCharCode(30);
+    await raw.hset(drainedKey, 'inject', `0${batch.slice(batch.indexOf(sep))}`);
+
+    // Lapsed: the ordinary entry is anyone's, the join-only one only op-1's.
+    expect(await queue.peek(scope, 'op-2')).toEqual([typed, other]);
+    const peeked = await queue.peek(scope, 'op-1');
+    expect(peeked).toEqual([steer, typed, later]);
+    // Read only: nothing moved, and the drain takes them in the order peeked.
+    expect(await queue.drain(scope, 'op-1', [], 'next')).toEqual(peeked);
+  });
+
   it('goes back held when its batch is settled with the rest returned unbound', async () => {
     await queue.append(scope, steer, 'op-1');
     await queue.append(scope, typed, 'op-1');

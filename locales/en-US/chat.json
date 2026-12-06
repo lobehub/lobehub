@@ -531,6 +531,8 @@
   "floatingChatPanel.collapse": "Collapse chat",
   "floatingChatPanel.expand": "Expand chat",
   "followUpPlaceholder": "Follow up.",
+  "followUpPlaceholderAlternate.queue": "Follow up. <key/> to queue it instead",
+  "followUpPlaceholderAlternate.steer": "Follow up. <key/> to steer the current run instead",
   "followUpPlaceholderHeterogeneous": "Follow up.",
   "globalApproval.collapse": "Collapse",
   "globalApproval.dismiss": "Dismiss",

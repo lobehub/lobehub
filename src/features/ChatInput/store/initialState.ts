@@ -10,6 +10,11 @@ import { type ChatInputProps } from '@lobehub/editor/react';
 import { type ActionKeys } from '@/features/ChatInput';
 
 export type SendButtonHandler = (params: {
+  /**
+   * Sent with the alternate send key (Cmd/Ctrl+Enter where Enter sends), which
+   * the host offers through `resolveAlternateSend`.
+   */
+  alternate?: boolean;
   clearContent: () => void;
   editor: IEditor;
   getEditorData: () => Record<string, any> | undefined;
@@ -128,6 +133,14 @@ export interface PublicState {
    * its uploads still running, for a host that sends them as they finish.
    */
   queueSendWhileUploading?: boolean | ((params: { editorData?: Record<string, any> }) => boolean);
+  /**
+   * Whether Cmd/Ctrl+Enter sends the alternate way now (`alternate` on
+   * `onSend`), where Enter sends and Cmd/Ctrl+Enter would otherwise break the
+   * line. A conversation offers it while a run is going: the message then
+   * takes the opposite Follow-up behavior. Unset or `false`: the key breaks
+   * the line as before.
+   */
+  resolveAlternateSend?: () => boolean;
   /**
    * Live send gate consulted by `handleSendButton` instead of
    * `sendButtonProps.disabled`. The disabled flag mirrors editor content
