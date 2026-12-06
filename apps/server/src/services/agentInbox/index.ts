@@ -148,11 +148,9 @@ export class AgentInboxService {
   peekRuns = async (): Promise<AgentInboxOpenRun[]> => {
     await this.assertAgent();
     const ctx = this.context;
-    const [own, ...others] = await Promise.all([
-      this.readOperationRuns(),
-      ...this.sources.map((source) => source.peek(ctx)),
-    ]);
-    return oldestFirst([...own, ...others.flat()]);
+    const runs = await this.readOperationRuns();
+    for (const source of this.sources) runs.push(...(await source.peek(ctx)));
+    return oldestFirst(runs);
   };
 
   /** The open runs queued for the agent, oldest first; reading them marks them taken. */
