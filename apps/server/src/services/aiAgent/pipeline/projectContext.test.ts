@@ -113,6 +113,10 @@ describe('buildRunProjectContextPrompt', () => {
     expect(context?.endsWith('\n</project_context>')).toBe(true);
     expect(context).toContain('Justin (Writer) (agt-writer): copy');
     expect(context).not.toContain('<coordination_rules>');
+    // A CLI agent learns of the project's artboard only here.
+    expect(context).toContain('<artboard_rules>');
+    expect(context).toContain('lh artboard create');
+    expect(context?.indexOf('</open_tasks>')).toBeLessThan(context!.indexOf('<artboard_rules>'));
     await expect(buildHeteroProjectContext(deps, undefined, 'agt-coord')).resolves.toBe(undefined);
   });
 });
