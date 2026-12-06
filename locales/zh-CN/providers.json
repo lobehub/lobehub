@@ -33,6 +33,7 @@
   "higress.description": "Higress 是阿里巴巴内部打造的云原生 API 网关，解决 Tengine 重载对长连接的影响及 gRPC/Dubbo 负载均衡的不足。",
   "huggingface.description": "Hugging Face 推理 API 提供快速访问数千个高性能模型，适用于原型开发与机器学习实验。",
   "hunyuan.description": "腾讯自研大模型，具备强大的中文写作能力、复杂语境下的推理能力与任务执行稳定性。",
+  "impactrelay.description": "Impact Relay 通过一个 OpenAI 兼容 API 提供 GPT、Claude、Gemini 等模型，使用同一个密钥和同一份按 token 计费的余额。",
   "infiniai.description": "为应用开发者提供高性能、易用、安全的大模型服务，覆盖从模型开发到生产部署的完整流程。",
   "internlm.description": "一个专注于大模型研究与工具链的开源组织，提供高效、易用的平台，让前沿模型与算法触手可及。",
   "jina.description": "Jina AI 成立于 2020 年，是领先的搜索 AI 公司，其搜索技术栈包括向量模型、重排序器与小型语言模型，支持构建高质量的生成式与多模态搜索应用。",
