@@ -1314,6 +1314,18 @@ export default {
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
   'share.visitor.tip.action': 'Tip',
   'share.visitor.tip.amountRange': 'Enter a whole amount from {{min}} to {{max}}.',
+  'share.visitor.tip.bindCard.action': 'Add a card to tip',
+  'share.visitor.tip.bindCard.desc':
+    'Add a card to tip this agent. Tips are charged to your card right away, with no extra checkout.',
+  'share.visitor.tip.bindCard.descRefused':
+    'This agent has used up its funds for visitor replies. Add a card to tip it, and your message runs again once the tip arrives.',
+  'share.visitor.tip.bindCard.failed': 'Couldn’t open the card page. Please try again.',
+  'share.visitor.tip.charge.error': 'Couldn’t complete your tip. Please try again.',
+  'share.visitor.tip.charge.failed': 'Your card was declined. Update your card and try again.',
+  'share.visitor.tip.charge.from': 'Charged to {{method}}',
+  'share.visitor.tip.charge.requiresAction':
+    'Your bank wants to verify this payment, which can’t be done here. Update your card or add another one.',
+  'share.visitor.tip.charge.updateCard': 'Update card',
   'share.visitor.tip.checkoutFailed': 'Couldn’t open the payment page. Please try again.',
   'share.visitor.tip.confirmFailed':
     'We couldn’t confirm your tip yet. If it doesn’t show up soon, contact support.',
