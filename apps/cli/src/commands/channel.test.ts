@@ -277,6 +277,27 @@ describe('Channel CLI', () => {
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('posts to a person directly with --user, never together with --channel or --thread', async () => {
+    const posted = { channelId: 'chn-dm', messageId: 'msg-2', person: 'tj', threadId: null };
+    postMessage.mockResolvedValue(posted);
+    await run(['channel', 'post', '--user', 'user-tj', '-c', 'Arvin is looking for you']);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channelId: undefined,
+        content: 'Arvin is looking for you',
+        threadId: undefined,
+        userId: 'user-tj',
+      }),
+    );
+    expect(output).toHaveBeenCalledWith(posted);
+
+    postMessage.mockClear();
+    await expect(
+      run(['channel', 'post', '--user', 'user-tj', '--thread', 'cht-1', '-c', 'Hi']),
+    ).rejects.toThrow('Give either --user');
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   describe('with your own login', () => {
     beforeEach(() => hasOperationToken.mockReturnValue(false));
 
