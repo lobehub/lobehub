@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { GenerationConfig } from '@lobechat/types';
 import { AsyncTaskStatus } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -947,6 +947,28 @@ describe('GenerationBatchModel guards', () => {
       expect(items.map((b) => b.id)).toEqual(['b3', 'b2', 'b1']);
       expect(items[0].generationTopicId).toBe('video-topic');
       expect(nextCursor).toBeNull();
+    });
+
+    it('does not lose rows whose timestamps differ only below a millisecond', async () => {
+      await serverDB.insert(generationBatches).values(
+        ['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })),
+      );
+      // Same millisecond, different microseconds: the cursor only carries milliseconds.
+      await serverDB.execute(sql`update generation_batches set created_at = case id
+        when 'm1' then '2026-02-01 00:00:00.123900+00'::timestamptz
+        when 'm2' then '2026-02-01 00:00:00.123400+00'::timestamptz
+        else '2026-02-01 00:00:00.123100+00'::timestamptz end
+        where id in ('m1', 'm2', 'm3')`);
+
+      const seen: string[] = [];
+      let cursor: { createdAt: Date; id: string } | undefined;
+      for (let i = 0; i < 5; i += 1) {
+        const page = await generationBatchModel.queryRecentWithGenerations({ cursor, limit: 1 });
+        seen.push(...page.items.map((b) => b.id));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      expect([...seen].sort()).toEqual(['m1', 'm2', 'm3']);
     });
 
     it('pages with a cursor and filters by topic type', async () => {

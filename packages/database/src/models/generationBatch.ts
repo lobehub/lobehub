@@ -1,6 +1,6 @@
 import type { Generation, GenerationBatch, GenerationConfig } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq, exists } from 'drizzle-orm';
+import { and, desc, eq, exists, sql } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
 
@@ -16,6 +16,10 @@ import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { GenerationModel } from './generation';
 
 const log = debug('lobe-image:generation-batch-model');
+
+/** `created_at` cut to milliseconds, the precision a JS Date cursor can carry. */
+const createdAtMs = (column: typeof generationBatches.createdAt) =>
+  sql<Date>`date_trunc('milliseconds', ${column})`;
 
 type GenerationBatchColumns = Pick<
   typeof generationBatches,
@@ -261,9 +265,13 @@ export class GenerationBatchModel {
   }> {
     log('Fetching recent generation batches (type: %s) for user: %s', type, this.userId);
 
+    const cursorAt = cursor ? sql`${cursor.createdAt.toISOString()}::timestamptz` : undefined;
+
     const rows = (await this.db.query.generationBatches.findMany({
       limit: limit + 1,
-      orderBy: (table, { desc }) => [desc(table.createdAt), desc(table.id)],
+      // The cursor travels as a JS Date (milliseconds) while the column has microseconds, so
+      // order and compare on the millisecond-truncated value or rows near a page edge are lost.
+      orderBy: (table, { desc }) => [desc(createdAtMs(table.createdAt)), desc(table.id)],
       where: (table, { and, eq, lt, or, exists }) =>
         and(
           this.ownership(table),
@@ -280,10 +288,10 @@ export class GenerationBatchModel {
                   ),
               )
             : undefined,
-          cursor
+          cursorAt && cursor
             ? or(
-                lt(table.createdAt, cursor.createdAt),
-                and(eq(table.createdAt, cursor.createdAt), lt(table.id, cursor.id)),
+                lt(createdAtMs(table.createdAt), cursorAt),
+                and(eq(createdAtMs(table.createdAt), cursorAt), lt(table.id, cursor.id)),
               )
             : undefined,
         ),
