@@ -321,6 +321,13 @@ export type ChannelJobBlockCode =
   | 'device_offline'
   | 'device_required'
   | 'directory_locked'
+  /**
+   * The member's Agent reads its work from an inbox (it runs on its own platform): the request is
+   * delivered there and not read yet, or read (`inbox_seen`) and not being worked on. Waiting on
+   * that Agent is never a failure; it shows as working only while the Agent reports typing.
+   */
+  | 'inbox_pending'
+  | 'inbox_seen'
   | 'member_busy'
   | 'topic_awaiting_human'
   | 'topic_busy'

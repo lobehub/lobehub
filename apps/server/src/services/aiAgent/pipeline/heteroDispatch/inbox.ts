@@ -38,6 +38,11 @@ export const queueToExternalInbox = async (
   const { agentId, assistantMessageId, operationId, topicId } = run;
 
   await persistOperationMetadata();
+  // The reply lands on this placeholder (`agentNotify`). Mark it as the run's own, as a device
+  // run's messages are, so whatever reads the run's turns by `metadata.operationId` finds it.
+  await deps.messageModel
+    .updateMetadata(assistantMessageId, { operationId })
+    .catch((error) => log('execAgent: failed to mark the inbox run placeholder: %O', error));
   await createStreamEventManager()
     .publishAgentRuntimeInit(operationId, {
       agentId,

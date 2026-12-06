@@ -106,6 +106,17 @@ export type AgentInboxReplyResult = {
     messageId?: string;
 };
 
+export type AgentInboxTypingResult = {
+    /**
+     * Until when the run shows the agent at work (ISO 8601). Call again before then while still working.
+     */
+    expiresAt: string;
+};
+
+export type AgentInboxDeclineResult = {
+    [key: string]: never;
+};
+
 export type AgentLabelList = {
     items: Array<AgentLabel>;
     hasMore: PageHasMore;
@@ -5153,6 +5164,143 @@ export type PostApiV1AgentInboxRunsByIdReplyResponses = {
 };
 
 export type PostApiV1AgentInboxRunsByIdReplyResponse = PostApiV1AgentInboxRunsByIdReplyResponses[keyof PostApiV1AgentInboxRunsByIdReplyResponses];
+
+export type PostApiV1AgentInboxRunsByIdTypingData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent/inbox/runs/{id}/typing';
+};
+
+export type PostApiV1AgentInboxRunsByIdTypingErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentInboxRunsByIdTypingError = PostApiV1AgentInboxRunsByIdTypingErrors[keyof PostApiV1AgentInboxRunsByIdTypingErrors];
+
+export type PostApiV1AgentInboxRunsByIdTypingResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxTypingResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentInboxRunsByIdTypingResponse = PostApiV1AgentInboxRunsByIdTypingResponses[keyof PostApiV1AgentInboxRunsByIdTypingResponses];
+
+export type PostApiV1AgentInboxRunsByIdDeclineData = {
+    body: {
+        /**
+         * Why the agent will not answer. Kept for the record; nothing is posted.
+         */
+        reason?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent/inbox/runs/{id}/decline';
+};
+
+export type PostApiV1AgentInboxRunsByIdDeclineErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Resource not found
+     */
+    404: ApiError;
+    /**
+     * Resource conflict
+     */
+    409: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PostApiV1AgentInboxRunsByIdDeclineError = PostApiV1AgentInboxRunsByIdDeclineErrors[keyof PostApiV1AgentInboxRunsByIdDeclineErrors];
+
+export type PostApiV1AgentInboxRunsByIdDeclineResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxDeclineResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PostApiV1AgentInboxRunsByIdDeclineResponse = PostApiV1AgentInboxRunsByIdDeclineResponses[keyof PostApiV1AgentInboxRunsByIdDeclineResponses];
 
 export type GetApiV1AgentLabelsData = {
     body?: never;

@@ -22,6 +22,7 @@ vi.mock('@/server/routers/lambda/agentNotify', () => ({
 const { agentInboxScope } = await import('@lobechat/const/apiKeyScope');
 const { getTestDB } = await import('@/database/core/getTestDB');
 const { agentOperations, agents, apiKeys, topics, users } = await import('@/database/schemas');
+const { eq } = await import('drizzle-orm');
 const { buildRouteApp, json, seedUsersAndKeys } = await import('./__tests__/pglite-harness');
 const AgentInboxRoutes = (await import('./agent-inbox.route')).default;
 
@@ -90,6 +91,59 @@ describe('POST /agent/inbox/runs/:id/reply', () => {
   it('answers 404 for a run that is not in the inbox, not a 500', async () => {
     const res = await call('/agent/inbox/runs/op_missing/reply', {
       body: { content: 'Hello' },
+      key: KEY,
+      method: 'POST',
+    });
+
+    expect(res.status).toBe(404);
+    expect(holder.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /agent/inbox/runs/:id/typing', () => {
+  it('takes the run and answers until when it shows the agent at work', async () => {
+    const res = await call(`/agent/inbox/runs/${RUN}/typing`, { key: KEY, method: 'POST' });
+
+    expect(res.status).toBe(200);
+    const { expiresAt } = (await json(res)).data;
+    expect(new Date(expiresAt).getTime()).toBeGreaterThan(Date.now());
+    const [row] = await serverDB
+      .select({ metadata: agentOperations.metadata })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, RUN));
+    expect(row.metadata).toMatchObject({ externalInbox: { state: 'taken' } });
+  });
+
+  it('answers 409 for a run that already ended', async () => {
+    await serverDB
+      .update(agentOperations)
+      .set({ status: 'done' as never })
+      .where(eq(agentOperations.id, RUN));
+
+    const res = await call(`/agent/inbox/runs/${RUN}/typing`, { key: KEY, method: 'POST' });
+
+    expect(res.status).toBe(409);
+  });
+});
+
+describe('POST /agent/inbox/runs/:id/decline', () => {
+  it('ends the run without posting anything', async () => {
+    const res = await call(`/agent/inbox/runs/${RUN}/decline`, {
+      body: { reason: 'Not for me' },
+      key: KEY,
+      method: 'POST',
+    });
+
+    expect(res.status).toBe(200);
+    expect(holder.notify).toHaveBeenCalledTimes(1);
+    expect(holder.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '', done: true }),
+    );
+  });
+
+  it('answers 404 for a run that is not in the inbox', async () => {
+    const res = await call('/agent/inbox/runs/op_missing/decline', {
+      body: {},
       key: KEY,
       method: 'POST',
     });

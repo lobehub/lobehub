@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { AgentInboxError, AgentInboxService } from '@/server/services/agentInbox';
 
 import { BaseController } from '../common/base.controller';
-import type { AgentInboxReplyRequest } from '../types/agent-inbox.type';
+import type { AgentInboxDeclineRequest, AgentInboxReplyRequest } from '../types/agent-inbox.type';
 
 export class AgentInboxController extends BaseController {
   /** The inbox the request's key speaks for; any other credential is refused. */
@@ -46,6 +46,27 @@ export class AgentInboxController extends BaseController {
       const body = await this.getBody<AgentInboxReplyRequest>(c);
       const result = await (await this.service(c)).reply(id, body);
       return this.success(c, result, 'Reply posted');
+    } catch (error) {
+      return this.fail(c, error);
+    }
+  }
+
+  async typing(c: Context) {
+    try {
+      const { id } = this.getParams<{ id: string }>(c);
+      const result = await (await this.service(c)).typing(id);
+      return this.success(c, result);
+    } catch (error) {
+      return this.fail(c, error);
+    }
+  }
+
+  async decline(c: Context) {
+    try {
+      const { id } = this.getParams<{ id: string }>(c);
+      const body = await this.getBody<AgentInboxDeclineRequest>(c);
+      await (await this.service(c)).decline(id, body ?? {});
+      return this.success(c, {}, 'Run declined');
     } catch (error) {
       return this.fail(c, error);
     }

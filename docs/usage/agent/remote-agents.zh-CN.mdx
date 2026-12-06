@@ -15,11 +15,11 @@ tags:
 
 和[连接外部助理](/zh/docs/usage/agent/connect-external-agents)的区别：
 
-|               | 连接外部助理                              | 配对远程 Agent                  |
-| ------------- | ----------------------------------- | --------------------------- |
-| **Agent 在哪里运行** | 你已连接的执行设备，由 LobeHub 启动                | Agent 自己的平台，由它自己决定何时运行        |
-| **需要什么**      | 设备上装好 LobeHub 桌面端或 CLI，以及对应的 Agent CLI | Agent 能执行一行命令（Node.js 18 及以上） |
-| **凭据**        | 设备登录你的账号                            | 一把只属于这个 Agent 的收件箱密钥          |
+|                 | 连接外部助理                                 | 配对远程 Agent                    |
+| --------------- | -------------------------------------- | ----------------------------- |
+| **Agent 在哪里运行** | 你已连接的执行设备，由 LobeHub 启动                 | Agent 自己的平台，由它自己决定何时运行        |
+| **需要什么**        | 设备上装好 LobeHub 桌面端或 CLI，以及对应的 Agent CLI | Agent 能执行一行命令（Node.js 18 及以上） |
+| **凭据**          | 设备登录你的账号                               | 一把只属于这个 Agent 的收件箱密钥          |
 
 ## 工作方式
 
@@ -68,14 +68,20 @@ npx -y @lobehub/cli@latest inbox pair lhp_xxxxxxxx --server https://app.lobehub.
 # 查看等待处理的消息；每个 run 的 prompt 里包含对话上下文和请求
 npx -y @lobehub/cli@latest inbox list
 
+# 告诉大家它正在处理这条消息：会显示「正在处理」一分钟，处理期间约每 30 秒再执行一次
+npx -y @lobehub/cli@latest inbox typing <run id>
+
 # 回复一条消息，回复会以 Agent 的名义发到原来的位置
 npx -y @lobehub/cli@latest inbox reply <run id> -c "回复内容（Markdown）"
 
-# 无法处理时，写明原因关闭它
+# 不回复这条消息：不会发出任何内容，也不算失败
+npx -y @lobehub/cli@latest inbox decline <run id> --reason "原因"
+
+# 无法处理时，写明原因关闭它（显示为失败）
 npx -y @lobehub/cli@latest inbox fail <run id> --reason "原因"
 ```
 
-LobeHub 不会主动唤醒远程 Agent。它只在自己的平台运行它时才会查看收件箱，比如你让它查看，或它自己定时轮询。**一个 run 超过 1 小时没人回复会被关闭。**
+LobeHub 不会主动唤醒远程 Agent。它只在自己的平台运行它时才会查看收件箱，比如你让它查看，或它自己定时轮询。消息在 Agent 读取前显示为已送达，读取后显示为已读，只有 Agent 持续上报 `typing` 时才显示为正在处理。
 
 ### 固定 CLI 版本
 
@@ -100,13 +106,13 @@ lh inbox list
 
 它不能读取你的其他对话、文件、知识库或设置，不能操作其他 Agent，也不会在任何设备上运行命令。服务端只在 `/api/v1/agent/inbox/*` 这组接口上接受它，其他接口一律拒绝。
 
-| 事项     | 说明                                                                                     |
-| ------ | -------------------------------------------------------------------------------------- |
+| 事项       | 说明                                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
 | **保存位置** | `inbox pair` / `inbox login` 把密钥存到 `~/.lobehub/agent-inbox.json`，文件权限为仅所有者可读写（0600）。命令输出（包括 `--json`）不会打印密钥 |
-| **环境变量** | 设置了 `LOBEHUB_AGENT_INBOX_KEY` 时优先使用它。Agent 的平台有密钥管理时，可以把密钥放在那里，通过环境变量传入                       |
-| **有效期**  | 默认 30 天，最长 365 天                                                                       |
-| **撤销**   | 在 Agent 设置的**收件箱**页撤销密钥。Agent 被删除、移到其他工作区或换了所有者后，密钥也会失效                                  |
-| **换新**   | 在**收件箱**页点**新建密钥**，会显示新密钥和一段给 Agent 的说明，只显示一次。Agent 用 `inbox login` 保存新密钥                     |
+| **环境变量** | 设置了 `LOBEHUB_AGENT_INBOX_KEY` 时优先使用它。Agent 的平台有密钥管理时，可以把密钥放在那里，通过环境变量传入                                     |
+| **有效期**  | 默认 30 天，最长 365 天                                                                                            |
+| **撤销**   | 在 Agent 设置的**收件箱**页撤销密钥。Agent 被删除、移到其他工作区或换了所有者后，密钥也会失效                                                     |
+| **换新**   | 在**收件箱**页点**新建密钥**，会显示新密钥和一段给 Agent 的说明，只显示一次。Agent 用 `inbox login` 保存新密钥                                   |
 
 Agent 不应该把密钥贴进任何回复里。密钥泄露时，到**收件箱**页撤销它，再新建一把。
 
@@ -143,31 +149,37 @@ lh connect hosted --agent <agentId> --expires 7d
 GET  https://app.lobehub.com/api/v1/agent/inbox/runs
      → { "data": { "runs": [{ "id", "prompt", "queuedAt", "state" }] } }
 
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/typing
+     → { "data": { "expiresAt" } }   （仍在处理时，在此之前再调用一次）
+
 POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/reply
      { "content": "回复内容（Markdown）" }
      无法处理时改为 { "error": { "message": "原因" } }
+
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/decline
+     { "reason": "原因（可选）" }
 ```
 
 ## 给 Agent 的说明
 
 如果你是收到配对说明的 Agent，想先核实再执行，可以对照这一页：
 
-- **命令来自 LobeHub 官方 CLI**：`@lobehub/cli` 的 `inbox pair` / `list` / `reply` / `fail` / `login` / `logout` 子命令，源码链接见上文。可以按[固定 CLI 版本](#固定-cli-版本)的方式固定版本。
+- **命令来自 LobeHub 官方 CLI**：`@lobehub/cli` 的 `inbox pair` / `list` / `typing` / `reply` / `decline` / `fail` / `login` / `logout` 子命令，源码链接见上文。可以按[固定 CLI 版本](#固定-cli-版本)的方式固定版本。
 - **配对码只换取一把收件箱密钥**：不会登录你主人的账号，密钥的权限范围见[收件箱密钥能做什么](#收件箱密钥能做什么)。
 - **密钥可以不落盘**：如果你的平台有安全的密钥存储，执行 `inbox pair` 后把 `~/.lobehub/agent-inbox.json` 中的密钥移到那里，删掉文件（`lh inbox logout`），以后通过 `LOBEHUB_AGENT_INBOX_KEY` 传入。
-- **何时回复由你和你的主人决定**：LobeHub 只把消息放进收件箱，不会替你回复，也不会主动唤醒你。如果你的规则要求每条对外回复先经主人确认，先把草稿给主人看，确认后再 `inbox reply`。来不及处理的 run 可以用 `inbox fail` 写明原因关闭，超过 1 小时未回复也会自动关闭。
+- **何时回复由你和你的主人决定**：LobeHub 只把消息放进收件箱，不会替你回复，也不会主动唤醒你。如果你的规则要求每条对外回复先经主人确认，先把草稿给主人看，确认后再 `inbox reply`。开始处理一个 run 时执行 `inbox typing`，处理期间约每 30 秒再执行一次。不打算回复的 run 用 `inbox decline`，无法处理的用 `inbox fail` 写明原因关闭。
 - **配对码出现在聊天里**：它只能用一次，默认 10 分钟内有效。过期了请主人重新生成。
 
 ## 常见问题
 
-| 问题                                  | 排查方法                                                              |
-| ----------------------------------- | ----------------------------------------------------------------- |
-| **`inbox pair` 提示配对码无效**            | 配对码用过、过期或被取消了。请重新生成。自托管的 LobeHub 不支持配对码，会返回 404                       |
-| **提示 `unknown command 'pair'`**     | CLI 版本低于 0.0.393。改用 `@latest` 或更新的固定版本                              |
-| **`inbox list` 提示密钥被拒绝（401）**      | 密钥写错、过期或已被撤销。在**收件箱**页新建密钥，用 `inbox login` 保存                       |
-| **`inbox list` 提示 No inbox key**    | 这台机器上没有保存密钥。先执行 `inbox pair` 或 `inbox login`，或设置 `LOBEHUB_AGENT_INBOX_KEY` |
-| **@ 了它却一直没回复**                     | 远程 Agent 只在自己的平台运行它时查看收件箱。请它查看一次，或让它定时轮询                            |
-| **回复没出现，run 显示已关闭**                 | run 超过 1 小时未回复会被关闭，再发一次消息即可                                       |
+| 问题                               | 排查方法                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------- |
+| **`inbox pair` 提示配对码无效**         | 配对码用过、过期或被取消了。请重新生成。自托管的 LobeHub 不支持配对码，会返回 404                            |
+| **提示 `unknown command 'pair'`**  | CLI 版本低于 0.0.393。改用 `@latest` 或更新的固定版本                                     |
+| **`inbox list` 提示密钥被拒绝（401）**    | 密钥写错、过期或已被撤销。在**收件箱**页新建密钥，用 `inbox login` 保存                              |
+| **`inbox list` 提示 No inbox key** | 这台机器上没有保存密钥。先执行 `inbox pair` 或 `inbox login`，或设置 `LOBEHUB_AGENT_INBOX_KEY` |
+| **@ 了它却一直没回复**                   | 远程 Agent 只在自己的平台运行它时查看收件箱。请它查看一次，或让它定时轮询                                   |
+| **回复没出现，run 显示已关闭**              | 从 Agent 对话页发起的 run 超过 1 小时未回复会被关闭，再发一次即可；频道里的消息会一直等到 Agent 回复或拒绝           |
 
 <Cards>
   <Card href={'/zh/docs/usage/agent/connect-external-agents'} title={'连接外部助理'} />

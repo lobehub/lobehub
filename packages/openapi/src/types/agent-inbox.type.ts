@@ -48,4 +48,31 @@ export const AgentInboxReplyResultSchema = z
   .strict()
   .meta({ id: 'AgentInboxReplyResult' });
 
+export const AgentInboxTypingResultSchema = z
+  .object({
+    expiresAt: z
+      .string()
+      .describe(
+        'Until when the run shows the agent at work (ISO 8601). Call again before then while still working.',
+      ),
+  })
+  .strict()
+  .meta({ id: 'AgentInboxTypingResult' });
+
+export const AgentInboxDeclineRequestSchema = z
+  .object({
+    reason: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe('Why the agent will not answer. Kept for the record; nothing is posted.'),
+  })
+  .strict();
+
+export const AgentInboxDeclineResultSchema = z
+  .object({})
+  .strict()
+  .meta({ id: 'AgentInboxDeclineResult' });
+
 export type AgentInboxReplyRequest = z.infer<typeof AgentInboxReplyRequestSchema>;
+export type AgentInboxDeclineRequest = z.infer<typeof AgentInboxDeclineRequestSchema>;

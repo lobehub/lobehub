@@ -4,6 +4,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AgentInboxOpenRun, AgentInboxSource } from '.';
 import { AgentInboxError, AgentInboxService, createAgentInboxKey } from '.';
 
 const mocks = vi.hoisted(() => ({
@@ -198,6 +199,145 @@ describe('AgentInboxService.reply', () => {
       status: 404,
     });
     expect(mocks.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentInboxService.typing', () => {
+  it('takes the run and refreshes its lease while the agent works on it', async () => {
+    await seedRun('op_1', { createdAt: new Date('2026-12-05T09:00:00Z') });
+    await db
+      .update(agentOperations)
+      .set({ updatedAt: new Date('2026-12-05T09:00:00Z') })
+      .where(eq(agentOperations.id, 'op_1'));
+
+    const { expiresAt } = await inbox().typing('op_1');
+
+    expect(new Date(expiresAt).getTime()).toBeGreaterThan(Date.now());
+    const [row] = await db
+      .select({ metadata: agentOperations.metadata, updatedAt: agentOperations.updatedAt })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, 'op_1'));
+    expect(row.metadata).toMatchObject({ externalInbox: { state: 'taken' } });
+    expect(row.updatedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('refuses runs that are not open runs of its agent', async () => {
+    await seedRun('op_done', { status: 'done' });
+
+    await expect(inbox().typing('op_done')).rejects.toMatchObject({ status: 409 });
+    await expect(inbox().typing('op_missing')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('AgentInboxService.decline', () => {
+  it('ends the run with no reply and no error', async () => {
+    await seedRun('op_1');
+    mocks.notify.mockResolvedValue({});
+
+    await inbox().decline('op_1', { reason: 'not for me' });
+
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(mocks.notify).toHaveBeenCalledWith({
+      agentId,
+      content: '',
+      done: true,
+      operationId: 'op_1',
+      role: 'assistant',
+      topicId: 'tpc_dot',
+    });
+  });
+});
+
+describe('AgentInboxService with another source of runs', () => {
+  const sourceRun = (id: string, queuedAt: string): AgentInboxOpenRun => ({
+    channel: true,
+    id,
+    prompt: `prompt of ${id}`,
+    queuedAt,
+    state: 'pending',
+    topicId: null,
+  });
+  const createSource = () =>
+    ({
+      decline: vi.fn().mockResolvedValue(undefined),
+      list: vi.fn().mockResolvedValue([sourceRun('src_mid', '2026-12-05T09:30:00.000Z')]),
+      owns: (runId: string) => runId.startsWith('src_'),
+      peek: vi.fn().mockResolvedValue([sourceRun('src_mid', '2026-12-05T09:30:00.000Z')]),
+      reply: vi.fn().mockResolvedValue({ messageId: 'msg_src' }),
+      typing: vi.fn().mockResolvedValue({ expiresAt: '2026-12-05T10:01:00.000Z' }),
+    }) satisfies AgentInboxSource;
+  const withSource = (source: AgentInboxSource, userId = ownerId) =>
+    new AgentInboxService(db, userId, undefined, agentId, [source]);
+
+  it('lists both kinds of run together, oldest first', async () => {
+    await seedRun('op_new', { createdAt: new Date('2026-12-05T10:00:00Z') });
+    await seedRun('op_old', { createdAt: new Date('2026-12-05T09:00:00Z') });
+    const source = createSource();
+
+    const runs = await withSource(source).listRuns();
+
+    expect(runs.map((run) => run.id)).toEqual(['op_old', 'src_mid', 'op_new']);
+    expect(runs[1]).toEqual({
+      id: 'src_mid',
+      prompt: 'prompt of src_mid',
+      queuedAt: '2026-12-05T09:30:00.000Z',
+      state: 'pending',
+    });
+    expect(source.list).toHaveBeenCalledWith({
+      agentId,
+      db,
+      userId: ownerId,
+      workspaceId: undefined,
+    });
+    expect(source.peek).not.toHaveBeenCalled();
+  });
+
+  it('shows the owner both kinds through the source’s side-effect-free view', async () => {
+    await seedRun('op_old', { createdAt: new Date('2026-12-05T09:00:00Z') });
+    const source = createSource();
+
+    const runs = await withSource(source).peekRuns();
+
+    expect(runs.map((run) => [run.id, run.channel])).toEqual([
+      ['op_old', true],
+      ['src_mid', true],
+    ]);
+    expect(source.list).not.toHaveBeenCalled();
+  });
+
+  it('hands a run the source owns to that source, and no other', async () => {
+    const source = createSource();
+    const service = withSource(source);
+
+    await expect(service.reply('src_1', { content: 'Hi' })).resolves.toEqual({
+      messageId: 'msg_src',
+    });
+    await expect(service.typing('src_1')).resolves.toEqual({
+      expiresAt: '2026-12-05T10:01:00.000Z',
+    });
+    await service.decline('src_1', { reason: 'busy' });
+
+    const ctx = { agentId, db, userId: ownerId, workspaceId: undefined };
+    expect(source.reply).toHaveBeenCalledWith(ctx, 'src_1', { content: 'Hi' });
+    expect(source.typing).toHaveBeenCalledWith(ctx, 'src_1');
+    expect(source.decline).toHaveBeenCalledWith(ctx, 'src_1', { reason: 'busy' });
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it('checks the key before any source is asked', async () => {
+    const source = createSource();
+    const service = withSource(source, requesterId);
+
+    await expect(service.listRuns()).rejects.toMatchObject({ status: 403 });
+    await expect(service.reply('src_1', { content: 'Hi' })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(service.typing('src_1')).rejects.toMatchObject({ status: 403 });
+    await expect(service.decline('src_1')).rejects.toMatchObject({ status: 403 });
+    expect(source.list).not.toHaveBeenCalled();
+    expect(source.reply).not.toHaveBeenCalled();
+    expect(source.typing).not.toHaveBeenCalled();
+    expect(source.decline).not.toHaveBeenCalled();
   });
 });
 
