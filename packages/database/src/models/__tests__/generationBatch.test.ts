@@ -925,4 +925,48 @@ describe('GenerationBatchModel guards', () => {
       ]),
     );
   });
+
+  describe('queryRecentWithGenerations', () => {
+    const seed = async () => {
+      await serverDB.insert(generationTopics).values({ id: 'video-topic', type: 'video', userId });
+      await serverDB.insert(generationTopics).values({ id: 'other-topic', userId: otherUserId });
+      const at = (n: number) => new Date(`2026-01-0${n}T00:00:00Z`);
+      await serverDB.insert(generationBatches).values([
+        { ...testBatch, createdAt: at(1), id: 'b1' },
+        { ...testBatch, createdAt: at(2), id: 'b2' },
+        { ...testBatch, createdAt: at(3), generationTopicId: 'video-topic', id: 'b3' },
+        { ...testBatch, createdAt: at(4), generationTopicId: 'other-topic', id: 'b4', userId: otherUserId },
+      ]);
+    };
+
+    it('lists the space newest first across topics, without other users batches', async () => {
+      await seed();
+      const { items, nextCursor } = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+      });
+      expect(items.map((b) => b.id)).toEqual(['b3', 'b2', 'b1']);
+      expect(items[0].generationTopicId).toBe('video-topic');
+      expect(nextCursor).toBeNull();
+    });
+
+    it('pages with a cursor and filters by topic type', async () => {
+      await seed();
+      const first = await generationBatchModel.queryRecentWithGenerations({ limit: 2 });
+      expect(first.items.map((b) => b.id)).toEqual(['b3', 'b2']);
+      expect(first.nextCursor?.id).toBe('b2');
+
+      const second = await generationBatchModel.queryRecentWithGenerations({
+        cursor: first.nextCursor!,
+        limit: 2,
+      });
+      expect(second.items.map((b) => b.id)).toEqual(['b1']);
+      expect(second.nextCursor).toBeNull();
+
+      const videos = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+        type: 'video',
+      });
+      expect(videos.items.map((b) => b.id)).toEqual(['b3']);
+    });
+  });
 });
